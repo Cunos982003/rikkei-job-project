@@ -60,7 +60,7 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
 
     private ObjectNode fetchProfileSnapshot(UUID userId, UUID cvId, UUID projectId) {
         try {
-            JsonNode response = profileClient.get()
+            String rawBody = profileClient.get()
                     .uri(uriBuilder -> {
                         var builder = uriBuilder
                                 .path("/api/v1/profiles/internal/cvs/{cvId}/snapshot")
@@ -72,8 +72,9 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                     })
                     .header("X-User-Id", userId.toString())
                     .retrieve()
-                    .body(JsonNode.class);
+                    .body(String.class);
 
+            JsonNode response = rawBody != null ? objectMapper.readTree(rawBody) : null;
             if (response == null || !response.has("data") || !response.get("data").isObject()) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
@@ -97,16 +98,22 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Profile service tạm thời không khả dụng",
                     ex);
+        } catch (Exception ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Không thể phân tích dữ liệu hồ sơ từ profile-service",
+                    ex);
         }
     }
 
     private ArrayNode fetchJobSkills(UUID jobId) {
         try {
-            JsonNode response = jobClient.get()
+            String rawBody = jobClient.get()
                     .uri("/api/v1/jobs/{jobId}", jobId.toString())
                     .retrieve()
-                    .body(JsonNode.class);
+                    .body(String.class);
 
+            JsonNode response = rawBody != null ? objectMapper.readTree(rawBody) : null;
             if (response == null || !response.has("data") || !response.get("data").isObject()) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
@@ -146,6 +153,11 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Job service tạm thời không khả dụng",
+                    ex);
+        } catch (Exception ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Không thể phân tích kỹ năng từ job-service",
                     ex);
         }
     }
