@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { toast } from "sonner";
 import { useAuthStore } from "../../store/useAuthStore";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
@@ -1063,16 +1064,15 @@ export function CandidateCVPage() {
                 </div>
                 {errors.form && <p className="text-xs text-danger font-medium">{errors.form}</p>}
                 <div className="flex justify-end gap-3 pt-2">
-                  <Button type="button" variant="outline" onClick={closeCVModal}>
-                    <X className="h-4 w-4" />
+                  <Button type="button" variant="outline" onClick={closeCVModal} leftIcon={<X className="h-4 w-4" />}>
                     Hủy
                   </Button>
                   <Button
                     type="submit"
                     variant="primary"
                     isLoading={createCVMutation.isPending || updateCVMutation.isPending}
+                    leftIcon={<Save className="h-4 w-4" />}
                   >
-                    <Save className="h-4 w-4" />
                     {editingCV ? "Cập nhật" : "Tạo"}
                   </Button>
                 </div>
@@ -1247,16 +1247,15 @@ export function CandidateCVPage() {
 
                       {sectionErrors.form && <p className="text-xs text-danger font-medium">{sectionErrors.form}</p>}
                       <div className="flex justify-end gap-3 pt-2">
-                        <Button type="button" variant="outline" onClick={closeSectionModal}>
-                          <X className="h-4 w-4" />
+                        <Button type="button" variant="outline" onClick={closeSectionModal} leftIcon={<X className="h-4 w-4" />}>
                           Hủy
                         </Button>
                         <Button
                           type="submit"
                           variant="primary"
                           isLoading={upsertSectionMutation.isPending}
+                          leftIcon={<Save className="h-4 w-4" />}
                         >
-                          <Save className="h-4 w-4" />
                           {editingSection ? "Cập nhật" : "Thêm"}
                         </Button>
                       </div>
@@ -1353,21 +1352,44 @@ export function CandidateCVPage() {
                                   AI viết giúp
                                 </Button>
                               )}
+                              {type === "PROJECTS" && editingCV && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  leftIcon={<Sparkles className="h-3.5 w-3.5 text-primary" />}
+                                  onClick={() => {
+                                    const projects = portfolioData?.data ?? [];
+                                    if (projects.length === 0) {
+                                      toast.warning("Bạn chưa có dự án nào trong hồ sơ. Hãy thêm dự án trước khi dùng AI viết giúp.");
+                                      return;
+                                    }
+                                    setAiDraftTarget({
+                                      cvId: editingCV.id,
+                                      section: "PROJECT",
+                                      sectionTitle: "Dự án",
+                                      projectId: null,
+                                      currentText: "",
+                                    });
+                                  }}
+                                >
+                                  AI viết giúp
+                                </Button>
+                              )}
                               {hasSection ? (
                                 <>
                                   <Button
                                     variant="outline"
                                     size="sm"
+                                    leftIcon={<Edit2 className="h-3.5 w-3.5" />}
                                     onClick={() => editingCV && openSectionModal(section!, editingCV)}
-                                    className="gap-1"
                                   >
-                                    <Edit2 className="h-3.5 w-3.5" />
                                     Chỉnh sửa
                                   </Button>
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    className="h-7 w-7 text-rose-500 hover:bg-rose-50"
+                                    className="h-7 w-7 p-0 text-rose-500 hover:bg-rose-50"
                                     onClick={() => editingCV && handleDeleteSection(editingCV.id, type)}
                                     title="Xóa phần"
                                   >
@@ -1378,11 +1400,10 @@ export function CandidateCVPage() {
                                 <Button
                                   variant="primary"
                                   size="sm"
+                                  leftIcon={<Plus className="h-3.5 w-3.5" />}
                                   onClick={() => openSectionModal(undefined, editingCV || undefined)}
                                   disabled={editingCV?.sections && editingCV.sections.length >= 6}
-                                  className="gap-1"
                                 >
-                                  <Plus className="h-3.5 w-3.5" />
                                   Thêm
                                 </Button>
                               )}
@@ -1581,6 +1602,7 @@ export function CandidateCVPage() {
           section={aiDraftTarget.section}
           sectionTitle={aiDraftTarget.sectionTitle}
           projectId={aiDraftTarget.projectId}
+          projects={portfolioData?.data ?? []}
           targetPosition={editingCV?.targetPosition}
           currentText={aiDraftTarget.currentText}
           onClose={() => setAiDraftTarget(null)}

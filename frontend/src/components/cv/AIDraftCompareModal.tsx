@@ -30,12 +30,21 @@ interface JobOption {
   jobSkills?: JobSkillOption[];
 }
 
+interface ProjectOption {
+  id: string;
+  name: string;
+  role?: string;
+  description?: string;
+  techStack?: string;
+}
+
 interface AIDraftCompareModalProps {
   open: boolean;
   cvId: string;
   section: AIDraftSection;
   sectionTitle: string;
   projectId?: string | null;
+  projects?: ProjectOption[];
   targetPosition?: string | null;
   currentText: string;
   onClose: () => void;
@@ -94,6 +103,7 @@ export function AIDraftCompareModal({
   section,
   sectionTitle,
   projectId,
+  projects,
   targetPosition,
   currentText,
   onClose,
@@ -102,6 +112,7 @@ export function AIDraftCompareModal({
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
   const [selectedJobId, setSelectedJobId] = useState<string>("");
+  const [activeProjectId, setActiveProjectId] = useState<string>(projectId ?? "");
   const [activeDraft, setActiveDraft] = useState<AIDraftResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -185,21 +196,49 @@ export function AIDraftCompareModal({
     enabled: open && !!cvId,
   });
 
+  const sortedProjects = useMemo(() => {
+    const list = [...(projects ?? [])];
+    if (!targetPosition?.trim()) return list;
+    const tokens = targetPosition
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+    const scoreProj = (p: ProjectOption) => {
+      const hay = `${p.name || ""} ${p.role || ""} ${p.techStack || ""} ${p.description || ""}`.toLowerCase();
+      return tokens.reduce((acc, tk) => (hay.includes(tk) ? acc + 1 : acc), 0);
+    };
+    return list.sort((a, b) => scoreProj(b) - scoreProj(a));
+  }, [projects, targetPosition]);
+
+  const effectiveProjectId =
+    section === "PROJECT" ? activeProjectId || projectId || sortedProjects[0]?.id || null : null;
+
+  const activeProject = useMemo(
+    () => sortedProjects.find((p) => p.id === effectiveProjectId) ?? null,
+    [sortedProjects, effectiveProjectId],
+  );
+
+  const effectiveCurrentText =
+    section === "PROJECT" && activeProject ? activeProject.description || "" : currentText;
+
+  const effectiveTitle =
+    section === "PROJECT" && activeProject ? `Dự án: ${activeProject.name}` : sectionTitle;
+
   const filteredHistory = useMemo(
     () =>
       history.filter(
         (d) =>
           d.section === section &&
-          (section !== "PROJECT" || !projectId || d.projectId === projectId),
+          (section !== "PROJECT" || !effectiveProjectId || d.projectId === effectiveProjectId),
       ),
-    [history, section, projectId],
+    [history, section, effectiveProjectId],
   );
 
   const generateMutation = useMutation({
-    mutationFn: (jobId?: string) =>
+    mutationFn: ({ jobId, projId }: { jobId?: string; projId?: string | null }) =>
       createAIDraft(cvId, {
         section,
-        projectId: section === "PROJECT" ? projectId ?? null : null,
+        projectId: section === "PROJECT" ? (projId ?? effectiveProjectId ?? null) : null,
         jobId: jobId || null,
       }),
     onSuccess: (draft) => {
@@ -252,9 +291,11 @@ export function AIDraftCompareModal({
 
   useEffect(() => {
     if (open && cvId) {
+      const initialProjId = section === "PROJECT" ? projectId || sortedProjects[0]?.id || "" : "";
+      setActiveProjectId(initialProjId);
       setActiveDraft(null);
       setErrorMessage(null);
-      generateMutation.mutate(selectedJobId || undefined);
+      generateMutation.mutate({ jobId: selectedJobId || undefined, projId: initialProjId || null });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, cvId, section, projectId]);
@@ -273,7 +314,7 @@ export function AIDraftCompareModal({
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-lg font-semibold text-foreground">AI viết giúp: {sectionTitle}</h3>
+              <h3 className="text-lg font-semibold text-foreground">AI viết giúp: {effectiveTitle}</h3>
               <p className="text-xs text-muted">
                 Chỉ sử dụng dữ liệu đã xác thực từ hồ sơ của bạn (kỹ năng, dự án, thực tập, học vấn)
               </p>
@@ -291,8 +332,31 @@ export function AIDraftCompareModal({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4 flex-1">
-          {/* Optional target job selector */}
+          {/* Optional target job & project selector */}
           <div className="flex flex-wrap items-end gap-3 bg-slate-50 p-3 rounded-lg border border-border">
+            {section === "PROJECT" && sortedProjects.length > 0 && (
+              <div className="flex-1 min-w-[220px]">
+                <label className="block text-xs font-medium text-foreground mb-1">
+                  Chọn dự án (mặc định sát vị trí nhất)
+                </label>
+                <select
+                  value={effectiveProjectId ?? ""}
+                  onChange={(e) => {
+                    const nextProjId = e.target.value;
+                    setActiveProjectId(nextProjId);
+                    generateMutation.mutate({ jobId: selectedJobId || undefined, projId: nextProjId || null });
+                  }}
+                  disabled={isBusy}
+                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                >
+                  {sortedProjects.map((proj) => (
+                    <option key={proj.id} value={proj.id}>
+                      {proj.name} {proj.role ? `(${proj.role})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="flex-1 min-w-[220px]">
               <label className="block text-xs font-medium text-foreground mb-1">
                 Định hướng theo kỹ năng của JD (tùy chọn)
@@ -302,7 +366,7 @@ export function AIDraftCompareModal({
                 onChange={(e) => {
                   const nextId = e.target.value;
                   setSelectedJobId(nextId);
-                  generateMutation.mutate(nextId || undefined);
+                  generateMutation.mutate({ jobId: nextId || undefined, projId: effectiveProjectId });
                 }}
                 disabled={isBusy}
                 className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
@@ -330,7 +394,7 @@ export function AIDraftCompareModal({
                   </div>
                   {mySkillsRes?.data && matchedJobSkillsCount === 0 && (
                     <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
-                      Hồ sơ chưa có kỹ năng đã xác thực khớp với JD này — bản nháp chỉ dựa trên năng lực sẵn có. Bạn có thể chọn JD sát ngành hơn hoặc cập nhật thêm kỹ năng/dự án trước khi viết CV.
+                      Hồ sơ chưa có dự án khớp với JD này — bản nháp chỉ dựa trên năng lực sẵn có. Bạn có thể chọn JD sát ngành hơn hoặc cập nhật thêm dự án trước khi viết CV.
                     </p>
                   )}
                 </div>
@@ -340,7 +404,7 @@ export function AIDraftCompareModal({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => generateMutation.mutate(selectedJobId || undefined)}
+              onClick={() => generateMutation.mutate({ jobId: selectedJobId || undefined, projId: effectiveProjectId })}
               disabled={isBusy}
               leftIcon={
                 generateMutation.isPending ? (
@@ -377,7 +441,7 @@ export function AIDraftCompareModal({
                 <Badge variant="outline" size="sm">Bản gốc</Badge>
               </div>
               <div className="text-sm text-foreground/80 whitespace-pre-wrap flex-1 min-h-[160px]">
-                {currentText?.trim() ? currentText : <span className="text-muted italic">Chưa có nội dung</span>}
+                {effectiveCurrentText?.trim() ? effectiveCurrentText : <span className="text-muted italic">Chưa có nội dung</span>}
               </div>
             </div>
 
@@ -484,7 +548,7 @@ export function AIDraftCompareModal({
           <Button
             type="button"
             variant="outline"
-            onClick={() => generateMutation.mutate(selectedJobId || undefined)}
+            onClick={() => generateMutation.mutate({ jobId: selectedJobId || undefined, projId: effectiveProjectId })}
             disabled={isBusy}
             isLoading={generateMutation.isPending}
             leftIcon={<RefreshCw className="h-4 w-4" />}
