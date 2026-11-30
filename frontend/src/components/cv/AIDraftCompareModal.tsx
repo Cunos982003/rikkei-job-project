@@ -16,11 +16,18 @@ import { profileApi } from "../../api/endpoints/profile.api";
 import { candidateKeys } from "../../api/queryKeys";
 import { useAuthStore } from "../../store/useAuthStore";
 
+interface JobSkillOption {
+  skillId?: string;
+  skillName?: string;
+  required?: boolean;
+}
+
 interface JobOption {
   id: string;
   title: string;
   companyName?: string;
   requiredSkills?: string[];
+  jobSkills?: JobSkillOption[];
 }
 
 interface AIDraftCompareModalProps {
@@ -149,12 +156,28 @@ export function AIDraftCompareModal({
     return tokens;
   }, [mySkillsRes]);
 
+  const selectedJobSkills = useMemo<JobSkillOption[]>(() => {
+    if (!selectedJob) return [];
+    if (selectedJob.jobSkills && selectedJob.jobSkills.length > 0) {
+      return selectedJob.jobSkills;
+    }
+    return (selectedJob.requiredSkills ?? []).map((sk) => ({ skillName: sk, required: true }));
+  }, [selectedJob]);
+
+  const isJobSkillMatched = (js: JobSkillOption) => {
+    const nameMatch = js.skillName && verifiedSkillTokens.has(js.skillName.trim().toLowerCase());
+    const idMatch = js.skillId && verifiedSkillTokens.has(js.skillId.trim().toLowerCase());
+    return Boolean(nameMatch || idMatch);
+  };
+
   const matchedJobSkillsCount = useMemo(() => {
-    if (!selectedJob?.requiredSkills?.length || verifiedSkillTokens.size === 0) return 0;
-    return selectedJob.requiredSkills.filter((sk) =>
-      verifiedSkillTokens.has(sk.trim().toLowerCase()),
-    ).length;
-  }, [selectedJob, verifiedSkillTokens]);
+    if (selectedJobSkills.length === 0 || verifiedSkillTokens.size === 0) return 0;
+    return selectedJobSkills.filter((js) => {
+      const nameMatch = js.skillName && verifiedSkillTokens.has(js.skillName.trim().toLowerCase());
+      const idMatch = js.skillId && verifiedSkillTokens.has(js.skillId.trim().toLowerCase());
+      return Boolean(nameMatch || idMatch);
+    }).length;
+  }, [selectedJobSkills, verifiedSkillTokens]);
 
   const { data: history = [], refetch: refetchHistory } = useQuery({
     queryKey: ["ai-drafts", cvId],
@@ -291,15 +314,16 @@ export function AIDraftCompareModal({
                   </option>
                 ))}
               </select>
-              {selectedJob?.requiredSkills && selectedJob.requiredSkills.length > 0 && (
+              {selectedJobSkills.length > 0 && (
                 <div className="space-y-2 mt-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] text-muted">Kỹ năng JD ưu tiên:</span>
-                    {selectedJob.requiredSkills.map((sk) => {
-                      const isMatched = verifiedSkillTokens.has(sk.trim().toLowerCase());
+                    {selectedJobSkills.map((js, idx) => {
+                      const label = js.skillName || js.skillId || `Skill ${idx + 1}`;
+                      const isMatched = isJobSkillMatched(js);
                       return (
-                        <Badge key={sk} variant={isMatched ? "verified" : "outline"} size="sm">
-                          {sk}
+                        <Badge key={`${label}-${idx}`} variant={isMatched ? "verified" : "outline"} size="sm">
+                          {label}
                         </Badge>
                       );
                     })}

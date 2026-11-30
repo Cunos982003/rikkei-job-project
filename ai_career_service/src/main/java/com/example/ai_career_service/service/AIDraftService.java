@@ -89,10 +89,14 @@ public class AIDraftService {
     private GeneratedDraft generate(AIDraftRequest request, JsonNode inputSnapshot) {
         String sectionGuidance = switch (request.section()) {
             case SUMMARY -> """
-                    Hướng dẫn viết SUMMARY (4-5 câu súc tích, chuyên nghiệp):
+                    Hướng dẫn viết SUMMARY (3-5 câu súc tích, chuyên nghiệp, tùy theo lượng dữ liệu có sẵn):
                     - Câu 1: Nêu định vị chuyên môn dựa trên headline và nền tảng học vấn (education) nếu có.
-                    - Câu 2-3: Nếu có matchedSkills, hãy ưu tiên nhấn mạnh các kỹ năng trùng khớp đó gắn liền với tên dự án (projects) hoặc đề tài/đầu việc thực tập (internships, tasks) cụ thể trong dữ liệu. Nếu matchedSkills rỗng nhưng có jobSkills, hãy tập trung vào các kỹ năng đã xác thực (verifiedSkills) và kinh nghiệm thực chiến gần nhất trong hồ sơ.
-                    - Câu 4-5: Nếu có targetJobTitle, thể hiện định hướng đóng góp cho vị trí đó bằng đúng năng lực thực tế có trong hồ sơ (tuyệt đối không khẳng định đã có kinh nghiệm ở công nghệ không nằm trong hồ sơ).""";
+                    - Câu 2-3:
+                      + Nếu có matchedSkills: ưu tiên nhấn mạnh các kỹ năng trùng khớp đó gắn liền với tên dự án (projects) hoặc đề tài/đầu việc thực tập (internships, tasks) cụ thể trong dữ liệu.
+                      + Nếu matchedSkills rỗng nhưng có jobSkills: tập trung vào các kỹ năng đã xác thực (verifiedSkills) và kinh nghiệm thực chiến gần nhất trong hồ sơ.
+                      + Nếu không có jobSkills: tóm tắt các kỹ năng đã xác thực (verifiedSkills) nổi bật nhất cùng dự án/thực tập thực tế.
+                    - Câu 4 (nếu có dữ liệu): Nêu ngắn gọn dự án tiêu biểu (projects) hoặc kết quả cụ thể có trong dữ liệu (như điểm thực tập finalScore, acceptedScore, GPA nếu có); không tự thêm thành tích ngoài JSON.
+                    - Câu cuối (nếu có targetJobTitle): Thể hiện định hướng đóng góp cho vị trí đó bằng đúng năng lực thực tế có trong hồ sơ (tuyệt đối không khẳng định đã có kinh nghiệm ở công nghệ không nằm trong hồ sơ).""";
             case PROJECT -> """
                     Hướng dẫn viết PROJECT (4-5 câu rõ ràng, tập trung đóng góp thực tế):
                     - Nêu rõ tên dự án (name) và vai trò đảm nhiệm (role) từ dữ liệu projects.
