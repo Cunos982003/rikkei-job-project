@@ -7,7 +7,7 @@ import {
   Building2,
   MapPin,
   Clock,
-  Sparkles,
+  ClipboardCheck,
   Send,
   CheckCircle2,
   ArrowLeft,
@@ -431,7 +431,7 @@ export function CandidateSavedJobsPage() {
                         variant="outline"
                         size="sm"
                         onClick={() => setAnalyzingJob(job)}
-                        leftIcon={<Sparkles className="h-3.5 w-3.5 text-primary" />}
+                        leftIcon={<ClipboardCheck className="h-3.5 w-3.5 text-primary" />}
                         className="text-xs"
                       >
                         Phân tích năng lực

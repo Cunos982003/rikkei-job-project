@@ -198,28 +198,50 @@ public class InternalCvDraftController {
 
     private List<Map<String, Object>> loadInternships(UUID userId) {
         String sql = """
-                SELECT i.id, i.batch_name, i.topic_name, i.group_name, i.start_date, i.end_date, i.final_score,
-                       COALESCE((
-                           SELECT json_agg(json_build_object('title', t.title, 'acceptedScore', t.accepted_score))
-                           FROM internship_tasks t
-                           WHERE t.internship_id = i.id
-                       ), '[]'::json) AS tasks
+                SELECT i.id, i.batch_name, i.topic_name, i.group_name, i.start_date, i.end_date, i.final_score
                 FROM internships i
                 WHERE i.user_id = ?
                 ORDER BY i.start_date DESC NULLS LAST
                 """;
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, userId);
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> internshipIds = rows.stream()
+                .map(r -> (UUID) r.get("id"))
+                .filter(Objects::nonNull)
+                .toList();
+
+        Map<UUID, List<Map<String, Object>>> tasksByInternship = new HashMap<>();
+        if (!internshipIds.isEmpty()) {
+            String placeholders = internshipIds.stream().map(id -> "?").collect(Collectors.joining(","));
+            String taskSql = "SELECT internship_id, title, accepted_score FROM internship_tasks "
+                    + "WHERE internship_id IN (" + placeholders + ") ORDER BY accepted_at";
+            List<Map<String, Object>> taskRows = jdbcTemplate.queryForList(taskSql, internshipIds.toArray());
+            for (Map<String, Object> taskRow : taskRows) {
+                UUID iid = (UUID) taskRow.get("internship_id");
+                if (iid != null) {
+                    Map<String, Object> t = new LinkedHashMap<>();
+                    t.put("title", taskRow.get("title"));
+                    t.put("acceptedScore", taskRow.get("accepted_score"));
+                    tasksByInternship.computeIfAbsent(iid, k -> new ArrayList<>()).add(t);
+                }
+            }
+        }
+
         List<Map<String, Object>> result = new ArrayList<>(rows.size());
         for (Map<String, Object> row : rows) {
+            UUID id = (UUID) row.get("id");
             Map<String, Object> item = new LinkedHashMap<>();
-            item.put("id", row.get("id") != null ? row.get("id").toString() : null);
+            item.put("id", id != null ? id.toString() : null);
             item.put("batchName", row.get("batch_name"));
             item.put("topicName", row.get("topic_name"));
             item.put("groupName", row.get("group_name"));
             item.put("startDate", row.get("start_date") != null ? row.get("start_date").toString() : null);
             item.put("endDate", row.get("end_date") != null ? row.get("end_date").toString() : null);
             item.put("finalScore", row.get("final_score"));
-            item.put("tasks", row.get("tasks"));
+            item.put("tasks", id != null ? tasksByInternship.getOrDefault(id, List.of()) : List.of());
             result.add(item);
         }
         return result;
