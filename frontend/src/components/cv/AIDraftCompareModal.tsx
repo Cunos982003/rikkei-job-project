@@ -12,22 +12,11 @@ import {
   type AIDraftSection,
 } from "../../api/endpoints/aiDraft.api";
 import { api } from "../../api/client";
-import { profileApi } from "../../api/endpoints/profile.api";
-import { candidateKeys } from "../../api/queryKeys";
-import { useAuthStore } from "../../store/useAuthStore";
-
-interface JobSkillOption {
-  skillId?: string;
-  skillName?: string;
-  required?: boolean;
-}
 
 interface JobOption {
   id: string;
   title: string;
   companyName?: string;
-  requiredSkills?: string[];
-  jobSkills?: JobSkillOption[];
 }
 
 interface ProjectOption {
@@ -110,7 +99,6 @@ export function AIDraftCompareModal({
   onAccepted,
 }: AIDraftCompareModalProps) {
   const queryClient = useQueryClient();
-  const { user } = useAuthStore();
   const [activeProjectId, setActiveProjectId] = useState<string>(projectId ?? "");
   const [activeDraft, setActiveDraft] = useState<AIDraftResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -155,48 +143,6 @@ export function AIDraftCompareModal({
   }, [jobsData, targetPosition]);
 
   const effectiveJobId = matchedJobByTargetPosition?.id ?? undefined;
-  const selectedJob = matchedJobByTargetPosition;
-
-  const { data: mySkillsRes } = useQuery({
-    queryKey: candidateKeys.skills.byUser(user?.id),
-    queryFn: () => profileApi.getMySkills(),
-    enabled: open && Boolean(user?.id),
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const verifiedSkillTokens = useMemo(() => {
-    const tokens = new Set<string>();
-    for (const sk of mySkillsRes?.data ?? []) {
-      if (sk.verifiedScore != null) {
-        if (sk.skillName) tokens.add(sk.skillName.trim().toLowerCase());
-        if (sk.skillCode) tokens.add(sk.skillCode.trim().toLowerCase());
-      }
-    }
-    return tokens;
-  }, [mySkillsRes]);
-
-  const selectedJobSkills = useMemo<JobSkillOption[]>(() => {
-    if (!selectedJob) return [];
-    if (selectedJob.jobSkills && selectedJob.jobSkills.length > 0) {
-      return selectedJob.jobSkills;
-    }
-    return (selectedJob.requiredSkills ?? []).map((sk) => ({ skillName: sk, required: true }));
-  }, [selectedJob]);
-
-  const isJobSkillMatched = (js: JobSkillOption) => {
-    const nameMatch = js.skillName && verifiedSkillTokens.has(js.skillName.trim().toLowerCase());
-    const idMatch = js.skillId && verifiedSkillTokens.has(js.skillId.trim().toLowerCase());
-    return Boolean(nameMatch || idMatch);
-  };
-
-  const matchedJobSkillsCount = useMemo(() => {
-    if (selectedJobSkills.length === 0 || verifiedSkillTokens.size === 0) return 0;
-    return selectedJobSkills.filter((js) => {
-      const nameMatch = js.skillName && verifiedSkillTokens.has(js.skillName.trim().toLowerCase());
-      const idMatch = js.skillId && verifiedSkillTokens.has(js.skillId.trim().toLowerCase());
-      return Boolean(nameMatch || idMatch);
-    }).length;
-  }, [selectedJobSkills, verifiedSkillTokens]);
 
   const { data: history = [], refetch: refetchHistory } = useQuery({
     queryKey: ["ai-drafts", cvId],
@@ -340,8 +286,8 @@ export function AIDraftCompareModal({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4 flex-1">
-          {/* Target position & project selector */}
-          <div className="flex flex-wrap items-end gap-3 bg-slate-50 p-3 rounded-lg border border-border">
+          {/* Project selector & actions */}
+          <div className="flex flex-wrap items-end justify-between gap-3 bg-slate-50 p-3 rounded-lg border border-border">
             {section === "PROJECT" && sortedProjects.length > 0 && (
               <div className="flex-1 min-w-[220px]">
                 <label className="block text-xs font-medium text-foreground mb-1">
@@ -365,60 +311,33 @@ export function AIDraftCompareModal({
                 </select>
               </div>
             )}
-            <div className="flex-1 min-w-[220px] space-y-1.5">
-              <span className="block text-xs font-medium text-foreground">
-                Định hướng theo vị trí mục tiêu
-              </span>
-              <div className="rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground font-medium">
-                {targetPosition?.trim() || "Chưa thiết lập vị trí mục tiêu"}
-              </div>
-              {selectedJobSkills.length > 0 && (
-                <div className="space-y-2 mt-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-muted">Kỹ năng vị trí ưu tiên:</span>
-                    {selectedJobSkills.map((js, idx) => {
-                      const label = js.skillName || js.skillId || `Skill ${idx + 1}`;
-                      const isMatched = isJobSkillMatched(js);
-                      return (
-                        <Badge key={`${label}-${idx}`} variant={isMatched ? "verified" : "outline"} size="sm">
-                          {label}
-                        </Badge>
-                      );
-                    })}
-                  </div>
-                  {mySkillsRes?.data && matchedJobSkillsCount === 0 && (
-                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
-                      Hồ sơ chưa có dự án khớp với vị trí này — bản nháp chỉ dựa trên năng lực sẵn có. Bạn có thể chọn vị trí sát ngành hơn hoặc cập nhật thêm dự án trước khi viết CV.
-                    </p>
-                  )}
-                </div>
-              )}
+            <div className="ml-auto flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => generateMutation.mutate({ jobId: effectiveJobId, projId: effectiveProjectId })}
+                disabled={isBusy}
+                leftIcon={
+                  generateMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" />
+                  )
+                }
+              >
+                Viết lại
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowHistory((prev) => !prev)}
+                leftIcon={<History className="h-4 w-4" />}
+              >
+                Lịch sử ({filteredHistory.length})
+              </Button>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => generateMutation.mutate({ jobId: effectiveJobId, projId: effectiveProjectId })}
-              disabled={isBusy}
-              leftIcon={
-                generateMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4" />
-                )
-              }
-            >
-              Viết lại
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowHistory((prev) => !prev)}
-              leftIcon={<History className="h-4 w-4" />}
-            >
-              Lịch sử ({filteredHistory.length})
-            </Button>
           </div>
 
           {errorMessage && (

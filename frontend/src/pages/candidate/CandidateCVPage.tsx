@@ -334,6 +334,23 @@ export function CandidateCVPage() {
     },
   });
 
+  const quickUpdateTargetPositionMutation = useMutation({
+    mutationFn: ({ cvId, data }: { cvId: string; data: UpdateCVRequest }) => updateCV(cvId, data),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.all() });
+      if (response.data) {
+        setEditingCV(prev => prev ? { ...prev, ...response.data } : null);
+        refetchPreview();
+      }
+    },
+    onError: (error: { response?: { data?: { message?: string } } }) => {
+      setErrors(prev => ({
+        ...prev,
+        targetPosition: error?.response?.data?.message || "Cập nhật vị trí mục tiêu thất bại",
+      }));
+    },
+  });
+
   const deleteCVMutation = useMutation({
     mutationFn: (cvId: string) => deleteCV(cvId),
     onSuccess: () => {
@@ -1183,8 +1200,26 @@ export function CandidateCVPage() {
                                 key={pos}
                                 type="button"
                                 onClick={() => {
-                                  setCvForm({ ...cvForm, targetPosition: pos });
+                                  setCvForm((prev) => ({ ...prev, targetPosition: pos }));
+                                  setErrors((prev) => {
+                                    if (!prev.targetPosition) return prev;
+                                    const next = { ...prev };
+                                    delete next.targetPosition;
+                                    return next;
+                                  });
                                   setIsTargetPositionOpen(false);
+                                  if (editingCV?.id && pos !== (editingCV.targetPosition || "")) {
+                                    setEditingCV((prev) => (prev ? { ...prev, targetPosition: pos } : null));
+                                    quickUpdateTargetPositionMutation.mutate({
+                                      cvId: editingCV.id,
+                                      data: {
+                                        title: cvForm.title.trim() || editingCV.title,
+                                        targetPosition: pos,
+                                        template: cvForm.template || editingCV.template || "RIKKEI_STANDARD",
+                                        isPublic: cvForm.isPublic,
+                                      },
+                                    });
+                                  }
                                 }}
                                 className={`w-full text-left px-3 py-2 text-sm transition-colors flex items-center justify-between ${
                                   isSelected
@@ -1765,7 +1800,7 @@ export function CandidateCVPage() {
           sectionTitle={aiDraftTarget.sectionTitle}
           projectId={aiDraftTarget.projectId}
           projects={portfolioData?.data ?? []}
-          targetPosition={editingCV?.targetPosition}
+          targetPosition={cvForm.targetPosition || editingCV?.targetPosition}
           currentText={aiDraftTarget.currentText}
           onClose={() => setAiDraftTarget(null)}
           onAccepted={() => {
