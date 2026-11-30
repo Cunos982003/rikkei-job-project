@@ -122,5 +122,88 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
             throw new BadGatewayException("Dịch vụ hồ sơ ứng viên tạm thời không khả dụng");
         }
     }
+
+    @Override
+    public List<UUID> getPublicCandidateUserIds() {
+        try {
+            RestClient.RequestHeadersSpec<?> spec = restClient.get()
+                    .uri("/api/v1/profiles/internal/public-user-ids")
+                    .accept(MediaType.APPLICATION_JSON);
+
+            String authHeader = getAuthorizationHeader();
+            if (authHeader != null) {
+                spec = spec.header(HttpHeaders.AUTHORIZATION, authHeader);
+            }
+
+            String responseBody = spec.retrieve()
+                    .body(String.class);
+
+            if (responseBody == null || responseBody.isBlank()) return List.of();
+            JsonNode root = objectMapper.readTree(responseBody);
+            JsonNode dataNode = root.has("data") ? root.get("data") : root;
+            if (dataNode == null || !dataNode.isArray()) return List.of();
+
+            List<UUID> ids = new ArrayList<>();
+            for (JsonNode item : dataNode) {
+                ids.add(UUID.fromString(item.asText()));
+            }
+            return ids;
+        } catch (Exception ex) {
+            log.error("Failed to fetch public candidate user IDs from profile-service: {}", ex.getMessage());
+            return List.of();
+        }
+    }
+
+    @Override
+    public List<com.example.jobservice.match.dto.CandidateSummaryDto> getBatchSummaries(List<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) return List.of();
+        try {
+            RestClient.RequestBodySpec spec = restClient.post()
+                    .uri("/api/v1/profiles/internal/batch-summary")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON);
+
+            String authHeader = getAuthorizationHeader();
+            if (authHeader != null) {
+                spec = spec.header(HttpHeaders.AUTHORIZATION, authHeader);
+            }
+
+            String responseBody = spec.body(userIds)
+                    .retrieve()
+                    .body(String.class);
+
+            if (responseBody == null || responseBody.isBlank()) return List.of();
+            JsonNode root = objectMapper.readTree(responseBody);
+            JsonNode dataNode = root.has("data") ? root.get("data") : root;
+            if (dataNode == null || !dataNode.isArray()) return List.of();
+
+            List<com.example.jobservice.match.dto.CandidateSummaryDto> dtos = new ArrayList<>();
+            for (JsonNode item : dataNode) {
+                UUID uid = item.hasNonNull("userId") ? UUID.fromString(item.get("userId").asText()) : null;
+                String fn = item.hasNonNull("fullName") ? item.get("fullName").asText() : "";
+                String hl = item.hasNonNull("headline") ? item.get("headline").asText() : null;
+                String av = item.hasNonNull("avatarUrl") ? item.get("avatarUrl").asText() : null;
+                String pr = item.hasNonNull("program") ? item.get("program").asText() : null;
+                Integer sc = item.hasNonNull("overallScore") ? item.get("overallScore").asInt() : 0;
+
+                List<com.example.jobservice.match.dto.CandidateSummaryDto.SkillItemDto> skills = new ArrayList<>();
+                if (item.has("skills") && item.get("skills").isArray()) {
+                    for (JsonNode sk : item.get("skills")) {
+                        skills.add(new com.example.jobservice.match.dto.CandidateSummaryDto.SkillItemDto(
+                                sk.hasNonNull("name") ? sk.get("name").asText() : "",
+                                sk.hasNonNull("score") ? sk.get("score").asInt() : 0,
+                                sk.hasNonNull("level") ? sk.get("level").asText() : null,
+                                sk.hasNonNull("verified") && sk.get("verified").asBoolean()
+                        ));
+                    }
+                }
+                dtos.add(new com.example.jobservice.match.dto.CandidateSummaryDto(uid, fn, hl, av, pr, sc, skills));
+            }
+            return dtos;
+        } catch (Exception ex) {
+            log.error("Failed to fetch batch summaries from profile-service: {}", ex.getMessage());
+            return List.of();
+        }
+    }
 }
 

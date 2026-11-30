@@ -2,8 +2,11 @@ package com.example.authservice;
 
 import com.example.authservice.client.lms.LmsClient;
 import com.example.authservice.client.lms.LmsUserResponse;
+import com.example.authservice.dto.ForgotPasswordRequest;
 import com.example.authservice.dto.LoginRequest;
+import com.example.authservice.dto.ResetPasswordRequest;
 import com.example.authservice.dto.SsoRequest;
+import com.example.authservice.entity.PasswordResetToken;
 import com.example.authservice.entity.UsedSsoTicket;
 import com.example.authservice.entity.User;
 import com.example.authservice.entity.UserStatus;
@@ -13,6 +16,9 @@ import com.example.authservice.metrics.AuthEndpoint;
 import com.example.authservice.metrics.AuthMetricsService;
 import com.example.authservice.metrics.AuthReason;
 import com.example.authservice.metrics.AuthResult;
+import com.example.authservice.metrics.PasswordResetReason;
+import com.example.authservice.metrics.SsoTicketErrorReason;
+import com.example.authservice.repository.PasswordResetTokenRepository;
 import com.example.authservice.repository.UsedSsoTicketRepository;
 import com.example.authservice.repository.UserRepository;
 import com.example.authservice.service.EmailService;
@@ -32,6 +38,9 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
@@ -60,6 +69,9 @@ class AuthMetricsIntegrationTest {
     private UsedSsoTicketRepository usedSsoTicketRepository;
 
     @Autowired
+    private PasswordResetTokenRepository passwordResetTokenRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -84,7 +96,22 @@ class AuthMetricsIntegrationTest {
                 .apply(SecurityMockMvcConfigurers.springSecurity())
                 .build();
         usedSsoTicketRepository.deleteAll();
+        passwordResetTokenRepository.deleteAll();
         userRepository.deleteAll();
+    }
+
+    private String hashToken(String token) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(token.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : hash) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private User createActiveUser(String email, String role) {
@@ -293,5 +320,177 @@ class AuthMetricsIntegrationTest {
         assertThat(body).doesNotContain("haikhac");
         assertThat(body).doesNotContain("Nguyen Van");
         assertThat(body).doesNotContain("Metrics User");
+    }
+
+    // =========================================================================
+    // AUTH-02: METRICS SSO TICKET ERRORS & PASSWORD RESET
+    // =========================================================================
+
+    @Test
+    @DisplayName("AUTH-02 AC: Lỗi vé SSO hết hạn tăng counter sso_ticket_errors_total{reason=expired}")
+    void testSsoTicketErrorExpiredMetric() throws Exception {
+        String ticket = "ticket-expired-auth02";
+        when(lmsClient.verifyTicket(eq(ticket))).thenReturn(new LmsUserResponse(
+                "lms-auth02-exp",
+                "student-exp@rikkei.edu.vn",
+                "Student Exp",
+                "CANDIDATE",
+                Instant.now().minus(10, ChronoUnit.MINUTES).toString()
+        ));
+
+        double initialCount = authMetricsService.getSsoTicketErrorCount(SsoTicketErrorReason.EXPIRED);
+
+        mockMvc.perform(post("/api/v1/auth/sso")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SsoRequest(ticket))))
+                .andExpect(status().isUnauthorized());
+
+        double newCount = authMetricsService.getSsoTicketErrorCount(SsoTicketErrorReason.EXPIRED);
+        assertThat(newCount).isEqualTo(initialCount + 1.0);
+    }
+
+    @Test
+    @DisplayName("AUTH-02 AC: Lỗi vé SSO không hợp lệ / sai chữ ký tăng counter sso_ticket_errors_total{reason=bad_signature}")
+    void testSsoTicketErrorBadSignatureInvalidTicket() throws Exception {
+        String ticket = "ticket-bad-signature-auth02";
+        when(lmsClient.verifyTicket(eq(ticket))).thenThrow(new SsoException(ErrorCode.TICKET_INVALID, "Bad signature / invalid"));
+
+        double initialCount = authMetricsService.getSsoTicketErrorCount(SsoTicketErrorReason.BAD_SIGNATURE);
+
+        mockMvc.perform(post("/api/v1/auth/sso")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SsoRequest(ticket))))
+                .andExpect(status().isBadRequest());
+
+        double newCount = authMetricsService.getSsoTicketErrorCount(SsoTicketErrorReason.BAD_SIGNATURE);
+        assertThat(newCount).isEqualTo(initialCount + 1.0);
+    }
+
+    @Test
+    @DisplayName("AUTH-02 AC: Lỗi vé SSO đã sử dụng (Replay) tăng counter sso_ticket_errors_total{reason=bad_signature}")
+    void testSsoTicketErrorBadSignatureReplay() throws Exception {
+        String ticket = "ticket-replayed-auth02";
+        usedSsoTicketRepository.save(new UsedSsoTicket(ticket, Instant.now()));
+
+        double initialCount = authMetricsService.getSsoTicketErrorCount(SsoTicketErrorReason.BAD_SIGNATURE);
+
+        mockMvc.perform(post("/api/v1/auth/sso")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SsoRequest(ticket))))
+                .andExpect(status().isUnauthorized());
+
+        double newCount = authMetricsService.getSsoTicketErrorCount(SsoTicketErrorReason.BAD_SIGNATURE);
+        assertThat(newCount).isEqualTo(initialCount + 1.0);
+    }
+
+    @Test
+    @DisplayName("AUTH-02 AC: Lỗi Mock LMS không thể truy cập / timeout tăng counter sso_ticket_errors_total{reason=lms_unreachable}")
+    void testSsoTicketErrorLmsUnreachable() throws Exception {
+        String ticket = "ticket-unreachable-auth02";
+        when(lmsClient.verifyTicket(eq(ticket))).thenThrow(new SsoException(ErrorCode.EXTERNAL_UNAVAILABLE, "Mock LMS service is unavailable or timed out"));
+
+        double initialCount = authMetricsService.getSsoTicketErrorCount(SsoTicketErrorReason.LMS_UNREACHABLE);
+
+        mockMvc.perform(post("/api/v1/auth/sso")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SsoRequest(ticket))))
+                .andExpect(status().isServiceUnavailable());
+
+        double newCount = authMetricsService.getSsoTicketErrorCount(SsoTicketErrorReason.LMS_UNREACHABLE);
+        assertThat(newCount).isEqualTo(initialCount + 1.0);
+    }
+
+    @Test
+    @DisplayName("AUTH-02: Yêu cầu reset password tăng counter auth_password_reset_requests_total")
+    void testPasswordResetRequestCounter() throws Exception {
+        createActiveUser("reset-req@rikkei.vn", "ROLE_HR");
+        double initialCount = authMetricsService.getPasswordResetRequestsCount();
+
+        mockMvc.perform(post("/api/v1/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ForgotPasswordRequest("reset-req@rikkei.vn"))))
+                .andExpect(status().isOk());
+
+        double newCount = authMetricsService.getPasswordResetRequestsCount();
+        assertThat(newCount).isEqualTo(initialCount + 1.0);
+    }
+
+    @Test
+    @DisplayName("AUTH-02: Hoàn tất reset password thành công tăng counter auth_password_reset_completions_total{result=success, reason=none}")
+    void testPasswordResetCompletionSuccessCounter() throws Exception {
+        User user = createActiveUser("reset-ok@rikkei.vn", "ROLE_HR");
+        String rawToken = "valid-reset-token-1234567890abcdef";
+        String tokenHash = hashToken(rawToken);
+        Instant now = Instant.now();
+        passwordResetTokenRepository.save(new PasswordResetToken(user.getId(), tokenHash, now.plus(Duration.ofMinutes(30)), now));
+
+        double initialSuccessCount = authMetricsService.getPasswordResetCompletionsCount(AuthResult.SUCCESS, PasswordResetReason.NONE);
+
+        mockMvc.perform(post("/api/v1/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ResetPasswordRequest(rawToken, "NewValidPass123@"))))
+                .andExpect(status().isOk());
+
+        double newSuccessCount = authMetricsService.getPasswordResetCompletionsCount(AuthResult.SUCCESS, PasswordResetReason.NONE);
+        assertThat(newSuccessCount).isEqualTo(initialSuccessCount + 1.0);
+    }
+
+    @Test
+    @DisplayName("AUTH-02: Hoàn tất reset password thất bại do token hết hạn tăng counter result=failure, reason=expired_token")
+    void testPasswordResetCompletionExpiredTokenCounter() throws Exception {
+        User user = createActiveUser("reset-exp@rikkei.vn", "ROLE_HR");
+        String rawToken = "expired-reset-token-1234567890abcdef";
+        String tokenHash = hashToken(rawToken);
+        Instant past = Instant.now().minus(Duration.ofMinutes(45));
+        passwordResetTokenRepository.save(new PasswordResetToken(user.getId(), tokenHash, past.plus(Duration.ofMinutes(30)), past));
+
+        double initialFailureCount = authMetricsService.getPasswordResetCompletionsCount(AuthResult.FAILURE, PasswordResetReason.EXPIRED_TOKEN);
+
+        mockMvc.perform(post("/api/v1/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ResetPasswordRequest(rawToken, "NewValidPass123@"))))
+                .andExpect(status().isBadRequest());
+
+        double newFailureCount = authMetricsService.getPasswordResetCompletionsCount(AuthResult.FAILURE, PasswordResetReason.EXPIRED_TOKEN);
+        assertThat(newFailureCount).isEqualTo(initialFailureCount + 1.0);
+    }
+
+    @Test
+    @DisplayName("AUTH-02: Hoàn tất reset password thất bại do token không hợp lệ tăng counter result=failure, reason=invalid_token")
+    void testPasswordResetCompletionInvalidTokenCounter() throws Exception {
+        double initialFailureCount = authMetricsService.getPasswordResetCompletionsCount(AuthResult.FAILURE, PasswordResetReason.INVALID_TOKEN);
+
+        mockMvc.perform(post("/api/v1/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ResetPasswordRequest("non-existent-token", "NewValidPass123@"))))
+                .andExpect(status().isBadRequest());
+
+        double newFailureCount = authMetricsService.getPasswordResetCompletionsCount(AuthResult.FAILURE, PasswordResetReason.INVALID_TOKEN);
+        assertThat(newFailureCount).isEqualTo(initialFailureCount + 1.0);
+    }
+
+    @Test
+    @DisplayName("AUTH-02 AC: /actuator/prometheus xuất đủ metrics sso_ticket_errors_total, auth_password_reset_* và tuyệt đối KHÔNG chứa token hay PII")
+    void testPrometheusScrapeAuth02MetricsAndNoTokenPii() throws Exception {
+        testSsoTicketErrorExpiredMetric();
+        testPasswordResetRequestCounter();
+
+        MvcResult result = mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String body = result.getResponse().getContentAsString();
+
+        // 1. Kiểm tra tồn tại metric sso_ticket_errors_total
+        assertThat(body).contains("sso_ticket_errors_total");
+        assertThat(body).contains("reason=\"expired\"");
+
+        // 2. Kiểm tra tồn tại metric auth_password_reset_requests_total
+        assertThat(body).contains("auth_password_reset_requests_total");
+
+        // 3. Kiểm tra bảo mật PII & Tokens: Tuyệt đối không chứa token hay secret
+        assertThat(body).doesNotContain("ticket-expired-auth02");
+        assertThat(body).doesNotContain("valid-reset-token");
+        assertThat(body).doesNotContain("NewValidPass123@");
     }
 }

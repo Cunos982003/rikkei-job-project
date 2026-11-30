@@ -20,6 +20,9 @@ public interface CandidateProfileRepository extends JpaRepository<CandidateProfi
     List<CandidateProfile> findByVisibility(Visibility visibility);
     Page<CandidateProfile> findByVisibility(Visibility visibility, Pageable pageable);
 
+    @Query("SELECT p.userId FROM CandidateProfile p WHERE p.visibility = :visibility")
+    List<UUID> findUserIdsByVisibility(@Param("visibility") Visibility visibility);
+
     @Query("SELECT p FROM CandidateProfile p WHERE p.visibility = :visibility " +
            "AND (:q IS NULL OR :q = '' OR LOWER(p.fullName) LIKE LOWER(CONCAT('%', :q, '%')) " +
            "    OR LOWER(p.email) LIKE LOWER(CONCAT('%', :q, '%'))) " +

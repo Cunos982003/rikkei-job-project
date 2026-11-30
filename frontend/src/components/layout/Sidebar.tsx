@@ -38,6 +38,7 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
     groupTitle: "Ứng Viên & Học Viên",
     items: [
       { title: "Hồ sơ kỹ năng", path: "/candidate/profile", icon: Award },
+      { title: "CV của tôi", path: "/candidate/cv", icon: FileText },
       { title: "Cơ hội việc làm", path: "/candidate/jobs", icon: Briefcase },
       { title: "AI Career", path: "/candidate/career", icon: Sparkles },
       { title: "Đơn ứng tuyển của tôi", path: "/candidate/recruitments", icon: FileText },
@@ -111,6 +112,7 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
       { title: "Quản lý Huy hiệu", path: "/admin/badges", icon: Award },
       { title: "Báo sai bằng chứng", path: "/admin/overrides", icon: AlertOctagon },
       { title: "Nhật ký Audit Log", path: "/admin/audit-logs", icon: ShieldCheck },
+      { title: "Đồng bộ dữ liệu", path: "/staff/sync", icon: RefreshCw },
     ],
   },
 };

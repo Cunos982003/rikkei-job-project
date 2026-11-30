@@ -1,0 +1,423 @@
+import { useState, useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  Search,
+  Briefcase,
+  Award,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  User,
+  GraduationCap,
+  Sparkles,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+} from "lucide-react";
+import { hrJobsApi, type JobListItem } from "../../api/endpoints/hrJobs.api";
+import { matchApi, type MatchedCandidateCard } from "../../api/endpoints/match.api";
+import { useDebounce } from "../../hooks/useDebounce";
+import { Button } from "../../components/common/Button";
+import { Card, CardContent } from "../../components/common/Card";
+import { Skeleton } from "../../components/feedback/Skeleton";
+
+export function HrCandidatesPage() {
+  const [selectedJobId, setSelectedJobId] = useState<string>("");
+  const [searchInput, setSearchInput] = useState<string>("");
+  const [page, setPage] = useState<number>(0);
+  const [pageSize] = useState<number>(20);
+  const [responseTimeMs, setResponseTimeMs] = useState<number | null>(null);
+
+  const debouncedKeyword = useDebounce(searchInput, 300);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  // 1. Lấy danh sách việc làm đã duyệt (APPROVED) của HR
+  const { data: jobsData, isLoading: isLoadingJobs } = useQuery({
+    queryKey: ["hr-my-jobs-approved"],
+    queryFn: async () => {
+      const res = await hrJobsApi.getMyJobs({ status: "APPROVED", size: 50 });
+      return res.data?.items || [];
+    },
+  });
+
+  const jobsList: JobListItem[] = Array.isArray(jobsData) ? jobsData : [];
+
+  // Tự động chọn JD đầu tiên nếu có
+  useEffect(() => {
+    if (jobsList.length > 0 && !selectedJobId) {
+      setSelectedJobId(jobsList[0].id);
+    }
+  }, [jobsList, selectedJobId]);
+
+  // Reset về trang 0 khi thay đổi từ khoá hoặc đổi JD
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedKeyword, selectedJobId]);
+
+  // 2. Tìm kiếm ứng viên theo JD được chọn
+  const {
+    data: candidatesData,
+    isLoading: isLoadingCandidates,
+    isFetching: isFetchingCandidates,
+  } = useQuery({
+    queryKey: ["matched-candidates", selectedJobId, page, pageSize, debouncedKeyword],
+    queryFn: async () => {
+      if (!selectedJobId) {
+        return { items: [], page: 0, size: pageSize, totalElements: 0, totalPages: 0 };
+      }
+
+      // Hủy bỏ request trước đó nếu còn đang chờ (anti race-condition & debounce cancel)
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      const t0 = performance.now();
+      try {
+        const res = await matchApi.searchCandidatesByJob(
+          selectedJobId,
+          {
+            page,
+            size: pageSize,
+            keyword: debouncedKeyword.trim() || undefined,
+          },
+          controller.signal
+        );
+        const t1 = performance.now();
+        setResponseTimeMs(Math.round(t1 - t0));
+        return (
+          res.data || { items: [], page: 0, size: pageSize, totalElements: 0, totalPages: 0 }
+        );
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name === "CanceledError" || (err as { name?: string })?.name === "AbortError") {
+          return null;
+        }
+        throw err;
+      }
+    },
+    enabled: Boolean(selectedJobId),
+  });
+
+  const candidatesList: MatchedCandidateCard[] = candidatesData?.items || [];
+  const totalElements = candidatesData?.totalElements || 0;
+  const totalPages = candidatesData?.totalPages || 0;
+
+  const currentJob = jobsList.find((j) => j.id === selectedJobId);
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Tiêu đề */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
+            <Sparkles className="h-6 w-6 text-primary" />
+            Tìm ứng viên theo JD (AI Match)
+          </h1>
+          <p className="text-sm text-muted mt-1">
+            Xếp hạng ứng viên công khai phù hợp nhất theo điểm kỹ năng và chỉ số xác thực từ hệ thống.
+          </p>
+        </div>
+
+        {/* Badge đo thời gian phản hồi */}
+        {responseTimeMs !== null && (
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs font-semibold self-start sm:self-auto">
+            <Clock className="h-4 w-4 text-emerald-600" />
+            <span>Thời gian tìm kiếm: {responseTimeMs}ms</span>
+            <span className="text-[10px] bg-emerald-200 text-emerald-900 px-1.5 py-0.5 rounded font-mono">
+              NT-16 &lt; 1s
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Thanh lọc & Chọn JD */}
+      <Card className="border border-slate-200 shadow-xs">
+        <CardContent className="p-4 sm:p-5">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+            {/* Chọn tin tuyển dụng */}
+            <div className="md:col-span-5 space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Briefcase className="h-3.5 w-3.5 text-primary" />
+                Chọn tin tuyển dụng (JD)
+              </label>
+              {isLoadingJobs ? (
+                <Skeleton className="h-10 w-full" />
+              ) : jobsList.length === 0 ? (
+                <div className="text-xs text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
+                  Doanh nghiệp chưa có tin tuyển dụng nào được duyệt.
+                </div>
+              ) : (
+                <select
+                  value={selectedJobId}
+                  onChange={(e) => setSelectedJobId(e.target.value)}
+                  className="w-full h-10 px-3 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                >
+                  {jobsList.map((job) => (
+                    <option key={job.id} value={job.id}>
+                      {job.title} ({job.position} - {job.level})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {/* Ô tìm kiếm theo từ khóa */}
+            <div className="md:col-span-5 space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Search className="h-3.5 w-3.5 text-primary" />
+                Tìm kiếm ứng viên (tên, kỹ năng)
+              </label>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Gõ tên ứng viên, Java, React..."
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  className="w-full h-10 pl-9 pr-3 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                />
+              </div>
+            </div>
+
+            {/* Tổng số kết quả */}
+            <div className="md:col-span-2 flex items-center justify-start md:justify-end pb-1 text-xs text-muted">
+              <span>
+                Tìm thấy <strong className="text-foreground">{totalElements}</strong> ứng viên
+              </span>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Thông tin nhanh JD đang chọn */}
+      {currentJob && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-lg">
+          <span className="font-semibold text-slate-800">{currentJob.title}:</span>
+          <span className="bg-white px-2 py-0.5 rounded border border-slate-200 font-mono">
+            {currentJob.position}
+          </span>
+          <span className="bg-white px-2 py-0.5 rounded border border-slate-200">
+            {currentJob.level}
+          </span>
+          <span className="bg-white px-2 py-0.5 rounded border border-slate-200">
+            {currentJob.type}
+          </span>
+          {currentJob.city && (
+            <span className="bg-white px-2 py-0.5 rounded border border-slate-200">
+              {currentJob.city}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Danh sách ứng viên */}
+      <div className="space-y-4">
+        {isLoadingCandidates || isFetchingCandidates ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Card key={i} className="border border-slate-200">
+                <CardContent className="p-5 space-y-4">
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="h-12 w-12 rounded-full" />
+                    <div className="space-y-2 flex-1">
+                      <Skeleton className="h-4 w-1/2" />
+                      <Skeleton className="h-3 w-3/4" />
+                    </div>
+                  </div>
+                  <Skeleton className="h-8 w-full" />
+                  <div className="flex gap-2">
+                    <Skeleton className="h-6 w-20" />
+                    <Skeleton className="h-6 w-20" />
+                    <Skeleton className="h-6 w-20" />
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : candidatesList.length === 0 ? (
+          <Card className="border border-dashed border-slate-300 text-center py-12">
+            <CardContent>
+              <User className="h-12 w-12 text-slate-400 mx-auto mb-3" />
+              <h3 className="text-base font-semibold text-slate-800">
+                Không tìm thấy ứng viên phù hợp
+              </h3>
+              <p className="text-xs text-muted mt-1 max-w-md mx-auto">
+                Hiện chưa có ứng viên công khai nào khớp với tiêu chuẩn của JD này hoặc từ khoá tìm kiếm.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {candidatesList.map((cand) => {
+              const scoreNum = Number(cand.matchScore) || 0;
+              const isHighMatch = scoreNum >= 80;
+              const isMediumMatch = scoreNum >= 50 && scoreNum < 80;
+
+              return (
+                <Card
+                  key={cand.userId}
+                  className="border border-slate-200 hover:border-primary/40 hover:shadow-md transition-all duration-200 bg-white"
+                >
+                  <CardContent className="p-5 flex flex-col justify-between h-full space-y-4">
+                    {/* Header thông tin ứng viên */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="w-12 h-12 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-bold text-slate-700 text-base shrink-0 overflow-hidden">
+                          {cand.avatarUrl ? (
+                            <img
+                              src={cand.avatarUrl}
+                              alt={cand.fullName}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            cand.fullName.charAt(0).toUpperCase()
+                          )}
+                        </div>
+
+                        <div>
+                          <h3 className="text-base font-bold text-slate-900 leading-snug">
+                            {cand.fullName}
+                          </h3>
+                          <p className="text-xs text-slate-500 font-medium">
+                            {cand.headline || "Chuyên viên phát triển phần mềm"}
+                          </p>
+                          {cand.program && (
+                            <div className="flex items-center gap-1 text-[11px] text-slate-400 mt-1">
+                              <GraduationCap className="h-3 w-3" />
+                              <span>{cand.program}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Điểm số Match Score Badge */}
+                      <div className="text-right shrink-0">
+                        <div
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${
+                            cand.belowMinimum
+                              ? "bg-rose-50 text-rose-700 border-rose-200"
+                              : isHighMatch
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : isMediumMatch
+                              ? "bg-amber-50 text-amber-700 border-amber-200"
+                              : "bg-slate-100 text-slate-700 border-slate-200"
+                          }`}
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>{scoreNum}%</span>
+                        </div>
+                        {cand.belowMinimum && (
+                          <div className="flex items-center justify-end gap-1 text-[10px] text-rose-600 font-semibold mt-1">
+                            <AlertTriangle className="h-3 w-3" />
+                            <span>Dưới điểm sàn</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Chỉ số năng lực tổng thể */}
+                    <div className="flex items-center justify-between text-xs bg-slate-50 px-3 py-2 rounded-lg border border-slate-100">
+                      <span className="text-slate-600 font-medium flex items-center gap-1.5">
+                        <Award className="h-3.5 w-3.5 text-primary" />
+                        Điểm năng lực xác thực:
+                      </span>
+                      <strong className="text-slate-900 font-bold font-mono">
+                        {cand.overallScore > 0 ? `${cand.overallScore}/100` : "Chưa chấm"}
+                      </strong>
+                    </div>
+
+                    {/* Kỹ năng đáp ứng / Kỹ năng thiếu */}
+                    <div className="space-y-2 text-xs">
+                      {cand.metSkills && cand.metSkills.length > 0 && (
+                        <div>
+                          <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 mb-1">
+                            <CheckCircle2 className="h-3 w-3" /> Kỹ năng đạt yêu cầu:
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {cand.metSkills.map((s) => (
+                              <span
+                                key={s.skillCode}
+                                className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded text-[11px] font-medium"
+                              >
+                                {s.skill}: {s.candidateScore}/{s.minScore}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {cand.missingSkills && cand.missingSkills.length > 0 && (
+                        <div>
+                          <span className="text-[11px] font-semibold text-rose-600 flex items-center gap-1 mb-1">
+                            <XCircle className="h-3 w-3" /> Kỹ năng chưa đạt / thiếu:
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {cand.missingSkills.map((s) => (
+                              <span
+                                key={s.skillCode}
+                                className="px-2 py-0.5 bg-rose-50 text-rose-800 border border-rose-200 rounded text-[11px] font-medium"
+                              >
+                                {s.skill}: {s.candidateScore || 0}/{s.minScore}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Nút thao tác */}
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          window.open(`/candidate/profile?userId=${cand.userId}`, "_blank");
+                        }}
+                      >
+                        Xem hồ sơ
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Phân trang Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between border-t border-slate-200 pt-4">
+          <span className="text-xs text-muted">
+            Trang <strong className="text-slate-800">{page + 1}</strong> trên{" "}
+            <strong className="text-slate-800">{totalPages}</strong> ({totalElements} ứng viên)
+          </span>
+
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={page <= 0 || isFetchingCandidates}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              leftIcon={<ChevronLeft className="h-4 w-4" />}
+            >
+              Trang trước
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={page >= totalPages - 1 || isFetchingCandidates}
+              onClick={() => setPage((p) => p + 1)}
+              rightIcon={<ChevronRight className="h-4 w-4" />}
+            >
+              Trang sau
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default HrCandidatesPage;

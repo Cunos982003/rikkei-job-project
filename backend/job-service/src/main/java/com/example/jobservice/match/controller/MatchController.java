@@ -49,4 +49,23 @@ public class MatchController {
         MatchResultResponse response = matchService.computeMatch(id, userId, principal);
         return ResponseEntity.ok(ApiResponse.success("Lấy điểm khớp kỹ năng ứng viên thành công", response));
     }
+
+    @Operation(summary = "Tìm kiếm và xếp hạng ứng viên theo JD (HR/STAFF/ADMIN) - DN-03",
+            description = "Tìm kiếm ứng viên công khai phù hợp với JD theo điểm khớp kỹ năng, có phân trang size <= 50 và cache match_scores")
+    @PreAuthorize("hasAnyRole('HR','STAFF','ADMIN')")
+    @GetMapping("/{id}/candidates")
+    public ResponseEntity<ApiResponse<com.example.jobservice.common.PageResult<com.example.jobservice.match.dto.MatchedCandidateCardResponse>>> searchCandidates(
+            @PathVariable("id") UUID id,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String keyword,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        long start = System.currentTimeMillis();
+        com.example.jobservice.common.PageResult<com.example.jobservice.match.dto.MatchedCandidateCardResponse> result =
+                matchService.searchMatchedCandidates(id, page, size, keyword, principal);
+        long elapsed = System.currentTimeMillis() - start;
+        return ResponseEntity.ok()
+                .header("X-Response-Time", elapsed + "ms")
+                .body(ApiResponse.success("Lấy danh sách ứng viên phù hợp với tin tuyển dụng thành công", result));
+    }
 }
