@@ -111,7 +111,6 @@ export function AIDraftCompareModal({
 }: AIDraftCompareModalProps) {
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
-  const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [activeProjectId, setActiveProjectId] = useState<string>(projectId ?? "");
   const [activeDraft, setActiveDraft] = useState<AIDraftResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -120,7 +119,7 @@ export function AIDraftCompareModal({
   const { data: jobsData } = useQuery({
     queryKey: ["ai-draft-jobs"],
     queryFn: async () => {
-      const res = await api.get<{ items?: JobOption[] }>("/jobs", { params: { page: 0, size: 50 } });
+      const res = await api.get<{ items?: JobOption[] }>("/jobs", { params: { page: 0, size: 200 } });
       const data = res.data as unknown;
       if (data && typeof data === "object" && "items" in data && Array.isArray((data as { items: JobOption[] }).items)) {
         return (data as { items: JobOption[] }).items;
@@ -128,26 +127,35 @@ export function AIDraftCompareModal({
       return Array.isArray(data) ? (data as JobOption[]) : [];
     },
     enabled: open,
+    staleTime: 5 * 60 * 1000,
   });
 
-  const sortedJobs = useMemo(() => {
-    const list = [...(jobsData ?? [])];
-    if (!targetPosition?.trim()) return list;
-    const tokens = targetPosition
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((t) => t.length >= 2);
-    const scoreTitle = (title: string) => {
-      const lower = title.toLowerCase();
-      return tokens.reduce((acc, tk) => (lower.includes(tk) ? acc + 1 : acc), 0);
-    };
-    return list.sort((a, b) => scoreTitle(b.title) - scoreTitle(a.title));
+  const matchedJobByTargetPosition = useMemo(() => {
+    const list = jobsData ?? [];
+    const target = targetPosition?.trim().toLowerCase();
+    if (!target || list.length === 0) return null;
+    const exact = list.find((j) => j.title.trim().toLowerCase() === target);
+    if (exact) return exact;
+    const includes = list.find(
+      (j) => j.title.toLowerCase().includes(target) || target.includes(j.title.toLowerCase()),
+    );
+    if (includes) return includes;
+    const tokens = target.split(/\s+/).filter((t) => t.length >= 2);
+    let best: JobOption | null = null;
+    let bestScore = 0;
+    for (const j of list) {
+      const lower = j.title.toLowerCase();
+      const score = tokens.reduce((acc, tk) => (lower.includes(tk) ? acc + 1 : acc), 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = j;
+      }
+    }
+    return bestScore > 0 ? best : null;
   }, [jobsData, targetPosition]);
 
-  const selectedJob = useMemo(
-    () => sortedJobs.find((j) => j.id === selectedJobId) ?? null,
-    [sortedJobs, selectedJobId],
-  );
+  const effectiveJobId = matchedJobByTargetPosition?.id ?? undefined;
+  const selectedJob = matchedJobByTargetPosition;
 
   const { data: mySkillsRes } = useQuery({
     queryKey: candidateKeys.skills.byUser(user?.id),
@@ -295,7 +303,7 @@ export function AIDraftCompareModal({
       setActiveProjectId(initialProjId);
       setActiveDraft(null);
       setErrorMessage(null);
-      generateMutation.mutate({ jobId: selectedJobId || undefined, projId: initialProjId || null });
+      generateMutation.mutate({ jobId: effectiveJobId, projId: initialProjId || null });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, cvId, section, projectId]);
@@ -332,7 +340,7 @@ export function AIDraftCompareModal({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4 flex-1">
-          {/* Optional target job & project selector */}
+          {/* Target position & project selector */}
           <div className="flex flex-wrap items-end gap-3 bg-slate-50 p-3 rounded-lg border border-border">
             {section === "PROJECT" && sortedProjects.length > 0 && (
               <div className="flex-1 min-w-[220px]">
@@ -344,7 +352,7 @@ export function AIDraftCompareModal({
                   onChange={(e) => {
                     const nextProjId = e.target.value;
                     setActiveProjectId(nextProjId);
-                    generateMutation.mutate({ jobId: selectedJobId || undefined, projId: nextProjId || null });
+                    generateMutation.mutate({ jobId: effectiveJobId, projId: nextProjId || null });
                   }}
                   disabled={isBusy}
                   className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
@@ -357,31 +365,17 @@ export function AIDraftCompareModal({
                 </select>
               </div>
             )}
-            <div className="flex-1 min-w-[220px]">
-              <label className="block text-xs font-medium text-foreground mb-1">
-                Định hướng theo kỹ năng của JD (tùy chọn)
-              </label>
-              <select
-                value={selectedJobId}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  setSelectedJobId(nextId);
-                  generateMutation.mutate({ jobId: nextId || undefined, projId: effectiveProjectId });
-                }}
-                disabled={isBusy}
-                className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
-              >
-                <option value="">-- Không chọn JD cụ thể --</option>
-                {sortedJobs.map((job) => (
-                  <option key={job.id} value={job.id}>
-                    {job.title} {job.companyName ? `(${job.companyName})` : ""}
-                  </option>
-                ))}
-              </select>
+            <div className="flex-1 min-w-[220px] space-y-1.5">
+              <span className="block text-xs font-medium text-foreground">
+                Định hướng theo vị trí mục tiêu
+              </span>
+              <div className="rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground font-medium">
+                {targetPosition?.trim() || "Chưa thiết lập vị trí mục tiêu"}
+              </div>
               {selectedJobSkills.length > 0 && (
                 <div className="space-y-2 mt-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-muted">Kỹ năng JD ưu tiên:</span>
+                    <span className="text-[11px] text-muted">Kỹ năng vị trí ưu tiên:</span>
                     {selectedJobSkills.map((js, idx) => {
                       const label = js.skillName || js.skillId || `Skill ${idx + 1}`;
                       const isMatched = isJobSkillMatched(js);
@@ -394,7 +388,7 @@ export function AIDraftCompareModal({
                   </div>
                   {mySkillsRes?.data && matchedJobSkillsCount === 0 && (
                     <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
-                      Hồ sơ chưa có dự án khớp với JD này — bản nháp chỉ dựa trên năng lực sẵn có. Bạn có thể chọn JD sát ngành hơn hoặc cập nhật thêm dự án trước khi viết CV.
+                      Hồ sơ chưa có dự án khớp với vị trí này — bản nháp chỉ dựa trên năng lực sẵn có. Bạn có thể chọn vị trí sát ngành hơn hoặc cập nhật thêm dự án trước khi viết CV.
                     </p>
                   )}
                 </div>
@@ -404,7 +398,7 @@ export function AIDraftCompareModal({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => generateMutation.mutate({ jobId: selectedJobId || undefined, projId: effectiveProjectId })}
+              onClick={() => generateMutation.mutate({ jobId: effectiveJobId, projId: effectiveProjectId })}
               disabled={isBusy}
               leftIcon={
                 generateMutation.isPending ? (
@@ -548,7 +542,7 @@ export function AIDraftCompareModal({
           <Button
             type="button"
             variant="outline"
-            onClick={() => generateMutation.mutate({ jobId: selectedJobId || undefined, projId: effectiveProjectId })}
+            onClick={() => generateMutation.mutate({ jobId: effectiveJobId, projId: effectiveProjectId })}
             disabled={isBusy}
             isLoading={generateMutation.isPending}
             leftIcon={<RefreshCw className="h-4 w-4" />}

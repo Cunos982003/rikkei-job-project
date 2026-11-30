@@ -217,12 +217,18 @@ export function CandidateCVPage() {
         list.push(val);
       }
     }
-    const currentVal = cvForm.targetPosition?.trim();
-    if (currentVal && !seen.has(currentVal.toLowerCase())) {
-      list.unshift(currentVal);
+    const savedVal = editingCV?.targetPosition?.trim();
+    if (savedVal && !seen.has(savedVal.toLowerCase())) {
+      list.unshift(savedVal);
     }
     return list.sort((a, b) => a.localeCompare(b, "vi"));
-  }, [eligibleJobsData, cvForm.targetPosition]);
+  }, [eligibleJobsData, editingCV?.targetPosition]);
+
+  const isTargetPositionValid = useMemo(() => {
+    const val = (cvForm.targetPosition || "").trim().toLowerCase();
+    if (!val) return false;
+    return distinctTargetPositions.some((pos) => pos.toLowerCase() === val);
+  }, [distinctTargetPositions, cvForm.targetPosition]);
 
   const filteredTargetPositions = useMemo(() => {
     const query = (cvForm.targetPosition || "").trim().toLowerCase();
@@ -486,15 +492,21 @@ export function CandidateCVPage() {
     const nextErrors: Record<string, string> = {};
     if (!cvForm.title.trim()) nextErrors.title = "Tiêu đề CV không được để trống";
     if (cvForm.title.length > 200) nextErrors.title = "Tiêu đề tối đa 200 ký tự";
-    if (!cvForm.targetPosition?.trim()) nextErrors.targetPosition = "Vui lòng chọn vị trí mục tiêu";
+    const matchedPosition = distinctTargetPositions.find(
+      (pos) => pos.toLowerCase() === (cvForm.targetPosition || "").trim().toLowerCase(),
+    );
+    if (!matchedPosition) {
+      nextErrors.targetPosition = "Vui lòng chọn một vị trí hợp lệ có trong danh sách";
+    }
     if (cvForm.targetPosition && cvForm.targetPosition.length > 200) nextErrors.targetPosition = "Vị trí mục tiêu tối đa 200 ký tự";
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
+    const payload = { ...cvForm, targetPosition: matchedPosition };
     if (editingCV?.id) {
-      updateCVMutation.mutate({ cvId: editingCV.id, data: cvForm });
+      updateCVMutation.mutate({ cvId: editingCV.id, data: payload });
     } else {
-      createCVMutation.mutate(cvForm);
+      createCVMutation.mutate(payload);
     }
   };
 
@@ -1220,6 +1232,7 @@ export function CandidateCVPage() {
                     type="submit"
                     variant="primary"
                     isLoading={createCVMutation.isPending || updateCVMutation.isPending}
+                    disabled={!isTargetPositionValid}
                     leftIcon={<Save className="h-4 w-4" />}
                   >
                     {editingCV ? "Cập nhật" : "Tạo"}
