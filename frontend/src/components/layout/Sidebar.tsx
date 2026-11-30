@@ -21,6 +21,7 @@ import {
   FileEdit,
   UserCheck,
   RefreshCw,
+  Mail,
   BarChart3, // <-- BỔ SUNG ICON BÁO CÁO
 } from "lucide-react";
 import { useAuthStore } from "../../store/useAuthStore";
@@ -45,6 +46,9 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
       { title: "Lịch phỏng vấn", path: "/candidate/interviews", icon: CalendarCheck },
       { title: "Thư mời nhận việc", path: "/candidate/offers", icon: Gift },
       { title: "Học bổ sung LMS", path: "/candidate/learning", icon: GraduationCap },
+      { title: "Lời mời ứng tuyển", path: "/candidate/invitations", icon: Mail },
+
+      // DG-01: Đánh giá năng lực
       { title: "Đánh giá năng lực", path: "/profile/evaluations", icon: Star },
       { title: "Tự đánh giá", path: "/profile/self-assessment", icon: ClipboardCheck },
     ],
@@ -59,6 +63,9 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
       { title: "Tìm kiếm ứng viên", path: "/hr/candidates", icon: Users },
       { title: "Phỏng vấn & Offer", path: "/hr/interviews", icon: CalendarCheck },
       { title: "Thực tập IOC", path: "/hr/ioc", icon: Layers },
+      { title: "Tổng quan JD", path: "/hr/jobs/overview", icon: Briefcase },
+
+      // TT-02: BỔ SUNG NÚT THỰC TẬP SINH CỦA TÔI CHO HR
       { title: "Thực tập sinh của tôi", path: "/hr/interns", icon: Users },
 
       // UT-05: BỔ SUNG NÚT BÁO CÁO TUYỂN DỤNG CHO HR
@@ -112,104 +119,104 @@ export function Sidebar() {
   const navConfig = ROLE_NAV_ITEMS[role] || ROLE_NAV_ITEMS.CANDIDATE;
 
   const renderNavLinks = () => (
-      <div className="space-y-6">
-        <div>
-          <p
-              className={cn(
-                  "text-[11px] font-semibold tracking-wider text-muted uppercase px-3 mb-2 transition-opacity",
-                  !isSidebarOpen && "lg:hidden"
-              )}
-          >
-            {navConfig.groupTitle}
-          </p>
+    <div className="space-y-6">
+      <div>
+        <p
+          className={cn(
+            "text-[11px] font-semibold tracking-wider text-muted uppercase px-3 mb-2 transition-opacity",
+            !isSidebarOpen && "lg:hidden"
+          )}
+        >
+          {navConfig.groupTitle}
+        </p>
 
-          <nav className="space-y-1">
-            {navConfig.items.map((item) => {
-              const Icon = item.icon;
-              return (
-                  <NavLink
-                      key={item.path}
-                      to={item.path}
-                      onClick={closeMobileSidebar}
-                      title={item.title}
-                      className={({ isActive }) =>
-                          cn(
-                              "flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-all duration-150",
-                              isActive
-                                  ? "bg-primary-light text-primary font-semibold shadow-2xs border border-primary-border"
-                                  : "text-foreground hover:bg-slate-100 hover:text-foreground",
-                              !isSidebarOpen && "lg:justify-center lg:px-2.5"
-                          )
-                      }
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className={cn("truncate", !isSidebarOpen && "lg:hidden")}>
+        <nav className="space-y-1">
+          {navConfig.items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={closeMobileSidebar}
+                title={item.title}
+                className={({ isActive }) =>
+                  cn(
+                    "flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-all duration-150",
+                    isActive
+                      ? "bg-primary-light text-primary font-semibold shadow-2xs border border-primary-border"
+                      : "text-foreground hover:bg-slate-100 hover:text-foreground",
+                    !isSidebarOpen && "lg:justify-center lg:px-2.5"
+                  )
+                }
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className={cn("truncate", !isSidebarOpen && "lg:hidden")}>
                   {item.title}
                 </span>
-                  </NavLink>
-              );
-            })}
-          </nav>
-        </div>
+              </NavLink>
+            );
+          })}
+        </nav>
       </div>
+    </div>
   );
 
   return (
-      <>
-        {/* 1. Desktop Sidebar */}
-        <aside
-            className={cn(
-                "hidden lg:flex flex-col border-r border-border bg-surface shrink-0 transition-all duration-200 select-none",
-                isSidebarOpen ? "w-64" : "w-20"
-            )}
-        >
-          <div className="p-4 overflow-y-auto flex-1">
-            {renderNavLinks()}
-          </div>
+    <>
+      {/* 1. Desktop Sidebar */}
+      <aside
+        className={cn(
+          "hidden lg:flex flex-col border-r border-border bg-surface shrink-0 transition-all duration-200 select-none",
+          isSidebarOpen ? "w-64" : "w-20"
+        )}
+      >
+        <div className="p-4 overflow-y-auto flex-1">
+          {renderNavLinks()}
+        </div>
 
-          {/* Footer info in sidebar */}
-          <div className={cn("p-4 border-t border-border-subtle text-[11px] text-muted", !isSidebarOpen && "hidden")}>
-            <p className="font-medium text-foreground">Rikkei Jobs Platform</p>
-            <p className="text-[10px] mt-0.5">Phiên bản 1.0 (MVP)</p>
-          </div>
-        </aside>
+        {/* Footer info in sidebar */}
+        <div className={cn("p-4 border-t border-border-subtle text-[11px] text-muted", !isSidebarOpen && "hidden")}>
+          <p className="font-medium text-foreground">Rikkei Jobs Platform</p>
+          <p className="text-[10px] mt-0.5">Phiên bản 1.0 (MVP)</p>
+        </div>
+      </aside>
 
-        {/* 2. Mobile Drawer Sidebar */}
-        {isMobileSidebarOpen && (
-            <div className="fixed inset-0 z-50 lg:hidden">
-              {/* Backdrop */}
-              <div
-                  className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"
-                  onClick={closeMobileSidebar}
-              />
+      {/* 2. Mobile Drawer Sidebar */}
+      {isMobileSidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"
+            onClick={closeMobileSidebar}
+          />
 
-              {/* Drawer content */}
-              <div className="relative w-72 max-w-[80vw] h-full bg-surface border-r border-border p-5 flex flex-col z-10 shadow-xl animate-in slide-in-from-left duration-200">
-                <div className="flex items-center justify-between pb-4 border-b border-border-subtle mb-4">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-white font-bold text-sm">
-                      RJ
-                    </div>
-                    <span className="font-bold text-sm text-foreground">
+          {/* Drawer content */}
+          <div className="relative w-72 max-w-[80vw] h-full bg-surface border-r border-border p-5 flex flex-col z-10 shadow-xl animate-in slide-in-from-left duration-200">
+            <div className="flex items-center justify-between pb-4 border-b border-border-subtle mb-4">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-white font-bold text-sm">
+                  RJ
+                </div>
+                <span className="font-bold text-sm text-foreground">
                   Rikkei <span className="text-primary">Jobs</span>
                 </span>
-                  </div>
-                  <button
-                      type="button"
-                      onClick={closeMobileSidebar}
-                      aria-label="Đóng thanh điều hướng"
-                      className="p-1.5 text-muted hover:text-foreground hover:bg-slate-100 rounded-lg"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-
-                <div className="overflow-y-auto flex-1">
-                  {renderNavLinks()}
-                </div>
               </div>
+              <button
+                type="button"
+                onClick={closeMobileSidebar}
+                aria-label="Đóng thanh điều hướng"
+                className="p-1.5 text-muted hover:text-foreground hover:bg-slate-100 rounded-lg"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-        )}
-      </>
+
+            <div className="overflow-y-auto flex-1">
+              {renderNavLinks()}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
