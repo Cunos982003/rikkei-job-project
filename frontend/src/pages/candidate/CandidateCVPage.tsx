@@ -1581,6 +1581,7 @@ export function CandidateCVPage() {
           section={aiDraftTarget.section}
           sectionTitle={aiDraftTarget.sectionTitle}
           projectId={aiDraftTarget.projectId}
+          targetPosition={editingCV?.targetPosition}
           currentText={aiDraftTarget.currentText}
           onClose={() => setAiDraftTarget(null)}
           onAccepted={() => {
