@@ -93,7 +93,7 @@ public class AIDraftService {
                     - Câu 1: Nêu định vị chuyên môn dựa trên headline và nền tảng học vấn (education) nếu có.
                     - Câu 2-3:
                       + Nếu có matchedSkills: ưu tiên nhấn mạnh các kỹ năng trùng khớp đó gắn liền với tên dự án (projects) hoặc đề tài/đầu việc thực tập (internships, tasks) cụ thể trong dữ liệu.
-                      + Nếu matchedSkills rỗng nhưng có jobSkills: tập trung vào các kỹ năng đã xác thực (verifiedSkills) và kinh nghiệm thực chiến gần nhất trong hồ sơ.
+                      + Nếu matchedSkills rỗng nhưng có jobSkills: chỉ chọn lọc từ verifiedSkills và kinh nghiệm thực chiến trong hồ sơ những kỹ năng nền tảng/chuyển đổi được (như tư duy hệ thống, API, CSDL, Git, quy trình dự án) có liên quan nhất tới targetJobTitle, lược bỏ các kỹ năng đặc thù trái ngành để tránh lạc đề.
                       + Nếu không có jobSkills: tóm tắt các kỹ năng đã xác thực (verifiedSkills) nổi bật nhất cùng dự án/thực tập thực tế.
                     - Câu 4 (nếu có dữ liệu): Nêu ngắn gọn dự án tiêu biểu (projects) hoặc kết quả cụ thể có trong dữ liệu (như điểm thực tập finalScore, acceptedScore, GPA nếu có); không tự thêm thành tích ngoài JSON.
                     - Câu cuối (nếu có targetJobTitle): Thể hiện định hướng đóng góp cho vị trí đó bằng đúng năng lực thực tế có trong hồ sơ (tuyệt đối không khẳng định đã có kinh nghiệm ở công nghệ không nằm trong hồ sơ).""";
