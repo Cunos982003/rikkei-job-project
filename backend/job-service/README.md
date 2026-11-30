@@ -142,4 +142,20 @@ $env:CANDIDATE_SKILLS_STUB="true"
 - `POST /staff/companies/{id}/unlock`: Cán bộ mở khoá doanh nghiệp và cascade mở HR.
 - `GET /staff/companies/{id}/history`: Cán bộ xem lịch sử thao tác tác động lên doanh nghiệp.
 
+## Quản lý ứng viên theo JD (DN-03)
 
+HR có thể xem thống kê JD, tìm ứng viên PUBLIC theo kỹ năng đã xác minh, quan tâm ứng viên và mời ứng tuyển. Ứng viên có thể xem và từ chối lời mời của chính mình.
+
+- `GET /api/v1/companies/me/jobs/summary`
+- `GET /api/v1/jobs/{jobId}/candidates?minScore=&skills=JAVA,SQL&page=&size=`
+- `POST/DELETE /api/v1/jobs/{jobId}/shortlist/{userId}`
+- `GET /api/v1/jobs/{jobId}/shortlist`
+- `POST/GET /api/v1/jobs/{jobId}/invitations[/{userId}]`
+- `GET /api/v1/jobs/me/invitations`
+- `POST /api/v1/jobs/me/invitations/{id}/decline`
+
+Các endpoint không trả email hoặc số điện thoại ứng viên. Cấu hình tích hợp: `PROFILE_SERVICE_URL`, `NOTIFICATION_SERVICE_URL`, `RECRUITMENT_SERVICE_URL`.
+
+### Quy ước schema/seed
+
+`seed = schema v1 đóng băng`. Không sửa hoặc thêm seed SQL. Mọi thay đổi schema sau phiên bản này phải đi bằng Flyway migration, bắt đầu từ `V2+`; migration đóng băng của service không được sửa.

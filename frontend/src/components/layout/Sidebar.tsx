@@ -21,6 +21,7 @@ import {
   FileEdit,
   UserCheck, // <-- BỔ SUNG IMPORT ICON
   RefreshCw,
+  Mail,
 } from "lucide-react";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useUiStore } from "../../store/useUiStore";
@@ -44,6 +45,7 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
       { title: "Lịch phỏng vấn", path: "/candidate/interviews", icon: CalendarCheck },
       { title: "Thư mời nhận việc", path: "/candidate/offers", icon: Gift },
       { title: "Học bổ sung LMS", path: "/candidate/learning", icon: GraduationCap },
+      { title: "Lời mời ứng tuyển", path: "/candidate/invitations", icon: Mail },
 
       // DG-01: Đánh giá năng lực
       { title: "Đánh giá năng lực", path: "/profile/evaluations", icon: Star },
@@ -66,6 +68,7 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
       { title: "Tìm kiếm ứng viên", path: "/hr/candidates", icon: Users },
       { title: "Phỏng vấn & Offer", path: "/hr/interviews", icon: CalendarCheck },
       { title: "Thực tập IOC", path: "/hr/ioc", icon: Layers },
+      { title: "Tổng quan JD", path: "/hr/jobs/overview", icon: Briefcase },
 
       // TT-02: BỔ SUNG NÚT THỰC TẬP SINH CỦA TÔI CHO HR
       { title: "Thực tập sinh của tôi", path: "/hr/interns", icon: Users },
