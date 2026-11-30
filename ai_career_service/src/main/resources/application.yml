@@ -24,6 +24,8 @@ app:
   ai:
     provider: ${AI_PROVIDER:mock}
     daily-limit: ${AI_CHAT_DAILY_LIMIT:30}
+    draft-daily-limit: ${AI_DRAFT_DAILY_LIMIT:30}
+    draft-max-per-cv: ${AI_DRAFT_MAX_PER_CV:5}
     timezone: ${AI_QUOTA_TIMEZONE:Asia/Ho_Chi_Minh}
     openai:
       api-key: ${AI_OPENAI_API_KEY:}

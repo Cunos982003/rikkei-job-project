@@ -16,13 +16,16 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+@Slf4j
 @Service
-@RequiredArgsConstructor
 public class AIDraftService {
 
     private static final Pattern NUMBER_CLAIM =
@@ -43,8 +46,55 @@ public class AIDraftService {
     private final AIProvider aiProvider;
     private final AIDraftMapper mapper;
     private final ObjectMapper objectMapper;
+    private final AiDraftUsageService aiDraftUsageService;
+    private final int maxDraftsPerCv;
 
+    @Autowired
+    public AIDraftService(
+            AIDraftRepository repository,
+            AIDraftDataSource dataSource,
+            AIDraftCvWriter cvWriter,
+            AIProvider aiProvider,
+            AIDraftMapper mapper,
+            ObjectMapper objectMapper,
+            AiDraftUsageService aiDraftUsageService,
+            @Value("${app.ai.draft-max-per-cv:5}") int maxDraftsPerCv) {
+        this.repository = repository;
+        this.dataSource = dataSource;
+        this.cvWriter = cvWriter;
+        this.aiProvider = aiProvider;
+        this.mapper = mapper;
+        this.objectMapper = objectMapper;
+        this.aiDraftUsageService = aiDraftUsageService;
+        this.maxDraftsPerCv = Math.max(1, maxDraftsPerCv);
+    }
+
+    AIDraftService(
+            AIDraftRepository repository,
+            AIDraftDataSource dataSource,
+            AIDraftCvWriter cvWriter,
+            AIProvider aiProvider,
+            AIDraftMapper mapper,
+            ObjectMapper objectMapper,
+            AiDraftUsageService aiDraftUsageService) {
+        this(repository, dataSource, cvWriter, aiProvider, mapper, objectMapper, aiDraftUsageService, 5);
+    }
+
+    AIDraftService(
+            AIDraftRepository repository,
+            AIDraftDataSource dataSource,
+            AIDraftCvWriter cvWriter,
+            AIProvider aiProvider,
+            AIDraftMapper mapper,
+            ObjectMapper objectMapper) {
+        this(repository, dataSource, cvWriter, aiProvider, mapper, objectMapper, null, 5);
+    }
+
+    @Transactional
     public AIDraftResponse createDraft(UUID userId, UUID cvId, AIDraftRequest request) {
+        if (aiDraftUsageService != null) {
+            aiDraftUsageService.consumeQuota(userId);
+        }
         JsonNode inputSnapshot = dataSource.loadInputSnapshot(
                 userId, cvId, request.section(), request.projectId(), request.jobId());
         if (inputSnapshot == null || !inputSnapshot.isObject()) {
@@ -62,7 +112,14 @@ public class AIDraftService {
         draft.setOutput(generated.content());
         draft.setWarnings(objectMapper.valueToTree(generated.warnings()));
         draft.setStatus(AIDraftStatus.DRAFT);
-        return mapper.toResponse(repository.save(draft));
+        AIDraft saved = repository.save(draft);
+
+        List<AIDraft> history = repository.findAllByCvIdAndUserIdOrderByCreatedAtDesc(cvId, userId);
+        if (history != null && history.size() > maxDraftsPerCv) {
+            repository.deleteAll(history.subList(maxDraftsPerCv, history.size()));
+        }
+
+        return mapper.toResponse(saved);
     }
 
     public AIDraftResponse accept(UUID userId, UUID draftId) {
@@ -82,6 +139,7 @@ public class AIDraftService {
 
     public List<AIDraftResponse> getHistory(UUID userId, UUID cvId) {
         return repository.findAllByCvIdAndUserIdOrderByCreatedAtDesc(cvId, userId).stream()
+                .limit(maxDraftsPerCv)
                 .map(mapper::toResponse)
                 .toList();
     }
