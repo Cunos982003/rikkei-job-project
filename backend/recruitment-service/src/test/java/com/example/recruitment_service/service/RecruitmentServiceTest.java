@@ -28,20 +28,24 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
 import com.example.recruitment_service.dto.ApplyRequest;
+import com.example.recruitment_service.dto.BoardDto;
 import com.example.recruitment_service.dto.CreateInterviewRoundRequest;
 import com.example.recruitment_service.dto.RecruitmentMatchScoreResponse;
 import com.example.recruitment_service.dto.TransitionRequest;
 import com.example.recruitment_service.dto.UpdateInterviewRoundRequest;
 import com.example.recruitment_service.entity.InterviewRound;
+import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.entity.RecruitmentStatusHistory;
 import com.example.recruitment_service.enums.InterviewRoundResult;
+import com.example.recruitment_service.enums.InterviewScheduleStatus;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AiCareerServiceClient;
 import com.example.recruitment_service.integration.CvServiceClient;
 import com.example.recruitment_service.integration.JobServiceClient;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
+import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.example.recruitment_service.repository.RecruitmentRepository;
 import com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository;
 import com.example.recruitment_service.security.UserPrincipal;
@@ -64,6 +68,8 @@ class RecruitmentServiceTest {
     private RecruitmentStatusHistoryRepository historyRepository;
     @Mock
     private InterviewRoundRepository interviewRoundRepository;
+    @Mock
+    private InterviewScheduleRepository interviewScheduleRepository;
     @Mock
     private RecruitmentTransitionPolicy transitionPolicy;
     @Mock
@@ -496,6 +502,219 @@ class RecruitmentServiceTest {
         assertEquals("UPSTREAM_ERROR", exception.getCode());
         verify(jobServiceClient).getJob(JOB_ID, "Bearer token");
         verify(aiCareerServiceClient).getMatchScore(USER_ID, JOB_ID);
+    }
+
+    @Test
+    void getBoardGroupsByStatusAndReturnsAllSixColumns() {
+        // Arrange
+        UUID jobId = UUID.randomUUID();
+        UUID userId1 = UUID.randomUUID();
+        UUID userId2 = UUID.randomUUID();
+        UUID userId3 = UUID.randomUUID();
+        UUID userId4 = UUID.randomUUID();
+        UUID userId5 = UUID.randomUUID();
+        UUID userId6 = UUID.randomUUID();
+        UUID recruitmentId1 = UUID.randomUUID();
+        UUID recruitmentId2 = UUID.randomUUID();
+        UUID recruitmentId3 = UUID.randomUUID();
+        UUID recruitmentId4 = UUID.randomUUID();
+        UUID recruitmentId5 = UUID.randomUUID();
+        UUID recruitmentId6 = UUID.randomUUID();
+
+        // Create mock BoardRowProjection records for each status
+        var row1 = new BoardRowProjectionTestImpl(recruitmentId1, userId1, "candidate1@test.com", RecruitmentStatus.SUBMITTED, java.time.LocalDateTime.now().minusDays(5), jobId, "Senior Java Developer");
+        var row2 = new BoardRowProjectionTestImpl(recruitmentId2, userId2, "candidate2@test.com", RecruitmentStatus.SCREENING, java.time.LocalDateTime.now().minusDays(4), jobId, "Senior Java Developer");
+        var row3 = new BoardRowProjectionTestImpl(recruitmentId3, userId3, "candidate3@test.com", RecruitmentStatus.INTERVIEW, java.time.LocalDateTime.now().minusDays(3), jobId, "Senior Java Developer");
+        var row4 = new BoardRowProjectionTestImpl(recruitmentId4, userId4, "candidate4@test.com", RecruitmentStatus.OFFER, java.time.LocalDateTime.now().minusDays(2), jobId, "Senior Java Developer");
+        var row5 = new BoardRowProjectionTestImpl(recruitmentId5, userId5, "candidate5@test.com", RecruitmentStatus.HIRED, java.time.LocalDateTime.now().minusDays(1), jobId, "Senior Java Developer");
+        var row6 = new BoardRowProjectionTestImpl(recruitmentId6, userId6, "candidate6@test.com", RecruitmentStatus.REJECTED, java.time.LocalDateTime.now(), jobId, "Senior Java Developer");
+
+        List<RecruitmentRepository.BoardRowProjection> rows = List.of(row1, row2, row3, row4, row5, row6);
+
+        when(jobServiceClient.getJob(jobId, "Bearer token")).thenReturn(jobDetails());
+        when(recruitmentRepository.findBoardDataByJobId(jobId)).thenReturn(rows);
+        when(aiCareerServiceClient.getMatchScore(userId1, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId1, jobId, 85.5));
+        when(aiCareerServiceClient.getMatchScore(userId2, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId2, jobId, 72.0));
+        when(aiCareerServiceClient.getMatchScore(userId3, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId3, jobId, 91.0));
+        when(aiCareerServiceClient.getMatchScore(userId4, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId4, jobId, 88.5));
+        when(aiCareerServiceClient.getMatchScore(userId5, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId5, jobId, 95.0));
+        when(aiCareerServiceClient.getMatchScore(userId6, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId6, jobId, 45.0));
+        when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(any())).thenReturn(List.of());
+
+        // Act
+        BoardDto.BoardResponse board = recruitmentService.getBoard(jobId, hr, "Bearer token");
+
+        // Assert
+        assertEquals(jobId, board.jobId());
+        assertEquals("Senior Java Developer", board.jobTitle());
+        assertEquals(6, board.columns().size());
+
+        // Check each column has correct status and label
+        var submittedCol = board.columns().get(0);
+        assertEquals(RecruitmentStatus.SUBMITTED, submittedCol.status());
+        assertEquals("Đã gửi", submittedCol.label());
+        assertEquals(1, submittedCol.count());
+        assertEquals(1, submittedCol.items().size());
+        assertEquals("candidate1", submittedCol.items().get(0).candidateName());
+        assertEquals(85.5, submittedCol.items().get(0).matchScore());
+
+        var screeningCol = board.columns().get(1);
+        assertEquals(RecruitmentStatus.SCREENING, screeningCol.status());
+        assertEquals("Sàng lọc", screeningCol.label());
+        assertEquals(1, screeningCol.count());
+
+        var interviewCol = board.columns().get(2);
+        assertEquals(RecruitmentStatus.INTERVIEW, interviewCol.status());
+        assertEquals("Phỏng vấn", interviewCol.label());
+        assertEquals(1, interviewCol.count());
+
+        var offerCol = board.columns().get(3);
+        assertEquals(RecruitmentStatus.OFFER, offerCol.status());
+        assertEquals("Đã gửi Offer", offerCol.label());
+        assertEquals(1, offerCol.count());
+
+        var hiredCol = board.columns().get(4);
+        assertEquals(RecruitmentStatus.HIRED, hiredCol.status());
+        assertEquals("Nhận việc", hiredCol.label());
+        assertEquals(1, hiredCol.count());
+
+        var rejectedCol = board.columns().get(5);
+        assertEquals(RecruitmentStatus.REJECTED, rejectedCol.status());
+        assertEquals("Không đạt", rejectedCol.label());
+        assertEquals(1, rejectedCol.count());
+    }
+
+    @Test
+    void getBoardReturnsEmptyColumnsWhenNoRecruitments() {
+        // Arrange
+        UUID jobId = UUID.randomUUID();
+        when(jobServiceClient.getJob(jobId, "Bearer token")).thenReturn(jobDetails());
+        when(recruitmentRepository.findBoardDataByJobId(jobId)).thenReturn(List.of());
+
+        // Act
+        BoardDto.BoardResponse board = recruitmentService.getBoard(jobId, hr, "Bearer token");
+
+        // Assert
+        assertEquals(jobId, board.jobId());
+        assertEquals(6, board.columns().size());
+        for (var col : board.columns()) {
+            assertEquals(0, col.count());
+            assertEquals(0, col.items().size());
+        }
+    }
+
+    @Test
+    void getBoardForStaffAccess() {
+        // Arrange
+        UUID jobId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID recruitmentId = UUID.randomUUID();
+        var row = new BoardRowProjectionTestImpl(recruitmentId, userId, "candidate@test.com", RecruitmentStatus.SUBMITTED, java.time.LocalDateTime.now(), jobId, "Test Job");
+
+        when(jobServiceClient.getJob(jobId, "Bearer token")).thenReturn(new JobServiceClient.JobDetails("APPROVED", java.time.Instant.now().plusSeconds(3600), COMPANY_ID, List.of(), "Test Company"));
+        when(recruitmentRepository.findBoardDataByJobId(jobId)).thenReturn(List.of(row));
+        when(aiCareerServiceClient.getMatchScore(userId, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId, jobId, 80.0));
+        when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(any())).thenReturn(List.of());
+
+        UserPrincipal staff = new UserPrincipal(HR_ID, "STAFF", COMPANY_ID, "staff@test.com");
+
+        // Act
+        BoardDto.BoardResponse board = recruitmentService.getBoard(jobId, staff, "Bearer token");
+
+        // Assert
+        assertEquals(jobId, board.jobId());
+        assertEquals("Test Job", board.jobTitle());
+        assertEquals(6, board.columns().size());
+        assertEquals(1, board.columns().get(0).count());
+    }
+
+    @Test
+    void getBoardForbiddenForCandidate() {
+        // Arrange
+        UUID jobId = UUID.randomUUID();
+        UserPrincipal candidate = new UserPrincipal(USER_ID, "CANDIDATE", null, CANDIDATE_EMAIL);
+
+        // Act & Assert
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> recruitmentService.getBoard(jobId, candidate, "Bearer token"));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatus());
+    }
+
+    @Test
+    void getBoardForbiddenForHrWithoutCompany() {
+        // Arrange
+        UUID jobId = UUID.randomUUID();
+        UserPrincipal hrWithoutCompany = new UserPrincipal(HR_ID, "HR", null, "hr@test.com");
+
+        // Act & Assert
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> recruitmentService.getBoard(jobId, hrWithoutCompany, "Bearer token"));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatus());
+    }
+
+    @Test
+    void getBoardNotFoundForOtherCompanyHr() {
+        // Arrange
+        UUID jobId = UUID.randomUUID();
+        UserPrincipal otherHr = new UserPrincipal(HR_ID, "HR", UUID.randomUUID(), "other@test.com");
+        when(jobServiceClient.getJob(jobId, "Bearer token")).thenReturn(jobDetails());
+
+        // Act & Assert
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> recruitmentService.getBoard(jobId, otherHr, "Bearer token"));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
+    }
+
+    // Test implementation of BoardRowProjection
+    private record BoardRowProjectionTestImpl(
+            UUID id,
+            UUID userId,
+            String candidateEmail,
+            RecruitmentStatus status,
+            java.time.LocalDateTime createdAt,
+            UUID jobId,
+            String jobTitle
+    ) implements RecruitmentRepository.BoardRowProjection {
+        @Override
+        public UUID getId() {
+            return id;
+        }
+
+        @Override
+        public UUID getUserId() {
+            return userId;
+        }
+
+        @Override
+        public String getCandidateEmail() {
+            return candidateEmail;
+        }
+
+        @Override
+        public RecruitmentStatus getStatus() {
+            return status;
+        }
+
+        @Override
+        public java.time.LocalDateTime getCreatedAt() {
+            return createdAt;
+        }
+
+        @Override
+        public UUID getJobId() {
+            return jobId;
+        }
+
+        @Override
+        public String getJobTitle() {
+            return jobTitle;
+        }
     }
 
     private JobServiceClient.JobDetails jobDetails() {

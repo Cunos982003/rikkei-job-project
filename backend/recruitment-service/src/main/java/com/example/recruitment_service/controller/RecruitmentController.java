@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.recruitment_service.dto.ApiResponse;
+import com.example.recruitment_service.dto.BoardDto;
 import com.example.recruitment_service.dto.CreateInterviewRoundRequest;
 import com.example.recruitment_service.dto.InterviewRoundSummary;
 import com.example.recruitment_service.dto.PageResult;
@@ -136,6 +137,15 @@ public class RecruitmentController {
             @RequestParam(defaultValue = "0") @Min(0) int page) {
         Page<RecruitmentStaffSummary> result = recruitmentService.listForStaff(companyId, jobId, status, page);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đơn ứng tuyển cho cán bộ thành công", PageResult.from(result)));
+    }
+
+    @GetMapping("/jobs/{id}/board")
+    public ResponseEntity<ApiResponse<BoardDto.BoardResponse>> getBoard(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal actor,
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        BoardDto.BoardResponse board = recruitmentService.getBoard(id, actor, authorization);
+        return ResponseEntity.ok(ApiResponse.success("Lấy bảng Kanban thành công", board));
     }
 
     @PostMapping("/me/recruitments/{id}/withdraw")

@@ -1,5 +1,6 @@
 package com.example.recruitment_service.repository;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -40,6 +41,27 @@ public interface RecruitmentRepository
             @Param("jobId") UUID jobId,
             @Param("userId") UUID userId,
             @Param("withdrawn") RecruitmentStatus withdrawn);
+
+    @Query(value = """
+        SELECT r.id, r.user_id, r.candidate_email, r.status, r.created_at,
+               r.job_id, j.title as job_title
+        FROM recruitments r
+        JOIN jobs j ON r.job_id = j.id
+        WHERE r.job_id = :jobId
+        ORDER BY r.status, r.created_at DESC
+        """, nativeQuery = true)
+    List<BoardRowProjection> findBoardDataByJobId(@Param("jobId") UUID jobId);
+
+    // Projection interface
+    interface BoardRowProjection {
+        UUID getId();
+        UUID getUserId();
+        String getCandidateEmail();
+        RecruitmentStatus getStatus();
+        LocalDateTime getCreatedAt();
+        UUID getJobId();
+        String getJobTitle();
+    }
 
     default Page<Recruitment> findForStaff(
             UUID companyId,

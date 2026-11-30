@@ -2,6 +2,8 @@ package com.example.recruitment_service.service;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import com.example.recruitment_service.dto.BoardDto;
 import com.example.recruitment_service.dto.CreateInterviewRoundRequest;
 import com.example.recruitment_service.dto.EmploymentRecordResponse;
 import com.example.recruitment_service.dto.InterviewRoundSummary;
@@ -40,6 +43,7 @@ import com.example.recruitment_service.entity.RecruitmentStatusHistory;
 import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 import com.example.recruitment_service.enums.RecruitmentStatus;
+import java.time.ZoneId;
 import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AiCareerServiceClient;
 import com.example.recruitment_service.integration.CvServiceClient;
@@ -50,6 +54,7 @@ import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.example.recruitment_service.repository.InterviewSlotRepository;
 import com.example.recruitment_service.repository.OfferRepository;
 import com.example.recruitment_service.repository.RecruitmentRepository;
+import com.example.recruitment_service.repository.RecruitmentRepository.BoardRowProjection;
 import com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository;
 import com.example.recruitment_service.security.UserPrincipal;
 import com.example.recruitment_service.storage.CvSnapshotStorage;
@@ -270,6 +275,110 @@ public class RecruitmentService {
         PageRequest pageable = PageRequest.of(page, 20, Sort.by(Sort.Direction.DESC, "created_at"));
         return recruitmentRepository.findForStaff(companyId, jobId, status, pageable)
                 .map(RecruitmentStaffSummary::from);
+    }
+
+    @Transactional(readOnly = true)
+    public BoardDto.BoardResponse getBoard(
+            UUID jobId,
+            UserPrincipal actor,
+            String authorization) {
+        // Verify HR owns the job (HR or STAFF can access)
+        if (!"HR".equals(actor.role()) && !"STAFF".equals(actor.role())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR or STAFF can access the board");
+        }
+        if ("HR".equals(actor.role()) && actor.companyId() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR with a valid company can access the board");
+        }
+
+        var job = jobServiceClient.getJob(jobId, authorization);
+        if ("HR".equals(actor.role()) && !actor.companyId().equals(job.companyId())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Job not found");
+        }
+
+        // Fetch board data from repository
+        List<BoardRowProjection> rows = recruitmentRepository.findBoardDataByJobId(jobId);
+
+        // Get job title from first row (all rows have same job title)
+        String jobTitle = rows.isEmpty() ? "" : rows.get(0).getJobTitle();
+
+        // Group by status in Java (6 statuses, excluding WITHDRAWN)
+        Map<RecruitmentStatus, List<BoardRowProjection>> grouped = new LinkedHashMap<>();
+        for (RecruitmentStatus status : RecruitmentStatus.values()) {
+            if (status == RecruitmentStatus.WITHDRAWN) {
+                continue;
+            }
+            grouped.put(status, new ArrayList<>());
+        }
+        for (BoardRowProjection row : rows) {
+            if (grouped.containsKey(row.getStatus())) {
+                grouped.get(row.getStatus()).add(row);
+            }
+        }
+
+        // Vietnamese labels for statuses
+        Map<RecruitmentStatus, String> labels = Map.of(
+                RecruitmentStatus.SUBMITTED, "Đã gửi",
+                RecruitmentStatus.SCREENING, "Sàng lọc",
+                RecruitmentStatus.INTERVIEW, "Phỏng vấn",
+                RecruitmentStatus.OFFER, "Đã gửi Offer",
+                RecruitmentStatus.HIRED, "Nhận việc",
+                RecruitmentStatus.REJECTED, "Không đạt"
+        );
+
+        // Build columns
+        List<BoardDto.BoardColumn> columns = new ArrayList<>();
+        for (RecruitmentStatus status : RecruitmentStatus.values()) {
+            if (status == RecruitmentStatus.WITHDRAWN) {
+                continue;
+            }
+            List<BoardRowProjection> items = grouped.get(status);
+            List<BoardDto.BoardItem> boardItems = new ArrayList<>();
+            for (BoardRowProjection row : items) {
+                // Fetch matchScore from AI Career Service
+                Double matchScore = null;
+                try {
+                    var matchScoreResponse = aiCareerServiceClient.getMatchScore(row.getUserId(), jobId);
+                    matchScore = matchScoreResponse.score();
+                } catch (Exception ignored) {
+                    // Ignore if match score not available
+                }
+
+                // Fetch nextInterviewAt from interview_schedules
+                LocalDateTime nextInterviewAt = null;
+                if (interviewRoundRepository != null && interviewScheduleRepository != null) {
+                    List<InterviewRound> rounds = interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(row.getId());
+                    Instant now = Instant.now();
+                    for (InterviewRound round : rounds) {
+                        List<InterviewSchedule> schedules = interviewScheduleRepository.findByRound_IdAndStatus(
+                                round.getId(), InterviewScheduleStatus.SCHEDULED);
+                        for (InterviewSchedule schedule : schedules) {
+                            if (schedule.getSlot() != null && schedule.getSlot().getStartAt() != null) {
+                                Instant slotStart = schedule.getSlot().getStartAt();
+                                if (slotStart.isAfter(now) && (nextInterviewAt == null || slotStart.isBefore(nextInterviewAt.atZone(ZoneId.systemDefault()).toInstant()))) {
+                                    nextInterviewAt = slotStart.atZone(ZoneId.systemDefault()).toLocalDateTime();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                boardItems.add(new BoardDto.BoardItem(
+                        row.getId(),
+                        row.getCandidateEmail() != null ? row.getCandidateEmail().split("@")[0] : "Unknown",
+                        matchScore,
+                        row.getCreatedAt(),
+                        nextInterviewAt
+                ));
+            }
+            columns.add(new BoardDto.BoardColumn(
+                    status,
+                    labels.get(status),
+                    (long) boardItems.size(),
+                    boardItems
+            ));
+        }
+
+        return new BoardDto.BoardResponse(jobId, jobTitle, columns);
     }
 
     @Transactional
