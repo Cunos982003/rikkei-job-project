@@ -2,7 +2,7 @@
   "title": "Rikkei Jobs - Centralized Logs (Loki)",
   "uid": "rikkei-loki-logs",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
   "templating": {
     "list": [
@@ -22,7 +22,7 @@
         "datasource": { "type": "loki", "uid": "loki" },
         "query": "label_values(level)",
         "includeAll": true,
-        "allValue": ".+",
+        "allValue": ".*",
         "multi": true,
         "current": { "text": "All", "value": "$__all" }
       },
@@ -37,14 +37,47 @@
   "panels": [
     {
       "id": 1,
+      "type": "timeseries",
+      "title": "Error & Warn Rate by Service",
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 0 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service, level) (count_over_time({service=~\"$service\", level=~\"ERROR|WARN\"}[1m]))",
+          "legendFormat": "{{service}} ({{level}})"
+        }
+      ]
+    },
+    {
+      "id": 2,
       "type": "logs",
       "title": "Container Logs (Filter by service, level, traceId)",
-      "gridPos": { "h": 18, "w": 24, "x": 0, "y": 0 },
+      "gridPos": { "h": 14, "w": 24, "x": 0, "y": 6 },
       "datasource": { "type": "loki", "uid": "loki" },
       "targets": [
         {
           "refId": "A",
           "expr": "{service=~\"$service\", level=~\"$level\"} |= \"$traceId\""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "enableLogDetails": true,
+        "wrapLogMessage": true
+      }
+    },
+    {
+      "id": 3,
+      "type": "logs",
+      "title": "Trace Flow by traceId (JSON Parsed - Cross-Service)",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 20 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service=~\".+\"} |= \"$traceId\" | json | traceId=~\"$traceId.*\""
         }
       ],
       "options": {

@@ -1,4 +1,8 @@
-.idea
+# IDE and editor files
+.idea/
+.vscode/
+
+# Environment files
 .env
 .vscode
 
@@ -35,3 +39,5 @@ Thumbs.db
 docs/superpowers
 .superpowers
 .claude
+.agents
+graphify-out/
