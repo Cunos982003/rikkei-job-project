@@ -199,8 +199,9 @@ export function CandidateCVPage() {
   const { data: internshipsData } = useQuery({
     queryKey: candidateKeys.profile.internships(user?.id),
     queryFn: async (): Promise<{ success: boolean; data: any[] }> => {
+      if (!user?.id) return { success: true, data: [] };
       try {
-        return await profileApi.getMyInternships();
+        return await profileApi.getUserInternships(user.id);
       } catch {
         return { success: true, data: [] };
       }
