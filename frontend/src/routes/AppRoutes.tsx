@@ -74,6 +74,11 @@ const StaffPlacementPage = lazy(() => import("../pages/staff/StaffPlacementPage"
 const HrJobDetailPage = lazy(() => import("../pages/hr/HrJobDetailPage").then(m => ({ default: m.HrJobDetailPage })));
 const StaffJobDetailPage = lazy(() => import("../pages/staff/StaffJobDetailPage").then(m => ({ default: m.StaffJobDetailPage })));
 
+// DN-03: HR và candidate pages
+const HrJobsOverviewPage = lazy(() => import("../pages/hr/HrJobsOverviewPage").then(m => ({ default: m.HrJobsOverviewPage })));
+const HrJobCandidatesPage = lazy(() => import("../pages/hr/HrJobCandidatesPage").then(m => ({ default: m.HrJobCandidatesPage })));
+const CandidateInvitationsPage = lazy(() => import("../pages/candidate/CandidateInvitationsPage").then(m => ({ default: m.CandidateInvitationsPage })));
+
 // UT-05: BÁO CÁO TUYỂN DỤNG
 const RecruitmentReportPage = lazy(() => import("../pages/hr/RecruitmentReportPage"));
 
@@ -246,6 +251,11 @@ export function AppRoutes() {
                                 path="/profile/skill-comparison"
                                 element={<SkillComparisonPage />}
                             />
+
+                            <Route
+                                path="/candidate/invitations"
+                                element={<CandidateInvitationsPage />}
+                            />
                         </Route>
 
                         {/* =========================
@@ -337,6 +347,16 @@ export function AppRoutes() {
                             <Route
                                 path="/hr/reports"
                                 element={<RecruitmentReportPage />}
+                            />
+
+                            <Route
+                                path="/hr/jobs/overview"
+                                element={<HrJobsOverviewPage />}
+                            />
+
+                            <Route
+                                path="/hr/jobs/:id/candidates"
+                                element={<HrJobCandidatesPage />}
                             />
                         </Route>
 

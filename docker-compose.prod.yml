@@ -45,6 +45,7 @@ services:
       GATEWAY_RECRUITMENT_URL: http://recruitment-service:8086
       GATEWAY_LEARNING_URL: http://learning-service:8089
       GATEWAY_AI_URL: http://ai-career-service:8090
+      GATEWAY_NOTIFICATION_URL: http://notification-service:8087
     depends_on:
       redis:
         condition: service_healthy
@@ -209,11 +210,6 @@ services:
         condition: service_healthy
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:8086/actuator/health || exit 1" ]
-      start_period: 60s
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
 
   learning-service:
     image: ghcr.io/cunos982003/rikkei-job-project-learning-service:${IMAGE_TAG:-latest}

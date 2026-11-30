@@ -31,6 +31,7 @@ import {
   FileEdit,
   PlusCircle,
   Users,
+  Mail,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -191,6 +192,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/candidate/offers",
             icon: Gift,
           },
+          {
+            title: "Lời mời ứng tuyển",
+            description: "Xem lời mời ứng tuyển và phản hồi đối với từng vị trí",
+            path: "/candidate/invitations",
+            icon: Mail,
+          },
         ],
       },
     ],
@@ -289,6 +296,19 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Theo dõi tiến độ và đánh giá thực tập sinh tại công ty",
             path: "/hr/interns",
             icon: UserCheck,
+          },
+        ],
+      },
+      {
+        id: "jd_overview",
+        label: "Tổng quan JD",
+        icon: Briefcase,
+        items: [
+          {
+            title: "Tổng quan JD",
+            description: "Theo dõi đơn, quan tâm và lời mời theo từng tin tuyển dụng",
+            path: "/hr/jobs/overview",
+            icon: Briefcase,
           },
         ],
       },

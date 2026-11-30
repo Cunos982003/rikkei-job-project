@@ -100,3 +100,14 @@ export const matchKeys = {
   me: (jobId: string) => [...matchKeys.all, "me", jobId] as const,
   candidate: (jobId: string, userId: string) => [...matchKeys.all, "candidate", jobId, userId] as const,
 };
+
+export const jobCandidateKeys = {
+  all: ["job-candidates"] as const,
+  overview: () => [...jobCandidateKeys.all, "overview"] as const,
+  applicationSummary: () => [...jobCandidateKeys.all, "application-summary"] as const,
+  search: (jobId: string, params?: Record<string, unknown>) =>
+    [...jobCandidateKeys.all, "search", jobId, params ?? {}] as const,
+  shortlist: (jobId: string) => [...jobCandidateKeys.all, "shortlist", jobId] as const,
+  invitations: (jobId: string) => [...jobCandidateKeys.all, "invitations", jobId] as const,
+  candidateInvitations: () => [...jobCandidateKeys.all, "candidate-invitations"] as const,
+};
