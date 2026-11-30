@@ -3,6 +3,27 @@ import type { ApiResponse } from "../types/api";
 import type { InterviewScheduleItem, InterviewSlotItem } from "./interviews.api";
 import type { EmploymentRecordItem, OfferItem } from "./offers.api";
 
+export interface BoardItem {
+  applicationId: string;
+  candidateName: string;
+  matchScore: number;
+  appliedAt: string;
+  nextInterviewAt: string | null;
+}
+
+export interface BoardColumn {
+  status: RecruitmentStatus;
+  label: string;
+  count: number;
+  items: BoardItem[];
+}
+
+export interface BoardResponse {
+  jobId: string;
+  jobTitle: string;
+  columns: BoardColumn[];
+}
+
 export type RecruitmentStatus =
   | "SUBMITTED"
   | "SCREENING"
@@ -234,5 +255,12 @@ export const recruitmentApi = {
    */
   getCvSnapshotUrl: (id: string): string => {
     return `/api/v1/recruitments/${id}/cv-snapshot`;
+  },
+
+  /**
+   * Lấy dữ liệu Kanban board cho một job
+   */
+  getBoard: (jobId: string): Promise<ApiResponse<BoardResponse>> => {
+    return api.get<BoardResponse>(`/jobs/${jobId}/board`);
   },
 };

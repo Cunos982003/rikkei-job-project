@@ -100,3 +100,5 @@ export const matchKeys = {
   me: (jobId: string) => [...matchKeys.all, "me", jobId] as const,
   candidate: (jobId: string, userId: string) => [...matchKeys.all, "candidate", jobId, userId] as const,
 };
+
+export const boardQueryKey = (jobId: string) => ["board", jobId] as const;
