@@ -23,6 +23,7 @@ import {
   CheckCircle2,
   MapPin,
   DollarSign,
+  Columns,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/common/Card";
@@ -477,6 +478,17 @@ export function RecruitmentDetailPage() {
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Trạng thái:</span>
           <Badge variant={statusCfg.variant}>{statusCfg.label}</Badge>
+          {detail.recruitment.jobId && (
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Columns className="h-3.5 w-3.5" />}
+              onClick={() => navigate(`/hr/jobs/${detail.recruitment.jobId}/board`)}
+              title="Xem Kanban Board của tin này"
+            >
+              Kanban Board
+            </Button>
+          )}
         </div>
       </div>
 

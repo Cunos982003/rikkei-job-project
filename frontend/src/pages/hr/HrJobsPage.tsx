@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Filter,
   FileText,
+  Columns,
 } from "lucide-react";
 import { toast } from "sonner";
 import { hrJobsApi, type JobListItem } from "../../api/endpoints/hrJobs.api";
@@ -220,6 +221,16 @@ export function HrJobsPage() {
                     </td>
                     <td className="px-5 py-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          leftIcon={<Columns className="h-3.5 w-3.5" />}
+                          onClick={() => navigate(`/hr/jobs/${job.id}/board`)}
+                          title="Xem Kanban Board"
+                        >
+                          Kanban
+                        </Button>
+
                         <Button
                           variant="outline"
                           size="sm"

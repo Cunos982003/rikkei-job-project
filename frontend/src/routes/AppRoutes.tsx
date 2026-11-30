@@ -49,6 +49,7 @@ const HrJobsPage = lazy(() => import("../pages/hr/HrJobsPage").then(m => ({ defa
 const HrJobFormPage = lazy(() => import("../pages/hr/HrJobFormPage").then(m => ({ default: m.HrJobFormPage })));
 const HrInterviewSchedulePage = lazy(() => import("../pages/hr/HrInterviewSchedulePage").then(m => ({ default: m.HrInterviewSchedulePage })));
 const HrApplicationsPage = lazy(() => import("../pages/hr/HrApplicationsPage").then(m => ({ default: m.HrApplicationsPage })));
+const HrBoardPage = lazy(() => import("../pages/hr/HrBoardPage").then(m => ({ default: m.HrBoardPage })));
 const InterviewPracticeListPage = lazy(() => import("../pages/candidate/InterviewPracticeListPage").then(m => ({ default: m.InterviewPracticeListPage })));
 const InterviewPracticePage = lazy(() => import("../pages/candidate/InterviewPracticePage").then(m => ({ default: m.InterviewPracticePage })));
 const MentorStudentsPage = lazy(() => import("../pages/mentor/MentorStudentsPage").then(m => ({ default: m.MentorStudentsPage })));
@@ -308,6 +309,11 @@ export function AppRoutes() {
                         <Route
                             path="/hr/recruitments/:id"
                             element={<RecruitmentDetailPage />}
+                        />
+
+                        <Route
+                            path="/hr/jobs/:jobId/board"
+                            element={<HrBoardPage />}
                         />
 
                         <Route
