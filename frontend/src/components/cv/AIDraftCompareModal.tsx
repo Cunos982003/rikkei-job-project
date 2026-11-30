@@ -12,11 +12,22 @@ import {
   type AIDraftSection,
 } from "../../api/endpoints/aiDraft.api";
 import { api } from "../../api/client";
+import { profileApi } from "../../api/endpoints/profile.api";
+import { candidateKeys } from "../../api/queryKeys";
+import { useAuthStore } from "../../store/useAuthStore";
+
+interface JobSkillOption {
+  skillId?: string;
+  skillName?: string;
+  required?: boolean;
+}
 
 interface JobOption {
   id: string;
   title: string;
   companyName?: string;
+  requiredSkills?: string[];
+  jobSkills?: JobSkillOption[];
 }
 
 interface AIDraftCompareModalProps {
@@ -25,6 +36,7 @@ interface AIDraftCompareModalProps {
   section: AIDraftSection;
   sectionTitle: string;
   projectId?: string | null;
+  targetPosition?: string | null;
   currentText: string;
   onClose: () => void;
   onAccepted: () => void;
@@ -82,11 +94,13 @@ export function AIDraftCompareModal({
   section,
   sectionTitle,
   projectId,
+  targetPosition,
   currentText,
   onClose,
   onAccepted,
 }: AIDraftCompareModalProps) {
   const queryClient = useQueryClient();
+  const { user } = useAuthStore();
   const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [activeDraft, setActiveDraft] = useState<AIDraftResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -95,7 +109,7 @@ export function AIDraftCompareModal({
   const { data: jobsData } = useQuery({
     queryKey: ["ai-draft-jobs"],
     queryFn: async () => {
-      const res = await api.get<{ items?: JobOption[] }>("/jobs", { params: { page: 0, size: 30 } });
+      const res = await api.get<{ items?: JobOption[] }>("/jobs", { params: { page: 0, size: 50 } });
       const data = res.data as unknown;
       if (data && typeof data === "object" && "items" in data && Array.isArray((data as { items: JobOption[] }).items)) {
         return (data as { items: JobOption[] }).items;
@@ -104,6 +118,66 @@ export function AIDraftCompareModal({
     },
     enabled: open,
   });
+
+  const sortedJobs = useMemo(() => {
+    const list = [...(jobsData ?? [])];
+    if (!targetPosition?.trim()) return list;
+    const tokens = targetPosition
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+    const scoreTitle = (title: string) => {
+      const lower = title.toLowerCase();
+      return tokens.reduce((acc, tk) => (lower.includes(tk) ? acc + 1 : acc), 0);
+    };
+    return list.sort((a, b) => scoreTitle(b.title) - scoreTitle(a.title));
+  }, [jobsData, targetPosition]);
+
+  const selectedJob = useMemo(
+    () => sortedJobs.find((j) => j.id === selectedJobId) ?? null,
+    [sortedJobs, selectedJobId],
+  );
+
+  const { data: mySkillsRes } = useQuery({
+    queryKey: candidateKeys.skills.byUser(user?.id),
+    queryFn: () => profileApi.getMySkills(),
+    enabled: open && Boolean(user?.id),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const verifiedSkillTokens = useMemo(() => {
+    const tokens = new Set<string>();
+    for (const sk of mySkillsRes?.data ?? []) {
+      if (sk.verifiedScore != null) {
+        if (sk.skillName) tokens.add(sk.skillName.trim().toLowerCase());
+        if (sk.skillCode) tokens.add(sk.skillCode.trim().toLowerCase());
+      }
+    }
+    return tokens;
+  }, [mySkillsRes]);
+
+  const selectedJobSkills = useMemo<JobSkillOption[]>(() => {
+    if (!selectedJob) return [];
+    if (selectedJob.jobSkills && selectedJob.jobSkills.length > 0) {
+      return selectedJob.jobSkills;
+    }
+    return (selectedJob.requiredSkills ?? []).map((sk) => ({ skillName: sk, required: true }));
+  }, [selectedJob]);
+
+  const isJobSkillMatched = (js: JobSkillOption) => {
+    const nameMatch = js.skillName && verifiedSkillTokens.has(js.skillName.trim().toLowerCase());
+    const idMatch = js.skillId && verifiedSkillTokens.has(js.skillId.trim().toLowerCase());
+    return Boolean(nameMatch || idMatch);
+  };
+
+  const matchedJobSkillsCount = useMemo(() => {
+    if (selectedJobSkills.length === 0 || verifiedSkillTokens.size === 0) return 0;
+    return selectedJobSkills.filter((js) => {
+      const nameMatch = js.skillName && verifiedSkillTokens.has(js.skillName.trim().toLowerCase());
+      const idMatch = js.skillId && verifiedSkillTokens.has(js.skillId.trim().toLowerCase());
+      return Boolean(nameMatch || idMatch);
+    }).length;
+  }, [selectedJobSkills, verifiedSkillTokens]);
 
   const { data: history = [], refetch: refetchHistory } = useQuery({
     queryKey: ["ai-drafts", cvId],
@@ -225,17 +299,42 @@ export function AIDraftCompareModal({
               </label>
               <select
                 value={selectedJobId}
-                onChange={(e) => setSelectedJobId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedJobId(nextId);
+                  generateMutation.mutate(nextId || undefined);
+                }}
                 disabled={isBusy}
                 className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
               >
                 <option value="">-- Không chọn JD cụ thể --</option>
-                {(jobsData ?? []).map((job) => (
+                {sortedJobs.map((job) => (
                   <option key={job.id} value={job.id}>
                     {job.title} {job.companyName ? `(${job.companyName})` : ""}
                   </option>
                 ))}
               </select>
+              {selectedJobSkills.length > 0 && (
+                <div className="space-y-2 mt-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-muted">Kỹ năng JD ưu tiên:</span>
+                    {selectedJobSkills.map((js, idx) => {
+                      const label = js.skillName || js.skillId || `Skill ${idx + 1}`;
+                      const isMatched = isJobSkillMatched(js);
+                      return (
+                        <Badge key={`${label}-${idx}`} variant={isMatched ? "verified" : "outline"} size="sm">
+                          {label}
+                        </Badge>
+                      );
+                    })}
+                  </div>
+                  {mySkillsRes?.data && matchedJobSkillsCount === 0 && (
+                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                      Hồ sơ chưa có kỹ năng đã xác thực khớp với JD này — bản nháp chỉ dựa trên năng lực sẵn có. Bạn có thể chọn JD sát ngành hơn hoặc cập nhật thêm kỹ năng/dự án trước khi viết CV.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
             <Button
               type="button"
