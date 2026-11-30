@@ -19,8 +19,9 @@ import {
   X,
   Star,
   FileEdit,
-  UserCheck, // <-- BỔ SUNG IMPORT ICON
+  UserCheck,
   RefreshCw,
+  BarChart3, // <-- BỔ SUNG ICON BÁO CÁO
 } from "lucide-react";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useUiStore } from "../../store/useUiStore";
@@ -44,16 +45,8 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
       { title: "Lịch phỏng vấn", path: "/candidate/interviews", icon: CalendarCheck },
       { title: "Thư mời nhận việc", path: "/candidate/offers", icon: Gift },
       { title: "Học bổ sung LMS", path: "/candidate/learning", icon: GraduationCap },
-
-      // DG-01: Đánh giá năng lực
       { title: "Đánh giá năng lực", path: "/profile/evaluations", icon: Star },
-
-      // DG-02: Tự đánh giá
-      {
-        title: "Tự đánh giá",
-        path: "/profile/self-assessment",
-        icon: ClipboardCheck,
-      },
+      { title: "Tự đánh giá", path: "/profile/self-assessment", icon: ClipboardCheck },
     ],
   },
 
@@ -66,9 +59,10 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
       { title: "Tìm kiếm ứng viên", path: "/hr/candidates", icon: Users },
       { title: "Phỏng vấn & Offer", path: "/hr/interviews", icon: CalendarCheck },
       { title: "Thực tập IOC", path: "/hr/ioc", icon: Layers },
-
-      // TT-02: BỔ SUNG NÚT THỰC TẬP SINH CỦA TÔI CHO HR
       { title: "Thực tập sinh của tôi", path: "/hr/interns", icon: Users },
+
+      // UT-05: BỔ SUNG NÚT BÁO CÁO TUYỂN DỤNG CHO HR
+      { title: "Báo cáo tuyển dụng", path: "/hr/reports", icon: BarChart3 },
     ],
   },
 
@@ -77,8 +71,6 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
     items: [
       { title: "Thực tập sinh IOC", path: "/mentor/students", icon: Users },
       { title: "Phiếu đánh giá", path: "/mentor/evaluations", icon: ClipboardCheck },
-
-      // DG-04: Tạo đánh giá
       { title: "Tạo đánh giá", path: "/mentor/evaluations/create", icon: FileEdit },
     ],
   },
@@ -92,15 +84,12 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
       { title: "Quản lý đơn tuyển dụng", path: "/staff/recruitments", icon: FileText },
       { title: "Ghép đợt IOC", path: "/staff/ioc", icon: Layers },
       { title: "Mở khóa liên hệ PII", path: "/staff/unlock-contacts", icon: KeyRound },
-
-      // TT-02: BỔ SUNG NÚT GHÉP THỰC TẬP CHO STAFF
       { title: "Ghép thực tập", path: "/staff/placements", icon: UserCheck },
-
-      // DT-04: ĐÀO TẠO BỔ SUNG THEO LỚP, KHOÁ
       { title: "Đào tạo bổ sung", path: "/staff/upskilling", icon: GraduationCap },
-
-      // NT-05: ĐỒNG BỘ DỮ LIỆU CHO STAFF
       { title: "Đồng bộ dữ liệu", path: "/staff/sync", icon: RefreshCw },
+
+      // UT-05: BỔ SUNG NÚT BÁO CÁO TUYỂN DỤNG CHO STAFF
+      { title: "Báo cáo tuyển dụng", path: "/staff/reports", icon: BarChart3 },
     ],
   },
 
