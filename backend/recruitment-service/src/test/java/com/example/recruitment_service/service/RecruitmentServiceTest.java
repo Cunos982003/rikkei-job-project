@@ -13,7 +13,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -533,13 +535,16 @@ class RecruitmentServiceTest {
 
         when(jobServiceClient.getJob(jobId, "Bearer token")).thenReturn(jobDetails());
         when(recruitmentRepository.findBoardDataByJobId(jobId)).thenReturn(rows);
-        when(aiCareerServiceClient.getMatchScore(userId1, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId1, jobId, 85.5));
-        when(aiCareerServiceClient.getMatchScore(userId2, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId2, jobId, 72.0));
-        when(aiCareerServiceClient.getMatchScore(userId3, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId3, jobId, 91.0));
-        when(aiCareerServiceClient.getMatchScore(userId4, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId4, jobId, 88.5));
-        when(aiCareerServiceClient.getMatchScore(userId5, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId5, jobId, 95.0));
-        when(aiCareerServiceClient.getMatchScore(userId6, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId6, jobId, 45.0));
-        when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(any())).thenReturn(List.of());
+        when(aiCareerServiceClient.getMatchScoresBatch(List.of(userId1, userId2, userId3, userId4, userId5, userId6), jobId))
+                .thenReturn(Map.of(
+                        userId1, 85.5,
+                        userId2, 72.0,
+                        userId3, 91.0,
+                        userId4, 88.5,
+                        userId5, 95.0,
+                        userId6, 45.0
+                ));
+        when(recruitmentRepository.findNextInterviewByJobId(jobId)).thenReturn(List.of());
 
         // Act
         BoardDto.BoardResponse board = recruitmentService.getBoard(jobId, hr, "Bearer token");
@@ -590,6 +595,7 @@ class RecruitmentServiceTest {
         UUID jobId = UUID.randomUUID();
         when(jobServiceClient.getJob(jobId, "Bearer token")).thenReturn(jobDetails());
         when(recruitmentRepository.findBoardDataByJobId(jobId)).thenReturn(List.of());
+        when(recruitmentRepository.findNextInterviewByJobId(jobId)).thenReturn(List.of());
 
         // Act
         BoardDto.BoardResponse board = recruitmentService.getBoard(jobId, hr, "Bearer token");
@@ -613,8 +619,9 @@ class RecruitmentServiceTest {
 
         when(jobServiceClient.getJob(jobId, "Bearer token")).thenReturn(new JobServiceClient.JobDetails("APPROVED", java.time.Instant.now().plusSeconds(3600), COMPANY_ID, List.of(), "Test Company"));
         when(recruitmentRepository.findBoardDataByJobId(jobId)).thenReturn(List.of(row));
-        when(aiCareerServiceClient.getMatchScore(userId, jobId)).thenReturn(new RecruitmentMatchScoreResponse(userId, jobId, 80.0));
-        when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(any())).thenReturn(List.of());
+        when(aiCareerServiceClient.getMatchScoresBatch(List.of(userId), jobId))
+                .thenReturn(Map.of(userId, 80.0));
+        when(recruitmentRepository.findNextInterviewByJobId(jobId)).thenReturn(List.of());
 
         UserPrincipal staff = new UserPrincipal(HR_ID, "STAFF", COMPANY_ID, "staff@test.com");
 

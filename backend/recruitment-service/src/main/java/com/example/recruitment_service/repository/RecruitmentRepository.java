@@ -52,7 +52,20 @@ public interface RecruitmentRepository
         """, nativeQuery = true)
     List<BoardRowProjection> findBoardDataByJobId(@Param("jobId") UUID jobId);
 
-    // Projection interface
+    @Query(value = """
+        SELECT r.id as recruitment_id, MIN(slot.start_at) as next_interview_at
+        FROM recruitments r
+        JOIN interview_rounds ir ON ir.recruitment_id = r.id
+        JOIN interview_schedules isch ON isch.round_id = ir.id
+        JOIN interview_slots slot ON slot.id = isch.slot_id
+        WHERE r.job_id = :jobId
+          AND isch.status = 'SCHEDULED'
+          AND slot.start_at > NOW()
+        GROUP BY r.id
+        """, nativeQuery = true)
+    List<NextInterviewProjection> findNextInterviewByJobId(@Param("jobId") UUID jobId);
+
+    // Projection interface for board data
     interface BoardRowProjection {
         UUID getId();
         UUID getUserId();
@@ -61,6 +74,12 @@ public interface RecruitmentRepository
         LocalDateTime getCreatedAt();
         UUID getJobId();
         String getJobTitle();
+    }
+
+    // Projection interface for next interview
+    interface NextInterviewProjection {
+        UUID getRecruitmentId();
+        LocalDateTime getNextInterviewAt();
     }
 
     default Page<Recruitment> findForStaff(

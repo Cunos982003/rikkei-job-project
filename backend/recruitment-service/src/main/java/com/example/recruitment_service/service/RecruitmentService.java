@@ -43,7 +43,6 @@ import com.example.recruitment_service.entity.RecruitmentStatusHistory;
 import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 import com.example.recruitment_service.enums.RecruitmentStatus;
-import java.time.ZoneId;
 import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AiCareerServiceClient;
 import com.example.recruitment_service.integration.CvServiceClient;
@@ -55,9 +54,12 @@ import com.example.recruitment_service.repository.InterviewSlotRepository;
 import com.example.recruitment_service.repository.OfferRepository;
 import com.example.recruitment_service.repository.RecruitmentRepository;
 import com.example.recruitment_service.repository.RecruitmentRepository.BoardRowProjection;
+import com.example.recruitment_service.repository.RecruitmentRepository.NextInterviewProjection;
 import com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository;
 import com.example.recruitment_service.security.UserPrincipal;
 import com.example.recruitment_service.storage.CvSnapshotStorage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Service
 public class RecruitmentService {
@@ -277,6 +279,8 @@ public class RecruitmentService {
                 .map(RecruitmentStaffSummary::from);
     }
 
+    private static final Logger log = LoggerFactory.getLogger(RecruitmentService.class);
+
     @Transactional(readOnly = true)
     public BoardDto.BoardResponse getBoard(
             UUID jobId,
@@ -300,6 +304,35 @@ public class RecruitmentService {
 
         // Get job title from first row (all rows have same job title)
         String jobTitle = rows.isEmpty() ? "" : rows.get(0).getJobTitle();
+
+        // Collect all userIds for batch match score fetching
+        List<UUID> userIds = rows.stream()
+                .map(BoardRowProjection::getUserId)
+                .distinct()
+                .toList();
+
+        // Batch fetch match scores
+        Map<UUID, Double> matchScores = Map.of();
+        if (!userIds.isEmpty()) {
+            try {
+                matchScores = aiCareerServiceClient.getMatchScoresBatch(userIds, jobId);
+            } catch (Exception e) {
+                log.warn("Failed to fetch batch match scores for jobId={}: {}", jobId, e.getMessage());
+            }
+        }
+
+        // Fetch next interview times in a single query
+        Map<UUID, LocalDateTime> nextInterviews = Map.of();
+        try {
+            List<NextInterviewProjection> nextInterviewProjections = recruitmentRepository.findNextInterviewByJobId(jobId);
+            nextInterviews = nextInterviewProjections.stream()
+                    .collect(java.util.stream.Collectors.toMap(
+                            NextInterviewProjection::getRecruitmentId,
+                            NextInterviewProjection::getNextInterviewAt
+                    ));
+        } catch (Exception e) {
+            log.warn("Failed to fetch next interview times for jobId={}: {}", jobId, e.getMessage());
+        }
 
         // Group by status in Java (6 statuses, excluding WITHDRAWN)
         Map<RecruitmentStatus, List<BoardRowProjection>> grouped = new LinkedHashMap<>();
@@ -334,37 +367,18 @@ public class RecruitmentService {
             List<BoardRowProjection> items = grouped.get(status);
             List<BoardDto.BoardItem> boardItems = new ArrayList<>();
             for (BoardRowProjection row : items) {
-                // Fetch matchScore from AI Career Service
-                Double matchScore = null;
-                try {
-                    var matchScoreResponse = aiCareerServiceClient.getMatchScore(row.getUserId(), jobId);
-                    matchScore = matchScoreResponse.score();
-                } catch (Exception ignored) {
-                    // Ignore if match score not available
-                }
+                // Get matchScore from batch results
+                Double matchScore = matchScores.get(row.getUserId());
 
-                // Fetch nextInterviewAt from interview_schedules
-                LocalDateTime nextInterviewAt = null;
-                if (interviewRoundRepository != null && interviewScheduleRepository != null) {
-                    List<InterviewRound> rounds = interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(row.getId());
-                    Instant now = Instant.now();
-                    for (InterviewRound round : rounds) {
-                        List<InterviewSchedule> schedules = interviewScheduleRepository.findByRound_IdAndStatus(
-                                round.getId(), InterviewScheduleStatus.SCHEDULED);
-                        for (InterviewSchedule schedule : schedules) {
-                            if (schedule.getSlot() != null && schedule.getSlot().getStartAt() != null) {
-                                Instant slotStart = schedule.getSlot().getStartAt();
-                                if (slotStart.isAfter(now) && (nextInterviewAt == null || slotStart.isBefore(nextInterviewAt.atZone(ZoneId.systemDefault()).toInstant()))) {
-                                    nextInterviewAt = slotStart.atZone(ZoneId.systemDefault()).toLocalDateTime();
-                                }
-                            }
-                        }
-                    }
-                }
+                // Get nextInterviewAt from batch results
+                LocalDateTime nextInterviewAt = nextInterviews.get(row.getId());
+
+                // Extract candidate name from email (fallback to email prefix if no user profile available)
+                String candidateName = extractCandidateName(row.getCandidateEmail());
 
                 boardItems.add(new BoardDto.BoardItem(
                         row.getId(),
-                        row.getCandidateEmail() != null ? row.getCandidateEmail().split("@")[0] : "Unknown",
+                        candidateName,
                         matchScore,
                         row.getCreatedAt(),
                         nextInterviewAt
@@ -379,6 +393,16 @@ public class RecruitmentService {
         }
 
         return new BoardDto.BoardResponse(jobId, jobTitle, columns);
+    }
+
+    private String extractCandidateName(String candidateEmail) {
+        if (candidateEmail == null || candidateEmail.isBlank()) {
+            return "Unknown";
+        }
+        // Try to get full name from user profile if available (future enhancement)
+        // For now, use email prefix as fallback
+        int atIndex = candidateEmail.indexOf('@');
+        return atIndex > 0 ? candidateEmail.substring(0, atIndex) : candidateEmail;
     }
 
     @Transactional
