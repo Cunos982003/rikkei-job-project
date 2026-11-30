@@ -86,8 +86,30 @@ public class InternshipController {
             }
         }
         if (!evidence.isEmpty()) recompute.recomputeSkills(userId, evidence);
-        List<Map<String, Object>> result = jdbc.queryForList("SELECT i.*, COALESCE((SELECT json_agg(t ORDER BY t.accepted_at) FROM internship_tasks t WHERE t.internship_id=i.id), '[]'::json) AS tasks " +
-                "FROM internships i WHERE i.user_id=? ORDER BY i.start_date DESC NULLS LAST, i.batch_id", userId);
+        List<Map<String, Object>> result = jdbc.queryForList(
+                "SELECT i.* FROM internships i WHERE i.user_id=? ORDER BY i.start_date DESC NULLS LAST, i.batch_id",
+                userId);
+        if (!result.isEmpty()) {
+            List<UUID> ids = result.stream().map(r -> (UUID) r.get("id")).filter(Objects::nonNull).toList();
+            Map<UUID, List<Map<String, Object>>> tasksMap = new HashMap<>();
+            if (!ids.isEmpty()) {
+                String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+                List<Map<String, Object>> taskRows = jdbc.queryForList(
+                        "SELECT internship_id, id, title, accepted_score, accepted_at FROM internship_tasks WHERE internship_id IN ("
+                                + placeholders + ") ORDER BY accepted_at",
+                        ids.toArray());
+                for (Map<String, Object> tr : taskRows) {
+                    UUID iid = (UUID) tr.get("internship_id");
+                    if (iid != null) {
+                        tasksMap.computeIfAbsent(iid, k -> new ArrayList<>()).add(tr);
+                    }
+                }
+            }
+            for (Map<String, Object> row : result) {
+                UUID iid = (UUID) row.get("id");
+                row.put("tasks", iid != null ? tasksMap.getOrDefault(iid, List.of()) : List.of());
+            }
+        }
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thực tập thành công", result));
     }
 
@@ -102,8 +124,30 @@ public class InternshipController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ"));
         }
-        List<Map<String, Object>> result = jdbc.queryForList("SELECT i.*, COALESCE((SELECT json_agg(t ORDER BY t.accepted_at) FROM internship_tasks t WHERE t.internship_id=i.id), '[]'::json) AS tasks " +
-                "FROM internships i WHERE i.user_id=? ORDER BY i.start_date DESC NULLS LAST, i.batch_id", userId);
+        List<Map<String, Object>> result = jdbc.queryForList(
+                "SELECT i.* FROM internships i WHERE i.user_id=? ORDER BY i.start_date DESC NULLS LAST, i.batch_id",
+                userId);
+        if (!result.isEmpty()) {
+            List<UUID> ids = result.stream().map(r -> (UUID) r.get("id")).filter(Objects::nonNull).toList();
+            Map<UUID, List<Map<String, Object>>> tasksMap = new HashMap<>();
+            if (!ids.isEmpty()) {
+                String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+                List<Map<String, Object>> taskRows = jdbc.queryForList(
+                        "SELECT internship_id, id, title, accepted_score, accepted_at FROM internship_tasks WHERE internship_id IN ("
+                                + placeholders + ") ORDER BY accepted_at",
+                        ids.toArray());
+                for (Map<String, Object> tr : taskRows) {
+                    UUID iid = (UUID) tr.get("internship_id");
+                    if (iid != null) {
+                        tasksMap.computeIfAbsent(iid, k -> new ArrayList<>()).add(tr);
+                    }
+                }
+            }
+            for (Map<String, Object> row : result) {
+                UUID iid = (UUID) row.get("id");
+                row.put("tasks", iid != null ? tasksMap.getOrDefault(iid, List.of()) : List.of());
+            }
+        }
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thực tập thành công", result));
     }
 

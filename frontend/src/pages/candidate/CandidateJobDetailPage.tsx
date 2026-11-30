@@ -9,7 +9,7 @@ import {
   ArrowLeft,
   Heart,
   Send,
-  Sparkles,
+  ClipboardCheck,
   CheckCircle2,
   Users,
   FileCheck,
@@ -383,7 +383,7 @@ export function CandidateJobDetailPage() {
               variant="outline"
               size="md"
               onClick={() => setIsDrawerOpen(true)}
-              leftIcon={<Sparkles className="h-4 w-4 text-primary" />}
+              leftIcon={<ClipboardCheck className="h-4 w-4 text-primary" />}
               className="flex-1 md:w-48 justify-center text-xs font-semibold hover:border-primary/60 hover:text-primary"
             >
               Phân tích năng lực

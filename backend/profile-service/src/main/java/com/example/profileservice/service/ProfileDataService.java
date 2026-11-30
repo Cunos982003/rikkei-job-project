@@ -102,26 +102,39 @@ public class ProfileDataService {
             return List.of();
         }
 
-        // Use JdbcTemplate since there's no JPA entity for Internship
         String placeholders = itemIds.stream().map(id -> "?").collect(Collectors.joining(","));
-        String sql = """
-            SELECT i.*,
-                   COALESCE((
-                       SELECT json_agg(t ORDER BY t.accepted_at)
-                       FROM internship_tasks t
-                       WHERE t.internship_id = i.id
-                   ), '[]'::json) AS tasks
-            FROM internships i
-            WHERE i.user_id = ? AND i.id IN (""" + placeholders + ")";
+        String sql = "SELECT i.* FROM internships i WHERE i.user_id = ? AND i.id IN (" + placeholders + ")";
 
         List<Object> params = new ArrayList<>();
         params.add(userId);
         params.addAll(itemIds);
 
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, params.toArray());
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> internshipIds = rows.stream()
+                .map(r -> (UUID) r.get("id"))
+                .filter(Objects::nonNull)
+                .toList();
+
+        Map<UUID, List<Map<String, Object>>> tasksByInternship = new HashMap<>();
+        if (!internshipIds.isEmpty()) {
+            String taskPlaceholders = internshipIds.stream().map(id -> "?").collect(Collectors.joining(","));
+            String taskSql = "SELECT internship_id, title, accepted_score, accepted_at FROM internship_tasks "
+                    + "WHERE internship_id IN (" + taskPlaceholders + ") ORDER BY accepted_at";
+            List<Map<String, Object>> taskRows = jdbcTemplate.queryForList(taskSql, internshipIds.toArray());
+            for (Map<String, Object> taskRow : taskRows) {
+                UUID iid = (UUID) taskRow.get("internship_id");
+                if (iid != null) {
+                    tasksByInternship.computeIfAbsent(iid, k -> new ArrayList<>()).add(taskRow);
+                }
+            }
+        }
 
         return rows.stream()
-                .map(this::toInternshipPreview)
+                .map(row -> toInternshipPreview(row, tasksByInternship.getOrDefault((UUID) row.get("id"), List.of())))
                 .collect(Collectors.toList());
     }
 
@@ -180,10 +193,7 @@ public class ProfileDataService {
                 .build();
     }
 
-    private CVDto.InternshipPreview toInternshipPreview(Map<String, Object> row) {
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> tasks = (List<Map<String, Object>>) row.get("tasks");
-
+    private CVDto.InternshipPreview toInternshipPreview(Map<String, Object> row, List<Map<String, Object>> tasks) {
         List<CVDto.InternshipTaskPreview> taskPreviews = tasks != null ? tasks.stream()
                 .map(t -> CVDto.InternshipTaskPreview.builder()
                         .title((String) t.get("title"))

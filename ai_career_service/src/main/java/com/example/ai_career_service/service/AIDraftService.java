@@ -102,7 +102,8 @@ public class AIDraftService {
                 """.formatted(request.section(), inputSnapshot);
         final JsonNode response;
         try {
-            response = objectMapper.readTree(aiProvider.generateDraft(prompt));
+            String raw = stripMarkdownCodeFences(aiProvider.generateDraft(prompt));
+            response = objectMapper.readTree(raw);
         } catch (IOException | RuntimeException exception) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
@@ -172,6 +173,23 @@ public class AIDraftService {
                     HttpStatus.CONFLICT,
                     "Only drafts with DRAFT status can be accepted or discarded");
         }
+    }
+
+    private String stripMarkdownCodeFences(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("```")) {
+            int firstNewline = trimmed.indexOf('\n');
+            if (firstNewline >= 0) {
+                trimmed = trimmed.substring(firstNewline + 1);
+            }
+            if (trimmed.endsWith("```")) {
+                trimmed = trimmed.substring(0, trimmed.length() - 3);
+            }
+        }
+        return trimmed.trim();
     }
 
     private record GeneratedDraft(String content, List<String> warnings) {
