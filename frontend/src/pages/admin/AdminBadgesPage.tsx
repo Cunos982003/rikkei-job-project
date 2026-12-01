@@ -61,6 +61,8 @@ export function AdminBadgesPage() {
     const [selectedRuleId, setSelectedRuleId] = useState("");
     const [grantReason, setGrantReason] = useState("");
     const [revokeReason, setRevokeReason] = useState("");
+    const [grantErrors, setGrantErrors] = useState<{ ruleId?: string; reason?: string }>({});
+    const [revokeError, setRevokeError] = useState("");
 
     // Tránh kết quả request cũ ghi đè request mới.
     const searchRequestId = useRef(0);
@@ -295,14 +297,13 @@ export function AdminBadgesPage() {
             return;
         }
 
+        const nextErrors: { ruleId?: string; reason?: string } = {};
         if (!selectedRuleId) {
-            toast.error("Vui lòng chọn huy hiệu.");
-            return;
+            nextErrors.ruleId = "Vui lòng chọn huy hiệu.";
         }
 
         if (grantReason.trim().length < 5) {
-            toast.error("Lý do trao huy hiệu phải có ít nhất 5 ký tự.");
-            return;
+            nextErrors.reason = "Lý do trao huy hiệu phải có ít nhất 5 ký tự.";
         }
 
         const alreadyHasBadge = activeBadges.some(
@@ -311,10 +312,15 @@ export function AdminBadgesPage() {
         );
 
         if (alreadyHasBadge) {
-            toast.error("Ứng viên đã sở hữu huy hiệu này.");
+            nextErrors.ruleId = "Ứng viên đã sở hữu huy hiệu này.";
+        }
+
+        if (nextErrors.ruleId || nextErrors.reason) {
+            setGrantErrors(nextErrors);
             return;
         }
 
+        setGrantErrors({});
         setSubmitting(true);
 
         try {
@@ -360,10 +366,11 @@ export function AdminBadgesPage() {
         }
 
         if (revokeReason.trim().length < 5) {
-            toast.error("Lý do thu hồi phải có ít nhất 5 ký tự.");
+            setRevokeError("Lý do thu hồi phải có ít nhất 5 ký tự.");
             return;
         }
 
+        setRevokeError("");
         setSubmitting(true);
 
         try {
@@ -658,6 +665,7 @@ export function AdminBadgesPage() {
                             onClick={() => {
                                 setSelectedRuleId("");
                                 setGrantReason("");
+                                setGrantErrors({});
                                 setGrantModalOpen(true);
                             }}
                             disabled={
@@ -732,6 +740,7 @@ export function AdminBadgesPage() {
                                                     onClick={() => {
                                                         setRevokeTarget(badge);
                                                         setRevokeReason("");
+                                                        setRevokeError("");
                                                     }}
                                                     disabled={submitting}
                                                 >
@@ -876,11 +885,19 @@ export function AdminBadgesPage() {
 
                         <select
                             value={selectedRuleId}
-                            onChange={(event) =>
-                                setSelectedRuleId(event.target.value)
-                            }
+                            onChange={(event) => {
+                                setSelectedRuleId(event.target.value);
+                                if (grantErrors.ruleId) {
+                                    setGrantErrors((prev) => ({ ...prev, ruleId: undefined }));
+                                }
+                            }}
                             disabled={submitting || rulesLoading}
-                            className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
+                            aria-invalid={grantErrors.ruleId ? true : undefined}
+                            className={`w-full rounded-lg border bg-surface px-3 py-2 text-sm outline-none ${
+                                grantErrors.ruleId
+                                    ? "border-danger focus:border-danger"
+                                    : "border-border focus:border-primary"
+                            }`}
                         >
                             <option value="">
                                 -- Chọn huy hiệu --
@@ -898,6 +915,12 @@ export function AdminBadgesPage() {
                                 </option>
                             ))}
                         </select>
+
+                        {grantErrors.ruleId && (
+                            <p className="mt-1.5 text-xs font-medium text-danger" role="alert">
+                                {grantErrors.ruleId}
+                            </p>
+                        )}
 
                         {availableRules.length === 0 && (
                             <p className="mt-2 text-xs text-muted">
@@ -930,15 +953,29 @@ export function AdminBadgesPage() {
 
                         <textarea
                             value={grantReason}
-                            onChange={(event) =>
-                                setGrantReason(event.target.value)
-                            }
+                            onChange={(event) => {
+                                setGrantReason(event.target.value);
+                                if (grantErrors.reason) {
+                                    setGrantErrors((prev) => ({ ...prev, reason: undefined }));
+                                }
+                            }}
                             disabled={submitting}
                             rows={4}
                             maxLength={1000}
                             placeholder="Nhập lý do trao huy hiệu..."
-                            className="w-full rounded-lg border border-border bg-surface p-3 text-sm outline-none focus:border-primary"
+                            aria-invalid={grantErrors.reason ? true : undefined}
+                            className={`w-full rounded-lg border bg-surface p-3 text-sm outline-none ${
+                                grantErrors.reason
+                                    ? "border-danger focus:border-danger"
+                                    : "border-border focus:border-primary"
+                            }`}
                         />
+
+                        {grantErrors.reason && (
+                            <p className="mt-1 text-xs font-medium text-danger" role="alert">
+                                {grantErrors.reason}
+                            </p>
+                        )}
 
                         <p className="mt-1 text-right text-xs text-muted">
                             {grantReason.length}/1000
@@ -989,15 +1026,27 @@ export function AdminBadgesPage() {
 
                     <textarea
                         value={revokeReason}
-                        onChange={(event) =>
-                            setRevokeReason(event.target.value)
-                        }
+                        onChange={(event) => {
+                            setRevokeReason(event.target.value);
+                            if (revokeError) setRevokeError("");
+                        }}
                         disabled={submitting}
                         rows={4}
                         maxLength={1000}
                         placeholder="Nhập lý do thu hồi huy hiệu..."
-                        className="w-full rounded-lg border border-border bg-surface p-3 text-sm outline-none focus:border-primary"
+                        aria-invalid={revokeError ? true : undefined}
+                        className={`w-full rounded-lg border bg-surface p-3 text-sm outline-none ${
+                            revokeError
+                                ? "border-danger focus:border-danger"
+                                : "border-border focus:border-primary"
+                        }`}
                     />
+
+                    {revokeError && (
+                        <p className="mt-1 text-xs font-medium text-danger" role="alert">
+                            {revokeError}
+                        </p>
+                    )}
 
                     <p className="mt-1 text-right text-xs text-muted">
                         {revokeReason.length}/1000
