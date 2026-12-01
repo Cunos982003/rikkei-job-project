@@ -395,6 +395,25 @@ cấu hình chạy đúng cổng trước khi có thể nhận request.
 
 > Lưu ý: ClamAV mất vài phút để tải dữ liệu virus ở lần khởi động đầu. Tên module Uvicorn (`<module>`) sẽ được cập nhật khi service được khởi tạo.
 
+##### Monitoring, Logging & Distributed Tracing
+
+Hệ thống sử dụng stack **Prometheus + Loki/Promtail + Tempo + Grafana** (cấu hình tại `infra/monitoring/` và `infra/tempo/tempo.yml`):
+
+```bash
+# Khởi động đầy đủ stack monitoring (Prometheus, Grafana và các exporter; Loki/Promtail/Tempo chạy mặc định)
+docker compose --env-file .env -f infra/docker-compose.yml --profile monitoring up -d
+```
+
+- **Grafana (`http://localhost:3000`)**: Đăng nhập mặc định `admin` / `admin` (cấu hình qua `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` trong `.env`). Tự động provision 3 datasource: `Prometheus`, `Loki`, `Tempo` và dashboard `Rikkei Jobs - Centralized Logs (Loki)`.
+- **Prometheus (`http://localhost:9090`)**: Thu thập metric `/actuator/prometheus` từ các service Spring Boot mỗi 15 giây, cùng `postgres-exporter`, `redis-exporter`, `nginx-exporter`.
+- **Loki (`3100`) + Promtail (`9080`)**: Thu thập log JSON từ Docker containers, tự động xóa log sau **14 ngày** (`336h`).
+- **Tempo (`3200` query, `4317` OTLP gRPC, `4318` OTLP HTTP)**: Nhận trace từ backend, lưu bền vững trên volume `tempodata` với retention **7 ngày** (`168h`).
+  - Endpoint OTLP HTTP cho backend chạy local: `http://localhost:4318/v1/traces` (mặc định trong `application.yaml`, có thể ghi đè qua `OTEL_EXPORTER_OTLP_ENDPOINT` hoặc `MANAGEMENT_OTLP_TRACING_ENDPOINT`).
+  - Endpoint OTLP trong Docker network: `http://tempo:4318/v1/traces` (HTTP) hoặc `tempo:4317` (gRPC).
+  - **Nối Log ↔ Trace:** Datasource `Loki` đã cấu hình `derivedFields` bắt `traceId` để bấm trực tiếp từ dòng log sang trace tương ứng trên `Tempo` (và `tracesToLogsV2` trên `Tempo` để tra ngược về log).
+
+> Chi tiết thêm về cấu hình scrape Prometheus và truy vấn LogQL mẫu xem tại [infra/monitoring/README.md](infra/monitoring/README.md).
+
 ### Cổng dịch vụ ở môi trường local
 
 | Thành phần | Port |
@@ -413,6 +432,8 @@ cấu hình chạy đúng cổng trước khi có thể nhận request.
 | Mailpit (SMTP / Web) | 1025 / 8025 |
 | Mock API | 9000 |
 | WireMock | 9001 |
+| Grafana / Prometheus | 3000 / 9090 |
+| Loki / Tempo (Query / OTLP gRPC / OTLP HTTP) | 3100 / 3200 / 4317 / 4318 |
 
 ## 8. Quy ước phát triển
 
@@ -537,6 +558,7 @@ Gồm 5 sprint (mỗi sprint 2 tuần), tuần 11 dự phòng.
 | Quy chuẩn API Response | `docs/quy-chuan-api-response.md` |
 | Architecture Decision Records | `docs/adr/` |
 | Bộ request Bruno và OpenAPI | `docs/api/` |
+| Hướng dẫn Monitoring & Logging | `infra/monitoring/README.md` |
 
 ## 14. Đóng góp
 

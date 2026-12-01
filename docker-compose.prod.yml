@@ -353,6 +353,14 @@ services:
       - loki
     restart: unless-stopped
 
+  tempo:
+    image: grafana/tempo:2.4.1
+    command: [ "-config.file=/etc/tempo.yml" ]
+    volumes:
+      - ./infra/tempo/tempo.yml:/etc/tempo.yml:ro
+      - tempodata:/tmp/tempo
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:11.5.2
     environment:
@@ -364,6 +372,7 @@ services:
     depends_on:
       - prometheus
       - loki
+      - tempo
     restart: unless-stopped
 
 volumes:
@@ -374,4 +383,5 @@ volumes:
   prometheus-data:
   lokidata:
   promtail-positions:
+  tempodata:
   grafana-data:
