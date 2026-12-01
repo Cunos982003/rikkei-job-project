@@ -36,7 +36,6 @@ DECLARE
     v_title TEXT;
     j INT;
     skill_idx INT;
-    skill_data TEXT[];
     num_skills INT;
 BEGIN
     -- Lấy công ty đã có theo tax_code hoặc tạo mới công ty mẫu
@@ -108,17 +107,16 @@ BEGIN
         num_skills := 3 + (i % 5);
         FOR j IN 1..num_skills LOOP
             skill_idx := 1 + ((i * 3 + j * 5) % array_length(skills_pool, 1));
-            skill_data := skills_pool[skill_idx];
 
             INSERT INTO job_skills (
                 job_id, skill_id, skill_code, skill_name, required, min_score
             ) VALUES (
                 v_job_id,
-                'sk-seed-' || skill_data[1],
-                skill_data[1],
-                skill_data[2],
-                (skill_data[3] = 'true'),
-                skill_data[4]::INT
+                'sk-seed-' || skills_pool[skill_idx][1],
+                skills_pool[skill_idx][1],
+                skills_pool[skill_idx][2],
+                (skills_pool[skill_idx][3] = 'true'),
+                skills_pool[skill_idx][4]::INT
             )
             ON CONFLICT (job_id, skill_id) DO UPDATE SET
                 min_score = EXCLUDED.min_score,
