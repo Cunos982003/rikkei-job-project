@@ -82,7 +82,7 @@ public class JobController {
         return ResponseEntity.ok(ApiResponse.success("Đóng tin tuyển dụng thành công", response));
     }
 
-    @GetMapping({ "/api/v1/companies/me/jobs", "/companies/me/jobs" })
+    @GetMapping({ "/api/v1/companies/me/jobs", "/companies/me/jobs", "/api/v1/hr/jobs", "/hr/jobs" })
     @PreAuthorize("hasRole('HR')")
     @Operation(summary = "Danh sách tin tuyển dụng của công ty tôi", description = "HR xem danh sách các tin tuyển dụng của công ty mình có phân trang và lọc trạng thái.")
     public ResponseEntity<ApiResponse<PageResult<JobListItemResponse>>> listMyJobs(
