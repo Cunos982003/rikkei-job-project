@@ -29,6 +29,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AIDraftCompareModal } from "../../components/cv/AIDraftCompareModal";
+import { fetchRecommendations } from "../../api/endpoints/career.api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   DndContext,
@@ -191,50 +192,42 @@ export function CandidateCVPage() {
   });
 
   // Eligible job positions (DISTINCT) for targetPosition dropdown
+  const accessToken = useAuthStore((state) => state.accessToken);
+
+  interface EligibleJobItem {
+    id?: string;
+    position?: string;
+    title?: string;
+    level?: string;
+    requiredSkills?: string[];
+  }
+
   const { data: eligibleJobsData } = useQuery({
     queryKey: ["cv-eligible-positions"],
     queryFn: async () => {
-      const res = await api.get<{ items?: Array<{ position?: string; title?: string }> }>("/jobs", {
+      const res = await api.get<{ items?: EligibleJobItem[] }>("/jobs", {
         params: { page: 0, size: 200 },
       });
       const data = res.data as unknown;
-      if (data && typeof data === "object" && "items" in data && Array.isArray((data as { items: Array<{ position?: string; title?: string }> }).items)) {
-        return (data as { items: Array<{ position?: string; title?: string }> }).items;
+      if (data && typeof data === "object" && "items" in data && Array.isArray((data as { items: EligibleJobItem[] }).items)) {
+        return (data as { items: EligibleJobItem[] }).items;
       }
-      return Array.isArray(data) ? (data as Array<{ position?: string; title?: string }>) : [];
+      return Array.isArray(data) ? (data as EligibleJobItem[]) : [];
     },
     enabled: activeTab === "editor",
     staleTime: 5 * 60 * 1000,
   });
 
-  const distinctTargetPositions = useMemo(() => {
-    const seen = new Set<string>();
-    const list: string[] = [];
-    for (const job of eligibleJobsData ?? []) {
-      const val = (job.position || job.title || "").trim();
-      if (val && !seen.has(val.toLowerCase())) {
-        seen.add(val.toLowerCase());
-        list.push(val);
-      }
-    }
-    const savedVal = editingCV?.targetPosition?.trim();
-    if (savedVal && !seen.has(savedVal.toLowerCase())) {
-      list.unshift(savedVal);
-    }
-    return list.sort((a, b) => a.localeCompare(b, "vi"));
-  }, [eligibleJobsData, editingCV?.targetPosition]);
-
-  const isTargetPositionValid = useMemo(() => {
-    const val = (cvForm.targetPosition || "").trim().toLowerCase();
-    if (!val) return false;
-    return distinctTargetPositions.some((pos) => pos.toLowerCase() === val);
-  }, [distinctTargetPositions, cvForm.targetPosition]);
-
-  const filteredTargetPositions = useMemo(() => {
-    const query = (cvForm.targetPosition || "").trim().toLowerCase();
-    if (!query) return distinctTargetPositions;
-    return distinctTargetPositions.filter((pos) => pos.toLowerCase().includes(query));
-  }, [distinctTargetPositions, cvForm.targetPosition]);
+  const { data: aiRecommendationsData } = useQuery({
+    queryKey: ["cv-target-position-recommendations", user?.id],
+    queryFn: ({ signal }) => {
+      if (!accessToken) return Promise.resolve([]);
+      return fetchRecommendations(50, accessToken, signal).catch(() => []);
+    },
+    enabled: Boolean(user?.id && accessToken && activeTab === "editor"),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
 
   const buildDefaultCVTitle = () => {
     const fullName = (profileData?.data?.fullName || user?.fullName || "").trim();
@@ -300,6 +293,114 @@ export function CandidateCVPage() {
     enabled: Boolean(user?.id && activeTab === "editor"),
     staleTime: 5 * 60 * 1000,
   });
+
+  const distinctTargetPositions = useMemo(() => {
+    const aiScoreByJobId = new Map<string, number>();
+    for (const rec of aiRecommendationsData ?? []) {
+      if (rec.jobId && typeof rec.score === "number") {
+        aiScoreByJobId.set(rec.jobId, rec.score);
+      }
+    }
+
+    const verifiedTokens: string[] = [];
+    const selfTokens: string[] = [];
+    for (const sk of skillsData?.data ?? []) {
+      const name = sk.skillName?.trim().toLowerCase();
+      const code = sk.skillCode?.trim().toLowerCase();
+      const target = sk.verifiedScore != null ? verifiedTokens : selfTokens;
+      if (name) target.push(name);
+      if (code && code !== name) target.push(code);
+    }
+
+    const profileTokens = new Set<string>();
+    const addTokens = (text?: string | null) => {
+      if (!text) return;
+      for (const tk of text.toLowerCase().split(/[\s,;/|()\-]+/)) {
+        if (tk.length >= 2) profileTokens.add(tk);
+      }
+    };
+    addTokens(profileData?.data?.headline);
+    for (const proj of portfolioData?.data ?? []) {
+      addTokens(proj.name);
+      addTokens(proj.role);
+      addTokens(proj.techStack);
+    }
+
+    const hasInternship = (internshipsData?.data?.length ?? 0) > 0;
+    const levelBonus: Record<string, number> = hasInternship
+      ? { JUNIOR: 3, FRESHER: 2, MIDDLE: 1, INTERN: 0, SENIOR: 0 }
+      : { INTERN: 3, FRESHER: 2, JUNIOR: 1, MIDDLE: 0, SENIOR: 0 };
+
+    const scoreJob = (job: EligibleJobItem): number => {
+      let score = 0;
+      if (job.id && aiScoreByJobId.has(job.id)) {
+        score += 1000 + (aiScoreByJobId.get(job.id) ?? 0);
+      }
+      const haystack = `${job.position || ""} ${job.title || ""} ${(job.requiredSkills ?? []).join(" ")}`.toLowerCase();
+      for (const tk of verifiedTokens) {
+        if (haystack.includes(tk)) score += 15;
+      }
+      for (const tk of selfTokens) {
+        if (haystack.includes(tk)) score += 8;
+      }
+      for (const tk of profileTokens) {
+        if (haystack.includes(tk)) score += 4;
+      }
+      const lvl = job.level?.trim().toUpperCase() || "";
+      score += levelBonus[lvl] ?? 0;
+      return score;
+    };
+
+    const formatTargetPositionLabel = (job: EligibleJobItem) => {
+      const base = (job.position || job.title || "").trim();
+      if (!base) return "";
+      const lvl = job.level?.trim().toUpperCase();
+      if (!lvl || base.toUpperCase().includes(lvl)) return base;
+      return `${base} (${lvl})`;
+    };
+
+    const bestByKey = new Map<string, { label: string; score: number }>();
+    for (const job of eligibleJobsData ?? []) {
+      const label = formatTargetPositionLabel(job);
+      if (!label) continue;
+      const key = label.toLowerCase();
+      const score = scoreJob(job);
+      const existing = bestByKey.get(key);
+      if (!existing || score > existing.score) {
+        bestByKey.set(key, { label, score });
+      }
+    }
+
+    const sorted = Array.from(bestByKey.values())
+      .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.label.localeCompare(b.label, "vi")))
+      .map((item) => item.label);
+
+    const savedVal = editingCV?.targetPosition?.trim();
+    if (savedVal && !bestByKey.has(savedVal.toLowerCase())) {
+      sorted.unshift(savedVal);
+    }
+    return sorted;
+  }, [
+    eligibleJobsData,
+    aiRecommendationsData,
+    skillsData?.data,
+    profileData?.data?.headline,
+    portfolioData?.data,
+    internshipsData?.data,
+    editingCV?.targetPosition,
+  ]);
+
+  const isTargetPositionValid = useMemo(() => {
+    const val = (cvForm.targetPosition || "").trim().toLowerCase();
+    if (!val) return false;
+    return distinctTargetPositions.some((pos) => pos.toLowerCase() === val);
+  }, [distinctTargetPositions, cvForm.targetPosition]);
+
+  const filteredTargetPositions = useMemo(() => {
+    const query = (cvForm.targetPosition || "").trim().toLowerCase();
+    if (!query) return distinctTargetPositions;
+    return distinctTargetPositions.filter((pos) => pos.toLowerCase().includes(query));
+  }, [distinctTargetPositions, cvForm.targetPosition]);
 
   // Mutations
   const createCVMutation = useMutation({
@@ -1122,7 +1223,7 @@ export function CandidateCVPage() {
       {activeTab === "editor" && (
         <div className="space-y-6">
           {/* CV Info Form */}
-          <Card>
+          <Card className="!overflow-visible">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <FileText className="h-5 w-5 text-primary" />
