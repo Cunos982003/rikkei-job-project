@@ -77,10 +77,43 @@ public class CVService {
     }
 
     @Transactional(readOnly = true)
+    public CV getCVEntity(UUID userId, UUID cvId) {
+        CV cv = cvRepository.findByIdWithSections(cvId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
+        if (!cv.getUserId().equals(userId)) {
+            throw new AccessDeniedException("Không có quyền truy cập CV này");
+        }
+        return cv;
+    }
+
+    @Transactional(readOnly = true)
     public java.util.Optional<CVDto> getCVByPublicToken(String publicToken) {
         return cvRepository.findByPublicTokenWithSections(publicToken)
                 .filter(CV::isPublic)
                 .map(this::toDto);
+    }
+
+    @Transactional(readOnly = true)
+    public CVDto.CVPreviewResponse getPublicCVPreview(String publicToken) {
+        CV cv = cvRepository.findByPublicTokenWithSections(publicToken)
+                .filter(CV::isPublic)
+                .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ không công khai"));
+
+        // Sections are already fetched via LEFT JOIN FETCH
+        List<CVDto.SectionPreviewData> previewSections = cv.getSections().stream()
+                .filter(CVSection::isIncluded)
+                .map(this::buildSectionPreview)
+                .collect(Collectors.toList());
+
+        CVDto.CVPreviewResponse response = new CVDto.CVPreviewResponse();
+        response.setId(cv.getId());
+        response.setTitle(cv.getTitle());
+        response.setTargetPosition(cv.getTargetPosition());
+        response.setTemplate(cv.getTemplate());
+        response.setPublicToken(cv.getPublicToken());
+        response.setPublic(cv.isPublic());
+        response.setSections(previewSections);
+        return response;
     }
 
     @Transactional(readOnly = true)
@@ -220,7 +253,7 @@ public class CVService {
         return dto;
     }
 
-    private CVDto.CVSectionDto toSectionDto(CVSection section) {
+    public CVDto.CVSectionDto toSectionDto(CVSection section) {
         CVDto.CVSectionDto dto = new CVDto.CVSectionDto();
         dto.setId(section.getId());
         dto.setSectionType(section.getSectionType());
@@ -255,15 +288,31 @@ public class CVService {
         return response;
     }
 
+    private List<UUID> parseItemIds(List<String> itemIds) {
+        if (itemIds == null) return List.of();
+        return itemIds.stream()
+                .filter(id -> {
+                    try {
+                        UUID.fromString(id);
+                        return true;
+                    } catch (IllegalArgumentException e) {
+                        return false; // Skip non-UUID strings like "summary"
+                    }
+                })
+                .map(UUID::fromString)
+                .collect(Collectors.toList());
+    }
+
     private CVDto.SectionPreviewData buildSectionPreview(CVSection section) {
         UUID userId = section.getCv().getUserId();
+        List<UUID> uuidItemIds = parseItemIds(section.getItemIds());
         Object data = switch (section.getSectionType()) {
             case SUMMARY -> profileDataService.getSummary(userId);
-            case SKILLS -> profileDataService.getSkills(userId, section.getItemIds());
-            case EDUCATION -> profileDataService.getEducation(userId, section.getItemIds());
-            case PROJECTS -> profileDataService.getProjects(userId, section.getItemIds());
-            case CERTIFICATES -> profileDataService.getCertificates(userId, section.getItemIds());
-            case INTERNSHIP -> profileDataService.getInternships(userId, section.getItemIds());
+            case SKILLS -> profileDataService.getSkills(userId, uuidItemIds);
+            case EDUCATION -> profileDataService.getEducation(userId, uuidItemIds);
+            case PROJECTS -> profileDataService.getProjects(userId, uuidItemIds);
+            case CERTIFICATES -> profileDataService.getCertificates(userId, uuidItemIds);
+            case INTERNSHIP -> profileDataService.getInternships(userId, uuidItemIds);
         };
 
         CVDto.SectionPreviewData preview = new CVDto.SectionPreviewData();
@@ -368,6 +417,7 @@ public class CVService {
     private void addSectionToDocument(Document document, CVSection section) {
         try {
             UUID userId = section.getCv().getUserId();
+            List<UUID> uuidItemIds = parseItemIds(section.getItemIds());
 
             // Add section title
             String sectionTitle = getSectionTitle(section.getSectionType());
@@ -394,11 +444,11 @@ public class CVService {
             // Render content based on section type
             switch (section.getSectionType()) {
                 case SUMMARY -> renderSummary(document, userId);
-                case SKILLS -> renderSkills(document, userId, section.getItemIds());
-                case EDUCATION -> renderEducation(document, userId, section.getItemIds());
-                case PROJECTS -> renderProjects(document, userId, section.getItemIds());
-                case CERTIFICATES -> renderCertificates(document, userId, section.getItemIds());
-                case INTERNSHIP -> renderInternships(document, userId, section.getItemIds());
+                case SKILLS -> renderSkills(document, userId, uuidItemIds);
+                case EDUCATION -> renderEducation(document, userId, uuidItemIds);
+                case PROJECTS -> renderProjects(document, userId, uuidItemIds);
+                case CERTIFICATES -> renderCertificates(document, userId, uuidItemIds);
+                case INTERNSHIP -> renderInternships(document, userId, uuidItemIds);
             }
         } catch (Exception e) {
             // Log error but continue with other sections

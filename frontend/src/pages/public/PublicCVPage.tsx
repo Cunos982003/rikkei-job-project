@@ -11,12 +11,14 @@ import {
   type InternshipPreview,
   type SummaryPreview,
   getPublicCV,
+  downloadPublicPdf,
 } from "../../api/endpoints/profile.api";
 import { candidateKeys } from "../../api/queryKeys";
 import { Card, CardContent } from "../../components/common/Card";
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { QRCodeSVG } from "qrcode.react";
+import { toast } from "sonner";
 
 const SECTION_TYPES: { type: SectionType; label: string; icon: React.ReactNode }[] = [
   { type: "SUMMARY", label: "Tóm tắt", icon: <FileText className="h-4 w-4" /> },
@@ -293,7 +295,22 @@ export function PublicCVPage() {
             <Button
               variant="outline"
               leftIcon={<Download className="h-4 w-4" />}
-              onClick={() => window.open(`/api/v1/files/minio/${cv.pdfUrl}`, "_blank")}
+              onClick={async () => {
+                try {
+                  const response = await downloadPublicPdf(publicToken!);
+                  const blob = response.data;
+                  const url = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${cv.title}.pdf`;
+                  document.body.appendChild(a);
+                  a.click();
+                  window.URL.revokeObjectURL(url);
+                  document.body.removeChild(a);
+                } catch (error) {
+                  toast.error("Không thể tải PDF");
+                }
+              }}
               className="gap-2"
             >
               Tải PDF
