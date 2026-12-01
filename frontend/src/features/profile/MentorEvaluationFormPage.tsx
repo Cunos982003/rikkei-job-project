@@ -1,51 +1,86 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/common/Card';
+import { Button } from '../../components/common/Button';
 import { MOCK_FORM_DATAS, MOCK_MENTOR_TASKS } from './mocks/mentorTasksMock';
-import { UserCircle, ChevronDown } from 'lucide-react';
-import { toast } from 'sonner';
+import { UserCircle, ChevronDown, Loader2, Save } from 'lucide-react';
+import { evaluationApi } from '../../api/endpoints/evaluation.api';
+import type { UpdateEvaluationRequest } from '../../api/endpoints/evaluation.api';
 
 export default function MentorEvaluationFormPage() {
-    const { id: _id } = useParams();
+    const { id: evaluationId } = useParams();
     const navigate = useNavigate();
+    const queryClient = useQueryClient();
 
-    // State form
     const [scores, setScores] = useState<Record<string, number>>({});
     const [comments, setComments] = useState<Record<string, string>>({});
     const [overallComment, setOverallComment] = useState("");
+
     const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
     const [isDirty, setIsDirty] = useState(false);
 
-    // State chọn ứng viên
     const [selectedCandidate, setSelectedCandidate] = useState<string>(MOCK_MENTOR_TASKS[0].candidateName);
+    const formData = MOCK_FORM_DATAS[selectedCandidate] || MOCK_FORM_DATAS["Nguyễn Văn A"];
 
-    // Lấy dữ liệu form tương ứng với ứng viên đang chọn
-    const formData = MOCK_FORM_DATAS[selectedCandidate] || MOCK_FORM_DATAS["Nguyễn Văn A"]; // Fallback
+    // --- CÁC HÀM GỌI API THẬT ---
 
-    const handleCandidateChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        const newCandidate = e.target.value;
-        if (newCandidate === selectedCandidate) return;
-
-        if (isDirty && !window.confirm("Bạn có thay đổi chưa lưu. Chuyển ứng viên sẽ mất dữ liệu hiện tại. Tiếp tục?")) {
-            return;
-        }
-
-        setSelectedCandidate(newCandidate);
-        setScores({}); // Reset điểm
-        setComments({}); // Reset nhận xét
-        setOverallComment(""); // Reset nhận xét chung
-        setIsDirty(false);
-    };
-
-    const handleSaveDraft = useCallback(() => {
-        if (!isDirty) return;
-        setTimeout(() => {
+    const saveDraftMutation = useMutation({
+        mutationFn: async (payload: UpdateEvaluationRequest) => {
+            if (evaluationId && evaluationId !== 'create') {
+                return evaluationApi.updateEvaluation(evaluationId, payload);
+            } else {
+                return evaluationApi.createEvaluation({
+                    templateId: formData.id,
+                    userId: "user-uuid-cua-ung-vien",
+                    context: 'INTERNSHIP',
+                    overallComment: payload.overallComment,
+                    scores: payload.scores,
+                });
+            }
+        },
+        onSuccess: (data) => {
             const now = new Date();
             setLastSavedTime(`${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`);
             setIsDirty(false);
-        }, 500);
-    }, [isDirty]);
+            if (!evaluationId || evaluationId === 'create') {
+                navigate(`/mentor/evaluations/${data.id}`, { replace: true });
+            }
+        },
+        onError: (error: any) => {
+            alert("Lỗi khi lưu nháp: " + (error.response?.data?.message || error.message));
+        }
+    });
+
+    const submitMutation = useMutation({
+        mutationFn: () => evaluationApi.submitEvaluation(evaluationId!),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['profile-evaluations'] });
+            alert("Gửi phiếu đánh giá thành công!");
+            navigate('/mentor/evaluations');
+        },
+        onError: (error: any) => {
+            alert("Không thể gửi phiếu: " + (error.response?.data?.message || error.message));
+        }
+    });
+
+
+    // --- CÁC HÀM XỬ LÝ UI ---
+
+    const handleSaveDraft = useCallback(() => {
+        if (!isDirty) return;
+
+        const payload: UpdateEvaluationRequest = {
+            overallComment,
+            scores: Object.keys(scores).map((criteriaId) => ({
+                criterionId: criteriaId,
+                score: scores[criteriaId],
+                comment: comments[criteriaId] || "",
+            }))
+        };
+
+        saveDraftMutation.mutate(payload);
+    }, [isDirty, overallComment, scores, comments, saveDraftMutation]);
 
     useEffect(() => {
         const interval = setInterval(handleSaveDraft, 30000);
@@ -54,7 +89,10 @@ export default function MentorEvaluationFormPage() {
 
     useEffect(() => {
         const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-            if (isDirty) { e.preventDefault(); e.returnValue = ''; }
+            if (isDirty) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
         };
         window.addEventListener('beforeunload', handleBeforeUnload);
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
@@ -71,9 +109,24 @@ export default function MentorEvaluationFormPage() {
 
     const handleSubmit = () => {
         if (window.confirm("Gửi phiếu xong sẽ KHÔNG THỂ SỬA. Bạn có chắc chắn muốn gửi?")) {
-            toast.success("Đã gửi phiếu đánh giá năng lực thành công!");
-            setIsDirty(false);
-            navigate('/mentor/evaluations');
+            const payload: UpdateEvaluationRequest = {
+                overallComment,
+                scores: Object.keys(scores).map((criteriaId) => ({
+                    criterionId: criteriaId,
+                    score: scores[criteriaId],
+                    comment: comments[criteriaId] || "",
+                }))
+            };
+
+            saveDraftMutation.mutate(payload, {
+                onSuccess: () => {
+                    if (evaluationId && evaluationId !== 'create') {
+                        submitMutation.mutate();
+                    } else {
+                        alert("Vui lòng đợi hệ thống tạo phiếu xong (lưu nháp thành công) rồi bấm Gửi lại.");
+                    }
+                }
+            });
         }
     };
 
@@ -85,11 +138,10 @@ export default function MentorEvaluationFormPage() {
                     <p className="text-muted-foreground text-sm mt-1">Ứng viên: <span className="font-semibold text-black">{selectedCandidate}</span></p>
                 </div>
                 <div className="text-sm font-medium text-gray-500">
-                    {lastSavedTime ? `Đã lưu lúc ${lastSavedTime}` : 'Chưa lưu'}
+                    {saveDraftMutation.isPending ? "Đang lưu..." : lastSavedTime ? `Đã lưu lúc ${lastSavedTime}` : 'Chưa lưu'}
                 </div>
             </div>
 
-            {/* Khối chọn ứng viên */}
             <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                     <div className="bg-red-50 p-2 rounded-lg">
@@ -104,7 +156,7 @@ export default function MentorEvaluationFormPage() {
                 <div className="relative w-full sm:w-72">
                     <select
                         value={selectedCandidate}
-                        onChange={handleCandidateChange}
+                        onChange={(e) => setSelectedCandidate(e.target.value)}
                         className="w-full appearance-none bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-red-500 focus:border-red-500 block p-2.5 pr-8 font-medium cursor-pointer"
                     >
                         {MOCK_MENTOR_TASKS.map(task => (
@@ -119,7 +171,6 @@ export default function MentorEvaluationFormPage() {
                 </div>
             </div>
 
-            {/* Tóm tắt ứng viên (ĐÃ CẬP NHẬT ĐỂ LẤY TỪ formData) */}
             <Card className="bg-blue-50/50 border-blue-100">
                 <CardHeader className="py-3">
                     <CardTitle className="text-sm font-semibold text-blue-900">Tóm tắt thông tin ứng viên</CardTitle>
@@ -132,7 +183,6 @@ export default function MentorEvaluationFormPage() {
                 </CardContent>
             </Card>
 
-            {/* Form chấm điểm (Lấy tiêu chí từ formData) */}
             <div className="space-y-8">
                 {formData.criteria.map((skill) => (
                     <div key={skill.id} className="space-y-3">
@@ -156,12 +206,12 @@ export default function MentorEvaluationFormPage() {
                             onChange={(e) => updateComment(skill.id, e.target.value)}
                             onBlur={handleSaveDraft}
                         />
-                        <Separator className="mt-6" />
+                        {/* ĐÃ THAY THẾ SEPARATOR BẰNG THẺ DIV */}
+                        <div className="h-px w-full bg-gray-200 mt-6" />
                     </div>
                 ))}
             </div>
 
-            {/* Nhận xét chung */}
             <div className="space-y-2">
                 <label className="font-semibold text-lg">Nhận xét chung</label>
                 <textarea
@@ -174,9 +224,22 @@ export default function MentorEvaluationFormPage() {
             </div>
 
             <div className="flex justify-end gap-4 pt-4 border-t">
-                <button onClick={() => navigate(-1)} className="px-4 py-2 border rounded-md hover:bg-gray-50">Hủy</button>
-                <button onClick={handleSaveDraft} disabled={!isDirty} className="px-4 py-2 border border-blue-600 text-blue-600 rounded-md hover:bg-blue-50 disabled:opacity-50">Lưu nháp</button>
-                <button onClick={handleSubmit} className="px-6 py-2 bg-green-600 text-white rounded-md hover:bg-green-700">Gửi đánh giá</button>
+                <Button variant="outline" onClick={() => navigate(-1)}>Hủy</Button>
+                <Button
+                    variant="outline"
+                    onClick={handleSaveDraft}
+                    disabled={!isDirty || saveDraftMutation.isPending}
+                >
+                    {saveDraftMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+                    Lưu nháp
+                </Button>
+                <Button
+                    onClick={handleSubmit}
+                    disabled={submitMutation.isPending}
+                    className="bg-green-600 hover:bg-green-700 text-white"
+                >
+                    {submitMutation.isPending ? "Đang gửi..." : "Gửi đánh giá"}
+                </Button>
             </div>
         </div>
     );
