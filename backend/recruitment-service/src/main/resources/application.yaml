@@ -55,6 +55,13 @@ app:
   pm:
     service-key: ${PM_SERVICE_KEY:pm-service-key}
   # --- KẾT THÚC PHẦN THÊM MỚI CHO TT-04 ---
+  resilience:
+    sliding-window-size: ${RESILIENCE_SLIDING_WINDOW_SIZE:10}
+    minimum-number-of-calls: ${RESILIENCE_MINIMUM_NUMBER_OF_CALLS:5}
+    failure-rate-threshold: ${RESILIENCE_FAILURE_RATE_THRESHOLD:50}
+    wait-duration-in-open-state-seconds: ${RESILIENCE_WAIT_OPEN_SECONDS:15}
+    retry-max-attempts: ${RESILIENCE_RETRY_MAX_ATTEMPTS:2}
+    retry-wait-millis: ${RESILIENCE_RETRY_WAIT_MILLIS:200}
 
 management:
   endpoints:

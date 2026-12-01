@@ -181,6 +181,7 @@ app:
     allowed-origins: ${GATEWAY_ALLOWED_ORIGINS:http://localhost:5173}
     rate-limit-per-minute: ${GATEWAY_RATE_LIMIT_PER_MINUTE:60}
     rate-limit-fail-open: ${GATEWAY_RATE_LIMIT_FAIL_OPEN:true}
+    auth-fallback-rate-limit-per-minute: ${GATEWAY_AUTH_FALLBACK_RATE_LIMIT_PER_MINUTE:10}
 
 management:
   endpoints:

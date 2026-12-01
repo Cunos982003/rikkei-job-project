@@ -24,26 +24,33 @@ import { Card, CardContent } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { Modal } from "../../components/common/Modal";
+import { ListErrorState } from "../../components/feedback/ListErrorState";
 
 export const InterviewPracticeListPage: React.FC = () => {
   const navigate = useNavigate();
   const [isSelectJobOpen, setIsSelectJobOpen] = useState(false);
   const [selectedJobId, setSelectedJobId] = useState<string>("");
 
-  const { data: practices, isLoading: isPracticesLoading } = useInterviewPracticeList();
+  const {
+    data: practices,
+    isLoading: isPracticesLoading,
+    isError: isPracticesError,
+    refetch: refetchPractices,
+    isFetching: isPracticesFetching,
+  } = useInterviewPracticeList();
   const createPracticeMutation = useCreatePractice();
   const deletePracticeMutation = useDeletePractice();
   const [practiceToDelete, setPracticeToDelete] = useState<InterviewPracticeItem | null>(null);
 
-  const { data: jobsRes, isLoading: isJobsLoading } = useQuery({
+  const {
+    data: jobsRes,
+    isLoading: isJobsLoading,
+    isError: isJobsError,
+    refetch: refetchJobs,
+    isFetching: isJobsFetching,
+  } = useQuery({
     queryKey: ["approvedJobsForInterview"],
-    queryFn: async () => {
-      try {
-        return await jobsApi.getJobs({ status: "APPROVED" });
-      } catch {
-        return null;
-      }
-    },
+    queryFn: () => jobsApi.getJobs({ status: "APPROVED" }),
     enabled: isSelectJobOpen,
   });
 
@@ -132,6 +139,13 @@ export const InterviewPracticeListPage: React.FC = () => {
           <div className="h-28 bg-slate-200/80 rounded-xl" />
           <div className="h-28 bg-slate-200/80 rounded-xl" />
         </div>
+      ) : isPracticesError ? (
+        <ListErrorState
+          title="Không thể tải danh sách buổi luyện phỏng vấn"
+          message="Đã xảy ra lỗi khi tải dữ liệu. Vui lòng thử lại."
+          onRetry={() => void refetchPractices()}
+          isRetrying={isPracticesFetching}
+        />
       ) : !practices || practices.length === 0 ? (
         <Card className="border-dashed border-2 border-border p-10 text-center">
           <div className="inline-flex p-3 rounded-full bg-primary-light text-primary mb-3">
@@ -260,6 +274,14 @@ export const InterviewPracticeListPage: React.FC = () => {
             <div className="p-4 text-center text-xs text-muted animate-pulse">
               Đang tải danh sách việc làm...
             </div>
+          ) : isJobsError ? (
+            <ListErrorState
+              title="Không thể tải danh sách tin tuyển dụng"
+              message="Vui lòng thử lại để chọn JD luyện phỏng vấn."
+              onRetry={() => void refetchJobs()}
+              isRetrying={isJobsFetching}
+              className="p-5"
+            />
           ) : jobs.length === 0 ? (
             <div className="p-4 text-center text-xs text-muted">
               Hiện chưa có tin tuyển dụng nào được duyệt.

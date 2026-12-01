@@ -4,9 +4,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -31,23 +35,48 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             """, Long.class);
 
     private static final long FAIL_OPEN_RETRY_COOLDOWN_MS = 30_000L;
+    private static final long LOCAL_WINDOW_MS = 60_000L;
+    private static final int LOCAL_MAX_ENTRIES = 10_000;
+    private static final Pattern SENSITIVE_AUTH_PATH = Pattern.compile(
+            "^(/api/services/(auth|job))?(/api/v1)?/auth/(login|hr/login|sso|forgot-password|reset-password)/?$");
 
     private final StringRedisTemplate redis;
     private final int limit;
     private final boolean failOpen;
+    private final int authFallbackLimit;
+    private final Clock clock;
     private final AtomicLong nextRedisRetryAtMs = new AtomicLong(0L);
+    private final Map<String, WindowCounter> localAuthCounters = new ConcurrentHashMap<>();
 
     RateLimitFilter(StringRedisTemplate redis, int limit) {
-        this(redis, limit, false);
+        this(redis, limit, false, Math.min(limit, 10), Clock.systemUTC());
     }
 
     RateLimitFilter(StringRedisTemplate redis, int limit, boolean failOpen) {
+        this(redis, limit, failOpen, Math.min(limit, 10), Clock.systemUTC());
+    }
+
+    RateLimitFilter(StringRedisTemplate redis, int limit, boolean failOpen, int authFallbackLimit) {
+        this(redis, limit, failOpen, authFallbackLimit, Clock.systemUTC());
+    }
+
+    RateLimitFilter(
+            StringRedisTemplate redis,
+            int limit,
+            boolean failOpen,
+            int authFallbackLimit,
+            Clock clock) {
         if (limit < 1) {
             throw new IllegalArgumentException("Rate limit must be at least one request per minute");
+        }
+        if (authFallbackLimit < 1) {
+            throw new IllegalArgumentException("Auth fallback rate limit must be at least one request per minute");
         }
         this.redis = redis;
         this.limit = limit;
         this.failOpen = failOpen;
+        this.authFallbackLimit = authFallbackLimit;
+        this.clock = clock;
     }
 
     @Override
@@ -64,7 +93,12 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (failOpen && System.currentTimeMillis() < nextRedisRetryAtMs.get()) {
+        long now = clock.millis();
+        if (failOpen && now < nextRedisRetryAtMs.get()) {
+            if (isSensitiveAuthRequest(request) && !allowLocalAuthFallback(identity, now)) {
+                GatewayError.write(response, 429, "Bạn đã gửi quá nhiều yêu cầu đăng nhập, vui lòng thử lại sau");
+                return;
+            }
             chain.doFilter(request, response);
             return;
         }
@@ -72,16 +106,10 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
         try {
             Long allowed = redis.execute(SCRIPT, List.of("gateway:rate:" + identity), Integer.toString(limit));
             if (allowed == null) {
-                if (failOpen) {
-                    nextRedisRetryAtMs.set(System.currentTimeMillis() + FAIL_OPEN_RETRY_COOLDOWN_MS);
-                    log.warn("Redis returned no result for gateway rate limit; allowing requests for {}s because fail-open is enabled",
-                            FAIL_OPEN_RETRY_COOLDOWN_MS / 1000);
+                if (handleRedisUnavailable(request, response, identity, now,
+                        "Redis returned no result for gateway rate limit")) {
                     chain.doFilter(request, response);
-                    return;
                 }
-                log.error("Redis returned no result for the gateway rate limit");
-                GatewayError.write(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
-                        "Dịch vụ giới hạn tần suất không khả dụng");
                 return;
             }
             nextRedisRetryAtMs.set(0L);
@@ -90,19 +118,75 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
                 return;
             }
         } catch (DataAccessException ex) {
-            if (failOpen) {
-                nextRedisRetryAtMs.set(System.currentTimeMillis() + FAIL_OPEN_RETRY_COOLDOWN_MS);
-                log.warn("Gateway rate limiting Redis unavailable; allowing requests for {}s because fail-open is enabled: {}",
-                        FAIL_OPEN_RETRY_COOLDOWN_MS / 1000, ex.getMessage());
+            if (handleRedisUnavailable(request, response, identity, now,
+                    "Gateway rate limiting Redis unavailable: " + ex.getMessage())) {
                 chain.doFilter(request, response);
-                return;
             }
-            log.error("Gateway rate limiting is unavailable", ex);
-            GatewayError.write(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
-                    "Dịch vụ giới hạn tần suất không khả dụng");
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    private boolean handleRedisUnavailable(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            String identity,
+            long now,
+            String reason) throws IOException {
+        if (!failOpen) {
+            log.error("{}", reason);
+            GatewayError.write(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                    "Dịch vụ giới hạn tần suất không khả dụng");
+            return false;
+        }
+
+        nextRedisRetryAtMs.set(now + FAIL_OPEN_RETRY_COOLDOWN_MS);
+        if (isSensitiveAuthRequest(request)) {
+            if (!allowLocalAuthFallback(identity, now)) {
+                log.warn("{}; local auth fallback limit ({}/min) exceeded for {}",
+                        reason, authFallbackLimit, identity);
+                GatewayError.write(response, 429, "Bạn đã gửi quá nhiều yêu cầu đăng nhập, vui lòng thử lại sau");
+                return false;
+            }
+            log.warn("{}; enforcing local auth fallback rate limit ({}/min) for {}s",
+                    reason, authFallbackLimit, FAIL_OPEN_RETRY_COOLDOWN_MS / 1000);
+            return true;
+        }
+
+        log.warn("{}; allowing non-auth requests for {}s because fail-open is enabled",
+                reason, FAIL_OPEN_RETRY_COOLDOWN_MS / 1000);
+        return true;
+    }
+
+    static boolean isSensitiveAuthRequest(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        if (uri == null || uri.isBlank()) {
+            return false;
+        }
+        String normalized = uri.replaceAll("/+", "/");
+        if (normalized.startsWith("/api/services/auth/")) {
+            return true;
+        }
+        return SENSITIVE_AUTH_PATH.matcher(normalized).matches();
+    }
+
+    private boolean allowLocalAuthFallback(String identity, long now) {
+        if (localAuthCounters.size() >= LOCAL_MAX_ENTRIES) {
+            localAuthCounters.entrySet().removeIf(e -> now - e.getValue().windowStartMs >= LOCAL_WINDOW_MS);
+            if (localAuthCounters.size() >= LOCAL_MAX_ENTRIES) {
+                localAuthCounters.clear();
+            }
+        }
+        WindowCounter updated = localAuthCounters.compute(identity, (k, existing) -> {
+            if (existing == null || now - existing.windowStartMs >= LOCAL_WINDOW_MS) {
+                return new WindowCounter(now, 1);
+            }
+            return new WindowCounter(existing.windowStartMs, existing.count + 1);
+        });
+        return updated.count <= authFallbackLimit;
+    }
+
+    private record WindowCounter(long windowStartMs, int count) {
     }
 
     protected abstract String identity(HttpServletRequest request);
@@ -125,6 +209,19 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             super(redis, limit, failOpen);
         }
 
+        IpRateLimitFilter(StringRedisTemplate redis, int limit, boolean failOpen, int authFallbackLimit) {
+            super(redis, limit, failOpen, authFallbackLimit);
+        }
+
+        IpRateLimitFilter(
+                StringRedisTemplate redis,
+                int limit,
+                boolean failOpen,
+                int authFallbackLimit,
+                Clock clock) {
+            super(redis, limit, failOpen, authFallbackLimit, clock);
+        }
+
         @Override
         protected String identity(HttpServletRequest request) {
             return "ip:" + digest(request.getRemoteAddr());
@@ -138,6 +235,10 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
 
         UserRateLimitFilter(StringRedisTemplate redis, int limit, boolean failOpen) {
             super(redis, limit, failOpen);
+        }
+
+        UserRateLimitFilter(StringRedisTemplate redis, int limit, boolean failOpen, int authFallbackLimit) {
+            super(redis, limit, failOpen, authFallbackLimit);
         }
 
         @Override

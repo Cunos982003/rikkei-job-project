@@ -2,6 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Building2, Calendar, Eye } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/common/Card";
 import { Badge } from "@/components/common/Badge";
+import { Skeleton } from "@/components/feedback/Skeleton";
+import { EmptyState } from "@/components/feedback/EmptyState";
+import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { contactApi, type ContactAccessLog, type ContactAccessVia } from "@/api/endpoints/contact.api";
 
 const VIA_BADGE: Record<ContactAccessVia, { label: string; variant: "default" | "primary" | "verified" }> = {
@@ -10,7 +13,7 @@ const VIA_BADGE: Record<ContactAccessVia, { label: string; variant: "default" | 
 };
 
 export function CandidateContactAccessLogs() {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["candidate", "contact-access-logs"],
     queryFn: () => contactApi.getMyAccessLogs(),
     staleTime: 30_000,
@@ -21,26 +24,32 @@ export function CandidateContactAccessLogs() {
   if (isLoading) {
     return (
       <Card>
-        <CardContent className="py-8 text-center">Đang tải nhật ký...</CardContent>
+        <CardContent className="p-6 space-y-3">
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+        </CardContent>
       </Card>
     );
   }
 
   if (isError) {
     return (
-      <Card>
-        <CardContent className="py-8 text-center text-destructive">Không thể tải nhật ký xem liên hệ</CardContent>
-      </Card>
+      <ListErrorState
+        title="Không thể tải nhật ký xem liên hệ"
+        message="Vui lòng kiểm tra kết nối máy chủ và thử lại."
+        onRetry={() => void refetch()}
+        isRetrying={isFetching}
+      />
     );
   }
 
   if (logs.length === 0) {
     return (
-      <Card>
-        <CardContent className="py-8 text-center text-muted">
-          Chưa có công ty nào xem thông tin liên hệ của bạn
-        </CardContent>
-      </Card>
+      <EmptyState
+        icon={<Eye className="h-6 w-6" />}
+        title="Chưa có lượt xem thông tin liên hệ"
+        description="Chưa có doanh nghiệp nào xem thông tin liên hệ của bạn."
+      />
     );
   }
 

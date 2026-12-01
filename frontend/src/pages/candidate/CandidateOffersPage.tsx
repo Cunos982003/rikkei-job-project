@@ -19,6 +19,8 @@ import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
 import { Modal } from "@/components/common/Modal";
 import { Skeleton } from "@/components/feedback/Skeleton";
+import { EmptyState } from "@/components/feedback/EmptyState";
+import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { offersApi, type OfferItem, type OfferStatus } from "@/api/endpoints/offers.api";
 import { candidateKeys } from "@/api/queryKeys";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -70,7 +72,7 @@ export function CandidateOffersPage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: candidateKeys.offers.list(user?.id),
     queryFn: () => offersApi.listMyOffers(),
   });
@@ -144,21 +146,23 @@ export function CandidateOffersPage() {
           <Skeleton className="h-44 w-full" />
         </div>
       ) : isError ? (
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-danger">
-            Không thể tải danh sách thư mời nhận việc. Vui lòng thử lại sau.
-          </CardContent>
-        </Card>
+        <ListErrorState
+          title="Không thể tải danh sách thư mời nhận việc"
+          message="Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại."
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
       ) : offers.length === 0 ? (
-        <Card>
-          <CardContent className="py-14 text-center space-y-2">
-            <Gift className="h-10 w-10 text-muted mx-auto opacity-60" />
-            <p className="text-sm font-medium text-foreground">Bạn chưa có thư mời nhận việc nào</p>
-            <p className="text-xs text-muted">
-              Khi doanh nghiệp gửi Offer sau vòng phỏng vấn đạt (PASS), thông tin sẽ xuất hiện tại đây.
-            </p>
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={<Gift className="h-7 w-7" />}
+          title="Bạn chưa có thư mời nhận việc nào"
+          description="Khi doanh nghiệp gửi Offer sau vòng phỏng vấn đạt (PASS), thông tin sẽ xuất hiện tại đây."
+          action={
+            <Button variant="primary" size="sm" onClick={() => navigate("/candidate/jobs")}>
+              Tìm việc làm ngay
+            </Button>
+          }
+        />
       ) : (
         <div className="grid gap-5">
           {offers.map((offer) => {

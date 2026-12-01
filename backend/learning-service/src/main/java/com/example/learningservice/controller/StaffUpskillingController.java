@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -95,8 +96,8 @@ public class StaffUpskillingController {
 
     @GetMapping("/export")
     @Operation(summary = "Xuất báo cáo danh sách đào tạo bổ sung ra file Excel (.xlsx) (DT-04)",
-            description = "Xuất toàn bộ danh sách ứng viên khớp với bộ lọc hiện tại (classCode, courseName, status, skillId) ra tệp .xlsx.")
-    public ResponseEntity<byte[]> exportUpskillingExcel(
+            description = "Xuất toàn bộ danh sách ứng viên khớp với bộ lọc hiện tại (classCode, courseName, status, skillId) ra tệp .xlsx bằng streaming.")
+    public ResponseEntity<StreamingResponseBody> exportUpskillingExcel(
             @Parameter(description = "Tên khoá đào tạo")
             @RequestParam(required = false) String courseName,
             @Parameter(description = "Mã lớp đào tạo")
@@ -115,13 +116,13 @@ public class StaffUpskillingController {
                 classCode, courseName, status, skillId);
 
         List<UpskillingCandidateDto> items = staffUpskillingService.getUpskillingList(courseName, classCode, status, skillId, null, null);
-        byte[] excelBytes = excelExportService.exportUpskillingCandidates(items);
-
         String filename = "bao-cao-dao-tao-bo-sung-" + LocalDate.now() + ".xlsx";
+
+        StreamingResponseBody body = outputStream -> excelExportService.exportUpskillingCandidates(items, outputStream);
 
         return ResponseEntity.ok()
                 .contentType(XLSX_MEDIA_TYPE)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
-                .body(excelBytes);
+                .body(body);
     }
 }

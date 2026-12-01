@@ -67,6 +67,7 @@ export function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
   const [ssoTicket, setSsoTicket] = useState("");
+  const [ssoError, setSsoError] = useState("");
   const [isSsoSubmitting, setIsSsoSubmitting] = useState(false);
   const [isFetchingMockTicket, setIsFetchingMockTicket] = useState(false);
   const processingRef = useRef(false);
@@ -162,15 +163,17 @@ export function LoginPage() {
     e.preventDefault();
     const ticketToUse = ssoTicket.trim();
     if (!ticketToUse) {
-      toast.error("Vui lòng nhập mã vé SSO (Ticket)");
+      setSsoError("Vui lòng nhập mã vé SSO (Ticket)");
       return;
     }
 
     if (processedTickets.has(ticketToUse)) {
-      toast.error("Mã vé này đã được sử dụng. Vui lòng lấy vé mới từ Cổng LMS hoặc bấm 'Lấy vé mẫu nhanh'");
+      const msg = "Mã vé này đã được sử dụng. Vui lòng lấy vé mới từ Cổng LMS hoặc bấm 'Lấy vé mẫu nhanh'";
+      setSsoError(msg);
       return;
     }
 
+    setSsoError("");
     processedTickets.add(ticketToUse);
     setIsSsoSubmitting(true);
     try {
@@ -198,6 +201,7 @@ export function LoginPage() {
       const data = await res.json();
       if (data?.ticket) {
         setSsoTicket(data.ticket);
+        setSsoError("");
         toast.success(`Đã lấy mã vé SSO: ${data.ticket}`);
       } else {
         toast.error("Không lấy được mã vé từ Mock Server");
@@ -249,7 +253,7 @@ export function LoginPage() {
       </div>
 
       {loginMode === "sso" ? (
-        <form onSubmit={onSsoSubmit} className="space-y-4">
+        <form onSubmit={onSsoSubmit} noValidate className="space-y-4">
           {/* Banner tự động xác thực khi chuyển tiếp từ Cổng LMS */}
           {isSsoSubmitting && (
             <div className="p-4 bg-rose-50 border border-rose-200/90 rounded-xl text-center space-y-2 animate-pulse shadow-xs">
@@ -320,12 +324,24 @@ export function LoginPage() {
                 id="sso-ticket-input"
                 type="text"
                 placeholder="Nhập hoặc dán mã vé (vd: TICKET-STD-001-...)"
-                required
                 value={ssoTicket}
-                onChange={(e) => setSsoTicket(e.target.value)}
-                className="w-full rounded-lg border border-border bg-surface pl-10 pr-4 py-2.5 text-xs sm:text-sm text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors shadow-2xs font-mono"
+                onChange={(e) => {
+                  setSsoTicket(e.target.value);
+                  if (ssoError) setSsoError("");
+                }}
+                aria-invalid={ssoError ? true : undefined}
+                className={`w-full rounded-lg border bg-surface pl-10 pr-4 py-2.5 text-xs sm:text-sm text-foreground placeholder:text-muted focus:ring-2 outline-none transition-colors shadow-2xs font-mono ${
+                  ssoError
+                    ? "border-danger focus:border-danger focus:ring-danger/20"
+                    : "border-border focus:border-primary focus:ring-primary/20"
+                }`}
               />
             </div>
+            {ssoError && (
+              <p className="text-xs text-danger font-medium" role="alert">
+                {ssoError}
+              </p>
+            )}
             <p className="text-[11px] text-muted leading-tight">
               Gợi ý: Bấm <strong>"Mở Cổng Sinh Viên LMS"</strong> ở trên hoặc <strong>"Lấy vé mẫu nhanh"</strong> để kiểm thử.
             </p>

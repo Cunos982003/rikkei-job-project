@@ -15,28 +15,56 @@ import com.example.recruitment_service.exception.ApiException;
 
 @Component
 public class AiCareerServiceClient {
+    private static final String CLIENT_NAME = "ai-career-service";
     private static final String MATCH_SCORE_PATH =
             "/internal/v1/recruitments/{userId}/jobs/{jobId}/match-score";
 
     private final RestClient restClient;
     private final String internalServiceToken;
+    private final UpstreamResilienceSupport resilience;
 
     @Autowired
     public AiCareerServiceClient(
             @Value("${app.integrations.ai-career-service-url}") String baseUrl,
-            @Value("${app.integrations.internal-service-token:}") String internalServiceToken) {
-        this(baseUrl, internalServiceToken, RestClient.builder().requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()));
+            @Value("${app.integrations.internal-service-token:}") String internalServiceToken,
+            UpstreamResilienceSupport resilience) {
+        this(baseUrl, internalServiceToken, UpstreamResilienceSupport.defaultRestClientBuilder(), resilience);
     }
 
     AiCareerServiceClient(String baseUrl, String internalServiceToken, RestClient.Builder builder) {
+        this(baseUrl, internalServiceToken, builder, UpstreamResilienceSupport.withoutRetry());
+    }
+
+    AiCareerServiceClient(
+            String baseUrl,
+            String internalServiceToken,
+            RestClient.Builder builder,
+            UpstreamResilienceSupport resilience) {
         this.restClient = builder.baseUrl(baseUrl).build();
         this.internalServiceToken = internalServiceToken;
+        this.resilience = resilience;
     }
 
     public RecruitmentMatchScoreResponse getMatchScore(UUID userId, UUID jobId) {
-        RecruitmentMatchScoreResponse response;
+        RecruitmentMatchScoreResponse response = resilience.execute(
+                CLIENT_NAME,
+                () -> fetchMatchScore(userId, jobId),
+                this::upstreamFailure);
+
+        if (response == null
+                || !userId.equals(response.userId())
+                || !jobId.equals(response.jobId())
+                || !Double.isFinite(response.score())
+                || response.score() < 0
+                || response.score() > 100) {
+            throw upstreamFailure();
+        }
+        return response;
+    }
+
+    private RecruitmentMatchScoreResponse fetchMatchScore(UUID userId, UUID jobId) {
         try {
-            response = restClient.get()
+            return restClient.get()
                     .uri(MATCH_SCORE_PATH, userId, jobId)
                     .header("X-Internal-Service-Token", internalServiceToken)
                     .retrieve()
@@ -49,16 +77,6 @@ public class AiCareerServiceClient {
         } catch (RestClientException exception) {
             throw upstreamFailure();
         }
-
-        if (response == null
-                || !userId.equals(response.userId())
-                || !jobId.equals(response.jobId())
-                || !Double.isFinite(response.score())
-                || response.score() < 0
-                || response.score() > 100) {
-            throw upstreamFailure();
-        }
-        return response;
     }
 
     private ApiException upstreamFailure() {
