@@ -26,10 +26,13 @@ public class SecurityConfig {
     SecurityFilterChain gatewaySecurity(HttpSecurity http, StringRedisTemplate redis,
             @Value("${app.jwt.secret}") String secret,
             @Value("${app.gateway.rate-limit-per-minute}") int limit,
-            @Value("${app.gateway.rate-limit-fail-open:true}") boolean rateLimitFailOpen) throws Exception {
+            @Value("${app.gateway.rate-limit-fail-open:true}") boolean rateLimitFailOpen,
+            @Value("${app.gateway.auth-fallback-rate-limit-per-minute:10}") int authFallbackLimit) throws Exception {
         JwtAuthenticationFilter jwt = new JwtAuthenticationFilter(secret);
-        RateLimitFilter.IpRateLimitFilter ipRateLimit = new RateLimitFilter.IpRateLimitFilter(redis, limit, rateLimitFailOpen);
-        RateLimitFilter.UserRateLimitFilter userRateLimit = new RateLimitFilter.UserRateLimitFilter(redis, limit, rateLimitFailOpen);
+        RateLimitFilter.IpRateLimitFilter ipRateLimit = new RateLimitFilter.IpRateLimitFilter(
+                redis, limit, rateLimitFailOpen, authFallbackLimit);
+        RateLimitFilter.UserRateLimitFilter userRateLimit = new RateLimitFilter.UserRateLimitFilter(
+                redis, limit, rateLimitFailOpen, authFallbackLimit);
         return http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
