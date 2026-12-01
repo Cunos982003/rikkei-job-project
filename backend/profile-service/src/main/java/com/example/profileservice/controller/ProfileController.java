@@ -39,6 +39,7 @@ public class ProfileController {
     private final PortfolioService portfolioService;
     private final CVService cvService;
     private final MinioFileUploadService minioFileUploadService;
+    private final com.example.profileservice.service.DataSyncService dataSyncService;
 
     private UUID resolveUserId(Object headerUserId) {
         if (headerUserId instanceof UUID uuid) {
@@ -67,6 +68,9 @@ public class ProfileController {
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
         }
         CandidateProfile profile = profileCommandService.getOrCreateProfile(effectiveUserId);
+        try {
+            dataSyncService.triggerBackgroundSyncIfStale(effectiveUserId);
+        } catch (Exception ignored) {}
         return ResponseEntity.ok(ApiResponse.success("Lấy hồ sơ thành công", profile));
     }
 

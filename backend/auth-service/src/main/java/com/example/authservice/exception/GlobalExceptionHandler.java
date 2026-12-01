@@ -4,9 +4,12 @@ import com.example.authservice.dto.ApiResponse;
 import com.example.authservice.metrics.AuthEndpoint;
 import com.example.authservice.metrics.AuthMetricsService;
 import com.example.authservice.metrics.AuthReason;
+import com.example.authservice.metrics.PasswordResetReason;
+import com.example.authservice.metrics.SsoTicketErrorReason;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -48,6 +51,27 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleSsoException(SsoException ex, HttpServletRequest request) {
         log.warn("SSO error [{}]: {}", ex.getErrorCode().getCode(), ex.getMessage());
         recordAuthMetricIfApplicable(request, AuthReason.fromErrorCode(ex.getErrorCode()));
+
+        String uri = request != null && request.getRequestURI() != null ? request.getRequestURI() : "";
+        String traceId = MDC.get("traceId");
+        String userId = MDC.get("userId");
+
+        // AUTH-02: Ghi nhận Counter sso_ticket_errors_total{reason=expired|bad_signature|lms_unreachable}
+        if (uri.endsWith("/sso") || uri.contains("/auth/sso")) {
+            SsoTicketErrorReason ssoReason = SsoTicketErrorReason.fromErrorCode(ex.getErrorCode());
+            authMetricsService.recordSsoTicketError(ssoReason);
+            log.warn("Security audit: SSO ticket error. reason={}, userId={}, traceId={}",
+                    ssoReason.getValue(), userId, traceId);
+        }
+
+        // AUTH-02: Ghi nhận Counter auth_password_reset_completions_total{result=failure, reason=...}
+        if (uri.endsWith("/reset-password") || uri.contains("/auth/reset-password")) {
+            PasswordResetReason resetReason = PasswordResetReason.fromErrorCode(ex.getErrorCode());
+            authMetricsService.recordPasswordResetFailure(resetReason);
+            log.warn("Security audit: Password reset failed. reason={}, userId={}, traceId={}",
+                    resetReason.getValue(), userId, traceId);
+        }
+
         ErrorCode errorCode = ex.getErrorCode();
         String message = resolveVietnameseMessage(errorCode, ex.getMessage());
         return ResponseEntity.status(errorCode.getHttpStatus())
@@ -87,6 +111,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Map<String, Object>>> handleValidationException(MethodArgumentNotValidException ex, HttpServletRequest request) {
         recordAuthMetricIfApplicable(request, AuthReason.VALIDATION_ERROR);
+
+        String uri = request != null && request.getRequestURI() != null ? request.getRequestURI() : "";
+        String traceId = MDC.get("traceId");
+        String userId = MDC.get("userId");
+
+        if (uri.endsWith("/sso") || uri.contains("/auth/sso")) {
+            authMetricsService.recordSsoTicketError(SsoTicketErrorReason.BAD_SIGNATURE);
+            log.warn("Security audit: SSO ticket validation error. userId={}, traceId={}", userId, traceId);
+        }
+        if (uri.endsWith("/reset-password") || uri.contains("/auth/reset-password")) {
+            authMetricsService.recordPasswordResetFailure(PasswordResetReason.VALIDATION_ERROR);
+            log.warn("Security audit: Password reset validation error. userId={}, traceId={}", userId, traceId);
+        }
+
         List<Map<String, String>> fieldErrors = ex.getBindingResult().getFieldErrors().stream()
                 .map(err -> Map.of(
                         "field", err.getField(),

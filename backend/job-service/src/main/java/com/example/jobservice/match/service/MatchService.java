@@ -1,5 +1,6 @@
 package com.example.jobservice.match.service;
 
+import com.example.jobservice.common.PageResult;
 import com.example.jobservice.common.exception.ForbiddenException;
 import com.example.jobservice.common.exception.ResourceNotFoundException;
 import com.example.jobservice.job.domain.Job;
@@ -12,20 +13,23 @@ import com.example.jobservice.match.client.CandidateSkillScore;
 import com.example.jobservice.match.domain.MatchScore;
 import com.example.jobservice.match.domain.MatchScoreId;
 import com.example.jobservice.match.domain.MatchScoreRepository;
-import com.example.jobservice.match.dto.MatchResultResponse;
+import com.example.jobservice.match.dto.*;
 import com.example.jobservice.security.UserPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.OffsetDateTime;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -85,6 +89,24 @@ public class MatchService {
             }
         }
 
+        // Tối ưu NT-16: Kiểm tra cache match_scores trước nếu không bị stale
+        MatchScoreId scoreId = new MatchScoreId(jobId, candidateUserId);
+        MatchScore cachedEntity = matchScoreRepository.findById(scoreId).orElse(null);
+        if (cachedEntity != null && !cachedEntity.isStale()) {
+            log.info("Lấy điểm khớp từ cache match_scores cho jobId={}, candidateUserId={}", jobId, candidateUserId);
+            MatchDetailCodec.ParsedDetail detail = MatchDetailCodec.parse(objectMapper, cachedEntity.getDetail());
+            return new MatchResultResponse(
+                    jobId,
+                    candidateUserId,
+                    cachedEntity.getScore().doubleValue(),
+                    cachedEntity.isBelowMinimum(),
+                    detail.met(),
+                    detail.missing(),
+                    cachedEntity.getComputedAt(),
+                    false
+            );
+        }
+
         // 2. Lấy danh sách kỹ năng JD và kỹ năng ứng viên
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(jobId);
         List<CandidateSkillScore> candidateSkills = candidateSkillClient.getSkills(candidateUserId);
@@ -92,21 +114,11 @@ public class MatchService {
         // 3. Tính điểm khớp qua MatchCalculator
         MatchCalculator.MatchResult matchResult = MatchCalculator.computeMatch(jobSkills, candidateSkills);
 
-        // 4. UPSERT match_scores (LUÔN tính lại, không bao giờ trả bản đã lưu)
+        // 4. UPSERT match_scores với stale = false
         OffsetDateTime now = OffsetDateTime.now();
-        String detailJson;
-        try {
-            Map<String, Object> detailMap = new LinkedHashMap<>();
-            detailMap.put("met", matchResult.met());
-            detailMap.put("missing", matchResult.missing());
-            detailJson = objectMapper.writeValueAsString(detailMap);
-        } catch (Exception e) {
-            log.warn("Không thể tuần tự hóa chi tiết kỹ năng thành JSON", e);
-            detailJson = "{}";
-        }
+        String detailJson = MatchDetailCodec.serialize(objectMapper, matchResult);
 
-        MatchScoreId id = new MatchScoreId(jobId, candidateUserId);
-        MatchScore entity = matchScoreRepository.findById(id).orElse(null);
+        MatchScore entity = cachedEntity;
         if (entity == null) {
             entity = new MatchScore(
                     jobId,
@@ -137,5 +149,149 @@ public class MatchService {
                 false
         );
     }
-}
 
+    /**
+     * NT-16 / DN-03: Tìm kiếm và xếp hạng ứng viên theo JD với bộ đệm match_scores và index (job_id, score DESC)
+     */
+    public PageResult<MatchedCandidateCardResponse> searchMatchedCandidates(
+            UUID jobId,
+            int page,
+            int size,
+            String keyword,
+            UserPrincipal principal) {
+
+        long startTime = System.currentTimeMillis();
+        log.info("Tìm kiếm ứng viên theo JD: jobId={}, page={}, size={}, keyword={}", jobId, page, size, keyword);
+
+        // 1. Kiểm tra quyền truy cập JD
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+
+        String role = principal != null && principal.getRole() != null ? principal.getRole() : "";
+        if (role.startsWith("ROLE_")) {
+            role = role.substring(5);
+        }
+
+        if ("HR".equalsIgnoreCase(role)) {
+            if (principal == null || principal.getCompanyId() == null || !job.getCompanyId().equals(principal.getCompanyId())) {
+                throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
+            }
+        } else if (!"STAFF".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+            throw new ForbiddenException("Chỉ Nhà tuyển dụng hoặc Cán bộ mới có quyền tìm kiếm ứng viên theo JD");
+        }
+
+        // Bắt buộc size <= 50 (NT-16)
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 50);
+
+        // 2. Lấy danh sách ID ứng viên công khai
+        List<UUID> publicUserIds = candidateSkillClient.getPublicCandidateUserIds();
+        if (publicUserIds == null || publicUserIds.isEmpty()) {
+            return PageResult.of(List.of(), safePage, safeSize, 0L);
+        }
+
+        // 3. Tính toán lại cục bộ cho các dòng stale hoặc ứng viên mới
+        Set<UUID> freshUserIds = new HashSet<>(matchScoreRepository.findFreshUserIdsByJobId(jobId));
+        List<UUID> needComputeIds = publicUserIds.stream()
+                .filter(uid -> !freshUserIds.contains(uid))
+                .toList();
+
+        if (!needComputeIds.isEmpty()) {
+            log.info("NT-16: Tính toán lại điểm khớp cho {} ứng viên stale/mới của jobId={}", needComputeIds.size(), jobId);
+            List<JobSkill> jobSkills = jobSkillRepository.findByJobId(jobId);
+            OffsetDateTime now = OffsetDateTime.now();
+            List<MatchScore> scoresToSave = new ArrayList<>();
+
+            List<MatchScore> existingScores = matchScoreRepository.findByJobId(jobId);
+            Map<UUID, MatchScore> existingMap = existingScores.stream()
+                    .collect(Collectors.toMap(MatchScore::getUserId, Function.identity(), (a, b) -> a));
+
+            for (UUID candidateUserId : needComputeIds) {
+                List<CandidateSkillScore> candidateSkills = candidateSkillClient.getSkills(candidateUserId);
+                MatchCalculator.MatchResult matchResult = MatchCalculator.computeMatch(jobSkills, candidateSkills);
+
+                String detailJson = MatchDetailCodec.serialize(objectMapper, matchResult);
+                MatchScore entity = existingMap.get(candidateUserId);
+                if (entity != null) {
+                    entity.setScore(matchResult.score());
+                    entity.setBelowMinimum(matchResult.belowMinimum());
+                    entity.setDetail(detailJson);
+                    entity.setStale(false);
+                    entity.setComputedAt(now);
+                    scoresToSave.add(entity);
+                } else {
+                    scoresToSave.add(new MatchScore(
+                            jobId,
+                            candidateUserId,
+                            matchResult.score(),
+                            matchResult.belowMinimum(),
+                            detailJson,
+                            false,
+                            now
+                    ));
+                }
+            }
+            matchScoreRepository.saveAll(scoresToSave);
+        }
+
+        // 4. Phân trang trực tiếp từ bảng đệm match_scores có index (job_id, score DESC)
+        Pageable pageable = PageRequest.of(safePage, safeSize);
+        Page<MatchScore> matchScorePage = matchScoreRepository.findByJobIdOrderByScoreDesc(jobId, pageable);
+
+        List<MatchScore> scoresOnPage = matchScorePage.getContent();
+        if (scoresOnPage.isEmpty()) {
+            return PageResult.of(List.of(), safePage, safeSize, matchScorePage.getTotalElements());
+        }
+
+        List<UUID> userIdsOnPage = scoresOnPage.stream().map(MatchScore::getUserId).toList();
+
+        // 5. Bulk fetch tóm tắt ứng viên từ profile-service (CHỐNG N+1)
+        List<CandidateSummaryDto> summaries = candidateSkillClient.getBatchSummaries(userIdsOnPage);
+        Map<UUID, CandidateSummaryDto> summaryMap = summaries.stream()
+                .collect(Collectors.toMap(CandidateSummaryDto::userId, Function.identity(), (a, b) -> a));
+
+        List<MatchedCandidateCardResponse> cardResponses = new ArrayList<>();
+        for (MatchScore ms : scoresOnPage) {
+            CandidateSummaryDto summary = summaryMap.get(ms.getUserId());
+            String fullName = summary != null ? summary.fullName() : "Ứng viên " + ms.getUserId().toString().substring(0, 8);
+            String headline = summary != null ? summary.headline() : null;
+            String avatarUrl = summary != null ? summary.avatarUrl() : null;
+            String program = summary != null ? summary.program() : null;
+            Integer overallScore = summary != null ? summary.overallScore() : 0;
+            List<CandidateSummaryDto.SkillItemDto> candidateSkills = summary != null ? summary.skills() : List.of();
+
+            // Lọc từ khóa nếu có
+            if (StringUtils.hasText(keyword)) {
+                String kw = keyword.toLowerCase().trim();
+                boolean matches = (fullName != null && fullName.toLowerCase().contains(kw))
+                        || (headline != null && headline.toLowerCase().contains(kw))
+                        || (program != null && program.toLowerCase().contains(kw));
+                if (!matches) {
+                    continue;
+                }
+            }
+
+            MatchDetailCodec.ParsedDetail detailParsed = MatchDetailCodec.parse(objectMapper, ms.getDetail());
+
+            cardResponses.add(new MatchedCandidateCardResponse(
+                    ms.getUserId(),
+                    fullName,
+                    headline,
+                    avatarUrl,
+                    program,
+                    overallScore,
+                    ms.getScore(),
+                    ms.isBelowMinimum(),
+                    detailParsed.met(),
+                    detailParsed.missing(),
+                    candidateSkills
+            ));
+        }
+
+        long duration = System.currentTimeMillis() - startTime;
+        log.info("[PERF] searchMatchedCandidates for jobId={} returned {} items in {}ms",
+                jobId, cardResponses.size(), duration);
+
+        return PageResult.of(cardResponses, safePage, safeSize, matchScorePage.getTotalElements());
+    }
+}

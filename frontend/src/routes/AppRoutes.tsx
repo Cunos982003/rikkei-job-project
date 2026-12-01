@@ -49,6 +49,7 @@ const HrJobsPage = lazy(() => import("../pages/hr/HrJobsPage").then(m => ({ defa
 const HrJobFormPage = lazy(() => import("../pages/hr/HrJobFormPage").then(m => ({ default: m.HrJobFormPage })));
 const HrInterviewSchedulePage = lazy(() => import("../pages/hr/HrInterviewSchedulePage").then(m => ({ default: m.HrInterviewSchedulePage })));
 const HrApplicationsPage = lazy(() => import("../pages/hr/HrApplicationsPage").then(m => ({ default: m.HrApplicationsPage })));
+const HrCandidatesPage = lazy(() => import("../pages/hr/HrCandidatesPage").then(m => ({ default: m.default || m.HrCandidatesPage })));
 const InterviewPracticeListPage = lazy(() => import("../pages/candidate/InterviewPracticeListPage").then(m => ({ default: m.InterviewPracticeListPage })));
 const InterviewPracticePage = lazy(() => import("../pages/candidate/InterviewPracticePage").then(m => ({ default: m.InterviewPracticePage })));
 const MentorStudentsPage = lazy(() => import("../pages/mentor/MentorStudentsPage").then(m => ({ default: m.MentorStudentsPage })));
@@ -61,6 +62,9 @@ const StaffRecruitmentsPage = lazy(() => import("../pages/staff/StaffRecruitment
 const RecruitmentDetailPage = lazy(() => import("../pages/hr/RecruitmentDetailPage").then(m => ({ default: m.RecruitmentDetailPage })));
 const StaffContactRequestsPage = lazy(() => import("../pages/staff/StaffContactRequestsPage").then(m => ({ default: m.StaffContactRequestsPage })));
 const StaffContactAccessLogsPage = lazy(() => import("../pages/staff/StaffContactAccessLogsPage").then(m => ({ default: m.StaffContactAccessLogsPage })));
+
+// NT-05: Đồng bộ dữ liệu LMS, Khảo thí, LMS-PM
+const StaffSyncPage = lazy(() => import("../pages/staff/StaffSyncPage").then(m => ({ default: m.default || m.StaffSyncPage })));
 
 // Admin Pages
 const AdminSkillsPage = lazy(() => import("../pages/admin/AdminSkillsPage").then(m => ({ default: m.AdminSkillsPage })));
@@ -296,16 +300,7 @@ export function AppRoutes() {
 
                             <Route
                                 path="/hr/candidates"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Tìm kiếm ứng viên công khai"
-                                        description="Tính năng tìm kiếm và xem hồ sơ ứng viên theo điểm số kỹ năng đã xác thực."
-                                        badge="Đang kết nối Matching Engine"
-                                        moduleName="Phân hệ Nhà Tuyển Dụng"
-                                        backPath="/hr/jobs"
-                                        icon="sparkles"
-                                    />
-                                }
+                                element={<HrCandidatesPage />}
                             />
 
                             <Route
@@ -477,6 +472,12 @@ export function AppRoutes() {
                             <Route
                                 path="/staff/contact-access-logs"
                                 element={<StaffContactAccessLogsPage />}
+                            />
+
+                            {/* NT-05: Đồng bộ dữ liệu LMS, Khảo thí, LMS-PM */}
+                            <Route
+                                path="/staff/sync"
+                                element={<StaffSyncPage />}
                             />
 
                             {/* UT-05: BÁO CÁO TUYỂN DỤNG CỦA STAFF */}

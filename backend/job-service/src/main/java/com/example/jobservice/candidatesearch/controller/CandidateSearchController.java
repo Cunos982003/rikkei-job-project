@@ -32,13 +32,17 @@ public class CandidateSearchController {
             @PathVariable UUID jobId,
             @RequestParam(required = false) BigDecimal minScore,
             @RequestParam(required = false) String skills,
+            @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @AuthenticationPrincipal UserPrincipal principal) {
+        long start = System.currentTimeMillis();
         List<String> codes = skills == null || skills.isBlank() ? List.of()
                 : Arrays.stream(skills.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
-        return ResponseEntity.ok(ApiResponse.success("Tìm ứng viên theo JD thành công",
-                service.search(jobId, principal, minScore, codes, page, size)));
+        PageResult<CandidateSearchItem> result = service.search(jobId, principal, minScore, codes, keyword, page, size);
+        long elapsed = System.currentTimeMillis() - start;
+        return ResponseEntity.ok()
+                .header("X-Response-Time", elapsed + "ms")
+                .body(ApiResponse.success("Tìm ứng viên theo JD thành công", result));
     }
 }
-

@@ -56,7 +56,10 @@ public class InvitationService {
         if (invitations.existsByJobIdAndCandidateUserId(jobId, userId)) {
             throw new ConflictException("Ứng viên đã được mời ứng tuyển cho vị trí này");
         }
-        boolean publicExists = candidates.search(null, 0, 500).stream().anyMatch(candidate -> candidate.userId().equals(userId));
+        List<com.example.jobservice.candidatesearch.dto.PublicCandidate> singleCheck = candidates.getByUserIds(List.of(userId));
+        boolean publicExists = singleCheck != null
+                ? !singleCheck.isEmpty()
+                : candidates.search(null, 0, 1500).stream().anyMatch(candidate -> candidate.userId().equals(userId));
         if (!publicExists) {
             throw new ResourceNotFoundException("Không tìm thấy ứng viên PUBLIC hoặc ứng viên không tồn tại");
         }

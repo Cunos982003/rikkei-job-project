@@ -72,6 +72,7 @@ public class AuthController {
 
     @PostMapping("/forgot-password")
     public ResponseEntity<ApiResponse<MessageResponse>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        authMetricsService.recordPasswordResetRequest();
         MessageResponse response = hrAuthService.forgotPassword(request);
         return ResponseEntity.ok(ApiResponse.success("Yêu cầu đặt lại mật khẩu đã được xử lý", response));
     }
@@ -93,6 +94,7 @@ public class AuthController {
     @PostMapping("/reset-password")
     public ResponseEntity<ApiResponse<MessageResponse>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         MessageResponse response = hrAuthService.resetPassword(request);
+        authMetricsService.recordPasswordResetSuccess();
         return ResponseEntity.ok(ApiResponse.success("Đặt lại mật khẩu thành công", response));
     }
 

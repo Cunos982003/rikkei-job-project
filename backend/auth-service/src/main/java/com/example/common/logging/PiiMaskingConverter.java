@@ -35,6 +35,14 @@ public class PiiMaskingConverter extends CompositeConverter<ILoggingEvent> {
     private static final Pattern CV_CONTENT_PATTERN = Pattern.compile(
             "(?i)(\"?(?:cvContent|resumeText|cvData|cvSnapshot|rawCv|resumeContent)\"?\\s*[:=]\\s*\")([^\"]*)(\")");
 
+    // 6. Tickets & Reset Tokens: ticket=..., token=..., "ticket": "...", "token": "..."
+    private static final Pattern TICKET_COLON_PATTERN = Pattern.compile(
+            "(?i)(\"?(?:ticket|resetToken|ssoTicket)\"?\\s*[:=]\\s*\"?)([^\\r\\n\",;\\s]+)(\"?)");
+    private static final Pattern TICKET_PARAM_PATTERN = Pattern.compile(
+            "(?i)(?:[?&]|\\b)(ticket|resetToken|ssoTicket)=([^&,\\s]+)");
+    private static final Pattern TOKEN_COLON_PATTERN = Pattern.compile(
+            "(?i)(\"?token\"?\\s*[:=]\\s*\"?)([^\\r\\n\",;\\s]+)(\"?)");
+
     @Override
     protected String transform(ILoggingEvent event, String in) {
         if (in == null || in.isEmpty()) {
@@ -57,6 +65,11 @@ public class PiiMaskingConverter extends CompositeConverter<ILoggingEvent> {
         // Mask JWT
         result = BEARER_JWT_PATTERN.matcher(result).replaceAll("$1[JWT_MASKED]");
         result = RAW_JWT_PATTERN.matcher(result).replaceAll("[JWT_MASKED]");
+
+        // Mask Tickets & Reset Tokens
+        result = TICKET_COLON_PATTERN.matcher(result).replaceAll("$1[TICKET_MASKED]$3");
+        result = TICKET_PARAM_PATTERN.matcher(result).replaceAll("$1=[TICKET_MASKED]");
+        result = TOKEN_COLON_PATTERN.matcher(result).replaceAll("$1[TOKEN_MASKED]$3");
 
         // Mask CV Content
         result = CV_CONTENT_PATTERN.matcher(result).replaceAll("$1[CV_CONTENT_MASKED]$3");
