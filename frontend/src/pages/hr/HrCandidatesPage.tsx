@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Search,
   Briefcase,
-  Award,
   CheckCircle2,
   XCircle,
   AlertTriangle,
@@ -13,23 +13,25 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Heart,
 } from "lucide-react";
 import { hrJobsApi, type JobListItem } from "../../api/endpoints/hrJobs.api";
-import { matchApi, type MatchedCandidateCard } from "../../api/endpoints/match.api";
+import { jobCandidatesApi, type JobCandidateItem } from "../../api/endpoints/jobCandidates.api";
 import { useDebounce } from "../../hooks/useDebounce";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Skeleton } from "../../components/feedback/Skeleton";
 
 export function HrCandidatesPage() {
+  const navigate = useNavigate();
   const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [searchInput, setSearchInput] = useState<string>("");
   const [page, setPage] = useState<number>(0);
   const [pageSize] = useState<number>(20);
   const [responseTimeMs, setResponseTimeMs] = useState<number | null>(null);
 
+  // NT-16: Debounce 300ms
   const debouncedKeyword = useDebounce(searchInput, 300);
-  const abortControllerRef = useRef<AbortController | null>(null);
 
   // 1. Lấy danh sách việc làm đã duyệt (APPROVED) của HR
   const { data: jobsData, isLoading: isLoadingJobs } = useQuery({
@@ -40,70 +42,59 @@ export function HrCandidatesPage() {
     },
   });
 
-  const jobsList: JobListItem[] = Array.isArray(jobsData) ? jobsData : [];
+  const jobsList: JobListItem[] = useMemo(
+    () => (Array.isArray(jobsData) ? jobsData : []),
+    [jobsData]
+  );
 
-  // Tự động chọn JD đầu tiên nếu có
-  useEffect(() => {
-    if (jobsList.length > 0 && !selectedJobId) {
-      setSelectedJobId(jobsList[0].id);
-    }
-  }, [jobsList, selectedJobId]);
+  // Tự động chọn JD đầu tiên nếu người dùng chưa chọn
+  const effectiveJobId = selectedJobId || jobsList[0]?.id || "";
 
-  // Reset về trang 0 khi thay đổi từ khoá hoặc đổi JD
-  useEffect(() => {
-    setPage(0);
-  }, [debouncedKeyword, selectedJobId]);
-
-  // 2. Tìm kiếm ứng viên theo JD được chọn
+  // 2. Tìm kiếm ứng viên qua endpoint chuẩn DN-03 (/jobs/:id/candidates), truyền AbortSignal để hủy request cũ
   const {
     data: candidatesData,
     isLoading: isLoadingCandidates,
     isFetching: isFetchingCandidates,
   } = useQuery({
-    queryKey: ["matched-candidates", selectedJobId, page, pageSize, debouncedKeyword],
-    queryFn: async () => {
-      if (!selectedJobId) {
-        return { items: [], page: 0, size: pageSize, totalElements: 0, totalPages: 0 };
+    queryKey: ["matched-candidates", effectiveJobId, page, pageSize, debouncedKeyword],
+    queryFn: async ({ signal }) => {
+      if (!effectiveJobId) {
+        return {
+          items: [] as JobCandidateItem[],
+          pagination: {
+            page: 0,
+            size: pageSize,
+            totalElements: 0,
+            totalPages: 0,
+            isFirst: true,
+            isLast: true,
+            hasNext: false,
+            hasPrevious: false,
+          },
+        };
       }
-
-      // Hủy bỏ request trước đó nếu còn đang chờ (anti race-condition & debounce cancel)
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
 
       const t0 = performance.now();
-      try {
-        const res = await matchApi.searchCandidatesByJob(
-          selectedJobId,
-          {
-            page,
-            size: pageSize,
-            keyword: debouncedKeyword.trim() || undefined,
-          },
-          controller.signal
-        );
-        const t1 = performance.now();
-        setResponseTimeMs(Math.round(t1 - t0));
-        return (
-          res.data || { items: [], page: 0, size: pageSize, totalElements: 0, totalPages: 0 }
-        );
-      } catch (err: unknown) {
-        if ((err as { name?: string })?.name === "CanceledError" || (err as { name?: string })?.name === "AbortError") {
-          return null;
-        }
-        throw err;
-      }
+      const res = await jobCandidatesApi.searchCandidates(
+        effectiveJobId,
+        {
+          page,
+          size: pageSize,
+          keyword: debouncedKeyword.trim() || undefined,
+        },
+        signal
+      );
+      setResponseTimeMs(Math.round(performance.now() - t0));
+      return res.data;
     },
-    enabled: Boolean(selectedJobId),
+    enabled: Boolean(effectiveJobId),
   });
 
-  const candidatesList: MatchedCandidateCard[] = candidatesData?.items || [];
-  const totalElements = candidatesData?.totalElements || 0;
-  const totalPages = candidatesData?.totalPages || 0;
+  const candidatesList: JobCandidateItem[] = candidatesData?.items || [];
+  const totalElements = candidatesData?.pagination?.totalElements || 0;
+  const totalPages = candidatesData?.pagination?.totalPages || 0;
 
-  const currentJob = jobsList.find((j) => j.id === selectedJobId);
+  const currentJob = jobsList.find((j) => j.id === effectiveJobId);
 
   return (
     <div className="space-y-6">
@@ -149,8 +140,11 @@ export function HrCandidatesPage() {
                 </div>
               ) : (
                 <select
-                  value={selectedJobId}
-                  onChange={(e) => setSelectedJobId(e.target.value)}
+                  value={effectiveJobId}
+                  onChange={(e) => {
+                    setSelectedJobId(e.target.value);
+                    setPage(0);
+                  }}
                   className="w-full h-10 px-3 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                 >
                   {jobsList.map((job) => (
@@ -174,17 +168,29 @@ export function HrCandidatesPage() {
                   type="text"
                   placeholder="Gõ tên ứng viên, Java, React..."
                   value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value);
+                    setPage(0);
+                  }}
                   className="w-full h-10 pl-9 pr-3 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                 />
               </div>
             </div>
 
-            {/* Tổng số kết quả */}
-            <div className="md:col-span-2 flex items-center justify-start md:justify-end pb-1 text-xs text-muted">
+            {/* Tổng số kết quả & Link quản lý chi tiết DN-03 */}
+            <div className="md:col-span-2 flex flex-col items-start md:items-end justify-end gap-1.5 text-xs text-muted">
               <span>
                 Tìm thấy <strong className="text-foreground">{totalElements}</strong> ứng viên
               </span>
+              {effectiveJobId && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/hr/jobs/${effectiveJobId}/candidates`)}
+                  className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                >
+                  Quản lý shortlist / mời →
+                </button>
+              )}
             </div>
           </div>
         </CardContent>
@@ -250,7 +256,7 @@ export function HrCandidatesPage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {candidatesList.map((cand) => {
-              const scoreNum = Number(cand.matchScore) || 0;
+              const scoreNum = Number(cand.score) || 0;
               const isHighMatch = scoreNum >= 80;
               const isMediumMatch = scoreNum >= 50 && scoreNum < 80;
 
@@ -271,16 +277,21 @@ export function HrCandidatesPage() {
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            cand.fullName.charAt(0).toUpperCase()
+                            cand.fullName?.charAt(0).toUpperCase() || "U"
                           )}
                         </div>
 
                         <div>
-                          <h3 className="text-base font-bold text-slate-900 leading-snug">
-                            {cand.fullName}
-                          </h3>
+                          <div className="flex items-center gap-1.5">
+                            <h3 className="text-base font-bold text-slate-900 leading-snug">
+                              {cand.fullName}
+                            </h3>
+                            {cand.shortlisted && (
+                              <Heart className="h-3.5 w-3.5 text-rose-500 fill-rose-500" />
+                            )}
+                          </div>
                           <p className="text-xs text-slate-500 font-medium">
-                            {cand.headline || "Chuyên viên phát triển phần mềm"}
+                            {cand.title || "Chuyên viên phát triển phần mềm"}
                           </p>
                           {cand.program && (
                             <div className="flex items-center gap-1 text-[11px] text-slate-400 mt-1">
@@ -305,7 +316,7 @@ export function HrCandidatesPage() {
                           }`}
                         >
                           <Sparkles className="h-3.5 w-3.5" />
-                          <span>{scoreNum}%</span>
+                          <span>{scoreNum.toFixed(1)}%</span>
                         </div>
                         {cand.belowMinimum && (
                           <div className="flex items-center justify-end gap-1 text-[10px] text-rose-600 font-semibold mt-1">
@@ -316,26 +327,15 @@ export function HrCandidatesPage() {
                       </div>
                     </div>
 
-                    {/* Chỉ số năng lực tổng thể */}
-                    <div className="flex items-center justify-between text-xs bg-slate-50 px-3 py-2 rounded-lg border border-slate-100">
-                      <span className="text-slate-600 font-medium flex items-center gap-1.5">
-                        <Award className="h-3.5 w-3.5 text-primary" />
-                        Điểm năng lực xác thực:
-                      </span>
-                      <strong className="text-slate-900 font-bold font-mono">
-                        {cand.overallScore > 0 ? `${cand.overallScore}/100` : "Chưa chấm"}
-                      </strong>
-                    </div>
-
                     {/* Kỹ năng đáp ứng / Kỹ năng thiếu */}
                     <div className="space-y-2 text-xs">
-                      {cand.metSkills && cand.metSkills.length > 0 && (
+                      {cand.met && cand.met.length > 0 && (
                         <div>
                           <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1 mb-1">
                             <CheckCircle2 className="h-3 w-3" /> Kỹ năng đạt yêu cầu:
                           </span>
                           <div className="flex flex-wrap gap-1.5">
-                            {cand.metSkills.map((s) => (
+                            {cand.met.map((s) => (
                               <span
                                 key={s.skillCode}
                                 className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded text-[11px] font-medium"
@@ -347,13 +347,13 @@ export function HrCandidatesPage() {
                         </div>
                       )}
 
-                      {cand.missingSkills && cand.missingSkills.length > 0 && (
+                      {cand.missing && cand.missing.length > 0 && (
                         <div>
                           <span className="text-[11px] font-semibold text-rose-600 flex items-center gap-1 mb-1">
                             <XCircle className="h-3 w-3" /> Kỹ năng chưa đạt / thiếu:
                           </span>
                           <div className="flex flex-wrap gap-1.5">
-                            {cand.missingSkills.map((s) => (
+                            {cand.missing.map((s) => (
                               <span
                                 key={s.skillCode}
                                 className="px-2 py-0.5 bg-rose-50 text-rose-800 border border-rose-200 rounded text-[11px] font-medium"
@@ -367,15 +367,20 @@ export function HrCandidatesPage() {
                     </div>
 
                     {/* Nút thao tác */}
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                      {cand.invitationStatus ? (
+                        <span className="text-[11px] text-muted">
+                          Lời mời: <strong>{cand.invitationStatus}</strong>
+                        </span>
+                      ) : (
+                        <span />
+                      )}
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => {
-                          window.open(`/candidate/profile?userId=${cand.userId}`, "_blank");
-                        }}
+                        onClick={() => navigate(`/hr/jobs/${effectiveJobId}/candidates`)}
                       >
-                        Xem hồ sơ
+                        Chi tiết & Mời ứng tuyển
                       </Button>
                     </div>
                   </CardContent>

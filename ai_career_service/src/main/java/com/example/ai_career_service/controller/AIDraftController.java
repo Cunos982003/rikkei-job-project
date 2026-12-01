@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,23 +28,41 @@ public class AIDraftController {
     @ResponseStatus(HttpStatus.CREATED)
     public AIDraftResponse createDraft(
             Principal principal,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
             @PathVariable("id") UUID cvId,
             @Valid @RequestBody AIDraftRequest request) {
-        return service.createDraft(AuthenticatedCandidate.requireUserId(principal), cvId, request);
+        return service.createDraft(
+                AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole), cvId, request);
     }
 
     @PostMapping("/ai-drafts/{id}/accept")
-    public AIDraftResponse accept(Principal principal, @PathVariable("id") UUID draftId) {
-        return service.accept(AuthenticatedCandidate.requireUserId(principal), draftId);
+    public AIDraftResponse accept(
+            Principal principal,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
+            @PathVariable("id") UUID draftId) {
+        return service.accept(
+                AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole), draftId);
     }
 
     @PostMapping("/ai-drafts/{id}/discard")
-    public AIDraftResponse discard(Principal principal, @PathVariable("id") UUID draftId) {
-        return service.discard(AuthenticatedCandidate.requireUserId(principal), draftId);
+    public AIDraftResponse discard(
+            Principal principal,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
+            @PathVariable("id") UUID draftId) {
+        return service.discard(
+                AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole), draftId);
     }
 
     @GetMapping("/cvs/{id}/ai-drafts")
-    public List<AIDraftResponse> getHistory(Principal principal, @PathVariable("id") UUID cvId) {
-        return service.getHistory(AuthenticatedCandidate.requireUserId(principal), cvId);
+    public List<AIDraftResponse> getHistory(
+            Principal principal,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
+            @PathVariable("id") UUID cvId) {
+        return service.getHistory(
+                AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole), cvId);
     }
 }

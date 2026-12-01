@@ -1,4 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { toast } from "sonner";
+import { api } from "../../api/client";
 import { useAuthStore } from "../../store/useAuthStore";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
@@ -16,6 +18,7 @@ import {
   X,
   Save,
   ChevronLeft,
+  ChevronDown,
   Settings,
   Copy,
   Check,
@@ -26,6 +29,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AIDraftCompareModal } from "../../components/cv/AIDraftCompareModal";
+import { fetchRecommendations } from "../../api/endpoints/career.api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   DndContext,
@@ -121,6 +125,18 @@ export function CandidateCVPage() {
     sortOrder: 0,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isTargetPositionOpen, setIsTargetPositionOpen] = useState(false);
+  const targetPositionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (targetPositionRef.current && !targetPositionRef.current.contains(event.target as Node)) {
+        setIsTargetPositionOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
   const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
   const [generatingPDF, setGeneratingPDF] = useState<{ cvId: string } | null>(null);
   const [copiedPublicUrl, setCopiedPublicUrl] = useState<string | null>(null);
@@ -175,6 +191,66 @@ export function CandidateCVPage() {
     staleTime: 5 * 60 * 1000,
   });
 
+  // Eligible job positions (DISTINCT) for targetPosition dropdown
+  const accessToken = useAuthStore((state) => state.accessToken);
+
+  interface EligibleJobItem {
+    id?: string;
+    position?: string;
+    title?: string;
+    level?: string;
+    requiredSkills?: string[];
+  }
+
+  const { data: eligibleJobsData } = useQuery({
+    queryKey: ["cv-eligible-positions"],
+    queryFn: async () => {
+      const res = await api.get<{ items?: EligibleJobItem[] }>("/jobs", {
+        params: { page: 0, size: 200 },
+      });
+      const data = res.data as unknown;
+      if (data && typeof data === "object" && "items" in data && Array.isArray((data as { items: EligibleJobItem[] }).items)) {
+        return (data as { items: EligibleJobItem[] }).items;
+      }
+      return Array.isArray(data) ? (data as EligibleJobItem[]) : [];
+    },
+    enabled: activeTab === "editor",
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: aiRecommendationsData } = useQuery({
+    queryKey: ["cv-target-position-recommendations", user?.id],
+    queryFn: ({ signal }) => {
+      if (!accessToken) return Promise.resolve([]);
+      return fetchRecommendations(50, accessToken, signal).catch(() => []);
+    },
+    enabled: Boolean(user?.id && accessToken && activeTab === "editor"),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+
+  const buildDefaultCVTitle = () => {
+    const fullName = (profileData?.data?.fullName || user?.fullName || "").trim();
+    const headline = (profileData?.data?.headline || "").trim();
+    if (fullName && headline) {
+      return `CV ${fullName} - ${headline}`.slice(0, 200);
+    }
+    if (fullName) {
+      return `CV ${fullName}`.slice(0, 200);
+    }
+    return "";
+  };
+
+  useEffect(() => {
+    if (activeTab === "editor" && !editingCV && !cvForm.title) {
+      const defaultTitle = buildDefaultCVTitle();
+      if (defaultTitle) {
+        setCvForm((prev) => (prev.title ? prev : { ...prev, title: defaultTitle }));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, editingCV, profileData?.data?.fullName, profileData?.data?.headline]);
+
   const { data: educationsData } = useQuery({
     queryKey: candidateKeys.profile.educations(user?.id),
     queryFn: () => profileApi.getEducations(),
@@ -199,8 +275,9 @@ export function CandidateCVPage() {
   const { data: internshipsData } = useQuery({
     queryKey: candidateKeys.profile.internships(user?.id),
     queryFn: async (): Promise<{ success: boolean; data: any[] }> => {
+      if (!user?.id) return { success: true, data: [] };
       try {
-        return await profileApi.getMyInternships();
+        return await profileApi.getUserInternships(user.id);
       } catch {
         return { success: true, data: [] };
       }
@@ -216,6 +293,114 @@ export function CandidateCVPage() {
     enabled: Boolean(user?.id && activeTab === "editor"),
     staleTime: 5 * 60 * 1000,
   });
+
+  const distinctTargetPositions = useMemo(() => {
+    const aiScoreByJobId = new Map<string, number>();
+    for (const rec of aiRecommendationsData ?? []) {
+      if (rec.jobId && typeof rec.score === "number") {
+        aiScoreByJobId.set(rec.jobId, rec.score);
+      }
+    }
+
+    const verifiedTokens: string[] = [];
+    const selfTokens: string[] = [];
+    for (const sk of skillsData?.data ?? []) {
+      const name = sk.skillName?.trim().toLowerCase();
+      const code = sk.skillCode?.trim().toLowerCase();
+      const target = sk.verifiedScore != null ? verifiedTokens : selfTokens;
+      if (name) target.push(name);
+      if (code && code !== name) target.push(code);
+    }
+
+    const profileTokens = new Set<string>();
+    const addTokens = (text?: string | null) => {
+      if (!text) return;
+      for (const tk of text.toLowerCase().split(/[\s,;/|()\-]+/)) {
+        if (tk.length >= 2) profileTokens.add(tk);
+      }
+    };
+    addTokens(profileData?.data?.headline);
+    for (const proj of portfolioData?.data ?? []) {
+      addTokens(proj.name);
+      addTokens(proj.role);
+      addTokens(proj.techStack);
+    }
+
+    const hasInternship = (internshipsData?.data?.length ?? 0) > 0;
+    const levelBonus: Record<string, number> = hasInternship
+      ? { JUNIOR: 3, FRESHER: 2, MIDDLE: 1, INTERN: 0, SENIOR: 0 }
+      : { INTERN: 3, FRESHER: 2, JUNIOR: 1, MIDDLE: 0, SENIOR: 0 };
+
+    const scoreJob = (job: EligibleJobItem): number => {
+      let score = 0;
+      if (job.id && aiScoreByJobId.has(job.id)) {
+        score += 1000 + (aiScoreByJobId.get(job.id) ?? 0);
+      }
+      const haystack = `${job.position || ""} ${job.title || ""} ${(job.requiredSkills ?? []).join(" ")}`.toLowerCase();
+      for (const tk of verifiedTokens) {
+        if (haystack.includes(tk)) score += 15;
+      }
+      for (const tk of selfTokens) {
+        if (haystack.includes(tk)) score += 8;
+      }
+      for (const tk of profileTokens) {
+        if (haystack.includes(tk)) score += 4;
+      }
+      const lvl = job.level?.trim().toUpperCase() || "";
+      score += levelBonus[lvl] ?? 0;
+      return score;
+    };
+
+    const formatTargetPositionLabel = (job: EligibleJobItem) => {
+      const base = (job.position || job.title || "").trim();
+      if (!base) return "";
+      const lvl = job.level?.trim().toUpperCase();
+      if (!lvl || base.toUpperCase().includes(lvl)) return base;
+      return `${base} (${lvl})`;
+    };
+
+    const bestByKey = new Map<string, { label: string; score: number }>();
+    for (const job of eligibleJobsData ?? []) {
+      const label = formatTargetPositionLabel(job);
+      if (!label) continue;
+      const key = label.toLowerCase();
+      const score = scoreJob(job);
+      const existing = bestByKey.get(key);
+      if (!existing || score > existing.score) {
+        bestByKey.set(key, { label, score });
+      }
+    }
+
+    const sorted = Array.from(bestByKey.values())
+      .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.label.localeCompare(b.label, "vi")))
+      .map((item) => item.label);
+
+    const savedVal = editingCV?.targetPosition?.trim();
+    if (savedVal && !bestByKey.has(savedVal.toLowerCase())) {
+      sorted.unshift(savedVal);
+    }
+    return sorted;
+  }, [
+    eligibleJobsData,
+    aiRecommendationsData,
+    skillsData?.data,
+    profileData?.data?.headline,
+    portfolioData?.data,
+    internshipsData?.data,
+    editingCV?.targetPosition,
+  ]);
+
+  const isTargetPositionValid = useMemo(() => {
+    const val = (cvForm.targetPosition || "").trim().toLowerCase();
+    if (!val) return false;
+    return distinctTargetPositions.some((pos) => pos.toLowerCase() === val);
+  }, [distinctTargetPositions, cvForm.targetPosition]);
+
+  const filteredTargetPositions = useMemo(() => {
+    const query = (cvForm.targetPosition || "").trim().toLowerCase();
+    if (!query) return distinctTargetPositions;
+    return distinctTargetPositions.filter((pos) => pos.toLowerCase().includes(query));
+  }, [distinctTargetPositions, cvForm.targetPosition]);
 
   // Mutations
   const createCVMutation = useMutation({
@@ -247,6 +432,23 @@ export function CandidateCVPage() {
     },
     onError: (error: { response?: { data?: { message?: string } } }) => {
       setErrors({ form: error?.response?.data?.message || "Cập nhật CV thất bại" });
+    },
+  });
+
+  const quickUpdateTargetPositionMutation = useMutation({
+    mutationFn: ({ cvId, data }: { cvId: string; data: UpdateCVRequest }) => updateCV(cvId, data),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.all() });
+      if (response.data) {
+        setEditingCV(prev => prev ? { ...prev, ...response.data } : null);
+        refetchPreview();
+      }
+    },
+    onError: (error: { response?: { data?: { message?: string } } }) => {
+      setErrors(prev => ({
+        ...prev,
+        targetPosition: error?.response?.data?.message || "Cập nhật vị trí mục tiêu thất bại",
+      }));
     },
   });
 
@@ -397,7 +599,7 @@ export function CandidateCVPage() {
       // refetchPreview will be triggered by the query's enabled condition when editingCV changes
     } else {
       setEditingCV(null);
-      setCvForm({ title: "", targetPosition: "", template: "RIKKEI_STANDARD", isPublic: false });
+      setCvForm({ title: buildDefaultCVTitle(), targetPosition: "", template: "RIKKEI_STANDARD", isPublic: false });
       setPreviewData(null);
     }
     setActiveTab("editor");
@@ -408,14 +610,21 @@ export function CandidateCVPage() {
     const nextErrors: Record<string, string> = {};
     if (!cvForm.title.trim()) nextErrors.title = "Tiêu đề CV không được để trống";
     if (cvForm.title.length > 200) nextErrors.title = "Tiêu đề tối đa 200 ký tự";
+    const matchedPosition = distinctTargetPositions.find(
+      (pos) => pos.toLowerCase() === (cvForm.targetPosition || "").trim().toLowerCase(),
+    );
+    if (!matchedPosition) {
+      nextErrors.targetPosition = "Vui lòng chọn một vị trí hợp lệ có trong danh sách";
+    }
     if (cvForm.targetPosition && cvForm.targetPosition.length > 200) nextErrors.targetPosition = "Vị trí mục tiêu tối đa 200 ký tự";
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
+    const payload = { ...cvForm, targetPosition: matchedPosition };
     if (editingCV?.id) {
-      updateCVMutation.mutate({ cvId: editingCV.id, data: cvForm });
+      updateCVMutation.mutate({ cvId: editingCV.id, data: payload });
     } else {
-      createCVMutation.mutate(cvForm);
+      createCVMutation.mutate(payload);
     }
   };
 
@@ -1014,7 +1223,7 @@ export function CandidateCVPage() {
       {activeTab === "editor" && (
         <div className="space-y-6">
           {/* CV Info Form */}
-          <Card>
+          <Card className="!overflow-visible">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <FileText className="h-5 w-5 text-primary" />
@@ -1033,14 +1242,104 @@ export function CandidateCVPage() {
                     error={errors.title}
                     maxLength={200}
                   />
-                  <Input
-                    label="Vị trí mục tiêu"
-                    value={cvForm.targetPosition}
-                    onChange={(event) => setCvForm({ ...cvForm, targetPosition: event.target.value })}
-                    placeholder="Ví dụ: Senior Java Developer"
-                    error={errors.targetPosition}
-                    maxLength={200}
-                  />
+                  <div className="w-full space-y-1.5 relative" ref={targetPositionRef}>
+                    <label className="block text-sm font-medium text-foreground">
+                      Vị trí mục tiêu *
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={cvForm.targetPosition}
+                        onFocus={() => setIsTargetPositionOpen(true)}
+                        onChange={(event) => {
+                          setCvForm({ ...cvForm, targetPosition: event.target.value });
+                          setIsTargetPositionOpen(true);
+                        }}
+                        placeholder="Nhập để tìm hoặc chọn vị trí mục tiêu..."
+                        maxLength={200}
+                        className={`w-full rounded-lg border bg-surface pl-3 pr-14 py-2 text-sm text-foreground outline-none focus:ring-2 ${
+                          errors.targetPosition
+                            ? "border-danger focus:border-danger focus:ring-danger/20"
+                            : "border-border focus:border-primary focus:ring-primary/20"
+                        }`}
+                      />
+                      <div className="absolute inset-y-0 right-2 flex items-center gap-1">
+                        {cvForm.targetPosition && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCvForm({ ...cvForm, targetPosition: "" });
+                              setIsTargetPositionOpen(true);
+                            }}
+                            className="p-1 text-muted hover:text-foreground rounded"
+                            title="Xóa"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setIsTargetPositionOpen((prev) => !prev)}
+                          className="p-1 text-muted hover:text-foreground rounded"
+                          title="Mở danh sách vị trí"
+                        >
+                          <ChevronDown className={`h-4 w-4 transition-transform ${isTargetPositionOpen ? "rotate-180" : ""}`} />
+                        </button>
+                      </div>
+                    </div>
+                    {isTargetPositionOpen && (
+                      <div className="absolute z-30 mt-1 w-full rounded-lg border border-border bg-surface shadow-lg max-h-56 overflow-y-auto py-1">
+                        {filteredTargetPositions.length === 0 ? (
+                          <p className="px-3 py-2 text-xs text-muted">
+                            Không tìm thấy vị trí phù hợp trong danh sách đang tuyển
+                          </p>
+                        ) : (
+                          filteredTargetPositions.map((pos) => {
+                            const isSelected = pos.toLowerCase() === (cvForm.targetPosition || "").trim().toLowerCase();
+                            return (
+                              <button
+                                key={pos}
+                                type="button"
+                                onClick={() => {
+                                  setCvForm((prev) => ({ ...prev, targetPosition: pos }));
+                                  setErrors((prev) => {
+                                    if (!prev.targetPosition) return prev;
+                                    const next = { ...prev };
+                                    delete next.targetPosition;
+                                    return next;
+                                  });
+                                  setIsTargetPositionOpen(false);
+                                  if (editingCV?.id && pos !== (editingCV.targetPosition || "")) {
+                                    setEditingCV((prev) => (prev ? { ...prev, targetPosition: pos } : null));
+                                    quickUpdateTargetPositionMutation.mutate({
+                                      cvId: editingCV.id,
+                                      data: {
+                                        title: cvForm.title.trim() || editingCV.title,
+                                        targetPosition: pos,
+                                        template: cvForm.template || editingCV.template || "RIKKEI_STANDARD",
+                                        isPublic: cvForm.isPublic,
+                                      },
+                                    });
+                                  }
+                                }}
+                                className={`w-full text-left px-3 py-2 text-sm transition-colors flex items-center justify-between ${
+                                  isSelected
+                                    ? "bg-primary/10 text-primary font-medium"
+                                    : "text-foreground hover:bg-slate-100"
+                                }`}
+                              >
+                                <span className="truncate">{pos}</span>
+                                {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                    {errors.targetPosition && (
+                      <p className="text-xs text-danger font-medium">{errors.targetPosition}</p>
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <input
@@ -1062,16 +1361,16 @@ export function CandidateCVPage() {
                 </div>
                 {errors.form && <p className="text-xs text-danger font-medium">{errors.form}</p>}
                 <div className="flex justify-end gap-3 pt-2">
-                  <Button type="button" variant="outline" onClick={closeCVModal}>
-                    <X className="h-4 w-4" />
+                  <Button type="button" variant="outline" onClick={closeCVModal} leftIcon={<X className="h-4 w-4" />}>
                     Hủy
                   </Button>
                   <Button
                     type="submit"
                     variant="primary"
                     isLoading={createCVMutation.isPending || updateCVMutation.isPending}
+                    disabled={!isTargetPositionValid}
+                    leftIcon={<Save className="h-4 w-4" />}
                   >
-                    <Save className="h-4 w-4" />
                     {editingCV ? "Cập nhật" : "Tạo"}
                   </Button>
                 </div>
@@ -1246,16 +1545,15 @@ export function CandidateCVPage() {
 
                       {sectionErrors.form && <p className="text-xs text-danger font-medium">{sectionErrors.form}</p>}
                       <div className="flex justify-end gap-3 pt-2">
-                        <Button type="button" variant="outline" onClick={closeSectionModal}>
-                          <X className="h-4 w-4" />
+                        <Button type="button" variant="outline" onClick={closeSectionModal} leftIcon={<X className="h-4 w-4" />}>
                           Hủy
                         </Button>
                         <Button
                           type="submit"
                           variant="primary"
                           isLoading={upsertSectionMutation.isPending}
+                          leftIcon={<Save className="h-4 w-4" />}
                         >
-                          <Save className="h-4 w-4" />
                           {editingSection ? "Cập nhật" : "Thêm"}
                         </Button>
                       </div>
@@ -1352,21 +1650,44 @@ export function CandidateCVPage() {
                                   AI viết giúp
                                 </Button>
                               )}
+                              {type === "PROJECTS" && editingCV && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  leftIcon={<Sparkles className="h-3.5 w-3.5 text-primary" />}
+                                  onClick={() => {
+                                    const projects = portfolioData?.data ?? [];
+                                    if (projects.length === 0) {
+                                      toast.warning("Bạn chưa có dự án nào trong hồ sơ. Hãy thêm dự án trước khi dùng AI viết giúp.");
+                                      return;
+                                    }
+                                    setAiDraftTarget({
+                                      cvId: editingCV.id,
+                                      section: "PROJECT",
+                                      sectionTitle: "Dự án",
+                                      projectId: null,
+                                      currentText: "",
+                                    });
+                                  }}
+                                >
+                                  AI viết giúp
+                                </Button>
+                              )}
                               {hasSection ? (
                                 <>
                                   <Button
                                     variant="outline"
                                     size="sm"
+                                    leftIcon={<Edit2 className="h-3.5 w-3.5" />}
                                     onClick={() => editingCV && openSectionModal(section!, editingCV)}
-                                    className="gap-1"
                                   >
-                                    <Edit2 className="h-3.5 w-3.5" />
                                     Chỉnh sửa
                                   </Button>
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    className="h-7 w-7 text-rose-500 hover:bg-rose-50"
+                                    className="h-7 w-7 p-0 text-rose-500 hover:bg-rose-50"
                                     onClick={() => editingCV && handleDeleteSection(editingCV.id, type)}
                                     title="Xóa phần"
                                   >
@@ -1377,11 +1698,10 @@ export function CandidateCVPage() {
                                 <Button
                                   variant="primary"
                                   size="sm"
+                                  leftIcon={<Plus className="h-3.5 w-3.5" />}
                                   onClick={() => openSectionModal(undefined, editingCV || undefined)}
                                   disabled={editingCV?.sections && editingCV.sections.length >= 6}
-                                  className="gap-1"
                                 >
-                                  <Plus className="h-3.5 w-3.5" />
                                   Thêm
                                 </Button>
                               )}
@@ -1580,6 +1900,8 @@ export function CandidateCVPage() {
           section={aiDraftTarget.section}
           sectionTitle={aiDraftTarget.sectionTitle}
           projectId={aiDraftTarget.projectId}
+          projects={portfolioData?.data ?? []}
+          targetPosition={cvForm.targetPosition || editingCV?.targetPosition}
           currentText={aiDraftTarget.currentText}
           onClose={() => setAiDraftTarget(null)}
           onAccepted={() => {

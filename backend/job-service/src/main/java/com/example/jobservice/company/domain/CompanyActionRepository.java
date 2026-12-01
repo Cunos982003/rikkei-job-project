@@ -9,5 +9,6 @@ import java.util.UUID;
 public interface CompanyActionRepository extends JpaRepository<CompanyAction, UUID> {
 
     Page<CompanyAction> findByCompanyId(UUID companyId, Pageable pageable);
-}
 
+    Page<CompanyAction> findByCompanyIdOrderByCreatedAtDesc(UUID companyId, Pageable pageable);
+}

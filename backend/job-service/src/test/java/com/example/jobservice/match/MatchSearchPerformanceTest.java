@@ -1,6 +1,13 @@
 package com.example.jobservice.match;
 
+import com.example.jobservice.candidatesearch.CandidateSearchService;
+import com.example.jobservice.candidatesearch.client.StubPublicCandidateClient;
+import com.example.jobservice.candidatesearch.dto.CandidateSearchItem;
+import com.example.jobservice.candidatesearch.dto.PublicCandidate;
 import com.example.jobservice.common.PageResult;
+import com.example.jobservice.company.domain.Company;
+import com.example.jobservice.company.domain.CompanyRepository;
+import com.example.jobservice.company.domain.CompanyStatus;
 import com.example.jobservice.job.domain.*;
 import com.example.jobservice.match.client.CandidateSkillScore;
 import com.example.jobservice.match.client.StubCandidateSkillClient;
@@ -9,6 +16,7 @@ import com.example.jobservice.match.domain.MatchScoreRepository;
 import com.example.jobservice.match.dto.CandidateSummaryDto;
 import com.example.jobservice.match.dto.MatchedCandidateCardResponse;
 import com.example.jobservice.match.service.MatchService;
+import com.example.jobservice.security.JwtTokenProvider;
 import com.example.jobservice.security.UserPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,14 +24,22 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -31,7 +47,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 public class MatchSearchPerformanceTest {
 
     @Autowired
+    private WebApplicationContext context;
+
+    @Autowired
     private MatchService matchService;
+
+    @Autowired
+    private CandidateSearchService candidateSearchService;
+
+    @Autowired
+    private CompanyRepository companyRepository;
 
     @Autowired
     private JobRepository jobRepository;
@@ -48,14 +73,30 @@ public class MatchSearchPerformanceTest {
     @Autowired
     private StubCandidateSkillClient candidateSkillClient;
 
+    @Autowired
+    private StubPublicCandidateClient publicCandidateClient;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
+
+    private MockMvc mvc;
     private UUID companyId;
     private UUID jobId;
     private UserPrincipal hrPrincipal;
 
     @BeforeEach
     void setUp() {
+        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         candidateSkillClient.clear();
-        companyId = UUID.randomUUID();
+        publicCandidateClient.clear();
+
+        Company company = new Company();
+        company.setName("NT16 Test Co");
+        company.setTaxCode(String.valueOf(1000000000L + Math.abs(UUID.randomUUID().hashCode() % 899999999)));
+        company.setStatus(CompanyStatus.ACTIVE);
+        company = companyRepository.save(company);
+        companyId = company.getId();
+
         hrPrincipal = UserPrincipal.of(UUID.randomUUID(), "hr@test.com", "HR Test", "ROLE_HR", companyId);
 
         Job job = new Job();
@@ -171,5 +212,66 @@ public class MatchSearchPerformanceTest {
         // Cờ stale đã được làm mới về false
         List<MatchScore> freshScores = matchScoreRepository.findByJobId(jobId);
         assertThat(freshScores.get(0).isStale()).isFalse();
+    }
+
+    @Test
+    @DisplayName("NT-16: Benchmark 1.000 ứng viên qua DN-03 CandidateSearchService (10 lần, trung bình < 1s) + header X-Response-Time + cap size <= 50")
+    void dn03CandidateSearch_1000Candidates_underOneSecondAndCachesMatchScores() throws Exception {
+        List<PublicCandidate> bulk = new ArrayList<>(1000);
+        for (int i = 0; i < 1000; i++) {
+            UUID uid = UUID.randomUUID();
+            int javaScore = 50 + (i % 50);
+            int springScore = 40 + (i % 60);
+            int sqlScore = 30 + (i % 70);
+            bulk.add(new PublicCandidate(
+                    uid,
+                    "Ứng viên Test " + i,
+                    null,
+                    "Backend Developer",
+                    "Java Fullstack",
+                    List.of(
+                            new CandidateSkillScore("sk-java", "JAVA_CORE", "Java Core", javaScore, null),
+                            new CandidateSkillScore("sk-spring", "SPRING_BOOT", "Spring Boot", springScore, null),
+                            new CandidateSkillScore("sk-sql", "SQL", "SQL Database", sqlScore, null)
+                    )
+            ));
+        }
+        publicCandidateClient.setCandidates(bulk);
+
+        long totalMs = 0;
+        for (int run = 0; run < 10; run++) {
+            long t0 = System.currentTimeMillis();
+            PageResult<CandidateSearchItem> page = candidateSearchService.search(jobId, hrPrincipal, null, List.of(), null, 0, 20);
+            long elapsed = System.currentTimeMillis() - t0;
+            totalMs += elapsed;
+            assertThat(page.items()).hasSize(20);
+            assertThat(page.pagination().totalElements()).isEqualTo(1000L);
+            assertThat(page.items().get(0).score()).isGreaterThanOrEqualTo(page.items().get(19).score());
+        }
+
+        double avgMs = totalMs / 10.0;
+        System.out.println("[NT-16 BENCHMARK] Average over 10 runs (1,000 candidates): " + avgMs + " ms");
+        assertThat(avgMs).isLessThan(1000.0);
+        assertThat(matchScoreRepository.findFreshUserIdsByJobId(jobId)).hasSize(1000);
+
+        // Kiểm tra HTTP controller: giới hạn size <= 50 và trả về X-Response-Time
+        String token = "Bearer " + jwtTokenProvider.generateToken(hrPrincipal);
+        mvc.perform(get("/api/v1/jobs/" + jobId + "/candidates")
+                        .queryParam("size", "200")
+                        .header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(header().exists("X-Response-Time"))
+                .andExpect(jsonPath("$.data.pagination.size").value(50))
+                .andExpect(jsonPath("$.data.items.length()").value(50));
+
+        // Kiểm tra endpoint internal mark-stale yêu cầu xác thực hoặc service-key hợp lệ
+        UUID sampleUid = bulk.get(0).userId();
+        mvc.perform(post("/api/v1/jobs/internal/match-scores/mark-stale/" + sampleUid))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(post("/api/v1/jobs/internal/match-scores/mark-stale/" + sampleUid)
+                        .header("X-Service-Key", "dev-key"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.updatedRows").value(1));
     }
 }

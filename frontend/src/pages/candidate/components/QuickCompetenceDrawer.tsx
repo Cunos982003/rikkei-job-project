@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   X,
-  Sparkles,
+  ClipboardCheck,
   CheckCircle2,
   AlertTriangle,
   GraduationCap,
@@ -168,9 +168,16 @@ export const QuickCompetenceDrawer: React.FC<QuickCompetenceDrawerProps> = ({
 
   const readinessInfo = getReadinessLevel(readiness);
 
-  // Phân chia kỹ năng đạt vs còn thiếu
-  const passedItems = analysis?.items?.filter((item) => item.gap <= 0) ?? [];
-  const missingItems = analysis?.items?.filter((item) => item.gap > 0) ?? [];
+  // Phân chia kỹ năng đạt vs còn thiếu (ưu tiên allSkills vì items từ learning-service chỉ chứa kỹ năng thiếu)
+  const allItems =
+    analysis?.allSkills && analysis.allSkills.length > 0
+      ? analysis.allSkills
+      : (analysis?.items ?? []);
+  const passedItems = allItems.filter((item) => item.gap <= 0);
+  const missingItems = allItems.filter((item) => item.gap > 0);
+  const totalCount = analysis?.totalRequiredSkills ?? allItems.length;
+  const passedCount = analysis?.passedSkillsCount ?? passedItems.length;
+  const missingCount = analysis?.missingSkillsCount ?? missingItems.length;
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden">
@@ -187,7 +194,7 @@ export const QuickCompetenceDrawer: React.FC<QuickCompetenceDrawerProps> = ({
           <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between bg-slate-50/70">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-primary text-white flex items-center justify-center shadow-xs">
-                <Sparkles className="h-4 w-4" />
+                <ClipboardCheck className="h-4 w-4" />
               </div>
               <div>
                 <h2 className="text-sm font-bold text-foreground">
@@ -268,9 +275,9 @@ export const QuickCompetenceDrawer: React.FC<QuickCompetenceDrawerProps> = ({
                       <span>Kỹ năng đã đạt</span>
                     </div>
                     <p className="text-xl font-extrabold text-emerald-900">
-                      {passedItems.length}
+                      {passedCount}
                       <span className="text-xs font-normal text-emerald-700 ml-1">
-                        / {analysis.items.length}
+                        / {totalCount}
                       </span>
                     </p>
                   </div>
@@ -281,7 +288,7 @@ export const QuickCompetenceDrawer: React.FC<QuickCompetenceDrawerProps> = ({
                       <span>Cần bổ sung</span>
                     </div>
                     <p className="text-xl font-extrabold text-amber-900">
-                      {missingItems.length}
+                      {missingCount}
                       <span className="text-xs font-normal text-amber-700 ml-1">kỹ năng</span>
                     </p>
                   </div>

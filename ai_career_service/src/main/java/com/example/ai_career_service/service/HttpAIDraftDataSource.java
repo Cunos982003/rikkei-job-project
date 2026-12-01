@@ -6,8 +6,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -53,14 +56,19 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
         ObjectNode snapshot = fetchProfileSnapshot(userId, cvId, projectId);
         snapshot.put("requestedSection", section.name());
         if (jobId != null) {
-            snapshot.set("jobSkills", fetchJobSkills(jobId));
+            JobSkillContext jobContext = fetchJobSkillContext(jobId);
+            if (jobContext.title() != null && !jobContext.title().isBlank()) {
+                snapshot.put("targetJobTitle", jobContext.title());
+            }
+            snapshot.set("jobSkills", jobContext.jobSkills());
+            snapshot.set("matchedSkills", computeMatchedSkills(snapshot.get("verifiedSkills"), jobContext.jobSkills()));
         }
         return snapshot;
     }
 
     private ObjectNode fetchProfileSnapshot(UUID userId, UUID cvId, UUID projectId) {
         try {
-            JsonNode response = profileClient.get()
+            String rawBody = profileClient.get()
                     .uri(uriBuilder -> {
                         var builder = uriBuilder
                                 .path("/api/v1/profiles/internal/cvs/{cvId}/snapshot")
@@ -72,8 +80,9 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                     })
                     .header("X-User-Id", userId.toString())
                     .retrieve()
-                    .body(JsonNode.class);
+                    .body(String.class);
 
+            JsonNode response = rawBody != null ? objectMapper.readTree(rawBody) : null;
             if (response == null || !response.has("data") || !response.get("data").isObject()) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
@@ -97,22 +106,29 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Profile service tạm thời không khả dụng",
                     ex);
+        } catch (Exception ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Không thể phân tích dữ liệu hồ sơ từ profile-service",
+                    ex);
         }
     }
 
-    private ArrayNode fetchJobSkills(UUID jobId) {
+    private JobSkillContext fetchJobSkillContext(UUID jobId) {
         try {
-            JsonNode response = jobClient.get()
+            String rawBody = jobClient.get()
                     .uri("/api/v1/jobs/{jobId}", jobId.toString())
                     .retrieve()
-                    .body(JsonNode.class);
+                    .body(String.class);
 
+            JsonNode response = rawBody != null ? objectMapper.readTree(rawBody) : null;
             if (response == null || !response.has("data") || !response.get("data").isObject()) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
                         "Job service returned an invalid job payload");
             }
             JsonNode data = response.get("data");
+            String title = data.hasNonNull("title") ? data.get("title").asText().trim() : null;
             ArrayNode jobSkillsNode = objectMapper.createArrayNode();
             JsonNode rawSkills = data.get("jobSkills");
             if (rawSkills != null && rawSkills.isArray()) {
@@ -130,7 +146,7 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                     jobSkillsNode.add(objectMapper.valueToTree(item));
                 }
             }
-            return jobSkillsNode;
+            return new JobSkillContext(title, jobSkillsNode);
         } catch (RestClientResponseException ex) {
             HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
             if (status == HttpStatus.NOT_FOUND) {
@@ -147,6 +163,39 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Job service tạm thời không khả dụng",
                     ex);
+        } catch (Exception ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Không thể phân tích kỹ năng từ job-service",
+                    ex);
         }
+    }
+
+    private ArrayNode computeMatchedSkills(JsonNode verifiedSkills, ArrayNode jobSkills) {
+        ArrayNode matched = objectMapper.createArrayNode();
+        if (verifiedSkills == null || !verifiedSkills.isArray() || jobSkills == null || jobSkills.isEmpty()) {
+            return matched;
+        }
+        Set<String> jobTokens = new HashSet<>();
+        for (JsonNode js : jobSkills) {
+            if (js.hasNonNull("skillName")) {
+                jobTokens.add(js.get("skillName").asText().trim().toLowerCase(Locale.ROOT));
+            }
+            if (js.hasNonNull("skillId")) {
+                jobTokens.add(js.get("skillId").asText().trim().toLowerCase(Locale.ROOT));
+            }
+        }
+        for (JsonNode vs : verifiedSkills) {
+            String name = vs.hasNonNull("name") ? vs.get("name").asText().trim() : "";
+            String code = vs.hasNonNull("code") ? vs.get("code").asText().trim() : "";
+            if ((!name.isEmpty() && jobTokens.contains(name.toLowerCase(Locale.ROOT)))
+                    || (!code.isEmpty() && jobTokens.contains(code.toLowerCase(Locale.ROOT)))) {
+                matched.add(vs.deepCopy());
+            }
+        }
+        return matched;
+    }
+
+    private record JobSkillContext(String title, ArrayNode jobSkills) {
     }
 }

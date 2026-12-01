@@ -27,6 +27,7 @@ spring:
   flyway:
     enabled: ${SPRING_FLYWAY_ENABLED:true}
     baseline-on-migrate: true
+    baseline-version: ${SPRING_FLYWAY_BASELINE_VERSION:9}
     validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:false}
     locations: classpath:db/migration
   servlet:
@@ -55,6 +56,12 @@ candidate:
   skills:
     base-url: ${PROFILE_SERVICE_URL:http://localhost:8082}
     stub: ${CANDIDATE_SKILLS_STUB:false}
+
+notification:
+  base-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
+
+recruitment:
+  base-url: ${RECRUITMENT_SERVICE_URL:http://localhost:8086}
 
 springdoc:
   api-docs:

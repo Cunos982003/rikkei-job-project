@@ -240,6 +240,10 @@ axiosInstance.interceptors.response.use(
     };
   },
   (error: AxiosError<ApiResponse<ApiErrorDetail>>) => {
+    if (axios.isCancel(error) || error.code === "ERR_CANCELED") {
+      return Promise.reject(error);
+    }
+
     const isSilent = error.config?.silentError === true;
     const status = error.response?.status;
     const errorData = error.response?.data;

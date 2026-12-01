@@ -18,7 +18,7 @@ datasources:
     jsonData:
       maxLines: 1000
       derivedFields:
-        - datasourceUid: tempo
+        - datasourceUid: loki
           matcherRegex: '"traceId":"([^"]+)"'
           name: TraceID
-          url: "$${__value.raw}"
+          url: '{service=~".+"} |= "$${__value.raw}" | json | traceId="$${__value.raw}"'

@@ -1,12 +1,14 @@
 package com.example.ai_career_service.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.ai_career_service.dto.AIDraftRequest;
+import com.example.ai_career_service.dto.chat.AiQuotaResponse;
 import com.example.ai_career_service.enums.AIDraftSection;
 import com.example.ai_career_service.enums.AIDraftStatus;
 import com.example.ai_career_service.mapper.AIDraftMapper;
@@ -14,6 +16,8 @@ import com.example.ai_career_service.model.AIDraft;
 import com.example.ai_career_service.provider.AIProvider;
 import com.example.ai_career_service.repository.AIDraftRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +45,9 @@ class AIDraftServiceTests {
     @Mock
     private AIProvider aiProvider;
 
+    @Mock
+    private AiDraftUsageService aiDraftUsageService;
+
     private AIDraftService service;
 
     @BeforeEach
@@ -51,7 +58,8 @@ class AIDraftServiceTests {
                 cvWriter,
                 aiProvider,
                 new AIDraftMapper(),
-                new ObjectMapper());
+                new ObjectMapper(),
+                aiDraftUsageService);
     }
 
     @Test
@@ -102,5 +110,49 @@ class AIDraftServiceTests {
 
         verify(cvWriter).writeDraft(draft);
         assertThat(response.status()).isEqualTo(AIDraftStatus.ACCEPTED);
+    }
+
+    @Test
+    void trimsDraftHistoryToFiveMostRecentPerCv() throws Exception {
+        var snapshot = new ObjectMapper().readTree("""
+                {"verifiedSkills":["Java"]}
+                """);
+        when(dataSource.loadInputSnapshot(USER_ID, CV_ID, AIDraftSection.SUMMARY, null, null))
+                .thenReturn(snapshot);
+        when(aiProvider.generateDraft(anyString()))
+                .thenReturn("""
+                        {"content":"Java developer.","skills":["Java"]}
+                        """);
+        when(repository.save(any(AIDraft.class))).thenAnswer(invocation -> {
+            AIDraft draft = invocation.getArgument(0);
+            draft.setId(DRAFT_ID);
+            return draft;
+        });
+
+        List<AIDraft> sevenDrafts = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            AIDraft d = new AIDraft();
+            d.setId(UUID.randomUUID());
+            sevenDrafts.add(d);
+        }
+        when(repository.findAllByCvIdAndUserIdOrderByCreatedAtDesc(CV_ID, USER_ID))
+                .thenReturn(sevenDrafts);
+
+        service.createDraft(USER_ID, CV_ID, new AIDraftRequest(AIDraftSection.SUMMARY, null, null));
+
+        verify(aiDraftUsageService).consumeQuota(USER_ID);
+        verify(repository).deleteAll(sevenDrafts.subList(5, 7));
+    }
+
+    @Test
+    void rejectsCreateDraftWhenDailyQuotaExceeded() {
+        when(aiDraftUsageService.consumeQuota(USER_ID))
+                .thenThrow(new QuotaExceededException(
+                        "Quota exceeded",
+                        new AiQuotaResponse(30, 30, 0, "2026-12-01T00:00:00+07:00")));
+
+        assertThatThrownBy(() -> service.createDraft(
+                USER_ID, CV_ID, new AIDraftRequest(AIDraftSection.SUMMARY, null, null)))
+                .isInstanceOf(QuotaExceededException.class);
     }
 }

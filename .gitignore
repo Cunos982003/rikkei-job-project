@@ -42,3 +42,5 @@ Thumbs.db
 docs/superpowers
 .superpowers
 .claude
+.agents
+graphify-out/

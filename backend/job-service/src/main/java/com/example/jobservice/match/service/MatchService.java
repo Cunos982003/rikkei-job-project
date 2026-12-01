@@ -15,7 +15,6 @@ import com.example.jobservice.match.domain.MatchScoreId;
 import com.example.jobservice.match.domain.MatchScoreRepository;
 import com.example.jobservice.match.dto.*;
 import com.example.jobservice.security.UserPrincipal;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -95,7 +94,7 @@ public class MatchService {
         MatchScore cachedEntity = matchScoreRepository.findById(scoreId).orElse(null);
         if (cachedEntity != null && !cachedEntity.isStale()) {
             log.info("Lấy điểm khớp từ cache match_scores cho jobId={}, candidateUserId={}", jobId, candidateUserId);
-            MatchDetailParsed detail = parseMatchDetail(cachedEntity.getDetail());
+            MatchDetailCodec.ParsedDetail detail = MatchDetailCodec.parse(objectMapper, cachedEntity.getDetail());
             return new MatchResultResponse(
                     jobId,
                     candidateUserId,
@@ -117,7 +116,7 @@ public class MatchService {
 
         // 4. UPSERT match_scores với stale = false
         OffsetDateTime now = OffsetDateTime.now();
-        String detailJson = serializeMatchDetail(matchResult);
+        String detailJson = MatchDetailCodec.serialize(objectMapper, matchResult);
 
         MatchScore entity = cachedEntity;
         if (entity == null) {
@@ -211,7 +210,7 @@ public class MatchService {
                 List<CandidateSkillScore> candidateSkills = candidateSkillClient.getSkills(candidateUserId);
                 MatchCalculator.MatchResult matchResult = MatchCalculator.computeMatch(jobSkills, candidateSkills);
 
-                String detailJson = serializeMatchDetail(matchResult);
+                String detailJson = MatchDetailCodec.serialize(objectMapper, matchResult);
                 MatchScore entity = existingMap.get(candidateUserId);
                 if (entity != null) {
                     entity.setScore(matchResult.score());
@@ -272,7 +271,7 @@ public class MatchService {
                 }
             }
 
-            MatchDetailParsed detailParsed = parseMatchDetail(ms.getDetail());
+            MatchDetailCodec.ParsedDetail detailParsed = MatchDetailCodec.parse(objectMapper, ms.getDetail());
 
             cardResponses.add(new MatchedCandidateCardResponse(
                     ms.getUserId(),
@@ -294,47 +293,5 @@ public class MatchService {
                 jobId, cardResponses.size(), duration);
 
         return PageResult.of(cardResponses, safePage, safeSize, matchScorePage.getTotalElements());
-    }
-
-    private record MatchDetailParsed(List<MatchSkillItem> met, List<MatchSkillItem> missing) {}
-
-    private MatchDetailParsed parseMatchDetail(String detailJson) {
-        if (detailJson == null || detailJson.isBlank() || "{}".equals(detailJson)) {
-            return new MatchDetailParsed(List.of(), List.of());
-        }
-        try {
-            JsonNode node = objectMapper.readTree(detailJson);
-            List<MatchSkillItem> met = parseSkillItemList(node.get("met"));
-            List<MatchSkillItem> missing = parseSkillItemList(node.get("missing"));
-            return new MatchDetailParsed(met, missing);
-        } catch (Exception e) {
-            return new MatchDetailParsed(List.of(), List.of());
-        }
-    }
-
-    private List<MatchSkillItem> parseSkillItemList(JsonNode arrayNode) {
-        if (arrayNode == null || !arrayNode.isArray()) return List.of();
-        List<MatchSkillItem> items = new ArrayList<>();
-        for (JsonNode item : arrayNode) {
-            String skillCode = item.hasNonNull("skillCode") ? item.get("skillCode").asText() : "";
-            String skillName = item.hasNonNull("skillName") ? item.get("skillName").asText() : "";
-            boolean required = item.hasNonNull("required") && item.get("required").asBoolean();
-            int minScore = item.hasNonNull("minScore") ? item.get("minScore").asInt() : 0;
-            int candidateScore = item.hasNonNull("candidateScore") ? item.get("candidateScore").asInt() : 0;
-            int gap = item.hasNonNull("gap") ? item.get("gap").asInt() : 0;
-            items.add(new MatchSkillItem(skillCode, skillName, required, minScore, candidateScore, gap));
-        }
-        return items;
-    }
-
-    private String serializeMatchDetail(MatchCalculator.MatchResult matchResult) {
-        try {
-            Map<String, Object> detailMap = new LinkedHashMap<>();
-            detailMap.put("met", matchResult.met());
-            detailMap.put("missing", matchResult.missing());
-            return objectMapper.writeValueAsString(detailMap);
-        } catch (Exception e) {
-            return "{}";
-        }
     }
 }

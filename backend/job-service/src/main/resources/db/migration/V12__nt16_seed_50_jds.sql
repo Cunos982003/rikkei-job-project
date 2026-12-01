@@ -3,7 +3,7 @@ DO $$
 DECLARE
     i INT;
     v_job_id UUID;
-    v_company_id UUID := '11111111-1111-4111-8111-111111111111';
+    v_company_id UUID;
     job_titles TEXT[] := ARRAY[
         'Kỹ sư Java Fullstack Senior',
         'Lập trình viên React & TypeScript',
@@ -18,7 +18,7 @@ DECLARE
     ];
     positions TEXT[] := ARRAY['Backend Developer', 'Frontend Developer', 'DevOps Engineer', 'Fullstack Engineer', 'Data Analyst'];
     cities TEXT[] := ARRAY['Hà Nội', 'Đà Nẵng', 'TP. Hồ Chí Minh'];
-    levels TEXT[] := ARRAY['FRESHER', 'JUNIOR', 'MIDDLE', 'SENIOR', 'LEAD'];
+    levels TEXT[] := ARRAY['INTERN', 'FRESHER', 'JUNIOR', 'MIDDLE', 'SENIOR'];
     work_modes TEXT[] := ARRAY['ONSITE', 'HYBRID', 'REMOTE'];
     skills_pool TEXT[][] := ARRAY[
         ARRAY['JAVA_CORE', 'Java Core', 'true', '70'],
@@ -39,31 +39,36 @@ DECLARE
     skill_data TEXT[];
     num_skills INT;
 BEGIN
-    -- Đảm bảo công ty tồn tại
-    INSERT INTO companies (
-        id, name, tax_code, industry, size, address, city, website,
-        logo_url, description, status, created_by, created_at, updated_at
-    ) VALUES (
-        v_company_id,
-        'Công ty Cổ phần Rikkeisoft',
-        '0105982765',
-        'Công nghệ thông tin & Phần mềm',
-        '1000+',
-        'Tầng 21, Tòa nhà Handico, Phạm Hùng, Nam Từ Liêm',
-        'Hà Nội',
-        'https://rikkeisoft.com',
-        'https://api.dicebear.com/7.x/initials/svg?seed=comp1',
-        'Tập đoàn công nghệ hàng đầu Việt Nam',
-        'ACTIVE',
-        'staff1@rikkeijobs.test',
-        NOW() - INTERVAL '30 days',
-        NOW()
-    )
-    ON CONFLICT (id) DO UPDATE SET status = 'ACTIVE';
+    -- Lấy công ty đã có theo tax_code hoặc tạo mới công ty mẫu
+    SELECT id INTO v_company_id FROM companies WHERE tax_code = '0105982765' LIMIT 1;
+
+    IF v_company_id IS NULL THEN
+        v_company_id := '11111111-1111-4111-8111-111111111111';
+        INSERT INTO companies (
+            id, name, tax_code, industry, size, address, city, website,
+            logo_url, description, status, created_by, created_at, updated_at
+        ) VALUES (
+            v_company_id,
+            'Công ty Cổ phần Rikkeisoft',
+            '0105982765',
+            'Công nghệ thông tin & Phần mềm',
+            '1000+',
+            'Tầng 21, Tòa nhà Handico, Phạm Hùng, Nam Từ Liêm',
+            'Hà Nội',
+            'https://rikkeisoft.com',
+            'https://api.dicebear.com/7.x/initials/svg?seed=comp1',
+            'Tập đoàn công nghệ hàng đầu Việt Nam',
+            'ACTIVE',
+            'staff1@rikkeijobs.test',
+            NOW() - INTERVAL '30 days',
+            NOW()
+        )
+        ON CONFLICT (id) DO UPDATE SET status = 'ACTIVE';
+    END IF;
 
     FOR i IN 1..50 LOOP
-        -- Định dạng UUID cố định: j0000000-0000-4000-8000-000000000001 -> 000000000032
-        v_job_id := ('j0000000-0000-4000-8000-' || lpad(to_hex(i), 12, '0'))::UUID;
+        -- Định dạng UUID hex hợp lệ: d0000000-0000-4000-8000-000000000001 -> 000000000032
+        v_job_id := ('d0000000-0000-4000-8000-' || lpad(to_hex(i), 12, '0'))::UUID;
         v_title := job_titles[1 + (i % array_length(job_titles, 1))] || ' (Đợt ' || (i % 5 + 1) || ')';
 
         INSERT INTO jobs (
@@ -77,7 +82,7 @@ BEGIN
             v_title,
             positions[1 + (i % array_length(positions, 1))],
             levels[1 + (i % array_length(levels, 1))],
-            'FULL_TIME',
+            'FULLTIME',
             i % 5 + 2,
             cities[1 + (i % array_length(cities, 1))],
             'Văn phòng Rikkei tại ' || cities[1 + (i % array_length(cities, 1))],
@@ -95,7 +100,9 @@ BEGIN
         )
         ON CONFLICT (id) DO UPDATE SET
             status = 'APPROVED',
-            title = EXCLUDED.title;
+            title = EXCLUDED.title,
+            level = EXCLUDED.level,
+            type = EXCLUDED.type;
 
         -- Mỗi JD gán từ 3 đến 7 kỹ năng
         num_skills := 3 + (i % 5);

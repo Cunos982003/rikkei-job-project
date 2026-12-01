@@ -44,39 +44,47 @@ public class SecurityConfig {
                                                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
 
                                 .authorizeHttpRequests(auth -> auth
-                                                .requestMatchers(
-                                                                "/actuator/**")
+                                                .requestMatchers("/actuator/**").permitAll()
+                                                .requestMatchers("/api/v1/auth/**", "/v3/api-docs/**", "/swagger-ui/**",
+                                                                "/swagger-ui.html", "/uploads/**", "/h2-console/**", "/error")
                                                 .permitAll()
-                                                .requestMatchers(
-                                                                "/api/v1/auth/**",
-                                                                "/v3/api-docs/**",
-                                                                "/swagger-ui/**",
-                                                                "/swagger-ui.html",
-                                                                "/uploads/**",
-                                                                "/h2-console/**",
-                                                                "/error")
+                                                .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                                                "/api/v1/jobs/internal/match-scores/mark-stale/*",
+                                                                "/jobs/internal/match-scores/mark-stale/*")
                                                 .permitAll()
-
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
-                                                                "/jobs",
-                                                                "/jobs/**",
-                                                                "/api/v1/jobs",
-                                                                "/api/v1/jobs/**")
+                                                                "/api/v1/companies/me/jobs/summary")
+                                                .hasRole("HR")
+                                                .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                                                "/api/v1/jobs/me/invitations")
+                                                .hasRole("CANDIDATE")
+                                                .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                                                "/api/v1/jobs/me/invitations/*/decline")
+                                                .hasRole("CANDIDATE")
+                                                .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                                                "/api/v1/jobs/*/candidates",
+                                                                "/api/v1/jobs/*/shortlist",
+                                                                "/api/v1/jobs/*/invitations")
+                                                .hasRole("HR")
+                                                .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                                                "/api/v1/jobs/*/shortlist/*",
+                                                                "/api/v1/jobs/*/invitations/*")
+                                                .hasRole("HR")
+                                                .requestMatchers(org.springframework.http.HttpMethod.DELETE,
+                                                                "/api/v1/jobs/*/shortlist/*")
+                                                .hasRole("HR")
+                                                .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                                                "/jobs", "/jobs/**", "/api/v1/jobs", "/api/v1/jobs/**")
                                                 .permitAll()
-
                                                 .requestMatchers("/staff/**", "/api/v1/staff/**")
                                                 .hasAnyRole("STAFF", "ADMIN")
-
                                                 .requestMatchers("/companies/me", "/companies/me/**",
                                                                 "/api/v1/companies/me", "/api/v1/companies/me/**")
                                                 .hasRole("HR")
-
                                                 .requestMatchers("/companies/**", "/api/v1/companies/**")
                                                 .authenticated()
-
                                                 .requestMatchers("/jobs/**", "/api/v1/jobs/**")
                                                 .authenticated()
-
                                                 .anyRequest().authenticated())
 
                                 .addFilterBefore(

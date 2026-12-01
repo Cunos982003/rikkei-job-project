@@ -23,7 +23,8 @@
    - 1.000 ứng viên từ `user_id = 00000000-0000-0000-0000-000000000001` đến `00000000-0000-0000-0000-0000000003e8`.
    - Mỗi ứng viên có 5–15 kỹ năng với điểm xác thực ngẫu nhiên từ 55 đến 99, trình độ FRESHER/JUNIOR/MIDDLE/SENIOR.
 2. **50 Tin tuyển dụng (JD) APPROVED**:
-   - Migration: [V11__nt16_seed_50_jds.sql](file:///d:/Project/rikkei-job-project/backend/job-service/src/main/resources/db/migration/V11__nt16_seed_50_jds.sql)
+   - Migration: [V12__nt16_seed_50_jds.sql](file:///d:/Project/rikkei-job-project/backend/job-service/src/main/resources/db/migration/V12__nt16_seed_50_jds.sql)
+   - Chỉ mục `job-service`: [V11__nt16_match_scores_index.sql](file:///d:/Project/rikkei-job-project/backend/job-service/src/main/resources/db/migration/V11__nt16_match_scores_index.sql)
    - 50 JD đã duyệt với 3–7 kỹ năng yêu cầu (bắt buộc và ưu tiên), điểm sàn từ 60 đến 85.
 
 ---

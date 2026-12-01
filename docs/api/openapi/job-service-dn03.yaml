@@ -1,0 +1,83 @@
+openapi: 3.0.3
+info:
+  title: Job Service DN-03 HR JD Candidate Management
+  version: 1.0.0
+paths:
+  /api/v1/companies/me/jobs/summary:
+    get:
+      summary: Thống kê JD và shortlist/lời mời của công ty HR
+      responses:
+        '200': {description: Thành công}
+  /api/v1/jobs/{jobId}/candidates:
+    get:
+      summary: Tìm kiếm và xếp hạng ứng viên theo JD (DN-03 / NT-16)
+      parameters:
+        - {name: jobId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: minScore, in: query, required: false, schema: {type: number}}
+        - {name: skills, in: query, required: false, schema: {type: string, example: JAVA,SQL}}
+        - {name: keyword, in: query, required: false, schema: {type: string, example: Java}}
+        - {name: page, in: query, schema: {type: integer, default: 0, minimum: 0}}
+        - {name: size, in: query, schema: {type: integer, default: 10, minimum: 1, maximum: 50}}
+      responses:
+        '200':
+          description: Danh sách ứng viên phân trang dùng bộ đệm match_scores (tối đa 50 bản ghi/trang)
+          headers:
+            X-Response-Time:
+              schema: {type: string, example: 24ms}
+              description: Thời gian xử lý request tính bằng ms
+  /api/v1/jobs/internal/match-scores/mark-stale/{userId}:
+    post:
+      summary: Đánh dấu stale cache match_scores khi chỉ số ứng viên thay đổi (Internal)
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Số dòng match_scores đã được đánh dấu stale = true}
+  /api/v1/jobs/{jobId}/shortlist/{userId}:
+    post:
+      parameters:
+        - {name: jobId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Thêm quan tâm idempotent}
+    delete:
+      parameters:
+        - {name: jobId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Bỏ quan tâm}
+  /api/v1/jobs/{jobId}/shortlist:
+    get:
+      responses:
+        '200': {description: Danh sách quan tâm kèm điểm}
+  /api/v1/jobs/{jobId}/invitations/{userId}:
+    post:
+      parameters:
+        - {name: jobId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: {type: string}
+      responses:
+        '201': {description: Tạo lời mời PENDING}
+        '409': {description: Đã mời ứng viên}
+        '404': {description: Ứng viên không PUBLIC hoặc không tồn tại}
+  /api/v1/jobs/{jobId}/invitations:
+    get:
+      responses:
+        '200': {description: Danh sách lời mời của JD}
+  /api/v1/jobs/me/invitations:
+    get:
+      responses:
+        '200': {description: Lời mời của ứng viên đang đăng nhập}
+  /api/v1/jobs/me/invitations/{id}/decline:
+    post:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Chuyển lời mời sang DECLINED}
+        '409': {description: Lời mời không còn PENDING}
+
