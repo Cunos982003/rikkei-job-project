@@ -49,8 +49,7 @@ public class SkillProfileService {
             }
 
             if (dto.getSelfScore() == null || dto.getSelfScore() < 0 || dto.getSelfScore() > 100) {
-                throw new IllegalArgumentException(
-                        "selfScore must be between 0 and 100 for skill: " + dto.getSkillId());
+                throw new IllegalArgumentException("Điểm kỹ năng phải nằm trong khoảng từ 0 đến 100");
             }
 
             Skill skill = skillRepo.findById(dto.getSkillId())

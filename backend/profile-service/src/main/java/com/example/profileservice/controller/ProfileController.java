@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -30,6 +31,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/profiles")
+@Validated
 @RequiredArgsConstructor
 public class ProfileController {
 
@@ -90,7 +92,7 @@ public class ProfileController {
     @PutMapping("/me/self-skills")
     public ResponseEntity<ApiResponse<Void>> upsertSelfSkills(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
-            @RequestBody List<SelfSkillDto> skills) {
+            @RequestBody List<@Valid SelfSkillDto> skills) {
         UUID effectiveUserId = resolveUserId(userId);
         if (effectiveUserId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
