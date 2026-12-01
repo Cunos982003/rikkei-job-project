@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -68,6 +69,9 @@ class Dn07StaffJobAndCompanyIntegrationTest {
 
     @Autowired
     private JwtTokenProvider tokenProvider;
+
+    @Autowired
+    private Clock clock;
 
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
@@ -505,7 +509,7 @@ class Dn07StaffJobAndCompanyIntegrationTest {
     @DisplayName("h) closeExpiredJobs: JD APPROVED deadline hôm qua => CLOSED; hôm nay/tương lai giữ nguyên; DRAFT/PENDING quá hạn không đổi")
     void testH_closeExpiredJobs() {
         Company company = createTestCompany("Expiry Test", CompanyStatus.ACTIVE);
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         LocalDate yesterday = today.minusDays(1);
         LocalDate tomorrow = today.plusDays(1);
 
