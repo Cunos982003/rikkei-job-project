@@ -93,6 +93,10 @@ public class TraceContextFilter extends OncePerRequestFilter {
     }
 
     private String resolveTraceId(HttpServletRequest request) {
+        String traceparent = request.getHeader(TRACEPARENT_HEADER);
+        if (traceparent != null && traceparent.startsWith("00-") && traceparent.length() >= 35) {
+            return traceparent.substring(3, 35);
+        }
         String correlationId = request.getHeader(CORRELATION_ID_HEADER);
         if (correlationId != null && !correlationId.isBlank()) {
             return correlationId.trim();
@@ -105,11 +109,7 @@ public class TraceContextFilter extends OncePerRequestFilter {
         if (requestId != null && !requestId.isBlank()) {
             return requestId.trim();
         }
-        String traceparent = request.getHeader(TRACEPARENT_HEADER);
-        if (traceparent != null && traceparent.startsWith("00-") && traceparent.length() >= 35) {
-            return traceparent.substring(3, 35);
-        }
-        return UUID.randomUUID().toString();
+        return UUID.randomUUID().toString().replace("-", "");
     }
 
     private String resolveUserId(HttpServletRequest request) {
