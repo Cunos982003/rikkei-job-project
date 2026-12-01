@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.RestClientException;
 
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+
 @RestControllerAdvice
 public class ApiExceptionHandler {
     @ExceptionHandler(ApiException.class)
@@ -32,9 +34,20 @@ public class ApiExceptionHandler {
         return response(HttpStatus.CONFLICT, "An recruitment for this job already exists", "CONFLICT");
     }
 
+    @ExceptionHandler(CallNotPermittedException.class)
+    ResponseEntity<Map<String, Object>> handleCircuitOpen(CallNotPermittedException exception) {
+        return response(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Dịch vụ liên kết tạm thời gián đoạn, vui lòng thử lại sau",
+                "SERVICE_UNAVAILABLE");
+    }
+
     @ExceptionHandler(RestClientException.class)
     ResponseEntity<Map<String, Object>> handleUpstream(RestClientException exception) {
-        return response(HttpStatus.BAD_GATEWAY, "A required upstream service is unavailable", "UPSTREAM_ERROR");
+        return response(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Dịch vụ liên kết tạm thời không khả dụng, vui lòng thử lại sau",
+                "SERVICE_UNAVAILABLE");
     }
 
     private ResponseEntity<Map<String, Object>> response(HttpStatus status, String message) {
