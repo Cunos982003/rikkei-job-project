@@ -10,14 +10,28 @@ paths:
         '200': {description: Thành công}
   /api/v1/jobs/{jobId}/candidates:
     get:
+      summary: Tìm kiếm và xếp hạng ứng viên theo JD (DN-03 / NT-16)
       parameters:
         - {name: jobId, in: path, required: true, schema: {type: string, format: uuid}}
         - {name: minScore, in: query, required: false, schema: {type: number}}
         - {name: skills, in: query, required: false, schema: {type: string, example: JAVA,SQL}}
-        - {name: page, in: query, schema: {type: integer, default: 0}}
-        - {name: size, in: query, schema: {type: integer, default: 10}}
+        - {name: keyword, in: query, required: false, schema: {type: string, example: Java}}
+        - {name: page, in: query, schema: {type: integer, default: 0, minimum: 0}}
+        - {name: size, in: query, schema: {type: integer, default: 10, minimum: 1, maximum: 50}}
       responses:
-        '200': {description: Danh sách ứng viên phân trang trong bộ nhớ}
+        '200':
+          description: Danh sách ứng viên phân trang dùng bộ đệm match_scores (tối đa 50 bản ghi/trang)
+          headers:
+            X-Response-Time:
+              schema: {type: string, example: 24ms}
+              description: Thời gian xử lý request tính bằng ms
+  /api/v1/jobs/internal/match-scores/mark-stale/{userId}:
+    post:
+      summary: Đánh dấu stale cache match_scores khi chỉ số ứng viên thay đổi (Internal)
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Số dòng match_scores đã được đánh dấu stale = true}
   /api/v1/jobs/{jobId}/shortlist/{userId}:
     post:
       parameters:

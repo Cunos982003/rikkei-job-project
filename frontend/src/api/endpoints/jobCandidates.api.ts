@@ -68,6 +68,7 @@ export interface ApplicationJobSummary {
 export interface CandidateSearchParams {
   minScore?: number;
   skills?: string;
+  keyword?: string;
   page?: number;
   size?: number;
 }
@@ -81,8 +82,16 @@ export const jobCandidatesApi = {
     return api.get<ApplicationJobSummary[]>("/hr/applications/summary", { silentError: true });
   },
 
-  searchCandidates(jobId: string, params: CandidateSearchParams): Promise<ApiResponse<PaginatedData<JobCandidateItem>>> {
-    return api.get<PaginatedData<JobCandidateItem>>(`/jobs/${jobId}/candidates`, { params, silentError: true });
+  searchCandidates(
+    jobId: string,
+    params: CandidateSearchParams,
+    signal?: AbortSignal
+  ): Promise<ApiResponse<PaginatedData<JobCandidateItem>>> {
+    return api.get<PaginatedData<JobCandidateItem>>(`/jobs/${jobId}/candidates`, {
+      params,
+      signal,
+      silentError: true,
+    });
   },
 
   getShortlist(jobId: string): Promise<ApiResponse<ShortlistItem[]>> {

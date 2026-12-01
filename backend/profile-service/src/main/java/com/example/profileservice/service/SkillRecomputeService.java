@@ -1,5 +1,6 @@
 package com.example.profileservice.service;
 
+import com.example.profileservice.client.JobMatchStaleClient;
 import com.example.profileservice.common.domain.UserId;
 import com.example.profileservice.skill.application.dto.ExternalRecordDto;
 import com.example.profileservice.entity.Skill;
@@ -11,6 +12,7 @@ import com.example.profileservice.repository.SkillEvidenceRepository;
 import com.example.profileservice.repository.SkillMappingRepository;
 import com.example.profileservice.repository.SkillRepository;
 import com.example.profileservice.repository.SkillScoreRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +30,12 @@ public class SkillRecomputeService {
     private final SkillScoreRepository scoreRepo;
     private final SkillRepository skillRepo;
     private final EvidenceDecayCalculator decayCalculator;
+    private JobMatchStaleClient jobMatchStaleClient;
+
+    @Autowired(required = false)
+    public void setJobMatchStaleClient(JobMatchStaleClient jobMatchStaleClient) {
+        this.jobMatchStaleClient = jobMatchStaleClient;
+    }
 
     public SkillRecomputeService(
             SkillMappingRepository mappingRepo,
@@ -64,6 +72,10 @@ public class SkillRecomputeService {
             UUID skillId = entry.getKey();
             List<SkillEvidence> evidences = entry.getValue();
             recalculateScore(userId, skillId, evidences);
+        }
+
+        if (jobMatchStaleClient != null && !evidencesBySkill.isEmpty()) {
+            jobMatchStaleClient.markStaleForUser(userId.value());
         }
     }
 

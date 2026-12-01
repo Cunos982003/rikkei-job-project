@@ -51,10 +51,22 @@ public class ShortlistService {
     public List<ShortlistItem> listShortlist(UUID jobId, UserPrincipal principal) {
         ownershipGuard.approvedHrJob(jobId, principal);
         List<JobSkill> skills = jobSkills.findByJobId(jobId);
-        List<ShortlistItem> result = new ArrayList<>();
-        for (JobShortlist shortlist : shortlists.findByJobId(jobId)) {
-            PublicCandidate candidate = candidates.search(null, 0, 500).stream()
-                    .filter(item -> item.userId().equals(shortlist.getUserId())).findFirst().orElse(null);
+        List<JobShortlist> jobShortlists = shortlists.findByJobId(jobId);
+        if (jobShortlists.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> userIds = jobShortlists.stream().map(JobShortlist::getUserId).toList();
+        List<PublicCandidate> fetched = candidates.getByUserIds(userIds);
+        if (fetched == null) {
+            fetched = candidates.search(null, 0, 1500);
+        }
+        java.util.Map<UUID, PublicCandidate> byUserId = fetched.stream()
+                .collect(java.util.stream.Collectors.toMap(PublicCandidate::userId, item -> item, (a, b) -> a));
+
+        List<ShortlistItem> result = new ArrayList<>(jobShortlists.size());
+        for (JobShortlist shortlist : jobShortlists) {
+            PublicCandidate candidate = byUserId.get(shortlist.getUserId());
             if (candidate == null) continue;
             BigDecimal score = MatchCalculator.computeMatch(skills, candidate.skills()).score();
             result.add(new ShortlistItem(candidate.userId(), candidate.fullName(), candidate.avatarUrl(),

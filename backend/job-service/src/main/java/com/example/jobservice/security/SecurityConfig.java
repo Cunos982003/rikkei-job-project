@@ -48,6 +48,10 @@ public class SecurityConfig {
                                                 .requestMatchers("/api/v1/auth/**", "/v3/api-docs/**", "/swagger-ui/**",
                                                                 "/swagger-ui.html", "/uploads/**", "/h2-console/**", "/error")
                                                 .permitAll()
+                                                .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                                                "/api/v1/jobs/internal/match-scores/mark-stale/*",
+                                                                "/jobs/internal/match-scores/mark-stale/*")
+                                                .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
                                                                 "/api/v1/companies/me/jobs/summary")
                                                 .hasRole("HR")
