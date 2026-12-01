@@ -24,6 +24,7 @@ import { candidateKeys } from "../../api/queryKeys";
 import type { JobPostingItem } from "../../api/endpoints/jobs.api";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
+import { ListErrorState } from "../../components/feedback/ListErrorState";
 import { QuickCompetenceDrawer } from "./components/QuickCompetenceDrawer";
 import { ApplyJobModal } from "./components/ApplyJobModal";
 import { cn } from "../../utils/cn";
@@ -75,16 +76,10 @@ export function CandidateSavedJobsPage() {
   const [analyzingJob, setAnalyzingJob] = useState<SavedJobItem | null>(null);
   const [applyingJob, setApplyingJob] = useState<SavedJobItem | null>(null);
 
-  // 1. Lấy danh sách việc làm đã lưu từ mock/backend
-  const { data: savedJobsRes, isLoading } = useQuery({
+  // 1. Lấy danh sách việc làm đã lưu từ backend
+  const { data: savedJobsRes, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: candidateKeys.jobs.saved(),
-    queryFn: () =>
-      candidateJobsApi.getSavedJobs().catch(() => ({
-        success: true,
-        statusCode: 200,
-        message: "",
-        data: [] as SavedJobItem[],
-      })),
+    queryFn: () => candidateJobsApi.getSavedJobs(),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -295,6 +290,13 @@ export function CandidateSavedJobsPage() {
             <div key={n} className="h-48 rounded-2xl bg-slate-200" />
           ))}
         </div>
+      ) : isError ? (
+        <ListErrorState
+          title="Không thể tải danh sách việc làm đã lưu"
+          message="Vui lòng kiểm tra kết nối mạng hoặc máy chủ rồi thử lại."
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
       ) : filteredAndSortedJobs.length === 0 ? (
         <Card className="border-dashed border-2 p-8 sm:p-14 text-center">
           <CardContent className="flex flex-col items-center justify-center space-y-4 max-w-md mx-auto">

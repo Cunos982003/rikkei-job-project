@@ -6,6 +6,9 @@ import { Button } from "@/components/common/Button";
 import { Card, CardContent } from "@/components/common/Card";
 import { Badge } from "@/components/common/Badge";
 import { Input } from "@/components/common/Input";
+import { Skeleton } from "@/components/feedback/Skeleton";
+import { EmptyState } from "@/components/feedback/EmptyState";
+import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { contactApi, type ContactAccessLog, type StaffContactAccessLogsParams, type ContactAccessVia } from "@/api/endpoints/contact.api";
 
 const VIA_BADGE: Record<ContactAccessVia, { label: string; variant: "default" | "primary" | "verified" }> = {
@@ -32,7 +35,7 @@ export function StaffContactAccessLogsPage() {
     to: toFilter || undefined,
   }), [companyIdFilter, userIdFilter, fromFilter, toFilter]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["staff", "contact-access-logs", params, searchQuery, page],
     queryFn: () => contactApi.getAccessLogs(params),
     staleTime: 30_000,
@@ -148,9 +151,45 @@ export function StaffContactAccessLogsPage() {
           </div>
 
           {isLoading ? (
-            <div className="flex items-center justify-center py-12">Đang tải...</div>
+            <div className="space-y-3 py-4">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-11 w-full" />
+              ))}
+            </div>
+          ) : isError ? (
+            <ListErrorState
+              title="Không thể tải nhật ký truy cập liên hệ"
+              message="Đã xảy ra lỗi khi tải nhật ký. Vui lòng thử lại."
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+            />
           ) : filteredLogs.length === 0 ? (
-            <p className="text-center text-muted py-8">Không có nhật ký nào</p>
+            <EmptyState
+              title="Không có nhật ký truy cập nào"
+              description={
+                companyIdFilter || userIdFilter || fromFilter || toFilter || searchQuery
+                  ? "Không có bản ghi nào khớp với điều kiện lọc hiện tại."
+                  : "Chưa có lượt truy cập thông tin liên hệ nào được ghi nhận."
+              }
+              action={
+                companyIdFilter || userIdFilter || fromFilter || toFilter || searchQuery ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setCompanyIdFilter("");
+                      setUserIdFilter("");
+                      setFromFilter("");
+                      setToFilter("");
+                      setSearchQuery("");
+                      setPage(0);
+                    }}
+                  >
+                    Xóa bộ lọc
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

@@ -21,6 +21,7 @@ import { useDebounce } from "../../hooks/useDebounce";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Skeleton } from "../../components/feedback/Skeleton";
+import { ListErrorState } from "../../components/feedback/ListErrorState";
 
 export function HrCandidatesPage() {
   const navigate = useNavigate();
@@ -34,7 +35,13 @@ export function HrCandidatesPage() {
   const debouncedKeyword = useDebounce(searchInput, 300);
 
   // 1. Lấy danh sách việc làm đã duyệt (APPROVED) của HR
-  const { data: jobsData, isLoading: isLoadingJobs } = useQuery({
+  const {
+    data: jobsData,
+    isLoading: isLoadingJobs,
+    isError: isErrorJobs,
+    refetch: refetchJobs,
+    isFetching: isFetchingJobs,
+  } = useQuery({
     queryKey: ["hr-my-jobs-approved"],
     queryFn: async () => {
       const res = await hrJobsApi.getMyJobs({ status: "APPROVED", size: 50 });
@@ -55,6 +62,8 @@ export function HrCandidatesPage() {
     data: candidatesData,
     isLoading: isLoadingCandidates,
     isFetching: isFetchingCandidates,
+    isError: isErrorCandidates,
+    refetch: refetchCandidates,
   } = useQuery({
     queryKey: ["matched-candidates", effectiveJobId, page, pageSize, debouncedKeyword],
     queryFn: async ({ signal }) => {
@@ -134,9 +143,24 @@ export function HrCandidatesPage() {
               </label>
               {isLoadingJobs ? (
                 <Skeleton className="h-10 w-full" />
+              ) : isErrorJobs ? (
+                <div className="flex items-center justify-between gap-2 text-xs text-danger bg-rose-50 p-2.5 rounded-lg border border-rose-200">
+                  <span>Không thể tải danh sách tin tuyển dụng.</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    isLoading={isFetchingJobs}
+                    onClick={() => void refetchJobs()}
+                  >
+                    Thử lại
+                  </Button>
+                </div>
               ) : jobsList.length === 0 ? (
-                <div className="text-xs text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
-                  Doanh nghiệp chưa có tin tuyển dụng nào được duyệt.
+                <div className="flex items-center justify-between gap-2 text-xs text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
+                  <span>Doanh nghiệp chưa có tin tuyển dụng nào được duyệt.</span>
+                  <Button variant="outline" size="sm" onClick={() => navigate("/hr/jobs/new")}>
+                    Tạo tin ngay
+                  </Button>
                 </div>
               ) : (
                 <select
@@ -241,16 +265,37 @@ export function HrCandidatesPage() {
               </Card>
             ))}
           </div>
+        ) : isErrorCandidates ? (
+          <ListErrorState
+            title="Không thể tải danh sách ứng viên phù hợp"
+            message="Đã xảy ra lỗi khi tìm kiếm ứng viên cho tin tuyển dụng này. Vui lòng thử lại."
+            onRetry={() => void refetchCandidates()}
+            isRetrying={isFetchingCandidates}
+          />
         ) : candidatesList.length === 0 ? (
           <Card className="border border-dashed border-slate-300 text-center py-12">
-            <CardContent>
-              <User className="h-12 w-12 text-slate-400 mx-auto mb-3" />
-              <h3 className="text-base font-semibold text-slate-800">
-                Không tìm thấy ứng viên phù hợp
-              </h3>
-              <p className="text-xs text-muted mt-1 max-w-md mx-auto">
-                Hiện chưa có ứng viên công khai nào khớp với tiêu chuẩn của JD này hoặc từ khoá tìm kiếm.
-              </p>
+            <CardContent className="space-y-3">
+              <User className="h-12 w-12 text-slate-400 mx-auto" />
+              <div>
+                <h3 className="text-base font-semibold text-slate-800">
+                  Không tìm thấy ứng viên phù hợp
+                </h3>
+                <p className="text-xs text-muted mt-1 max-w-md mx-auto">
+                  Hiện chưa có ứng viên công khai nào khớp với tiêu chuẩn của JD này hoặc từ khoá tìm kiếm.
+                </p>
+              </div>
+              {searchInput && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSearchInput("");
+                    setPage(0);
+                  }}
+                >
+                  Xóa từ khóa tìm kiếm
+                </Button>
+              )}
             </CardContent>
           </Card>
         ) : (

@@ -7,6 +7,9 @@ import { Card, CardContent } from "@/components/common/Card";
 import { Badge } from "@/components/common/Badge";
 import { Modal } from "@/components/common/Modal";
 import { Input } from "@/components/common/Input";
+import { Skeleton } from "@/components/feedback/Skeleton";
+import { EmptyState } from "@/components/feedback/EmptyState";
+import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { contactApi, type ContactRequest, type ContactRequestStatus } from "@/api/endpoints/contact.api";
 
 const STATUS_BADGE: Record<ContactRequestStatus, { label: string; variant: "default" | "primary" | "warning" | "danger" | "verified" }> = {
@@ -28,7 +31,7 @@ export function StaffContactRequestsPage() {
   const [page, setPage] = useState(() => parseInt(searchParams.get("page") || "0", 10));
   const pageSize = 10;
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["staff", "contact-requests", statusFilter, searchQuery, page],
     queryFn: () => contactApi.getContactRequests(statusFilter || undefined),
     staleTime: 30_000,
@@ -133,9 +136,41 @@ export function StaffContactRequestsPage() {
           </div>
 
           {isLoading ? (
-            <div className="flex items-center justify-center py-12">Đang tải...</div>
+            <div className="space-y-3 py-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full" />
+              ))}
+            </div>
+          ) : isError ? (
+            <ListErrorState
+              title="Không thể tải danh sách yêu cầu liên hệ"
+              message="Vui lòng kiểm tra kết nối máy chủ và thử lại."
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+            />
           ) : paginatedRequests.length === 0 ? (
-            <p className="text-center text-muted py-8">Không có yêu cầu nào</p>
+            <EmptyState
+              title="Không có yêu cầu liên hệ nào"
+              description={
+                statusFilter || searchQuery
+                  ? "Không tìm thấy yêu cầu phù hợp với bộ lọc hiện tại."
+                  : "Hiện chưa có yêu cầu mở khóa liên hệ nào từ doanh nghiệp."
+              }
+              action={
+                statusFilter || searchQuery ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setStatusFilter("");
+                      setSearchQuery("");
+                    }}
+                  >
+                    Xóa bộ lọc
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
