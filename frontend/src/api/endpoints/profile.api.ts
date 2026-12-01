@@ -875,3 +875,12 @@ export const downloadPublicPdf = (publicToken: string): Promise<ApiResponse<Blob
     responseType: 'blob',
   });
 };
+
+/**
+ * Tải PDF riêng tư (cần xác thực)
+ */
+export const downloadPrivatePdf = (cvId: string): Promise<ApiResponse<Blob>> => {
+  return api.get<Blob>(`/profiles/me/cvs/${cvId}/pdf`, {
+    responseType: 'blob',
+  });
+};

@@ -106,6 +106,9 @@ services:
       SPRING_MAIL_PORT: 1025
       SPRING_MAIL_USERNAME: postgres
       SPRING_MAIL_PASSWORD: postgres
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "false"
       MAIL_HOST: mailpit
       MAIL_PORT: 1025
       MAIL_USERNAME: postgres
@@ -116,7 +119,7 @@ services:
       SMTP_USERNAME: postgres
       SMTP_PASSWORD: postgres
       SMTP_AUTH: "true"
-      SMTP_STARTTLS: "true"
+      SMTP_STARTTLS: "false"
       EMAIL_ENABLED: "true"
     depends_on:
       postgres:
@@ -130,9 +133,7 @@ services:
     restart: unless-stopped
 
   profile-service:
-    build:
-      context: ..
-      dockerfile: backend/profile-service/Dockerfile
+    image: rikkei-profile-service:latest
     env_file:
       - .env
     profiles: ["app"]
@@ -140,6 +141,13 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/profile_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: 1025
+      SPRING_MAIL_USERNAME: ""
+      SPRING_MAIL_PASSWORD: ""
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "false"
       LMS_BASE_URL: http://mock-api:9000
       INTEGRATIONS_PM_BASE_URL: http://mock-api:9000
       MINIO_ENDPOINT: http://localstack:4566
@@ -172,8 +180,13 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/job_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: 1025
+      SPRING_MAIL_USERNAME: ""
+      SPRING_MAIL_PASSWORD: ""
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
       APP_JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
-      MAIL_HOST: mailpit
     depends_on:
       postgres:
         condition: service_healthy
@@ -202,6 +215,12 @@ services:
       PROFILE_SERVICE_URL: http://profile-service:8082
       AI_CAREER_SERVICE_URL: http://ai-career-service:8090
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: 1025
+      SPRING_MAIL_USERNAME: ""
+      SPRING_MAIL_PASSWORD: ""
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
     depends_on:
@@ -260,9 +279,15 @@ services:
       AI_DATABASE_USERNAME: ${POSTGRES_USER:-postgres}
       AI_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      PROFILE_SERVICE_URL: http://profile-service:8082
+      JOB_SERVICE_URL: http://job-service:8085
     depends_on:
       postgres:
         condition: service_healthy
+      profile-service:
+        condition: service_started
+      job-service:
+        condition: service_started
     ports:
       - "8090:8090"
     restart: unless-stopped
@@ -278,9 +303,13 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: 1025
+      SPRING_MAIL_USERNAME: ""
+      SPRING_MAIL_PASSWORD: ""
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
-      MAIL_HOST: mailpit
-      MAIL_PORT: 1025
     depends_on:
       postgres:
         condition: service_healthy

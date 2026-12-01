@@ -35,7 +35,7 @@ public class CVSection {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "item_ids", columnDefinition = "jsonb", nullable = false)
     @Builder.Default
-    private List<UUID> itemIds = List.of();
+    private List<String> itemIds = List.of();
 
     @Column(name = "included", nullable = false)
     @Builder.Default

@@ -21,6 +21,7 @@ public class CVDto {
     private String targetPosition;
     private String template;
     private String publicToken;
+    @JsonProperty("isPublic")
     private boolean isPublic;
     private String pdfUrl;
     private OffsetDateTime createdAt;
@@ -35,7 +36,7 @@ public class CVDto {
     public static class CVSectionDto {
         private UUID id;
         private SectionType sectionType;
-        private List<UUID> itemIds;
+        private List<String> itemIds;
         private boolean included;
         private int sortOrder;
     }
@@ -83,7 +84,7 @@ public class CVDto {
         @NotNull(message = "Loại section không được để trống")
         private SectionType sectionType;
 
-        private List<UUID> itemIds;
+        private List<String> itemIds;
 
         private Boolean included;
 
@@ -122,6 +123,7 @@ public class CVDto {
         private String targetPosition;
         private String template;
         private String publicToken;
+        @JsonProperty("isPublic")
         private boolean isPublic;
         private List<SectionPreviewData> sections;
     }

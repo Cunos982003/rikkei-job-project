@@ -175,9 +175,10 @@ public class InternalCvDraftController {
                             .included(true)
                             .sortOrder(3)
                             .build());
-            List<UUID> itemIds = new ArrayList<>(projectSection.getItemIds() != null ? projectSection.getItemIds() : List.of());
-            if (!itemIds.contains(project.getId())) {
-                itemIds.add(project.getId());
+            List<String> itemIds = new ArrayList<>(projectSection.getItemIds() != null ? projectSection.getItemIds() : List.of());
+            String projectIdStr = project.getId().toString();
+            if (!itemIds.contains(projectIdStr)) {
+                itemIds.add(projectIdStr);
                 projectSection.setItemIds(itemIds);
             }
             cvSectionRepository.save(projectSection);
