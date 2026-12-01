@@ -186,11 +186,11 @@ export function StaffJobsPage() {
       {/* Tabs & Filter Bar (Giao diện chuẩn nhóm thống nhất) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface p-3 rounded-xl border border-border">
         {/* Tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg w-fit">
+        <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg w-full sm:w-fit overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab("PENDING")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer whitespace-nowrap ${
               activeTab === "PENDING"
                 ? "bg-surface text-primary shadow-xs font-semibold"
                 : "text-muted hover:text-foreground"
@@ -201,7 +201,7 @@ export function StaffJobsPage() {
           <button
             type="button"
             onClick={() => setActiveTab("APPROVED")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer whitespace-nowrap ${
               activeTab === "APPROVED"
                 ? "bg-surface text-primary shadow-xs font-semibold"
                 : "text-muted hover:text-foreground"
@@ -212,7 +212,7 @@ export function StaffJobsPage() {
           <button
             type="button"
             onClick={() => setActiveTab("REJECTED")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer whitespace-nowrap ${
               activeTab === "REJECTED"
                 ? "bg-surface text-primary shadow-xs font-semibold"
                 : "text-muted hover:text-foreground"
@@ -223,7 +223,7 @@ export function StaffJobsPage() {
         </div>
 
         {/* Bộ lọc theo doanh nghiệp */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           <label htmlFor="company-filter" className="text-xs font-medium text-muted whitespace-nowrap">
             Doanh nghiệp:
           </label>
@@ -231,7 +231,7 @@ export function StaffJobsPage() {
             id="company-filter"
             value={selectedCompanyId}
             onChange={(e) => setSelectedCompanyId(e.target.value)}
-            className="px-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 min-w-[220px]"
+            className="w-full sm:w-auto px-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 sm:min-w-[220px]"
           >
             <option value="">Tất cả doanh nghiệp</option>
             {(companiesData || []).map((comp) => (

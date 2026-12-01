@@ -46,7 +46,7 @@ export default function MentorTaskListPage() {
             </div>
 
             {/* Tabs */}
-            <div className="flex gap-4 border-b">
+            <div className="flex gap-4 border-b overflow-x-auto">
                 <button
                     onClick={() => setTab('INTERNSHIP')}
                     className={`pb-2 px-2 text-sm font-medium border-b-2 transition-colors ${
@@ -71,8 +71,8 @@ export default function MentorTaskListPage() {
 
             {/* Bảng danh sách */}
             <Card>
-                <CardContent className="p-0">
-                    <table className="w-full text-sm text-left">
+                <CardContent className="p-0 overflow-x-auto">
+                    <table className="w-full min-w-[600px] text-sm text-left">
                         <thead className="bg-gray-50 border-b">
                         <tr>
                             <th className="p-4 font-medium">Tên ứng viên</th>

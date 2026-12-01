@@ -120,12 +120,12 @@ export function StaffContactRequestsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold">Quản lý yêu cầu mở liên hệ</h1>
           <p className="text-sm text-muted">Duyệt/từ chối yêu cầu của HR xem liên hệ ứng viên</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] })}>
+        <Button variant="outline" size="sm" className="self-start sm:self-auto" onClick={() => queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] })}>
           <RefreshCw className="h-3.5 w-3.5" /> Làm mới
         </Button>
       </div>

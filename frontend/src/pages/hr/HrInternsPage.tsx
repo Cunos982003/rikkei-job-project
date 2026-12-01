@@ -41,7 +41,7 @@ export default function HrInternDetailPage() {
               <Calendar className="w-4 h-4" /> {data.batchName}
             </p>
           </div>
-          <div className="text-right">
+          <div className="text-left sm:text-right">
             <p className="text-sm text-red-200">Mentor: {data.mentorEmail}</p>
             {data.finalScore != null ? (
                 <p className="text-2xl font-bold mt-1">Điểm: {data.finalScore}/10</p>
@@ -100,8 +100,8 @@ export default function HrInternDetailPage() {
               <CheckCircle2 className="w-5 h-5 text-red-600"/> Danh sách Task nghiệm thu
             </CardTitle>
           </CardHeader>
-          <CardContent className="p-0">
-            <table className="w-full text-sm text-left">
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full min-w-[480px] text-sm text-left">
               <thead className="bg-gray-50 border-b">
               <tr>
                 <th className="p-4 font-medium">Tên Task</th>
