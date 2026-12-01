@@ -192,7 +192,7 @@ export function AIDraftCompareModal({
     }).length;
   }, [selectedJobSkills, verifiedSkillTokens]);
 
-  const { data: history = [], refetch: refetchHistory } = useQuery({
+  const { data: history = [] } = useQuery({
     queryKey: ["ai-drafts", cvId],
     queryFn: () => getAIDraftHistory(cvId),
     enabled: open && !!cvId,
@@ -246,8 +246,11 @@ export function AIDraftCompareModal({
     onSuccess: (draft) => {
       setActiveDraft(draft);
       setErrorMessage(null);
+      queryClient.setQueryData<AIDraftResponse[]>(["ai-drafts", cvId], (prev = []) => [
+        draft,
+        ...prev.filter((d) => d.id !== draft.id),
+      ]);
       queryClient.invalidateQueries({ queryKey: ["ai-drafts", cvId] });
-      refetchHistory();
     },
     onError: (err: unknown) => {
       const msg =

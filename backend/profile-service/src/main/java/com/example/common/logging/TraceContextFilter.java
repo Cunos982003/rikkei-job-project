@@ -73,6 +73,15 @@ public class TraceContextFilter extends OncePerRequestFilter {
         } finally {
             try {
                 long durationMs = System.currentTimeMillis() - startTime;
+                if (MDC.get("traceId") == null) {
+                    MDC.put("traceId", traceId);
+                }
+                if (MDC.get("spanId") == null) {
+                    MDC.put("spanId", spanId);
+                }
+                if (MDC.get("service") == null) {
+                    MDC.put("service", serviceName != null ? serviceName : "unknown-service");
+                }
                 MDC.put("status", String.valueOf(response.getStatus()));
                 MDC.put("durationMs", String.valueOf(durationMs));
 

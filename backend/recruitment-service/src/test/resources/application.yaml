@@ -1,0 +1,17 @@
+spring:
+  flyway:
+    enabled: false
+  sql:
+    init:
+      mode: always
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          enabled: false

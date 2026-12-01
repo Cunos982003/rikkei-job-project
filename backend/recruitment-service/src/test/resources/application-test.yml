@@ -9,3 +9,14 @@ spring:
 app:
   jwt:
     secret: test-only-signing-key-not-for-production
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          enabled: false
