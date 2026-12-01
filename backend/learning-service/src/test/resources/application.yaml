@@ -25,3 +25,13 @@ app:
     job-service-url: http://localhost:9000
     mock-server-url: http://localhost:9000
 
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          enabled: false

@@ -44,4 +44,13 @@ management:
     tags:
       application: ${spring.application.name}
       env: ${SPRING_PROFILES_ACTIVE:${spring.profiles.active:test}}
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          enabled: false
 

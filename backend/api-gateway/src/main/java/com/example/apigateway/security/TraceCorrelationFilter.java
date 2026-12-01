@@ -119,6 +119,15 @@ public class TraceCorrelationFilter extends OncePerRequestFilter {
             chain.doFilter(wrappedRequest, response);
         } finally {
             long durationMs = System.currentTimeMillis() - startTime;
+            if (MDC.get("traceId") == null) {
+                MDC.put("traceId", cleanTraceId);
+            }
+            if (MDC.get("spanId") == null) {
+                MDC.put("spanId", spanId);
+            }
+            if (MDC.get("service") == null) {
+                MDC.put("service", "api-gateway");
+            }
             MDC.put("status", String.valueOf(response.getStatus()));
             MDC.put("durationMs", String.valueOf(durationMs));
 
