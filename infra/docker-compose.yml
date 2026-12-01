@@ -406,7 +406,7 @@ services:
 
   # Distributed Tracing — Grafana Tempo (:4317 gRPC, :4318 HTTP, :3200 query) (COMMON-04 / INFRA-03)
   tempo:
-    image: grafana/tempo:2.4.1
+    image: grafana/tempo:2.10.10
     container_name: rikkei_tempo
     command: [ "-config.file=/etc/tempo.yml" ]
     volumes:
