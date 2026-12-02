@@ -1,7 +1,7 @@
--- V11: Seed Jobs for HR Users
+-- V14: Seed Jobs for HR Users
 -- Jobs for companies created in V10__seed_companies.sql
 
-INSERT INTO jobs (id, company_id, title, position, level, type, quantity, city, address, work_mode, salary_min, salary_max, description, requirements, benefits, deadline, status, experience_level, job_type, created_by, created_at, updated_at)
+INSERT INTO jobs (id, company_id, title, position, level, type, quantity, city, address, work_mode, salary_min, salary_max, description, requirements, benefits, deadline, status, created_by, created_at, updated_at)
 VALUES
     -- Rikkei Education (hr1, hr2, ducanhn2810@gmail.com)
     (
@@ -22,8 +22,6 @@ VALUES
         'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
         CURRENT_DATE + interval '60 days',
         'APPROVED',
-        'SENIOR',
-        'FULL_TIME',
         'system',
         NOW() - interval '10 days',
         NOW() - interval '10 days'
@@ -33,7 +31,7 @@ VALUES
         '11111111-1111-4111-8111-111111111111',
         'Frontend React Developer',
         'Frontend Developer',
-        'MID',
+        'MIDDLE',
         'FULLTIME',
         3,
         'Hà Nội',
@@ -46,8 +44,6 @@ VALUES
         'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
         CURRENT_DATE + interval '45 days',
         'APPROVED',
-        'MIDDLE',
-        'FULL_TIME',
         'system',
         NOW() - interval '5 days',
         NOW() - interval '5 days'
@@ -70,8 +66,6 @@ VALUES
         'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
         CURRENT_DATE + interval '30 days',
         'PENDING',
-        'SENIOR',
-        'FULL_TIME',
         'system',
         NOW() - interval '2 days',
         NOW() - interval '2 days'
@@ -95,8 +89,6 @@ VALUES
         'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
         CURRENT_DATE + interval '60 days',
         'APPROVED',
-        'SENIOR',
-        'FULL_TIME',
         'system',
         NOW() - interval '15 days',
         NOW() - interval '15 days'
@@ -106,7 +98,7 @@ VALUES
         '22222222-2222-4222-8222-222222222222',
         'QA Automation Engineer',
         'QA Engineer',
-        'MID',
+        'MIDDLE',
         'FULLTIME',
         2,
         'Hà Nội',
@@ -119,8 +111,6 @@ VALUES
         'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
         CURRENT_DATE + interval '45 days',
         'APPROVED',
-        'MIDDLE',
-        'FULL_TIME',
         'system',
         NOW() - interval '8 days',
         NOW() - interval '8 days'
@@ -131,7 +121,7 @@ VALUES
         '33333333-3333-4333-8333-333333333333',
         'Business Analyst',
         'Business Analyst',
-        'MID',
+        'MIDDLE',
         'FULLTIME',
         1,
         'Hà Nội',
@@ -144,8 +134,6 @@ VALUES
         'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
         CURRENT_DATE + interval '30 days',
         'APPROVED',
-        'MIDDLE',
-        'FULL_TIME',
         'system',
         NOW() - interval '12 days',
         NOW() - interval '12 days'
@@ -169,8 +157,6 @@ VALUES
         'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
         CURRENT_DATE + interval '60 days',
         'APPROVED',
-        'JUNIOR',
-        'FULL_TIME',
         'system',
         NOW() - interval '20 days',
         NOW() - interval '20 days'
@@ -194,8 +180,6 @@ VALUES
         'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
         CURRENT_DATE + interval '45 days',
         'APPROVED',
-        'SENIOR',
-        'FULL_TIME',
         'system',
         NOW() - interval '25 days',
         NOW() - interval '25 days'
@@ -216,6 +200,4 @@ ON CONFLICT (id) DO UPDATE SET
     benefits = EXCLUDED.benefits,
     deadline = EXCLUDED.deadline,
     status = EXCLUDED.status,
-    experience_level = EXCLUDED.experience_level,
-    job_type = EXCLUDED.job_type,
     updated_at = NOW();
