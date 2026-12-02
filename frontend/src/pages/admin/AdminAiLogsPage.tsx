@@ -33,7 +33,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "../../components/commo
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { Modal } from "../../components/common/Modal";
-import { ListErrorState } from "../../components/feedback/ListErrorState";
 
 const FEATURE_LABELS: Record<AiFeatureType, string> = {
   RECOMMEND: "Gợi ý việc làm",
@@ -42,10 +41,10 @@ const FEATURE_LABELS: Record<AiFeatureType, string> = {
   CHAT: "Trợ lý nghề nghiệp",
 };
 
-const STATUS_BADGE: Record<AiLogStatusType, "verified" | "danger" | "pending"> = {
+const STATUS_BADGE: Record<AiLogStatusType, "verified" | "danger" | "warning"> = {
   OK: "verified",
   ERROR: "danger",
-  BLOCKED: "pending",
+  BLOCKED: "warning",
 };
 
 export const AdminAiLogsPage: React.FC = () => {
@@ -315,13 +314,18 @@ export const AdminAiLogsPage: React.FC = () => {
           {isLogsLoading ? (
             <div className="p-8 text-center text-sm text-muted">Đang tải nhật ký AI...</div>
           ) : isLogsError ? (
-            <div className="p-6">
-              <ListErrorState
-                title="Không thể tải nhật ký AI"
-                message="Vui lòng kiểm tra định dạng bộ lọc hoặc kết nối tới service."
-                onRetry={() => void refetchLogs()}
-                isRetrying={isLogsFetching}
-              />
+            <div className="p-8 text-center space-y-3">
+              <div className="text-sm font-semibold text-rose-700">Không thể tải nhật ký AI</div>
+              <p className="text-xs text-muted">Vui lòng kiểm tra định dạng bộ lọc hoặc kết nối tới service.</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refetchLogs()}
+                isLoading={isLogsFetching}
+              >
+                Thử lại
+              </Button>
             </div>
           ) : logs.length === 0 ? (
             <div className="p-10 text-center text-sm text-muted">

@@ -10,7 +10,6 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
-import { ListErrorState } from "../../components/feedback/ListErrorState";
 
 const PROVIDER_MODELS: Record<AiProviderType, string[]> = {
   mock: ["mock-default"],
@@ -90,12 +89,22 @@ export const AdminAiConfigPage: React.FC = () => {
 
   if (isError) {
     return (
-      <ListErrorState
-        title="Không thể tải cấu hình AI"
-        message="Đã xảy ra lỗi khi kết nối tới ai-career-service."
-        onRetry={() => void refetch()}
-        isRetrying={isFetching}
-      />
+      <Card className="border-rose-200 bg-rose-50/50 max-w-xl">
+        <CardContent className="p-6 space-y-3">
+          <div className="text-base font-semibold text-rose-800">Không thể tải cấu hình AI</div>
+          <p className="text-sm text-rose-700">Đã xảy ra lỗi khi kết nối tới ai-career-service.</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            isLoading={isFetching}
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+          >
+            Thử lại
+          </Button>
+        </CardContent>
+      </Card>
     );
   }
 
