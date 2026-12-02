@@ -1,0 +1,180 @@
+package com.example.ai_career_service.service;
+
+import com.example.ai_career_service.dto.chat.AiQuotaResponse;
+import com.example.ai_career_service.enums.AiFeature;
+import com.example.ai_career_service.enums.AiLogStatus;
+import com.example.ai_career_service.exception.AiDisabledException;
+import com.example.ai_career_service.exception.QuotaExceededException;
+import com.example.ai_career_service.model.AiConfig;
+import com.example.ai_career_service.model.AiLog;
+import com.example.ai_career_service.provider.AIProvider;
+import com.example.ai_career_service.provider.AIProviderRegistry;
+import com.example.ai_career_service.provider.AiCallResult;
+import com.example.ai_career_service.provider.AiExecutionOptions;
+import com.example.ai_career_service.repository.AiLogRepository;
+import com.example.ai_career_service.utils.AiPiiMasker;
+import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Central AI execution gateway enforcing PII masking, enabled toggle,
+ * per-user daily quota, dynamic provider/model/temperature config, and ai_logs auditing.
+ */
+@Service
+@Slf4j
+public class AiGatewayService {
+
+    private final AiConfigService aiConfigService;
+    private final AiUsageService aiUsageService;
+    private final AiLogRepository aiLogRepository;
+    private final AIProviderRegistry providerRegistry;
+    private final TransactionTemplate requiresNewTx;
+
+    @Autowired
+    public AiGatewayService(
+            AiConfigService aiConfigService,
+            AiUsageService aiUsageService,
+            AiLogRepository aiLogRepository,
+            AIProviderRegistry providerRegistry,
+            PlatformTransactionManager transactionManager) {
+        this.aiConfigService = aiConfigService;
+        this.aiUsageService = aiUsageService;
+        this.aiLogRepository = aiLogRepository;
+        this.providerRegistry = providerRegistry;
+        if (transactionManager != null) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = template;
+        } else {
+            this.requiresNewTx = null;
+        }
+    }
+
+    AiGatewayService(
+            AiConfigService aiConfigService,
+            AiUsageService aiUsageService,
+            AiLogRepository aiLogRepository,
+            AIProviderRegistry providerRegistry) {
+        this(aiConfigService, aiUsageService, aiLogRepository, providerRegistry, null);
+    }
+
+    public AiExecutionOutcome execute(
+            UUID userId,
+            AiFeature feature,
+            String systemPrompt,
+            String userPrompt) {
+        return execute(userId, feature, systemPrompt, userPrompt, null, true);
+    }
+
+    public AiExecutionOutcome execute(
+            UUID userId,
+            AiFeature feature,
+            String systemPrompt,
+            String userPrompt,
+            Integer maxTokensOverride,
+            boolean consumeQuota) {
+        AiConfig config = aiConfigService.getCurrentConfig();
+        String maskedSystem = AiPiiMasker.mask(systemPrompt);
+        String maskedUser = AiPiiMasker.mask(userPrompt);
+        String promptForLog = formatPromptForLog(maskedSystem, maskedUser);
+
+        if (!config.isEnabled()) {
+            throw new AiDisabledException(AiDisabledException.DEFAULT_MESSAGE);
+        }
+
+        long startNanos = System.nanoTime();
+        AiQuotaResponse quota = null;
+        if (consumeQuota && userId != null) {
+            try {
+                quota = aiUsageService.consumeQuota(userId, config.getDailyLimitPerUser());
+            } catch (QuotaExceededException ex) {
+                long latencyMs = elapsedMs(startNanos);
+                saveLog(userId, feature, config, promptForLog, ex.getMessage(), 0, 0, latencyMs, AiLogStatus.BLOCKED);
+                throw ex;
+            }
+        }
+
+        int resolvedMaxTokens = maxTokensOverride != null && maxTokensOverride > 0
+                ? Math.min(config.getMaxTokens(), maxTokensOverride)
+                : config.getMaxTokens();
+        AiExecutionOptions options = new AiExecutionOptions(
+                config.getModel(),
+                config.getTemperature(),
+                resolvedMaxTokens);
+
+        try {
+            AIProvider provider = providerRegistry.get(config.getProvider());
+            AiCallResult result = provider.execute(maskedSystem, maskedUser, options);
+            long latencyMs = elapsedMs(startNanos);
+            saveLog(
+                    userId,
+                    feature,
+                    config,
+                    promptForLog,
+                    result.content(),
+                    result.tokensIn(),
+                    result.tokensOut(),
+                    latencyMs,
+                    AiLogStatus.OK);
+            return new AiExecutionOutcome(result, quota);
+        } catch (RuntimeException ex) {
+            long latencyMs = elapsedMs(startNanos);
+            saveLog(userId, feature, config, promptForLog, ex.getMessage(), 0, 0, latencyMs, AiLogStatus.ERROR);
+            throw ex;
+        }
+    }
+
+    private void saveLog(
+            UUID userId,
+            AiFeature feature,
+            AiConfig config,
+            String promptMasked,
+            String response,
+            int tokensIn,
+            int tokensOut,
+            long latencyMs,
+            AiLogStatus status) {
+        try {
+            AiLog entry = new AiLog();
+            entry.setUserId(userId);
+            entry.setFeature(feature);
+            entry.setProvider(config.getProvider());
+            entry.setModel(config.getModel());
+            entry.setPromptMasked(promptMasked);
+            entry.setResponse(response);
+            entry.setTokensIn(tokensIn);
+            entry.setTokensOut(tokensOut);
+            entry.setLatencyMs(latencyMs);
+            entry.setStatus(status);
+            if (requiresNewTx != null) {
+                requiresNewTx.executeWithoutResult(tx -> aiLogRepository.save(entry));
+            } else {
+                aiLogRepository.save(entry);
+            }
+        } catch (Exception logError) {
+            log.warn("Failed to persist ai_logs entry for feature {} user {}: {}", feature, userId, logError.getMessage());
+        }
+    }
+
+    private String formatPromptForLog(String maskedSystem, String maskedUser) {
+        if (maskedSystem == null || maskedSystem.isBlank()) {
+            return maskedUser != null ? maskedUser : "";
+        }
+        return "[SYSTEM]\n" + maskedSystem + "\n\n[USER]\n" + (maskedUser != null ? maskedUser : "");
+    }
+
+    private long elapsedMs(long startNanos) {
+        return Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
+    }
+
+    public record AiExecutionOutcome(AiCallResult result, AiQuotaResponse quota) {
+        public String content() {
+            return result.content();
+        }
+    }
+}

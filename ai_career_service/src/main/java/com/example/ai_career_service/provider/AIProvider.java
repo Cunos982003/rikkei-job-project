@@ -3,12 +3,20 @@ package com.example.ai_career_service.provider;
 import com.example.ai_career_service.dto.prompt.RecommendationPrompt;
 
 public interface AIProvider {
-    String generateExplanation(
-            RecommendationPrompt prompt);
+    String generateExplanation(RecommendationPrompt prompt);
 
     String generateDraft(String prompt);
 
     default String chat(String systemPrompt, String userPrompt) {
         throw new UnsupportedOperationException("chat() not implemented for " + getClass().getSimpleName());
+    }
+
+    default AiCallResult execute(String systemPrompt, String userPrompt, AiExecutionOptions options) {
+        String reply = chat(systemPrompt, userPrompt);
+        return new AiCallResult(reply, 0, 0);
+    }
+
+    default String providerName() {
+        return getClass().getSimpleName().replace("Provider", "").toLowerCase(java.util.Locale.ROOT);
     }
 }

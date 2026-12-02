@@ -106,6 +106,8 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
     items: [
       { title: "Danh mục & Trọng số", path: "/admin/skills", icon: Sliders },
       { title: "Quản lý Huy hiệu", path: "/admin/badges", icon: Award },
+      { title: "Cấu hình AI", path: "/admin/ai-config", icon: Sparkles },
+      { title: "Nhật ký AI", path: "/admin/ai-logs", icon: BarChart3 },
       { title: "Báo sai bằng chứng", path: "/admin/overrides", icon: AlertOctagon },
       { title: "Nhật ký Audit Log", path: "/admin/audit-logs", icon: ShieldCheck },
       { title: "Đồng bộ dữ liệu", path: "/staff/sync", icon: RefreshCw },

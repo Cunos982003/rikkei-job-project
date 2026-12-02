@@ -1,5 +1,7 @@
 package com.example.ai_career_service.model;
 
+import com.example.ai_career_service.enums.QuestionType;
+
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

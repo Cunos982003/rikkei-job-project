@@ -9,7 +9,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-import com.example.ai_career_service.dto.SkillGapResponse;
+import com.example.ai_career_service.dto.recommendation.SkillGapResponse;
+import com.example.ai_career_service.integration.RecommendationDataSource;
+import com.example.ai_career_service.integration.RecommendationSnapshot;
 import com.example.ai_career_service.mapper.JobRecommendationMapper;
 import com.example.ai_career_service.mapper.SkillGapMapper;
 import com.example.ai_career_service.model.JobRecommendation;

@@ -1,7 +1,7 @@
 package com.example.ai_career_service.controller;
 
 import com.example.ai_career_service.dto.ApiResponse;
-import com.example.ai_career_service.dto.RecruitmentMatchScoreResponse;
+import com.example.ai_career_service.dto.recommendation.RecruitmentMatchScoreResponse;
 import com.example.ai_career_service.service.CareerService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;

@@ -10,11 +10,11 @@ import java.util.Map;
 
 public class ClaudeProvider extends AbstractHttpAIProvider {
 
-    private final String model;
+    private final String defaultModel;
 
     public ClaudeProvider(ObjectMapper objectMapper, String apiKey, String endpoint, String model) {
         super(objectMapper, apiKey, endpoint);
-        this.model = model;
+        this.defaultModel = model;
     }
 
     @Override
@@ -22,23 +22,24 @@ public class ClaudeProvider extends AbstractHttpAIProvider {
             String systemPrompt,
             String userPrompt,
             int maxOutputTokens) throws IOException {
-        Map<String, Object> body = Map.of(
-                "model", model,
-                "max_tokens", maxOutputTokens,
-                "system", systemPrompt,
-                "messages", List.of(Map.of("role", "user", "content", userPrompt)));
-        return requestBuilder(endpoint())
-                .header("x-api-key", apiKey())
-                .header("anthropic-version", "2023-06-01")
-                .POST(HttpRequest.BodyPublishers.ofByteArray(json(body)))
-                .build();
+        return createRequest(systemPrompt, userPrompt, new AiExecutionOptions(defaultModel, 0.7, maxOutputTokens));
     }
 
     @Override
-    protected HttpRequest createChatRequest(String systemPrompt, String userPrompt) throws IOException {
+    protected HttpRequest createRequest(
+            String systemPrompt,
+            String userPrompt,
+            AiExecutionOptions options) throws IOException {
+        String resolvedModel = (options != null && options.model() != null && !options.model().isBlank())
+                ? options.model()
+                : defaultModel;
+        int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 1024;
+        double temperature = options != null ? options.temperature() : 0.7;
+
         Map<String, Object> body = new HashMap<>();
-        body.put("model", model);
-        body.put("max_tokens", 1024);
+        body.put("model", resolvedModel);
+        body.put("max_tokens", maxTokens);
+        body.put("temperature", temperature);
         if (systemPrompt != null && !systemPrompt.isBlank()) {
             body.put("system", systemPrompt);
         }
@@ -54,5 +55,15 @@ public class ClaudeProvider extends AbstractHttpAIProvider {
     @Override
     protected String extractText(JsonNode response) {
         return requiredText(response, "/content/0/text");
+    }
+
+    @Override
+    protected int extractTokensIn(JsonNode response) {
+        return readInt(response, "/usage/input_tokens");
+    }
+
+    @Override
+    protected int extractTokensOut(JsonNode response) {
+        return readInt(response, "/usage/output_tokens");
     }
 }

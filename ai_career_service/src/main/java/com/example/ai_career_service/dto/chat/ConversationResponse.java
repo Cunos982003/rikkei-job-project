@@ -1,7 +1,7 @@
 package com.example.ai_career_service.dto.chat;
 
 import com.example.ai_career_service.model.ChatConversation;
-import com.example.ai_career_service.model.ConversationMode;
+import com.example.ai_career_service.enums.ConversationMode;
 import java.time.Instant;
 import java.util.UUID;
 

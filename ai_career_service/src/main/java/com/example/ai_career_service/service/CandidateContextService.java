@@ -1,7 +1,7 @@
 package com.example.ai_career_service.service;
 
 import com.example.ai_career_service.dto.ApiResponse;
-import com.example.ai_career_service.dto.ProfileSkillResponse;
+import com.example.ai_career_service.dto.recommendation.ProfileSkillResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;

@@ -1,8 +1,13 @@
 package com.example.ai_career_service.service;
 
-import com.example.ai_career_service.dto.AIDraftRequest;
-import com.example.ai_career_service.dto.AIDraftResponse;
+import com.example.ai_career_service.dto.draft.AIDraftRequest;
+import com.example.ai_career_service.dto.draft.AIDraftResponse;
 import com.example.ai_career_service.enums.AIDraftStatus;
+import com.example.ai_career_service.enums.AiFeature;
+import com.example.ai_career_service.exception.AiDisabledException;
+import com.example.ai_career_service.exception.QuotaExceededException;
+import com.example.ai_career_service.integration.AIDraftCvWriter;
+import com.example.ai_career_service.integration.AIDraftDataSource;
 import com.example.ai_career_service.mapper.AIDraftMapper;
 import com.example.ai_career_service.model.AIDraft;
 import com.example.ai_career_service.provider.AIProvider;
@@ -40,13 +45,19 @@ public class AIDraftService {
                             + "(?![\\p{L}\\d])",
                     Pattern.CASE_INSENSITIVE);
 
+    private static final String CV_DRAFT_SYSTEM_PROMPT =
+            "Bạn là trợ lý viết CV. Chỉ sử dụng dữ kiện có trong dữ liệu đầu vào. "
+                    + "Không suy đoán hoặc thêm thông tin. Trả về duy nhất JSON hợp lệ với dạng "
+                    + "{\"content\":\"nội dung nháp\",\"skills\":[\"mọi tên kỹ năng/công nghệ "
+                    + "được nhắc trong nội dung\"]}.";
+
     private final AIDraftRepository repository;
     private final AIDraftDataSource dataSource;
     private final AIDraftCvWriter cvWriter;
     private final AIProvider aiProvider;
     private final AIDraftMapper mapper;
     private final ObjectMapper objectMapper;
-    private final AiDraftUsageService aiDraftUsageService;
+    private final AiGatewayService aiGatewayService;
     private final int maxDraftsPerCv;
 
     @Autowired
@@ -57,7 +68,7 @@ public class AIDraftService {
             AIProvider aiProvider,
             AIDraftMapper mapper,
             ObjectMapper objectMapper,
-            AiDraftUsageService aiDraftUsageService,
+            AiGatewayService aiGatewayService,
             @Value("${app.ai.draft-max-per-cv:5}") int maxDraftsPerCv) {
         this.repository = repository;
         this.dataSource = dataSource;
@@ -65,7 +76,7 @@ public class AIDraftService {
         this.aiProvider = aiProvider;
         this.mapper = mapper;
         this.objectMapper = objectMapper;
-        this.aiDraftUsageService = aiDraftUsageService;
+        this.aiGatewayService = aiGatewayService;
         this.maxDraftsPerCv = Math.max(1, maxDraftsPerCv);
     }
 
@@ -76,8 +87,8 @@ public class AIDraftService {
             AIProvider aiProvider,
             AIDraftMapper mapper,
             ObjectMapper objectMapper,
-            AiDraftUsageService aiDraftUsageService) {
-        this(repository, dataSource, cvWriter, aiProvider, mapper, objectMapper, aiDraftUsageService, 5);
+            AiGatewayService aiGatewayService) {
+        this(repository, dataSource, cvWriter, aiProvider, mapper, objectMapper, aiGatewayService, 5);
     }
 
     AIDraftService(
@@ -92,16 +103,13 @@ public class AIDraftService {
 
     @Transactional
     public AIDraftResponse createDraft(UUID userId, UUID cvId, AIDraftRequest request) {
-        if (aiDraftUsageService != null) {
-            aiDraftUsageService.consumeQuota(userId);
-        }
         JsonNode inputSnapshot = dataSource.loadInputSnapshot(
                 userId, cvId, request.section(), request.projectId(), request.jobId());
         if (inputSnapshot == null || !inputSnapshot.isObject()) {
             throw new IllegalStateException("AI draft data source must return a JSON object snapshot");
         }
 
-        GeneratedDraft generated = generate(request, inputSnapshot);
+        GeneratedDraft generated = generate(userId, request, inputSnapshot);
         AIDraft draft = new AIDraft();
         draft.setUserId(userId);
         draft.setCvId(cvId);
@@ -144,7 +152,7 @@ public class AIDraftService {
                 .toList();
     }
 
-    private GeneratedDraft generate(AIDraftRequest request, JsonNode inputSnapshot) {
+    private GeneratedDraft generate(UUID userId, AIDraftRequest request, JsonNode inputSnapshot) {
         String sectionGuidance = switch (request.section()) {
             case SUMMARY -> """
                     Hướng dẫn viết SUMMARY (3-5 câu súc tích, chuyên nghiệp, tùy theo lượng dữ liệu có sẵn):
@@ -177,8 +185,13 @@ public class AIDraftService {
                 """.formatted(request.section(), sectionGuidance, inputSnapshot);
         final JsonNode response;
         try {
-            String raw = stripMarkdownCodeFences(aiProvider.generateDraft(prompt));
+            String rawOutput = aiGatewayService != null
+                    ? aiGatewayService.execute(userId, AiFeature.CV, CV_DRAFT_SYSTEM_PROMPT, prompt, 700, true).content()
+                    : aiProvider.generateDraft(prompt);
+            String raw = stripMarkdownCodeFences(rawOutput);
             response = objectMapper.readTree(raw);
+        } catch (AiDisabledException | QuotaExceededException exception) {
+            throw exception;
         } catch (IOException | RuntimeException exception) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,

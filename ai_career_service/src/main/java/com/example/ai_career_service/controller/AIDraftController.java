@@ -1,7 +1,7 @@
 package com.example.ai_career_service.controller;
 
-import com.example.ai_career_service.dto.AIDraftRequest;
-import com.example.ai_career_service.dto.AIDraftResponse;
+import com.example.ai_career_service.dto.draft.AIDraftRequest;
+import com.example.ai_career_service.dto.draft.AIDraftResponse;
 import com.example.ai_career_service.service.AIDraftService;
 import com.example.ai_career_service.utils.AuthenticatedCandidate;
 import jakarta.validation.Valid;

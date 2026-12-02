@@ -13,6 +13,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { jobsApi, type JobPostingItem } from "../../api/endpoints/jobs.api";
 import {
   useInterviewPracticeList,
@@ -25,6 +26,11 @@ import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { Modal } from "../../components/common/Modal";
 import { ListErrorState } from "../../components/feedback/ListErrorState";
+
+const MAX_STORED_PRACTICES = Math.max(
+  1,
+  Number(import.meta.env.VITE_AI_PRACTICE_MAX_PER_USER || 10)
+);
 
 export const InterviewPracticeListPage: React.FC = () => {
   const navigate = useNavigate();
@@ -41,6 +47,18 @@ export const InterviewPracticeListPage: React.FC = () => {
   const createPracticeMutation = useCreatePractice();
   const deletePracticeMutation = useDeletePractice();
   const [practiceToDelete, setPracticeToDelete] = useState<InterviewPracticeItem | null>(null);
+  const storedCount = practices?.length ?? 0;
+  const isAtStorageLimit = storedCount >= MAX_STORED_PRACTICES;
+
+  const handleOpenCreateModal = () => {
+    if (isAtStorageLimit) {
+      toast.error(
+        `Bạn đã lưu tối đa ${MAX_STORED_PRACTICES} buổi luyện phỏng vấn. Vui lòng tự chọn xóa bớt trong lịch sử trước khi tạo mới.`
+      );
+      return;
+    }
+    setIsSelectJobOpen(true);
+  };
 
   const {
     data: jobsRes,
@@ -121,17 +139,29 @@ export const InterviewPracticeListPage: React.FC = () => {
           </div>
         </div>
 
-        <div>
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-border">
+            Đã lưu: {storedCount} / {MAX_STORED_PRACTICES}
+          </span>
           <Button
             variant="primary"
             size="sm"
-            onClick={() => setIsSelectJobOpen(true)}
+            onClick={handleOpenCreateModal}
             leftIcon={<Plus className="h-4 w-4" />}
           >
             Bắt đầu buổi luyện mới
           </Button>
         </div>
       </div>
+
+      {isAtStorageLimit && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 flex items-start gap-2.5">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+          <span>
+            Bạn đã đạt giới hạn lưu trữ tối đa <strong>{MAX_STORED_PRACTICES}</strong> buổi luyện phỏng vấn. Vui lòng tự chọn xóa bớt trong lịch sử bên dưới trước khi tạo buổi mới.
+          </span>
+        </div>
+      )}
 
       {/* List of practices */}
       {isPracticesLoading ? (
