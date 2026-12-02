@@ -19,11 +19,16 @@ import com.example.ai_career_service.repository.AiUsageRepository;
 import com.example.ai_career_service.repository.ChatConversationRepository;
 import com.example.ai_career_service.repository.ChatMessageRepository;
 import com.example.ai_career_service.service.AiConfigService;
+import com.example.ai_career_service.service.AiUsageService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,6 +68,9 @@ class AdminAiControllerTests {
 
     @Autowired
     private AiConfigService aiConfigService;
+
+    @Autowired
+    private AiUsageService aiUsageService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockMvc mockMvc;
@@ -301,5 +309,32 @@ class AdminAiControllerTests {
                 .andExpect(jsonPath("$.data.byDate", hasSize(1)))
                 .andExpect(jsonPath("$.data.byDate[0].count", is(2)))
                 .andExpect(jsonPath("$.data.byFeature", hasSize(4)));
+    }
+
+    @Test
+    void concurrentQuotaConsumptionDoesNotThrowDuplicatePrimaryKey() throws Exception {
+        UUID concurrentUser = UUID.randomUUID();
+        int threads = 5;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var futures = new java.util.ArrayList<Future<?>>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    return aiUsageService.consumeQuota(concurrentUser, 30);
+                }));
+            }
+            ready.await();
+            start.countDown();
+            for (Future<?> f : futures) {
+                f.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        org.assertj.core.api.Assertions.assertThat(aiUsageService.getQuota(concurrentUser).used()).isEqualTo(5);
     }
 }

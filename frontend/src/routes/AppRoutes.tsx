@@ -44,6 +44,7 @@ const CareerLayout = lazy(() => import("../features/career/CareerLayout").then(m
 const OverviewPage = lazy(() => import("../pages/career/OverviewPage").then(m => ({ default: m.OverviewPage })));
 const RecommendationsPage = lazy(() => import("../pages/career/RecommendationsPage").then(m => ({ default: m.RecommendationsPage })));
 const SkillsPage = lazy(() => import("../pages/career/SkillsPage").then(m => ({ default: m.SkillsPage })));
+const CareerAssistantPage = lazy(() => import("../pages/career/CareerAssistantPage").then(m => ({ default: m.CareerAssistantPage })));
 const HrCompanyPage = lazy(() => import("../pages/hr/HrCompanyPage").then(m => ({ default: m.HrCompanyPage })));
 const HrJobsPage = lazy(() => import("../pages/hr/HrJobsPage").then(m => ({ default: m.HrJobsPage })));
 const HrJobFormPage = lazy(() => import("../pages/hr/HrJobFormPage").then(m => ({ default: m.HrJobFormPage })));
@@ -194,6 +195,7 @@ export function AppRoutes() {
                                 <Route path="recommendations" element={<RecommendationsPage />} />
                                 <Route path="skills" element={<SkillsPage />} />
                                 <Route path="interviews" element={<InterviewPracticeListPage />} />
+                                <Route path="assistant" element={<CareerAssistantPage />} />
                             </Route>
 
                             <Route
