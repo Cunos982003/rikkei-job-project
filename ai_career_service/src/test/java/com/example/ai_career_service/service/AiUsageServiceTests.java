@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.example.ai_career_service.dto.chat.AiQuotaResponse;
+import com.example.ai_career_service.exception.QuotaExceededException;
 import com.example.ai_career_service.model.AiUsage;
 import com.example.ai_career_service.repository.AiUsageRepository;
 import java.time.Clock;

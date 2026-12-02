@@ -1,8 +1,8 @@
 package com.example.ai_career_service.mapper;
 
-import com.example.ai_career_service.dto.SkillGapResponse;
-import com.example.ai_career_service.service.JobMatchScorer;
-import com.example.ai_career_service.service.RecommendationSnapshot;
+import com.example.ai_career_service.dto.recommendation.SkillGapResponse;
+import com.example.ai_career_service.utils.JobMatchScorer;
+import com.example.ai_career_service.integration.RecommendationSnapshot;
 import org.springframework.stereotype.Component;
 
 @Component

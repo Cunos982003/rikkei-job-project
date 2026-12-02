@@ -2,11 +2,13 @@ package com.example.ai_career_service.service;
 
 import com.example.ai_career_service.dto.interview.InterviewPracticeResponse;
 import com.example.ai_career_service.dto.interview.PracticeQuestionResponse;
+import com.example.ai_career_service.enums.AiFeature;
+import com.example.ai_career_service.enums.PracticeStatus;
+import com.example.ai_career_service.enums.QuestionType;
+import com.example.ai_career_service.exception.AiDisabledException;
+import com.example.ai_career_service.exception.QuotaExceededException;
 import com.example.ai_career_service.model.InterviewPractice;
 import com.example.ai_career_service.model.PracticeQuestion;
-import com.example.ai_career_service.model.PracticeStatus;
-import com.example.ai_career_service.model.QuestionType;
-import com.example.ai_career_service.provider.AIProvider;
 import com.example.ai_career_service.repository.InterviewPracticeRepository;
 import com.example.ai_career_service.repository.PracticeQuestionRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -38,14 +40,25 @@ public class InterviewPracticeService {
 
     private final InterviewPracticeRepository practiceRepository;
     private final PracticeQuestionRepository questionRepository;
-    private final AIProvider aiProvider;
+    private final AiGatewayService aiGatewayService;
     private final ObjectMapper objectMapper;
 
     @Value("${app.integrations.job-service-url:http://localhost:8085}")
     private String jobServiceUrl;
 
+    @Value("${app.ai.practice-max-per-user:10}")
+    private int maxPracticesPerUser = 10;
+
     @Transactional
     public InterviewPracticeResponse createPractice(UUID userId, UUID jobId) {
+        int effectiveLimit = Math.max(1, maxPracticesPerUser);
+        if (practiceRepository.countByUserId(userId) >= effectiveLimit) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Bạn đã lưu tối đa " + effectiveLimit
+                            + " buổi luyện phỏng vấn. Vui lòng tự chọn xóa bớt trong lịch sử trước khi tạo mới.");
+        }
+
         // 1. Fetch JD info
         JobDetails jd = fetchJobDetails(jobId);
 
@@ -69,7 +82,7 @@ public class InterviewPracticeService {
         String userPrompt = "Thông tin JD:\nTiêu đề: " + jd.title() + "\nMô tả: " + jd.description()
                 + "\nYêu cầu: " + jd.requirements() + "\nKỹ năng: " + jd.skills();
 
-        JsonNode questionsJson = callAiWithRetry(systemPrompt, userPrompt, true);
+        JsonNode questionsJson = callAiWithRetry(userId, systemPrompt, userPrompt, true);
 
         InterviewPractice practice = new InterviewPractice();
         practice.setUserId(userId);
@@ -158,7 +171,7 @@ public class InterviewPracticeService {
                 + "\nCâu hỏi: " + question.getQuestion()
                 + "\nCâu trả lời của ứng viên: " + answer.trim();
 
-        JsonNode gradingJson = callAiWithRetry(systemPrompt, userPrompt, false);
+        JsonNode gradingJson = callAiWithRetry(userId, systemPrompt, userPrompt, false);
 
         int score = gradingJson.has("score") ? Math.max(0, Math.min(10, gradingJson.get("score").asInt())) : 6;
         String feedback = gradingJson.has("feedback") ? gradingJson.get("feedback").asText() : "Câu trả lời đã được ghi nhận.";
@@ -209,7 +222,7 @@ public class InterviewPracticeService {
                 """;
 
         String userPrompt = "Kết quả các câu hỏi:\n" + historyBuilder.toString();
-        JsonNode summaryJson = callAiWithRetry(systemPrompt, userPrompt, false);
+        JsonNode summaryJson = callAiWithRetry(userId, systemPrompt, userPrompt, false);
         String summary = summaryJson.has("summary")
                 ? summaryJson.get("summary").asText()
                 : "Ứng viên đã hoàn thành buổi luyện phỏng vấn với điểm trung bình " + overallScore + "/10.";
@@ -244,17 +257,21 @@ public class InterviewPracticeService {
         practiceRepository.delete(practice);
     }
 
-    private JsonNode callAiWithRetry(String systemPrompt, String userPrompt, boolean expectArray) {
+    private JsonNode callAiWithRetry(UUID userId, String systemPrompt, String userPrompt, boolean expectArray) {
         String rawResponse = null;
         try {
-            rawResponse = aiProvider.chat(systemPrompt, userPrompt);
+            rawResponse = aiGatewayService.execute(userId, AiFeature.PRACTICE, systemPrompt, userPrompt).content();
             return parseJson(rawResponse, expectArray);
+        } catch (AiDisabledException | QuotaExceededException ex) {
+            throw ex;
         } catch (Exception firstError) {
             log.warn("AI response parsing failed on first attempt: {}. Retrying once with explicit instruction...", firstError.getMessage());
             try {
                 String retrySystemPrompt = systemPrompt + "\nLƯU Ý: Lần trước định dạng sai. Chỉ trả về chuỗi JSON thô hợp lệ, không thêm bất kỳ văn bản nào khác.";
-                rawResponse = aiProvider.chat(retrySystemPrompt, userPrompt);
+                rawResponse = aiGatewayService.execute(userId, AiFeature.PRACTICE, retrySystemPrompt, userPrompt).content();
                 return parseJson(rawResponse, expectArray);
+            } catch (AiDisabledException | QuotaExceededException ex) {
+                throw ex;
             } catch (Exception secondError) {
                 log.error("AI response failed on retry. Raw response: {}. Using fallback response.", rawResponse, secondError);
                 return createFallbackJson(systemPrompt, userPrompt, expectArray);

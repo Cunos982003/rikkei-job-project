@@ -3,17 +3,25 @@ package com.example.ai_career_service.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.ai_career_service.dto.AIDraftRequest;
 import com.example.ai_career_service.dto.chat.AiQuotaResponse;
+import com.example.ai_career_service.dto.draft.AIDraftRequest;
 import com.example.ai_career_service.enums.AIDraftSection;
 import com.example.ai_career_service.enums.AIDraftStatus;
+import com.example.ai_career_service.enums.AiFeature;
+import com.example.ai_career_service.exception.QuotaExceededException;
+import com.example.ai_career_service.integration.AIDraftCvWriter;
+import com.example.ai_career_service.integration.AIDraftDataSource;
 import com.example.ai_career_service.mapper.AIDraftMapper;
 import com.example.ai_career_service.model.AIDraft;
 import com.example.ai_career_service.provider.AIProvider;
+import com.example.ai_career_service.provider.AiCallResult;
 import com.example.ai_career_service.repository.AIDraftRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
@@ -46,7 +54,7 @@ class AIDraftServiceTests {
     private AIProvider aiProvider;
 
     @Mock
-    private AiDraftUsageService aiDraftUsageService;
+    private AiGatewayService aiGatewayService;
 
     private AIDraftService service;
 
@@ -59,7 +67,7 @@ class AIDraftServiceTests {
                 aiProvider,
                 new AIDraftMapper(),
                 new ObjectMapper(),
-                aiDraftUsageService);
+                aiGatewayService);
     }
 
     @Test
@@ -69,11 +77,13 @@ class AIDraftServiceTests {
                 """);
         when(dataSource.loadInputSnapshot(USER_ID, CV_ID, AIDraftSection.SUMMARY, null, null))
                 .thenReturn(snapshot);
-        when(aiProvider.generateDraft(anyString()))
-                .thenReturn("""
-                        {"content":"Built Java APIs with Rust and improved performance by 20% in 3 years.",
-                         "skills":["Java","Rust"]}
-                        """);
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), anyInt(), anyBoolean()))
+                .thenReturn(new AiGatewayService.AiExecutionOutcome(
+                        new AiCallResult("""
+                                {"content":"Built Java APIs with Rust and improved performance by 20% in 3 years.",
+                                 "skills":["Java","Rust"]}
+                                """, 10, 20),
+                        null));
         when(repository.save(any(AIDraft.class))).thenAnswer(invocation -> {
             AIDraft draft = invocation.getArgument(0);
             draft.setId(DRAFT_ID);
@@ -119,10 +129,12 @@ class AIDraftServiceTests {
                 """);
         when(dataSource.loadInputSnapshot(USER_ID, CV_ID, AIDraftSection.SUMMARY, null, null))
                 .thenReturn(snapshot);
-        when(aiProvider.generateDraft(anyString()))
-                .thenReturn("""
-                        {"content":"Java developer.","skills":["Java"]}
-                        """);
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), anyInt(), anyBoolean()))
+                .thenReturn(new AiGatewayService.AiExecutionOutcome(
+                        new AiCallResult("""
+                                {"content":"Java developer.","skills":["Java"]}
+                                """, 10, 10),
+                        null));
         when(repository.save(any(AIDraft.class))).thenAnswer(invocation -> {
             AIDraft draft = invocation.getArgument(0);
             draft.setId(DRAFT_ID);
@@ -140,13 +152,16 @@ class AIDraftServiceTests {
 
         service.createDraft(USER_ID, CV_ID, new AIDraftRequest(AIDraftSection.SUMMARY, null, null));
 
-        verify(aiDraftUsageService).consumeQuota(USER_ID);
+        verify(aiGatewayService).execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), eq(700), eq(true));
         verify(repository).deleteAll(sevenDrafts.subList(5, 7));
     }
 
     @Test
     void rejectsCreateDraftWhenDailyQuotaExceeded() {
-        when(aiDraftUsageService.consumeQuota(USER_ID))
+        var snapshot = new ObjectMapper().createObjectNode();
+        when(dataSource.loadInputSnapshot(USER_ID, CV_ID, AIDraftSection.SUMMARY, null, null))
+                .thenReturn(snapshot);
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), anyInt(), anyBoolean()))
                 .thenThrow(new QuotaExceededException(
                         "Quota exceeded",
                         new AiQuotaResponse(30, 30, 0, "2026-12-01T00:00:00+07:00")));

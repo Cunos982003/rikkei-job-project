@@ -7,7 +7,7 @@ public class MockProvider implements AIProvider {
     public String generateExplanation(
             RecommendationPrompt prompt) {
 
-        return com.example.ai_career_service.service.RecommendationExplanation.fallback(prompt);
+        return com.example.ai_career_service.utils.RecommendationExplanation.fallback(prompt);
     }
 
     @Override
@@ -15,6 +15,21 @@ public class MockProvider implements AIProvider {
         return """
                 {"content":"Ứng viên có nền tảng chuyên môn phù hợp với vị trí ứng tuyển.","skills":[]}
                 """;
+    }
+
+    @Override
+    public AiCallResult execute(String systemPrompt, String userPrompt, AiExecutionOptions options) {
+        String content = chat(systemPrompt, userPrompt);
+        int inTokens = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
+        int outTokens = estimateTokens(content);
+        return new AiCallResult(content, inTokens, outTokens);
+    }
+
+    private int estimateTokens(String text) {
+        if (text == null || text.isBlank()) {
+            return 0;
+        }
+        return Math.max(1, text.length() / 4);
     }
 
     @Override

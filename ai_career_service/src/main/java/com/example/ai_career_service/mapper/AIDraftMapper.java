@@ -1,6 +1,6 @@
 package com.example.ai_career_service.mapper;
 
-import com.example.ai_career_service.dto.AIDraftResponse;
+import com.example.ai_career_service.dto.draft.AIDraftResponse;
 import com.example.ai_career_service.model.AIDraft;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;

@@ -11,4 +11,5 @@ import org.springframework.stereotype.Repository;
 public interface InterviewPracticeRepository extends JpaRepository<InterviewPractice, UUID> {
     List<InterviewPractice> findByUserIdOrderByCreatedAtDesc(UUID userId);
     Optional<InterviewPractice> findByIdAndUserId(UUID id, UUID userId);
+    long countByUserId(UUID userId);
 }
