@@ -14,16 +14,18 @@ import com.example.ai_career_service.provider.AiExecutionOptions;
 import com.example.ai_career_service.repository.AiLogRepository;
 import com.example.ai_career_service.utils.AiPiiMasker;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Central AI execution gateway enforcing PII masking, enabled toggle,
  * per-user daily quota, dynamic provider/model/temperature config, and ai_logs auditing.
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class AiGatewayService {
 
@@ -31,6 +33,35 @@ public class AiGatewayService {
     private final AiUsageService aiUsageService;
     private final AiLogRepository aiLogRepository;
     private final AIProviderRegistry providerRegistry;
+    private final TransactionTemplate requiresNewTx;
+
+    @Autowired
+    public AiGatewayService(
+            AiConfigService aiConfigService,
+            AiUsageService aiUsageService,
+            AiLogRepository aiLogRepository,
+            AIProviderRegistry providerRegistry,
+            PlatformTransactionManager transactionManager) {
+        this.aiConfigService = aiConfigService;
+        this.aiUsageService = aiUsageService;
+        this.aiLogRepository = aiLogRepository;
+        this.providerRegistry = providerRegistry;
+        if (transactionManager != null) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = template;
+        } else {
+            this.requiresNewTx = null;
+        }
+    }
+
+    AiGatewayService(
+            AiConfigService aiConfigService,
+            AiUsageService aiUsageService,
+            AiLogRepository aiLogRepository,
+            AIProviderRegistry providerRegistry) {
+        this(aiConfigService, aiUsageService, aiLogRepository, providerRegistry, null);
+    }
 
     public AiExecutionOutcome execute(
             UUID userId,
@@ -120,7 +151,11 @@ public class AiGatewayService {
             entry.setTokensOut(tokensOut);
             entry.setLatencyMs(latencyMs);
             entry.setStatus(status);
-            aiLogRepository.save(entry);
+            if (requiresNewTx != null) {
+                requiresNewTx.executeWithoutResult(tx -> aiLogRepository.save(entry));
+            } else {
+                aiLogRepository.save(entry);
+            }
         } catch (Exception logError) {
             log.warn("Failed to persist ai_logs entry for feature {} user {}: {}", feature, userId, logError.getMessage());
         }

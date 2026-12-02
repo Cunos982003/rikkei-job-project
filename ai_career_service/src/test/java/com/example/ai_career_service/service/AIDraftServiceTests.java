@@ -15,6 +15,7 @@ import com.example.ai_career_service.dto.draft.AIDraftRequest;
 import com.example.ai_career_service.enums.AIDraftSection;
 import com.example.ai_career_service.enums.AIDraftStatus;
 import com.example.ai_career_service.enums.AiFeature;
+import com.example.ai_career_service.exception.AiDisabledException;
 import com.example.ai_career_service.exception.QuotaExceededException;
 import com.example.ai_career_service.integration.AIDraftCvWriter;
 import com.example.ai_career_service.integration.AIDraftDataSource;
@@ -169,5 +170,19 @@ class AIDraftServiceTests {
         assertThatThrownBy(() -> service.createDraft(
                 USER_ID, CV_ID, new AIDraftRequest(AIDraftSection.SUMMARY, null, null)))
                 .isInstanceOf(QuotaExceededException.class);
+    }
+
+    @Test
+    void propagatesAiDisabledExceptionWithout500() {
+        var snapshot = new ObjectMapper().createObjectNode();
+        when(dataSource.loadInputSnapshot(USER_ID, CV_ID, AIDraftSection.SUMMARY, null, null))
+                .thenReturn(snapshot);
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), anyInt(), anyBoolean()))
+                .thenThrow(new AiDisabledException());
+
+        assertThatThrownBy(() -> service.createDraft(
+                USER_ID, CV_ID, new AIDraftRequest(AIDraftSection.SUMMARY, null, null)))
+                .isInstanceOf(AiDisabledException.class)
+                .hasMessage("AI đang tạm tắt");
     }
 }

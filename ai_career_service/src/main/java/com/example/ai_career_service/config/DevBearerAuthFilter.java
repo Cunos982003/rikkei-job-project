@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Dev-only: trusts the "sub" claim of any Bearer JWT WITHOUT verifying its signature.
+ * Dev-only: trusts the "sub" and "role" claims of any Bearer JWT WITHOUT verifying its signature.
  * Active only with the "dev" profile.
  */
 @Component
@@ -24,25 +24,44 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class DevBearerAuthFilter extends OncePerRequestFilter {
 
     private static final Pattern SUB = Pattern.compile("\"sub\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern ROLE = Pattern.compile("\"role\"\\s*:\\s*\"([^\"]+)\"");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String subject = extractSubject(request.getHeader("Authorization"));
-        if (subject == null) {
+        String payload = decodePayload(request.getHeader("Authorization"));
+        if (payload == null) {
             chain.doFilter(request, response);
             return;
         }
-        Principal principal = () -> subject;
+        String subject = extractClaim(payload, SUB);
+        String jwtRole = extractClaim(payload, ROLE);
+        String existingRole = request.getHeader("X-User-Role");
+        String resolvedRole = (existingRole != null && !existingRole.isBlank()) ? existingRole : jwtRole;
+
+        if (subject == null && resolvedRole == null) {
+            chain.doFilter(request, response);
+            return;
+        }
+
+        Principal principal = subject != null ? () -> subject : request.getUserPrincipal();
         chain.doFilter(new HttpServletRequestWrapper(request) {
             @Override
             public Principal getUserPrincipal() {
                 return principal;
             }
+
+            @Override
+            public String getHeader(String name) {
+                if ("X-User-Role".equalsIgnoreCase(name) && resolvedRole != null) {
+                    return resolvedRole;
+                }
+                return super.getHeader(name);
+            }
         }, response);
     }
 
-    private String extractSubject(String header) {
+    private String decodePayload(String header) {
         if (header == null || !header.startsWith("Bearer ")) {
             return null;
         }
@@ -51,11 +70,14 @@ public class DevBearerAuthFilter extends OncePerRequestFilter {
             return null;
         }
         try {
-            String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
-            Matcher matcher = SUB.matcher(payload);
-            return matcher.find() ? matcher.group(1) : null;
+            return new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {
             return null;
         }
+    }
+
+    private String extractClaim(String payload, Pattern pattern) {
+        Matcher matcher = pattern.matcher(payload);
+        return matcher.find() ? matcher.group(1) : null;
     }
 }

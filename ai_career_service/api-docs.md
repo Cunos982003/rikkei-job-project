@@ -83,3 +83,17 @@
 | **Ngôn ngữ thông báo (`message`)** | 100% thông báo trả về bằng **Tiếng Việt** (ví dụ: *"Lấy danh sách gợi ý việc làm thành công"*, *"Lấy điểm phù hợp thành công"*). | ✅ **Đạt 100%** | Đúng yêu cầu thân thiện với người dùng. |
 | **Endpoint nội bộ raw** | Endpoint `/internal/v1/.../match-score` trả về raw DTO. | ✅ **Hợp lệ** | Dành riêng cho giao tiếp inter-service giữa các microservice qua Spring Cloud OpenFeign. |
 
+---
+
+## 5. Quản Trị AI (AI-05 — Chỉ `ADMIN`)
+
+Đặc tả OpenAPI đầy đủ: [docs/api/openapi/ai-career-service-ai05.yaml](../docs/api/openapi/ai-career-service-ai05.yaml)
+
+| Method | Đường dẫn (Qua Gateway :8080) | Mô tả |
+| :----: | :---------------------------- | :---- |
+| `GET` | `/admin/ai-config` hoặc `/ai-career/admin/ai-config` | Lấy cấu hình AI hiện tại |
+| `PUT` | `/admin/ai-config` hoặc `/ai-career/admin/ai-config` | Cập nhật `provider`, `model`, `temperature`, `maxTokens`, `dailyLimitPerUser`, `enabled` |
+| `GET` | `/admin/ai-logs?feature=&userId=&status=&from=&to=&page=&size=` | Tra cứu nhật ký AI (prompt đã che `[EMAIL]`, `[PHONE]`, `[ID]`) |
+| `GET` | `/admin/ai-usage/summary?from=&to=` | Thống kê lượt dùng theo ngày, theo `feature` và tổng `tokensIn`/`tokensOut` |
+
+

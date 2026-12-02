@@ -14,6 +14,10 @@ class AiPiiMaskerTest {
 
     static Stream<Arguments> piiSamples() {
         return Stream.of(
+                // 0. Exact acceptance criterion sample
+                Arguments.of(
+                        "a@b.com, 0912345678",
+                        "[EMAIL], [PHONE]"),
                 // 1. Standard email
                 Arguments.of(
                         "Liên hệ qua email nguyenvana@gmail.com để nhận JD",
