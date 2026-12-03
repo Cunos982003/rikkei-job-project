@@ -92,6 +92,17 @@ public class AiUsageService {
         return toResponse(used, effectiveLimit, today);
     }
 
+    @Transactional(readOnly = true)
+    public AiQuotaResponse getDraftQuota(UUID userId) {
+        LocalDate today = LocalDate.now(clock);
+        int used = aiDraftUsageRepository != null
+                ? aiDraftUsageRepository.findByIdUserIdAndIdDate(userId, today)
+                        .map(AiDraftUsage::getCount)
+                        .orElse(0)
+                : 0;
+        return toResponse(used, draftDailyLimit, today);
+    }
+
     public AiQuotaResponse consumeQuota(UUID userId) {
         return consumeQuota(userId, null);
     }

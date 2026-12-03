@@ -14,15 +14,23 @@ import com.example.ai_career_service.repository.ChatConversationRepository;
 import com.example.ai_career_service.repository.ChatMessageRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -31,6 +39,38 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 @ActiveProfiles("test")
 class ConversationControllerTests {
+
+    private static HttpServer mockJobServer;
+    private static int mockJobPort;
+
+    @BeforeAll
+    static void startMockJobServer() throws Exception {
+        mockJobServer = HttpServer.create(new InetSocketAddress(0), 0);
+        mockJobServer.createContext("/jobs/", exchange -> {
+            byte[] body = """
+                    {"data":{"title":"Java Backend Developer","description":"Spring Boot","requirements":"Java 17"}}
+                    """.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        mockJobServer.start();
+        mockJobPort = mockJobServer.getAddress().getPort();
+    }
+
+    @AfterAll
+    static void stopMockJobServer() {
+        if (mockJobServer != null) {
+            mockJobServer.stop(0);
+        }
+    }
+
+    @DynamicPropertySource
+    static void overrideJobServiceUrl(DynamicPropertyRegistry registry) {
+        registry.add("app.integrations.job-service-url", () -> "http://localhost:" + mockJobPort);
+    }
 
     @Autowired
     private WebApplicationContext webApplicationContext;

@@ -26,18 +26,18 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class InterviewPracticeService {
 
@@ -47,9 +47,7 @@ public class InterviewPracticeService {
     private final PracticeQuestionRepository questionRepository;
     private final AiGatewayService aiGatewayService;
     private final ObjectMapper objectMapper;
-
-    @Value("${app.integrations.job-service-url:http://localhost:8085}")
-    private String jobServiceUrl;
+    private final RestClient jobClient;
 
     @Value("${app.ai.practice-max-per-user:50}")
     private int maxPracticesPerUser = 50;
@@ -59,6 +57,49 @@ public class InterviewPracticeService {
 
     @Value("${app.ai.timezone:Asia/Ho_Chi_Minh}")
     private String timezone = "Asia/Ho_Chi_Minh";
+
+    @Autowired
+    public InterviewPracticeService(
+            InterviewPracticeRepository practiceRepository,
+            PracticeQuestionRepository questionRepository,
+            AiGatewayService aiGatewayService,
+            ObjectMapper objectMapper,
+            @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl) {
+        this(
+                practiceRepository,
+                questionRepository,
+                aiGatewayService,
+                objectMapper,
+                RestClient.builder()
+                        .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                        .baseUrl(jobServiceUrl)
+                        .build());
+    }
+
+    InterviewPracticeService(
+            InterviewPracticeRepository practiceRepository,
+            PracticeQuestionRepository questionRepository,
+            AiGatewayService aiGatewayService,
+            ObjectMapper objectMapper,
+            RestClient jobClient) {
+        this.practiceRepository = practiceRepository;
+        this.questionRepository = questionRepository;
+        this.aiGatewayService = aiGatewayService;
+        this.objectMapper = objectMapper;
+        this.jobClient = jobClient;
+    }
+
+    @Transactional(readOnly = true)
+    public AiQuotaResponse getPracticeQuota(UUID userId) {
+        ZoneId zone = ZoneId.of(timezone != null && !timezone.isBlank() ? timezone : "Asia/Ho_Chi_Minh");
+        LocalDate today = LocalDate.now(zone);
+        Instant startOfToday = today.atStartOfDay(zone).toInstant();
+        int effectiveDailyLimit = Math.max(1, dailyPracticeLimit);
+        int used = (int) practiceRepository.countByUserIdAndCreatedAtGreaterThanEqual(userId, startOfToday);
+        int remaining = Math.max(0, effectiveDailyLimit - used);
+        ZonedDateTime resetTime = today.plusDays(1).atStartOfDay(zone);
+        return new AiQuotaResponse(used, effectiveDailyLimit, remaining, resetTime.toOffsetDateTime().toString());
+    }
 
     @Transactional
     public InterviewPracticeResponse createPractice(UUID userId, UUID jobId) {
@@ -293,8 +334,8 @@ public class InterviewPracticeService {
             return parseJson(rawResponse, expectArray);
         } catch (AiDisabledException | QuotaExceededException | PromptInjectionException ex) {
             throw ex;
-        } catch (Exception firstError) {
-            log.warn("AI response parsing failed on first attempt: {}. Retrying once with explicit instruction...", firstError.getMessage());
+        } catch (JsonProcessingException | IllegalArgumentException parseError) {
+            log.warn("AI response JSON parsing failed on first attempt: {}. Retrying once...", parseError.getMessage());
             try {
                 String retrySystemPrompt = systemPrompt + "\nLƯU Ý: Lần trước định dạng sai. Chỉ trả về chuỗi JSON thô hợp lệ, không thêm bất kỳ văn bản nào khác.";
                 rawResponse = aiGatewayService.execute(userId, AiFeature.PRACTICE, retrySystemPrompt, userPrompt, null, false).content();
@@ -308,6 +349,12 @@ public class InterviewPracticeService {
                         "Dịch vụ AI tạm thời không thể phản hồi hợp lệ. Vui lòng thử lại sau.",
                         secondError);
             }
+        } catch (Exception providerError) {
+            log.error("AI provider call failed for interview practice: {}", providerError.getMessage(), providerError);
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Dịch vụ AI tạm thời không thể phản hồi hợp lệ. Vui lòng thử lại sau.",
+                    providerError);
         }
     }
 
@@ -333,23 +380,24 @@ public class InterviewPracticeService {
 
     private JobDetails fetchJobDetails(UUID jobId) {
         try {
-            RestClient restClient = RestClient.builder().requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(jobServiceUrl).build();
-            Map<String, Object> jobResponse = restClient.get()
+            Map<String, Object> jobResponse = jobClient.get()
                     .uri("/jobs/" + jobId)
                     .retrieve()
                     .body(new ParameterizedTypeReference<Map<String, Object>>() {});
 
             if (jobResponse == null) {
-                return new JobDetails("Vị trí tuyển dụng", "", "", "");
+                throw new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Không thể tải thông tin tin tuyển dụng từ job-service");
             }
 
             // Có thể response được bọc ApiResponse envelope
             Object dataObj = jobResponse.get("data");
-            Map<String, Object> map = (dataObj instanceof Map<?, ?> m) ? (Map<String, Object>) m : jobResponse;
+            Map<?, ?> map = (dataObj instanceof Map<?, ?> m) ? m : jobResponse;
 
-            String title = (String) map.get("title");
-            String description = (String) map.get("description");
-            String requirements = (String) map.get("requirements");
+            String title = stringOrNull(map.get("title"));
+            String description = stringOrNull(map.get("description"));
+            String requirements = stringOrNull(map.get("requirements"));
 
             StringBuilder skills = new StringBuilder();
             if (map.get("jobSkills") instanceof List<?> list) {
@@ -365,15 +413,33 @@ public class InterviewPracticeService {
             }
 
             return new JobDetails(
-                    title != null ? title : "Lập trình viên",
+                    title != null ? title : "Vị trí tuyển dụng",
                     description != null ? description : "",
                     requirements != null ? requirements : "",
                     skills.toString()
             );
+        } catch (RestClientResponseException e) {
+            if (e.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tin tuyển dụng (JD)", e);
+            }
+            log.warn("job-service returned HTTP {} for jobId {}: {}", e.getStatusCode().value(), jobId, e.getMessage());
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Không thể tải thông tin tin tuyển dụng từ job-service",
+                    e);
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             log.warn("Could not fetch JD from job-service for jobId {}: {}", jobId, e.getMessage());
-            return new JobDetails("Lập trình viên phần mềm", "", "", "Java, Spring Boot, SQL, Git");
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Không thể tải thông tin tin tuyển dụng từ job-service",
+                    e);
         }
+    }
+
+    private static String stringOrNull(Object value) {
+        return value != null ? value.toString() : null;
     }
 
     private record JobDetails(String title, String description, String requirements, String skills) {}

@@ -28,6 +28,7 @@ app:
     draft-max-per-cv: ${AI_DRAFT_MAX_PER_CV:5}
     practice-max-per-user: ${AI_PRACTICE_MAX_PER_USER:50}
     practice-daily-limit: ${AI_PRACTICE_DAILY_LIMIT:5}
+    log-retention-days: ${AI_LOG_RETENTION_DAYS:90}
     timezone: ${AI_QUOTA_TIMEZONE:Asia/Ho_Chi_Minh}
     openai:
       api-key: ${AI_OPENAI_API_KEY:}

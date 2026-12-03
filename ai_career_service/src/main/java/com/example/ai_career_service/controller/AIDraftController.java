@@ -1,8 +1,10 @@
 package com.example.ai_career_service.controller;
 
+import com.example.ai_career_service.dto.chat.AiQuotaResponse;
 import com.example.ai_career_service.dto.draft.AIDraftRequest;
 import com.example.ai_career_service.dto.draft.AIDraftResponse;
 import com.example.ai_career_service.service.AIDraftService;
+import com.example.ai_career_service.service.AiUsageService;
 import com.example.ai_career_service.utils.AuthenticatedCandidate;
 import jakarta.validation.Valid;
 import java.security.Principal;
@@ -23,6 +25,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class AIDraftController {
 
     private final AIDraftService service;
+    private final AiUsageService aiUsageService;
+
+    @GetMapping("/ai-drafts/quota")
+    public AiQuotaResponse getDraftQuota(
+            Principal principal,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole) {
+        return aiUsageService.getDraftQuota(
+                AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole));
+    }
 
     @PostMapping("/cvs/{id}/ai-write")
     @ResponseStatus(HttpStatus.CREATED)
