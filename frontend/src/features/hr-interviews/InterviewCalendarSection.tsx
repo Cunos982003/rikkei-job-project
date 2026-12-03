@@ -57,21 +57,21 @@ const SCHEDULE_STATUS_META: Record<
 > = {
   SCHEDULED: {
     badgeLabel: "Đã lên lịch",
-    badgeClass: "bg-amber-500/10 border-amber-500/40 text-amber-300",
+    badgeClass: "bg-amber-500/10 border-amber-500/40 text-amber-600",
     actionLabel: "Rikkei Meet",
-    actionClass: "bg-[#2563eb] hover:bg-[#1d4ed8] text-white",
+    actionClass: "bg-blue-600 hover:bg-blue-700 text-white",
   },
   DONE: {
     badgeLabel: "Hoàn thành",
-    badgeClass: "bg-emerald-500/10 border-emerald-500/40 text-emerald-400",
+    badgeClass: "bg-emerald-500/10 border-emerald-500/40 text-emerald-600",
     actionLabel: "Đã xong",
-    actionClass: "bg-emerald-500/10 border-emerald-500/40 text-emerald-400",
+    actionClass: "bg-emerald-500/10 border-emerald-500/40 text-emerald-600",
   },
   CANCELLED: {
     badgeLabel: "Đã hủy",
-    badgeClass: "bg-rose-500/10 border-rose-500/40 text-rose-400",
+    badgeClass: "bg-rose-500/10 border-rose-500/40 text-rose-600",
     actionLabel: "Đã hủy",
-    actionClass: "bg-white/[0.04] border-white/10 text-slate-500",
+    actionClass: "bg-background border-border text-muted",
   },
 };
 
@@ -108,15 +108,15 @@ function InterviewScheduleCard({
 
   return (
     <article
-      className={`w-[260px] sm:w-[268px] shrink-0 rounded-xl bg-[#1b1e25] border border-white/10 hover:border-white/25 p-3.5 flex flex-col justify-between transition-colors ${
+      className={`w-[260px] sm:w-[268px] shrink-0 rounded-xl bg-surface border border-border hover:border-primary/40 p-3.5 flex flex-col justify-between shadow-xs transition-colors ${
         item.status === "CANCELLED" ? "opacity-60" : ""
       }`}
     >
       <div>
         {/* Time pill + Status pill */}
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#111318] border border-white/10 text-[11px] font-semibold text-slate-100 tabular-nums whitespace-nowrap">
-            <Clock className="h-3 w-3 text-[#eb684b] shrink-0" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background border border-border text-[11px] font-semibold text-foreground tabular-nums whitespace-nowrap">
+            <Clock className="h-3 w-3 text-primary shrink-0" />
             {formatTime(item.startAt)} - {formatTime(item.endAt)}
           </span>
 
@@ -131,7 +131,7 @@ function InterviewScheduleCard({
         <div className="mt-2">
           <span
             title={roundTitle}
-            className="inline-flex items-center max-w-full px-2 py-0.5 rounded-md bg-[#eb684b]/15 border border-[#eb684b]/35 text-[10px] font-semibold text-[#f38d76] truncate"
+            className="inline-flex items-center max-w-full px-2 py-0.5 rounded-md bg-primary/10 border border-primary/25 text-[10px] font-semibold text-primary truncate"
           >
             {roundTitle}
           </span>
@@ -141,25 +141,25 @@ function InterviewScheduleCard({
         <div className="mt-2.5 space-y-0.5">
           <div
             title={displayCompany}
-            className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 truncate"
+            className="text-[10px] font-semibold uppercase tracking-wide text-muted truncate"
           >
             {displayCompany}
           </div>
           <h3
             title={mainTitle}
-            className="text-[13px] font-bold text-slate-100 leading-snug truncate"
+            className="text-[13px] font-bold text-foreground leading-snug truncate"
           >
             {mainTitle}
           </h3>
           <p
             title={participantTooltip}
-            className="text-[11px] text-slate-400 truncate pt-0.5"
+            className="text-[11px] text-muted truncate pt-0.5"
           >
             {participantLine}
           </p>
           {sameSlotCount > 1 && (
             <div className="pt-1">
-              <span className="inline-flex items-center rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+              <span className="inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-[10px] font-semibold text-amber-600">
                 {sameSlotCount} ứng viên cùng giờ
               </span>
             </div>
@@ -168,13 +168,13 @@ function InterviewScheduleCard({
       </div>
 
       {/* Bottom Action Buttons */}
-      <div className="grid grid-cols-2 gap-2 pt-3 mt-3 border-t border-white/[0.08]">
+      <div className="grid grid-cols-2 gap-2 pt-3 mt-3 border-t border-border-subtle">
         <button
           type="button"
           onClick={() => onSelectDetail(item)}
-          className="min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#242832] hover:bg-[#2d323e] border border-white/10 text-[11px] font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+          className="min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-background hover:bg-border-subtle border border-border text-[11px] font-medium text-foreground transition-colors cursor-pointer whitespace-nowrap"
         >
-          <Info className="h-3 w-3 shrink-0 text-slate-400" />
+          <Info className="h-3 w-3 shrink-0 text-muted" />
           <span>Chi tiết</span>
         </button>
 
@@ -193,7 +193,7 @@ function InterviewScheduleCard({
             type="button"
             onClick={() => onEvaluate(item)}
             title="Chấm điểm kết quả phỏng vấn"
-            className="min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+            className="min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-semibold text-emerald-700 transition-colors cursor-pointer whitespace-nowrap"
           >
             <ClipboardCheck className="h-3 w-3 shrink-0" />
             <span>Chấm điểm</span>
@@ -202,7 +202,7 @@ function InterviewScheduleCard({
           <span
             className={`min-w-0 inline-flex items-center justify-center px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap ${
               item.status === "SCHEDULED"
-                ? "bg-white/[0.04] border-white/10 text-slate-400"
+                ? "bg-background border-border text-muted"
                 : statusMeta.actionClass
             }`}
           >
@@ -240,17 +240,17 @@ export function InterviewCalendarSection({
   return (
     <section
       aria-label="Lịch phỏng vấn doanh nghiệp theo tuần"
-      className="rounded-2xl bg-[#0f1115] border border-white/10 p-3.5 sm:p-5 space-y-3.5 text-slate-100 shadow-lg"
+      className="rounded-2xl bg-surface border border-border p-3.5 sm:p-5 space-y-3.5 text-foreground shadow-sm"
     >
-      {/* Top Bar matching reference layout */}
-      <div className="rounded-2xl bg-[#16181d] border border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      {/* Top Bar */}
+      <div className="rounded-2xl bg-background border border-border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={onPrevWeek}
             aria-label="Tuần trước"
             title="Tuần trước"
-            className="p-2 rounded-xl bg-[#0f1115] border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-2 rounded-xl bg-surface border border-border text-muted hover:text-foreground hover:border-primary/40 transition-colors cursor-pointer"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
@@ -266,7 +266,7 @@ export function InterviewCalendarSection({
             onClick={onNextWeek}
             aria-label="Tuần sau"
             title="Tuần sau"
-            className="p-2 rounded-xl bg-[#0f1115] border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-2 rounded-xl bg-surface border border-border text-muted hover:text-foreground hover:border-primary/40 transition-colors cursor-pointer"
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
@@ -276,23 +276,23 @@ export function InterviewCalendarSection({
             onClick={onRefresh}
             aria-label="Làm mới lịch"
             title="Làm mới lịch"
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-muted hover:text-foreground hover:bg-surface transition-colors cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} />
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-[#eb684b]/10 border border-[#eb684b]/45 text-[#f38d76] whitespace-nowrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 border border-primary/30 text-primary whitespace-nowrap">
             Tổng số buổi: {schedules.length}
           </span>
-          <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 border border-emerald-500/45 text-emerald-400 whitespace-nowrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 border border-emerald-500/35 text-emerald-600 whitespace-nowrap">
             Đã lên lịch: {scheduledCount}
           </span>
           <button
             type="button"
             onClick={() => onAddInterview()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#eb684b] hover:bg-[#dc5638] active:bg-[#c84a2f] text-white shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-primary hover:bg-primary-hover text-white shadow-sm transition-colors cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
             Thêm lịch phỏng vấn
@@ -304,19 +304,18 @@ export function InterviewCalendarSection({
       {isLoading ? (
         <div className="space-y-2.5">
           {Array.from({ length: 7 }).map((_, i) => (
-            <Skeleton key={i} className="h-24 rounded-2xl bg-[#16181d]" />
+            <Skeleton key={i} className="h-24 rounded-2xl" />
           ))}
         </div>
       ) : isError ? (
-        <div className="rounded-2xl bg-[#16181d] border border-white/10 py-12 px-4 text-center space-y-3">
-          <p className="text-sm font-medium text-rose-400">
+        <div className="rounded-2xl bg-background border border-border py-12 px-4 text-center space-y-3">
+          <p className="text-sm font-medium text-danger">
             Không thể tải lịch phỏng vấn doanh nghiệp. Vui lòng kiểm tra kết nối dịch vụ tuyển dụng.
           </p>
           <Button
             size="sm"
             variant="outline"
             onClick={onRefresh}
-            className="border-white/15 bg-[#1b1e25] text-slate-200 hover:bg-white/10 hover:text-white"
           >
             Thử lại
           </Button>
@@ -336,34 +335,34 @@ export function InterviewCalendarSection({
                 key={key}
                 className={`group rounded-2xl border overflow-hidden flex flex-col md:flex-row transition-colors ${
                   isToday
-                    ? "bg-[#eb684b]/[0.04] border-[#eb684b]/65 ring-1 ring-[#eb684b]/20"
-                    : "bg-[#16181d] border-white/10 hover:border-white/20"
+                    ? "bg-primary/[0.04] border-primary/50 ring-1 ring-primary/15"
+                    : "bg-background border-border hover:border-primary/30"
                 }`}
               >
                 {/* Left Day Column */}
                 <div
                   className={`w-full md:w-[184px] shrink-0 px-4 py-3 flex md:flex-col justify-between gap-2 border-b md:border-b-0 ${
-                    isToday ? "border-[#eb684b]/20" : "border-white/[0.06]"
+                    isToday ? "border-primary/20" : "border-border-subtle"
                   }`}
                 >
                   <div>
                     <div className="flex items-center gap-1.5">
                       <span
                         className={`text-xs sm:text-[13px] font-bold leading-tight ${
-                          isToday ? "text-[#eb684b]" : "text-slate-100"
+                          isToday ? "text-primary" : "text-foreground"
                         }`}
                       >
                         {WEEKDAY_LABELS[idx]}
                       </span>
                       {isToday && (
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#eb684b] text-[9px] font-bold uppercase tracking-wide text-white whitespace-nowrap">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-primary text-[9px] font-bold uppercase tracking-wide text-white whitespace-nowrap">
                           HÔM NAY
                         </span>
                       )}
                     </div>
                     <div
                       className={`text-[11px] font-medium mt-0.5 tabular-nums ${
-                        isToday ? "text-[#f38d76]" : "text-slate-400"
+                        isToday ? "text-primary" : "text-muted"
                       }`}
                     >
                       {formatDayShort(day)}
@@ -372,7 +371,7 @@ export function InterviewCalendarSection({
 
                   <div className="flex items-center gap-1.5">
                     {hasItems && (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-[11px] font-medium text-slate-300 tabular-nums whitespace-nowrap">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-surface border border-border text-[11px] font-medium text-foreground tabular-nums whitespace-nowrap">
                         {dayItems.length} buổi
                       </span>
                     )}
@@ -382,7 +381,7 @@ export function InterviewCalendarSection({
                       onClick={() => onAddInterview(day)}
                       aria-label={`Thêm lịch phỏng vấn ${WEEKDAY_LABELS[idx]} ${formatDayShort(day)}`}
                       title={`Thêm lịch ${WEEKDAY_LABELS[idx]} ${formatDayShort(day)}`}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-transparent text-[11px] font-semibold text-slate-400 hover:text-white group-hover:border-[#eb684b]/45 group-hover:bg-[#eb684b]/15 group-hover:text-[#f38d76] group-focus-within:border-[#eb684b]/45 group-focus-within:bg-[#eb684b]/15 group-focus-within:text-[#f38d76] transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-transparent text-[11px] font-semibold text-muted hover:text-primary group-hover:border-primary/35 group-hover:bg-primary/10 group-hover:text-primary group-focus-within:border-primary/35 group-focus-within:bg-primary/10 group-focus-within:text-primary transition-colors duration-150 cursor-pointer whitespace-nowrap"
                     >
                       <Plus className="h-3.5 w-3.5 stroke-[2.2] shrink-0" />
                       <span className="inline sm:hidden sm:group-hover:inline sm:group-focus-within:inline">
