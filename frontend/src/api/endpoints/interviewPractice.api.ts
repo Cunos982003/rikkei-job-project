@@ -60,6 +60,10 @@ interviewAxios.interceptors.response.use(
 );
 
 export const interviewPracticeApi = {
+  getQuota: async (): Promise<ApiResponse<{ used: number; limit: number; remaining: number; resetAt: string }>> => {
+    return interviewAxios.get("/quota");
+  },
+
   listPractices: async (): Promise<ApiResponse<InterviewPracticeItem[]>> => {
     return interviewAxios.get("");
   },

@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -29,28 +31,48 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@Slf4j
 public class AdminAiService {
 
     private final AiLogRepository aiLogRepository;
     private final ZoneId zoneId;
     private final Clock clock;
+    private final int logRetentionDays;
 
     @Autowired
     public AdminAiService(
             AiLogRepository aiLogRepository,
-            @Value("${app.ai.timezone:Asia/Ho_Chi_Minh}") String timezone) {
-        this(aiLogRepository, ZoneId.of(timezone), Clock.system(ZoneId.of(timezone)));
+            @Value("${app.ai.timezone:Asia/Ho_Chi_Minh}") String timezone,
+            @Value("${app.ai.log-retention-days:90}") int logRetentionDays) {
+        this(aiLogRepository, ZoneId.of(timezone), Clock.system(ZoneId.of(timezone)), logRetentionDays);
     }
 
     AdminAiService(AiLogRepository aiLogRepository, ZoneId zoneId, Clock clock) {
+        this(aiLogRepository, zoneId, clock, 90);
+    }
+
+    AdminAiService(AiLogRepository aiLogRepository, ZoneId zoneId, Clock clock, int logRetentionDays) {
         this.aiLogRepository = aiLogRepository;
         this.zoneId = zoneId;
         this.clock = clock;
+        this.logRetentionDays = Math.max(1, logRetentionDays);
+    }
+
+    @Scheduled(cron = "${app.ai.log-cleanup-cron:0 0 3 * * *}", zone = "${app.ai.timezone:Asia/Ho_Chi_Minh}")
+    @Transactional
+    public long cleanupExpiredLogs() {
+        Instant cutoff = Instant.now(clock).minus(logRetentionDays, ChronoUnit.DAYS);
+        long deleted = aiLogRepository.deleteByCreatedAtBefore(cutoff);
+        if (deleted > 0) {
+            log.info("Cleaned up {} ai_logs older than {} days (before {})", deleted, logRetentionDays, cutoff);
+        }
+        return deleted;
     }
 
     @Transactional(readOnly = true)

@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { jobsApi, type JobPostingItem } from "../../api/endpoints/jobs.api";
 import {
   useInterviewPracticeList,
+  useInterviewPracticeQuota,
   useCreatePractice,
   useDeletePractice,
 } from "../../features/interview-practice/hooks/useInterviewPractice";
@@ -29,7 +30,7 @@ import { ListErrorState } from "../../components/feedback/ListErrorState";
 
 const MAX_STORED_PRACTICES = Math.max(
   1,
-  Number(import.meta.env.VITE_AI_PRACTICE_MAX_PER_USER || 10)
+  Number(import.meta.env.VITE_AI_PRACTICE_MAX_PER_USER || 50)
 );
 
 export const InterviewPracticeListPage: React.FC = () => {
@@ -44,6 +45,7 @@ export const InterviewPracticeListPage: React.FC = () => {
     refetch: refetchPractices,
     isFetching: isPracticesFetching,
   } = useInterviewPracticeList();
+  const { data: practiceQuota } = useInterviewPracticeQuota();
   const createPracticeMutation = useCreatePractice();
   const deletePracticeMutation = useDeletePractice();
   const [practiceToDelete, setPracticeToDelete] = useState<InterviewPracticeItem | null>(null);
@@ -139,7 +141,12 @@ export const InterviewPracticeListPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          {practiceQuota && (
+            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-border">
+              Hôm nay: {practiceQuota.used} / {practiceQuota.limit}
+            </span>
+          )}
           <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-border">
             Đã lưu: {storedCount} / {MAX_STORED_PRACTICES}
           </span>
