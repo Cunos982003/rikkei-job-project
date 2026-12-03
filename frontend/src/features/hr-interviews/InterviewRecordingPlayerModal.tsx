@@ -25,6 +25,7 @@ import {
   formatRecordingSize,
   formatTime,
 } from "./interviewCalendarUtils";
+import { saveBlobWithFilePicker } from "../interview-room/fileDownload";
 
 const RESULT_BADGE: Record<
   string,
@@ -139,15 +140,10 @@ export function InterviewRecordingPlayerModal({
         true,
         activeVersion?.id
       );
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast.success("Đang tải video buổi phỏng vấn về máy");
+      const saved = await saveBlobWithFilePicker(blob, filename);
+      if (saved) {
+        toast.success("Đã tải video buổi phỏng vấn về máy");
+      }
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Không thể tải video về máy"

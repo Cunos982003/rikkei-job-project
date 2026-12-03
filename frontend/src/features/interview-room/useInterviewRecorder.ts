@@ -12,6 +12,7 @@ import {
   listRecordingSegments,
   saveRecordingSegment,
 } from "./recordingStorage";
+import { saveBlobWithFilePicker } from "./fileDownload";
 import type { RoomPeerInfo } from "./useInterviewWebRtcRoom";
 
 export type RecorderUiState =
@@ -126,6 +127,7 @@ export function useInterviewRecorder({
   const liveChunkIndexRef = useRef(0);
   const recoveredScheduleRef = useRef<string | null>(null);
   const nextSegmentIndexRef = useRef(0);
+  const inFlightStopPromiseRef = useRef<Promise<boolean> | null>(null);
   const elapsedRef = useRef(0);
   const participantsRef = useRef<MixerParticipant[]>([]);
   const audioStreamsRef = useRef<Array<{ key: string; stream: MediaStream | null }>>([]);
@@ -435,64 +437,114 @@ export function useInterviewRecorder({
   }, []);
 
   const stopCurrentSegment = useCallback(async (): Promise<boolean> => {
+    if (inFlightStopPromiseRef.current) {
+      return inFlightStopPromiseRef.current;
+    }
     const rec = mediaRecorderRef.current;
     if (!rec || rec.state === "inactive" || !scheduleId) {
       return false;
     }
 
-    setRecorderState("uploading");
-    onRecordingStateChange?.(false);
+    const task = (async (): Promise<boolean> => {
+      setRecorderState("uploading");
+      onRecordingStateChange?.(false);
 
-    const blob = await new Promise<Blob>((resolve) => {
-      rec.onstop = () => {
-        const mime = rec.mimeType || "video/webm";
-        resolve(new Blob(chunksRef.current, { type: mime }));
-      };
-      rec.stop();
-    });
+      const blob = await new Promise<Blob>((resolve) => {
+        rec.onstop = () => {
+          const mime = rec.mimeType || "video/webm";
+          resolve(new Blob(chunksRef.current, { type: mime }));
+        };
+        if (rec.state === "recording") {
+          try {
+            rec.requestData();
+          } catch {
+            // Ignore requestData errors on browsers that flush on stop
+          }
+        }
+        rec.stop();
+      });
 
-    mediaRecorderRef.current = null;
-    chunksRef.current = [];
-    cleanupMixer();
-    localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
-    await clearLiveChunks(scheduleId);
+      mediaRecorderRef.current = null;
+      chunksRef.current = [];
+      cleanupMixer();
+      localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
+      await clearLiveChunks(scheduleId);
 
-    if (blob.size === 0) {
-      setRecorderState("idle");
-      return false;
-    }
+      if (blob.size === 0) {
+        setRecorderState("idle");
+        return false;
+      }
 
-    const segmentIndex = nextSegmentIndexRef.current;
-    nextSegmentIndexRef.current += 1;
-    await saveRecordingSegment(scheduleId, segmentIndex, blob);
-    setSegmentCount((c) => c + 1);
+      const segmentIndex = nextSegmentIndexRef.current;
+      nextSegmentIndexRef.current += 1;
+      await saveRecordingSegment(scheduleId, segmentIndex, blob);
+      setSegmentCount((c) => c + 1);
 
+      try {
+        await interviewsApi.uploadRecordingSegment(scheduleId, segmentIndex, blob);
+        setRecorderState("idle");
+        toast.success(`Đã lưu đoạn ghi hình #${segmentIndex + 1}`);
+        return true;
+      } catch {
+        setRecorderState("error");
+        setErrorMessage("Lưu đoạn ghi hình lên máy chủ thất bại (đã giữ bản sao cục bộ).");
+        toast.error("Tải đoạn ghi hình lên máy chủ thất bại");
+        return false;
+      }
+    })();
+
+    inFlightStopPromiseRef.current = task;
     try {
-      await interviewsApi.uploadRecordingSegment(scheduleId, segmentIndex, blob);
-      setRecorderState("idle");
-      toast.success(`Đã lưu đoạn ghi hình #${segmentIndex + 1}`);
-      return true;
-    } catch {
-      setRecorderState("error");
-      setErrorMessage("Lưu đoạn ghi hình lên máy chủ thất bại (đã giữ bản sao cục bộ).");
-      toast.error("Tải đoạn ghi hình lên máy chủ thất bại");
-      return false;
+      return await task;
+    } finally {
+      if (inFlightStopPromiseRef.current === task) {
+        inFlightStopPromiseRef.current = null;
+      }
     }
   }, [cleanupMixer, onRecordingStateChange, scheduleId]);
 
   const finalizeAndMerge = useCallback(async (): Promise<InterviewRecordingResult | null> => {
     if (!scheduleId) return null;
 
+    if (inFlightStopPromiseRef.current) {
+      await inFlightStopPromiseRef.current;
+    }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       await stopCurrentSegment();
     }
 
-    if (nextSegmentIndexRef.current === 0) {
-      const localSegments = await listRecordingSegments(scheduleId);
-      if (localSegments.length === 0) {
-        return null;
+    let serverCount = 0;
+    try {
+      const statusRes = await interviewsApi.getRecordingStatus(scheduleId);
+      serverCount = statusRes.data?.uploadedSegmentsCount ?? 0;
+    } catch {
+      serverCount = nextSegmentIndexRef.current;
+    }
+
+    // Re-upload any locally cached segments that did not reach the server
+    const localSegments = await listRecordingSegments(scheduleId);
+    for (const seg of localSegments) {
+      if (seg.segmentIndex >= serverCount && seg.blob.size > 0) {
+        try {
+          await interviewsApi.uploadRecordingSegment(scheduleId, seg.segmentIndex, seg.blob);
+          serverCount = Math.max(serverCount, seg.segmentIndex + 1);
+        } catch (err) {
+          const msg =
+            (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+            "Không thể tải đoạn ghi hình lên máy chủ trước khi tổng hợp";
+          setErrorMessage(msg);
+          setRecorderState("error");
+          toast.error(msg);
+          return null;
+        }
       }
-      nextSegmentIndexRef.current = localSegments.length;
+    }
+
+    nextSegmentIndexRef.current = serverCount;
+    setSegmentCount(serverCount);
+
+    if (serverCount === 0) {
+      return null;
     }
 
     setRecorderState("finalizing");
@@ -528,6 +580,7 @@ export function useInterviewRecorder({
     } catch (err) {
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        (err instanceof Error ? err.message : null) ||
         "Không thể tổng hợp video trên máy chủ";
       setErrorMessage(msg);
       setRecorderState("error");
@@ -540,14 +593,10 @@ export function useInterviewRecorder({
     if (!scheduleId) return;
     try {
       const { blob, filename } = await interviewsApi.fetchRecordingBlob(scheduleId, true);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      const saved = await saveBlobWithFilePicker(blob, filename);
+      if (saved) {
+        toast.success("Đã tải video buổi phỏng vấn về máy");
+      }
     } catch {
       const localSegments = await listRecordingSegments(scheduleId);
       if (localSegments.length > 0) {
@@ -555,15 +604,10 @@ export function useInterviewRecorder({
           localSegments.map((s) => s.blob),
           { type: "video/webm" }
         );
-        const url = URL.createObjectURL(fallbackBlob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `rikkei-meet-${scheduleId}.webm`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        toast.info("Đã tải video từ bộ nhớ tạm cục bộ");
+        const saved = await saveBlobWithFilePicker(fallbackBlob, `rikkei-meet-${scheduleId}.webm`);
+        if (saved) {
+          toast.info("Đã tải video từ bộ nhớ tạm cục bộ");
+        }
       } else {
         toast.error("Không tìm thấy tệp video để tải xuống");
       }

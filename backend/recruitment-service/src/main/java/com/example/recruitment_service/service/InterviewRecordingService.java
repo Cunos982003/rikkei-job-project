@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -221,28 +222,49 @@ public class InterviewRecordingService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
         try {
             Files.createDirectories(recordingRoot);
-            int versionNo = resolveNextVersionNo(scheduleId);
-            Path finalOutput = mergeSegments(scheduleId, versionNo, tmpDir, segments);
+            Path existingFile = resolveExistingRecordingFile(schedule.getRecordingPath());
+            List<Path> inputsToMerge = new ArrayList<>();
+            if (existingFile != null) {
+                inputsToMerge.add(existingFile);
+            }
+            inputsToMerge.addAll(segments);
+
+            Path finalOutput = mergeSegments(scheduleId, 1, tmpDir, inputsToMerge);
+            if (existingFile != null && !existingFile.equals(finalOutput)) {
+                Files.deleteIfExists(existingFile);
+            }
             long sizeBytes = Files.size(finalOutput);
             Instant now = Instant.now(clock);
 
+            Integer totalDuration = null;
+            if (durationSeconds != null && durationSeconds >= 0) {
+                int prior = (existingFile != null && schedule.getRecordingDurationSeconds() != null)
+                        ? Math.max(0, schedule.getRecordingDurationSeconds())
+                        : 0;
+                totalDuration = prior + durationSeconds;
+            } else if (existingFile != null) {
+                totalDuration = schedule.getRecordingDurationSeconds();
+            }
+
             if (recordingRepository != null) {
-                InterviewRecording version = new InterviewRecording();
-                version.setSchedule(schedule);
-                version.setVersionNo(versionNo);
-                version.setFilePath(finalOutput.toString());
-                version.setDurationSeconds(durationSeconds != null && durationSeconds >= 0 ? durationSeconds : null);
-                version.setSizeBytes(sizeBytes);
-                version.setRecordedAt(now);
-                recordingRepository.save(version);
+                InterviewRecording singleRecording = recordingRepository
+                        .findFirstBySchedule_IdOrderByVersionNoDesc(scheduleId)
+                        .orElseGet(InterviewRecording::new);
+                singleRecording.setSchedule(schedule);
+                singleRecording.setVersionNo(1);
+                singleRecording.setFilePath(finalOutput.toString());
+                singleRecording.setDurationSeconds(totalDuration);
+                singleRecording.setSizeBytes(sizeBytes);
+                singleRecording.setRecordedAt(now);
+                recordingRepository.save(singleRecording);
             }
 
             schedule.setRecordingPath(finalOutput.toString());
             schedule.setRecordingStatus(InterviewRecordingStatus.READY);
             schedule.setRecordingSizeBytes(sizeBytes);
             schedule.setRecordedAt(now);
-            if (durationSeconds != null && durationSeconds >= 0) {
-                schedule.setRecordingDurationSeconds(durationSeconds);
+            if (totalDuration != null) {
+                schedule.setRecordingDurationSeconds(totalDuration);
             }
             schedule = scheduleRepository.save(schedule);
 
@@ -266,13 +288,15 @@ public class InterviewRecordingService {
         }
     }
 
-    private int resolveNextVersionNo(UUID scheduleId) {
-        if (recordingRepository == null) {
-            return 1;
+    private Path resolveExistingRecordingFile(String recordingPath) {
+        if (!StringUtils.hasText(recordingPath)) {
+            return null;
         }
-        return recordingRepository.findFirstBySchedule_IdOrderByVersionNoDesc(scheduleId)
-                .map(r -> r.getVersionNo() + 1)
-                .orElse(1);
+        Path candidate = Path.of(recordingPath).toAbsolutePath().normalize();
+        if (candidate.startsWith(recordingRoot) && Files.isRegularFile(candidate)) {
+            return candidate;
+        }
+        return null;
     }
 
     @Transactional(readOnly = true)
@@ -391,12 +415,24 @@ public class InterviewRecordingService {
     protected Path mergeSegments(UUID scheduleId, int versionNo, Path tmpDir, List<Path> segments) throws IOException {
         String baseName = versionNo <= 1 ? scheduleId.toString() : scheduleId + "-v" + versionNo;
         Path mp4Output = recordingRoot.resolve(baseName + ".mp4").normalize();
+        boolean overwritesInput = segments.stream()
+                .map(p -> p.toAbsolutePath().normalize())
+                .anyMatch(p -> p.equals(mp4Output));
+        Path ffmpegTarget = overwritesInput
+                ? recordingRoot.resolve(baseName + ".merging.mp4").normalize()
+                : mp4Output;
         try {
-            runFfmpegMerge(tmpDir, segments, mp4Output);
+            runFfmpegMerge(tmpDir, segments, ffmpegTarget);
+            if (overwritesInput) {
+                Files.move(ffmpegTarget, mp4Output, StandardCopyOption.REPLACE_EXISTING);
+            }
             return mp4Output;
         } catch (IOException | InterruptedException ex) {
             if (ex instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
+            }
+            if (overwritesInput) {
+                Files.deleteIfExists(ffmpegTarget);
             }
             log.warn("FFmpeg merge unavailable/failed for schedule {}: {}", scheduleId, ex.getMessage());
             if (segments.size() == 1) {
@@ -459,25 +495,38 @@ public class InterviewRecordingService {
                     "-movflags", "+faststart",
                     outputMp4.toAbsolutePath().toString());
         } else {
-            Path concatList = tmpDir.resolve("concat.txt");
-            StringBuilder sb = new StringBuilder();
-            for (Path seg : segments) {
-                String escaped = seg.toAbsolutePath().toString().replace("'", "'\\''");
-                sb.append("file '").append(escaped).append("'\n");
+            List<String> cmd = new ArrayList<>();
+            cmd.add(ffmpegBin);
+            cmd.add("-y");
+            StringBuilder filter = new StringBuilder();
+            StringBuilder concatInputs = new StringBuilder();
+            for (int i = 0; i < segments.size(); i++) {
+                cmd.add("-i");
+                cmd.add(segments.get(i).toAbsolutePath().toString());
+                filter.append(String.format("[%d:v]fps=25,setpts=PTS-STARTPTS[v%d];", i, i));
+                filter.append(String.format("[%d:a]aresample=async=1,asetpts=PTS-STARTPTS[a%d];", i, i));
+                concatInputs.append(String.format("[v%d][a%d]", i, i));
             }
-            Files.writeString(concatList, sb.toString(), StandardCharsets.UTF_8);
-            command = List.of(
-                    ffmpegBin,
-                    "-y",
-                    "-f", "concat",
-                    "-safe", "0",
-                    "-i", concatList.toAbsolutePath().toString(),
-                    "-c:v", "libx264",
-                    "-preset", "veryfast",
-                    "-crf", "23",
-                    "-c:a", "aac",
-                    "-movflags", "+faststart",
-                    outputMp4.toAbsolutePath().toString());
+            filter.append(concatInputs)
+                    .append(String.format("concat=n=%d:v=1:a=1[v][a]", segments.size()));
+            cmd.add("-filter_complex");
+            cmd.add(filter.toString());
+            cmd.add("-map");
+            cmd.add("[v]");
+            cmd.add("-map");
+            cmd.add("[a]");
+            cmd.add("-c:v");
+            cmd.add("libx264");
+            cmd.add("-preset");
+            cmd.add("veryfast");
+            cmd.add("-crf");
+            cmd.add("23");
+            cmd.add("-c:a");
+            cmd.add("aac");
+            cmd.add("-movflags");
+            cmd.add("+faststart");
+            cmd.add(outputMp4.toAbsolutePath().toString());
+            command = cmd;
         }
 
         ProcessBuilder pb = new ProcessBuilder(command);
