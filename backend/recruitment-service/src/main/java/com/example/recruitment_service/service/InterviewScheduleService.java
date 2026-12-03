@@ -42,6 +42,7 @@ import com.example.recruitment_service.entity.InterviewSlot;
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.entity.RecruitmentStatusHistory;
 import com.example.recruitment_service.enums.InterviewInvitationStatus;
+import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 import com.example.recruitment_service.enums.InterviewSlotStatus;
 import com.example.recruitment_service.enums.RecruitmentStatus;
@@ -530,6 +531,32 @@ public class InterviewScheduleService {
 
         return scheduleRepository.findCompanySchedulesInRange(actor.companyId(), effectiveFrom, effectiveTo)
                 .stream()
+                .map(CompanyInterviewResponse::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CompanyInterviewResponse> listCompanyInterviewHistory(
+            UserPrincipal actor,
+            InterviewRoundResult result,
+            String q) {
+        if (!"HR".equals(actor.role()) || actor.companyId() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR with a valid company can view interview history");
+        }
+        String keyword = StringUtils.hasText(q) ? q.trim().toLowerCase() : null;
+        return scheduleRepository.findCompanyHistoryByCompanyId(actor.companyId())
+                .stream()
+                .filter(s -> s.getStatus() != InterviewScheduleStatus.CANCELLED)
+                .filter(s -> result == null || s.getRound().getResult() == result)
+                .filter(s -> {
+                    if (keyword == null) return true;
+                    String email = s.getRound().getRecruitment().getCandidate_email();
+                    String roundName = s.getRound().getName();
+                    String interviewer = s.getRound().getInterviewerEmail();
+                    return (email != null && email.toLowerCase().contains(keyword))
+                            || (roundName != null && roundName.toLowerCase().contains(keyword))
+                            || (interviewer != null && interviewer.toLowerCase().contains(keyword));
+                })
                 .map(CompanyInterviewResponse::from)
                 .toList();
     }

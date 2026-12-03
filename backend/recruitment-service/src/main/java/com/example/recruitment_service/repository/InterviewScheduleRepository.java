@@ -34,6 +34,16 @@ public interface InterviewScheduleRepository extends JpaRepository<InterviewSche
             JOIN FETCH s.slot sl
             JOIN FETCH s.round r
             JOIN FETCH r.recruitment rec
+            WHERE rec.company_id = :companyId
+            ORDER BY sl.startAt DESC
+            """)
+    List<InterviewSchedule> findCompanyHistoryByCompanyId(@Param("companyId") UUID companyId);
+
+    @Query("""
+            SELECT s FROM InterviewSchedule s
+            JOIN FETCH s.slot sl
+            JOIN FETCH s.round r
+            JOIN FETCH r.recruitment rec
             WHERE r.id IN :roundIds
             ORDER BY s.createdAt DESC
             """)

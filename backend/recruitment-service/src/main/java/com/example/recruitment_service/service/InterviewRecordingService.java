@@ -1,0 +1,564 @@
+package com.example.recruitment_service.service;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+
+import jakarta.annotation.PreDestroy;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.ResourceRegion;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpRange;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
+
+import com.example.recruitment_service.dto.InterviewRecordingResponse;
+import com.example.recruitment_service.dto.InterviewRecordingVersionResponse;
+import com.example.recruitment_service.entity.InterviewRecording;
+import com.example.recruitment_service.entity.InterviewSchedule;
+import com.example.recruitment_service.enums.InterviewRecordingStatus;
+import com.example.recruitment_service.exception.ApiException;
+import com.example.recruitment_service.repository.InterviewRecordingRepository;
+import com.example.recruitment_service.repository.InterviewScheduleRepository;
+import com.example.recruitment_service.security.InterviewRoomTokenService;
+import com.example.recruitment_service.security.UserPrincipal;
+
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
+@Service
+public class InterviewRecordingService {
+    private static final long CHUNK_SIZE = 2L * 1024L * 1024L;
+    private static final long FFMPEG_TIMEOUT_MINUTES = 10L;
+
+    private final InterviewScheduleRepository scheduleRepository;
+    private final InterviewRecordingRepository recordingRepository;
+    private final InterviewRoomTokenService tokenService;
+    private final Path recordingRoot;
+    private final String ffmpegPath;
+    private final Clock clock;
+    private final boolean asyncFinalize;
+    private final ExecutorService mergeExecutor = Executors.newFixedThreadPool(2, runnable -> {
+        Thread t = new Thread(runnable, "interview-recording-merge");
+        t.setDaemon(true);
+        return t;
+    });
+
+    @Autowired
+    public InterviewRecordingService(
+            InterviewScheduleRepository scheduleRepository,
+            InterviewRecordingRepository recordingRepository,
+            InterviewRoomTokenService tokenService,
+            @Value("${app.interview.recording-directory:uploads/recruitments/recordings}") String recordingDir,
+            @Value("${app.interview.ffmpeg-path:ffmpeg}") String ffmpegPath,
+            Clock clock) {
+        this(scheduleRepository, recordingRepository, tokenService, recordingDir, ffmpegPath, clock, true);
+    }
+
+    public InterviewRecordingService(
+            InterviewScheduleRepository scheduleRepository,
+            String recordingDir,
+            String ffmpegPath,
+            Clock clock) {
+        this(scheduleRepository, null, null, recordingDir, ffmpegPath, clock, false);
+    }
+
+    private InterviewRecordingService(
+            InterviewScheduleRepository scheduleRepository,
+            InterviewRecordingRepository recordingRepository,
+            InterviewRoomTokenService tokenService,
+            String recordingDir,
+            String ffmpegPath,
+            Clock clock,
+            boolean asyncFinalize) {
+        this.scheduleRepository = scheduleRepository;
+        this.recordingRepository = recordingRepository;
+        this.tokenService = tokenService;
+        this.recordingRoot = Path.of(recordingDir).toAbsolutePath().normalize();
+        this.ffmpegPath = StringUtils.hasText(ffmpegPath) ? ffmpegPath.trim() : "ffmpeg";
+        this.clock = clock;
+        this.asyncFinalize = asyncFinalize;
+    }
+
+    @PreDestroy
+    public void shutdownExecutor() {
+        mergeExecutor.shutdownNow();
+    }
+
+    @Transactional(readOnly = true)
+    public InterviewRecordingResponse getRecordingStatus(UUID scheduleId, UserPrincipal actor) {
+        InterviewSchedule schedule = requireCompanyHrSchedule(scheduleId, actor);
+        int uploadedCount = 0;
+        try {
+            uploadedCount = listSegmentFiles(resolveScheduleTmpDir(scheduleId)).size();
+        } catch (IOException ignored) {
+            uploadedCount = 0;
+        }
+        return new InterviewRecordingResponse(
+                schedule.getId(),
+                schedule.getRecordingStatus() != null ? schedule.getRecordingStatus() : InterviewRecordingStatus.NONE,
+                schedule.getRecordingDurationSeconds(),
+                schedule.getRecordingSizeBytes(),
+                schedule.getRecordedAt(),
+                uploadedCount);
+    }
+
+    @Transactional
+    public InterviewRecordingResponse uploadSegment(
+            UUID scheduleId,
+            int segmentIndex,
+            MultipartFile file,
+            UserPrincipal actor) {
+        InterviewSchedule schedule = requireCompanyHrSchedule(scheduleId, actor);
+        if (segmentIndex < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "segmentIndex must be non-negative");
+        }
+        if (file == null || file.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Recording segment file is required");
+        }
+
+        Path tmpDir = resolveScheduleTmpDir(scheduleId);
+        try {
+            Files.createDirectories(tmpDir);
+            String filename = String.format("segment-%05d.webm", segmentIndex);
+            Path target = tmpDir.resolve(filename).normalize();
+            if (!target.startsWith(tmpDir)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid segment path");
+            }
+            try (var in = file.getInputStream()) {
+                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            int count = listSegmentFiles(tmpDir).size();
+            if (schedule.getRecordingStatus() != InterviewRecordingStatus.READY) {
+                schedule.setRecordingStatus(InterviewRecordingStatus.RECORDING);
+                schedule = scheduleRepository.save(schedule);
+            }
+            return new InterviewRecordingResponse(
+                    schedule.getId(),
+                    schedule.getRecordingStatus(),
+                    schedule.getRecordingDurationSeconds(),
+                    Files.size(target),
+                    schedule.getRecordedAt(),
+                    count);
+        } catch (IOException ex) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu đoạn ghi hình");
+        }
+    }
+
+    public InterviewRecordingResponse finalizeRecording(
+            UUID scheduleId,
+            Integer durationSeconds,
+            UserPrincipal actor) {
+        InterviewSchedule schedule = requireCompanyHrSchedule(scheduleId, actor);
+        Path tmpDir = resolveScheduleTmpDir(scheduleId);
+        List<Path> segments;
+        try {
+            segments = listSegmentFiles(tmpDir);
+        } catch (IOException ex) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đọc danh sách đoạn ghi hình");
+        }
+        if (segments.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Chưa có đoạn ghi hình nào được tải lên để tổng hợp",
+                    "NO_RECORDING_SEGMENTS");
+        }
+
+        schedule.setRecordingStatus(InterviewRecordingStatus.PROCESSING);
+        schedule.setRecordingActive(false);
+        schedule = scheduleRepository.save(schedule);
+
+        if (asyncFinalize) {
+            List<Path> snapshot = List.copyOf(segments);
+            mergeExecutor.submit(() -> {
+                try {
+                    executeFinalizeMerge(scheduleId, tmpDir, snapshot, durationSeconds);
+                } catch (Exception ex) {
+                    log.error("Async recording finalize failed for schedule {}: {}", scheduleId, ex.getMessage());
+                }
+            });
+            return new InterviewRecordingResponse(
+                    schedule.getId(),
+                    InterviewRecordingStatus.PROCESSING,
+                    schedule.getRecordingDurationSeconds(),
+                    schedule.getRecordingSizeBytes(),
+                    schedule.getRecordedAt(),
+                    segments.size());
+        }
+
+        return executeFinalizeMerge(scheduleId, tmpDir, segments, durationSeconds);
+    }
+
+    private InterviewRecordingResponse executeFinalizeMerge(
+            UUID scheduleId,
+            Path tmpDir,
+            List<Path> segments,
+            Integer durationSeconds) {
+        InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
+        try {
+            Files.createDirectories(recordingRoot);
+            int versionNo = resolveNextVersionNo(scheduleId);
+            Path finalOutput = mergeSegments(scheduleId, versionNo, tmpDir, segments);
+            long sizeBytes = Files.size(finalOutput);
+            Instant now = Instant.now(clock);
+
+            if (recordingRepository != null) {
+                InterviewRecording version = new InterviewRecording();
+                version.setSchedule(schedule);
+                version.setVersionNo(versionNo);
+                version.setFilePath(finalOutput.toString());
+                version.setDurationSeconds(durationSeconds != null && durationSeconds >= 0 ? durationSeconds : null);
+                version.setSizeBytes(sizeBytes);
+                version.setRecordedAt(now);
+                recordingRepository.save(version);
+            }
+
+            schedule.setRecordingPath(finalOutput.toString());
+            schedule.setRecordingStatus(InterviewRecordingStatus.READY);
+            schedule.setRecordingSizeBytes(sizeBytes);
+            schedule.setRecordedAt(now);
+            if (durationSeconds != null && durationSeconds >= 0) {
+                schedule.setRecordingDurationSeconds(durationSeconds);
+            }
+            schedule = scheduleRepository.save(schedule);
+
+            deleteDirectoryQuietly(tmpDir);
+
+            return new InterviewRecordingResponse(
+                    schedule.getId(),
+                    schedule.getRecordingStatus(),
+                    schedule.getRecordingDurationSeconds(),
+                    schedule.getRecordingSizeBytes(),
+                    schedule.getRecordedAt(),
+                    segments.size());
+        } catch (ApiException ex) {
+            schedule.setRecordingStatus(InterviewRecordingStatus.FAILED);
+            scheduleRepository.save(schedule);
+            throw ex;
+        } catch (IOException ex) {
+            schedule.setRecordingStatus(InterviewRecordingStatus.FAILED);
+            scheduleRepository.save(schedule);
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tổng hợp video phỏng vấn");
+        }
+    }
+
+    private int resolveNextVersionNo(UUID scheduleId) {
+        if (recordingRepository == null) {
+            return 1;
+        }
+        return recordingRepository.findFirstBySchedule_IdOrderByVersionNoDesc(scheduleId)
+                .map(r -> r.getVersionNo() + 1)
+                .orElse(1);
+    }
+
+    @Transactional(readOnly = true)
+    public List<InterviewRecordingVersionResponse> listRecordings(UUID scheduleId, UserPrincipal actor) {
+        InterviewSchedule schedule = requireCompanyHrSchedule(scheduleId, actor);
+        if (recordingRepository != null) {
+            List<InterviewRecording> versions = recordingRepository.findBySchedule_IdOrderByVersionNoDesc(scheduleId);
+            if (!versions.isEmpty()) {
+                return versions.stream().map(InterviewRecordingVersionResponse::from).toList();
+            }
+        }
+        if (schedule.getRecordingStatus() == InterviewRecordingStatus.READY
+                && StringUtils.hasText(schedule.getRecordingPath())) {
+            return List.of(new InterviewRecordingVersionResponse(
+                    schedule.getId(),
+                    schedule.getId(),
+                    1,
+                    schedule.getRecordingDurationSeconds(),
+                    schedule.getRecordingSizeBytes(),
+                    schedule.getRecordedAt()));
+        }
+        return List.of();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> issueStreamToken(UUID scheduleId, UserPrincipal actor) {
+        InterviewSchedule schedule = requireCompanyHrSchedule(scheduleId, actor);
+        if (tokenService == null) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Token service unavailable");
+        }
+        UUID companyId = schedule.getRound().getRecruitment().getCompany_id();
+        String token = tokenService.issueRecordingStreamToken(scheduleId, companyId, actor.id());
+        return Map.of("streamToken", token, "expiresInSeconds", 900);
+    }
+
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> streamRecording(
+            UUID scheduleId,
+            UserPrincipal actor,
+            HttpHeaders requestHeaders,
+            boolean download) {
+        return streamRecording(scheduleId, actor, null, null, requestHeaders, download);
+    }
+
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> streamRecording(
+            UUID scheduleId,
+            UserPrincipal actor,
+            String streamToken,
+            UUID recordingId,
+            HttpHeaders requestHeaders,
+            boolean download) {
+        InterviewSchedule schedule = authorizeRecordingStream(scheduleId, actor, streamToken);
+
+        String targetPath = schedule.getRecordingPath();
+        if (recordingId != null && recordingRepository != null) {
+            var versionOpt = recordingRepository.findById(recordingId);
+            if (versionOpt.isPresent() && versionOpt.get().getSchedule().getId().equals(scheduleId)) {
+                targetPath = versionOpt.get().getFilePath();
+            }
+        }
+
+        if (!StringUtils.hasText(targetPath)
+                && schedule.getRecordingStatus() != InterviewRecordingStatus.READY) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Chưa có video ghi hình cho buổi phỏng vấn này");
+        }
+        if (!StringUtils.hasText(targetPath)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Chưa có video ghi hình cho buổi phỏng vấn này");
+        }
+
+        Path filePath = Path.of(targetPath).toAbsolutePath().normalize();
+        if (!filePath.startsWith(recordingRoot) || !Files.isRegularFile(filePath)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Tệp video ghi hình không tồn tại trên máy chủ");
+        }
+
+        Resource resource = new FileSystemResource(filePath);
+        String ext = filePath.getFileName().toString().endsWith(".webm") ? "webm" : "mp4";
+        MediaType mediaType = "webm".equals(ext)
+                ? MediaType.parseMediaType("video/webm")
+                : MediaType.parseMediaType("video/mp4");
+        String downloadFilename = "rikkei-meet-" + scheduleId + "." + ext;
+
+        if (download) {
+            return ResponseEntity.ok()
+                    .contentType(mediaType)
+                    .header(
+                            HttpHeaders.CONTENT_DISPOSITION,
+                            ContentDisposition.attachment().filename(downloadFilename, StandardCharsets.UTF_8).build().toString())
+                    .body(resource);
+        }
+
+        try {
+            long contentLength = resource.contentLength();
+            List<HttpRange> ranges = requestHeaders != null ? requestHeaders.getRange() : List.of();
+            if (ranges.isEmpty()) {
+                return ResponseEntity.ok()
+                        .contentType(mediaType)
+                        .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                        .contentLength(contentLength)
+                        .body(resource);
+            }
+            HttpRange range = ranges.get(0);
+            long start = range.getRangeStart(contentLength);
+            long end = range.getRangeEnd(contentLength);
+            long regionLength = Math.min(CHUNK_SIZE, end - start + 1);
+            ResourceRegion region = new ResourceRegion(resource, start, regionLength);
+            return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
+                    .contentType(mediaType)
+                    .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                    .body(region);
+        } catch (IOException ex) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đọc luồng video ghi hình");
+        }
+    }
+
+    protected Path mergeSegments(UUID scheduleId, int versionNo, Path tmpDir, List<Path> segments) throws IOException {
+        String baseName = versionNo <= 1 ? scheduleId.toString() : scheduleId + "-v" + versionNo;
+        Path mp4Output = recordingRoot.resolve(baseName + ".mp4").normalize();
+        try {
+            runFfmpegMerge(tmpDir, segments, mp4Output);
+            return mp4Output;
+        } catch (IOException | InterruptedException ex) {
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            log.warn("FFmpeg merge unavailable/failed for schedule {}: {}", scheduleId, ex.getMessage());
+            if (segments.size() == 1) {
+                Path webmFallback = recordingRoot.resolve(baseName + ".webm").normalize();
+                Files.copy(segments.get(0), webmFallback, StandardCopyOption.REPLACE_EXISTING);
+                return webmFallback;
+            }
+            throw new ApiException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Máy chủ chưa cài đặt FFmpeg để ghép nhiều đoạn video phỏng vấn",
+                    "FFMPEG_UNAVAILABLE");
+        }
+    }
+
+    private String resolveFfmpegExecutable() {
+        if (StringUtils.hasText(ffmpegPath) && !"ffmpeg".equalsIgnoreCase(ffmpegPath.trim())) {
+            return ffmpegPath;
+        }
+        String localAppData = System.getenv("LOCALAPPDATA");
+        if (StringUtils.hasText(localAppData)) {
+            Path wingetLink = Path.of(localAppData, "Microsoft", "WinGet", "Links", "ffmpeg.exe");
+            if (Files.isRegularFile(wingetLink)) {
+                return wingetLink.toAbsolutePath().toString();
+            }
+            Path wingetPackages = Path.of(localAppData, "Microsoft", "WinGet", "Packages");
+            if (Files.isDirectory(wingetPackages)) {
+                try (Stream<Path> walk = Files.walk(wingetPackages, 4)) {
+                    var found = walk
+                            .filter(Files::isRegularFile)
+                            .filter(p -> "ffmpeg.exe".equalsIgnoreCase(p.getFileName().toString()))
+                            .findFirst();
+                    if (found.isPresent()) {
+                        return found.get().toAbsolutePath().toString();
+                    }
+                } catch (IOException ignored) {
+                    // Fallback to default ffmpegPath
+                }
+            }
+        }
+        Path systemFfmpeg = Path.of("C:\\ffmpeg\\bin\\ffmpeg.exe");
+        if (Files.isRegularFile(systemFfmpeg)) {
+            return systemFfmpeg.toAbsolutePath().toString();
+        }
+        return ffmpegPath;
+    }
+
+    protected void runFfmpegMerge(Path tmpDir, List<Path> segments, Path outputMp4)
+            throws IOException, InterruptedException {
+        String ffmpegBin = resolveFfmpegExecutable();
+        List<String> command;
+        if (segments.size() == 1) {
+            command = List.of(
+                    ffmpegBin,
+                    "-y",
+                    "-i", segments.get(0).toAbsolutePath().toString(),
+                    "-c:v", "libx264",
+                    "-preset", "veryfast",
+                    "-crf", "23",
+                    "-c:a", "aac",
+                    "-movflags", "+faststart",
+                    outputMp4.toAbsolutePath().toString());
+        } else {
+            Path concatList = tmpDir.resolve("concat.txt");
+            StringBuilder sb = new StringBuilder();
+            for (Path seg : segments) {
+                String escaped = seg.toAbsolutePath().toString().replace("'", "'\\''");
+                sb.append("file '").append(escaped).append("'\n");
+            }
+            Files.writeString(concatList, sb.toString(), StandardCharsets.UTF_8);
+            command = List.of(
+                    ffmpegBin,
+                    "-y",
+                    "-f", "concat",
+                    "-safe", "0",
+                    "-i", concatList.toAbsolutePath().toString(),
+                    "-c:v", "libx264",
+                    "-preset", "veryfast",
+                    "-crf", "23",
+                    "-c:a", "aac",
+                    "-movflags", "+faststart",
+                    outputMp4.toAbsolutePath().toString());
+        }
+
+        ProcessBuilder pb = new ProcessBuilder(command);
+        pb.redirectErrorStream(true);
+        Process process = pb.start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        boolean finished = process.waitFor(FFMPEG_TIMEOUT_MINUTES, TimeUnit.MINUTES);
+        if (!finished) {
+            process.destroyForcibly();
+            throw new IOException("FFmpeg timed out while merging interview recording");
+        }
+        if (process.exitValue() != 0 || !Files.isRegularFile(outputMp4)) {
+            throw new IOException("FFmpeg failed (exit=" + process.exitValue() + "): " + output);
+        }
+    }
+
+    private InterviewSchedule authorizeRecordingStream(UUID scheduleId, UserPrincipal actor, String streamToken) {
+        if (actor != null) {
+            return requireCompanyHrSchedule(scheduleId, actor);
+        }
+        if (tokenService != null && StringUtils.hasText(streamToken)) {
+            try {
+                var payload = tokenService.parseRecordingStreamToken(streamToken);
+                InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
+                UUID companyId = schedule.getRound().getRecruitment().getCompany_id();
+                if (scheduleId.equals(payload.scheduleId()) && companyId.equals(payload.companyId())) {
+                    return schedule;
+                }
+            } catch (Exception ex) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Liên kết phát video không hợp lệ hoặc đã hết hạn");
+            }
+        }
+        throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ HR thuộc doanh nghiệp mới có quyền truy cập video phỏng vấn");
+    }
+
+    private InterviewSchedule requireCompanyHrSchedule(UUID scheduleId, UserPrincipal actor) {
+        if (actor == null || !"HR".equals(actor.role()) || actor.companyId() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ HR thuộc doanh nghiệp mới có quyền truy cập video phỏng vấn");
+        }
+        InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
+        UUID companyId = schedule.getRound().getRecruitment().getCompany_id();
+        if (!actor.companyId().equals(companyId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập video phỏng vấn của công ty khác");
+        }
+        return schedule;
+    }
+
+    private Path resolveScheduleTmpDir(UUID scheduleId) {
+        return recordingRoot.resolve("tmp").resolve(scheduleId.toString()).normalize();
+    }
+
+    private List<Path> listSegmentFiles(Path tmpDir) throws IOException {
+        if (!Files.isDirectory(tmpDir)) {
+            return List.of();
+        }
+        try (Stream<Path> stream = Files.list(tmpDir)) {
+            return stream
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().startsWith("segment-")
+                            && p.getFileName().toString().endsWith(".webm"))
+                    .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                    .toList();
+        }
+    }
+
+    private void deleteDirectoryQuietly(Path dir) {
+        if (!Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ex) {
+                    throw new UncheckedIOException(ex);
+                }
+            });
+        } catch (IOException | UncheckedIOException ex) {
+            log.debug("Could not clean temporary recording directory {}: {}", dir, ex.getMessage());
+        }
+    }
+}

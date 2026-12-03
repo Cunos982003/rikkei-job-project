@@ -111,6 +111,9 @@ function RoundEvaluationForm({
     onSuccess: () => {
       toast.success("Đã lưu kết quả chấm điểm phỏng vấn");
       void queryClient.invalidateQueries({ queryKey: ["recruitment", recruitmentId] });
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
       void queryClient.invalidateQueries({ queryKey: ["company-interviews"] });
       void queryClient.invalidateQueries({ queryKey: ["company-interview-invitations"] });
       onClose();
