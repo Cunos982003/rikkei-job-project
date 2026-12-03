@@ -1,3 +1,14 @@
+FROM eclipse-temurin:17-jdk-jammy AS build
+WORKDIR /workspace
+COPY backend/job-service/ ./
+RUN set -eux; \
+    sed -i 's/\r$//' gradlew; \
+    chmod +x gradlew; \
+    ./gradlew --no-daemon clean bootJar -x test; \
+    jar="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' | head -n 1)"; \
+    test -n "$jar"; \
+    cp "$jar" /workspace/app.jar
+
 FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
 RUN apt-get update \
@@ -6,7 +17,7 @@ RUN apt-get update \
     && groupadd --system app \
     && useradd --system --gid app --create-home app \
     && chown -R app:app /app
-COPY --chown=app:app backend/job-service/job-service-0.0.1-SNAPSHOT.jar ./app.jar
+COPY --from=build --chown=app:app /workspace/app.jar ./app.jar
 USER app
 HEALTHCHECK --interval=30s \
     --timeout=5s \
