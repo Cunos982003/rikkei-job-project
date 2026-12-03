@@ -88,8 +88,12 @@ public class MinioFileUploadService {
 
         log.debug("Deleting file from MinIO. Input: {}, After stripping prefixes: {}", storedName, objectName);
 
-        // Validate the object name (UUID + extension) - accept both 32-char (no hyphens) and 36-char (with hyphens)
-        if (!objectName.matches("([0-9a-fA-F]{32}|[0-9a-fA-F-]{36})\\.(jpg|png)")) {
+        // Validate the object name:
+        // - Portfolio images: UUID + .jpg|.png (32-char no hyphens or 36-char with hyphens)
+        // - CV PDFs: cvs/ + UUID + .pdf (36-char with hyphens)
+        boolean isPortfolioImage = objectName.matches("([0-9a-fA-F]{32}|[0-9a-fA-F-]{36})\\.(jpg|png)");
+        boolean isCvPdf = objectName.matches("cvs/[0-9a-fA-F-]{36}\\.pdf");
+        if (!isPortfolioImage && !isCvPdf) {
             log.warn("Invalid filename format: {}", objectName);
             throw new InvalidFileException("Tên tệp không hợp lệ: " + objectName);
         }

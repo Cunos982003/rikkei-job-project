@@ -91,7 +91,10 @@ class OfferServiceTest {
         candidatePrincipal = new UserPrincipal(CANDIDATE_ID, "CANDIDATE", null, "candidate1@rikkeijobs.test");
         otherCandidatePrincipal = new UserPrincipal(OTHER_CANDIDATE_ID, "CANDIDATE", null, "candidate2@rikkeijobs.test");
 
-        when(jobServiceClient.getJob(JOB_ID, AUTH))
+        // Mock both getJob overloads - service calls the 3-param version which calls 4-param with null auth
+        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR"))
+                .thenReturn(new JobServiceClient.JobDetails("APPROVED", null, COMPANY_ID, List.of("hr1@rikkeijobs.test"), "Công ty Cổ phần Rikkeisoft"));
+        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR", AUTH))
                 .thenReturn(new JobServiceClient.JobDetails("APPROVED", null, COMPANY_ID, List.of("hr1@rikkeijobs.test"), "Công ty Cổ phần Rikkeisoft"));
         when(recruitmentRepository.save(any(Recruitment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(offerRepository.save(any(Offer.class))).thenAnswer(inv -> {
@@ -112,7 +115,7 @@ class OfferServiceTest {
         when(recruitmentRepository.findById(rec.getId())).thenReturn(Optional.of(rec));
         when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(rec.getId())).thenReturn(List.of());
 
-        assertThatThrownBy(() -> offerService.sendOffer(rec.getId(), validSendRequest(), hrPrincipal, AUTH))
+        assertThatThrownBy(() -> offerService.sendOffer(rec.getId(), validSendRequest(), hrPrincipal, AUTH, HR_ID.toString(), "HR"))
                 .isInstanceOf(ApiException.class)
                 .extracting("status")
                 .isEqualTo(HttpStatus.CONFLICT);
@@ -125,7 +128,7 @@ class OfferServiceTest {
         when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(rec.getId()))
                 .thenReturn(List.of(round(rec, 1, InterviewRoundResult.PASS), round(rec, 2, InterviewRoundResult.FAIL)));
 
-        assertThatThrownBy(() -> offerService.sendOffer(rec.getId(), validSendRequest(), hrPrincipal, AUTH))
+        assertThatThrownBy(() -> offerService.sendOffer(rec.getId(), validSendRequest(), hrPrincipal, AUTH, HR_ID.toString(), "HR"))
                 .isInstanceOf(ApiException.class)
                 .extracting("status")
                 .isEqualTo(HttpStatus.CONFLICT);
@@ -136,7 +139,7 @@ class OfferServiceTest {
         Recruitment rec = recruitment(RecruitmentStatus.SCREENING);
         when(recruitmentRepository.findById(rec.getId())).thenReturn(Optional.of(rec));
 
-        assertThatThrownBy(() -> offerService.sendOffer(rec.getId(), validSendRequest(), hrPrincipal, AUTH))
+        assertThatThrownBy(() -> offerService.sendOffer(rec.getId(), validSendRequest(), hrPrincipal, AUTH, HR_ID.toString(), "HR"))
                 .isInstanceOf(ApiException.class)
                 .extracting("status")
                 .isEqualTo(HttpStatus.CONFLICT);
@@ -150,7 +153,7 @@ class OfferServiceTest {
                 .thenReturn(List.of(round(rec, 1, InterviewRoundResult.PASS)));
         when(offerRepository.existsByRecruitment_Id(rec.getId())).thenReturn(false);
 
-        var response = offerService.sendOffer(rec.getId(), validSendRequest(), hrPrincipal, AUTH);
+        var response = offerService.sendOffer(rec.getId(), validSendRequest(), hrPrincipal, AUTH, HR_ID.toString(), "HR");
 
         assertThat(response.status()).isEqualTo(OfferStatus.SENT);
         assertThat(response.applicationStatus()).isEqualTo(RecruitmentStatus.OFFER);
@@ -251,10 +254,10 @@ class OfferServiceTest {
         when(offerRepository.findByRecruitment_Id(rec.getId())).thenReturn(Optional.of(offer));
         when(employmentRecordRepository.findByApplicationId(rec.getId())).thenReturn(Optional.of(emp));
 
-        var result = offerService.confirmOnboard(rec.getId(), hrPrincipal, AUTH);
+        var result = offerService.confirmOnboard(rec.getId(), hrPrincipal, AUTH, HR_ID.toString(), "HR");
         assertThat(result.confirmedAt()).isEqualTo(FIXED_NOW);
 
-        assertThatThrownBy(() -> offerService.confirmOnboard(rec.getId(), hrPrincipal, AUTH))
+        assertThatThrownBy(() -> offerService.confirmOnboard(rec.getId(), hrPrincipal, AUTH, HR_ID.toString(), "HR"))
                 .isInstanceOf(ApiException.class)
                 .extracting("status", "code")
                 .containsExactly(HttpStatus.CONFLICT, "ALREADY_CONFIRMED");

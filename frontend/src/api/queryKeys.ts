@@ -111,3 +111,13 @@ export const jobCandidateKeys = {
   invitations: (jobId: string) => [...jobCandidateKeys.all, "invitations", jobId] as const,
   candidateInvitations: () => [...jobCandidateKeys.all, "candidate-invitations"] as const,
 };
+
+/**
+ * Query Keys for Recruitment Kanban Board (UT-04)
+ */
+export const boardKeys = {
+  all: ["board"] as const,
+  detail: (jobId: string) => [...boardKeys.all, "detail", jobId] as const,
+  filters: (jobId: string, params?: Record<string, unknown>) =>
+    [...boardKeys.all, "filters", jobId, params ?? {}] as const,
+};

@@ -66,36 +66,42 @@ class RecruitmentControllerTest {
 
     @Test
     void allowsStaffReadButDeniesStaffMutation() throws Exception {
-        when(recruitmentService.getReviewDetails(eq(RECRUITMENT_ID), any(UserPrincipal.class), anyString()))
+        when(recruitmentService.getReviewDetails(eq(RECRUITMENT_ID), any(), anyString(), anyString(), anyString()))
                 .thenReturn(reviewDetails());
 
         mockMvc.perform(get("/api/v1/recruitments/{id}", RECRUITMENT_ID)
-                        .header(HttpHeaders.AUTHORIZATION, bearer("STAFF")))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(USER_ID, "STAFF", COMPANY_ID, "staff@example.test"))
+                        .header("X-User-Id", USER_ID.toString())
+                        .header("X-User-Role", "STAFF"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.candidateId").value(USER_ID.toString()))
                 .andExpect(jsonPath("$.data.score").value(91.0));
 
         mockMvc.perform(post("/api/v1/recruitments/{id}/transition", RECRUITMENT_ID)
-                        .header(HttpHeaders.AUTHORIZATION, bearer("STAFF"))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(USER_ID, "STAFF", COMPANY_ID, "staff@example.test"))
+                        .header("X-User-Id", USER_ID.toString())
+                        .header("X-User-Role", "STAFF")
                         .contentType("application/json")
                         .content("{\"toStatus\":\"REJECTED\",\"note\":\"reviewed\"}"))
                 .andExpect(status().isForbidden());
 
-        verify(recruitmentService, never()).transition(any(), any(), any(), anyString());
+        verify(recruitmentService, never()).transition(any(), any(), any(), anyString(), anyString(), anyString());
     }
 
     @Test
     void returnsInvalidTransitionCode() throws Exception {
         when(recruitmentService.transition(
-                eq(RECRUITMENT_ID), any(), any(UserPrincipal.class), anyString()))
+                eq(RECRUITMENT_ID), any(), any(), anyString(), anyString(), anyString()))
                 .thenThrow(new ApiException(
                         org.springframework.http.HttpStatus.CONFLICT,
                         "This recruitment status transition is not allowed",
                         "INVALID_TRANSITION"));
 
         mockMvc.perform(post("/api/v1/recruitments/{id}/transition", RECRUITMENT_ID)
-                        .header(HttpHeaders.AUTHORIZATION, bearer("HR"))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(USER_ID, "HR", COMPANY_ID, "hr@example.test"))
+                        .header("X-User-Id", USER_ID.toString())
+                        .header("X-User-Role", "HR")
                         .contentType("application/json")
                         .content("{\"toStatus\":\"HIRED\",\"note\":\"invalid edge\"}"))
                 .andExpect(status().isConflict())
@@ -105,7 +111,7 @@ class RecruitmentControllerTest {
     @Test
     void allowsCandidateApplyAliasWithoutCvId() throws Exception {
         UUID jobId = UUID.randomUUID();
-        when(recruitmentService.recruit(eq(jobId), any(), any(UserPrincipal.class), anyString()))
+        when(recruitmentService.recruit(eq(jobId), any(), any(), anyString(), anyString(), anyString()))
                 .thenReturn(new RecruitmentSummary(
                         RECRUITMENT_ID,
                         jobId,
@@ -117,7 +123,9 @@ class RecruitmentControllerTest {
                         LocalDateTime.now()));
 
         mockMvc.perform(post("/api/v1/jobs/{id}/apply", jobId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer("CANDIDATE"))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(USER_ID, "CANDIDATE", null, "candidate@example.test"))
+                        .header("X-User-Id", USER_ID.toString())
+                        .header("X-User-Role", "CANDIDATE")
                         .contentType("application/json")
                         .content("{}"))
                 .andExpect(status().isCreated())
@@ -145,14 +153,15 @@ class RecruitmentControllerTest {
                 List.of());
     }
 
-    private String bearer(String role) {
-        String token = Jwts.builder()
-                .claim("userId", USER_ID.toString())
+    private String bearer(UUID userId, String role, UUID companyId, String email) {
+        var builder = Jwts.builder()
+                .subject(userId.toString())
+                .claim("userId", userId.toString())
                 .claim("role", role)
-                .claim("companyId", COMPANY_ID.toString())
-                .claim("email", "reviewer@example.test")
-                .signWith(Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8)))
-                .compact();
-        return "Bearer " + token;
+                .claim("email", email);
+        if (companyId != null) {
+            builder.claim("companyId", companyId.toString());
+        }
+        return "Bearer " + builder.signWith(Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8))).compact();
     }
 }
