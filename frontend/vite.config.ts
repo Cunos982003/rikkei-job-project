@@ -121,7 +121,11 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_JOB_SERVICE_URL || 'http://localhost:8085',
           changeOrigin: true
         },
-        '^/api/v1/jobs(?!/[^/?]+/(?:recruit|apply))(/|\\?|$)': {
+        '^/api/v1/jobs/[^/]+/board(/|\\?|$)': {
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
+          changeOrigin: true
+        },
+        '^/api/v1/jobs(?!/[^/?]+/(?:recruit|apply|board))(/|\\?|$)': {
           target: env.VITE_JOB_SERVICE_URL || 'http://localhost:8085',
           changeOrigin: true
         },

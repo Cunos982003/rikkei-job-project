@@ -1,12 +1,20 @@
 -- V14: Seed Jobs for HR Users
 -- Jobs for companies created in V10__seed_companies.sql
+-- Updated to match actual database schema
 
-INSERT INTO jobs (id, company_id, title, position, level, type, quantity, city, address, work_mode, salary_min, salary_max, description, requirements, benefits, deadline, status, created_by, created_at, updated_at)
+INSERT INTO jobs (
+    id, company_id, category_id, location_id, title, position, level, type, quantity,
+    city, address, work_mode, salary_min, salary_max, description, requirements, benefits,
+    deadline, status, created_by, created_at, updated_at,
+    experience_level, job_type, work_location, expires_at
+)
 VALUES
     -- Rikkei Education (hr1, hr2, ducanhn2810@gmail.com)
     (
         'a0000000-0000-0000-0000-000000000001',
         '11111111-1111-4111-8111-111111111111',
+        NULL, -- category_id
+        NULL, -- location_id
         'Java Backend Developer',
         'Backend Developer',
         'SENIOR',
@@ -24,11 +32,17 @@ VALUES
         'APPROVED',
         'system',
         NOW() - interval '10 days',
-        NOW() - interval '10 days'
+        NOW() - interval '10 days',
+        'SENIOR', -- experience_level (FRESHER, JUNIOR, MIDDLE, SENIOR)
+        'FULL_TIME', -- job_type (FULL_TIME, PART_TIME, INTERNSHIP, REMOTE)
+        'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
+        CURRENT_DATE + interval '60 days' -- expires_at
     ),
     (
         'a0000000-0000-0000-0000-000000000002',
         '11111111-1111-4111-8111-111111111111',
+        NULL, -- category_id
+        NULL, -- location_id
         'Frontend React Developer',
         'Frontend Developer',
         'MIDDLE',
@@ -46,11 +60,17 @@ VALUES
         'APPROVED',
         'system',
         NOW() - interval '5 days',
-        NOW() - interval '5 days'
+        NOW() - interval '5 days',
+        'MIDDLE', -- experience_level
+        'FULL_TIME', -- job_type
+        'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
+        CURRENT_DATE + interval '45 days' -- expires_at
     ),
     (
         'a0000000-0000-0000-0000-000000000003',
         '11111111-1111-4111-8111-111111111111',
+        NULL, -- category_id
+        NULL, -- location_id
         'DevOps Engineer',
         'DevOps Engineer',
         'SENIOR',
@@ -68,12 +88,18 @@ VALUES
         'PENDING',
         'system',
         NOW() - interval '2 days',
-        NOW() - interval '2 days'
+        NOW() - interval '2 days',
+        'SENIOR', -- experience_level
+        'FULL_TIME', -- job_type
+        'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
+        CURRENT_DATE + interval '30 days' -- expires_at
     ),
     -- Rikkei Technology (hr3)
     (
         'b0000000-0000-0000-0000-000000000001',
         '22222222-2222-4222-8222-222222222222',
+        NULL, -- category_id
+        NULL, -- location_id
         'Fullstack Developer (Java/React)',
         'Fullstack Developer',
         'SENIOR',
@@ -91,11 +117,17 @@ VALUES
         'APPROVED',
         'system',
         NOW() - interval '15 days',
-        NOW() - interval '15 days'
+        NOW() - interval '15 days',
+        'SENIOR', -- experience_level
+        'FULL_TIME', -- job_type
+        'Tầng 5, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
+        CURRENT_DATE + interval '60 days' -- expires_at
     ),
     (
         'b0000000-0000-0000-0000-000000000002',
         '22222222-2222-4222-8222-222222222222',
+        NULL, -- category_id
+        NULL, -- location_id
         'QA Automation Engineer',
         'QA Engineer',
         'MIDDLE',
@@ -113,12 +145,18 @@ VALUES
         'APPROVED',
         'system',
         NOW() - interval '8 days',
-        NOW() - interval '8 days'
+        NOW() - interval '8 days',
+        'MIDDLE', -- experience_level
+        'FULL_TIME', -- job_type
+        'Tầng 5, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
+        CURRENT_DATE + interval '45 days' -- expires_at
     ),
     -- Rikkei Solutions (hr4)
     (
         'c0000000-0000-0000-0000-000000000001',
         '33333333-3333-4333-8333-333333333333',
+        NULL, -- category_id
+        NULL, -- location_id
         'Business Analyst',
         'Business Analyst',
         'MIDDLE',
@@ -136,12 +174,18 @@ VALUES
         'APPROVED',
         'system',
         NOW() - interval '12 days',
-        NOW() - interval '12 days'
+        NOW() - interval '12 days',
+        'MIDDLE', -- experience_level
+        'FULL_TIME', -- job_type
+        'Tầng 4, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
+        CURRENT_DATE + interval '30 days' -- expires_at
     ),
     -- Rikkei Digital (hr5)
     (
         'd0000000-0000-0000-0000-000000000001',
         '44444444-4444-4444-8444-444444444444',
+        NULL, -- category_id
+        NULL, -- location_id
         'Digital Marketing Specialist',
         'Marketing Specialist',
         'JUNIOR',
@@ -159,12 +203,18 @@ VALUES
         'APPROVED',
         'system',
         NOW() - interval '20 days',
-        NOW() - interval '20 days'
+        NOW() - interval '20 days',
+        'JUNIOR', -- experience_level
+        'FULL_TIME', -- job_type
+        'Tầng 3, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
+        CURRENT_DATE + interval '60 days' -- expires_at
     ),
     -- Rikkei Academy (hr5)
     (
         'e0000000-0000-0000-0000-000000000001',
         '55555555-5555-4555-8555-555555555555',
+        NULL, -- category_id
+        NULL, -- location_id
         'IT Trainer (Java/Python)',
         'Trainer',
         'SENIOR',
@@ -182,7 +232,11 @@ VALUES
         'APPROVED',
         'system',
         NOW() - interval '25 days',
-        NOW() - interval '25 days'
+        NOW() - interval '25 days',
+        'SENIOR', -- experience_level
+        'FULL_TIME', -- job_type
+        'Tầng 2, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
+        CURRENT_DATE + interval '45 days' -- expires_at
     )
 ON CONFLICT (id) DO UPDATE SET
     title = EXCLUDED.title,
@@ -200,4 +254,8 @@ ON CONFLICT (id) DO UPDATE SET
     benefits = EXCLUDED.benefits,
     deadline = EXCLUDED.deadline,
     status = EXCLUDED.status,
+    experience_level = EXCLUDED.experience_level,
+    job_type = EXCLUDED.job_type,
+    work_location = EXCLUDED.work_location,
+    expires_at = EXCLUDED.expires_at,
     updated_at = NOW();

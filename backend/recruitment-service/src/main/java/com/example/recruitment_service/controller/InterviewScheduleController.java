@@ -50,9 +50,10 @@ public class InterviewScheduleController {
             @RequestBody List<InterviewSlotInput> slots,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant responseDeadline,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        List<InterviewSlotResponse> created =
-                interviewScheduleService.proposeSlots(roundId, slots, responseDeadline, actor, authorization);
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+        List<InterviewSlotResponse> created = interviewScheduleService.proposeSlots(roundId, slots, responseDeadline, actor, authorization, userId, userRole);
         return ResponseEntity.status(201).body(ApiResponse.created("Đề xuất khung giờ phỏng vấn thành công", created));
     }
 
@@ -60,8 +61,10 @@ public class InterviewScheduleController {
     public ResponseEntity<ApiResponse<List<InterviewSlotResponse>>> listRoundSlots(
             @PathVariable UUID roundId,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        List<InterviewSlotResponse> slots = interviewScheduleService.listRoundSlots(roundId, actor, authorization);
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+        List<InterviewSlotResponse> slots = interviewScheduleService.listRoundSlots(roundId, actor, authorization, userId, userRole);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách khung giờ phỏng vấn thành công", slots));
     }
 
@@ -71,9 +74,10 @@ public class InterviewScheduleController {
             @RequestBody List<InterviewSlotInput> slots,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant responseDeadline,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        RescheduleResponse response =
-                interviewScheduleService.reschedule(roundId, slots, responseDeadline, actor, authorization);
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+        RescheduleResponse response = interviewScheduleService.reschedule(roundId, slots, responseDeadline, actor, authorization, userId, userRole);
         return ResponseEntity.ok(ApiResponse.success("Đổi lịch phỏng vấn thành công", response));
     }
 
@@ -89,9 +93,11 @@ public class InterviewScheduleController {
             @PathVariable UUID roundId,
             @Valid @RequestBody PickInterviewSlotRequest request,
             @AuthenticationPrincipal UserPrincipal candidate,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
         InterviewScheduleResponse schedule =
-                interviewScheduleService.pickSlot(roundId, request.slotId(), candidate, authorization);
+                interviewScheduleService.pickSlot(roundId, request.slotId(), candidate, authorization, userId, userRole);
         return ResponseEntity.ok(ApiResponse.success("Xác nhận lịch phỏng vấn thành công", schedule));
     }
 

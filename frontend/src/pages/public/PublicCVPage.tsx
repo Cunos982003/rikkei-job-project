@@ -29,8 +29,6 @@ const SECTION_TYPES: { type: SectionType; label: string; icon: React.ReactNode }
   { type: "INTERNSHIP", label: "Thực tập", icon: <FileText className="h-4 w-4" /> },
 ];
 
-const SECTION_ORDER = ["SUMMARY", "SKILLS", "EDUCATION", "PROJECTS", "CERTIFICATES", "INTERNSHIP"] as const;
-
 function getSectionLabel(type: SectionType): string {
   return SECTION_TYPES.find(s => s.type === type)?.label || type;
 }
@@ -40,12 +38,7 @@ function getSectionIcon(type: SectionType): React.ReactNode {
 }
 
 function sortSections(sections: SectionPreviewData[]): SectionPreviewData[] {
-  return [...sections].sort((a, b) => {
-    const orderA = SECTION_ORDER.indexOf(a.sectionType);
-    const orderB = SECTION_ORDER.indexOf(b.sectionType);
-    if (orderA !== orderB) return orderA - orderB;
-    return a.sortOrder - b.sortOrder;
-  });
+  return [...sections].sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
 const renderSectionContent = (sectionPreview: SectionPreviewData) => {
@@ -102,12 +95,16 @@ const renderSectionContent = (sectionPreview: SectionPreviewData) => {
     case "SKILLS":
       return (
         <div className="flex flex-wrap gap-2">
-          {(data as SkillPreview[])?.map((skill, idx) => (
-            <Badge key={idx} variant={skill.verificationStatus === "Đã xác thực" ? "verified" : "outline"} size="sm" className="gap-1">
-              {skill.skillName}
-              <span className="text-xs">{skill.level}</span>
-            </Badge>
-          )) || <p className="text-xs text-muted">Chưa có kỹ năng nào</p>}
+          {(data as SkillPreview[])?.map((skill, idx) => {
+            const isVerified = skill.verifiedScore != null;
+            return (
+              <Badge key={idx} variant={isVerified ? "verified" : "outline"} size="sm" className="gap-1">
+                {skill.skillName}
+                <span className="text-xs">{skill.level}</span>
+                <span className="text-xs ml-1">{isVerified ? "Đã xác thực" : "Tự khai"}</span>
+              </Badge>
+            );
+          }) || <p className="text-xs text-muted">Chưa có kỹ năng nào</p>}
         </div>
       );
     case "INTERNSHIP":

@@ -19,6 +19,18 @@ spring:
       server:
         webmvc:
           routes:
+            - id: recruitment-board
+              uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/v1/jobs/*/board
+              filters: &cors-response-filters
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
+              order: -1
             - id: auth-scoped
               uri: ${GATEWAY_AUTH_URL:http://localhost:8081}
               predicates:
@@ -80,13 +92,7 @@ spring:
               uri: ${GATEWAY_AUTH_URL:http://localhost:8081}
               predicates:
                 - Path=/api/v1/auth/**,/auth/**
-              filters: &cors-response-filters
-                - RemoveResponseHeader=Access-Control-Allow-Origin
-                - RemoveResponseHeader=Access-Control-Allow-Credentials
-                - RemoveResponseHeader=Access-Control-Expose-Headers
-                - RemoveResponseHeader=Access-Control-Allow-Methods
-                - RemoveResponseHeader=Access-Control-Allow-Headers
-                - RemoveResponseHeader=Access-Control-Max-Age
+              filters: *cors-response-filters
             - id: ai-conversations-direct
               uri: ${GATEWAY_AI_URL:http://localhost:8090}
               predicates:
@@ -120,6 +126,7 @@ spring:
             - id: recruitment
               uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
               predicates:
+                - Path=/api/v1/jobs/*/recruit,/api/v1/jobs/*/board,/api/v1/me/recruitments,/api/v1/me/recruitments/**,/api/v1/recruitments/**,/api/v1/staff/recruitments/**,/api/v1/staff/applications/**,/api/v1/applications,/api/v1/applications/**,/api/v1/rounds/**,/api/v1/me/interviews,/api/v1/me/interviews/**,/api/v1/companies/me/interviews,/api/v1/hr/applications,/api/v1/hr/applications/**,/api/v1/me/offers,/api/v1/me/offers/**,/api/v1/me/employment-records
                 - Path=/api/v1/jobs/*/recruit,/api/v1/me/recruitments,/api/v1/me/recruitments/**,/api/v1/recruitments/**,/api/v1/staff/recruitments/**,/api/v1/staff/applications/**,/api/v1/applications,/api/v1/applications/**,/api/v1/rounds/**,/api/v1/interviews/**,/api/v1/me/interviews,/api/v1/me/interviews/**,/api/v1/companies/me/interviews,/api/v1/companies/me/interview-invitations,/api/v1/hr/applications,/api/v1/hr/applications/**,/api/v1/me/offers,/api/v1/me/offers/**,/api/v1/me/employment-records
               filters: *cors-response-filters
             - id: profile-skills

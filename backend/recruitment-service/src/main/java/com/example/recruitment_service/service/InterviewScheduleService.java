@@ -205,7 +205,7 @@ public class InterviewScheduleService {
             List<InterviewSlotInput> inputs,
             UserPrincipal actor,
             String authorization) {
-        return proposeSlots(roundId, inputs, null, actor, authorization);
+        return proposeSlots(roundId, inputs, null, actor, authorization, null, null);
     }
 
     @Transactional
@@ -214,8 +214,10 @@ public class InterviewScheduleService {
             List<InterviewSlotInput> inputs,
             Instant responseDeadline,
             UserPrincipal actor,
-            String authorization) {
-        InterviewRound round = getOwnedRoundForHr(roundId, actor, authorization);
+            String authorization,
+            String userId,
+            String userRole) {
+        InterviewRound round = getOwnedRoundForHr(roundId, actor, authorization, userId, userRole);
         ensureRecruitmentInInterview(round.getRecruitment());
         validateSlotInputs(inputs);
         Instant now = Instant.now(clock);
@@ -250,11 +252,13 @@ public class InterviewScheduleService {
     public List<InterviewSlotResponse> listRoundSlots(
             UUID roundId,
             UserPrincipal actor,
-            String authorization) {
+            String authorization,
+            String userId,
+            String userRole) {
         InterviewRound round = roundRepository.findById(roundId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
         if ("HR".equals(actor.role())) {
-            verifyHrOwnsRecruitment(round.getRecruitment(), actor, authorization);
+            verifyHrOwnsRecruitment(round.getRecruitment(), actor, authorization, userId, userRole);
         } else if (!"STAFF".equals(actor.role())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR or STAFF can view round slots");
         }
@@ -269,7 +273,7 @@ public class InterviewScheduleService {
             List<InterviewSlotInput> newInputs,
             UserPrincipal actor,
             String authorization) {
-        return reschedule(roundId, newInputs, null, actor, authorization);
+        return reschedule(roundId, newInputs, null, actor, authorization, null, null);
     }
 
     @Transactional
@@ -278,8 +282,10 @@ public class InterviewScheduleService {
             List<InterviewSlotInput> newInputs,
             Instant responseDeadline,
             UserPrincipal actor,
-            String authorization) {
-        InterviewRound round = getOwnedRoundForHr(roundId, actor, authorization);
+            String authorization,
+            String userId,
+            String userRole) {
+        InterviewRound round = getOwnedRoundForHr(roundId, actor, authorization, userId, userRole);
         ensureRecruitmentInInterview(round.getRecruitment());
         validateSlotInputs(newInputs);
         Instant now = Instant.now(clock);
@@ -389,7 +395,9 @@ public class InterviewScheduleService {
             UUID roundId,
             UUID slotId,
             UserPrincipal candidate,
-            String authorization) {
+            String authorization,
+            String userId,
+            String userRole) {
         if (!"CANDIDATE".equals(candidate.role())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only candidates can pick an interview slot");
         }
@@ -471,7 +479,7 @@ public class InterviewScheduleService {
             savedSchedule = scheduleRepository.save(savedSchedule);
         }
 
-        List<String> hrRecipients = resolveHrRecipients(round, recruitment, authorization);
+        List<String> hrRecipients = resolveHrRecipients(round, recruitment, authorization, userId, userRole);
         String externalMeetUrl = resolvePublicMeetUrl(meetUrl);
         String icsContent = IcsCalendarBuilder.buildInterviewInvite(
                 savedSchedule.getId(),
@@ -656,17 +664,17 @@ public class InterviewScheduleService {
                 schedule.getMeetUrl()));
     }
 
-    private InterviewRound getOwnedRoundForHr(UUID roundId, UserPrincipal actor, String authorization) {
+    private InterviewRound getOwnedRoundForHr(UUID roundId, UserPrincipal actor, String authorization, String userId, String userRole) {
         if (!"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR with a valid company can manage interview slots");
         }
         InterviewRound round = roundRepository.findById(roundId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
-        verifyHrOwnsRecruitment(round.getRecruitment(), actor, authorization);
+        verifyHrOwnsRecruitment(round.getRecruitment(), actor, authorization, userId, userRole);
         return round;
     }
 
-    private void verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor, String authorization) {
+    private void verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor, String authorization, String userId, String userRole) {
         if (actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
         }
@@ -676,7 +684,7 @@ public class InterviewScheduleService {
             }
             return;
         }
-        var job = jobServiceClient.getJob(recruitment.getJob_id(), authorization);
+        var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
         if (!actor.companyId().equals(job.companyId())) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Interview round not found");
         }
@@ -817,14 +825,14 @@ public class InterviewScheduleService {
         }
     }
 
-    private List<String> resolveHrRecipients(InterviewRound round, Recruitment recruitment, String authorization) {
+    private List<String> resolveHrRecipients(InterviewRound round, Recruitment recruitment, String authorization, String userId, String userRole) {
         Set<String> emails = new LinkedHashSet<>();
         if (StringUtils.hasText(round.getInterviewerEmail())) {
             emails.add(round.getInterviewerEmail().trim());
         }
         try {
             if (StringUtils.hasText(authorization)) {
-                var job = jobServiceClient.getJob(recruitment.getJob_id(), authorization);
+                var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
                 if (job.hrEmails() != null) {
                     for (String email : job.hrEmails()) {
                         if (StringUtils.hasText(email)) {

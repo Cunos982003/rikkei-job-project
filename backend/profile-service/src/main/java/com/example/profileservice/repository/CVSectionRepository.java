@@ -30,4 +30,11 @@ public interface CVSectionRepository extends JpaRepository<CVSection, UUID> {
     @Transactional
     @Query("DELETE FROM CVSection s WHERE s.cv.id = :cvId")
     void deleteByCvId(@Param("cvId") UUID cvId);
+
+    /**
+     * Find maximum sortOrder for sections in a CV.
+     * Used to assign sortOrder to new sections (max + 1).
+     */
+    @Query("SELECT MAX(s.sortOrder) FROM CVSection s WHERE s.cv.id = :cvId")
+    Optional<Integer> findMaxSortOrderByCvId(@Param("cvId") UUID cvId);
 }
