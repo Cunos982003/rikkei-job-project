@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Mail,
   BarChart3, // <-- BỔ SUNG ICON BÁO CÁO
+  History,
 } from "lucide-react";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useUiStore } from "../../store/useUiStore";
@@ -63,6 +64,7 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
       { title: "Đơn ứng tuyển", path: "/hr/applications", icon: FileText },
       { title: "Tìm kiếm ứng viên", path: "/hr/candidates", icon: Users },
       { title: "Phỏng vấn & Offer", path: "/hr/interviews", icon: CalendarCheck },
+      { title: "Lịch sử phỏng vấn", path: "/hr/interview-history", icon: History },
       { title: "Thực tập IOC", path: "/hr/ioc", icon: Layers },
       { title: "Tổng quan JD", path: "/hr/jobs/overview", icon: Briefcase },
 

@@ -73,6 +73,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   const [participatedPeers, setParticipatedPeers] = useState<RoomPeerInfo[]>([]);
   const [waitingPeers, setWaitingPeers] = useState<RoomPeerInfo[]>([]);
   const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([]);
+  const [roomRecordingActive, setRoomRecordingActive] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -348,6 +349,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
           setSelfPeerId((data.selfPeerId as string) ?? null);
           const waiting = (data.waitingPeers as RoomPeerInfo[]) ?? [];
           setWaitingPeers(waiting);
+          setRoomRecordingActive(Boolean(data.recordingActive));
 
           if (status === "ADMITTED") {
             setRoomPhase("in_room");
@@ -366,6 +368,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
           setStatusReason(null);
           setSelfPeerId((data.selfPeerId as string) ?? null);
           setRoomPhase("in_room");
+          setRoomRecordingActive(Boolean(data.recordingActive));
           toast.success("Nhà tuyển dụng đã duyệt bạn vào phòng phỏng vấn");
           const admitted = (data.admittedPeers as RoomPeerInfo[]) ?? [];
           recordParticipatedPeers(admitted);
@@ -516,6 +519,11 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
             sentAt: (data.sentAt as string) || new Date().toISOString(),
           };
           setChatMessages((prev) => [...prev, chatMsg]);
+          break;
+        }
+
+        case "RECORDING_STATE": {
+          setRoomRecordingActive(Boolean(data.recordingActive));
           break;
         }
 
@@ -687,6 +695,14 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     [sendSignal]
   );
 
+  const sendRecordingState = useCallback(
+    (recordingActive: boolean) => {
+      setRoomRecordingActive(recordingActive);
+      sendSignal({ type: "RECORDING_STATE", recordingActive });
+    },
+    [sendSignal]
+  );
+
   const leaveRoom = useCallback(() => {
     closeAllPeerConnections();
     if (wsRef.current) {
@@ -733,6 +749,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     participatedPeers,
     waitingPeers,
     chatMessages,
+    roomRecordingActive,
     initPreviewDevices,
     joinRoom,
     toggleMic,
@@ -743,6 +760,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     rejectParticipant,
     moveToWaiting,
     sendChatMessage,
+    sendRecordingState,
     leaveRoom,
     endRoomForAll,
   };
