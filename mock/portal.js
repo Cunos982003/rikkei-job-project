@@ -4,6 +4,7 @@
  */
 
 function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
+  const resolvedFrontendBaseUrl = (frontendBaseUrl || 'http://localhost:5173').replace(/\/+$/, '');
   const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '');
   const students = lmsData.students || {};
   const studentsJson = JSON.stringify(students).replace(/</g, '\\u003c');
@@ -100,9 +101,9 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
           <span>LMS Mock Server Online</span>
         </div>
 
-        <a href="http://localhost:5173" target="_blank" rel="noopener noreferrer" 
+        <a href="${resolvedFrontendBaseUrl}" target="_blank" rel="noopener noreferrer" 
            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-all shadow-xs">
-          <span>Mở Rikkei Jobs (:5173)</span>
+          <span>Mở Rikkei Jobs</span>
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
           </svg>
@@ -471,7 +472,7 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
           <p class="leading-relaxed">
             - Endpoint cấp vé: <code class="code-font bg-slate-100 px-1 py-0.5 rounded text-slate-800">POST /lms/sso/tickets</code><br>
             - Endpoint backend xác thực: <code class="code-font bg-slate-100 px-1 py-0.5 rounded text-slate-800">POST /lms/sso/verify</code><br>
-            - Frontend Rikkei Jobs: <a href="http://localhost:5173/login" target="_blank" class="text-rose-600 hover:underline font-semibold">http://localhost:5173/login</a>
+            - Frontend Rikkei Jobs: <a href="${resolvedFrontendBaseUrl}/login" target="_blank" class="text-rose-600 hover:underline font-semibold">${resolvedFrontendBaseUrl}/login</a>
           </p>
         </div>
 

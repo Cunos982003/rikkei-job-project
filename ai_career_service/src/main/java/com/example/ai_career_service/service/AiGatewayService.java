@@ -80,6 +80,17 @@ public class AiGatewayService {
             String userPrompt,
             Integer maxTokensOverride,
             boolean consumeQuota) {
+        return execute(userId, feature, systemPrompt, userPrompt, maxTokensOverride, consumeQuota, null);
+    }
+
+    public AiExecutionOutcome execute(
+            UUID userId,
+            AiFeature feature,
+            String systemPrompt,
+            String userPrompt,
+            Integer maxTokensOverride,
+            boolean consumeQuota,
+            Integer timeoutSeconds) {
         AiConfig config = aiConfigService.getCurrentConfig();
         String maskedSystem = AiPiiMasker.mask(systemPrompt);
         String maskedUser = AiPiiMasker.mask(userPrompt);
@@ -126,7 +137,8 @@ public class AiGatewayService {
         AiExecutionOptions options = new AiExecutionOptions(
                 config.getModel(),
                 config.getTemperature(),
-                resolvedMaxTokens);
+                resolvedMaxTokens,
+                timeoutSeconds);
 
         try {
             AIProvider provider = providerRegistry.get(config.getProvider());

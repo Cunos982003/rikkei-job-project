@@ -45,7 +45,7 @@ public class ClaudeProvider extends AbstractHttpAIProvider {
         }
         body.put("messages", List.of(Map.of("role", "user", "content", userPrompt)));
 
-        return chatRequestBuilder(endpoint())
+        return chatRequestBuilder(endpoint(), options)
                 .header("x-api-key", apiKey())
                 .header("anthropic-version", "2023-06-01")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(json(body)))

@@ -187,7 +187,7 @@ public class AIDraftService {
         final JsonNode response;
         try {
             String rawOutput = aiGatewayService != null
-                    ? aiGatewayService.execute(userId, AiFeature.CV, CV_DRAFT_SYSTEM_PROMPT, prompt, 700, true).content()
+                    ? aiGatewayService.execute(userId, AiFeature.CV, CV_DRAFT_SYSTEM_PROMPT, prompt, null, true).content()
                     : aiProvider.generateDraft(prompt);
             String raw = stripMarkdownCodeFences(rawOutput);
             response = objectMapper.readTree(raw);

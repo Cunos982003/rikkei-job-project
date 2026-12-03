@@ -49,7 +49,7 @@ public class OpenAIProvider extends AbstractHttpAIProvider {
         body.put("max_tokens", maxTokens);
         body.put("temperature", temperature);
 
-        return chatRequestBuilder(endpoint())
+        return chatRequestBuilder(endpoint(), options)
                 .header("Authorization", "Bearer " + apiKey())
                 .POST(HttpRequest.BodyPublishers.ofByteArray(json(body)))
                 .build();
