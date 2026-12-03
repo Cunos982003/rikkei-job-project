@@ -78,7 +78,7 @@ class OfferControllerTest {
     @Test
     void hrCanSendOfferAndGets201() throws Exception {
         OfferResponse response = sampleOffer(OfferStatus.SENT, RecruitmentStatus.OFFER, null);
-        when(offerService.sendOffer(eq(APP_ID), any(), any(UserPrincipal.class), anyString())).thenReturn(response);
+        when(offerService.sendOffer(eq(APP_ID), any(), any(UserPrincipal.class), anyString(), anyString(), anyString())).thenReturn(response);
 
         String body = """
                 {
@@ -164,7 +164,7 @@ class OfferControllerTest {
     @Test
     void hrCanConfirmOnboard() throws Exception {
         Instant confirmedAt = Instant.now();
-        when(offerService.confirmOnboard(eq(APP_ID), any(UserPrincipal.class), anyString()))
+        when(offerService.confirmOnboard(eq(APP_ID), any(UserPrincipal.class), anyString(), anyString(), anyString()))
                 .thenReturn(new EmploymentRecordResponse(
                         UUID.randomUUID(), CANDIDATE_ID, COMPANY_ID, "Rikkeisoft", JOB_ID, APP_ID,
                         "Java Backend Developer", LocalDate.of(2026, 12, 1), confirmedAt, Instant.now()));

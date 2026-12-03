@@ -128,7 +128,7 @@ class InterviewScheduleServiceTest {
                 new InterviewSlotInput(FIXED_NOW.minus(1, ChronoUnit.HOURS), FIXED_NOW.plus(1, ChronoUnit.HOURS)));
 
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.proposeSlots(ROUND_ID, pastSlots, hrActor, "Bearer tok"));
+                () -> service.proposeSlots(ROUND_ID, pastSlots, FIXED_NOW.plus(12, ChronoUnit.HOURS), hrActor, "Bearer tok", HR_ID.toString(), "HR"));
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
         assertEquals("SLOT_IN_PAST", ex.getCode());
     }
@@ -144,7 +144,7 @@ class InterviewScheduleServiceTest {
                         FIXED_NOW.plus(2, ChronoUnit.HOURS).plus(29, ChronoUnit.MINUTES)));
 
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.proposeSlots(ROUND_ID, shortSlots, hrActor, "Bearer tok"));
+                () -> service.proposeSlots(ROUND_ID, shortSlots, FIXED_NOW.plus(12, ChronoUnit.HOURS), hrActor, "Bearer tok", HR_ID.toString(), "HR"));
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
         assertEquals("SLOT_TOO_SHORT", ex.getCode());
     }
@@ -159,7 +159,7 @@ class InterviewScheduleServiceTest {
                 slotInput(8, 9), slotInput(10, 11), slotInput(12, 13));
 
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.proposeSlots(ROUND_ID, sixSlots, hrActor, "Bearer tok"));
+                () -> service.proposeSlots(ROUND_ID, sixSlots, FIXED_NOW.plus(12, ChronoUnit.HOURS), hrActor, "Bearer tok", HR_ID.toString(), "HR"));
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
         assertEquals("INVALID_SLOT_COUNT", ex.getCode());
     }
@@ -178,7 +178,7 @@ class InterviewScheduleServiceTest {
             return list;
         });
 
-        var result = service.proposeSlots(ROUND_ID, List.of(slotInput(2, 3), slotInput(5, 6)), hrActor, "Bearer tok");
+        var result = service.proposeSlots(ROUND_ID, List.of(slotInput(2, 3), slotInput(5, 6)), FIXED_NOW.plus(12, ChronoUnit.HOURS), hrActor, "Bearer tok", HR_ID.toString(), "HR");
         assertEquals(2, result.size());
         assertEquals(InterviewSlotStatus.OPEN, result.get(0).status());
         assertEquals(InterviewSlotStatus.OPEN, result.get(1).status());
@@ -203,7 +203,7 @@ class InterviewScheduleServiceTest {
             return s;
         });
 
-        var response = service.pickSlot(ROUND_ID, slot1.getId(), candidateActor, "Bearer tok");
+        var response = service.pickSlot(ROUND_ID, slot1.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE");
 
         assertEquals("https://meet.rikkei.edu.vn/room-abc123", response.meetUrl());
         assertEquals(InterviewScheduleStatus.SCHEDULED, response.status());
@@ -229,7 +229,7 @@ class InterviewScheduleServiceTest {
         when(slotRepository.findByIdAndRound_Id(cancelledSlot.getId(), ROUND_ID)).thenReturn(Optional.of(cancelledSlot));
 
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.pickSlot(ROUND_ID, cancelledSlot.getId(), candidateActor, "Bearer tok"));
+                () -> service.pickSlot(ROUND_ID, cancelledSlot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE"));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertEquals("SLOT_NOT_OPEN", ex.getCode());
         verify(rikkeiMeetClient, never()).createRoom(anyString(), any(), any());
@@ -242,7 +242,7 @@ class InterviewScheduleServiceTest {
         UserPrincipal otherCandidate = new UserPrincipal(OTHER_CANDIDATE_ID, "CANDIDATE", null, "candidate2@rikkeijobs.test");
 
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.pickSlot(ROUND_ID, UUID.randomUUID(), otherCandidate, "Bearer tok"));
+                () -> service.pickSlot(ROUND_ID, UUID.randomUUID(), otherCandidate, "Bearer tok", OTHER_CANDIDATE_ID.toString(), "CANDIDATE"));
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
     }
 
@@ -269,7 +269,7 @@ class InterviewScheduleServiceTest {
             return list;
         });
 
-        var result = service.reschedule(ROUND_ID, List.of(slotInput(72, 73)), hrActor, "Bearer tok");
+        var result = service.reschedule(ROUND_ID, List.of(slotInput(72, 73)), FIXED_NOW.plus(12, ChronoUnit.HOURS), hrActor, "Bearer tok", HR_ID.toString(), "HR");
 
         assertEquals(1, result.cancelledSchedulesCount());
         assertEquals(1, result.cancelledSlotsCount());
@@ -355,7 +355,7 @@ class InterviewScheduleServiceTest {
                 .thenReturn(List.of(existingSchedule));
 
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.pickSlot(ROUND_ID, chosenSlot.getId(), candidateActor, "Bearer tok"));
+                () -> service.pickSlot(ROUND_ID, chosenSlot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE"));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertEquals("CANDIDATE_SCHEDULE_CONFLICT", ex.getCode());
         verify(rikkeiMeetClient, never()).createRoom(anyString(), any(), any());
@@ -389,7 +389,7 @@ class InterviewScheduleServiceTest {
                 .thenReturn(List.of(interviewerSchedule));
 
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.pickSlot(ROUND_ID, chosenSlot.getId(), candidateActor, "Bearer tok"));
+                () -> service.pickSlot(ROUND_ID, chosenSlot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE"));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertEquals("INTERVIEWER_SCHEDULE_CONFLICT", ex.getCode());
         verify(rikkeiMeetClient, never()).createRoom(anyString(), any(), any());
@@ -407,7 +407,7 @@ class InterviewScheduleServiceTest {
                 .thenReturn(List.of(existingOpen));
 
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.proposeSlots(ROUND_ID, List.of(slotInput(2, 3)), hrActor, "Bearer tok"));
+                () -> service.proposeSlots(ROUND_ID, List.of(slotInput(2, 3)), FIXED_NOW.plus(12, ChronoUnit.HOURS), hrActor, "Bearer tok", HR_ID.toString(), "HR"));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertEquals("SLOT_OVERLAP_EXISTING", ex.getCode());
     }
@@ -533,7 +533,7 @@ class InterviewScheduleServiceTest {
         when(slotRepository.findByIdAndRound_Id(pastStartSlot.getId(), ROUND_ID)).thenReturn(Optional.of(pastStartSlot));
 
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.pickSlot(ROUND_ID, pastStartSlot.getId(), candidateActor, "Bearer tok"));
+                () -> service.pickSlot(ROUND_ID, pastStartSlot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE"));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertEquals("SLOT_EXPIRED", ex.getCode());
         verify(rikkeiMeetClient, never()).createRoom(anyString(), any(), any());
@@ -549,7 +549,7 @@ class InterviewScheduleServiceTest {
         when(slotRepository.findByIdAndRound_Id(futureSlot.getId(), ROUND_ID)).thenReturn(Optional.of(futureSlot));
 
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.pickSlot(ROUND_ID, futureSlot.getId(), candidateActor, "Bearer tok"));
+                () -> service.pickSlot(ROUND_ID, futureSlot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE"));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertEquals("SLOT_EXPIRED", ex.getCode());
         verify(rikkeiMeetClient, never()).createRoom(anyString(), any(), any());
@@ -565,7 +565,7 @@ class InterviewScheduleServiceTest {
                 List.of(slotInput(24, 25)),
                 FIXED_NOW.minus(1, ChronoUnit.MINUTES),
                 hrActor,
-                "Bearer tok"));
+                "Bearer tok", HR_ID.toString(), "HR"));
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
         assertEquals("INVALID_RESPONSE_DEADLINE", ex.getCode());
     }
@@ -585,7 +585,7 @@ class InterviewScheduleServiceTest {
             return list;
         });
 
-        service.proposeSlots(ROUND_ID, List.of(slotInput(24, 25)), deadline, hrActor, "Bearer tok");
+        service.proposeSlots(ROUND_ID, List.of(slotInput(24, 25)), deadline, hrActor, "Bearer tok", HR_ID.toString(), "HR");
 
         assertTrue(round.isPendingInvitation());
         assertEquals(deadline, round.getSlotsResponseDeadline());
@@ -723,7 +723,7 @@ class InterviewScheduleServiceTest {
             return list;
         });
 
-        service.proposeSlots(ROUND_ID, List.of(slotInput(24, 25)), deadline, hrActor, "Bearer tok");
+        service.proposeSlots(ROUND_ID, List.of(slotInput(24, 25)), deadline, hrActor, "Bearer tok", HR_ID.toString(), "HR");
 
         verify(notificationClient).sendNotification(
                 eq(CANDIDATE_ID),
@@ -754,7 +754,7 @@ class InterviewScheduleServiceTest {
         });
 
         Instant newDeadline = FIXED_NOW.plus(24, ChronoUnit.HOURS);
-        var result = service.reschedule(ROUND_ID, List.of(slotInput(48, 49)), newDeadline, hrActor, "Bearer tok");
+        var result = service.reschedule(ROUND_ID, List.of(slotInput(48, 49)), newDeadline, hrActor, "Bearer tok", HR_ID.toString(), "HR");
 
         assertEquals(InterviewSlotStatus.EXPIRED, expiredSlot.getStatus());
         assertEquals(0, result.cancelledSlotsCount());
@@ -788,7 +788,7 @@ class InterviewScheduleServiceTest {
             return s;
         });
 
-        service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok");
+        service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE");
 
         verify(notificationClient).sendNotification(
                 eq(HR_ID),
@@ -822,7 +822,7 @@ class InterviewScheduleServiceTest {
         });
         when(authHrClient.findActiveHrUserIdsByCompany(COMPANY_ID)).thenReturn(List.of(fallbackHrId));
 
-        service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok");
+        service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE");
 
         verify(notificationClient).sendNotification(
                 eq(fallbackHrId),
@@ -855,7 +855,7 @@ class InterviewScheduleServiceTest {
             return s;
         });
 
-        InterviewScheduleResponse response = service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok");
+        InterviewScheduleResponse response = service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE");
 
         assertThat(response.meetUrl()).isEqualTo("/interviews/room/" + scheduleId);
         verify(rikkeiMeetClient, never()).createRoom(anyString(), any(), any());
@@ -974,7 +974,7 @@ class InterviewScheduleServiceTest {
             return s;
         });
 
-        InterviewScheduleResponse response = service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok");
+        InterviewScheduleResponse response = service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE");
         assertThat(response.status()).isEqualTo(InterviewScheduleStatus.SCHEDULED);
     }
 
@@ -1004,7 +1004,7 @@ class InterviewScheduleServiceTest {
                 eq(CANDIDATE_ID), eq(ROUND_ID), eq(slot.getStartAt()), eq(slot.getEndAt())))
                 .thenReturn(List.of(otherCompanySchedule));
 
-        assertThatThrownBy(() -> service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok"))
+        assertThatThrownBy(() -> service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE"))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getCode())
                 .isEqualTo("CANDIDATE_SCHEDULE_CONFLICT");
@@ -1038,7 +1038,7 @@ class InterviewScheduleServiceTest {
                 eq("mentor1@rikkeijobs.test"), eq(ROUND_ID), eq(slot.getStartAt()), eq(slot.getEndAt())))
                 .thenReturn(List.of(otherCompanySchedule));
 
-        assertThatThrownBy(() -> service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok"))
+        assertThatThrownBy(() -> service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok", CANDIDATE_ID.toString(), "CANDIDATE"))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getCode())
                 .isEqualTo("INTERVIEWER_SCHEDULE_CONFLICT");

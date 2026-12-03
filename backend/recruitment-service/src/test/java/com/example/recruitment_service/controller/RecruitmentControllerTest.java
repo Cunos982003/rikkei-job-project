@@ -66,7 +66,7 @@ class RecruitmentControllerTest {
 
     @Test
     void allowsStaffReadButDeniesStaffMutation() throws Exception {
-        when(recruitmentService.getReviewDetails(eq(RECRUITMENT_ID), any(UserPrincipal.class), anyString()))
+        when(recruitmentService.getReviewDetails(eq(RECRUITMENT_ID), any(UserPrincipal.class), anyString(), anyString(), anyString()))
                 .thenReturn(reviewDetails());
 
         mockMvc.perform(get("/api/v1/recruitments/{id}", RECRUITMENT_ID)
@@ -82,13 +82,13 @@ class RecruitmentControllerTest {
                         .content("{\"toStatus\":\"REJECTED\",\"note\":\"reviewed\"}"))
                 .andExpect(status().isForbidden());
 
-        verify(recruitmentService, never()).transition(any(), any(), any(), anyString());
+        verify(recruitmentService, never()).transition(any(), any(), any(), anyString(), anyString(), anyString());
     }
 
     @Test
     void returnsInvalidTransitionCode() throws Exception {
         when(recruitmentService.transition(
-                eq(RECRUITMENT_ID), any(), any(UserPrincipal.class), anyString()))
+                eq(RECRUITMENT_ID), any(), any(UserPrincipal.class), anyString(), anyString(), anyString()))
                 .thenThrow(new ApiException(
                         org.springframework.http.HttpStatus.CONFLICT,
                         "This recruitment status transition is not allowed",
@@ -105,7 +105,7 @@ class RecruitmentControllerTest {
     @Test
     void allowsCandidateApplyAliasWithoutCvId() throws Exception {
         UUID jobId = UUID.randomUUID();
-        when(recruitmentService.recruit(eq(jobId), any(), any(UserPrincipal.class), anyString()))
+        when(recruitmentService.recruit(eq(jobId), any(), any(UserPrincipal.class), anyString(), anyString(), anyString()))
                 .thenReturn(new RecruitmentSummary(
                         RECRUITMENT_ID,
                         jobId,

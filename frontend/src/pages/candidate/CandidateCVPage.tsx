@@ -16,7 +16,6 @@ import {
   ExternalLink,
   Loader2,
   X,
-  Save,
   ChevronLeft,
   ChevronDown,
   Settings,
@@ -29,6 +28,7 @@ import {
   Sparkles,
   Minus,
   RotateCcw,
+  GripVertical,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { AIDraftCompareModal } from "../../components/cv/AIDraftCompareModal";
@@ -148,7 +148,6 @@ function SortableSectionRow({
   };
 
   const label = getSectionLabel(section.sectionType);
-  const icon = getSectionIcon(section.sectionType);
   const isIncluded = section.included ?? true;
   const itemCount = section.itemIds?.length || 0;
   const availableItems = getAvailableItems(section.sectionType).length;
@@ -162,7 +161,7 @@ function SortableSectionRow({
           {...listeners}
           aria-label={`Kéo để sắp xếp ${label}`}
         >
-          {icon}
+          <GripVertical className="h-5 w-5" />
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
@@ -640,6 +639,8 @@ export function CandidateCVPage() {
   const targetPositionRef = useRef<HTMLDivElement>(null);
   const [addingSectionForCV, setAddingSectionForCV] = useState<CV | null>(null);
   const isPublicDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cvFormDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sectionFormDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -896,14 +897,7 @@ export function CandidateCVPage() {
     editingCV?.targetPosition,
   ]);
 
-  const isTargetPositionValid = useMemo(() => {
-    const val = (cvForm.targetPosition || "").trim().toLowerCase();
-    if (!val) return false;
-    // Allow manual input when API fails or no eligible jobs loaded
-    if (eligibleJobsError || (eligibleJobsData?.length ?? 0) === 0) return true;
-    return distinctTargetPositions.some((pos) => pos.toLowerCase() === val);
-  }, [distinctTargetPositions, cvForm.targetPosition, eligibleJobsError, eligibleJobsData]);
-
+  
   const filteredTargetPositions = useMemo(() => {
     const query = (cvForm.targetPosition || "").trim().toLowerCase();
     if (!query) return distinctTargetPositions;
@@ -1164,30 +1158,39 @@ export function CandidateCVPage() {
     setActiveTab("editor");
   };
 
-  const handleCVSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const nextErrors: Record<string, string> = {};
-    if (!cvForm.title.trim()) nextErrors.title = "Tiêu đề CV không được để trống";
-    if (cvForm.title.length > 200) nextErrors.title = "Tiêu đề tối đa 200 ký tự";
+  // Debounced auto-save for CV form (title, targetPosition)
+  const autoSaveCVForm = (field: "title" | "targetPosition", value: string) => {
+    if (!editingCV?.id) return;
 
-    // Allow manual input if API failed or returned empty
-    const hasValidPositions = !eligibleJobsError && (eligibleJobsData?.length ?? 0) > 0;
-    const matchedPosition = distinctTargetPositions.find(
-      (pos) => pos.toLowerCase() === (cvForm.targetPosition || "").trim().toLowerCase(),
-    );
-    if (hasValidPositions && !matchedPosition) {
-      nextErrors.targetPosition = "Vui lòng chọn một vị trí hợp lệ có trong danh sách";
+    if (cvFormDebounceRef.current) {
+      clearTimeout(cvFormDebounceRef.current);
     }
-    if (cvForm.targetPosition && cvForm.targetPosition.length > 200) nextErrors.targetPosition = "Vị trí mục tiêu tối đa 200 ký tự";
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
 
-    const payload = { ...cvForm, targetPosition: matchedPosition || cvForm.targetPosition };
-    if (editingCV?.id) {
+    cvFormDebounceRef.current = setTimeout(() => {
+      const nextErrors: Record<string, string> = {};
+
+      // Validate title
+      const title = field === "title" ? value : cvForm.title;
+      if (!title.trim()) nextErrors.title = "Tiêu đề CV không được để trống";
+      if (title.length > 200) nextErrors.title = "Tiêu đề tối đa 200 ký tự";
+
+      // Validate targetPosition
+      const targetPosition = (field === "targetPosition" ? value : cvForm.targetPosition) || "";
+      const hasValidPositions = !eligibleJobsError && (eligibleJobsData?.length ?? 0) > 0;
+      const matchedPosition = distinctTargetPositions.find(
+        (pos) => pos.toLowerCase() === targetPosition.trim().toLowerCase(),
+      );
+      if (hasValidPositions && !matchedPosition && targetPosition.trim()) {
+        nextErrors.targetPosition = "Vui lòng chọn một vị trí hợp lệ có trong danh sách";
+      }
+      if (targetPosition.length > 200) nextErrors.targetPosition = "Vị trí mục tiêu tối đa 200 ký tự";
+
+      setErrors(nextErrors);
+      if (Object.keys(nextErrors).length > 0) return;
+
+      const payload = { ...cvForm, [field]: value, targetPosition: matchedPosition || targetPosition };
       updateCVMutation.mutate({ cvId: editingCV.id, data: payload });
-    } else {
-      createCVMutation.mutate(payload);
-    }
+    }, 800);
   };
 
   const handleDeleteCV = (cv: CV) => {
@@ -1247,15 +1250,23 @@ export function CandidateCVPage() {
     setAddingSectionForCV(null);
   };
 
-  const handleSectionSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const nextErrors: Record<string, string> = {};
-    if (!sectionForm.sectionType) nextErrors.sectionType = "Loại section không được để trống";
-    setSectionErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
-
+  // Debounced auto-save for section form (sectionType, included, itemIds, sortOrder)
+  const autoSaveSectionForm = (field: keyof UpdateCVSectionRequest, value: any) => {
     if (!editingCV?.id) return;
-    upsertSectionMutation.mutate({ cvId: editingCV.id, data: sectionForm });
+
+    if (sectionFormDebounceRef.current) {
+      clearTimeout(sectionFormDebounceRef.current);
+    }
+
+    sectionFormDebounceRef.current = setTimeout(() => {
+      const nextErrors: Record<string, string> = {};
+      if (!sectionForm.sectionType) nextErrors.sectionType = "Loại section không được để trống";
+      setSectionErrors(nextErrors);
+      if (Object.keys(nextErrors).length > 0) return;
+
+      const updatedForm = { ...sectionForm, [field]: value };
+      upsertSectionMutation.mutate({ cvId: editingCV.id, data: updatedForm });
+    }, 800);
   };
 
   const handleDeleteSection = (cvId: string, sectionType: SectionType) => {
@@ -1343,16 +1354,25 @@ export function CandidateCVPage() {
     // Update local form state so it stays in sync
     setSectionForm(prev => ({ ...prev, itemIds: newItemIds }));
 
-    upsertSectionMutation.mutate({
-      cvId: editingCV.id,
-      data: {
-        sectionType,
-        itemIds: newItemIds,
-        included: sectionForm.included,
-        sortOrder: sectionForm.sortOrder
-      },
-      keepOpen: true,
-    });
+    // Debounced auto-save for item selection
+    if (sectionFormDebounceRef.current) {
+      clearTimeout(sectionFormDebounceRef.current);
+    }
+    sectionFormDebounceRef.current = setTimeout(() => {
+      const nextErrors: Record<string, string> = {};
+      if (!sectionForm.sectionType) nextErrors.sectionType = "Loại section không được để trống";
+      setSectionErrors(nextErrors);
+      if (Object.keys(nextErrors).length > 0) return;
+
+      upsertSectionMutation.mutate({
+        cvId: editingCV.id,
+        data: {
+          ...sectionForm,
+          itemIds: newItemIds,
+        },
+        keepOpen: true,
+      });
+    }, 800);
   };
 
   // Get display name for item
@@ -1555,8 +1575,8 @@ export function CandidateCVPage() {
                           variant="ghost"
                           size="sm"
                           className="flex-1 flex items-center justify-center gap-1"
-                          onClick={() => cv.pdfUrl ? downloadPrivatePdfMutation.mutate(cv.id) : handleGeneratePDF(cv.id)}
-                          title="Tải PDF"
+                          onClick={() => handleGeneratePDF(cv.id)}
+                          title="Tải PDF (tạo mới)"
                           isLoading={generatingPDF?.cvId === cv.id || downloadPrivatePdfMutation.isPending}
                         >
                           <Download className="h-4 w-4" />
@@ -1668,12 +1688,16 @@ export function CandidateCVPage() {
               <CardDescription>Thông tin cơ bản của CV</CardDescription>
             </CardHeader>
             <CardContent>
-              <form onSubmit={handleCVSubmit} className="space-y-4">
+              <div className="space-y-4">
                 <div className="grid sm:grid-cols-2 gap-4">
                   <Input
                     label="Tiêu đề CV *"
                     value={cvForm.title}
-                    onChange={(e) => setCvForm({ ...cvForm, title: e.target.value })}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setCvForm({ ...cvForm, title: value });
+                      autoSaveCVForm("title", value);
+                    }}
                     placeholder="Ví dụ: CV Nguyễn Văn A - Java Developer"
                     error={errors.title}
                     maxLength={200}
@@ -1688,8 +1712,10 @@ export function CandidateCVPage() {
                         value={cvForm.targetPosition}
                         onFocus={() => setIsTargetPositionOpen(true)}
                         onChange={(event) => {
-                          setCvForm({ ...cvForm, targetPosition: event.target.value });
+                          const value = event.target.value;
+                          setCvForm({ ...cvForm, targetPosition: value });
                           setIsTargetPositionOpen(true);
+                          autoSaveCVForm("targetPosition", value);
                         }}
                         placeholder="Nhập để tìm hoặc chọn vị trí mục tiêu..."
                         maxLength={200}
@@ -1812,17 +1838,18 @@ export function CandidateCVPage() {
                   <Button type="button" variant="outline" onClick={closeCVModal} leftIcon={<X className="h-4 w-4" />}>
                     Hủy
                   </Button>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    isLoading={createCVMutation.isPending || updateCVMutation.isPending}
-                    disabled={!isTargetPositionValid}
-                    leftIcon={<Save className="h-4 w-4" />}
-                  >
-                    {editingCV ? "Cập nhật" : "Tạo"}
-                  </Button>
+                  <span className="flex items-center text-xs text-muted self-center">
+                    {createCVMutation.isPending || updateCVMutation.isPending ? (
+                      <span className="flex items-center gap-1">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Đang lưu...
+                      </span>
+                    ) : (
+                      "Tự động lưu khi thay đổi"
+                    )}
+                  </span>
                 </div>
-              </form>
+              </div>
             </CardContent>
           </Card>
 
@@ -1841,7 +1868,7 @@ export function CandidateCVPage() {
                     <CardDescription>Chọn loại phần và các mục từ hồ sơ để đưa vào CV</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <form onSubmit={handleSectionSubmit} className="space-y-4">
+                    <div className="space-y-4">
                       <div className="grid sm:grid-cols-2 gap-4">
                         <div className="w-full space-y-1.5">
                           <label className="block text-sm font-medium text-foreground">Loại phần *</label>
@@ -1854,6 +1881,7 @@ export function CandidateCVPage() {
                                 sectionType: type,
                                 itemIds: [], // Reset item selection when changing section type
                               }));
+                              autoSaveSectionForm("sectionType", type);
                             }}
                             className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                           >
@@ -1871,7 +1899,11 @@ export function CandidateCVPage() {
                             type="checkbox"
                             id="included"
                             checked={sectionForm.included}
-                            onChange={(e) => setSectionForm(prev => ({ ...prev, included: e.target.checked }))}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setSectionForm(prev => ({ ...prev, included: checked }));
+                              autoSaveSectionForm("included", checked);
+                            }}
                             className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
                           />
                           <label htmlFor="included" className="text-sm text-foreground">
@@ -1967,16 +1999,18 @@ export function CandidateCVPage() {
                         <Button type="button" variant="outline" onClick={closeSectionModal} leftIcon={<X className="h-4 w-4" />}>
                           Hủy
                         </Button>
-                        <Button
-                          type="submit"
-                          variant="primary"
-                          isLoading={upsertSectionMutation.isPending}
-                          leftIcon={<Save className="h-4 w-4" />}
-                        >
-                          {editingSection.id ? "Cập nhật" : "Thêm"}
-                        </Button>
+                        <span className="flex items-center text-xs text-muted self-center">
+                          {upsertSectionMutation.isPending ? (
+                            <span className="flex items-center gap-1">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Đang lưu...
+                            </span>
+                          ) : (
+                            "Tự động lưu khi thay đổi"
+                          )}
+                        </span>
                       </div>
-                    </form>
+                    </div>
                   </CardContent>
                 </Card>
               )}
@@ -2079,18 +2113,16 @@ export function CandidateCVPage() {
               <Badge variant={selectedCVForPreview.isPublic ? "verified" : "outline"} size="sm">
                 {selectedCVForPreview.isPublic ? "Công khai" : "Riêng tư"}
               </Badge>
-              {selectedCVForPreview.pdfUrl && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<Download className="h-4 w-4" />}
-                  onClick={() => downloadPrivatePdfMutation.mutate(selectedCVForPreview.id)}
-                  isLoading={downloadPrivatePdfMutation.isPending}
-                  className="gap-2"
-                >
-                  Tải PDF
-                </Button>
-              )}
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Download className="h-4 w-4" />}
+                onClick={() => handleGeneratePDF(selectedCVForPreview.id)}
+                isLoading={generatingPDF?.cvId === selectedCVForPreview.id || downloadPrivatePdfMutation.isPending}
+                className="gap-2"
+              >
+                Tải PDF
+              </Button>
             </div>
           </div>
 

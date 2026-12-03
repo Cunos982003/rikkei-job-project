@@ -39,7 +39,7 @@ class JobServiceClientTest {
                         MediaType.APPLICATION_JSON));
         JobServiceClient client = new JobServiceClient(BASE_URL, JOB_PATH, builder, new UpstreamResilienceSupport());
 
-        var details = client.getJob(JOB_ID, "Bearer token");
+        var details = client.getJob(JOB_ID, "user-id", "USER_ROLE", "Bearer token");
 
         assertEquals("APPROVED", details.status());
         assertEquals(COMPANY_ID, details.companyId());
@@ -64,7 +64,7 @@ class JobServiceClientTest {
                         MediaType.APPLICATION_JSON));
         JobServiceClient client = new JobServiceClient(BASE_URL, JOB_PATH, builder, new UpstreamResilienceSupport());
 
-        var details = client.getJob(JOB_ID, "Bearer token");
+        var details = client.getJob(JOB_ID, "user-id", "USER_ROLE", "Bearer token");
 
         assertEquals("APPROVED", details.status());
         assertEquals(COMPANY_ID, details.companyId());
@@ -83,7 +83,7 @@ class JobServiceClientTest {
         UpstreamResilienceSupport resilience = UpstreamResilienceSupport.forTesting(4, 2, 50.0f, 30L, 1, 0L);
         JobServiceClient client = new JobServiceClient(BASE_URL, JOB_PATH, builder, resilience);
 
-        ApiException ex = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "Bearer token"));
+        ApiException ex = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "user-id", "USER_ROLE", "Bearer token"));
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatus());
         server.verify();
     }
@@ -98,7 +98,7 @@ class JobServiceClientTest {
         UpstreamResilienceSupport resilience = UpstreamResilienceSupport.forTesting(2, 1, 50.0f, 30L, 3, 0L);
         JobServiceClient client = new JobServiceClient(BASE_URL, JOB_PATH, builder, resilience);
 
-        ApiException ex = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "Bearer token"));
+        ApiException ex = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "user-id", "USER_ROLE", "Bearer token"));
 
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
         server.verify();
@@ -120,7 +120,7 @@ class JobServiceClientTest {
         UpstreamResilienceSupport resilience = UpstreamResilienceSupport.forTesting(4, 2, 50.0f, 30L, 2, 0L);
         JobServiceClient client = new JobServiceClient(BASE_URL, JOB_PATH, builder, resilience);
 
-        var details = client.getJob(JOB_ID, "Bearer token");
+        var details = client.getJob(JOB_ID, "user-id", "USER_ROLE", "Bearer token");
 
         assertEquals(COMPANY_ID, details.companyId());
         server.verify();
@@ -141,10 +141,10 @@ class JobServiceClientTest {
         UpstreamResilienceSupport resilience = UpstreamResilienceSupport.forTesting(2, 2, 50.0f, 30L, 2, 0L);
         JobServiceClient client = new JobServiceClient(BASE_URL, JOB_PATH, builder, resilience);
 
-        ApiException first = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "Bearer token"));
-        ApiException second = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "Bearer token"));
+        ApiException first = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "user-id", "USER_ROLE", "Bearer token"));
+        ApiException second = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "user-id", "USER_ROLE", "Bearer token"));
         // Third call must fail fast with 503 because the circuit breaker is OPEN (no HTTP call hit server)
-        ApiException third = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "Bearer token"));
+        ApiException third = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "user-id", "USER_ROLE", "Bearer token"));
 
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, first.getStatus());
         assertEquals("SERVICE_UNAVAILABLE", first.getCode());
