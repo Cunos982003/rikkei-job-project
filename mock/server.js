@@ -18,15 +18,21 @@ const SERVICE_KEY = process.env.LMS_SERVICE_KEY || DEFAULT_LMS_SERVICE_KEY;
 const CONFIGURED_FRONTEND_URL = (process.env.FRONTEND_URL || process.env.APP_FRONTEND_URL || '').trim().replace(/\/+$/, '');
 
 function resolveFrontendBaseUrl(req) {
-  if (CONFIGURED_FRONTEND_URL) {
-    return CONFIGURED_FRONTEND_URL;
-  }
   const forwardedHost = req.headers['x-forwarded-host'];
   const rawHost = (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host || 'localhost';
   const hostname = String(rawHost).split(',')[0].trim().split(':')[0] || 'localhost';
   const forwardedProto = req.headers['x-forwarded-proto'];
   const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) || 'http';
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+  const isLocalRequest = hostname === 'localhost' || hostname === '127.0.0.1';
+
+  if (CONFIGURED_FRONTEND_URL) {
+    const isConfiguredLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(CONFIGURED_FRONTEND_URL);
+    if (!isConfiguredLocal || isLocalRequest) {
+      return CONFIGURED_FRONTEND_URL;
+    }
+  }
+
+  if (isLocalRequest) {
     return `${proto}://${hostname}:5173`;
   }
   return `${proto}://${hostname}`;
