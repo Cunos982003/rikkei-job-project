@@ -204,6 +204,18 @@ services:
       SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
       AI_CAREER_SERVICE_URL: ${AI_CAREER_SERVICE_URL:-http://ai-career-service:8090}
+      JOB_SERVICE_URL: http://job-service:8085
+      SPRING_FLYWAY_ENABLED: "true"
+      PROFILE_SERVICE_URL: http://profile-service:8082
+      AI_CAREER_SERVICE_URL: http://ai-career-service:8090
+      NOTIFICATION_SERVICE_URL: http://notification-service:8087
+      AUTH_SERVICE_URL: http://auth-service:8081
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-https://app.example.test}
+      MEET_MODE: ${MEET_MODE:-internal}
+      INTERVIEW_STUN_URLS: ${INTERVIEW_STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
+      INTERVIEW_TURN_URLS: ${INTERVIEW_TURN_URLS:-}
+      INTERVIEW_TURN_USERNAME: ${INTERVIEW_TURN_USERNAME:-}
+      INTERVIEW_TURN_CREDENTIAL: ${INTERVIEW_TURN_CREDENTIAL:-}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}

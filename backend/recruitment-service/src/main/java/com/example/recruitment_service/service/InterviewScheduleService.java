@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -78,6 +79,21 @@ public class InterviewScheduleService {
     private final InterviewRoomTokenService roomTokenService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+
+    @Value("${app.interview.stun-urls:stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}")
+    private String stunUrls = "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302";
+
+    @Value("${app.interview.turn-urls:}")
+    private String turnUrls = "";
+
+    @Value("${app.interview.turn-username:}")
+    private String turnUsername = "";
+
+    @Value("${app.interview.turn-credential:}")
+    private String turnCredential = "";
+
+    @Value("${app.frontend.base-url:}")
+    private String frontendBaseUrl = "";
 
     public InterviewScheduleService(
             InterviewRoundRepository roundRepository,
@@ -456,11 +472,12 @@ public class InterviewScheduleService {
         }
 
         List<String> hrRecipients = resolveHrRecipients(round, recruitment, authorization);
+        String externalMeetUrl = resolvePublicMeetUrl(meetUrl);
         String icsContent = IcsCalendarBuilder.buildInterviewInvite(
                 savedSchedule.getId(),
                 roomTitle,
-                "Phỏng vấn trực tuyến qua Rikkei Meet: " + meetUrl,
-                meetUrl,
+                "Phỏng vấn trực tuyến qua Rikkei Meet: " + externalMeetUrl,
+                externalMeetUrl,
                 chosenSlot.getStartAt(),
                 chosenSlot.getEndAt(),
                 Instant.now(clock));
@@ -474,7 +491,7 @@ public class InterviewScheduleService {
                 hrRecipients,
                 chosenSlot.getStartAt(),
                 chosenSlot.getEndAt(),
-                meetUrl,
+                externalMeetUrl,
                 icsContent));
 
         notifyHrSlotConfirmed(round, recruitment, chosenSlot, savedSchedule);
@@ -1123,11 +1140,7 @@ public class InterviewScheduleService {
                 ? roomTokenService.issueRoomToken(schedule.getId(), actor.id(), roleInRoom, displayName)
                 : "";
 
-        List<InterviewRoomAccessResponse.IceServerConfig> iceServers = List.of(
-                new InterviewRoomAccessResponse.IceServerConfig(
-                        List.of("stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"),
-                        null,
-                        null));
+        List<InterviewRoomAccessResponse.IceServerConfig> iceServers = buildIceServers();
 
         return new InterviewRoomAccessResponse(
                 schedule.getId(),
@@ -1170,6 +1183,45 @@ public class InterviewScheduleService {
             schedule = scheduleRepository.save(schedule);
         }
         return InterviewScheduleResponse.from(schedule);
+    }
+
+    private List<InterviewRoomAccessResponse.IceServerConfig> buildIceServers() {
+        List<InterviewRoomAccessResponse.IceServerConfig> servers = new ArrayList<>();
+        List<String> stuns = parseCsvUrls(stunUrls);
+        if (stuns.isEmpty()) {
+            stuns = List.of("stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302");
+        }
+        servers.add(new InterviewRoomAccessResponse.IceServerConfig(stuns, null, null));
+
+        List<String> turns = parseCsvUrls(turnUrls);
+        if (!turns.isEmpty()) {
+            servers.add(new InterviewRoomAccessResponse.IceServerConfig(
+                    turns,
+                    StringUtils.hasText(turnUsername) ? turnUsername.trim() : null,
+                    StringUtils.hasText(turnCredential) ? turnCredential.trim() : null));
+        }
+        return servers;
+    }
+
+    private static List<String> parseCsvUrls(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(StringUtils::hasText)
+                .toList();
+    }
+
+    private String resolvePublicMeetUrl(String meetUrl) {
+        if (!StringUtils.hasText(meetUrl)) {
+            return meetUrl;
+        }
+        if (meetUrl.startsWith("/") && StringUtils.hasText(frontendBaseUrl)) {
+            String base = frontendBaseUrl.replaceAll("/+$", "");
+            return base + meetUrl;
+        }
+        return meetUrl;
     }
 
     public record ReminderRunResult(int sent24hCount, int sent1hCount) {

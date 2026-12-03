@@ -48,6 +48,7 @@ import {
 } from "@/api/endpoints/interviews.api";
 import {
   type ResponseDeadlineMode,
+  type SlotDraft,
   createDefaultSlotDraft,
   resolveResponseDeadlineIso,
   toLocalDateTimeInput,
@@ -151,7 +152,9 @@ export function RecruitmentDetailPage() {
   const [isCreateRoundOpen, setIsCreateRoundOpen] = useState(false);
   const [newRoundName, setNewRoundName] = useState("");
   const [newRoundEmail, setNewRoundEmail] = useState("");
-  const [newRoundDate, setNewRoundDate] = useState("");
+  const [newRoundSlots, setNewRoundSlots] = useState<SlotDraft[]>(() => [createDefaultSlotDraft()]);
+  const [newRoundDeadlineMode, setNewRoundDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
+  const [newRoundCustomDeadline, setNewRoundCustomDeadline] = useState("");
 
   // Delete round state
   const [deletingRound, setDeletingRound] = useState<InterviewRoundSummary | null>(null);
@@ -207,19 +210,35 @@ export function RecruitmentDetailPage() {
     },
   });
 
-  // Mutation: Create interview round
+  // Mutation: Create interview round + propose initial slots (synced with QuickScheduleModal)
   const createRoundMutation = useMutation({
-    mutationFn: (data: CreateInterviewRoundRequest) => recruitmentApi.createRound(id!, data),
+    mutationFn: async (payload: {
+      roundData: CreateInterviewRoundRequest;
+      slots: InterviewSlotInput[];
+      responseDeadline?: string;
+    }) => {
+      const roundRes = await recruitmentApi.createRound(id!, payload.roundData);
+      await interviewsApi.proposeSlots(
+        roundRes.data.id,
+        payload.slots,
+        payload.responseDeadline
+      );
+      return roundRes;
+    },
     onSuccess: () => {
-      toast.success("Tạo vòng phỏng vấn mới thành công");
+      toast.success("Đã tạo vòng phỏng vấn và gửi đề xuất khung giờ tới ứng viên");
       setIsCreateRoundOpen(false);
       setNewRoundName("");
       setNewRoundEmail("");
-      setNewRoundDate("");
+      setNewRoundSlots([createDefaultSlotDraft()]);
+      setNewRoundDeadlineMode("NONE");
+      setNewRoundCustomDeadline("");
       queryClient.invalidateQueries({ queryKey: ["recruitment", id] });
+      queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+      queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.message || "Không thể tạo vòng phỏng vấn");
+      toast.error(err.response?.data?.message || err.message || "Không thể tạo vòng phỏng vấn");
     },
   });
 
@@ -406,17 +425,26 @@ export function RecruitmentDetailPage() {
       toast.error("Vui lòng nhập tên vòng phỏng vấn");
       return;
     }
-    if (newRoundDate) {
-      const selected = new Date(newRoundDate);
-      if (selected.getTime() < Date.now()) {
-        toast.error("Thời gian phỏng vấn không được ở trong quá khứ");
-        return;
-      }
+    const validation = validateAndBuildSlotInputs(newRoundSlots);
+    if (validation.error || !validation.slots) {
+      toast.error(validation.error || "Khung giờ đề xuất không hợp lệ");
+      return;
+    }
+    const deadlineCheck = resolveResponseDeadlineIso(
+      newRoundDeadlineMode,
+      newRoundCustomDeadline
+    );
+    if (deadlineCheck.error) {
+      toast.error(deadlineCheck.error);
+      return;
     }
     createRoundMutation.mutate({
-      name: newRoundName.trim(),
-      interviewerEmail: newRoundEmail.trim() || undefined,
-      scheduledAt: newRoundDate ? new Date(newRoundDate).toISOString() : undefined,
+      roundData: {
+        name: newRoundName.trim(),
+        interviewerEmail: newRoundEmail.trim() || undefined,
+      },
+      slots: validation.slots,
+      responseDeadline: deadlineCheck.responseDeadline,
     });
   };
 
@@ -1138,11 +1166,13 @@ export function RecruitmentDetailPage() {
         </div>
       </Modal>
 
-      {/* Modal: Tạo vòng phỏng vấn mới */}
+      {/* Modal: Tạo vòng phỏng vấn mới & đề xuất khung giờ */}
       <Modal
         isOpen={isCreateRoundOpen}
         onClose={() => setIsCreateRoundOpen(false)}
         title="Thêm vòng phỏng vấn mới"
+        description="Tạo vòng phỏng vấn và đề xuất 1–5 khung giờ trong tương lai để ứng viên chốt lịch & tự tạo phòng Rikkei Meet."
+        size="lg"
         footer={
           <>
             <Button variant="ghost" size="sm" onClick={() => setIsCreateRoundOpen(false)}>
@@ -1151,35 +1181,45 @@ export function RecruitmentDetailPage() {
             <Button
               variant="primary"
               size="sm"
+              leftIcon={<CalendarPlus className="h-3.5 w-3.5" />}
               isLoading={createRoundMutation.isPending}
               onClick={handleCreateRoundSubmit}
             >
-              Tạo vòng
+              Tạo vòng & Gửi khung giờ
             </Button>
           </>
         }
       >
         <form onSubmit={handleCreateRoundSubmit} className="space-y-4">
-          <Input
-            label="Tên vòng phỏng vấn"
-            required
-            placeholder="VD: Phỏng vấn Kỹ thuật, Phỏng vấn Văn hóa..."
-            value={newRoundName}
-            onChange={(e) => setNewRoundName(e.target.value)}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="Tên vòng phỏng vấn"
+              required
+              placeholder={`VD: Vòng ${(detail.rounds?.length ?? 0) + 1} - Kỹ thuật`}
+              value={newRoundName}
+              onChange={(e) => setNewRoundName(e.target.value)}
+            />
+            <Input
+              label="Email người phỏng vấn"
+              type="email"
+              placeholder="interviewer@company.com"
+              value={newRoundEmail}
+              onChange={(e) => setNewRoundEmail(e.target.value)}
+            />
+          </div>
+
+          <SlotDraftListEditor
+            slotDrafts={newRoundSlots}
+            minDateTime={minDateTime}
+            onChange={setNewRoundSlots}
           />
-          <Input
-            label="Email người phỏng vấn (Interviewer)"
-            type="email"
-            placeholder="interviewer@company.com"
-            value={newRoundEmail}
-            onChange={(e) => setNewRoundEmail(e.target.value)}
-          />
-          <Input
-            label="Thời gian dự kiến"
-            type="datetime-local"
-            min={minDateTime}
-            value={newRoundDate}
-            onChange={(e) => setNewRoundDate(e.target.value)}
+
+          <ResponseDeadlineSelector
+            mode={newRoundDeadlineMode}
+            customValue={newRoundCustomDeadline}
+            minDateTime={minDateTime}
+            onModeChange={setNewRoundDeadlineMode}
+            onCustomValueChange={setNewRoundCustomDeadline}
           />
         </form>
       </Modal>
