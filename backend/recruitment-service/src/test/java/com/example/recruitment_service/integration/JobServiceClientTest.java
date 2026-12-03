@@ -35,7 +35,7 @@ class JobServiceClientTest {
                 .andExpect(method(HttpMethod.GET))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer token"))
                 .andRespond(withSuccess(
-                        "{\"status\":\"APPROVED\",\"companyId\":\"" + COMPANY_ID + "\",\"hrEmails\":[]}",
+                        "{\"success\":true,\"statusCode\":200,\"message\":\"OK\",\"data\":{\"status\":\"APPROVED\",\"companyId\":\"" + COMPANY_ID + "\",\"hrEmails\":[]},\"timestamp\":\"2026-01-01T00:00:00Z\"}",
                         MediaType.APPLICATION_JSON));
         JobServiceClient client = new JobServiceClient(BASE_URL, JOB_PATH, builder, new UpstreamResilienceSupport());
 
@@ -78,7 +78,7 @@ class JobServiceClientTest {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo(BASE_URL + "/jobs/" + JOB_ID))
-                .andRespond(withSuccess("{\"success\":true,\"data\":null}", MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess("{\"success\":true,\"statusCode\":200,\"message\":\"OK\",\"data\":null,\"timestamp\":\"2026-01-01T00:00:00Z\"}", MediaType.APPLICATION_JSON));
 
         UpstreamResilienceSupport resilience = UpstreamResilienceSupport.forTesting(4, 2, 50.0f, 30L, 1, 0L);
         JobServiceClient client = new JobServiceClient(BASE_URL, JOB_PATH, builder, resilience);
@@ -109,12 +109,10 @@ class JobServiceClientTest {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo(BASE_URL + "/jobs/" + JOB_ID))
-                .andRespond(request -> {
-                    throw new ResourceAccessException("Connection timed out");
-                });
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
         server.expect(requestTo(BASE_URL + "/jobs/" + JOB_ID))
                 .andRespond(withSuccess(
-                        "{\"status\":\"APPROVED\",\"companyId\":\"" + COMPANY_ID + "\",\"hrEmails\":[]}",
+                        "{\"success\":true,\"statusCode\":200,\"message\":\"OK\",\"data\":{\"status\":\"APPROVED\",\"companyId\":\"" + COMPANY_ID + "\",\"hrEmails\":[]},\"timestamp\":\"2026-01-01T00:00:00Z\"}",
                         MediaType.APPLICATION_JSON));
 
         UpstreamResilienceSupport resilience = UpstreamResilienceSupport.forTesting(4, 2, 50.0f, 30L, 2, 0L);

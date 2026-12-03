@@ -138,12 +138,14 @@ class InterviewScheduleControllerTest {
         Instant end = Instant.parse("2026-12-04T03:00:00Z");
 
         when(interviewScheduleService.proposeSlots(
-                eq(roundId), anyList(), eq(deadline), any(UserPrincipal.class), anyString(), anyString(), anyString()))
+                eq(roundId), anyList(), eq(deadline), any(), anyString(), anyString(), anyString()))
                 .thenReturn(List.of(new InterviewSlotResponse(slotId, roundId, start, end, InterviewSlotStatus.OPEN)));
 
         mockMvc.perform(post("/api/v1/rounds/{roundId}/slots", roundId)
                         .param("responseDeadline", deadline.toString())
                         .header(HttpHeaders.AUTHORIZATION, bearer("HR"))
+                        .header("X-User-Id", "11111111-1111-4111-8111-111111111111")
+                        .header("X-User-Role", "HR")
                         .contentType("application/json")
                         .content("[{\"startAt\":\"" + start + "\",\"endAt\":\"" + end + "\"}]"))
                 .andExpect(status().isCreated())
@@ -151,7 +153,7 @@ class InterviewScheduleControllerTest {
                 .andExpect(jsonPath("$.data[0].id").value(slotId.toString()));
 
         verify(interviewScheduleService).proposeSlots(
-                eq(roundId), anyList(), eq(deadline), any(UserPrincipal.class), anyString(), anyString(), anyString());
+                eq(roundId), anyList(), eq(deadline), any(), anyString(), anyString(), anyString());
     }
 
     @Test

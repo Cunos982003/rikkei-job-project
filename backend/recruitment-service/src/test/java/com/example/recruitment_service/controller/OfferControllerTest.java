@@ -78,7 +78,7 @@ class OfferControllerTest {
     @Test
     void hrCanSendOfferAndGets201() throws Exception {
         OfferResponse response = sampleOffer(OfferStatus.SENT, RecruitmentStatus.OFFER, null);
-        when(offerService.sendOffer(eq(APP_ID), any(), any(UserPrincipal.class), anyString(), anyString(), anyString())).thenReturn(response);
+        when(offerService.sendOffer(eq(APP_ID), any(), any(), anyString(), anyString(), anyString())).thenReturn(response);
 
         String body = """
                 {
@@ -93,6 +93,8 @@ class OfferControllerTest {
 
         mockMvc.perform(post("/api/v1/applications/{id}/offer", APP_ID)
                         .header(HttpHeaders.AUTHORIZATION, bearer(HR_ID, "HR", COMPANY_ID, "hr1@rikkeijobs.test"))
+                        .header("X-User-Id", HR_ID.toString())
+                        .header("X-User-Role", "HR")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isCreated())
@@ -131,7 +133,7 @@ class OfferControllerTest {
 
     @Test
     void anotherCandidateOpeningOfferReturns404() throws Exception {
-        when(offerService.getCandidateOffer(eq(OFFER_ID), any(UserPrincipal.class)))
+        when(offerService.getCandidateOffer(eq(OFFER_ID), any()))
                 .thenThrow(new ApiException(HttpStatus.NOT_FOUND, "Offer not found"));
 
         mockMvc.perform(get("/api/v1/me/offers/{id}", OFFER_ID)
@@ -141,9 +143,9 @@ class OfferControllerTest {
 
     @Test
     void candidateCanAcceptOfferAndFetchEmploymentRecords() throws Exception {
-        when(offerService.acceptOffer(eq(OFFER_ID), any(UserPrincipal.class)))
+        when(offerService.acceptOffer(eq(OFFER_ID), any()))
                 .thenReturn(sampleOffer(OfferStatus.ACCEPTED, RecruitmentStatus.HIRED, null));
-        when(offerService.listMyEmploymentRecords(any(UserPrincipal.class)))
+        when(offerService.listMyEmploymentRecords(any()))
                 .thenReturn(List.of(new EmploymentRecordResponse(
                         UUID.randomUUID(), CANDIDATE_ID, COMPANY_ID, "Rikkeisoft", JOB_ID, APP_ID,
                         "Java Backend Developer", LocalDate.of(2026, 12, 1), null, Instant.now())));
@@ -164,13 +166,15 @@ class OfferControllerTest {
     @Test
     void hrCanConfirmOnboard() throws Exception {
         Instant confirmedAt = Instant.now();
-        when(offerService.confirmOnboard(eq(APP_ID), any(UserPrincipal.class), anyString(), anyString(), anyString()))
+        when(offerService.confirmOnboard(eq(APP_ID), any(), anyString(), anyString(), anyString()))
                 .thenReturn(new EmploymentRecordResponse(
                         UUID.randomUUID(), CANDIDATE_ID, COMPANY_ID, "Rikkeisoft", JOB_ID, APP_ID,
                         "Java Backend Developer", LocalDate.of(2026, 12, 1), confirmedAt, Instant.now()));
 
         mockMvc.perform(post("/api/v1/applications/{id}/offer/confirm-onboard", APP_ID)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(HR_ID, "HR", COMPANY_ID, "hr1@rikkeijobs.test")))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(HR_ID, "HR", COMPANY_ID, "hr1@rikkeijobs.test"))
+                        .header("X-User-Id", HR_ID.toString())
+                        .header("X-User-Role", "HR"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.confirmedAt").isNotEmpty());
     }

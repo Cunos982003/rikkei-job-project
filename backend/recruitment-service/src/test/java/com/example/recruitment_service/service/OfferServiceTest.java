@@ -91,6 +91,9 @@ class OfferServiceTest {
         candidatePrincipal = new UserPrincipal(CANDIDATE_ID, "CANDIDATE", null, "candidate1@rikkeijobs.test");
         otherCandidatePrincipal = new UserPrincipal(OTHER_CANDIDATE_ID, "CANDIDATE", null, "candidate2@rikkeijobs.test");
 
+        // Mock both getJob overloads - service calls the 3-param version which calls 4-param with null auth
+        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR"))
+                .thenReturn(new JobServiceClient.JobDetails("APPROVED", null, COMPANY_ID, List.of("hr1@rikkeijobs.test"), "Công ty Cổ phần Rikkeisoft"));
         when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR", AUTH))
                 .thenReturn(new JobServiceClient.JobDetails("APPROVED", null, COMPANY_ID, List.of("hr1@rikkeijobs.test"), "Công ty Cổ phần Rikkeisoft"));
         when(recruitmentRepository.save(any(Recruitment.class))).thenAnswer(inv -> inv.getArgument(0));

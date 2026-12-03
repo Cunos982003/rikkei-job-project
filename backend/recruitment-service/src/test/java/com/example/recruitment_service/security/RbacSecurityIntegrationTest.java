@@ -140,11 +140,13 @@ class RbacSecurityIntegrationTest {
         String hrCompanyAToken = createToken(HR_USER_ID, "HR", COMPANY_A_ID, 3600);
 
         // Giả lập service kiểm tra quyền sở hữu đơn ứng tuyển: không tìm thấy hoặc không thuộc công ty
-        when(recruitmentService.getReviewDetails(eq(RECRUITMENT_ID), any(UserPrincipal.class), anyString(), anyString(), anyString()))
+        when(recruitmentService.getReviewDetails(eq(RECRUITMENT_ID), any(), anyString(), anyString(), anyString()))
                 .thenThrow(new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ ứng tuyển", "NOT_FOUND"));
 
         mockMvc.perform(get("/api/v1/recruitments/{id}", RECRUITMENT_ID)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + hrCompanyAToken))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + hrCompanyAToken)
+                        .header("X-User-Id", HR_USER_ID.toString())
+                        .header("X-User-Role", "HR"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
