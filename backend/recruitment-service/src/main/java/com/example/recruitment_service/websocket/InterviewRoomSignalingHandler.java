@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.socket.CloseStatus;
@@ -16,6 +17,8 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
+import com.example.recruitment_service.entity.InterviewSchedule;
+import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -29,10 +32,17 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
     };
 
     private final ObjectMapper objectMapper;
+    private final InterviewScheduleRepository scheduleRepository;
     private final Map<UUID, RoomState> rooms = new ConcurrentHashMap<>();
 
-    public InterviewRoomSignalingHandler() {
+    @Autowired
+    public InterviewRoomSignalingHandler(InterviewScheduleRepository scheduleRepository) {
         this.objectMapper = new ObjectMapper();
+        this.scheduleRepository = scheduleRepository;
+    }
+
+    public InterviewRoomSignalingHandler() {
+        this(null);
     }
 
     @Override
@@ -46,7 +56,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
             return;
         }
 
-        RoomState room = rooms.computeIfAbsent(scheduleId, ignored -> new RoomState());
+        RoomState room = rooms.computeIfAbsent(scheduleId, this::hydrateRoomState);
         ParticipantSession participant = new ParticipantSession(
                 session.getId(),
                 userId,
@@ -55,20 +65,31 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
                 session,
                 Instant.now());
 
-        if (ROLE_HOST.equals(roleInRoom)) {
+        boolean autoAdmit;
+        synchronized (room) {
+            autoAdmit = ROLE_HOST.equals(roleInRoom) || (userId != null && room.admittedUserIds.contains(userId));
+        }
+
+        if (autoAdmit) {
             List<Map<String, Object>> existingPeers;
             List<Map<String, Object>> waitingPeers;
+            boolean recordingActive;
             synchronized (room) {
                 existingPeers = room.admittedSnapshotExcluding(participant.peerId);
                 room.admittedParticipants.put(participant.peerId, participant);
-                waitingPeers = room.waitingSnapshot();
+                if (userId != null) {
+                    room.admittedUserIds.add(userId);
+                }
+                waitingPeers = ROLE_HOST.equals(roleInRoom) ? room.waitingSnapshot() : List.of();
+                recordingActive = room.recordingActive;
             }
             sendToSession(session, Map.of(
                     "type", "ROOM_STATE",
                     "status", "ADMITTED",
                     "selfPeerId", participant.peerId,
                     "admittedPeers", existingPeers,
-                    "waitingPeers", waitingPeers));
+                    "waitingPeers", waitingPeers,
+                    "recordingActive", recordingActive));
             broadcastToAdmittedExcluding(room, participant.peerId, Map.of(
                     "type", "PEER_JOINED",
                     "peer", participant.toSummary()));
@@ -116,11 +137,12 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
         }
 
         switch (type) {
-            case "ADMIT_PARTICIPANT" -> handleAdmit(room, sender, payload);
-            case "REJECT_PARTICIPANT" -> handleReject(room, sender, payload);
-            case "MOVE_TO_WAITING" -> handleMoveToWaiting(room, sender, payload);
+            case "ADMIT_PARTICIPANT" -> handleAdmit(scheduleId, room, sender, payload);
+            case "REJECT_PARTICIPANT" -> handleReject(scheduleId, room, sender, payload);
+            case "MOVE_TO_WAITING" -> handleMoveToWaiting(scheduleId, room, sender, payload);
             case "OFFER", "ANSWER", "ICE_CANDIDATE" -> handleWebRtcRelay(room, sender, type, payload);
             case "MEDIA_STATE" -> handleMediaState(room, sender, payload);
+            case "RECORDING_STATE" -> handleRecordingState(scheduleId, room, sender, payload);
             case "CHAT_MESSAGE" -> handleChatMessage(room, sender, payload);
             case "END_ROOM" -> handleEndRoom(scheduleId, room, sender);
             default -> sendError(session, "Unsupported message type: " + type);
@@ -161,7 +183,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
         }
     }
 
-    private void handleAdmit(RoomState room, ParticipantSession sender, Map<String, Object> payload) {
+    private void handleAdmit(UUID scheduleId, RoomState room, ParticipantSession sender, Map<String, Object> payload) {
         if (!ROLE_HOST.equals(sender.roleInRoom)) {
             sendError(sender.session, "Only host can admit participants");
             return;
@@ -176,11 +198,17 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
                 for (ParticipantSession p : newlyAdmitted) {
                     room.waitingParticipants.remove(p.peerId);
                     room.admittedParticipants.put(p.peerId, p);
+                    if (p.userId != null) {
+                        room.admittedUserIds.add(p.userId);
+                    }
                 }
             } else if (StringUtils.hasText(targetPeerId)) {
                 ParticipantSession target = room.waitingParticipants.remove(targetPeerId);
                 if (target != null) {
                     room.admittedParticipants.put(target.peerId, target);
+                    if (target.userId != null) {
+                        room.admittedUserIds.add(target.userId);
+                    }
                     newlyAdmitted.add(target);
                 }
             }
@@ -188,23 +216,27 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
 
         for (ParticipantSession target : newlyAdmitted) {
             List<Map<String, Object>> peersForTarget;
+            boolean recordingActive;
             synchronized (room) {
                 peersForTarget = room.admittedSnapshotExcluding(target.peerId);
+                recordingActive = room.recordingActive;
             }
             sendToSession(target.session, Map.of(
                     "type", "ADMITTED",
                     "selfPeerId", target.peerId,
-                    "admittedPeers", peersForTarget));
+                    "admittedPeers", peersForTarget,
+                    "recordingActive", recordingActive));
             broadcastToAdmittedExcluding(room, target.peerId, Map.of(
                     "type", "PEER_JOINED",
                     "peer", target.toSummary()));
         }
         if (!newlyAdmitted.isEmpty()) {
+            persistRoomState(scheduleId, room);
             notifyHostsWaitingList(room);
         }
     }
 
-    private void handleReject(RoomState room, ParticipantSession sender, Map<String, Object> payload) {
+    private void handleReject(UUID scheduleId, RoomState room, ParticipantSession sender, Map<String, Object> payload) {
         if (!ROLE_HOST.equals(sender.roleInRoom)) {
             sendError(sender.session, "Only host can reject participants");
             return;
@@ -219,6 +251,10 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
         synchronized (room) {
             removedWaiting = room.waitingParticipants.remove(targetPeerId);
             removedAdmitted = room.admittedParticipants.remove(targetPeerId);
+            ParticipantSession removed = removedWaiting != null ? removedWaiting : removedAdmitted;
+            if (removed != null && removed.userId != null) {
+                room.admittedUserIds.remove(removed.userId);
+            }
         }
 
         ParticipantSession target = removedWaiting != null ? removedWaiting : removedAdmitted;
@@ -236,10 +272,11 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
                     "type", "PEER_LEFT",
                     "peerId", target.peerId));
         }
+        persistRoomState(scheduleId, room);
         notifyHostsWaitingList(room);
     }
 
-    private void handleMoveToWaiting(RoomState room, ParticipantSession sender, Map<String, Object> payload) {
+    private void handleMoveToWaiting(UUID scheduleId, RoomState room, ParticipantSession sender, Map<String, Object> payload) {
         if (!ROLE_HOST.equals(sender.roleInRoom)) {
             sendError(sender.session, "Only host can move participants to waiting room");
             return;
@@ -256,6 +293,9 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
                 return;
             }
             moved = room.admittedParticipants.remove(targetPeerId);
+            if (moved.userId != null) {
+                room.admittedUserIds.remove(moved.userId);
+            }
             room.waitingParticipants.put(moved.peerId, moved);
         }
 
@@ -265,6 +305,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
         broadcastToAdmittedExcluding(room, moved.peerId, Map.of(
                 "type", "PEER_LEFT",
                 "peerId", moved.peerId));
+        persistRoomState(scheduleId, room);
         notifyHostsWaitingList(room);
     }
 
@@ -296,6 +337,76 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
             relayed.put("candidate", payload.get("candidate"));
         }
         sendToSession(target.session, relayed);
+    }
+
+    private void handleRecordingState(UUID scheduleId, RoomState room, ParticipantSession sender, Map<String, Object> payload) {
+        if (!ROLE_HOST.equals(sender.roleInRoom)) {
+            sendError(sender.session, "Only host can control recording state");
+            return;
+        }
+        boolean active = Boolean.TRUE.equals(payload.get("recordingActive"));
+        synchronized (room) {
+            room.recordingActive = active;
+        }
+        persistRoomState(scheduleId, room);
+        Map<String, Object> msg = Map.of(
+                "type", "RECORDING_STATE",
+                "recordingActive", active,
+                "byPeerId", sender.peerId);
+        for (ParticipantSession p : room.admittedParticipants.values()) {
+            sendToSession(p.session, msg);
+        }
+    }
+
+    private RoomState hydrateRoomState(UUID scheduleId) {
+        RoomState state = new RoomState();
+        if (scheduleRepository == null) {
+            return state;
+        }
+        try {
+            scheduleRepository.findById(scheduleId).ifPresent(schedule -> {
+                state.recordingActive = schedule.isRecordingActive();
+                String raw = schedule.getAdmittedUserIds();
+                if (StringUtils.hasText(raw)) {
+                    for (String part : raw.split(",")) {
+                        String trimmed = part.trim();
+                        if (!trimmed.isEmpty()) {
+                            try {
+                                state.admittedUserIds.add(UUID.fromString(trimmed));
+                            } catch (IllegalArgumentException ignored) {
+                                // Ignore malformed UUID entry
+                            }
+                        }
+                    }
+                }
+            });
+        } catch (Exception ex) {
+            log.debug("Failed hydrating room state for {}: {}", scheduleId, ex.getMessage());
+        }
+        return state;
+    }
+
+    private void persistRoomState(UUID scheduleId, RoomState room) {
+        if (scheduleRepository == null) {
+            return;
+        }
+        try {
+            String serialized;
+            boolean recActive;
+            synchronized (room) {
+                serialized = room.admittedUserIds.stream()
+                        .map(UUID::toString)
+                        .collect(java.util.stream.Collectors.joining(","));
+                recActive = room.recordingActive;
+            }
+            scheduleRepository.findById(scheduleId).ifPresent(schedule -> {
+                schedule.setAdmittedUserIds(serialized);
+                schedule.setRecordingActive(recActive);
+                scheduleRepository.save(schedule);
+            });
+        } catch (Exception ex) {
+            log.debug("Failed persisting room state for {}: {}", scheduleId, ex.getMessage());
+        }
     }
 
     private void handleMediaState(RoomState room, ParticipantSession sender, Map<String, Object> payload) {
@@ -450,6 +561,8 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
     private static final class RoomState {
         private final Map<String, ParticipantSession> admittedParticipants = new ConcurrentHashMap<>();
         private final Map<String, ParticipantSession> waitingParticipants = new ConcurrentHashMap<>();
+        private final java.util.Set<UUID> admittedUserIds = ConcurrentHashMap.newKeySet();
+        private volatile boolean recordingActive = false;
 
         boolean isAdmitted(String peerId) {
             return admittedParticipants.containsKey(peerId);

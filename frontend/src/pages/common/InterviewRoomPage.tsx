@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Circle,
   ClipboardCheck,
   Clock,
+  Download,
   ExternalLink,
   FileText,
   Loader2,
@@ -15,9 +17,12 @@ import {
   MicOff,
   MonitorOff,
   MonitorUp,
+  Pause,
   PhoneOff,
+  Play,
   Send,
   ShieldCheck,
+  Square,
   UserCheck,
   Users,
   UserX,
@@ -29,6 +34,7 @@ import { toast } from "sonner";
 import { interviewsApi } from "@/api/endpoints/interviews.api";
 import { recruitmentApi, type InterviewRoundResult } from "@/api/endpoints/recruitment.api";
 import { VideoTile } from "@/features/interview-room/VideoTile";
+import { useInterviewRecorder } from "@/features/interview-room/useInterviewRecorder";
 import { useInterviewWebRtcRoom } from "@/features/interview-room/useInterviewWebRtcRoom";
 
 type SidebarTab = "participants" | "chat" | "evaluation";
@@ -92,13 +98,45 @@ export function InterviewRoomPage() {
   }, [recruitmentDetail, access]);
 
   const room = useInterviewWebRtcRoom(access);
+  const recorder = useInterviewRecorder({
+    scheduleId,
+    enabled: Boolean(isHost && room.roomPhase === "in_room"),
+    selfDisplayName: access?.displayName ?? "Host",
+    selfIsHost: isHost,
+    localStream: room.localStream,
+    screenStream: room.screenStream,
+    micOn: room.micOn,
+    camOn: room.camOn,
+    screenSharing: room.screenSharing,
+    remotePeers: room.remotePeers,
+    onRecordingStateChange: room.sendRecordingState,
+  });
+
+  const autoJoinedRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (access) {
-      void room.initPreviewDevices();
-    }
+    if (!access) return;
+    const rawJoinedAt = localStorage.getItem(`rikkei_meet_joined_${access.scheduleId}`);
+    const joinedAt = rawJoinedAt ? Number(rawJoinedAt) : 0;
+    const isFreshJoin = joinedAt > 0 && Date.now() - joinedAt < 2 * 60 * 60 * 1000;
+    const shouldAutoRejoin = isFreshJoin && autoJoinedRef.current !== access.scheduleId;
+    void room.initPreviewDevices().then(() => {
+      if (shouldAutoRejoin) {
+        autoJoinedRef.current = access.scheduleId;
+        room.joinRoom();
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [access?.scheduleId]);
+
+  useEffect(() => {
+    if (!scheduleId) return;
+    if (room.roomPhase === "in_room") {
+      localStorage.setItem(`rikkei_meet_joined_${scheduleId}`, String(Date.now()));
+    } else if (room.roomPhase === "rejected" || room.roomPhase === "ended") {
+      localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);
+    }
+  }, [room.roomPhase, scheduleId]);
 
   useEffect(() => {
     if (room.roomPhase !== "in_room") return;
@@ -136,6 +174,9 @@ export function InterviewRoomPage() {
   };
 
   const handleLeave = () => {
+    if (scheduleId) {
+      localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);
+    }
     room.leaveRoom();
     navigate(backPath);
   };
@@ -144,6 +185,14 @@ export function InterviewRoomPage() {
     if (!scheduleId || !isHost) return;
     setEndingInterview(true);
     try {
+      if (
+        recorder.recorderState === "recording" ||
+        recorder.recorderState === "paused" ||
+        recorder.segmentCount > 0
+      ) {
+        await recorder.finalizeAndMerge();
+      }
+      localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);
       await interviewsApi.completeInterview(scheduleId);
       room.endRoomForAll();
       toast.success("Đã kết thúc buổi phỏng vấn");
@@ -392,7 +441,17 @@ export function InterviewRoomPage() {
                   Chấm điểm trực tiếp cho ứng viên tham gia; kết quả sẽ đồng bộ ngay về Chi tiết đơn ứng tuyển.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {isHost && recorder.finalResult?.recordingStatus === "READY" && (
+                  <button
+                    type="button"
+                    onClick={() => void recorder.downloadRecording()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                  >
+                    <Download className="h-4 w-4" />
+                    Tải video về máy
+                  </button>
+                )}
                 <a
                   href={`/hr/applications/${access.recruitmentId}`}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-white hover:bg-white/10"
@@ -573,6 +632,12 @@ export function InterviewRoomPage() {
         </div>
 
         <div className="flex items-center gap-3">
+          {(room.roomRecordingActive || recorder.recorderState === "recording") && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/20 px-3 py-1 text-xs font-semibold text-red-300 ring-1 ring-red-400/40">
+              <Circle className="h-2.5 w-2.5 fill-red-500 text-red-500 animate-pulse" />
+              REC {recorder.recorderState === "recording" ? formatDuration(recorder.elapsedSeconds) : ""}
+            </span>
+          )}
           {isHost && room.waitingPeers.length > 0 && (
             <button
               type="button"
@@ -1041,6 +1106,70 @@ export function InterviewRoomPage() {
           {room.screenSharing ? <MonitorOff className="h-4 w-4" /> : <MonitorUp className="h-4 w-4" />}
           {room.screenSharing ? "Dừng chia sẻ" : "Chia sẻ màn hình"}
         </button>
+
+        {isHost && (
+          <>
+            {recorder.recorderState === "idle" ||
+            recorder.recorderState === "ready" ||
+            recorder.recorderState === "error" ? (
+              <button
+                type="button"
+                onClick={() => void recorder.startRecording()}
+                className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-red-300 transition hover:bg-red-500/20"
+              >
+                <Circle className="h-3.5 w-3.5 fill-red-500 text-red-500" />
+                Ghi hình
+              </button>
+            ) : recorder.recorderState === "recording" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={recorder.pauseRecording}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500/20 px-4 py-2.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/30"
+                >
+                  <Pause className="h-4 w-4" />
+                  Tạm dừng ghi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void recorder.stopCurrentSegment()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-white/15"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  Lưu đoạn ({recorder.segmentCount})
+                </button>
+              </>
+            ) : recorder.recorderState === "paused" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={recorder.resumeRecording}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-emerald-500"
+                >
+                  <Play className="h-4 w-4" />
+                  Tiếp tục ghi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void recorder.stopCurrentSegment()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-white/15"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  Lưu đoạn ({recorder.segmentCount})
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-white/70 opacity-75"
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Đang xử lý video...
+              </button>
+            )}
+          </>
+        )}
 
         <button
           type="button"

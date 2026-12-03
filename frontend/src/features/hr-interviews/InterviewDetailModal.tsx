@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Film,
   Mail,
   UserCheck,
   Users,
@@ -21,6 +22,7 @@ import { Button } from "@/components/common/Button";
 import { Modal } from "@/components/common/Modal";
 import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
 import { buildShareableMeetUrl } from "@/features/interview-room/meetLinkUtils";
+import { InterviewRecordingPlayerModal } from "./InterviewRecordingPlayerModal";
 import { RoundEvaluationModal } from "./RoundEvaluationModal";
 import { formatTime } from "./interviewCalendarUtils";
 
@@ -53,6 +55,7 @@ export function InterviewDetailModal({
   onOpenApplication,
 }: InterviewDetailModalProps) {
   const [showEvaluationModal, setShowEvaluationModal] = useState(false);
+  const [playingRecording, setPlayingRecording] = useState(false);
 
   if (!item) return null;
 
@@ -201,6 +204,16 @@ export function InterviewDetailModal({
                 >
                   Chấm điểm vòng
                 </Button>
+                {item.recordingStatus === "READY" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    leftIcon={<Film className="h-3.5 w-3.5" />}
+                    onClick={() => setPlayingRecording(true)}
+                  >
+                    Xem lại video
+                  </Button>
+                )}
                 {item.status === "SCHEDULED" && (
                   <MeetRoomLink
                     meetUrl={item.meetUrl}
@@ -290,6 +303,13 @@ export function InterviewDetailModal({
         roundNo={item.roundNo}
         roundName={item.roundName}
         candidateEmail={item.candidateEmail}
+      />
+
+      <InterviewRecordingPlayerModal
+        isOpen={playingRecording}
+        item={item}
+        jobTitle={job?.title}
+        onClose={() => setPlayingRecording(false)}
       />
     </Modal>
   );

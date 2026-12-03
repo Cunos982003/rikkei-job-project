@@ -104,6 +104,10 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
+        '/api/v1/companies/me/interview-history': {
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
+          changeOrigin: true
+        },
         // 5. Quản lý Doanh nghiệp & HR -> job-service (:8085)
         '/api/v1/staff/jobs': {
           target: env.VITE_JOB_SERVICE_URL || 'http://localhost:8085',

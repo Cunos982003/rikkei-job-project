@@ -21,7 +21,9 @@ import io.jsonwebtoken.security.Keys;
 @Service
 public class InterviewRoomTokenService {
     public static final String TOKEN_TYPE = "INTERVIEW_ROOM";
+    public static final String RECORDING_STREAM_TOKEN_TYPE = "INTERVIEW_RECORDING_STREAM";
     private static final Duration TOKEN_TTL = Duration.ofHours(4);
+    private static final Duration STREAM_TOKEN_TTL = Duration.ofMinutes(15);
 
     private final SecretKey key;
     private final Clock clock;
@@ -81,5 +83,44 @@ public class InterviewRoomTokenService {
             UUID userId,
             String roleInRoom,
             String displayName) {
+    }
+
+    public String issueRecordingStreamToken(UUID scheduleId, UUID companyId, UUID userId) {
+        Instant now = Instant.now(clock);
+        Instant exp = now.plus(STREAM_TOKEN_TTL);
+        return Jwts.builder()
+                .subject(userId.toString())
+                .claim("type", RECORDING_STREAM_TOKEN_TYPE)
+                .claim("scheduleId", scheduleId.toString())
+                .claim("companyId", companyId.toString())
+                .claim("userId", userId.toString())
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(exp))
+                .signWith(key)
+                .compact();
+    }
+
+    public RecordingStreamTokenPayload parseRecordingStreamToken(String token) {
+        Claims claims = Jwts.parser()
+                .verifyWith(key)
+                .clock(() -> Date.from(Instant.now(clock)))
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+
+        String type = claims.get("type", String.class);
+        if (!RECORDING_STREAM_TOKEN_TYPE.equals(type)) {
+            throw new IllegalArgumentException("Invalid recording stream token type");
+        }
+        UUID scheduleId = UUID.fromString(claims.get("scheduleId", String.class));
+        UUID companyId = UUID.fromString(claims.get("companyId", String.class));
+        UUID userId = UUID.fromString(claims.get("userId", String.class));
+        return new RecordingStreamTokenPayload(scheduleId, companyId, userId);
+    }
+
+    public record RecordingStreamTokenPayload(
+            UUID scheduleId,
+            UUID companyId,
+            UUID userId) {
     }
 }
