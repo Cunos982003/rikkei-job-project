@@ -156,6 +156,7 @@ services:
       MINIO_BUCKET: ${MINIO_BUCKET:-portfolio}
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
       MINIO_SECURE: ${MINIO_SECURE:-false}
+      MINIO_VERIFY_BUCKET_ON_STARTUP: "true"
     depends_on:
       postgres:
         condition: service_healthy

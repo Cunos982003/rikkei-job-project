@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCheck, Loader2, Sparkles, Inbox } from "lucide-react";
+import { Bell, CheckCheck, Loader2, ArrowRight, Inbox } from "lucide-react";
 import { notificationApi, type NotificationItem as NotificationItemType } from "../../api/endpoints/notification.api";
 import { notificationKeys } from "../../api/queryKeys";
 import { NotificationItem } from "./NotificationItem";
@@ -50,14 +50,6 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
     },
   });
 
-  // Mutation: Xóa thông báo
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => notificationApi.deleteNotification(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
-    },
-  });
-
   const handleSelect = (item: NotificationItemType) => {
     if (!item.readAt && !item.isRead) {
       markAsReadMutation.mutate(item.id);
@@ -71,11 +63,6 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
   const handleMarkAsRead = (item: NotificationItemType, e: React.MouseEvent) => {
     e.stopPropagation();
     markAsReadMutation.mutate(item.id);
-  };
-
-  const handleDelete = (item: NotificationItemType, e: React.MouseEvent) => {
-    e.stopPropagation();
-    deleteMutation.mutate(item.id);
   };
 
   return (
@@ -177,7 +164,6 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
                 item={item}
                 onSelect={handleSelect}
                 onMarkAsRead={handleMarkAsRead}
-                onDelete={handleDelete}
               />
             </div>
           ))
@@ -185,15 +171,22 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
       </div>
 
       {/* Footer info */}
-      <div className="px-4 py-2 border-t border-border-subtle bg-slate-50/50 dark:bg-slate-900/30 flex items-center justify-between text-[11px] text-muted shrink-0">
-        <span className="flex items-center gap-1">
-          <Sparkles className="h-3 w-3 text-primary" />
-          <span>Hệ thống thông báo Rikkei Jobs</span>
-        </span>
+      <div className="px-4 py-2.5 border-t border-border-subtle bg-slate-50/50 dark:bg-slate-900/30 flex items-center justify-between text-xs shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            navigate("/notifications");
+          }}
+          className="inline-flex items-center gap-1.5 font-semibold text-primary hover:text-primary-hover transition-colors cursor-pointer"
+        >
+          <span>Xem tất cả thông báo</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </button>
         <button
           type="button"
           onClick={onClose}
-          className="text-muted hover:text-foreground transition-colors cursor-pointer font-medium"
+          className="text-[11px] text-muted hover:text-foreground transition-colors cursor-pointer font-medium"
         >
           Đóng
         </button>

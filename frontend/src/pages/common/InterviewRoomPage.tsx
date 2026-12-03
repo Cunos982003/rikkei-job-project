@@ -1,0 +1,1096 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  ExternalLink,
+  FileText,
+  Loader2,
+  MessageSquare,
+  Mic,
+  MicOff,
+  MonitorOff,
+  MonitorUp,
+  PhoneOff,
+  Send,
+  ShieldCheck,
+  UserCheck,
+  Users,
+  UserX,
+  Video,
+  VideoOff,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { interviewsApi } from "@/api/endpoints/interviews.api";
+import { recruitmentApi, type InterviewRoundResult } from "@/api/endpoints/recruitment.api";
+import { VideoTile } from "@/features/interview-room/VideoTile";
+import { useInterviewWebRtcRoom } from "@/features/interview-room/useInterviewWebRtcRoom";
+
+type SidebarTab = "participants" | "chat" | "evaluation";
+
+function formatDuration(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+export function InterviewRoomPage() {
+  const { scheduleId } = useParams<{ scheduleId: string }>();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("participants");
+  const [pinnedPeerId, setPinnedPeerId] = useState<string | null>(null);
+  const [chatInput, setChatInput] = useState("");
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [endingInterview, setEndingInterview] = useState(false);
+  const [evalResult, setEvalResult] = useState<InterviewRoundResult>("PENDING");
+  const [evalScore, setEvalScore] = useState<string>("");
+  const [evalNote, setEvalNote] = useState("");
+  const [savingEval, setSavingEval] = useState(false);
+  const [evalSaved, setEvalSaved] = useState(false);
+
+  const {
+    data: accessRes,
+    isLoading,
+    error,
+  } = useQuery({
+    queryKey: ["interview-room-access", scheduleId],
+    queryFn: () => interviewsApi.getRoomAccess(scheduleId!),
+    enabled: Boolean(scheduleId),
+    retry: false,
+  });
+
+  const access = accessRes?.data ?? null;
+  const isHost = access?.roleInRoom === "HOST";
+  const backPath = isHost ? "/hr/interviews" : "/candidate/interviews";
+
+  const { data: recruitmentRes } = useQuery({
+    queryKey: ["interview-room-recruitment", access?.recruitmentId],
+    queryFn: () => recruitmentApi.getReviewDetails(access!.recruitmentId),
+    enabled: Boolean(isHost && access?.recruitmentId),
+  });
+
+  const recruitmentDetail = recruitmentRes?.data ?? null;
+
+  useEffect(() => {
+    if (!recruitmentDetail || !access) return;
+    const currentRound = recruitmentDetail.rounds?.find((r) => r.id === access.roundId);
+    if (currentRound) {
+      setEvalResult(currentRound.result);
+      setEvalScore(currentRound.score !== null && currentRound.score !== undefined ? String(currentRound.score) : "");
+      setEvalNote(currentRound.note ?? "");
+      setEvalSaved(currentRound.result !== "PENDING" || currentRound.score !== null);
+    }
+  }, [recruitmentDetail, access]);
+
+  const room = useInterviewWebRtcRoom(access);
+
+  useEffect(() => {
+    if (access) {
+      void room.initPreviewDevices();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [access?.scheduleId]);
+
+  useEffect(() => {
+    if (room.roomPhase !== "in_room") return;
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [room.roomPhase]);
+
+  useEffect(() => {
+    if (!sidebarOpen || sidebarTab !== "chat") {
+      if (room.chatMessages.length > 0) {
+        setUnreadChatCount((c) => c + 1);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.chatMessages.length]);
+
+  const handleOpenChatTab = () => {
+    setSidebarOpen(true);
+    setSidebarTab("chat");
+    setUnreadChatCount(0);
+  };
+
+  const handleOpenParticipantsTab = () => {
+    setSidebarOpen((prev) => (sidebarTab === "participants" ? !prev : true));
+    setSidebarTab("participants");
+  };
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+    room.sendChatMessage(chatInput);
+    setChatInput("");
+  };
+
+  const handleLeave = () => {
+    room.leaveRoom();
+    navigate(backPath);
+  };
+
+  const handleEndInterviewForAll = async () => {
+    if (!scheduleId || !isHost) return;
+    setEndingInterview(true);
+    try {
+      await interviewsApi.completeInterview(scheduleId);
+      room.endRoomForAll();
+      toast.success("Đã kết thúc buổi phỏng vấn");
+    } catch {
+      toast.error("Không thể cập nhật trạng thái kết thúc buổi phỏng vấn");
+    } finally {
+      setEndingInterview(false);
+    }
+  };
+
+  const handleSaveEvaluation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!access || !isHost) return;
+    const parsedScore = evalScore.trim() === "" ? null : Number(evalScore);
+    if (parsedScore !== null && (Number.isNaN(parsedScore) || parsedScore < 0 || parsedScore > 100)) {
+      toast.error("Điểm đánh giá phải từ 0 đến 100");
+      return;
+    }
+    setSavingEval(true);
+    try {
+      await recruitmentApi.updateRound(access.recruitmentId, access.roundId, {
+        result: evalResult,
+        score: parsedScore,
+        note: evalNote.trim() || undefined,
+      });
+      setEvalSaved(true);
+      void queryClient.invalidateQueries({ queryKey: ["recruitment", access.recruitmentId] });
+      void queryClient.invalidateQueries({ queryKey: ["interview-room-recruitment", access.recruitmentId] });
+      void queryClient.invalidateQueries({ queryKey: ["company-interviews"] });
+      toast.success("Đã lưu kết quả đánh giá vòng phỏng vấn");
+    } catch {
+      toast.error("Không thể lưu đánh giá vòng phỏng vấn");
+    } finally {
+      setSavingEval(false);
+    }
+  };
+
+  const spotlightPeer = useMemo(() => {
+    if (pinnedPeerId === "self") return { type: "self" as const };
+    if (pinnedPeerId) {
+      const found = room.remotePeers.find((p) => p.info.peerId === pinnedPeerId);
+      if (found) return { type: "remote" as const, peer: found };
+    }
+    const sharingRemote = room.remotePeers.find((p) => p.info.screenSharing);
+    if (sharingRemote) return { type: "remote" as const, peer: sharingRemote };
+    if (room.screenSharing) return { type: "self" as const };
+    return null;
+  }, [pinnedPeerId, room.remotePeers, room.screenSharing]);
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0f1014] text-white">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-8 w-8 animate-spin text-[#f05123]" />
+          <p className="text-sm text-white/70">Đang xác thực quyền vào phòng phỏng vấn...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !access) {
+    const errMsg =
+      (error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+      "Bạn không có quyền truy cập phòng phỏng vấn này hoặc lịch phỏng vấn không tồn tại.";
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0f1014] p-6 text-white">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#18191e] p-6 text-center">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-500/15 text-red-400">
+            <ShieldCheck className="h-6 w-6" />
+          </div>
+          <h1 className="text-lg font-semibold">Không thể vào phòng phỏng vấn</h1>
+          <p className="mt-2 text-sm text-white/65">{errMsg}</p>
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#f05123] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#d9451b]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Quay về trang chủ
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Pre-join Lobby or Waiting Room
+  if (room.roomPhase === "lobby" || room.roomPhase === "connecting" || room.roomPhase === "waiting") {
+    const isWaiting = room.roomPhase === "waiting";
+    return (
+      <div className="flex min-h-screen flex-col bg-[#0f1014] text-white">
+        <header className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleLeave}
+              className="rounded-lg border border-white/10 p-2 text-white/70 transition hover:bg-white/5 hover:text-white"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div>
+              <h1 className="text-base font-semibold">
+                Rikkei Meet • Vòng {access.roundNo}: {access.roundName}
+              </h1>
+              <p className="text-xs text-white/60">
+                {new Date(access.startAt).toLocaleString("vi-VN")} –{" "}
+                {new Date(access.endAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-white/80">
+            {isHost ? "Vai trò: Nhà tuyển dụng (Host)" : "Vai trò: Ứng viên"}
+          </span>
+        </header>
+
+        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center gap-8 p-6 lg:flex-row">
+          <div className="w-full max-w-xl">
+            <VideoTile
+              stream={room.localStream}
+              displayName={access.displayName}
+              roleLabel={isHost ? "Host" : "Bạn"}
+              micOn={room.micOn}
+              camOn={room.camOn}
+              muted
+              mirrored
+              className="aspect-video w-full shadow-2xl"
+            />
+
+            <div className="mt-4 flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={room.toggleMic}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition ${
+                  room.micOn
+                    ? "border border-white/15 bg-white/10 text-white hover:bg-white/15"
+                    : "bg-red-500 text-white hover:bg-red-600"
+                }`}
+              >
+                {room.micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+                {room.micOn ? "Đang bật Mic" : "Đang tắt Mic"}
+              </button>
+
+              <button
+                type="button"
+                onClick={room.toggleCam}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition ${
+                  room.camOn
+                    ? "border border-white/15 bg-white/10 text-white hover:bg-white/15"
+                    : "bg-red-500 text-white hover:bg-red-600"
+                }`}
+              >
+                {room.camOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
+                {room.camOn ? "Đang bật Camera" : "Đang tắt Camera"}
+              </button>
+            </div>
+
+            {room.deviceWarning && (
+              <p className="mt-3 text-center text-xs text-amber-300/90">{room.deviceWarning}</p>
+            )}
+          </div>
+
+          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#18191e] p-6">
+            {isWaiting ? (
+              <div className="space-y-4 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/15 text-amber-400">
+                  <Clock className="h-6 w-6 animate-pulse" />
+                </div>
+                <h2 className="text-lg font-semibold">Đang ở phòng chờ</h2>
+                <p className="text-sm text-white/70">
+                  {room.statusReason ||
+                    "Vui lòng đợi nhà tuyển dụng duyệt bạn vào phòng phỏng vấn. Khi được duyệt, hệ thống sẽ tự động kết nối."}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleLeave}
+                  className="w-full rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-white/80 transition hover:bg-white/10"
+                >
+                  Rời phòng chờ
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <h2 className="text-lg font-semibold">Sẵn sàng tham gia?</h2>
+                <p className="text-sm text-white/65">
+                  {isHost
+                    ? "Bạn sẽ vào phòng ngay với quyền Host để duyệt ứng viên từ phòng chờ."
+                    : "Khi bấm tham gia, bạn sẽ vào phòng chờ và đợi nhà tuyển dụng duyệt vào buổi phỏng vấn."}
+                </p>
+                <div className="rounded-xl border border-white/10 bg-black/25 p-3 text-xs text-white/70 space-y-1">
+                  <div>
+                    <span className="text-white/45">Ứng viên:</span>{" "}
+                    {access.candidateEmail || "Ứng viên"}
+                  </div>
+                  <div>
+                    <span className="text-white/45">Người phỏng vấn:</span>{" "}
+                    {access.interviewerEmail || "Nhà tuyển dụng"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={room.roomPhase === "connecting"}
+                  onClick={room.joinRoom}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#f05123] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#d9451b] disabled:opacity-60"
+                >
+                  {room.roomPhase === "connecting" && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {isHost ? "Vào phòng phỏng vấn (Host)" : "Tham gia phòng chờ"}
+                </button>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // Rejected or Ended screen
+  if (room.roomPhase === "rejected" || room.roomPhase === "ended") {
+    if (room.roomPhase === "ended" && isHost) {
+      const attendees =
+        room.participatedPeers.length > 0
+          ? room.participatedPeers
+          : [
+              {
+                peerId: "primary-candidate",
+                userId: access.recruitmentId,
+                roleInRoom: "PARTICIPANT",
+                displayName: access.candidateEmail || "Ứng viên",
+                micOn: false,
+                camOn: false,
+                screenSharing: false,
+              },
+            ];
+
+      return (
+        <div className="min-h-screen bg-[#0f1014] p-6 text-white">
+          <div className="mx-auto max-w-4xl space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#18191e] p-6">
+              <div>
+                <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-medium text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Buổi phỏng vấn đã kết thúc
+                </div>
+                <h1 className="mt-2 text-xl font-semibold">
+                  Chấm điểm ứng viên • Vòng {access.roundNo}: {access.roundName}
+                </h1>
+                <p className="mt-1 text-xs text-white/60">
+                  Chấm điểm trực tiếp cho ứng viên tham gia; kết quả sẽ đồng bộ ngay về Chi tiết đơn ứng tuyển.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`/hr/applications/${access.recruitmentId}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-white hover:bg-white/10"
+                >
+                  <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+                  Xem chi tiết đơn
+                </a>
+                <button
+                  type="button"
+                  onClick={() => navigate(backPath)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#f05123] px-4 py-2 text-xs font-semibold text-white hover:bg-[#d9451b]"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Về lịch phỏng vấn
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#18191e]">
+              <div className="border-b border-white/10 px-6 py-4">
+                <h2 className="text-sm font-semibold">
+                  Danh sách ứng viên tham gia ({attendees.length})
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-white/10 bg-white/[0.03] text-white/60">
+                    <tr>
+                      <th className="px-6 py-3 font-medium">Ứng viên</th>
+                      <th className="px-4 py-3 font-medium">Vị trí / Đơn</th>
+                      <th className="px-4 py-3 font-medium">Trạng thái chấm điểm</th>
+                      <th className="px-6 py-3 text-right font-medium">Hồ sơ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/10">
+                    {attendees.map((att) => (
+                      <tr key={att.peerId} className="hover:bg-white/[0.02]">
+                        <td className="px-6 py-3.5 font-medium text-white">{att.displayName}</td>
+                        <td className="px-4 py-3.5 text-white/70">
+                          Vòng {access.roundNo} - {access.roundName}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {evalSaved && evalResult !== "PENDING" ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Đã chấm điểm ({evalResult}
+                              {evalScore ? ` • ${evalScore}/100` : ""})
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-300">
+                              Chờ chấm điểm
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-6 py-3.5 text-right">
+                          {recruitmentDetail?.cvSnapshotUrl ? (
+                            <a
+                              href={recruitmentApi.getCvSnapshotUrl(access.recruitmentId)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20"
+                            >
+                              <FileText className="h-3 w-3 text-[#f05123]" />
+                              Xem CV
+                            </a>
+                          ) : (
+                            <span className="text-white/40">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <form
+                onSubmit={(e) => void handleSaveEvaluation(e)}
+                className="border-t border-white/10 bg-black/20 p-6 space-y-4"
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-white/75">
+                      Kết quả vòng phỏng vấn
+                    </label>
+                    <select
+                      value={evalResult}
+                      onChange={(e) => setEvalResult(e.target.value as InterviewRoundResult)}
+                      className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white focus:border-[#f05123] focus:outline-none"
+                    >
+                      <option value="PASS">Đạt vòng phỏng vấn (PASS)</option>
+                      <option value="FAIL">Không đạt (FAIL)</option>
+                      <option value="PENDING">Đang chờ đánh giá (PENDING)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-white/75">
+                      Điểm đánh giá (0 - 100)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={evalScore}
+                      onChange={(e) => setEvalScore(e.target.value)}
+                      placeholder="VD: 88"
+                      className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-white/75">
+                    Nhận xét phỏng vấn
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={evalNote}
+                    onChange={(e) => setEvalNote(e.target.value)}
+                    placeholder="Ghi chú điểm mạnh, điểm cần cải thiện..."
+                    className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingEval}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#f05123] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#d9451b] disabled:opacity-60"
+                  >
+                    {savingEval && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Lưu chấm điểm
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0f1014] p-6 text-white">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#18191e] p-6 text-center">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white">
+            <PhoneOff className="h-6 w-6" />
+          </div>
+          <h1 className="text-lg font-semibold">
+            {room.roomPhase === "rejected" ? "Yêu cầu vào phòng bị từ chối" : "Buổi phỏng vấn đã kết thúc"}
+          </h1>
+          <p className="mt-2 text-sm text-white/65">
+            {room.statusReason || "Cảm ơn bạn đã tham gia phỏng vấn qua Rikkei Meet."}
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate(backPath)}
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#f05123] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#d9451b]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Quay lại quản lý phỏng vấn
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const totalParticipantsInRoom = 1 + room.remotePeers.length;
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-[#0f1014] text-white">
+      {/* Top Bar */}
+      <header className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[#14151a] px-5 py-3">
+        <div className="flex items-center gap-3">
+          <span className="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
+          <div>
+            <h1 className="text-sm font-semibold">
+              Vòng {access.roundNo}: {access.roundName}
+            </h1>
+            <p className="text-[11px] text-white/55">Rikkei Meet • {totalParticipantsInRoom} người trong phòng</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {isHost && room.waitingPeers.length > 0 && (
+            <button
+              type="button"
+              onClick={handleOpenParticipantsTab}
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-400/30 transition hover:bg-amber-500/30"
+            >
+              <Users className="h-3.5 w-3.5" />
+              {room.waitingPeers.length} ứng viên đang chờ duyệt
+            </button>
+          )}
+          <div className="flex items-center gap-1.5 rounded-lg bg-white/5 px-3 py-1.5 text-xs font-mono text-white/80">
+            <Clock className="h-3.5 w-3.5 text-[#f05123]" />
+            {formatDuration(elapsedSeconds)}
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <div className="flex min-h-0 flex-1">
+        {/* Video Stage */}
+        <div className="flex min-w-0 flex-1 flex-col p-4">
+          {spotlightPeer ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+              <div className="min-h-0 flex-1">
+                {spotlightPeer.type === "self" ? (
+                  <VideoTile
+                    stream={room.screenStream ?? room.localStream}
+                    displayName={`${access.displayName} (Bạn)`}
+                    roleLabel={isHost ? "Host" : undefined}
+                    micOn={room.micOn}
+                    camOn={room.camOn}
+                    screenSharing={room.screenSharing}
+                    muted
+                    mirrored={!room.screenSharing}
+                    isPinned={pinnedPeerId === "self"}
+                    onTogglePin={() => setPinnedPeerId((p) => (p === "self" ? null : "self"))}
+                    className="h-full w-full"
+                  />
+                ) : (
+                  <VideoTile
+                    stream={spotlightPeer.peer.stream}
+                    displayName={spotlightPeer.peer.info.displayName}
+                    roleLabel={spotlightPeer.peer.info.roleInRoom === "HOST" ? "Host" : "Ứng viên"}
+                    micOn={spotlightPeer.peer.info.micOn}
+                    camOn={spotlightPeer.peer.info.camOn}
+                    screenSharing={spotlightPeer.peer.info.screenSharing}
+                    isPinned={pinnedPeerId === spotlightPeer.peer.info.peerId}
+                    onTogglePin={() =>
+                      setPinnedPeerId((p) =>
+                        p === spotlightPeer.peer.info.peerId ? null : spotlightPeer.peer.info.peerId
+                      )
+                    }
+                    className="h-full w-full"
+                  />
+                )}
+              </div>
+
+              <div className="flex shrink-0 gap-3 overflow-x-auto lg:w-64 lg:flex-col lg:overflow-y-auto">
+                {spotlightPeer.type !== "self" && (
+                  <VideoTile
+                    stream={room.screenStream ?? room.localStream}
+                    displayName={`${access.displayName} (Bạn)`}
+                    roleLabel={isHost ? "Host" : undefined}
+                    micOn={room.micOn}
+                    camOn={room.camOn}
+                    screenSharing={room.screenSharing}
+                    muted
+                    mirrored={!room.screenSharing}
+                    onTogglePin={() => setPinnedPeerId("self")}
+                    className="aspect-video w-48 shrink-0 lg:w-full"
+                  />
+                )}
+                {room.remotePeers
+                  .filter((p) => spotlightPeer.type === "self" || p.info.peerId !== spotlightPeer.peer.info.peerId)
+                  .map((peer) => (
+                    <VideoTile
+                      key={peer.info.peerId}
+                      stream={peer.stream}
+                      displayName={peer.info.displayName}
+                      roleLabel={peer.info.roleInRoom === "HOST" ? "Host" : "Ứng viên"}
+                      micOn={peer.info.micOn}
+                      camOn={peer.info.camOn}
+                      screenSharing={peer.info.screenSharing}
+                      onTogglePin={() => setPinnedPeerId(peer.info.peerId)}
+                      className="aspect-video w-48 shrink-0 lg:w-full"
+                    />
+                  ))}
+              </div>
+            </div>
+          ) : (
+            <div
+              className={`grid min-h-0 flex-1 gap-4 ${
+                totalParticipantsInRoom <= 1
+                  ? "grid-cols-1"
+                  : totalParticipantsInRoom === 2
+                    ? "grid-cols-1 md:grid-cols-2"
+                    : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
+              }`}
+            >
+              <VideoTile
+                stream={room.screenStream ?? room.localStream}
+                displayName={`${access.displayName} (Bạn)`}
+                roleLabel={isHost ? "Host" : undefined}
+                micOn={room.micOn}
+                camOn={room.camOn}
+                screenSharing={room.screenSharing}
+                muted
+                mirrored={!room.screenSharing}
+                onTogglePin={() => setPinnedPeerId("self")}
+                className="h-full min-h-[240px]"
+              />
+              {room.remotePeers.map((peer) => (
+                <VideoTile
+                  key={peer.info.peerId}
+                  stream={peer.stream}
+                  displayName={peer.info.displayName}
+                  roleLabel={peer.info.roleInRoom === "HOST" ? "Host" : "Ứng viên"}
+                  micOn={peer.info.micOn}
+                  camOn={peer.info.camOn}
+                  screenSharing={peer.info.screenSharing}
+                  onTogglePin={() => setPinnedPeerId(peer.info.peerId)}
+                  className="h-full min-h-[240px]"
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Right Sidebar (Waiting Room / Participants & Chat) */}
+        {sidebarOpen && (
+          <aside className="flex w-80 shrink-0 flex-col border-l border-white/10 bg-[#14151a]">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSidebarTab("participants")}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    sidebarTab === "participants"
+                      ? "bg-[#f05123] text-white"
+                      : "text-white/65 hover:bg-white/5 hover:text-white"
+                  }`}
+                >
+                  Thành viên ({totalParticipantsInRoom})
+                  {isHost && room.waitingPeers.length > 0 ? ` • Chờ (${room.waitingPeers.length})` : ""}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenChatTab}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                    sidebarTab === "chat"
+                      ? "bg-[#f05123] text-white"
+                      : "text-white/65 hover:bg-white/5 hover:text-white"
+                  }`}
+                >
+                  Chat
+                </button>
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarTab("evaluation")}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                      sidebarTab === "evaluation"
+                        ? "bg-[#f05123] text-white"
+                        : "text-white/65 hover:bg-white/5 hover:text-white"
+                    }`}
+                  >
+                    Đánh giá
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                className="rounded-lg p-1 text-white/50 hover:bg-white/5 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {sidebarTab === "evaluation" && isHost ? (
+              <div className="flex-1 space-y-4 overflow-y-auto p-4">
+                <div className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-2">
+                  <div className="text-xs font-semibold text-white">Hồ sơ ứng viên</div>
+                  <div className="text-[11px] text-white/70">
+                    {recruitmentDetail?.candidateEmail || access.candidateEmail || "Ứng viên"}
+                  </div>
+                  {recruitmentDetail?.recruitment?.status && (
+                    <div className="text-[11px] text-white/50">
+                      Trạng thái đơn: {recruitmentDetail.recruitment.status}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {recruitmentDetail?.cvSnapshotUrl && (
+                      <a
+                        href={recruitmentApi.getCvSnapshotUrl(access.recruitmentId)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20"
+                      >
+                        <FileText className="h-3.5 w-3.5 text-[#f05123]" />
+                        Xem CV PDF
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                    <a
+                      href={`/hr/applications/${access.recruitmentId}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20"
+                    >
+                      <ClipboardCheck className="h-3.5 w-3.5 text-emerald-400" />
+                      Chi tiết đơn
+                    </a>
+                  </div>
+                </div>
+
+                <form onSubmit={(e) => void handleSaveEvaluation(e)} className="space-y-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-white/75">
+                      Kết quả vòng phỏng vấn
+                    </label>
+                    <select
+                      value={evalResult}
+                      onChange={(e) => setEvalResult(e.target.value as InterviewRoundResult)}
+                      className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white focus:border-[#f05123] focus:outline-none"
+                    >
+                      <option value="PENDING">Đang chờ đánh giá (PENDING)</option>
+                      <option value="PASS">Đạt vòng phỏng vấn (PASS)</option>
+                      <option value="FAIL">Không đạt (FAIL)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-white/75">
+                      Điểm đánh giá (0 - 100)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={evalScore}
+                      onChange={(e) => setEvalScore(e.target.value)}
+                      placeholder="VD: 85"
+                      className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-white/75">
+                      Nhận xét phỏng vấn
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={evalNote}
+                      onChange={(e) => setEvalNote(e.target.value)}
+                      placeholder="Ghi chú điểm mạnh, điểm cần cải thiện..."
+                      className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingEval}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#f05123] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#d9451b] disabled:opacity-60"
+                  >
+                    {savingEval && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Lưu đánh giá vòng
+                  </button>
+                </form>
+              </div>
+            ) : sidebarTab === "participants" ? (
+              <div className="flex-1 space-y-5 overflow-y-auto p-4">
+                {isHost && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+                        Phòng chờ ({room.waitingPeers.length})
+                      </h3>
+                      {room.waitingPeers.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={room.admitAll}
+                          className="text-[11px] font-medium text-emerald-400 hover:underline"
+                        >
+                          Duyệt tất cả
+                        </button>
+                      )}
+                    </div>
+
+                    {room.waitingPeers.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-white/10 p-3 text-xs text-white/45">
+                        Chưa có ứng viên nào đang chờ duyệt.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {room.waitingPeers.map((wp) => (
+                          <div
+                            key={wp.peerId}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/20 bg-amber-500/5 p-2.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-medium text-white">{wp.displayName}</p>
+                              <p className="text-[11px] text-amber-300/80">Đang chờ duyệt</p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => room.admitParticipant(wp.peerId)}
+                                title="Duyệt vào phòng"
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-500"
+                              >
+                                <Check className="h-3 w-3" />
+                                Duyệt
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => room.rejectParticipant(wp.peerId)}
+                                title="Từ chối"
+                                className="rounded-lg bg-red-500/20 p-1.5 text-red-300 hover:bg-red-500/35"
+                              >
+                                <UserX className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-white/55">
+                    Đang trong phòng ({totalParticipantsInRoom})
+                  </h3>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium">{access.displayName} (Bạn)</p>
+                        <p className="text-[11px] text-white/50">{isHost ? "Host" : "Ứng viên"}</p>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-white/60">
+                        {room.micOn ? <Mic className="h-3.5 w-3.5 text-emerald-400" /> : <MicOff className="h-3.5 w-3.5 text-red-400" />}
+                        {room.camOn ? <Video className="h-3.5 w-3.5 text-emerald-400" /> : <VideoOff className="h-3.5 w-3.5 text-red-400" />}
+                      </div>
+                    </div>
+
+                    {room.remotePeers.map((peer) => (
+                      <div
+                        key={peer.info.peerId}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium">{peer.info.displayName}</p>
+                          <p className="text-[11px] text-white/50">
+                            {peer.info.roleInRoom === "HOST" ? "Host" : "Ứng viên"}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {peer.info.micOn ? (
+                            <Mic className="h-3.5 w-3.5 text-emerald-400" />
+                          ) : (
+                            <MicOff className="h-3.5 w-3.5 text-red-400" />
+                          )}
+                          {isHost && peer.info.roleInRoom !== "HOST" && (
+                            <button
+                              type="button"
+                              onClick={() => room.moveToWaiting(peer.info.peerId)}
+                              title="Đưa về phòng chờ"
+                              className="rounded-md bg-white/10 px-2 py-1 text-[10px] text-white/80 hover:bg-amber-500/25 hover:text-amber-200"
+                            >
+                              Ra phòng chờ
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="flex-1 space-y-3 overflow-y-auto p-4">
+                  {room.chatMessages.length === 0 ? (
+                    <p className="text-center text-xs text-white/45">
+                      Chưa có tin nhắn nào. Bạn có thể gửi link bài test hoặc trao đổi tại đây.
+                    </p>
+                  ) : (
+                    room.chatMessages.map((msg) => {
+                      const isMine = msg.fromPeerId === room.selfPeerId;
+                      return (
+                        <div key={msg.id} className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}>
+                          <span className="mb-1 text-[10px] text-white/45">
+                            {isMine ? "Bạn" : msg.senderName} •{" "}
+                            {new Date(msg.sentAt).toLocaleTimeString("vi-VN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                          <div
+                            className={`max-w-[85%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                              isMine ? "bg-[#f05123] text-white" : "bg-white/10 text-white/90"
+                            }`}
+                          >
+                            {msg.content}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <form onSubmit={handleSendChat} className="flex gap-2 border-t border-white/10 p-3">
+                  <input
+                    type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder="Nhập tin nhắn..."
+                    className="flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs text-white placeholder:text-white/40 focus:border-[#f05123] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-[#f05123] px-3 py-2 text-white transition hover:bg-[#d9451b]"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </form>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* Bottom Controls */}
+      <footer className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-t border-white/10 bg-[#14151a] px-6 py-3.5">
+        <button
+          type="button"
+          onClick={room.toggleMic}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-medium transition ${
+            room.micOn ? "bg-white/10 text-white hover:bg-white/15" : "bg-red-500 text-white hover:bg-red-600"
+          }`}
+        >
+          {room.micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+          {room.micOn ? "Tắt Mic" : "Bật Mic"}
+        </button>
+
+        <button
+          type="button"
+          onClick={room.toggleCam}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-medium transition ${
+            room.camOn ? "bg-white/10 text-white hover:bg-white/15" : "bg-red-500 text-white hover:bg-red-600"
+          }`}
+        >
+          {room.camOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
+          {room.camOn ? "Tắt Cam" : "Bật Cam"}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void room.toggleScreenShare()}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-medium transition ${
+            room.screenSharing
+              ? "bg-emerald-600 text-white hover:bg-emerald-500"
+              : "bg-white/10 text-white hover:bg-white/15"
+          }`}
+        >
+          {room.screenSharing ? <MonitorOff className="h-4 w-4" /> : <MonitorUp className="h-4 w-4" />}
+          {room.screenSharing ? "Dừng chia sẻ" : "Chia sẻ màn hình"}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleOpenParticipantsTab}
+          className="relative inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-white/15"
+        >
+          <UserCheck className="h-4 w-4" />
+          Thành viên ({totalParticipantsInRoom})
+          {isHost && room.waitingPeers.length > 0 && (
+            <span className="ml-1 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-black">
+              +{room.waitingPeers.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleOpenChatTab}
+          className="relative inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-white/15"
+        >
+          <MessageSquare className="h-4 w-4" />
+          Chat
+          {unreadChatCount > 0 && (
+            <span className="ml-1 rounded-full bg-[#f05123] px-1.5 py-0.5 text-[10px] font-bold text-white">
+              {unreadChatCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleLeave}
+          className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-red-300 transition hover:bg-red-500/20"
+        >
+          <PhoneOff className="h-4 w-4" />
+          Rời phòng
+        </button>
+
+        {isHost && (
+          <button
+            type="button"
+            disabled={endingInterview}
+            onClick={() => void handleEndInterviewForAll()}
+            className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-60"
+          >
+            {endingInterview && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            Kết thúc phỏng vấn
+          </button>
+        )}
+      </footer>
+    </div>
+  );
+}

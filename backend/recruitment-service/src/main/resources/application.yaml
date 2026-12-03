@@ -8,6 +8,7 @@ spring:
     username: ${RECRUITMENT_DATABASE_USERNAME:${SPRING_DATASOURCE_USERNAME:postgres}}
     password: ${RECRUITMENT_DATABASE_PASSWORD:${SPRING_DATASOURCE_PASSWORD:123}}
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: update
   flyway:
@@ -42,8 +43,12 @@ app:
     internal-service-token: ${INTERNAL_SERVICE_TOKEN:}
     meet-service-url: ${MEET_SERVICE_URL:http://localhost:9000}
     meet-service-key: ${LMS_SERVICE_KEY:}
+    meet-mode: ${MEET_MODE:internal}
+    notification-service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
+    auth-service-url: ${AUTH_SERVICE_URL:http://localhost:8081}
   interview:
     reminder-cron: ${INTERVIEW_REMINDER_CRON:0 */15 * * * *}
+    expiration-cron: ${INTERVIEW_EXPIRATION_CRON:0 * * * * *}
   cv:
     snapshot-directory: ${CV_SNAPSHOT_DIRECTORY:uploads/recruitments}
     max-pdf-bytes: ${CV_MAX_PDF_BYTES:10485760}
@@ -96,6 +101,7 @@ management:
     tracing:
       export:
         otlp:
+          enabled: ${OTEL_TRACING_EXPORT_ENABLED:false}
           endpoint: ${MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT:${MANAGEMENT_OTLP_TRACING_ENDPOINT:${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}}}
 ---
 spring:
@@ -106,3 +112,8 @@ management:
   tracing:
     sampling:
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.1}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          enabled: ${OTEL_TRACING_EXPORT_ENABLED:true}

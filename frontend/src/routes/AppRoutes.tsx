@@ -13,6 +13,8 @@ const LoginPage = lazy(() => import("../pages/auth/LoginPage").then(m => ({ defa
 const ResetPasswordPage = lazy(() => import("../pages/auth/ResetPasswordPage").then(m => ({ default: m.ResetPasswordPage })));
 const UnauthorizedPage = lazy(() => import("../pages/common/UnauthorizedPage").then(m => ({ default: m.UnauthorizedPage })));
 const NotFoundPage = lazy(() => import("../pages/common/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
+const NotificationsPage = lazy(() => import("../pages/common/NotificationsPage").then(m => ({ default: m.NotificationsPage })));
+const InterviewRoomPage = lazy(() => import("../pages/common/InterviewRoomPage").then(m => ({ default: m.InterviewRoomPage })));
 
 // HS-04 Public CV Page (no auth required)
 const PublicCVPage = lazy(() => import("../pages/public/PublicCVPage").then(m => ({ default: m.PublicCVPage })));
@@ -48,6 +50,7 @@ const HrCompanyPage = lazy(() => import("../pages/hr/HrCompanyPage").then(m => (
 const HrJobsPage = lazy(() => import("../pages/hr/HrJobsPage").then(m => ({ default: m.HrJobsPage })));
 const HrJobFormPage = lazy(() => import("../pages/hr/HrJobFormPage").then(m => ({ default: m.HrJobFormPage })));
 const HrInterviewSchedulePage = lazy(() => import("../pages/hr/HrInterviewSchedulePage").then(m => ({ default: m.HrInterviewSchedulePage })));
+const HrSentInvitationsPage = lazy(() => import("../pages/hr/HrSentInvitationsPage").then(m => ({ default: m.HrSentInvitationsPage })));
 const HrApplicationsPage = lazy(() => import("../pages/hr/HrApplicationsPage").then(m => ({ default: m.HrApplicationsPage })));
 const HrCandidatesPage = lazy(() => import("../pages/hr/HrCandidatesPage").then(m => ({ default: m.default || m.HrCandidatesPage })));
 const InterviewPracticeListPage = lazy(() => import("../pages/candidate/InterviewPracticeListPage").then(m => ({ default: m.InterviewPracticeListPage })));
@@ -138,9 +141,11 @@ export function AppRoutes() {
                 <Route path="/p/:publicToken" element={<PublicCVPage />} />
 
                 <Route element={<ProtectedRoute />}>
+                    <Route path="/interviews/room/:scheduleId" element={<InterviewRoomPage />} />
                     <Route element={<MainLayout />}>
                         <Route path="/" element={<RootRedirect />} />
                         <Route path="/profile" element={<RootRedirect />} />
+                        <Route path="/notifications" element={<NotificationsPage />} />
 
                         {/* =========================
                         CANDIDATE
@@ -310,6 +315,11 @@ export function AppRoutes() {
                             <Route
                                 path="/hr/interviews"
                                 element={<HrInterviewSchedulePage />}
+                            />
+
+                            <Route
+                                path="/hr/interview-invitations"
+                                element={<HrSentInvitationsPage />}
                             />
 
                             <Route

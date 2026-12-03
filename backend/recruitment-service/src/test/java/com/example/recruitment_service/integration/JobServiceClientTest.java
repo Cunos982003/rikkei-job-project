@@ -47,6 +47,48 @@ class JobServiceClientTest {
     }
 
     @Test
+    void unwrapsApiResponseEnvelopeFromJobService() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo(BASE_URL + "/jobs/" + JOB_ID))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer token"))
+                .andRespond(withSuccess(
+                        "{\"success\":true,\"statusCode\":200,\"message\":\"OK\",\"data\":{"
+                                + "\"id\":\"" + JOB_ID + "\","
+                                + "\"companyId\":\"" + COMPANY_ID + "\","
+                                + "\"companyName\":\"Rikkeisoft\","
+                                + "\"status\":\"APPROVED\","
+                                + "\"hrEmails\":[\"hr@rikkei.test\"]"
+                                + "}}",
+                        MediaType.APPLICATION_JSON));
+        JobServiceClient client = new JobServiceClient(BASE_URL, JOB_PATH, builder, new UpstreamResilienceSupport());
+
+        var details = client.getJob(JOB_ID, "Bearer token");
+
+        assertEquals("APPROVED", details.status());
+        assertEquals(COMPANY_ID, details.companyId());
+        assertEquals("Rikkeisoft", details.companyName());
+        assertEquals(java.util.List.of("hr@rikkei.test"), details.hrEmails());
+        server.verify();
+    }
+
+    @Test
+    void returns503WhenApiResponseDataIsNull() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo(BASE_URL + "/jobs/" + JOB_ID))
+                .andRespond(withSuccess("{\"success\":true,\"data\":null}", MediaType.APPLICATION_JSON));
+
+        UpstreamResilienceSupport resilience = UpstreamResilienceSupport.forTesting(4, 2, 50.0f, 30L, 1, 0L);
+        JobServiceClient client = new JobServiceClient(BASE_URL, JOB_PATH, builder, resilience);
+
+        ApiException ex = assertThrows(ApiException.class, () -> client.getJob(JOB_ID, "Bearer token"));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatus());
+        server.verify();
+    }
+
+    @Test
     void passesThrough404WithoutRetryingOrTrippingCircuit() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();

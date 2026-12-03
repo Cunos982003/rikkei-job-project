@@ -4,11 +4,49 @@
 -- Khớp UUID users từ clean_and_sync_users.sql & JPA ordinal status (0..6)
 -- =============================================================================
 
--- 1. Đảm bảo các cột mới của interview_rounds (PR #63) và bảng UT-07 tồn tại
-ALTER TABLE IF EXISTS interview_rounds ADD COLUMN IF NOT EXISTS name VARCHAR(255) NOT NULL DEFAULT 'Phỏng vấn Kỹ thuật';
-ALTER TABLE IF EXISTS interview_rounds ADD COLUMN IF NOT EXISTS interviewer_email VARCHAR(255);
-ALTER TABLE IF EXISTS interview_rounds ADD COLUMN IF NOT EXISTS note TEXT;
-ALTER TABLE IF EXISTS interview_rounds ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW();
+-- 1. Đảm bảo bảng recruitments, các cột mới của interview_rounds (PR #63) và bảng UT-07 tồn tại
+CREATE TABLE IF NOT EXISTS recruitments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_id UUID NOT NULL,
+    company_id UUID,
+    user_id UUID NOT NULL,
+    cv_id UUID,
+    cv_snapshot_url VARCHAR(500),
+    cover_letter TEXT,
+    candidate_email VARCHAR(255),
+    status SMALLINT NOT NULL CHECK (status BETWEEN 0 AND 6),
+    created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT now(),
+    updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS interview_rounds (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    recruitment_id UUID NOT NULL REFERENCES recruitments(id) ON DELETE CASCADE,
+    round_no INT NOT NULL DEFAULT 1,
+    name VARCHAR(255) NOT NULL,
+    interviewer_email VARCHAR(255),
+    scheduled_at TIMESTAMP WITHOUT TIME ZONE,
+    result VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (result IN ('PENDING', 'PASS', 'FAIL')),
+    score INT CHECK (score IS NULL OR (score >= 0 AND score <= 100)),
+    note TEXT,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now(),
+    CONSTRAINT uk_interview_rounds_recruitment_round_no UNIQUE (recruitment_id, round_no)
+);
+
+ALTER TABLE interview_rounds ADD COLUMN IF NOT EXISTS interviewer_email VARCHAR(255);
+ALTER TABLE interview_rounds ADD COLUMN IF NOT EXISTS result VARCHAR(20) NOT NULL DEFAULT 'PENDING';
+ALTER TABLE interview_rounds ADD COLUMN IF NOT EXISTS score INT;
+ALTER TABLE interview_rounds ADD COLUMN IF NOT EXISTS note TEXT;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'uk_interview_rounds_recruitment_round_no'
+    ) THEN
+        ALTER TABLE interview_rounds
+            ADD CONSTRAINT uk_interview_rounds_recruitment_round_no UNIQUE (recruitment_id, round_no);
+    END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS offers (
     id UUID PRIMARY KEY,

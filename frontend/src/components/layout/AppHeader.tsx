@@ -32,6 +32,7 @@ import {
   PlusCircle,
   Users,
   Mail,
+  Send,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -277,6 +278,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Sắp xếp ca phỏng vấn và gửi thư mời làm việc",
             path: "/hr/interviews",
             icon: CalendarCheck,
+          },
+          {
+            title: "Lịch phỏng vấn đã gửi",
+            description: "Theo dõi lời mời & khung giờ đã gửi tới ứng viên",
+            path: "/hr/interview-invitations",
+            icon: Send,
           },
         ],
       },
