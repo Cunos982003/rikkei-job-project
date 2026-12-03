@@ -3,7 +3,8 @@
  * Phục vụ tại: http://localhost:9000/ hoặc http://localhost:9000/lms/portal
  */
 
-function renderLmsPortalHtml(lmsData, usersData = []) {
+function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
+  const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '');
   const students = lmsData.students || {};
   const studentsJson = JSON.stringify(students).replace(/</g, '\\u003c');
   
@@ -787,9 +788,15 @@ function renderLmsPortalHtml(lmsData, usersData = []) {
     }
 
     async function handleGenerateTicketAndRedirect() {
+      const frontendBaseUrl = ${safeFrontendBaseUrl} || (
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+          ? (window.location.protocol + '//' + window.location.hostname + ':5173')
+          : (window.location.protocol + '//' + window.location.hostname)
+      );
+
       // If non-student, redirect directly to login page with prefilled email
       if (!currentStudentId && currentLoggedInUser) {
-        window.location.href = 'http://localhost:5173/login?email=' + encodeURIComponent(currentLoggedInUser.email);
+        window.location.href = frontendBaseUrl + '/login?email=' + encodeURIComponent(currentLoggedInUser.email);
         return;
       }
 
@@ -806,7 +813,7 @@ function renderLmsPortalHtml(lmsData, usersData = []) {
         const ticket = data.ticket;
 
         // Redirect URL to Rikkei Jobs LoginPage with ticket and auto=true
-        const targetUrl = 'http://localhost:5173/login?ticket=' + encodeURIComponent(ticket) + '&auto=true';
+        const targetUrl = data.redirectUrl || (frontendBaseUrl + '/login?ticket=' + encodeURIComponent(ticket) + '&auto=true');
 
         // Brief delay for smooth UX transition
         setTimeout(() => {

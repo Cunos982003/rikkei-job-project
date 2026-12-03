@@ -9,10 +9,14 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class AiUsageService {
@@ -22,23 +26,33 @@ public class AiUsageService {
     private final int defaultDailyLimit;
     private final ZoneId zoneId;
     private final Clock clock;
+    private final TransactionTemplate requiresNewTx;
+    private final ConcurrentHashMap<UUID, Object> userLocks = new ConcurrentHashMap<>();
 
     @Autowired
     public AiUsageService(
             AiUsageRepository aiUsageRepository,
             AiConfigService aiConfigService,
+            PlatformTransactionManager transactionManager,
             @Value("${app.ai.daily-limit:30}") int dailyLimit,
             @Value("${app.ai.timezone:Asia/Ho_Chi_Minh}") String timezone) {
-        this(aiUsageRepository, aiConfigService, dailyLimit, ZoneId.of(timezone), Clock.system(ZoneId.of(timezone)));
+        this(
+                aiUsageRepository,
+                aiConfigService,
+                transactionManager,
+                dailyLimit,
+                ZoneId.of(timezone),
+                Clock.system(ZoneId.of(timezone)));
     }
 
     AiUsageService(AiUsageRepository aiUsageRepository, int dailyLimit, ZoneId zoneId, Clock clock) {
-        this(aiUsageRepository, null, dailyLimit, zoneId, clock);
+        this(aiUsageRepository, null, null, dailyLimit, zoneId, clock);
     }
 
     AiUsageService(
             AiUsageRepository aiUsageRepository,
             AiConfigService aiConfigService,
+            PlatformTransactionManager transactionManager,
             int dailyLimit,
             ZoneId zoneId,
             Clock clock) {
@@ -47,6 +61,13 @@ public class AiUsageService {
         this.defaultDailyLimit = Math.max(1, dailyLimit);
         this.zoneId = zoneId;
         this.clock = clock;
+        if (transactionManager != null) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = template;
+        } else {
+            this.requiresNewTx = null;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -59,13 +80,21 @@ public class AiUsageService {
         return toResponse(used, effectiveLimit, today);
     }
 
-    @Transactional
     public AiQuotaResponse consumeQuota(UUID userId) {
         return consumeQuota(userId, null);
     }
 
-    @Transactional
     public AiQuotaResponse consumeQuota(UUID userId, Integer limitOverride) {
+        Object lock = userLocks.computeIfAbsent(userId, k -> new Object());
+        synchronized (lock) {
+            if (requiresNewTx != null) {
+                return requiresNewTx.execute(status -> doConsumeQuota(userId, limitOverride));
+            }
+            return doConsumeQuota(userId, limitOverride);
+        }
+    }
+
+    private AiQuotaResponse doConsumeQuota(UUID userId, Integer limitOverride) {
         int effectiveLimit = resolveDailyLimit(limitOverride);
         LocalDate today = LocalDate.now(clock);
         AiUsage usage = aiUsageRepository.findByIdUserIdAndIdDate(userId, today)

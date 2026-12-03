@@ -90,4 +90,19 @@ class InterviewPracticeServiceTest {
         var created = service.createPractice(USER_ID, JOB_ID);
         assertThat(created.questions()).hasSize(5);
     }
+
+    @Test
+    void throwsBadGatewayInsteadOfMockFallbackWhenAiReturnsInvalidJson() {
+        when(practiceRepository.countByUserId(USER_ID)).thenReturn(0L);
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.PRACTICE), any(), any()))
+                .thenReturn(new AiGatewayService.AiExecutionOutcome(new AiCallResult("not-json", 5, 5), null));
+
+        assertThatThrownBy(() -> service.createPractice(USER_ID, JOB_ID))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> {
+                    ResponseStatusException rse = (ResponseStatusException) ex;
+                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+                    assertThat(rse.getReason()).contains("Dịch vụ AI");
+                });
+    }
 }

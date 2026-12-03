@@ -33,22 +33,22 @@ services:
     image: ghcr.io/cunos982003/rikkei-job-project-api-gateway:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
-      PORT: "8080"
+      PORT: ${GATEWAY_PORT:-8080}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       GATEWAY_ALLOWED_ORIGINS: ${GATEWAY_ALLOWED_ORIGINS:?Set GATEWAY_ALLOWED_ORIGINS in .env.prod}
-      GATEWAY_AUTH_URL: http://auth-service:8081
-      GATEWAY_PROFILE_URL: http://profile-service:8082
-      GATEWAY_JOB_URL: http://job-service:8085
-      GATEWAY_RECRUITMENT_URL: http://recruitment-service:8086
-      GATEWAY_LEARNING_URL: http://learning-service:8089
-      GATEWAY_AI_URL: http://ai-career-service:8090
-      GATEWAY_NOTIFICATION_URL: http://notification-service:8087
+      GATEWAY_AUTH_URL: ${GATEWAY_AUTH_URL:-http://auth-service:8081}
+      GATEWAY_PROFILE_URL: ${GATEWAY_PROFILE_URL:-http://profile-service:8082}
+      GATEWAY_JOB_URL: ${GATEWAY_JOB_URL:-http://job-service:8085}
+      GATEWAY_RECRUITMENT_URL: ${GATEWAY_RECRUITMENT_URL:-http://recruitment-service:8086}
+      GATEWAY_LEARNING_URL: ${GATEWAY_LEARNING_URL:-http://learning-service:8089}
+      GATEWAY_AI_URL: ${GATEWAY_AI_URL:-http://ai-career-service:8090}
+      GATEWAY_NOTIFICATION_URL: ${GATEWAY_NOTIFICATION_URL:-http://notification-service:8087}
     depends_on:
       redis:
         condition: service_healthy
@@ -76,11 +76,11 @@ services:
     image: ghcr.io/cunos982003/rikkei-job-project-auth-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
-      SERVER_PORT: "8081"
+      SERVER_PORT: ${AUTH_PORT:-8081}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
+      SPRING_DATASOURCE_URL: ${AUTH_DATABASE_URL:-jdbc:postgresql://postgres:5432/auth_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
@@ -118,7 +118,7 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/profile_db
+      SPRING_DATASOURCE_URL: ${PROFILE_DATABASE_URL:-jdbc:postgresql://postgres:5432/profile_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       APP_JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
@@ -156,7 +156,7 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/job_db
+      SPRING_DATASOURCE_URL: ${JOB_DATABASE_URL:-jdbc:postgresql://postgres:5432/job_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       APP_JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
@@ -165,12 +165,12 @@ services:
       MAIL_USERNAME: ${SMTP_USERNAME:-}
       MAIL_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM in .env.prod}
-      EMAIL_ENABLED: "true"
+      EMAIL_ENABLED: ${JOB_EMAIL_ENABLED:-true}
       MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
-      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:?Set APP_CORS_ALLOWED_ORIGINS in .env.prod}
-      AUTH_BASE_URL: http://auth-service:8081
-      PROFILE_SERVICE_URL: http://profile-service:8082
+      AUTH_BASE_URL: ${AUTH_BASE_URL:-http://auth-service:8081}
+      PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
     volumes:
       - job-uploads:/app/uploads/logos
     depends_on:
@@ -192,14 +192,18 @@ services:
     image: ghcr.io/cunos982003/rikkei-job-project-recruitment-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
-      SERVER_PORT: "8086"
+      SERVER_PORT: ${RECRUITMENT_PORT:-8086}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
-      RECRUITMENT_DATABASE_URL: jdbc:postgresql://postgres:5432/recruitment_db
+      RECRUITMENT_DATABASE_URL: ${RECRUITMENT_DATABASE_URL:-jdbc:postgresql://postgres:5432/recruitment_db}
       RECRUITMENT_DATABASE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       RECRUITMENT_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
+      JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
+      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
+      PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
+      AI_CAREER_SERVICE_URL: ${AI_CAREER_SERVICE_URL:-http://ai-career-service:8090}
       JOB_SERVICE_URL: http://job-service:8085
       SPRING_FLYWAY_ENABLED: "true"
       PROFILE_SERVICE_URL: http://profile-service:8082
@@ -220,7 +224,7 @@ services:
       SMTP_AUTH: ${SMTP_AUTH:-false}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
       MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
-      CV_SNAPSHOT_DIRECTORY: uploads/recruitments
+      CV_SNAPSHOT_DIRECTORY: ${CV_SNAPSHOT_DIRECTORY:-uploads/recruitments}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Set PUBLIC_BASE_URL in .env.prod}
     volumes:
       - recruitment-uploads:/app/uploads/recruitments
@@ -238,17 +242,17 @@ services:
     image: ghcr.io/cunos982003/rikkei-job-project-learning-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
-      SERVER_PORT: "8089"
+      SERVER_PORT: ${LEARNING_PORT:-8089}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
-      LEARNING_DATABASE_URL: jdbc:postgresql://postgres:5432/learning_db
+      LEARNING_DATABASE_URL: ${LEARNING_DATABASE_URL:-jdbc:postgresql://postgres:5432/learning_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
-      PROFILE_SERVICE_URL: http://profile-service:8082
-      JOB_SERVICE_URL: http://job-service:8085
-      SPRING_FLYWAY_ENABLED: "true"
+      PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
+      JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
+      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
     depends_on:
       postgres:
         condition: service_healthy
@@ -268,7 +272,7 @@ services:
     image: ghcr.io/cunos982003/rikkei-job-project-ai-career-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
-      AI_DATABASE_URL: jdbc:postgresql://postgres:5432/ai_db
+      AI_DATABASE_URL: ${AI_DATABASE_URL:-jdbc:postgresql://postgres:5432/ai_db}
       AI_DATABASE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       AI_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       AI_PROVIDER: ${AI_PROVIDER:?Set AI_PROVIDER in .env.prod}
@@ -284,9 +288,9 @@ services:
       AI_CLAUDE_API_KEY: ${AI_CLAUDE_API_KEY:-${AI_PROVIDER_API_KEY:-}}
       AI_CLAUDE_ENDPOINT: ${AI_CLAUDE_ENDPOINT:-https://api.anthropic.com/v1/messages}
       AI_CLAUDE_MODEL: ${AI_CLAUDE_MODEL:-claude-3-5-haiku-latest}
-      PROFILE_SERVICE_URL: http://profile-service:8082
-      JOB_SERVICE_URL: http://job-service:8085
-      SPRING_FLYWAY_ENABLED: "true"
+      PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
+      JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
+      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
     depends_on:
       postgres:
         condition: service_healthy
