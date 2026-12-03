@@ -52,6 +52,7 @@ const HrJobsPage = lazy(() => import("../pages/hr/HrJobsPage").then(m => ({ defa
 const HrJobFormPage = lazy(() => import("../pages/hr/HrJobFormPage").then(m => ({ default: m.HrJobFormPage })));
 const HrInterviewSchedulePage = lazy(() => import("../pages/hr/HrInterviewSchedulePage").then(m => ({ default: m.HrInterviewSchedulePage })));
 const HrSentInvitationsPage = lazy(() => import("../pages/hr/HrSentInvitationsPage").then(m => ({ default: m.HrSentInvitationsPage })));
+const HrInterviewHistoryPage = lazy(() => import("../pages/hr/HrInterviewHistoryPage").then(m => ({ default: m.HrInterviewHistoryPage })));
 const HrApplicationsPage = lazy(() => import("../pages/hr/HrApplicationsPage").then(m => ({ default: m.HrApplicationsPage })));
 const HrCandidatesPage = lazy(() => import("../pages/hr/HrCandidatesPage").then(m => ({ default: m.default || m.HrCandidatesPage })));
 const InterviewPracticeListPage = lazy(() => import("../pages/candidate/InterviewPracticeListPage").then(m => ({ default: m.InterviewPracticeListPage })));
@@ -322,6 +323,11 @@ export function AppRoutes() {
                             <Route
                                 path="/hr/interview-invitations"
                                 element={<HrSentInvitationsPage />}
+                            />
+
+                            <Route
+                                path="/hr/interview-history"
+                                element={<HrInterviewHistoryPage />}
                             />
 
                             <Route

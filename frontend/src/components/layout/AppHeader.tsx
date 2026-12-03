@@ -33,6 +33,7 @@ import {
   Users,
   Mail,
   Send,
+  History,
   BarChart3,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
@@ -285,6 +286,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Theo dõi lời mời & khung giờ đã gửi tới ứng viên",
             path: "/hr/interview-invitations",
             icon: Send,
+          },
+          {
+            title: "Lịch sử phỏng vấn",
+            description: "Xem lại kết quả đánh giá và video buổi phỏng vấn",
+            path: "/hr/interview-history",
+            icon: History,
           },
         ],
       },
