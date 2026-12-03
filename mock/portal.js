@@ -4,6 +4,7 @@
  */
 
 function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
+  const resolvedFrontendBaseUrl = (frontendBaseUrl || 'http://localhost:5173').replace(/\/+$/, '');
   const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '');
   const students = lmsData.students || {};
   const studentsJson = JSON.stringify(students).replace(/</g, '\\u003c');

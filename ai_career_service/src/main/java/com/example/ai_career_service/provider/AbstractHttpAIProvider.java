@@ -133,8 +133,15 @@ abstract class AbstractHttpAIProvider implements AIProvider {
     }
 
     protected final HttpRequest.Builder chatRequestBuilder(String endpoint) {
+        return chatRequestBuilder(endpoint, null);
+    }
+
+    protected final HttpRequest.Builder chatRequestBuilder(String endpoint, AiExecutionOptions options) {
+        Duration timeout = (options != null && options.timeoutSeconds() != null && options.timeoutSeconds() > 0)
+                ? Duration.ofSeconds(options.timeoutSeconds())
+                : CHAT_TIMEOUT;
         return HttpRequest.newBuilder(URI.create(endpoint))
-                .timeout(CHAT_TIMEOUT)
+                .timeout(timeout)
                 .header("Content-Type", "application/json");
     }
 
