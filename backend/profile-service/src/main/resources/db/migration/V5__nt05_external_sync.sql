@@ -1,5 +1,6 @@
 -- ============================================================================
 -- V3__nt05_external_sync.sql: NT-05 External records sync and manual overrides
+-- (Sample skill_mappings seed moved to infra/seed/02_seed_profile_db.sql)
 -- ============================================================================
 
 -- 1. Bảng lưu trữ bản ghi thô từ các hệ thống ngoài (LMS, EXAM, PM)
@@ -33,44 +34,20 @@ CREATE INDEX IF NOT EXISTS idx_manual_overrides_record_id ON manual_overrides(re
 CREATE INDEX IF NOT EXISTS idx_manual_overrides_staff_id ON manual_overrides(staff_id);
 
 -- 3. Cập nhật bảng lịch sử các lần chạy đồng bộ (sync_runs)
--- Bổ sung các cột theo đặc tả NT-05 (nếu chưa có)
 ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS trigger VARCHAR(20) DEFAULT 'MANUAL';
 ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS user_id UUID;
 ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS finished_at TIMESTAMPTZ;
 ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS counts JSONB DEFAULT '{}'::jsonb;
 
--- Đảm bảo ràng buộc trigger an toàn
 DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint WHERE conname = 'chk_sync_runs_trigger'
     ) THEN
-        ALTER TABLE sync_runs ADD CONSTRAINT chk_sync_runs_trigger 
+        ALTER TABLE sync_runs ADD CONSTRAINT chk_sync_runs_trigger
             CHECK (trigger IN ('NIGHTLY', 'ON_OPEN', 'MANUAL'));
     END IF;
 END $$;
 
 CREATE INDEX IF NOT EXISTS idx_sync_runs_status_started ON sync_runs(status, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sync_runs_user_id ON sync_runs(user_id);
-
--- 4. Bổ sung ánh xạ kỹ năng (skill_mappings) cho các mã môn thực tế từ LMS, EXAM, PM mock
-INSERT INTO skill_mappings (source, source_code, skill_id, weight) VALUES
-    ('LMS', 'JV-01', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 1.00),
-    ('LMS', 'DB-01', (SELECT id FROM skills WHERE code='SQL' LIMIT 1), 1.00),
-    ('LMS', 'SB-01', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 1.00),
-    ('LMS', 'GIT-01', (SELECT id FROM skills WHERE code='GIT' LIMIT 1), 1.00),
-    ('LMS', 'FE-01', (SELECT id FROM skills WHERE code='HTML_CSS' LIMIT 1), 1.00),
-    ('LMS', 'JS-01', (SELECT id FROM skills WHERE code='JAVASCRIPT' LIMIT 1), 1.00),
-    ('LMS', 'RC-01', (SELECT id FROM skills WHERE code='REACT' LIMIT 1), 1.00),
-    ('EXAM', 'JV-01', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 1.00),
-    ('EXAM', 'DB-01', (SELECT id FROM skills WHERE code='SQL' LIMIT 1), 1.00),
-    ('EXAM', 'SB-01', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 1.00),
-    ('EXAM', 'FE-01', (SELECT id FROM skills WHERE code='HTML_CSS' LIMIT 1), 1.00),
-    ('EXAM', 'JS-01', (SELECT id FROM skills WHERE code='JAVASCRIPT' LIMIT 1), 1.00),
-    ('EXAM', 'RC-01', (SELECT id FROM skills WHERE code='REACT' LIMIT 1), 1.00),
-    ('EXAM', 'EXAM-JV-2026', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 1.00),
-    ('EXAM', 'EXAM-DB-2026', (SELECT id FROM skills WHERE code='SQL' LIMIT 1), 1.00),
-    ('EXAM', 'EXAM-SB-2026', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 1.00),
-    ('PM', 'IOC-2026-B1', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 0.60),
-    ('PM', 'IOC-2026-B1', (SELECT id FROM skills WHERE code='TEAMWORK' LIMIT 1), 0.40)
-ON CONFLICT (source, source_code, skill_id) DO NOTHING;

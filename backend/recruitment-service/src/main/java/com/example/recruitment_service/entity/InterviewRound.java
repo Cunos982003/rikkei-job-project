@@ -1,5 +1,6 @@
 package com.example.recruitment_service.entity;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -67,6 +68,15 @@ public class InterviewRound {
 
     @Column(name = "note")
     private String note;
+
+    @Column(name = "slots_response_deadline")
+    private Instant slotsResponseDeadline;
+
+    @Column(name = "pending_invitation", nullable = false)
+    private boolean pendingInvitation = false;
+
+    @Column(name = "invited_by_user_id")
+    private UUID invitedByUserId;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

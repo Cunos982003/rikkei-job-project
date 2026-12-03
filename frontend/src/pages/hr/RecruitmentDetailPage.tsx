@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
 import {
   ArrowLeft,
   Calendar,
@@ -45,6 +46,15 @@ import {
   type InterviewSlotInput,
   type InterviewSlotStatus,
 } from "@/api/endpoints/interviews.api";
+import {
+  type ResponseDeadlineMode,
+  createDefaultSlotDraft,
+  resolveResponseDeadlineIso,
+  toLocalDateTimeInput,
+  validateAndBuildSlotInputs,
+} from "@/features/hr-interviews/interviewCalendarUtils";
+import { SlotDraftListEditor } from "@/features/hr-interviews/SlotDraftListEditor";
+import { ResponseDeadlineSelector } from "@/features/hr-interviews/ResponseDeadlineSelector";
 import { offersApi, type OfferStatus, type SendOfferPayload } from "@/api/endpoints/offers.api";
 import { MatchScorePanel } from "@/components/match/MatchScorePanel";
 
@@ -107,18 +117,8 @@ const SLOT_STATUS_CONFIG: Record<
   OPEN: { label: "Đang mở", variant: "primary" },
   PICKED: { label: "Đã chọn", variant: "verified" },
   CANCELLED: { label: "Đã hủy", variant: "danger" },
+  EXPIRED: { label: "Quá hạn", variant: "danger" },
 };
-
-function toLocal(d: Date = new Date()): string {
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
-
-function defaultSlotDraft(): { startAt: string; endAt: string } {
-  const start = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  start.setMinutes(0, 0, 0);
-  const end = new Date(start.getTime() + 60 * 60 * 1000);
-  return { startAt: toLocal(start), endAt: toLocal(end) };
-}
 
 export function RecruitmentDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -127,7 +127,7 @@ export function RecruitmentDetailPage() {
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
   const isHr = user?.role === "HR";
-  const minDateTime = useMemo(() => toLocal(), []);
+  const minDateTime = useMemo(() => toLocalDateTimeInput(), []);
 
   const handleBack = () => {
     if (location.state && (location.state as any).from) {
@@ -167,8 +167,10 @@ export function RecruitmentDetailPage() {
   const [slotModalRound, setSlotModalRound] = useState<InterviewRoundSummary | null>(null);
   const [slotModalMode, setSlotModalMode] = useState<"propose" | "reschedule">("propose");
   const [slotDrafts, setSlotDrafts] = useState<{ startAt: string; endAt: string }[]>([
-    defaultSlotDraft(),
+    createDefaultSlotDraft(),
   ]);
+  const [slotDeadlineMode, setSlotDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
+  const [slotCustomDeadline, setSlotCustomDeadline] = useState("");
 
   // UT-07: Send Offer form state
   const [offerPosition, setOfferPosition] = useState("");
@@ -243,6 +245,7 @@ export function RecruitmentDetailPage() {
       setDeletingRound(null);
       queryClient.invalidateQueries({ queryKey: ["recruitment", id] });
       queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+      queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
       queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
     },
     onError: (err: any) => {
@@ -260,10 +263,11 @@ export function RecruitmentDetailPage() {
       roundId: string;
       mode: "propose" | "reschedule";
       slots: InterviewSlotInput[];
+      responseDeadline?: string;
     }): Promise<unknown> =>
       payload.mode === "reschedule"
-        ? interviewsApi.reschedule(payload.roundId, payload.slots)
-        : interviewsApi.proposeSlots(payload.roundId, payload.slots),
+        ? interviewsApi.reschedule(payload.roundId, payload.slots, payload.responseDeadline)
+        : interviewsApi.proposeSlots(payload.roundId, payload.slots, payload.responseDeadline),
     onSuccess: (_, variables) => {
       toast.success(
         variables.mode === "reschedule"
@@ -273,6 +277,7 @@ export function RecruitmentDetailPage() {
       setSlotModalRound(null);
       queryClient.invalidateQueries({ queryKey: ["recruitment", id] });
       queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+      queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
     },
     onError: (err: any) => {
       toast.error(
@@ -286,41 +291,29 @@ export function RecruitmentDetailPage() {
   const handleOpenSlotModal = (round: InterviewRoundSummary, mode: "propose" | "reschedule") => {
     setSlotModalRound(round);
     setSlotModalMode(mode);
-    setSlotDrafts([defaultSlotDraft()]);
+    setSlotDrafts([createDefaultSlotDraft()]);
+    setSlotDeadlineMode("NONE");
+    setSlotCustomDeadline("");
   };
 
   const handleSubmitSlots = (e: React.FormEvent) => {
     e.preventDefault();
     if (!slotModalRound) return;
-    if (slotDrafts.length < 1 || slotDrafts.length > 5) {
-      toast.error("Vui lòng đề xuất từ 1 đến 5 khung giờ");
+    const validation = validateAndBuildSlotInputs(slotDrafts);
+    if (validation.error || !validation.slots) {
+      toast.error(validation.error || "Khung giờ không hợp lệ");
       return;
     }
-    const nowMs = Date.now();
-    const payload: InterviewSlotInput[] = [];
-    for (let i = 0; i < slotDrafts.length; i++) {
-      const { startAt, endAt } = slotDrafts[i];
-      if (!startAt || !endAt) {
-        toast.error(`Khung giờ #${i + 1}: Vui lòng nhập đầy đủ thời gian bắt đầu và kết thúc`);
-        return;
-      }
-      const s = new Date(startAt);
-      const en = new Date(endAt);
-      if (s.getTime() <= nowMs) {
-        toast.error(`Khung giờ #${i + 1}: Thời gian bắt đầu phải ở trong tương lai`);
-        return;
-      }
-      const diffMinutes = (en.getTime() - s.getTime()) / 60000;
-      if (diffMinutes < 30) {
-        toast.error(`Khung giờ #${i + 1}: Thời lượng mỗi khung phải từ 30 phút trở lên`);
-        return;
-      }
-      payload.push({ startAt: s.toISOString(), endAt: en.toISOString() });
+    const deadlineCheck = resolveResponseDeadlineIso(slotDeadlineMode, slotCustomDeadline);
+    if (deadlineCheck.error) {
+      toast.error(deadlineCheck.error);
+      return;
     }
     slotMutation.mutate({
       roundId: slotModalRound.id,
       mode: slotModalMode,
-      slots: payload,
+      slots: validation.slots,
+      responseDeadline: deadlineCheck.responseDeadline,
     });
   };
 
@@ -643,6 +636,7 @@ export function RecruitmentDetailPage() {
                   label: round.result,
                   variant: "warning",
                 };
+                const isScored = round.result !== "PENDING" || round.score !== null;
                 return (
                   <div
                     key={round.id}
@@ -683,12 +677,33 @@ export function RecruitmentDetailPage() {
                       )}
 
                       {/* UT-06: Confirmed Rikkei Meet Schedule & Proposed Slots */}
-                      {round.schedule && round.schedule.status === "SCHEDULED" && (
-                        <div className="mt-2.5 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      {round.schedule && round.schedule.status !== "CANCELLED" && (
+                        <div
+                          className={`mt-2.5 p-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                            isScored
+                              ? "bg-emerald-50/80 border-emerald-200"
+                              : round.schedule.status === "DONE"
+                              ? "bg-amber-50 border-amber-200"
+                              : "bg-emerald-50 border-emerald-200"
+                          }`}
+                        >
                           <div className="space-y-0.5">
-                            <div className="font-semibold text-emerald-800 flex items-center gap-1.5">
+                            <div
+                              className={`font-semibold flex items-center gap-1.5 ${
+                                isScored
+                                  ? "text-emerald-800"
+                                  : round.schedule.status === "DONE"
+                                  ? "text-amber-800"
+                                  : "text-emerald-800"
+                              }`}
+                            >
                               <Video className="h-3.5 w-3.5" />
-                              Đã chốt lịch:{" "}
+                              {isScored
+                                ? "Đã chấm điểm"
+                                : round.schedule.status === "DONE"
+                                ? "Đã phỏng vấn (Chờ chấm điểm)"
+                                : "Đã chốt lịch"}
+                              :{" "}
                               {new Date(round.schedule.startAt).toLocaleString("vi-VN")} -{" "}
                               {new Date(round.schedule.endAt).toLocaleTimeString("vi-VN", {
                                 hour: "2-digit",
@@ -696,16 +711,34 @@ export function RecruitmentDetailPage() {
                               })}
                             </div>
                           </div>
-                          <a
-                            href={round.schedule.meetUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-white text-[11px] font-semibold hover:bg-primary/90"
-                          >
-                            <Video className="h-3 w-3" />
-                            Vào phòng họp
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
+                          {isScored ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Đã chấm điểm
+                              {round.score !== null ? ` (${round.score}/100)` : ""}
+                            </span>
+                          ) : round.schedule.status === "DONE" ? (
+                            isHr && currentStatus === "INTERVIEW" ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditRound(round)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                              >
+                                <Edit2 className="h-3 w-3" />
+                                Chấm điểm ngay
+                              </button>
+                            ) : null
+                          ) : (
+                            <MeetRoomLink
+                              meetUrl={round.schedule.meetUrl}
+                              scheduleId={round.schedule.id}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-white text-[11px] font-semibold hover:bg-primary/90"
+                            >
+                              <Video className="h-3 w-3" />
+                              Vào phòng họp
+                              <ExternalLink className="h-3 w-3" />
+                            </MeetRoomLink>
+                          )}
                         </div>
                       )}
 
@@ -716,6 +749,14 @@ export function RecruitmentDetailPage() {
                               label: slot.status,
                               variant: "primary" as const,
                             };
+                            const slotBadgeLabel =
+                              slot.status === "PICKED"
+                                ? isScored
+                                  ? "Đã chấm điểm"
+                                  : round.schedule?.status === "DONE"
+                                  ? "Đã phỏng vấn"
+                                  : slotCfg.label
+                                : slotCfg.label;
                             return (
                               <span
                                 key={slot.id}
@@ -742,7 +783,7 @@ export function RecruitmentDetailPage() {
                                   minute: "2-digit",
                                 })}
                                 <Badge variant={slotCfg.variant} size="sm">
-                                  {slotCfg.label}
+                                  {slotBadgeLabel}
                                 </Badge>
                               </span>
                             );
@@ -753,7 +794,7 @@ export function RecruitmentDetailPage() {
 
                     {isHr && currentStatus === "INTERVIEW" && (
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        {(!round.schedule || round.schedule.status !== "SCHEDULED") && (
+                        {!isScored && (!round.schedule || round.schedule.status !== "SCHEDULED") && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -763,8 +804,9 @@ export function RecruitmentDetailPage() {
                             Đề xuất khung giờ
                           </Button>
                         )}
-                        {((round.slots && round.slots.length > 0) ||
-                          (round.schedule && round.schedule.status === "SCHEDULED")) && (
+                        {!isScored &&
+                          ((round.slots && round.slots.length > 0) ||
+                            (round.schedule && round.schedule.status === "SCHEDULED")) && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -1247,75 +1289,19 @@ export function RecruitmentDetailPage() {
               : "Đề xuất từ 1 đến 5 khung giờ trong tương lai (mỗi khung tối thiểu 30 phút) để ứng viên tự chọn và hệ thống tạo phòng Rikkei Meet."}
           </p>
 
-          <div className="space-y-3">
-            {slotDrafts.map((slot, index) => (
-              <div
-                key={index}
-                className="p-3 rounded-xl border border-border bg-slate-50/70 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
-              >
-                <div className="sm:col-span-5">
-                  <Input
-                    label={`Khung #${index + 1} — Bắt đầu *`}
-                    type="datetime-local"
-                    min={minDateTime}
-                    value={slot.startAt}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSlotDrafts((prev) =>
-                        prev.map((item, idx) =>
-                          idx === index ? { ...item, startAt: val } : item
-                        )
-                      );
-                    }}
-                    required
-                  />
-                </div>
-                <div className="sm:col-span-5">
-                  <Input
-                    label="Kết thúc *"
-                    type="datetime-local"
-                    min={slot.startAt || minDateTime}
-                    value={slot.endAt}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSlotDrafts((prev) =>
-                        prev.map((item, idx) =>
-                          idx === index ? { ...item, endAt: val } : item
-                        )
-                      );
-                    }}
-                    required
-                  />
-                </div>
-                <div className="sm:col-span-2 flex justify-end">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={slotDrafts.length <= 1}
-                    onClick={() =>
-                      setSlotDrafts((prev) => prev.filter((_, idx) => idx !== index))
-                    }
-                    leftIcon={<Trash2 className="h-3.5 w-3.5 text-danger" />}
-                  >
-                    Xóa
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
+          <SlotDraftListEditor
+            slotDrafts={slotDrafts}
+            minDateTime={minDateTime}
+            onChange={setSlotDrafts}
+          />
 
-          {slotDrafts.length < 5 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              leftIcon={<Plus className="h-3.5 w-3.5" />}
-              onClick={() => setSlotDrafts((prev) => [...prev, defaultSlotDraft()])}
-            >
-              Thêm khung giờ ({slotDrafts.length}/5)
-            </Button>
-          )}
+          <ResponseDeadlineSelector
+            mode={slotDeadlineMode}
+            customValue={slotCustomDeadline}
+            minDateTime={minDateTime}
+            onModeChange={setSlotDeadlineMode}
+            onCustomValueChange={setSlotCustomDeadline}
+          />
         </form>
       </Modal>
 

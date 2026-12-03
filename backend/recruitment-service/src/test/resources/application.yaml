@@ -24,8 +24,11 @@ app:
     internal-service-token: test-internal-token
     meet-service-url: http://localhost:9000
     meet-service-key: test-meet-key
+    notification-service-url: http://localhost:8087
+    auth-service-url: http://localhost:8081
   interview:
     reminder-cron: 0 */15 * * * *
+    expiration-cron: 0 * * * * *
   cv:
     snapshot-directory: uploads/recruitments
     max-pdf-bytes: 10485760

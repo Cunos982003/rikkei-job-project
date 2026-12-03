@@ -60,6 +60,9 @@ public class Recruitment {
     @Column(name = "status", nullable = false)
     private RecruitmentStatus status;
 
+    @Column(name = "interview_expired_count", nullable = false)
+    private int interviewExpiredCount = 0;
+
     @Column(name = "created_at")
     @CreationTimestamp 
     private java.time.LocalDateTime created_at;

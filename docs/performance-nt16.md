@@ -19,11 +19,11 @@
 
 ## 3. Dữ liệu thử nghiệm (Seed Data)
 1. **1.000 Hồ sơ Ứng viên PUBLIC**:
-   - Migration: [V12__nt16_seed_1000_candidates.sql](file:///d:/Project/rikkei-job-project/backend/profile-service/src/main/resources/db/migration/V12__nt16_seed_1000_candidates.sql)
+   - Seed thủ công (tắt auto-seed khi khởi động service): [02_seed_profile_db.sql](file:///d:/Project/rikkei-job-project/infra/seed/02_seed_profile_db.sql) (trước đây từng thử nghiệm bằng `V12__nt16_seed_1000_candidates.sql`, đã gỡ khỏi Flyway để tránh tự động sinh dữ liệu khi khởi động).
    - 1.000 ứng viên từ `user_id = 00000000-0000-0000-0000-000000000001` đến `00000000-0000-0000-0000-0000000003e8`.
    - Mỗi ứng viên có 5–15 kỹ năng với điểm xác thực ngẫu nhiên từ 55 đến 99, trình độ FRESHER/JUNIOR/MIDDLE/SENIOR.
 2. **50 Tin tuyển dụng (JD) APPROVED**:
-   - Migration: [V12__nt16_seed_50_jds.sql](file:///d:/Project/rikkei-job-project/backend/job-service/src/main/resources/db/migration/V12__nt16_seed_50_jds.sql)
+   - Seed thủ công: [03_seed_job_db.sql](file:///d:/Project/rikkei-job-project/infra/seed/03_seed_job_db.sql) (trước đây từng thử nghiệm bằng `V12__nt16_seed_50_jds.sql`, đã gỡ khỏi Flyway để tránh tự động sinh dữ liệu khi khởi động).
    - Chỉ mục `job-service`: [V11__nt16_match_scores_index.sql](file:///d:/Project/rikkei-job-project/backend/job-service/src/main/resources/db/migration/V11__nt16_match_scores_index.sql)
    - 50 JD đã duyệt với 3–7 kỹ năng yêu cầu (bắt buộc và ưu tiên), điểm sàn từ 60 đến 85.
 

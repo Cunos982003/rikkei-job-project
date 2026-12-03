@@ -5,6 +5,7 @@ import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ import java.util.UUID;
 
 @Component
 @Profile("!prod")
+@ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true")
 public class LocalDevDataSeeder implements CommandLineRunner {
 
     private final UserRepository userRepository;

@@ -32,6 +32,9 @@ public class MinioConfig {
     @Value("${app.minio.bucket}")
     private String bucket;
 
+    @Value("${app.minio.verify-bucket-on-startup:false}")
+    private boolean verifyBucketOnStartup;
+
     @Bean
     public MinioClient minioClient() {
         MinioClient client = MinioClient.builder()
@@ -40,7 +43,12 @@ public class MinioConfig {
                 .region(region)
                 .build();
 
-        // Initialize bucket on startup
+        if (!verifyBucketOnStartup) {
+            log.debug("Skipping MinIO bucket '{}' startup verification (app.minio.verify-bucket-on-startup=false)", bucket);
+            return client;
+        }
+
+        // Initialize bucket on startup when enabled
         try {
             boolean bucketExists = client.bucketExists(BucketExistsArgs.builder().bucket(bucket).build());
             if (!bucketExists) {

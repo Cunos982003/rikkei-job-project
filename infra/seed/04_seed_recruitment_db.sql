@@ -47,16 +47,33 @@ CREATE TABLE IF NOT EXISTS interview_rounds (
     UNIQUE (recruitment_id, round_no)
 );
 
-CREATE TABLE IF NOT EXISTS interview_feedbacks (
-    id UUID PRIMARY KEY,
-    interview_round_id UUID NOT NULL REFERENCES interview_rounds(id) ON DELETE CASCADE,
-    reviewer_id UUID NOT NULL,
-    technical_score SMALLINT CHECK (technical_score BETWEEN 0 AND 100),
-    communication_score SMALLINT CHECK (communication_score BETWEEN 0 AND 100),
-    comment TEXT NOT NULL,
-    recommendation VARCHAR(20) NOT NULL CHECK (recommendation IN ('STRONG_HIRE', 'HIRE', 'NO_HIRE')),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+CREATE INDEX IF NOT EXISTS idx_interview_rounds_recruitment ON interview_rounds(recruitment_id);
+
+CREATE TABLE IF NOT EXISTS interview_slots (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    round_id UUID NOT NULL REFERENCES interview_rounds(id) ON DELETE CASCADE,
+    start_at TIMESTAMPTZ NOT NULL,
+    end_at TIMESTAMPTZ NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'PICKED', 'CANCELLED')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE INDEX IF NOT EXISTS idx_interview_slots_round ON interview_slots(round_id);
+
+CREATE TABLE IF NOT EXISTS interview_schedules (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    round_id UUID NOT NULL REFERENCES interview_rounds(id) ON DELETE CASCADE,
+    slot_id UUID NOT NULL REFERENCES interview_slots(id) ON DELETE CASCADE,
+    meet_url VARCHAR(500) NOT NULL,
+    reminded_24h_at TIMESTAMPTZ,
+    reminded_1h_at TIMESTAMPTZ,
+    status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED', 'DONE', 'CANCELLED')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_interview_schedules_round ON interview_schedules(round_id);
+CREATE INDEX IF NOT EXISTS idx_interview_schedules_slot ON interview_schedules(slot_id);
 
 CREATE TABLE IF NOT EXISTS offers (
     id UUID PRIMARY KEY,
@@ -805,45 +822,7 @@ INSERT INTO interview_rounds (id, recruitment_id, round_no, name, interviewer_em
     ('7778c1bf-1d25-40a3-ac33-82ea21767e9b', '75ac01cb-cd58-4a26-bd00-72043b02f1d7', 1, 'Vòng Kỹ thuật & Chuyên môn', 'tech.lead@rikkeisoft.com', NOW() - interval '12 days', 'PASS', 90, 'Ứng viên thể hiện tốt ở vòng 1, đáp ứng yêu cầu kỹ năng và văn hóa.', NOW() - interval '12 days')
 ON CONFLICT (recruitment_id, round_no) DO NOTHING;
 
--- 4. 34 Interview Feedbacks
-INSERT INTO interview_feedbacks (id, interview_round_id, reviewer_id, technical_score, communication_score, comment, recommendation, created_at) VALUES
-    ('b71ec837-74aa-4352-8be0-bf2e24facc25', 'dc09246c-f1e7-4bde-92a6-ea3b2a9eeefc', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 78, 83, 'Ứng viên Đinh Văn Tuấn nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '10 days'),
-    ('1f858d11-ab56-4b46-b378-e0e775d93e5d', '024e04fd-3eb8-47ab-a2d8-71d12a046a42', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 79, 84, 'Ứng viên Mai Thị Uyên nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '9 days'),
-    ('5155a567-bdd9-4190-82f8-077a0ab2c671', '5e68a966-fb63-4a18-a882-9342885a0999', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 80, 85, 'Ứng viên Lưu Văn Việt nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '8 days'),
-    ('fad4ae24-de20-470f-bc33-32a795408501', '1287a453-ed20-4b77-81b1-432882249ba9', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 81, 86, 'Ứng viên Đào Thị Xuân nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '7 days'),
-    ('415b06f0-c4b4-496a-9c8d-683b53c19c17', '96b3dcbb-288d-48a9-bfbc-9b6fe625a764', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 82, 87, 'Ứng viên Chu Văn Yên nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '6 days'),
-    ('b9929d13-5e88-43db-afdf-f31bc3ba62a8', '2f4c30af-b38c-4cd0-a1b0-eaa78ef3acfd', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 83, 88, 'Ứng viên Quách Bảo Anh nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '5 days'),
-    ('0661edc1-3a79-4aa8-948f-ff595f15d433', '313af6eb-4773-42cf-bd35-608629f05c1e', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 84, 89, 'Ứng viên Thân Đức Bình nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '10 days'),
-    ('fa1e9a32-8290-4cfd-b7d3-0e6626a2e584', '8f125e50-9c1b-43c6-a5e4-a0e22fccc742', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 85, 90, 'Ứng viên Diệp Thanh Châu nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '9 days'),
-    ('2fa57deb-50bb-4611-877c-c52184a0d68c', 'f768c2f5-be03-42e0-8a01-0a5bad007e38', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 86, 91, 'Ứng viên Nghiêm Văn Dũng nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '8 days'),
-    ('914c2546-6021-4681-86ec-1d1f4170a60d', '100484b6-b43a-451f-b5c6-22917aae7bfa', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 87, 92, 'Ứng viên Khổng Thị Hà nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '7 days'),
-    ('92125150-753d-48c6-a330-d51e90478b85', 'a9dbb513-ed0a-4b02-89f2-9b46e205ef9d', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 88, 93, 'Ứng viên La Minh Khang nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'STRONG_HIRE', NOW() - interval '6 days'),
-    ('37b29d46-bae6-4598-81e7-b544b490a82b', 'a59f7cf4-a3a5-49fc-aadc-92168ff1df33', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 89, 94, 'Ứng viên Ôn Thị Liên nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'STRONG_HIRE', NOW() - interval '5 days'),
-    ('31ff5ece-ee95-4fc2-881f-3ae4fce1c6f1', '9c2b8637-7b13-45c8-88ec-db048cfdb2e5', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 57, 62, 'Ứng viên cần ôn luyện thêm kiến thức hệ thống và tối ưu truy vấn trước khi ứng tuyển lại.', 'NO_HIRE', NOW() - interval '10 days'),
-    ('6d38d89f-e9b5-4bf8-839a-f1b631e1b3f1', 'd96664a4-c392-4d0b-8123-9758043e82c8', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 58, 63, 'Ứng viên cần ôn luyện thêm kiến thức hệ thống và tối ưu truy vấn trước khi ứng tuyển lại.', 'NO_HIRE', NOW() - interval '9 days'),
-    ('983abce9-b801-45e1-90f2-04bae186667f', '265a15e5-8652-4bd8-bdb8-99ebba86b2a3', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 59, 64, 'Ứng viên cần ôn luyện thêm kiến thức hệ thống và tối ưu truy vấn trước khi ứng tuyển lại.', 'NO_HIRE', NOW() - interval '8 days'),
-    ('73a070f2-0604-45c8-9d02-0602d706832c', '7dfaf232-b081-47c0-b36c-866c68981eb8', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 45, 50, 'Ứng viên cần ôn luyện thêm kiến thức hệ thống và tối ưu truy vấn trước khi ứng tuyển lại.', 'NO_HIRE', NOW() - interval '7 days'),
-    ('b26f06c1-60cd-4ceb-be1d-a61fefcb3a2b', 'e9e1d6bb-3e0b-4fcf-88b4-727eedb4f0b3', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 93, 98, 'Ứng viên Cao Thị Quỳnh nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'STRONG_HIRE', NOW() - interval '5 days'),
-    ('ccf1ce01-8d4e-4f5a-b61a-8f4a762b8f2e', 'd0fc9c68-2c5c-4400-8da8-d8d77b94d738', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 94, 99, 'Ứng viên Lương Văn Sơn nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'STRONG_HIRE', NOW() - interval '10 days'),
-    ('6a159d57-476e-4faa-81f1-1ac583bc65fe', 'be52d986-475a-4a74-b51f-b610333e5982', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 95, 100, 'Ứng viên Trương Mỹ Tâm nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'STRONG_HIRE', NOW() - interval '9 days'),
-    ('6eac51c6-a601-4045-98e8-c7b69054845f', '381372c9-0e47-48b7-802f-b4ac1cddd2e5', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 96, 100, 'Ứng viên Đoàn Quốc Thắng nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'STRONG_HIRE', NOW() - interval '8 days'),
-    ('353c8876-44b7-404f-847f-3c21827a4e8e', '88fd3f25-567b-493e-8f6f-90123e86572b', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 97, 100, 'Ứng viên Hà Thị Trang nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'STRONG_HIRE', NOW() - interval '7 days'),
-    ('1c5da9e2-2708-443c-ae3e-f52316ad7977', 'd7c311ee-3887-47d2-8c3f-601c92de76cb', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 78, 83, 'Ứng viên Đinh Văn Tuấn nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '6 days'),
-    ('c0a6844b-59bb-439f-a57b-5b1d844cd336', 'f52cb5da-f42a-4d48-b7c1-0af6dace3e04', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 79, 84, 'Ứng viên Mai Thị Uyên nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '5 days'),
-    ('cc7c83c8-8283-4b00-8aeb-10edc936c84e', 'bd7bca72-5f90-4d62-9491-eaf26b007217', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 80, 85, 'Ứng viên Lưu Văn Việt nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '10 days'),
-    ('afe55e33-b41a-4a78-b6c6-bb46b0856f41', '9fe82a5d-56a0-4b14-99be-3c2786ae66b7', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 81, 86, 'Ứng viên Đào Thị Xuân nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '9 days'),
-    ('a7c1c698-ed0c-4c1b-b3dc-a9238a15b726', '99babd8a-ec7f-4109-9d2e-3c8a6c0ea0fa', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 82, 87, 'Ứng viên Chu Văn Yên nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '8 days'),
-    ('8b9cba8a-f761-43f5-b2e6-fbeb05588b57', 'e23101d8-cd9d-42f5-92c3-9596226973c7', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 83, 88, 'Ứng viên Quách Bảo Anh nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '7 days'),
-    ('6d9f6689-bf3c-4092-89c6-ca02d1b9dff0', 'eb3464c7-d006-45ba-a788-6709ccb67671', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 84, 89, 'Ứng viên Thân Đức Bình nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '6 days'),
-    ('5b9adf7f-fcc6-4b28-a783-f190768325a1', '7c105ddf-fd78-4d3a-bbb5-18dcc00cb718', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 85, 90, 'Ứng viên Diệp Thanh Châu nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '5 days'),
-    ('b4c5ea9d-4779-4c3e-b98f-86f4090891b3', 'b7aa04ca-6486-440c-992b-c9941134a76e', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 86, 91, 'Ứng viên Nghiêm Văn Dũng nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '10 days'),
-    ('806d7ba5-e85a-408c-ac5b-f2366a742bb9', '75e6e6cd-5386-4fa8-8d0b-7e953eca8584', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 87, 92, 'Ứng viên Khổng Thị Hà nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'HIRE', NOW() - interval '9 days'),
-    ('c6a7b220-141c-4894-b648-e2dd4badd694', 'a709bbf4-79c2-4928-b8c8-1c3823af70cb', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 88, 93, 'Ứng viên La Minh Khang nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'STRONG_HIRE', NOW() - interval '8 days'),
-    ('cf0c4b04-3c8d-4df6-9742-c08c3ccc955e', 'dcfd0c18-6435-4526-95fd-eeac52b39b27', '3670bafc-9fef-40b2-a8b2-9cbab0804253', 89, 94, 'Ứng viên Ôn Thị Liên nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'STRONG_HIRE', NOW() - interval '7 days'),
-    ('417c3b27-f72c-4728-8bf3-79f21a8d6f39', '7778c1bf-1d25-40a3-ac33-82ea21767e9b', '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 90, 95, 'Ứng viên Phí Văn Nghĩa nắm chắc kiến thức nền tảng, giải quyết bài toán thực tế mạch lạc và giao tiếp tự tin.', 'STRONG_HIRE', NOW() - interval '6 days')
-ON CONFLICT (id) DO NOTHING;
-
--- 5. 18 Offers (8 SENT, 6 ACCEPTED, 2 DECLINED, 2 EXPIRED)
+-- 4. 18 Offers (8 SENT, 6 ACCEPTED, 2 DECLINED, 2 EXPIRED)
 INSERT INTO offers (id, application_id, company_name, position, salary, start_date, work_location, note, response_deadline, status, responded_at, decline_reason, created_at, updated_at) VALUES
     ('5cc522d6-4008-4a5e-821d-88dd15a2e42b', '3df26c25-beb3-4f32-a98c-468e41859bab', 'Base.vn SaaS Enterprise', 'AI & Data Engineer (SENIOR) #20', 44000000, '2026-12-01', 'Kita-ku, Osaka', 'Chào mừng bạn gia nhập đội ngũ kỹ thuật của công ty!', NOW() + interval '3 days', 'SENT', NULL, NULL, NOW() - interval '9 days', NOW() - interval '2 days'),
     ('5b812255-3a58-45ad-ab76-b13532d86789', '140f6ee3-c0c5-4978-ac6e-3bf964f16be6', 'NashTech Vietnam', 'Fullstack Software Engineer (MIDDLE) #27', 30000000, '2026-12-01', 'Thanh Xuân, Hà Nội', 'Chào mừng bạn gia nhập đội ngũ kỹ thuật của công ty!', NOW() + interval '4 days', 'SENT', NULL, NULL, NOW() - interval '9 days', NOW() - interval '2 days'),

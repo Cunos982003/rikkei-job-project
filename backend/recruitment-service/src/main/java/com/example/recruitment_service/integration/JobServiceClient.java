@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -47,13 +48,13 @@ public class JobServiceClient {
     }
 
     private JobDetails fetchJob(UUID jobId, String authorization) {
-        JobDetails job;
+        JobApiEnvelope envelope;
         try {
-            job = restClient.get()
-                    .uri(jobPath, jobId)
-                    .header(HttpHeaders.AUTHORIZATION, authorization)
-                    .retrieve()
-                    .body(JobDetails.class);
+            var request = restClient.get().uri(jobPath, jobId);
+            if (StringUtils.hasText(authorization)) {
+                request = request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            envelope = request.retrieve().body(JobApiEnvelope.class);
         } catch (RestClientResponseException exception) {
             if (exception.getStatusCode().value() == 404) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Job not found");
@@ -66,6 +67,7 @@ public class JobServiceClient {
             }
             throw exception;
         }
+        JobDetails job = envelope != null ? envelope.unwrap() : null;
         if (job == null) {
             throw new ApiException(
                     HttpStatus.SERVICE_UNAVAILABLE,
@@ -73,6 +75,25 @@ public class JobServiceClient {
                     "SERVICE_UNAVAILABLE");
         }
         return job;
+    }
+
+    private record JobApiEnvelope(
+            Boolean success,
+            JobDetails data,
+            String status,
+            Instant expiresAt,
+            UUID companyId,
+            List<String> hrEmails,
+            String companyName) {
+        JobDetails unwrap() {
+            if (data != null) {
+                return data;
+            }
+            if (status != null || expiresAt != null || companyId != null || hrEmails != null || companyName != null) {
+                return new JobDetails(status, expiresAt, companyId, hrEmails, companyName);
+            }
+            return null;
+        }
     }
 
     public record JobDetails(

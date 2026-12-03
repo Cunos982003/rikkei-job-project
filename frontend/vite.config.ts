@@ -100,6 +100,10 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
+        '/api/v1/companies/me/interview-invitations': {
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
+          changeOrigin: true
+        },
         // 5. Quản lý Doanh nghiệp & HR -> job-service (:8085)
         '/api/v1/staff/jobs': {
           target: env.VITE_JOB_SERVICE_URL || 'http://localhost:8085',
@@ -153,6 +157,12 @@ export default defineConfig(({ mode }) => {
         // 6. Tuyến chung /api/v1 (jobs, recruitment, interviews, learning...) -> API Gateway (:8080)
         '/api/v1': {
           target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
+          changeOrigin: true
+        },
+        // 6.1. WebSocket phòng phỏng vấn Rikkei Meet -> recruitment-service (:8086)
+        '/ws/interviews': {
+          target: env.VITE_RECRUITMENT_SERVICE_URL || 'http://localhost:8086',
+          ws: true,
           changeOrigin: true
         },
         // 7. Xem ảnh logo tải lên -> job-service (:8085)

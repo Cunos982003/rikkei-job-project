@@ -3,6 +3,24 @@
 -- Chạy script này trong DataGrip / DBeaver / IntelliJ Database Console trên auth_db
 -- =============================================================================
 
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY,
+    lms_user_id VARCHAR(100) UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    full_name VARCHAR(255) NOT NULL,
+    role VARCHAR(50) NOT NULL,
+    password_hash VARCHAR(255),
+    company_id UUID,
+    must_change_password BOOLEAN NOT NULL DEFAULT false,
+    failed_login_count INT NOT NULL DEFAULT 0,
+    locked_until TIMESTAMP WITH TIME ZONE,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    locked_reason VARCHAR(500),
+    locked_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
 -- =============================================================================
 -- V5: SEED 50 USERS & 100 LOGIN HISTORIES FOR AUTH SERVICE
 -- =============================================================================

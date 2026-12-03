@@ -1,5 +1,6 @@
 package com.example.recruitment_service.dto;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,6 +19,8 @@ public record CandidateInterviewResponse(
         Integer score,
         String note,
         RecruitmentStatus applicationStatus,
+        Instant slotsResponseDeadline,
+        int interviewExpiredCount,
         List<InterviewSlotResponse> slots,
         InterviewScheduleResponse schedule) {
 }
