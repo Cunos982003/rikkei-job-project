@@ -65,6 +65,17 @@ class PiiMaskingConverterTest {
         assertTrue(masked.contains("\"cvContent\": \"[CV_CONTENT_MASKED]\""));
     }
 
+    @Test
+    void testMaskTicketAndResetToken() {
+        String log = "{\"ticket\": \"sso-ticket-xyz-secret-123\", \"token\": \"reset-token-secret-456\"}";
+        String masked = PiiMaskingConverter.mask(log);
+
+        assertFalse(masked.contains("sso-ticket-xyz-secret-123"));
+        assertFalse(masked.contains("reset-token-secret-456"));
+        assertTrue(masked.contains("\"ticket\": \"[TICKET_MASKED]\""));
+        assertTrue(masked.contains("\"token\": \"[TOKEN_MASKED]\""));
+    }
+
     public static void main(String[] args) {
         PiiMaskingConverterTest test = new PiiMaskingConverterTest();
         test.testMaskPasswordInJson();
@@ -73,6 +84,7 @@ class PiiMaskingConverterTest {
         test.testMaskEmail();
         test.testMaskPhoneNumber();
         test.testMaskCvContent();
+        test.testMaskTicketAndResetToken();
         System.out.println("ALL PII MASKING TESTS PASSED SUCCESSFULLY!");
     }
 }

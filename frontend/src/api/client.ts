@@ -175,23 +175,23 @@ export const axiosInstance: AxiosInstance = axios.create({
 axiosInstance.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = getAccessToken();
-    if (token && !config.headers.Authorization) {
-      config.headers.Authorization = `Bearer ${token}`;
+    if (token) {
+      config.headers.set("Authorization", `Bearer ${token}`);
     }
 
     const userId = getCurrentUserId();
-    if (userId && !config.headers["X-User-Id"]) {
-      config.headers["X-User-Id"] = userId;
+    if (userId) {
+      config.headers.set("X-User-Id", userId);
     }
 
     const userRole = getCurrentUserRole();
-    if (userRole && !config.headers["X-User-Role"]) {
-      config.headers["X-User-Role"] = userRole;
+    if (userRole) {
+      config.headers.set("X-User-Role", userRole);
     }
 
     // Để trình duyệt tự sinh boundary cho multipart/form-data
     if (typeof FormData !== "undefined" && config.data instanceof FormData) {
-      delete config.headers["Content-Type"];
+      config.headers.delete("Content-Type");
     }
 
     return config;
@@ -240,6 +240,10 @@ axiosInstance.interceptors.response.use(
     };
   },
   (error: AxiosError<ApiResponse<ApiErrorDetail>>) => {
+    if (axios.isCancel(error) || error.code === "ERR_CANCELED") {
+      return Promise.reject(error);
+    }
+
     const isSilent = error.config?.silentError === true;
     const status = error.response?.status;
     const errorData = error.response?.data;

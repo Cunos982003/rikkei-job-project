@@ -82,7 +82,7 @@ export function StaffCandidateTable({
 
   if (isLoading) {
     return (
-      <div className="rounded-lg border border-border-subtle overflow-hidden">
+      <div className="rounded-lg border border-border-subtle overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs font-semibold text-muted uppercase tracking-wider border-b border-border">
             <tr>
@@ -121,7 +121,7 @@ export function StaffCandidateTable({
   }
 
   return (
-    <div className="rounded-lg border border-border-subtle overflow-hidden">
+    <div className="rounded-lg border border-border-subtle overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead className="bg-slate-50 text-xs font-semibold text-muted uppercase tracking-wider border-b border-border">
           <tr>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 // SỬA LẠI ĐƯỜNG DẪN IMPORT: Chuyển từ ui/ sang common/
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
@@ -50,19 +51,38 @@ const MOCK_DATA = {
 };
 
 export default function RecruitmentReportPage() {
-    const [filters, setFilters] = useState<RecruitmentReportParams>({
+    const [filters, setFilters] = useState<RecruitmentReportParams>(() => ({
         from: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
         to: new Date().toISOString().split("T")[0],
-    });
+    }));
+    const [dateError, setDateError] = useState("");
+    const [isExporting, setIsExporting] = useState(false);
+
+    const isInvalidRange = Boolean(filters.from && filters.to && filters.from > filters.to);
 
     // FIX LỖI: Đã dùng isLoading trong giao diện bên dưới
-    const { data = MOCK_DATA, isLoading, isError } = useQuery({
+    const { data = MOCK_DATA, isLoading, isError, isFetching, refetch } = useQuery({
         queryKey: ["recruitment-report", filters],
         queryFn: () => reportApi.getRecruitmentReport(filters).then((res) => res.data),
+        enabled: !isInvalidRange,
     });
 
+    const handleFilterClick = () => {
+        if (isInvalidRange) {
+            setDateError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");
+            return;
+        }
+        setDateError("");
+        void refetch();
+    };
+
     const handleExport = async () => {
+        if (isInvalidRange) {
+            setDateError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");
+            return;
+        }
         try {
+            setIsExporting(true);
             const blob = await reportApi.exportRecruitmentReport(filters);
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement("a");
@@ -70,8 +90,11 @@ export default function RecruitmentReportPage() {
             a.download = `Bao_cao_tuyen_dung_${filters.from}_${filters.to}.xlsx`;
             a.click();
             window.URL.revokeObjectURL(url);
-        } catch (error) {
-            alert("Lỗi khi xuất file Excel (Backend chưa hỗ trợ).");
+            toast.success("Xuất báo cáo tuyển dụng thành công!");
+        } catch {
+            toast.error("Không thể xuất file Excel. Vui lòng thử lại sau.");
+        } finally {
+            setIsExporting(false);
         }
     };
 
@@ -98,7 +121,10 @@ export default function RecruitmentReportPage() {
                         <Input
                             type="date"
                             value={filters.from}
-                            onChange={(e) => setFilters({ ...filters, from: e.target.value })}
+                            onChange={(e) => {
+                                setFilters({ ...filters, from: e.target.value });
+                                if (dateError) setDateError("");
+                            }}
                         />
                     </div>
                     <div className="w-full sm:w-auto">
@@ -106,17 +132,25 @@ export default function RecruitmentReportPage() {
                         <Input
                             type="date"
                             value={filters.to}
-                            onChange={(e) => setFilters({ ...filters, to: e.target.value })}
+                            onChange={(e) => {
+                                setFilters({ ...filters, to: e.target.value });
+                                if (dateError) setDateError("");
+                            }}
                         />
                     </div>
-                    <Button variant="outline" className="gap-2" onClick={() => {}}>
+                    <Button variant="outline" className="gap-2" isLoading={isFetching} onClick={handleFilterClick}>
                         <Filter className="w-4 h-4" /> Lọc
                     </Button>
-                    <Button className="bg-red-600 hover:bg-red-700 text-white gap-2" onClick={handleExport}>
+                    <Button className="bg-red-600 hover:bg-red-700 text-white gap-2" isLoading={isExporting} onClick={() => void handleExport()}>
                         <Download className="w-4 h-4" /> Xuất Excel
                     </Button>
                 </div>
             </div>
+            {(dateError || isInvalidRange) && (
+                <p className="text-xs font-medium text-danger" role="alert">
+                    {dateError || "Ngày bắt đầu không được lớn hơn ngày kết thúc."}
+                </p>
+            )}
 
             {isError && (
                 <div className="bg-yellow-50 text-yellow-800 p-4 rounded-lg text-sm border border-yellow-200">

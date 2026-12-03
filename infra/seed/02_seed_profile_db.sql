@@ -165,12 +165,11 @@ CREATE INDEX IF NOT EXISTS idx_profile_reviews_user_id ON profile_reviews(user_i
 CREATE INDEX IF NOT EXISTS idx_profile_reviews_user_action_created
     ON profile_reviews(user_id, action, created_at DESC);
 
--- Partial unique index: prevent duplicate APPROVE/REJECT per user
--- Only one APPROVE and one REJECT allowed per profile (prevents race condition)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_profile_reviews_user_approve
-    ON profile_reviews(user_id) WHERE action = 'APPROVE';
-CREATE UNIQUE INDEX IF NOT EXISTS uq_profile_reviews_user_reject
-    ON profile_reviews(user_id) WHERE action = 'REJECT';
+-- Partial unique indexes uq_profile_reviews_user_approve / uq_profile_reviews_user_reject
+-- were intentionally removed in V7__fix_profile_reviews_unique_constraints.sql
+-- so candidates can re-submit profiles after rejection.
+DROP INDEX IF EXISTS uq_profile_reviews_user_approve;
+DROP INDEX IF EXISTS uq_profile_reviews_user_reject;
 
 -- Profile edit audit trail (HS-06)
 CREATE TABLE IF NOT EXISTS profile_edits (
@@ -228,8 +227,21 @@ CREATE TABLE IF NOT EXISTS profile_badges (
     granted_type VARCHAR(10) NOT NULL CHECK (granted_type IN ('AUTO', 'MANUAL')),
     granted_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp(),
     revoked_at TIMESTAMPTZ,
-    UNIQUE (user_id, badge_rule_id)
+    grant_reason TEXT,
+    grant_admin_id UUID,
+    revoke_reason TEXT,
+    revoke_admin_id UUID
 );
+
+ALTER TABLE profile_badges DROP CONSTRAINT IF EXISTS profile_badges_user_id_badge_rule_id_key;
+ALTER TABLE profile_badges ADD COLUMN IF NOT EXISTS grant_reason TEXT;
+ALTER TABLE profile_badges ADD COLUMN IF NOT EXISTS grant_admin_id UUID;
+ALTER TABLE profile_badges ADD COLUMN IF NOT EXISTS revoke_reason TEXT;
+ALTER TABLE profile_badges ADD COLUMN IF NOT EXISTS revoke_admin_id UUID;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_profile_badges_active
+    ON profile_badges(user_id, badge_rule_id)
+    WHERE revoked_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_profile_badges_user_id ON profile_badges(user_id);
 
@@ -239,8 +251,17 @@ CREATE TABLE IF NOT EXISTS sync_runs (
     started_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp(),
     completed_at TIMESTAMPTZ,
     status VARCHAR(20) NOT NULL CHECK (status IN ('RUNNING', 'SUCCESS', 'PARTIAL', 'FAILED')),
-    error TEXT
+    error TEXT,
+    trigger VARCHAR(20) DEFAULT 'MANUAL',
+    user_id UUID,
+    finished_at TIMESTAMPTZ,
+    counts JSONB DEFAULT '{}'::jsonb
 );
+
+ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS trigger VARCHAR(20) DEFAULT 'MANUAL';
+ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS user_id UUID;
+ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS finished_at TIMESTAMPTZ;
+ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS counts JSONB DEFAULT '{}'::jsonb;
 
 -- Chi tiết từng nguồn trong một lượt đồng bộ (một nguồn lỗi không dừng cả lượt)
 CREATE TABLE IF NOT EXISTS sync_run_sources (
@@ -256,20 +277,8 @@ CREATE TABLE IF NOT EXISTS sync_run_sources (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sync_run_sources_run_id ON sync_run_sources(run_id);
-
--- Bảng kinh nghiệm làm việc mở rộng (không ảnh hưởng schema hiện tại của profile-service)
-CREATE TABLE IF NOT EXISTS candidate_experiences (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL,
-    company_name VARCHAR(255) NOT NULL,
-    position VARCHAR(255) NOT NULL,
-    from_date DATE NOT NULL,
-    to_date DATE,
-    is_current BOOLEAN NOT NULL DEFAULT FALSE,
-    description TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_candidate_experiences_user_id ON candidate_experiences(user_id);
+CREATE INDEX IF NOT EXISTS idx_candidate_profiles_visibility ON candidate_profiles(visibility);
+CREATE INDEX IF NOT EXISTS idx_skill_scores_skill_verified ON skill_scores(skill_id, verified_score DESC);
 
 -- 1. 50 Skills
 INSERT INTO skills (id, code, name, "group") VALUES
@@ -324,6 +333,42 @@ INSERT INTO skills (id, code, name, "group") VALUES
     ('5cdb5214-3bf7-4b0a-9e46-d5d1bacb9e8f', 'JAPANESE', 'Tiếng Nhật (JLPT)', 'Language'),
     ('f524fa7d-b6f1-4d69-8ece-dc833aa42cbf', 'PRESENTATION', 'Presentation Skills', 'Soft Skill')
 ON CONFLICT (code) DO NOTHING;
+
+-- 1b. Skill Mappings cho nguồn đồng bộ LMS / EXAM / PM (NT-05)
+INSERT INTO skill_mappings (source, source_code, skill_id, weight) VALUES
+    ('LMS', 'JAVA01', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 0.70),
+    ('LMS', 'JAVA01', (SELECT id FROM skills WHERE code='SQL' LIMIT 1), 0.30),
+    ('LMS', 'SPRING01', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 0.80),
+    ('LMS', 'SPRING01', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 0.20),
+    ('LMS', 'JV-01', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 1.00),
+    ('LMS', 'DB-01', (SELECT id FROM skills WHERE code='SQL' LIMIT 1), 1.00),
+    ('LMS', 'SB-01', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 1.00),
+    ('LMS', 'GIT-01', (SELECT id FROM skills WHERE code='GIT' LIMIT 1), 1.00),
+    ('LMS', 'FE-01', (SELECT id FROM skills WHERE code='HTML_CSS' LIMIT 1), 1.00),
+    ('LMS', 'JS-01', (SELECT id FROM skills WHERE code='JAVASCRIPT' LIMIT 1), 1.00),
+    ('LMS', 'RC-01', (SELECT id FROM skills WHERE code='REACT' LIMIT 1), 1.00),
+    ('EXAM', 'JAVA_MID', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 1.00),
+    ('EXAM', 'SQL_FINAL', (SELECT id FROM skills WHERE code='SQL' LIMIT 1), 1.00),
+    ('EXAM', 'JV-01', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 1.00),
+    ('EXAM', 'DB-01', (SELECT id FROM skills WHERE code='SQL' LIMIT 1), 1.00),
+    ('EXAM', 'SB-01', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 1.00),
+    ('EXAM', 'FE-01', (SELECT id FROM skills WHERE code='HTML_CSS' LIMIT 1), 1.00),
+    ('EXAM', 'JS-01', (SELECT id FROM skills WHERE code='JAVASCRIPT' LIMIT 1), 1.00),
+    ('EXAM', 'RC-01', (SELECT id FROM skills WHERE code='REACT' LIMIT 1), 1.00),
+    ('EXAM', 'EXAM-JV-2026', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 1.00),
+    ('EXAM', 'EXAM-DB-2026', (SELECT id FROM skills WHERE code='SQL' LIMIT 1), 1.00),
+    ('EXAM', 'EXAM-SB-2026', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 1.00),
+    ('PM', 'IOC_JAVA', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 0.60),
+    ('PM', 'IOC_JAVA', (SELECT id FROM skills WHERE code='TEAMWORK' LIMIT 1), 0.40),
+    ('PM', 'JAVA_BACKEND', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 0.40),
+    ('PM', 'JAVA_BACKEND', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 0.35),
+    ('PM', 'JAVA_BACKEND', (SELECT id FROM skills WHERE code='SQL' LIMIT 1), 0.25),
+    ('PM', 'JAVA', (SELECT id FROM skills WHERE code='JAVA_CORE' LIMIT 1), 0.50),
+    ('PM', 'JAVA', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 0.25),
+    ('PM', 'JAVA', (SELECT id FROM skills WHERE code='SQL' LIMIT 1), 0.25),
+    ('PM', 'IOC-2026-B1', (SELECT id FROM skills WHERE code='SPRING_BOOT' LIMIT 1), 0.60),
+    ('PM', 'IOC-2026-B1', (SELECT id FROM skills WHERE code='TEAMWORK' LIMIT 1), 0.40)
+ON CONFLICT (source, source_code, skill_id) DO NOTHING;
 
 -- 2. Score Source Weights & 8 Badge Rules
 INSERT INTO score_source_weights (source, weight) VALUES
@@ -457,70 +502,6 @@ INSERT INTO educations (id, user_id, school, major, from_date, to_date, gpa, not
     ('cf4679bd-7fa8-45d3-bd29-d6ac0105ca44', '754f9f7b-c58b-4ad4-a758-a70a8ba18fe5', 'Rikkei Academy', 'Kiểm thử Phần mềm & Tự động hóa QA/QC', '2026-01-15', '2026-09-30', 3.30, 'Hoàn thành xuất sắc đồ án tốt nghiệp & IOC'),
     ('e9e5a20a-8431-445d-bbd2-8981c464efe2', '172c2f01-2008-4e41-a7cb-12a83c6fd75f', 'Rikkei Academy', 'Kỹ sư Điện toán Đám mây & DevOps', '2026-01-15', '2026-09-30', 3.30, 'Hoàn thành xuất sắc đồ án tốt nghiệp & IOC'),
     ('b6d54d3a-25ca-4fbe-90ee-97f986f477da', '1a56c767-f6f9-4bd7-aced-b8edca9dffbb', 'Rikkei Academy', 'Lập trình Golang & Microservices Hiệu năng cao', '2026-01-15', '2026-09-30', 3.30, 'Hoàn thành xuất sắc đồ án tốt nghiệp & IOC')
-ON CONFLICT (id) DO NOTHING;
-
--- 5. 60 Candidate Experiences
-INSERT INTO candidate_experiences (id, user_id, company_name, position, from_date, to_date, is_current, description) VALUES
-    ('53ccb5ac-1c3a-44a2-8267-3e5db8755368', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'Công ty Cổ phần Rikkeisoft', 'Thực tập sinh Java Backend Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('29554a5f-0be4-4255-b09b-b1009733affe', 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'Viettel Solutions Technology', 'Cộng tác viên / Junior Java Backend Developer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('7d68f559-9608-48d6-98c2-6d42afe44b0b', '797c5663-386b-4e96-9112-6d3e414b4449', 'Rikkei Digital Solutions', 'Thực tập sinh Frontend React Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('113fb93f-04c0-45bb-ba77-0b1a815efd57', '797c5663-386b-4e96-9112-6d3e414b4449', 'VNG Cloud & Digital Hub', 'Cộng tác viên / Junior Frontend React Developer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('f880a891-4d47-4822-8758-f007922f0ddd', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 'FPT Software Enterprise', 'Thực tập sinh Fullstack Software Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('66a0c4f6-f144-4b7e-a1b1-c428c4adf6bf', '4a09b051-d7ab-40a5-8322-963ec9ebdbd7', 'CMC Global Innovation', 'Cộng tác viên / Junior Fullstack Software Engineer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('d790ebb9-5aef-4ad9-8ff9-f2d2f1cacd10', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'Viettel Solutions Technology', 'Thực tập sinh AI & Data Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('9fbf1629-38e7-4552-b895-46fcdeb98c57', 'f848319f-9e6e-4815-a697-2fe2400fd32f', 'NashTech Vietnam', 'Cộng tác viên / Junior AI & Data Engineer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('53001149-9f93-41fc-93e1-d5531d30cd19', '6257a31f-e618-4ec1-ad25-67574b41a04e', 'VNG Cloud & Digital Hub', 'Thực tập sinh Mobile App Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('e26c618b-f8bd-4234-b6fa-b95fbcffe5cc', '6257a31f-e618-4ec1-ad25-67574b41a04e', 'MoMo Fintech Labs', 'Cộng tác viên / Junior Mobile App Developer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('0ca062d3-9c25-4db3-90d0-152e8ee97d37', 'c633fa6f-51e7-4257-a13b-9bc051acab55', 'CMC Global Innovation', 'Thực tập sinh QA Automation Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('3c294272-4962-4b29-8536-160933098824', 'c633fa6f-51e7-4257-a13b-9bc051acab55', 'Tiki Engineering Hub', 'Cộng tác viên / Junior QA Automation Engineer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('bca2046b-baee-4b8e-99c0-494255f29f02', '41c15f25-065b-4c8c-a3b6-ed4eab80c201', 'NashTech Vietnam', 'Thực tập sinh DevOps & Cloud Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('9607190a-c460-4acb-8797-537fa2832748', '41c15f25-065b-4c8c-a3b6-ed4eab80c201', 'Base.vn SaaS Enterprise', 'Cộng tác viên / Junior DevOps & Cloud Engineer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('fda94ccb-7502-45b7-aa0b-a5c5bb6d783e', '7d26abe3-98c9-4af8-a904-e57f81783d54', 'MoMo Fintech Labs', 'Thực tập sinh Golang Backend Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('546164ed-b974-4ec6-a504-e63cfcb3bc7f', '7d26abe3-98c9-4af8-a904-e57f81783d54', 'Công ty Cổ phần Rikkeisoft', 'Cộng tác viên / Junior Golang Backend Developer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('5928c5f6-fdd0-4368-b1df-8de2e3039d59', '6f7d791c-8ef0-4404-ab53-5871eb562621', 'Tiki Engineering Hub', 'Thực tập sinh Java Backend Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('ac697b2a-eb24-4104-bbad-e203904b1069', '6f7d791c-8ef0-4404-ab53-5871eb562621', 'Rikkei Digital Solutions', 'Cộng tác viên / Junior Java Backend Developer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('365de6c5-76ec-41a6-a595-76ac996cbb29', '1c1cae0c-2691-4876-a05e-e1c133a1f013', 'Base.vn SaaS Enterprise', 'Thực tập sinh Frontend React Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('69283aaf-8fa8-45ea-9cbb-3e861897d01b', '1c1cae0c-2691-4876-a05e-e1c133a1f013', 'FPT Software Enterprise', 'Cộng tác viên / Junior Frontend React Developer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('fa9241f4-fde7-4c3e-82ce-bbe814f220fe', '84e1f7fb-48da-480c-ab2a-799f6d931982', 'Công ty Cổ phần Rikkeisoft', 'Thực tập sinh Fullstack Software Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('a5c38518-76c5-472d-869e-5e976dcbcef3', '84e1f7fb-48da-480c-ab2a-799f6d931982', 'Viettel Solutions Technology', 'Cộng tác viên / Junior Fullstack Software Engineer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('665b26db-d7de-4ebc-8cb4-eeee103d08de', '47687ff7-7211-405f-a081-230fad46f127', 'Rikkei Digital Solutions', 'Thực tập sinh AI & Data Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('c131b160-a576-4c56-9245-ee064a37c1a9', '47687ff7-7211-405f-a081-230fad46f127', 'VNG Cloud & Digital Hub', 'Cộng tác viên / Junior AI & Data Engineer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('ef0862e5-08eb-41f9-b2d5-7b5759d80909', 'a3692669-b304-40c2-a999-50695e5fedb6', 'FPT Software Enterprise', 'Thực tập sinh Mobile App Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('8fa2a2e6-a9a6-462a-b3d8-e3506413b5c5', 'a3692669-b304-40c2-a999-50695e5fedb6', 'CMC Global Innovation', 'Cộng tác viên / Junior Mobile App Developer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('663b99b9-776a-4d1a-b3d4-800b1172d08e', 'f0c71f68-3609-42b6-a61f-e677da5ac4e5', 'Viettel Solutions Technology', 'Thực tập sinh QA Automation Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('8e9a7c21-2d5e-4122-bcf2-1c9b58a52a41', 'f0c71f68-3609-42b6-a61f-e677da5ac4e5', 'NashTech Vietnam', 'Cộng tác viên / Junior QA Automation Engineer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('52688a48-395f-45ff-8682-a0091f115890', '988e0870-4ce5-472d-a17d-44c17fa0f9a1', 'VNG Cloud & Digital Hub', 'Thực tập sinh DevOps & Cloud Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('ec6c2af5-5e73-4368-b7f3-941e7a2f15fb', '988e0870-4ce5-472d-a17d-44c17fa0f9a1', 'MoMo Fintech Labs', 'Cộng tác viên / Junior DevOps & Cloud Engineer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('95aa85f0-b4e7-486e-b97e-84c96ed3421d', '56de20bd-ad10-4cd8-a732-7d41b40b6734', 'CMC Global Innovation', 'Thực tập sinh Golang Backend Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('cf4c1a22-bef4-42ef-bc00-d46898d5dbd0', '56de20bd-ad10-4cd8-a732-7d41b40b6734', 'Tiki Engineering Hub', 'Cộng tác viên / Junior Golang Backend Developer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('f477ea2b-b931-4f59-bd12-9802b7e8434f', '7b23aa92-148f-4b72-ab21-5b9f69e2b159', 'NashTech Vietnam', 'Thực tập sinh Java Backend Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('35642252-17cf-4943-8670-d6d43ffbd885', '7b23aa92-148f-4b72-ab21-5b9f69e2b159', 'Base.vn SaaS Enterprise', 'Cộng tác viên / Junior Java Backend Developer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('9ddeb1de-5458-4b80-85f4-a87f4b1c18e9', '984682cd-5097-4e07-aea4-7f6e423a80d5', 'MoMo Fintech Labs', 'Thực tập sinh Frontend React Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('7107253d-57d0-4d47-b76b-6e722b9277f2', '984682cd-5097-4e07-aea4-7f6e423a80d5', 'Công ty Cổ phần Rikkeisoft', 'Cộng tác viên / Junior Frontend React Developer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('f61b0de5-777c-4330-9107-94fd6d61faec', '0539425d-c9ea-42ad-a526-af16615ee51e', 'Tiki Engineering Hub', 'Thực tập sinh Fullstack Software Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('fad82d1d-f372-41ed-9f3c-06824f1b9ef5', '0539425d-c9ea-42ad-a526-af16615ee51e', 'Rikkei Digital Solutions', 'Cộng tác viên / Junior Fullstack Software Engineer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('54142acb-7074-4ad2-94e6-d620db754efd', '4b20ea51-eba8-4087-a312-b142beefc5b7', 'Base.vn SaaS Enterprise', 'Thực tập sinh AI & Data Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('28501c53-fe99-4942-9ac2-22a92a76c3f7', '4b20ea51-eba8-4087-a312-b142beefc5b7', 'FPT Software Enterprise', 'Cộng tác viên / Junior AI & Data Engineer', '2025-07-01', '2026-05-15', FALSE, 'Xây dựng module web/API, viết unit test và hỗ trợ bảo trì hệ thống production.'),
-    ('0e2fceea-51fb-4e73-b523-02278d974f93', '0ae6c4c0-3ee7-4148-a529-49e38af22bb9', 'Công ty Cổ phần Rikkeisoft', 'Thực tập sinh Mobile App Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('2e6c6428-c5ae-4fda-b271-518d78e676cf', '550df6cc-fd53-40e6-a44e-ad0d09db70fd', 'Rikkei Digital Solutions', 'Thực tập sinh QA Automation Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('86d9e8e7-b6d9-4e28-bdac-45a40fe69fe7', '315a14b5-f83c-42bc-a038-39cf8340bf3a', 'FPT Software Enterprise', 'Thực tập sinh DevOps & Cloud Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('aef43f21-7a86-41a4-b4b1-74c004dd21a1', 'be569c29-d7e0-482e-a485-654f2511098e', 'Viettel Solutions Technology', 'Thực tập sinh Golang Backend Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('d69b9d89-e124-4770-a28e-2aff5892bda8', '85763110-0099-4a4c-a7fc-fb5ebbcc3ae9', 'VNG Cloud & Digital Hub', 'Thực tập sinh Java Backend Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('003558d8-4736-4661-b5c9-02b54021b198', '33393f21-cf38-4f15-a2f3-6c75660dcb7f', 'CMC Global Innovation', 'Thực tập sinh Frontend React Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('9d43cc33-af89-49a3-a840-093900abf868', '03f675fd-aaf0-46f9-ab0b-d51bbc2ff494', 'NashTech Vietnam', 'Thực tập sinh Fullstack Software Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('1b084814-7e04-4d6f-9234-71248ac953d2', 'e4d6bd22-1eda-4998-a875-ed3bdd7c0b3a', 'MoMo Fintech Labs', 'Thực tập sinh AI & Data Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('23ae8d4f-ccd3-4409-9c55-b35749edac63', '26dc3569-5b76-4c65-aaf9-eafcc3fd2412', 'Tiki Engineering Hub', 'Thực tập sinh Mobile App Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('7611ff39-e615-4362-8422-a33557b15b30', '5e9cf1e1-4eb4-48ca-ab5c-49344462a6b0', 'Base.vn SaaS Enterprise', 'Thực tập sinh QA Automation Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('da86a392-1025-4f8d-98f5-439ca0c08f30', '98da37df-6ea3-439a-a76b-356a87e3c39b', 'Công ty Cổ phần Rikkeisoft', 'Thực tập sinh DevOps & Cloud Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('60440aa1-5e8a-426d-84d7-36e1fafe9ad4', '55c98170-fe5f-49bf-af88-812dc97231fa', 'Rikkei Digital Solutions', 'Thực tập sinh Golang Backend Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('a65ff7af-f212-43b8-880b-32e41c667386', 'a68f2877-ef24-461c-abbf-090bb2a7c579', 'FPT Software Enterprise', 'Thực tập sinh Java Backend Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('b7502f35-ed24-4e52-ab81-9b3c424c6a41', 'f79a2b3d-98dc-4b54-aaa7-e00cd4ab7913', 'Viettel Solutions Technology', 'Thực tập sinh Frontend React Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('ad09e54d-1565-4d98-8bf8-40644d64e4c0', '79518343-7d11-463f-a6ef-b199d83106da', 'VNG Cloud & Digital Hub', 'Thực tập sinh Fullstack Software Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('2f5ae794-50d2-498a-a707-a6050df186e0', 'f0307b7e-fad9-4a3e-a842-24dfdebb2c8e', 'CMC Global Innovation', 'Thực tập sinh AI & Data Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('9bedd7b1-1bb5-4906-9e67-2b7ac7cac139', 'e3674d01-28c5-4ffb-a190-3ae044bf71ba', 'NashTech Vietnam', 'Thực tập sinh Mobile App Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('40ce49f2-52ea-46eb-9495-d9f8f201f65c', '754f9f7b-c58b-4ad4-a758-a70a8ba18fe5', 'MoMo Fintech Labs', 'Thực tập sinh QA Automation Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('036409ee-954e-4f9d-9673-8c77d167cdcb', '172c2f01-2008-4e41-a7cb-12a83c6fd75f', 'Tiki Engineering Hub', 'Thực tập sinh DevOps & Cloud Engineer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.'),
-    ('7d8a1908-d894-4b4b-9c97-09f6e17f8776', '1a56c767-f6f9-4bd7-aced-b8edca9dffbb', 'Base.vn SaaS Enterprise', 'Thực tập sinh Golang Backend Developer', '2026-06-01', '2026-09-30', FALSE, 'Tham gia phát triển tính năng thực tế trong dự án IOC, áp dụng quy trình Agile/Scrum và Code Review chuẩn doanh nghiệp.')
 ON CONFLICT (id) DO NOTHING;
 
 -- 6. 180 Skill Scores
@@ -1226,4 +1207,4 @@ INSERT INTO profile_badges (id, user_id, badge_rule_id, granted_type, granted_at
     ('7e941d3b-8f7b-44eb-bfc3-4436b00dba29', 'a68f2877-ef24-461c-abbf-090bb2a7c579', (SELECT id FROM badge_rules WHERE code = 'BR-JAVA-EXPERT'), 'AUTO', NOW() - interval '2 days', NULL),
     ('2b5101e5-30be-4228-a573-e1cf86f02c53', 'f79a2b3d-98dc-4b54-aaa7-e00cd4ab7913', (SELECT id FROM badge_rules WHERE code = 'BR-SPRING-MASTER'), 'AUTO', NOW() - interval '3 days', NULL),
     ('71af68a1-b014-47ac-aa8e-c626d6f91560', '79518343-7d11-463f-a6ef-b199d83106da', (SELECT id FROM badge_rules WHERE code = 'BR-REACT-PRO'), 'AUTO', NOW() - interval '4 days', NULL)
-ON CONFLICT (user_id, badge_rule_id) DO NOTHING;
+ON CONFLICT (user_id, badge_rule_id) WHERE revoked_at IS NULL DO NOTHING;

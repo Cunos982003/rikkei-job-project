@@ -105,3 +105,28 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Subtle dark scrollbar for horizontal dark-mode calendar strips */
+.hr-dark-scrollbar {
+  scrollbar-color: #2e3340 #12141a;
+  scrollbar-width: thin;
+}
+
+.hr-dark-scrollbar::-webkit-scrollbar {
+  height: 7px;
+  width: 7px;
+}
+
+.hr-dark-scrollbar::-webkit-scrollbar-track {
+  background: #12141a;
+  border-radius: 9999px;
+}
+
+.hr-dark-scrollbar::-webkit-scrollbar-thumb {
+  background: #2e3340;
+  border-radius: 9999px;
+}
+
+.hr-dark-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}

@@ -7,6 +7,7 @@ import com.example.profileservice.dto.PublishRequest;
 import com.example.profileservice.dto.ReviewHistoryItemDto;
 import com.example.profileservice.dto.SelfSkillDto;
 import com.example.profileservice.dto.UpdateProfileRequest;
+import com.example.profileservice.entity.CV;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.SectionType;
 import com.example.profileservice.exception.ResourceNotFoundException;
@@ -21,15 +22,18 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/profiles")
+@Validated
 @RequiredArgsConstructor
 public class ProfileController {
 
@@ -39,6 +43,7 @@ public class ProfileController {
     private final PortfolioService portfolioService;
     private final CVService cvService;
     private final MinioFileUploadService minioFileUploadService;
+    private final com.example.profileservice.service.DataSyncService dataSyncService;
 
     private UUID resolveUserId(Object headerUserId) {
         if (headerUserId instanceof UUID uuid) {
@@ -67,6 +72,9 @@ public class ProfileController {
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
         }
         CandidateProfile profile = profileCommandService.getOrCreateProfile(effectiveUserId);
+        try {
+            dataSyncService.triggerBackgroundSyncIfStale(effectiveUserId);
+        } catch (Exception ignored) {}
         return ResponseEntity.ok(ApiResponse.success("Lấy hồ sơ thành công", profile));
     }
 
@@ -86,7 +94,7 @@ public class ProfileController {
     @PutMapping("/me/self-skills")
     public ResponseEntity<ApiResponse<Void>> upsertSelfSkills(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
-            @RequestBody List<SelfSkillDto> skills) {
+            @RequestBody List<@Valid SelfSkillDto> skills) {
         UUID effectiveUserId = resolveUserId(userId);
         if (effectiveUserId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -339,6 +347,22 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Xóa CV thành công", null));
     }
 
+    @GetMapping("/me/cvs/{cvId}/sections")
+    public ResponseEntity<ApiResponse<List<CVDto.CVSectionDto>>> getCVSections(
+            @RequestHeader(value = "X-User-Id", required = false) Object userId,
+            @PathVariable UUID cvId) {
+        UUID effectiveUserId = resolveUserId(userId);
+        if (effectiveUserId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
+        }
+        CV cv = cvService.getCVEntity(effectiveUserId, cvId);
+        List<CVDto.CVSectionDto> sections = cv.getSections().stream()
+                .map(cvService::toSectionDto)
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách sections thành công", sections));
+    }
+
     @PutMapping("/me/cvs/{cvId}/sections")
     public ResponseEntity<ApiResponse<CVDto.CVSectionDto>> upsertSection(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -421,6 +445,13 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy CV công khai thành công", cv));
     }
 
+    @GetMapping("/public/{publicToken}/preview")
+    public ResponseEntity<ApiResponse<CVDto.CVPreviewResponse>> getPublicCVPreview(
+            @PathVariable String publicToken) {
+        CVDto.CVPreviewResponse preview = cvService.getPublicCVPreview(publicToken);
+        return ResponseEntity.ok(ApiResponse.success("Lấy xem trước CV công khai thành công", preview));
+    }
+
     @GetMapping("/public/{publicToken}/pdf")
     public ResponseEntity<org.springframework.core.io.Resource> downloadPublicPdf(
             @PathVariable String publicToken) {
@@ -428,6 +459,31 @@ public class ProfileController {
                 .orElseThrow(() -> new ResourceNotFoundException("CV không tồn tại hoặc không công khai"));
         if (cv.getPdfUrl() == null) {
             throw new ResourceNotFoundException("PDF chưa được tạo");
+        }
+        org.springframework.core.io.InputStreamResource resource =
+                new org.springframework.core.io.InputStreamResource(minioFileUploadService.getObject(cv.getPdfUrl()));
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .header("Content-Disposition", "attachment; filename=\"" + cv.getTitle() + ".pdf\"")
+                .body(resource);
+    }
+
+    @GetMapping("/me/cvs/{cvId}/pdf")
+    public ResponseEntity<org.springframework.core.io.Resource> downloadPrivatePdf(
+            @RequestHeader(value = "X-User-Id", required = false) Object userId,
+            @PathVariable UUID cvId) {
+        UUID effectiveUserId = resolveUserId(userId);
+        if (effectiveUserId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(null);
+        }
+        CVDto cv = cvService.getMyCV(effectiveUserId, cvId);
+        if (cv.getPdfUrl() == null) {
+            throw new ResourceNotFoundException("PDF chưa được tạo");
+        }
+        // Check access (redundant but safe)
+        if (!cvService.canAccessCVPdf(effectiveUserId, cvId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         org.springframework.core.io.InputStreamResource resource =
                 new org.springframework.core.io.InputStreamResource(minioFileUploadService.getObject(cv.getPdfUrl()));

@@ -48,7 +48,7 @@ public class TraceCorrelationFilter extends OncePerRequestFilter {
             correlationId = request.getHeader(REQUEST_ID_HEADER);
         }
         if (correlationId == null || correlationId.isBlank()) {
-            correlationId = UUID.randomUUID().toString();
+            correlationId = UUID.randomUUID().toString().replace("-", "");
         } else {
             correlationId = correlationId.trim();
         }
@@ -56,8 +56,11 @@ public class TraceCorrelationFilter extends OncePerRequestFilter {
         // 2. Resolve or generate W3C traceparent (00-{traceId32Hex}-{spanId16Hex}-01)
         String traceparent = request.getHeader(TRACEPARENT_HEADER);
         String spanId = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        if (traceparent == null || traceparent.isBlank()) {
-            String cleanTraceId = correlationId.replace("-", "");
+        String cleanTraceId;
+        if (traceparent != null && traceparent.startsWith("00-") && traceparent.length() >= 35) {
+            cleanTraceId = traceparent.substring(3, 35);
+        } else {
+            cleanTraceId = correlationId.replace("-", "");
             if (cleanTraceId.length() < 32) {
                 cleanTraceId = String.format("%-32s", cleanTraceId).replace(' ', '0');
             } else if (cleanTraceId.length() > 32) {
@@ -69,9 +72,9 @@ public class TraceCorrelationFilter extends OncePerRequestFilter {
         // 3. Set Response Header for client traceability
         response.setHeader(CORRELATION_ID_HEADER, correlationId);
 
-        // 4. Populate MDC for structured logging
+        // 4. Populate MDC for structured logging (32-hex traceId matching OpenTelemetry/Tempo)
         long startTime = System.currentTimeMillis();
-        MDC.put("traceId", correlationId);
+        MDC.put("traceId", cleanTraceId);
         MDC.put("spanId", spanId);
         MDC.put("service", "api-gateway");
         MDC.put("path", request.getRequestURI());
@@ -116,6 +119,15 @@ public class TraceCorrelationFilter extends OncePerRequestFilter {
             chain.doFilter(wrappedRequest, response);
         } finally {
             long durationMs = System.currentTimeMillis() - startTime;
+            if (MDC.get("traceId") == null) {
+                MDC.put("traceId", cleanTraceId);
+            }
+            if (MDC.get("spanId") == null) {
+                MDC.put("spanId", spanId);
+            }
+            if (MDC.get("service") == null) {
+                MDC.put("service", "api-gateway");
+            }
             MDC.put("status", String.valueOf(response.getStatus()));
             MDC.put("durationMs", String.valueOf(durationMs));
 

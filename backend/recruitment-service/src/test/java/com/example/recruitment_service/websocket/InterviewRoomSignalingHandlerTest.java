@@ -1,0 +1,171 @@
+package com.example.recruitment_service.websocket;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.net.URI;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketHandler;
+import org.springframework.web.socket.WebSocketSession;
+
+import com.example.recruitment_service.security.InterviewRoomTokenService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+class InterviewRoomSignalingHandlerTest {
+    private static final String SECRET = "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
+    private static final Instant FIXED_NOW = Instant.parse("2026-12-02T09:00:00Z");
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private InterviewRoomSignalingHandler handler;
+    private InterviewRoomTokenService tokenService;
+
+    @BeforeEach
+    void setUp() {
+        handler = new InterviewRoomSignalingHandler();
+        tokenService = new InterviewRoomTokenService(SECRET, Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
+    }
+
+    @Test
+    void handshakeInterceptor_rejectsMissingOrInvalidTokenAndAcceptsValidToken() {
+        InterviewRoomHandshakeInterceptor interceptor = new InterviewRoomHandshakeInterceptor(tokenService);
+        UUID scheduleId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        String token = tokenService.issueRoomToken(scheduleId, userId, "HOST", "hr@rikkei.vn");
+
+        ServerHttpRequest badReq = mock(ServerHttpRequest.class);
+        ServerHttpResponse badRes = mock(ServerHttpResponse.class);
+        when(badReq.getURI()).thenReturn(URI.create("http://localhost:8086/ws/interviews"));
+        assertThat(interceptor.beforeHandshake(badReq, badRes, mock(WebSocketHandler.class), new HashMap<>()))
+                .isFalse();
+        verify(badRes).setStatusCode(HttpStatus.UNAUTHORIZED);
+
+        ServerHttpRequest goodReq = mock(ServerHttpRequest.class);
+        ServerHttpResponse goodRes = mock(ServerHttpResponse.class);
+        Map<String, Object> attrs = new HashMap<>();
+        when(goodReq.getURI()).thenReturn(URI.create("http://localhost:8086/ws/interviews?token=" + token));
+        assertThat(interceptor.beforeHandshake(goodReq, goodRes, mock(WebSocketHandler.class), attrs))
+                .isTrue();
+        assertThat(attrs.get(InterviewRoomHandshakeInterceptor.ATTR_SCHEDULE_ID)).isEqualTo(scheduleId);
+        assertThat(attrs.get(InterviewRoomHandshakeInterceptor.ATTR_ROLE_IN_ROOM)).isEqualTo("HOST");
+    }
+
+    @Test
+    void waitingRoomFlow_admitsMultipleCandidatesBlocksPrematureSignalingAndSupportsMoveAndReject()
+            throws Exception {
+        UUID scheduleId = UUID.randomUUID();
+        WebSocketSession hostSession = mockSession("host-1", scheduleId, UUID.randomUUID(), "HOST", "HR Lead");
+        WebSocketSession cand1Session = mockSession("cand-1", scheduleId, UUID.randomUUID(), "PARTICIPANT", "Ung vien 1");
+        WebSocketSession cand2Session = mockSession("cand-2", scheduleId, UUID.randomUUID(), "PARTICIPANT", "Ung vien 2");
+
+        handler.afterConnectionEstablished(hostSession);
+        handler.afterConnectionEstablished(cand1Session);
+        handler.afterConnectionEstablished(cand2Session);
+
+        assertThat(handler.getAdmittedCount(scheduleId)).isEqualTo(1);
+        assertThat(handler.getWaitingCount(scheduleId)).isEqualTo(2);
+
+        // Waiting candidate cannot send OFFER before being admitted
+        handler.handleTextMessage(cand1Session, textMsg(Map.of(
+                "type", "OFFER",
+                "targetPeerId", "host-1",
+                "sdp", Map.of("type", "offer", "sdp", "fake"))));
+        List<Map<String, Object>> hostMsgsBeforeAdmit = sentMessages(hostSession);
+        assertThat(hostMsgsBeforeAdmit).noneMatch(m -> "OFFER".equals(m.get("type")));
+
+        // Host admits cand-1
+        handler.handleTextMessage(hostSession, textMsg(Map.of(
+                "type", "ADMIT_PARTICIPANT",
+                "targetPeerId", "cand-1")));
+        assertThat(handler.getAdmittedCount(scheduleId)).isEqualTo(2);
+        assertThat(handler.getWaitingCount(scheduleId)).isEqualTo(1);
+        assertThat(sentMessages(cand1Session)).anyMatch(m -> "ADMITTED".equals(m.get("type")));
+
+        // Admitted cand-1 can relay OFFER and CHAT_MESSAGE
+        handler.handleTextMessage(cand1Session, textMsg(Map.of(
+                "type", "OFFER",
+                "targetPeerId", "host-1",
+                "sdp", Map.of("type", "offer", "sdp", "v=0"))));
+        assertThat(sentMessages(hostSession)).anyMatch(m ->
+                "OFFER".equals(m.get("type")) && "cand-1".equals(m.get("fromPeerId")));
+
+        handler.handleTextMessage(cand1Session, textMsg(Map.of(
+                "type", "CHAT_MESSAGE",
+                "content", "Xin chao HR")));
+        assertThat(sentMessages(hostSession)).anyMatch(m ->
+                "CHAT_MESSAGE".equals(m.get("type")) && "Xin chao HR".equals(m.get("content")));
+        assertThat(sentMessages(cand2Session)).noneMatch(m -> "CHAT_MESSAGE".equals(m.get("type")));
+
+        // Host moves cand-1 back to waiting room
+        handler.handleTextMessage(hostSession, textMsg(Map.of(
+                "type", "MOVE_TO_WAITING",
+                "targetPeerId", "cand-1")));
+        assertThat(handler.getAdmittedCount(scheduleId)).isEqualTo(1);
+        assertThat(handler.getWaitingCount(scheduleId)).isEqualTo(2);
+        assertThat(sentMessages(cand1Session)).anyMatch(m -> "MOVED_TO_WAITING".equals(m.get("type")));
+
+        // Host rejects cand-2
+        handler.handleTextMessage(hostSession, textMsg(Map.of(
+                "type", "REJECT_PARTICIPANT",
+                "targetPeerId", "cand-2",
+                "reason", "Đã chọn ứng viên khác")));
+        assertThat(handler.getWaitingCount(scheduleId)).isEqualTo(1);
+        assertThat(sentMessages(cand2Session)).anyMatch(m -> "REJECTED".equals(m.get("type")));
+        verify(cand2Session).close(CloseStatus.NORMAL);
+        verify(hostSession, never()).close(any());
+    }
+
+    private WebSocketSession mockSession(
+            String id,
+            UUID scheduleId,
+            UUID userId,
+            String roleInRoom,
+            String displayName) {
+        WebSocketSession session = mock(WebSocketSession.class);
+        Map<String, Object> attrs = new HashMap<>();
+        attrs.put(InterviewRoomHandshakeInterceptor.ATTR_SCHEDULE_ID, scheduleId);
+        attrs.put(InterviewRoomHandshakeInterceptor.ATTR_USER_ID, userId);
+        attrs.put(InterviewRoomHandshakeInterceptor.ATTR_ROLE_IN_ROOM, roleInRoom);
+        attrs.put(InterviewRoomHandshakeInterceptor.ATTR_DISPLAY_NAME, displayName);
+        when(session.getId()).thenReturn(id);
+        when(session.getAttributes()).thenReturn(attrs);
+        when(session.isOpen()).thenReturn(true);
+        return session;
+    }
+
+    private TextMessage textMsg(Map<String, Object> payload) throws Exception {
+        return new TextMessage(objectMapper.writeValueAsString(payload));
+    }
+
+    private List<Map<String, Object>> sentMessages(WebSocketSession session) throws Exception {
+        ArgumentCaptor<TextMessage> captor = ArgumentCaptor.forClass(TextMessage.class);
+        verify(session, atLeastOnce()).sendMessage(captor.capture());
+        List<Map<String, Object>> parsed = new ArrayList<>();
+        for (TextMessage msg : captor.getAllValues()) {
+            parsed.add(objectMapper.readValue(msg.getPayload(), new TypeReference<>() {
+            }));
+        }
+        return parsed;
+    }
+}

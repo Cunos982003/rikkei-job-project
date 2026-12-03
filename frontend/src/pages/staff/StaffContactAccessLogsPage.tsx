@@ -6,6 +6,9 @@ import { Button } from "@/components/common/Button";
 import { Card, CardContent } from "@/components/common/Card";
 import { Badge } from "@/components/common/Badge";
 import { Input } from "@/components/common/Input";
+import { Skeleton } from "@/components/feedback/Skeleton";
+import { EmptyState } from "@/components/feedback/EmptyState";
+import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { contactApi, type ContactAccessLog, type StaffContactAccessLogsParams, type ContactAccessVia } from "@/api/endpoints/contact.api";
 
 const VIA_BADGE: Record<ContactAccessVia, { label: string; variant: "default" | "primary" | "verified" }> = {
@@ -32,7 +35,7 @@ export function StaffContactAccessLogsPage() {
     to: toFilter || undefined,
   }), [companyIdFilter, userIdFilter, fromFilter, toFilter]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["staff", "contact-access-logs", params, searchQuery, page],
     queryFn: () => contactApi.getAccessLogs(params),
     staleTime: 30_000,
@@ -81,12 +84,12 @@ export function StaffContactAccessLogsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold">Nhật ký xem thông tin liên hệ</h1>
           <p className="text-sm text-muted">Theo dõi lịch sử HR xem email/số điện thoại ứng viên</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ["staff", "contact-access-logs"] })}>
             <RefreshCw className="h-3.5 w-3.5" /> Làm mới
           </Button>
@@ -99,7 +102,7 @@ export function StaffContactAccessLogsPage() {
       <Card>
         <CardContent className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-4 flex-wrap">
-            <div className="relative flex-1 min-w-[200px]">
+            <div className="relative flex-1 min-w-0 sm:min-w-[200px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
               <Input
                 type="search"
@@ -109,48 +112,84 @@ export function StaffContactAccessLogsPage() {
                 className="pl-10"
               />
             </div>
-            <div className="flex gap-2 flex-wrap">
+            <div className="grid grid-cols-1 sm:flex gap-2 flex-wrap w-full sm:w-auto">
               <Input
                 type="text"
                 placeholder="Công ty (ID hoặc tên)"
                 value={companyIdFilter}
                 onChange={(e) => { setCompanyIdFilter(e.target.value); handleFilterChange(); }}
-                className="w-48"
+                className="w-full sm:w-48"
               />
               <Input
                 type="text"
                 placeholder="User ID (ứng viên)"
                 value={userIdFilter}
                 onChange={(e) => { setUserIdFilter(e.target.value); handleFilterChange(); }}
-                className="w-48"
+                className="w-full sm:w-48"
               />
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
                 <Input
                   type="date"
                   placeholder="Từ ngày"
                   value={fromFilter}
                   onChange={(e) => { setFromFilter(e.target.value); handleFilterChange(); }}
-                  className="pl-10 w-40"
+                  className="pl-10 w-full sm:w-40"
                 />
               </div>
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
                 <Input
                   type="date"
                   placeholder="Đến ngày"
                   value={toFilter}
                   onChange={(e) => { setToFilter(e.target.value); handleFilterChange(); }}
-                  className="pl-10 w-40"
+                  className="pl-10 w-full sm:w-40"
                 />
               </div>
             </div>
           </div>
 
           {isLoading ? (
-            <div className="flex items-center justify-center py-12">Đang tải...</div>
+            <div className="space-y-3 py-4">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-11 w-full" />
+              ))}
+            </div>
+          ) : isError ? (
+            <ListErrorState
+              title="Không thể tải nhật ký truy cập liên hệ"
+              message="Đã xảy ra lỗi khi tải nhật ký. Vui lòng thử lại."
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+            />
           ) : filteredLogs.length === 0 ? (
-            <p className="text-center text-muted py-8">Không có nhật ký nào</p>
+            <EmptyState
+              title="Không có nhật ký truy cập nào"
+              description={
+                companyIdFilter || userIdFilter || fromFilter || toFilter || searchQuery
+                  ? "Không có bản ghi nào khớp với điều kiện lọc hiện tại."
+                  : "Chưa có lượt truy cập thông tin liên hệ nào được ghi nhận."
+              }
+              action={
+                companyIdFilter || userIdFilter || fromFilter || toFilter || searchQuery ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setCompanyIdFilter("");
+                      setUserIdFilter("");
+                      setFromFilter("");
+                      setToFilter("");
+                      setSearchQuery("");
+                      setPage(0);
+                    }}
+                  >
+                    Xóa bộ lọc
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

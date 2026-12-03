@@ -34,6 +34,9 @@ services:
     pull_policy: always
     environment:
       PORT: ${GATEWAY_PORT:-8080}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.prod}
@@ -74,6 +77,9 @@ services:
     pull_policy: always
     environment:
       SERVER_PORT: ${AUTH_PORT:-8081}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       SPRING_DATASOURCE_URL: ${AUTH_DATABASE_URL:-jdbc:postgresql://postgres:5432/auth_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
@@ -109,6 +115,9 @@ services:
     image: ghcr.io/cunos982003/rikkei-job-project-profile-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       SPRING_DATASOURCE_URL: ${PROFILE_DATABASE_URL:-jdbc:postgresql://postgres:5432/profile_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
@@ -144,6 +153,9 @@ services:
     image: ghcr.io/cunos982003/rikkei-job-project-job-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       SPRING_DATASOURCE_URL: ${JOB_DATABASE_URL:-jdbc:postgresql://postgres:5432/job_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
@@ -181,6 +193,9 @@ services:
     pull_policy: always
     environment:
       SERVER_PORT: ${RECRUITMENT_PORT:-8086}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       RECRUITMENT_DATABASE_URL: ${RECRUITMENT_DATABASE_URL:-jdbc:postgresql://postgres:5432/recruitment_db}
       RECRUITMENT_DATABASE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       RECRUITMENT_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
@@ -216,6 +231,9 @@ services:
     pull_policy: always
     environment:
       SERVER_PORT: ${LEARNING_PORT:-8089}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       LEARNING_DATABASE_URL: ${LEARNING_DATABASE_URL:-jdbc:postgresql://postgres:5432/learning_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
@@ -354,6 +372,14 @@ services:
       - loki
     restart: unless-stopped
 
+  tempo:
+    image: grafana/tempo:2.4.1
+    command: [ "-config.file=/etc/tempo.yml" ]
+    volumes:
+      - ./infra/tempo/tempo.yml:/etc/tempo.yml:ro
+      - tempodata:/tmp/tempo
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:11.5.2
     environment:
@@ -365,6 +391,7 @@ services:
     depends_on:
       - prometheus
       - loki
+      - tempo
     restart: unless-stopped
 
 volumes:
@@ -375,4 +402,5 @@ volumes:
   prometheus-data:
   lokidata:
   promtail-positions:
+  tempodata:
   grafana-data:

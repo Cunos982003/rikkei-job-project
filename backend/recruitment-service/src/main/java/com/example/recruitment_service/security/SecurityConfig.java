@@ -27,7 +27,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/actuator/health",
-                                "/actuator/health/**")
+                                "/actuator/health/**",
+                                "/ws/interviews",
+                                "/ws/interviews/**")
                         .permitAll()
                         .requestMatchers("/error").permitAll()
 
@@ -60,7 +62,8 @@ public class SecurityConfig {
                         .hasRole("STAFF")
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/api/v1/recruitments/*/cv-snapshot")
+                                "/api/v1/recruitments/*/cv-snapshot",
+                                "/api/v1/interviews/*/room-access")
                         .hasAnyRole("CANDIDATE", "HR")
                         .requestMatchers(
                                 HttpMethod.GET,
@@ -71,6 +74,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/companies/me/interviews",
+                                "/api/v1/companies/me/interview-invitations",
                                 "/api/v1/hr/applications",
                                 "/api/v1/applications")
                         .hasRole("HR")
@@ -85,7 +89,8 @@ public class SecurityConfig {
                                 "/api/v1/applications/*/offer/confirm-onboard",
                                 "/api/v1/recruitments/*/offer/confirm-onboard",
                                 "/api/v1/rounds/*/slots",
-                                "/api/v1/rounds/*/reschedule")
+                                "/api/v1/rounds/*/reschedule",
+                                "/api/v1/interviews/*/complete")
                         .hasRole("HR")
                         .requestMatchers(
                                 HttpMethod.PUT,

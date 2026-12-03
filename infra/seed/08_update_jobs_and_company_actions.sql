@@ -12,11 +12,66 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- =============================================================================
--- 1. ALTER TABLE jobs (thêm thuộc tính mới nếu chưa tồn tại)
+-- 1. ĐẢM BẢO BẢNG companies & jobs TỒN TẠI VÀ ĐẦY ĐỦ CỘT
 -- =============================================================================
+CREATE TABLE IF NOT EXISTS companies (
+    id UUID PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    tax_code VARCHAR(13) NOT NULL UNIQUE,
+    industry VARCHAR(255),
+    size VARCHAR(20),
+    address VARCHAR(500),
+    city VARCHAR(100),
+    website VARCHAR(255),
+    logo_url VARCHAR(500),
+    description TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_by VARCHAR(100),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS jobs (
+    id UUID PRIMARY KEY,
+    company_id UUID NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    position VARCHAR(255) NOT NULL,
+    level VARCHAR(20) NOT NULL,
+    type VARCHAR(20) NOT NULL,
+    quantity INT NOT NULL DEFAULT 1,
+    city VARCHAR(100),
+    address VARCHAR(500),
+    work_mode VARCHAR(20) NOT NULL DEFAULT 'ONSITE',
+    salary_min NUMERIC(15,0),
+    salary_max NUMERIC(15,0),
+    description TEXT,
+    requirements TEXT,
+    benefits TEXT,
+    deadline DATE NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+    rejected_reason VARCHAR(1000),
+    reviewed_by VARCHAR(100),
+    reviewed_at TIMESTAMP WITH TIME ZONE,
+    created_by VARCHAR(100),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR(100);
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP WITH TIME ZONE;
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS rejected_reason VARCHAR(1000);
+
+CREATE TABLE IF NOT EXISTS job_skills (
+    job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    skill_id VARCHAR(64) NOT NULL,
+    skill_code VARCHAR(64),
+    skill_name VARCHAR(255) NOT NULL,
+    required BOOLEAN NOT NULL DEFAULT TRUE,
+    min_score INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (job_id, skill_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_job_skills_job_id ON job_skills(job_id);
 
 -- =============================================================================
 -- 2. CREATE TABLE company_actions theo entity CompanyAction.java

@@ -29,6 +29,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AIDraftCompareModal } from "../../components/cv/AIDraftCompareModal";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { fetchRecommendations } from "../../api/endpoints/career.api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -67,6 +68,7 @@ import {
   getCVPreview,
   generateCVPDF,
   downloadPublicPdf,
+  downloadPrivatePdf,
   reorderCVSections,
 } from "../../api/endpoints/profile.api";
 import { profileApi } from "../../api/endpoints/profile.api";
@@ -142,6 +144,8 @@ export function CandidateCVPage() {
   const [copiedPublicUrl, setCopiedPublicUrl] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<CVPreviewResponse | null>(null);
   const [isTogglingItems, setIsTogglingItems] = useState(false);
+  const [deleteCVConfirm, setDeleteCVConfirm] = useState<{ cv: CV | null; isOpen: boolean }>({ cv: null, isOpen: false });
+  const [deleteSectionConfirm, setDeleteSectionConfirm] = useState<{ cvId: string; sectionType: SectionType | null; isOpen: boolean }>({ cvId: "", sectionType: null, isOpen: false });
 
   // DnD sensors - must be at top level (Rules of Hooks)
   const sensors = useSensors(
@@ -164,15 +168,15 @@ export function CandidateCVPage() {
 
   const cvs = cvsData?.data ?? [];
 
-  // Preview query
+  // Preview query - fetch for both editor and preview tabs
   const {
     data: previewQueryData,
     isLoading: previewQueryLoading,
     refetch: refetchPreview,
   } = useQuery({
-    queryKey: editingCV ? candidateKeys.profile.cvs.preview(editingCV.id) : [],
-    queryFn: () => getCVPreview(editingCV!.id),
-    enabled: Boolean(editingCV && activeTab === "editor"),
+    queryKey: (editingCV || selectedCVForPreview) ? candidateKeys.profile.cvs.preview((editingCV || selectedCVForPreview!).id) : [],
+    queryFn: () => getCVPreview((editingCV || selectedCVForPreview!).id),
+    enabled: Boolean((editingCV || selectedCVForPreview) && (activeTab === "editor" || activeTab === "preview")),
     staleTime: 30 * 1000,
   });
 
@@ -422,7 +426,10 @@ export function CandidateCVPage() {
 
   const updateCVMutation = useMutation({
     mutationFn: ({ cvId, data }: { cvId: string; data: UpdateCVRequest }) => updateCV(cvId, data),
-    onSuccess: (response) => {
+    onSuccess: (response: { success: boolean; data: CV; message: string; statusCode: number; timestamp: string }) => {
+      console.log('[CV Update] API Response:', response);
+      console.log('[CV Update] Response data:', response.data);
+      console.log('[CV Update] isPublic in response:', response.data?.isPublic);
       queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.all() });
       if (activeTab === "editor" && response.data) {
         setEditingCV(prev => prev ? { ...prev, ...response.data } : null);
@@ -431,6 +438,7 @@ export function CandidateCVPage() {
       }
     },
     onError: (error: { response?: { data?: { message?: string } } }) => {
+      console.error('[CV Update] Error:', error);
       setErrors({ form: error?.response?.data?.message || "Cập nhật CV thất bại" });
     },
   });
@@ -557,6 +565,26 @@ export function CandidateCVPage() {
     },
   });
 
+  const downloadPrivatePdfMutation = useMutation({
+    mutationFn: (cvId: string) => downloadPrivatePdf(cvId),
+    onSuccess: (response, cvId) => {
+      const blob = response.data;
+      if (blob) {
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `CV-${cvId}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+      }
+    },
+    onError: (error: { response?: { data?: { message?: string } } }) => {
+      setErrors({ form: error?.response?.data?.message || "Tải PDF thất bại" });
+    },
+  });
+
   const reorderCVSectionsMutation = useMutation({
     mutationFn: ({ cvId, data }: { cvId: string; data: ReorderCVSectionsRequest }) =>
       reorderCVSections(cvId, data),
@@ -621,6 +649,7 @@ export function CandidateCVPage() {
     if (Object.keys(nextErrors).length > 0) return;
 
     const payload = { ...cvForm, targetPosition: matchedPosition };
+    console.log('[CV Submit] Payload:', payload, 'isPublic:', cvForm.isPublic, 'editingCV.isPublic:', editingCV?.isPublic);
     if (editingCV?.id) {
       updateCVMutation.mutate({ cvId: editingCV.id, data: payload });
     } else {
@@ -629,9 +658,14 @@ export function CandidateCVPage() {
   };
 
   const handleDeleteCV = (cv: CV) => {
-    if (confirm("Bạn có chắc chắn muốn xóa CV này? Hành động này không thể hoàn tác.")) {
-      deleteCVMutation.mutate(cv.id);
+    setDeleteCVConfirm({ cv, isOpen: true });
+  };
+
+  const handleConfirmDeleteCV = () => {
+    if (deleteCVConfirm.cv) {
+      deleteCVMutation.mutate(deleteCVConfirm.cv.id);
     }
+    setDeleteCVConfirm({ cv: null, isOpen: false });
   };
 
   const openSectionModal = (section?: CVSectionDto, cv?: CV, sectionType?: SectionType) => {
@@ -673,9 +707,14 @@ export function CandidateCVPage() {
   };
 
   const handleDeleteSection = (cvId: string, sectionType: SectionType) => {
-    if (confirm("Bạn có chắc chắn muốn xóa section này?")) {
-      deleteSectionMutation.mutate({ cvId, sectionType });
+    setDeleteSectionConfirm({ cvId, sectionType, isOpen: true });
+  };
+
+  const handleConfirmDeleteSection = () => {
+    if (deleteSectionConfirm.sectionType) {
+      deleteSectionMutation.mutate({ cvId: deleteSectionConfirm.cvId, sectionType: deleteSectionConfirm.sectionType });
     }
+    setDeleteSectionConfirm({ cvId: "", sectionType: null, isOpen: false });
   };
 
   const handleGeneratePDF = (cvId: string) => {
@@ -695,15 +734,6 @@ export function CandidateCVPage() {
 
   const handleCopyPublicUrl = (publicUrl: string) => {
     copyPublicUrlMutation.mutate(publicUrl);
-  };
-
-  const handleTogglePublic = (cv: CV) => {
-    const newIsPublic = !cv.isPublic;
-    // Optimistically update local state for immediate UI feedback
-    if (editingCV?.id === cv.id) {
-      setEditingCV(prev => prev ? { ...prev, isPublic: newIsPublic } : null);
-    }
-    updateCVMutation.mutate({ cvId: cv.id, data: { isPublic: newIsPublic } });
   };
 
   const handleDownloadPublicPdf = (publicToken: string) => {
@@ -1112,9 +1142,9 @@ export function CandidateCVPage() {
                           variant="ghost"
                           size="sm"
                           className="flex-1 flex items-center justify-center gap-1"
-                          onClick={() => cv.pdfUrl ? window.open(`/api/v1/files/minio/${cv.pdfUrl}`, "_blank") : handleGeneratePDF(cv.id)}
+                          onClick={() => cv.pdfUrl ? downloadPrivatePdfMutation.mutate(cv.id) : handleGeneratePDF(cv.id)}
                           title={cv.pdfUrl ? "Tải PDF" : "Tạo PDF"}
-                          isLoading={generatingPDF?.cvId === cv.id}
+                          isLoading={generatingPDF?.cvId === cv.id || downloadPrivatePdfMutation.isPending}
                         >
                           {cv.pdfUrl ? (
                             <>
@@ -1347,10 +1377,10 @@ export function CandidateCVPage() {
                     id="isPublic"
                     checked={editingCV?.isPublic ?? cvForm.isPublic ?? false}
                     onChange={(e) => {
+                      const checked = e.target.checked;
+                      setCvForm(prev => ({ ...prev, isPublic: checked }));
                       if (editingCV) {
-                        handleTogglePublic(editingCV);
-                      } else {
-                        setCvForm(prev => ({ ...prev, isPublic: e.target.checked }));
+                        setEditingCV(prev => prev ? { ...prev, isPublic: checked } : null);
                       }
                     }}
                     className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
@@ -1627,7 +1657,7 @@ export function CandidateCVPage() {
                               <p className="text-xs text-muted mt-0.5">{description}</p>
                               {hasSection && (
                                 <p className="text-xs text-muted mt-1">
-                                  {itemCount} / {availableItems} mục được chọn
+                                  {availableItems > 0 ? `${itemCount} / ${availableItems} mục` : `${itemCount} mục đã chọn`}
                                 </p>
                               )}
                             </div>
@@ -1812,7 +1842,8 @@ export function CandidateCVPage() {
                   variant="outline"
                   size="sm"
                   leftIcon={<Download className="h-4 w-4" />}
-                  onClick={() => window.open(`/api/v1/files/minio/${selectedCVForPreview.pdfUrl}`, "_blank")}
+                  onClick={() => downloadPrivatePdfMutation.mutate(selectedCVForPreview.id)}
+                  isLoading={downloadPrivatePdfMutation.isPending}
                   className="gap-2"
                 >
                   Tải PDF
@@ -1824,24 +1855,26 @@ export function CandidateCVPage() {
           <Card className="bg-white">
             <CardContent className="p-8 max-w-3xl mx-auto">
               <div className="space-y-6">
-                {selectedCVForPreview.sections?.map((section: CVSectionDto) => (
-                  <div key={section.id} className="space-y-2">
-                    <div className="flex items-center gap-2 pb-2 border-b border-border">
-                      <FileText className="h-5 w-5 text-primary" />
-                      <h3 className="text-lg font-semibold text-foreground">{getSectionLabel(section.sectionType)}</h3>
-                    </div>
-                    <div className="pt-2">
-                      <p className="text-sm text-muted">
-                        {section.included ? `${section.itemIds?.length || 0} mục được chọn` : "Đã ẩn"}
-                      </p>
-                      <p className="text-xs text-muted">
-                        Dữ liệu chi tiết sẽ hiển thị khi xuất PDF (đọc live từ hồ sơ)
-                      </p>
-                    </div>
+                {selectedCVForPreview.sections && selectedCVForPreview.sections.length > 0 ? (
+                  <div className="space-y-5">
+                    {selectedCVForPreview.sections
+                      .filter((s: CVSectionDto) => s.included)
+                      .sort((a: CVSectionDto, b: CVSectionDto) => {
+                        const orderA = SECTION_ORDER.indexOf(a.sectionType);
+                        const orderB = SECTION_ORDER.indexOf(b.sectionType);
+                        if (orderA !== orderB) return orderA - orderB;
+                        return a.sortOrder - b.sortOrder;
+                      })
+                      .map((section: CVSectionDto) => {
+                        // Fetch preview data for this section from the preview query
+                        const previewSection = previewData?.sections?.find(
+                          (ps) => ps.sectionType === section.sectionType
+                        );
+                        return previewSection ? renderPreviewSection(previewSection) : null;
+                      })}
                   </div>
-                ))}
-                {(!selectedCVForPreview.sections || selectedCVForPreview.sections.length === 0) && (
-                  <p className="text-muted text-center py-8">CV này chưa có section nào</p>
+                ) : (
+                  <p className="text-muted text-center py-8">CV này chưa có section nào được bật</p>
                 )}
               </div>
             </CardContent>
@@ -1911,6 +1944,34 @@ export function CandidateCVPage() {
           }}
         />
       )}
+
+      {/* Confirm Delete CV Dialog */}
+      <ConfirmDialog
+        isOpen={deleteCVConfirm.isOpen}
+        onClose={() => setDeleteCVConfirm({ cv: null, isOpen: false })}
+        onConfirm={handleConfirmDeleteCV}
+        title="Xóa CV"
+        description={deleteCVConfirm.cv
+          ? `Bạn có chắc chắn muốn xóa CV "${deleteCVConfirm.cv.title}"? Hành động này không thể hoàn tác.`
+          : "Bạn có chắc chắn muốn xóa CV này? Hành động này không thể hoàn tác."}
+        confirmText="Xóa"
+        cancelText="Hủy"
+        variant="danger"
+        isLoading={deleteCVMutation.isPending}
+      />
+
+      {/* Confirm Delete Section Dialog */}
+      <ConfirmDialog
+        isOpen={deleteSectionConfirm.isOpen}
+        onClose={() => setDeleteSectionConfirm({ cvId: "", sectionType: null, isOpen: false })}
+        onConfirm={handleConfirmDeleteSection}
+        title="Xóa phần CV"
+        description="Bạn có chắc chắn muốn xóa phần này khỏi CV?"
+        confirmText="Xóa"
+        cancelText="Hủy"
+        variant="danger"
+        isLoading={deleteSectionMutation.isPending}
+      />
     </div>
   );
 }

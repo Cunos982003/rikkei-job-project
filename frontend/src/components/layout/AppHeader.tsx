@@ -32,6 +32,7 @@ import {
   PlusCircle,
   Users,
   Mail,
+  Send,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -277,6 +278,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Sắp xếp ca phỏng vấn và gửi thư mời làm việc",
             path: "/hr/interviews",
             icon: CalendarCheck,
+          },
+          {
+            title: "Lịch phỏng vấn đã gửi",
+            description: "Theo dõi lời mời & khung giờ đã gửi tới ứng viên",
+            path: "/hr/interview-invitations",
+            icon: Send,
           },
         ],
       },
@@ -638,7 +645,7 @@ export function AppHeader() {
               <span className="font-extrabold text-base text-foreground tracking-tight leading-tight">
                 Rikkei <span className="text-primary">Jobs</span>
               </span>
-              <span className="text-[10px] text-muted font-medium tracking-wider uppercase truncate max-w-[170px] sm:max-w-none">
+              <span className="text-[10px] text-muted font-medium tracking-wider uppercase truncate max-w-[140px] sm:max-w-none">
                 {roleConfig.brandSubtitle}
               </span>
             </div>
@@ -890,7 +897,7 @@ export function AppHeader() {
           />
 
           {/* Drawer Content */}
-          <div className="fixed inset-y-0 left-0 w-80 bg-surface shadow-2xl flex flex-col z-10 animate-in slide-in-from-left duration-200">
+          <div className="fixed inset-y-0 left-0 w-80 max-w-[85vw] bg-surface shadow-2xl flex flex-col z-10 animate-in slide-in-from-left duration-200">
             {/* Header */}
             <div className="h-16 px-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">

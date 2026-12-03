@@ -55,7 +55,7 @@ public class SsoService {
         Instant now = Instant.now();
 
         if (usedSsoTicketRepository.existsByTicket(ticket)) {
-            log.warn("Rejected replayed SSO ticket");
+            log.warn("Security audit: Rejected replayed SSO ticket. traceId={}", org.slf4j.MDC.get("traceId"));
             throw new SsoException(ErrorCode.TICKET_ALREADY_USED, "SSO ticket has already been used");
         }
 
@@ -63,7 +63,7 @@ public class SsoService {
         try {
             lmsResponse = lmsClient.verifyTicket(ticket);
         } catch (SsoException ex) {
-            log.warn("Mock LMS verification failed: {}", ex.getMessage());
+            log.warn("Mock LMS verification failed: {}. traceId={}", ex.getMessage(), org.slf4j.MDC.get("traceId"));
             throw ex;
         }
 
@@ -78,7 +78,7 @@ public class SsoService {
 
         long ageInSeconds = Duration.between(issuedAt, now).getSeconds();
         if (ageInSeconds > TICKET_EXPIRATION_SECONDS) {
-            log.warn("SSO ticket expired: issuedAt={}, ageSeconds={}", issuedAt, ageInSeconds);
+            log.warn("Security audit: SSO ticket expired: issuedAt={}, ageSeconds={}, traceId={}", issuedAt, ageInSeconds, org.slf4j.MDC.get("traceId"));
             throw new SsoException(ErrorCode.TICKET_EXPIRED, "SSO ticket has expired (valid for 60 seconds)");
         }
 
@@ -87,11 +87,16 @@ public class SsoService {
         try {
             usedSsoTicketRepository.saveAndFlush(new UsedSsoTicket(ticket, now));
         } catch (DataIntegrityViolationException ex) {
-            log.warn("SSO ticket replay prevented in concurrent request");
+            log.warn("Security audit: SSO ticket replay prevented in concurrent request. traceId={}", org.slf4j.MDC.get("traceId"));
             throw new SsoException(ErrorCode.TICKET_ALREADY_USED, "SSO ticket has already been used");
         }
 
         User user = findOrCreateUser(lmsResponse, role, now);
+        if (user.getId() != null) {
+            org.slf4j.MDC.put("userId", user.getId().toString());
+        }
+        log.info("Security audit: SSO login successful. userId={}, role={}, traceId={}",
+                user.getId(), role, org.slf4j.MDC.get("traceId"));
         String accessToken = jwtTokenProvider.generateToken(user);
 
         return new AuthResponse(

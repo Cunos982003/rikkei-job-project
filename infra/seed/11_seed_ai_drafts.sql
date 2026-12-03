@@ -4,8 +4,24 @@
 --   - 02_seed_profile_db.sql (10 ứng viên đầu + portfolio_projects)
 --   - 10_seed_cvs.sql (40 cv_id chính)
 --   - 03_seed_job_db.sql (jobs)
--- Yêu cầu: Đã chạy V3__ai_drafts.sql trên ai_db
 -- =============================================================================
+
+CREATE TABLE IF NOT EXISTS ai_drafts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL,
+    cv_id UUID NOT NULL,
+    section VARCHAR(30) NOT NULL CHECK (section IN ('SUMMARY', 'PROJECT')),
+    project_id UUID,
+    target_job_id UUID,
+    input_snapshot JSONB NOT NULL,
+    output TEXT NOT NULL,
+    warnings JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status VARCHAR(30) NOT NULL CHECK (status IN ('DRAFT', 'ACCEPTED', 'DISCARDED')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_drafts_cv_user_created
+    ON ai_drafts(cv_id, user_id, created_at DESC);
 
 INSERT INTO ai_drafts (id, user_id, cv_id, section, project_id, target_job_id, input_snapshot, output, warnings, status, created_at) VALUES
     ('eff2d9b2-b979-5ea6-904f-69f6f40d80cb', 'ed854c07-f3eb-48f1-a186-4e7135f54645', '4c0e2afc-0171-477e-a38d-b4f4ac4f472a', 'SUMMARY', NULL, 'd0000000-0000-4000-8000-000000000001', '{"cvId": "4c0e2afc-0171-477e-a38d-b4f4ac4f472a", "headline": "Java Backend Developer | Học viên Rikkei Academy (RA-JAVA-2026)", "currentSummary": "Ứng viên Nguyễn Văn An hoàn thành chương trình Lập trình Java Fullstack Chuyên sâu tại Rikkei Academy, có tư duy lập trình vững và kinh nghiệm thực chiến dự án IOC.", "verifiedSkills": [{"name": "Java Core"}, {"name": "Spring Boot"}, {"name": "SQL"}], "projects": [{"id": "7b68ec4a-f44f-4cc2-818a-a479c36464ea", "name": "Hệ thống Java Backend Developer Capstone #1", "role": "Java Backend Developer", "description": null, "techStack": null}], "internships": [{"batchName": "Đợt thực tập IOC Q1/2026", "topicName": "Dự án thực tế Java Backend Developer - Rikkei Jobs", "finalScore": "7.80"}], "education": [{"school": "Rikkei Academy", "major": "Lập trình Java Fullstack Chuyên sâu", "gpa": "3.30"}, {"school": "Đại học Bách Khoa Hà Nội", "major": "Kỹ thuật phần mềm", "gpa": "3.00"}], "requestedSection": "SUMMARY", "jobSkills": [{"skillName": "Java Core", "required": true}, {"skillName": "Spring Boot", "required": true}, {"skillName": "SQL", "required": false}]}'::jsonb, 'Ứng viên tốt nghiệp chuyên ngành Lập trình Java Fullstack Chuyên sâu tại Rikkei Academy, đã hoàn thành thực tập với đề tài Dự án thực tế Java Backend Developer - Rikkei Jobs. Có kinh nghiệm thực chiến qua dự án Hệ thống Java Backend Developer Capstone #1 với vai trò Java Backend Developer.', '[]'::jsonb, 'ACCEPTED', NOW() - interval '10 hours'),

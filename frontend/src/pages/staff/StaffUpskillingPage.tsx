@@ -12,6 +12,7 @@ import { TopMissingSkillsChart } from "../../features/learning/components/staff/
 import { UpskillingFilterBar } from "../../features/learning/components/staff/UpskillingFilterBar";
 import { UpskillingTable } from "../../features/learning/components/staff/UpskillingTable";
 import { CandidateLearningPathDrawer } from "../../features/learning/components/staff/CandidateLearningPathDrawer";
+import { ListErrorState } from "../../components/feedback/ListErrorState";
 
 const DEFAULT_FILTERS: StaffUpskillingFilterParams = {
   classCode: "",
@@ -136,20 +137,31 @@ export function StaffUpskillingPage() {
       </div>
 
       {/* Thẻ số tổng */}
-      <UpskillingSummaryCards
-        summary={summaryQuery.data}
-        isLoading={summaryQuery.isLoading}
-      />
+      {summaryQuery.isError ? (
+        <ListErrorState
+          title="Không thể tải thống kê đào tạo bổ sung"
+          message="Vui lòng thử lại để xem số liệu tổng hợp và top kỹ năng thiếu."
+          onRetry={() => void summaryQuery.refetch()}
+          isRetrying={summaryQuery.isFetching}
+        />
+      ) : (
+        <>
+          <UpskillingSummaryCards
+            summary={summaryQuery.data}
+            isLoading={summaryQuery.isLoading}
+          />
 
-      {/* Biểu đồ cột Top 5 kỹ năng thiếu */}
-      <TopMissingSkillsChart
-        skills={summaryQuery.data?.topMissingSkills || []}
-        selectedSkillId={filters.skillId}
-        onSelectSkill={(skillId) =>
-          setFilters((prev) => ({ ...prev, skillId, page: 0 }))
-        }
-        isLoading={summaryQuery.isLoading}
-      />
+          {/* Biểu đồ cột Top 5 kỹ năng thiếu */}
+          <TopMissingSkillsChart
+            skills={summaryQuery.data?.topMissingSkills || []}
+            selectedSkillId={filters.skillId}
+            onSelectSkill={(skillId) =>
+              setFilters((prev) => ({ ...prev, skillId, page: 0 }))
+            }
+            isLoading={summaryQuery.isLoading}
+          />
+        </>
+      )}
 
       {/* Bộ lọc & Nút Xuất Excel */}
       <UpskillingFilterBar
@@ -161,16 +173,25 @@ export function StaffUpskillingPage() {
       />
 
       {/* Bảng danh sách */}
-      <UpskillingTable
-        items={listQuery.data || []}
-        isLoading={listQuery.isLoading}
-        page={filters.page ?? 0}
-        pageSize={filters.size ?? 10}
-        onPageChange={(nextPage) =>
-          setFilters((prev) => ({ ...prev, page: nextPage }))
-        }
-        onSelectCandidate={setSelectedCandidate}
-      />
+      {listQuery.isError ? (
+        <ListErrorState
+          title="Không thể tải danh sách học viên đào tạo bổ sung"
+          message="Đã xảy ra lỗi khi tải bảng dữ liệu. Vui lòng thử lại."
+          onRetry={() => void listQuery.refetch()}
+          isRetrying={listQuery.isFetching}
+        />
+      ) : (
+        <UpskillingTable
+          items={listQuery.data || []}
+          isLoading={listQuery.isLoading}
+          page={filters.page ?? 0}
+          pageSize={filters.size ?? 10}
+          onPageChange={(nextPage) =>
+            setFilters((prev) => ({ ...prev, page: nextPage }))
+          }
+          onSelectCandidate={setSelectedCandidate}
+        />
+      )}
 
       {/* Drawer xem chi tiết lộ trình của ứng viên */}
       <CandidateLearningPathDrawer

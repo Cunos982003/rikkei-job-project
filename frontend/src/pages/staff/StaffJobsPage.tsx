@@ -61,6 +61,7 @@ export function StaffJobsPage() {
   // Modal từ chối
   const [rejectingJob, setRejectingJob] = useState<JobResponse | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [rejectError, setRejectError] = useState("");
 
   // Query danh sách doanh nghiệp cho dropdown lọc
   const { data: companiesData } = useQuery({
@@ -131,14 +132,16 @@ export function StaffJobsPage() {
   const handleOpenReject = (job: JobResponse) => {
     setRejectingJob(job);
     setRejectReason("");
+    setRejectError("");
   };
 
   const handleConfirmReject = () => {
     if (!rejectingJob) return;
     if (!rejectReason.trim()) {
-      toast.error("Vui lòng nhập lý do từ chối");
+      setRejectError("Vui lòng nhập lý do từ chối tin tuyển dụng.");
       return;
     }
+    setRejectError("");
     rejectMutation.mutate({ jobId: rejectingJob.id, reason: rejectReason.trim() });
   };
 
@@ -183,11 +186,11 @@ export function StaffJobsPage() {
       {/* Tabs & Filter Bar (Giao diện chuẩn nhóm thống nhất) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface p-3 rounded-xl border border-border">
         {/* Tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg w-fit">
+        <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg w-full sm:w-fit overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab("PENDING")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer whitespace-nowrap ${
               activeTab === "PENDING"
                 ? "bg-surface text-primary shadow-xs font-semibold"
                 : "text-muted hover:text-foreground"
@@ -198,7 +201,7 @@ export function StaffJobsPage() {
           <button
             type="button"
             onClick={() => setActiveTab("APPROVED")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer whitespace-nowrap ${
               activeTab === "APPROVED"
                 ? "bg-surface text-primary shadow-xs font-semibold"
                 : "text-muted hover:text-foreground"
@@ -209,7 +212,7 @@ export function StaffJobsPage() {
           <button
             type="button"
             onClick={() => setActiveTab("REJECTED")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer whitespace-nowrap ${
               activeTab === "REJECTED"
                 ? "bg-surface text-primary shadow-xs font-semibold"
                 : "text-muted hover:text-foreground"
@@ -220,7 +223,7 @@ export function StaffJobsPage() {
         </div>
 
         {/* Bộ lọc theo doanh nghiệp */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           <label htmlFor="company-filter" className="text-xs font-medium text-muted whitespace-nowrap">
             Doanh nghiệp:
           </label>
@@ -228,7 +231,7 @@ export function StaffJobsPage() {
             id="company-filter"
             value={selectedCompanyId}
             onChange={(e) => setSelectedCompanyId(e.target.value)}
-            className="px-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 min-w-[220px]"
+            className="w-full sm:w-auto px-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 sm:min-w-[220px]"
           >
             <option value="">Tất cả doanh nghiệp</option>
             {(companiesData || []).map((comp) => (
@@ -439,8 +442,10 @@ export function StaffJobsPage() {
           if (!rejectMutation.isPending) {
             setRejectingJob(null);
             setRejectReason("");
+            setRejectError("");
           }
         }}
+        closeOnOverlayClick={!rejectMutation.isPending}
         title="Từ chối tin tuyển dụng"
         description={`Nhập lý do từ chối cho tin: "${rejectingJob?.title}"`}
         footer={
@@ -452,6 +457,7 @@ export function StaffJobsPage() {
               onClick={() => {
                 setRejectingJob(null);
                 setRejectReason("");
+                setRejectError("");
               }}
             >
               Hủy
@@ -459,7 +465,8 @@ export function StaffJobsPage() {
             <Button
               variant="danger"
               size="sm"
-              disabled={rejectMutation.isPending || !rejectReason.trim()}
+              isLoading={rejectMutation.isPending}
+              disabled={rejectMutation.isPending}
               onClick={handleConfirmReject}
             >
               {rejectMutation.isPending ? "Đang gửi..." : "Xác nhận từ chối"}
@@ -473,11 +480,24 @@ export function StaffJobsPage() {
           </label>
           <textarea
             maxLength={1000}
-            className="w-full p-2.5 text-xs rounded-lg border border-border bg-surface text-foreground outline-none focus:border-danger focus:ring-1 focus:ring-danger/20 resize-none h-24"
+            aria-invalid={rejectError ? true : undefined}
+            className={`w-full p-2.5 text-xs rounded-lg border bg-surface text-foreground outline-none focus:ring-1 resize-none h-24 ${
+              rejectError
+                ? "border-danger focus:border-danger focus:ring-danger/20"
+                : "border-border focus:border-danger focus:ring-danger/20"
+            }`}
             placeholder="Ví dụ: Mô tả công việc chưa rõ ràng, mức lương chưa phù hợp với cấp bậc..."
             value={rejectReason}
-            onChange={(e) => setRejectReason(e.target.value)}
+            onChange={(e) => {
+              setRejectReason(e.target.value);
+              if (rejectError) setRejectError("");
+            }}
           />
+          {rejectError && (
+            <p className="text-xs font-medium text-danger" role="alert">
+              {rejectError}
+            </p>
+          )}
           <p className="text-right text-[11px] text-muted">{rejectReason.length}/1000</p>
         </div>
       </Modal>

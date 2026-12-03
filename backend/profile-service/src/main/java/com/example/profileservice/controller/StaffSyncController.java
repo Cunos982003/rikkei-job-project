@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @RestController
-@RequestMapping("/api/v1/staff")
+@RequestMapping({"/api/v1/staff", "/staff"})
 @RequiredArgsConstructor
 public class StaffSyncController {
 

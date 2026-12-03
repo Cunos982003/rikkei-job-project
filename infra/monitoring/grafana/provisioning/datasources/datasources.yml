@@ -18,7 +18,25 @@ datasources:
     jsonData:
       maxLines: 1000
       derivedFields:
-        - datasourceUid: loki
-          matcherRegex: '"traceId":"([^"]+)"'
+        - datasourceUid: tempo
+          matcherRegex: '"traceId":"([0-9a-fA-F]{16,32})"'
           name: TraceID
-          url: '{service=~".+"} |= "$${__value.raw}" | json | traceId="$${__value.raw}"'
+          url: '$${__value.raw}'
+
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: true
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: '-1h'
+        spanEndTimeShift: '1h'
+        filterByTraceID: true
+        filterBySpanID: false
+      nodeGraph:
+        enabled: true
+      lokiSearch:
+        datasourceUid: loki

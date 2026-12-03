@@ -180,6 +180,8 @@ public class HrAuthService {
                 passwordResetTokenRepository.save(resetToken);
 
                 emailService.sendPasswordResetEmail(user.getEmail(), rawToken);
+                log.info("Security audit: Password reset email dispatched. userId={}, traceId={}",
+                        user.getId(), org.slf4j.MDC.get("traceId"));
             }
         });
 
@@ -233,6 +235,12 @@ public class HrAuthService {
         resetToken.setUsedAt(now);
         passwordResetTokenRepository.save(resetToken);
         passwordResetTokenRepository.invalidateAllUnusedTokensForUser(user.getId(), now);
+
+        if (user.getId() != null) {
+            org.slf4j.MDC.put("userId", user.getId().toString());
+        }
+        log.info("Security audit: Password reset completed successfully. userId={}, traceId={}",
+                user.getId(), org.slf4j.MDC.get("traceId"));
 
         return new MessageResponse("Password has been successfully reset. You can now log in with your new password.");
     }

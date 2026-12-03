@@ -1,5 +1,7 @@
 package com.example.recruitment_service.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -29,22 +31,32 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
+import com.example.recruitment_service.dto.InterviewRoomAccessResponse;
+import com.example.recruitment_service.dto.InterviewScheduleResponse;
 import com.example.recruitment_service.dto.InterviewSlotInput;
 import com.example.recruitment_service.entity.InterviewRound;
 import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.entity.InterviewSlot;
 import com.example.recruitment_service.entity.Recruitment;
+import com.example.recruitment_service.entity.RecruitmentStatusHistory;
+import com.example.recruitment_service.enums.InterviewInvitationStatus;
 import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 import com.example.recruitment_service.enums.InterviewSlotStatus;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.exception.ApiException;
+import com.example.recruitment_service.integration.AuthHrClient;
 import com.example.recruitment_service.integration.JobServiceClient;
+import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.integration.RikkeiMeetClient;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.example.recruitment_service.repository.InterviewSlotRepository;
+import com.example.recruitment_service.repository.RecruitmentRepository;
+import com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository;
+import com.example.recruitment_service.security.InterviewRoomTokenService;
 import com.example.recruitment_service.security.UserPrincipal;
+import com.example.recruitment_service.service.RecruitmentStatusChangedEvent;
 
 class InterviewScheduleServiceTest {
     private static final Instant FIXED_NOW = Instant.parse("2026-11-18T10:00:00Z");
@@ -59,8 +71,13 @@ class InterviewScheduleServiceTest {
     private InterviewRoundRepository roundRepository;
     private InterviewSlotRepository slotRepository;
     private InterviewScheduleRepository scheduleRepository;
+    private RecruitmentRepository recruitmentRepository;
+    private RecruitmentStatusHistoryRepository historyRepository;
     private JobServiceClient jobServiceClient;
     private RikkeiMeetClient rikkeiMeetClient;
+    private NotificationClient notificationClient;
+    private AuthHrClient authHrClient;
+    private InterviewRoomTokenService roomTokenService;
     private ApplicationEventPublisher eventPublisher;
     private InterviewScheduleService service;
 
@@ -72,17 +89,29 @@ class InterviewScheduleServiceTest {
         roundRepository = mock(InterviewRoundRepository.class);
         slotRepository = mock(InterviewSlotRepository.class);
         scheduleRepository = mock(InterviewScheduleRepository.class);
+        recruitmentRepository = mock(RecruitmentRepository.class);
+        historyRepository = mock(RecruitmentStatusHistoryRepository.class);
         jobServiceClient = mock(JobServiceClient.class);
         rikkeiMeetClient = mock(RikkeiMeetClient.class);
+        notificationClient = mock(NotificationClient.class);
+        authHrClient = mock(AuthHrClient.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
         Clock clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
+        roomTokenService = new InterviewRoomTokenService(
+                "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970",
+                clock);
 
         service = new InterviewScheduleService(
                 roundRepository,
                 slotRepository,
                 scheduleRepository,
+                recruitmentRepository,
+                historyRepository,
                 jobServiceClient,
                 rikkeiMeetClient,
+                notificationClient,
+                authHrClient,
+                roomTokenService,
                 eventPublisher,
                 clock);
 
@@ -339,7 +368,8 @@ class InterviewScheduleServiceTest {
 
         InterviewRound otherRound = sampleRound();
         otherRound.setId(UUID.randomUUID());
-        otherRound.setName("Another Candidate Interview");
+        otherRound.getRecruitment().setCompany_id(UUID.randomUUID());
+        otherRound.setName("Another Company Interview");
         InterviewSlot otherSlot = sampleSlot(otherRound, FIXED_NOW.plus(24, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
         InterviewSchedule interviewerSchedule = new InterviewSchedule();
         interviewerSchedule.setId(UUID.randomUUID());
@@ -380,6 +410,652 @@ class InterviewScheduleServiceTest {
                 () -> service.proposeSlots(ROUND_ID, List.of(slotInput(2, 3)), hrActor, "Bearer tok"));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertEquals("SLOT_OVERLAP_EXISTING", ex.getCode());
+    }
+
+    @Test
+    void listCompanyInterviewInvitations_groupsByRoundDerivesStatusesAndSortsByLatestSent() {
+        InterviewRound pendingRound = sampleRound();
+        pendingRound.setId(UUID.randomUUID());
+        pendingRound.setRoundNo(1);
+        pendingRound.setName("Vòng 1 - Pending");
+        InterviewSlot pendingSlot1 = sampleSlot(pendingRound, FIXED_NOW.plus(12, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+        pendingSlot1.setCreatedAt(FIXED_NOW.minus(6, ChronoUnit.HOURS));
+        InterviewSlot pendingSlot2 = sampleSlot(pendingRound, FIXED_NOW.plus(24, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+        pendingSlot2.setCreatedAt(FIXED_NOW.minus(6, ChronoUnit.HOURS));
+
+        InterviewRound expiredRound = sampleRound();
+        expiredRound.setId(UUID.randomUUID());
+        expiredRound.setRoundNo(2);
+        expiredRound.setName("Vòng 2 - Expired");
+        InterviewSlot expiredSlot = sampleSlot(expiredRound, FIXED_NOW.minus(2, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+        expiredSlot.setCreatedAt(FIXED_NOW.minus(48, ChronoUnit.HOURS));
+
+        InterviewRound scheduledRound = sampleRound();
+        scheduledRound.setId(UUID.randomUUID());
+        scheduledRound.setRoundNo(1);
+        scheduledRound.setName("Vòng 1 - Scheduled");
+        InterviewSlot pickedSlot = sampleSlot(scheduledRound, FIXED_NOW.plus(30, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
+        pickedSlot.setCreatedAt(FIXED_NOW.minus(1, ChronoUnit.HOURS));
+        InterviewSchedule activeSchedule = new InterviewSchedule();
+        activeSchedule.setId(UUID.randomUUID());
+        activeSchedule.setRound(scheduledRound);
+        activeSchedule.setSlot(pickedSlot);
+        activeSchedule.setMeetUrl("https://meet.rikkei.edu.vn/room-active");
+        activeSchedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+
+        InterviewRound cancelledRound = sampleRound();
+        cancelledRound.setId(UUID.randomUUID());
+        cancelledRound.setRoundNo(1);
+        cancelledRound.setName("Vòng 1 - Cancelled");
+        InterviewSlot cancelledSlot = sampleSlot(cancelledRound, FIXED_NOW.plus(36, ChronoUnit.HOURS), InterviewSlotStatus.CANCELLED);
+        cancelledSlot.setCreatedAt(FIXED_NOW.minus(72, ChronoUnit.HOURS));
+        InterviewSchedule cancelledSchedule = new InterviewSchedule();
+        cancelledSchedule.setId(UUID.randomUUID());
+        cancelledSchedule.setRound(cancelledRound);
+        cancelledSchedule.setSlot(cancelledSlot);
+        cancelledSchedule.setMeetUrl("https://meet.rikkei.edu.vn/room-cancelled");
+        cancelledSchedule.setStatus(InterviewScheduleStatus.CANCELLED);
+
+        List<InterviewRound> rounds = List.of(pendingRound, expiredRound, scheduledRound, cancelledRound);
+        List<UUID> roundIds = rounds.stream().map(InterviewRound::getId).toList();
+        when(roundRepository.findCompanyRoundsWithSlots(COMPANY_ID)).thenReturn(rounds);
+        when(slotRepository.findByRound_IdInOrderByStartAtAsc(roundIds))
+                .thenReturn(List.of(pendingSlot1, pendingSlot2, expiredSlot, pickedSlot, cancelledSlot));
+        when(scheduleRepository.findAllWithDetailsByRoundIds(roundIds))
+                .thenReturn(List.of(activeSchedule, cancelledSchedule));
+
+        var result = service.listCompanyInterviewInvitations(hrActor, null, null);
+
+        assertEquals(4, result.size());
+        assertEquals(scheduledRound.getId(), result.get(0).roundId());
+        assertEquals(InterviewInvitationStatus.SCHEDULED, result.get(0).invitationStatus());
+        assertEquals("https://meet.rikkei.edu.vn/room-active", result.get(0).schedule().meetUrl());
+
+        assertEquals(pendingRound.getId(), result.get(1).roundId());
+        assertEquals(InterviewInvitationStatus.PENDING_CANDIDATE, result.get(1).invitationStatus());
+        assertEquals(2, result.get(1).openSlotsCount());
+        assertNull(result.get(1).schedule());
+
+        assertEquals(expiredRound.getId(), result.get(2).roundId());
+        assertEquals(InterviewInvitationStatus.EXPIRED, result.get(2).invitationStatus());
+        assertEquals(0, result.get(2).openSlotsCount());
+
+        assertEquals(cancelledRound.getId(), result.get(3).roundId());
+        assertEquals(InterviewInvitationStatus.CANCELLED, result.get(3).invitationStatus());
+        assertNull(result.get(3).schedule());
+    }
+
+    @Test
+    void listCompanyInterviewInvitations_filtersByStatusAndQuery() {
+        InterviewRound matchRound = sampleRound();
+        matchRound.setId(UUID.randomUUID());
+        matchRound.setInterviewerEmail("lead.tech@company.vn");
+        InterviewSlot openSlot = sampleSlot(matchRound, FIXED_NOW.plus(10, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+        openSlot.setCreatedAt(FIXED_NOW.minus(1, ChronoUnit.HOURS));
+
+        InterviewRound otherRound = sampleRound();
+        otherRound.setId(UUID.randomUUID());
+        otherRound.setInterviewerEmail("other@company.vn");
+        InterviewSlot otherOpen = sampleSlot(otherRound, FIXED_NOW.plus(12, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+        otherOpen.setCreatedAt(FIXED_NOW.minus(2, ChronoUnit.HOURS));
+
+        List<InterviewRound> rounds = List.of(matchRound, otherRound);
+        List<UUID> roundIds = rounds.stream().map(InterviewRound::getId).toList();
+        when(roundRepository.findCompanyRoundsWithSlots(COMPANY_ID)).thenReturn(rounds);
+        when(slotRepository.findByRound_IdInOrderByStartAtAsc(roundIds)).thenReturn(List.of(openSlot, otherOpen));
+        when(scheduleRepository.findAllWithDetailsByRoundIds(roundIds)).thenReturn(List.of());
+
+        var filtered = service.listCompanyInterviewInvitations(
+                hrActor, InterviewInvitationStatus.PENDING_CANDIDATE, "LEAD.TECH");
+
+        assertEquals(1, filtered.size());
+        assertEquals(matchRound.getId(), filtered.get(0).roundId());
+    }
+
+    @Test
+    void listCompanyInterviewInvitations_rejectsNonHrOrMissingCompanyWith403() {
+        ApiException candidateDenied = assertThrows(ApiException.class,
+                () -> service.listCompanyInterviewInvitations(candidateActor, null, null));
+        assertEquals(HttpStatus.FORBIDDEN, candidateDenied.getStatus());
+
+        UserPrincipal hrWithoutCompany = new UserPrincipal(HR_ID, "HR", null, "hr@company.vn");
+        ApiException missingCompany = assertThrows(ApiException.class,
+                () -> service.listCompanyInterviewInvitations(hrWithoutCompany, null, null));
+        assertEquals(HttpStatus.FORBIDDEN, missingCompany.getStatus());
+    }
+
+    @Test
+    void pickSlot_rejectsSlotPastStartAtWith409SlotExpired() {
+        InterviewRound round = sampleRound();
+        InterviewSlot pastStartSlot = sampleSlot(round, FIXED_NOW.minus(1, ChronoUnit.MINUTES), InterviewSlotStatus.OPEN);
+
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(slotRepository.findByIdAndRound_Id(pastStartSlot.getId(), ROUND_ID)).thenReturn(Optional.of(pastStartSlot));
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.pickSlot(ROUND_ID, pastStartSlot.getId(), candidateActor, "Bearer tok"));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("SLOT_EXPIRED", ex.getCode());
+        verify(rikkeiMeetClient, never()).createRoom(anyString(), any(), any());
+    }
+
+    @Test
+    void pickSlot_rejectsInvitationPastResponseDeadlineWith409SlotExpired() {
+        InterviewRound round = sampleRound();
+        round.setSlotsResponseDeadline(FIXED_NOW.minus(5, ChronoUnit.MINUTES));
+        InterviewSlot futureSlot = sampleSlot(round, FIXED_NOW.plus(48, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(slotRepository.findByIdAndRound_Id(futureSlot.getId(), ROUND_ID)).thenReturn(Optional.of(futureSlot));
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.pickSlot(ROUND_ID, futureSlot.getId(), candidateActor, "Bearer tok"));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("SLOT_EXPIRED", ex.getCode());
+        verify(rikkeiMeetClient, never()).createRoom(anyString(), any(), any());
+    }
+
+    @Test
+    void proposeSlots_rejectsPastResponseDeadlineWith400() {
+        InterviewRound round = sampleRound();
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+
+        ApiException ex = assertThrows(ApiException.class, () -> service.proposeSlots(
+                ROUND_ID,
+                List.of(slotInput(24, 25)),
+                FIXED_NOW.minus(1, ChronoUnit.MINUTES),
+                hrActor,
+                "Bearer tok"));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertEquals("INVALID_RESPONSE_DEADLINE", ex.getCode());
+    }
+
+    @Test
+    void proposeSlots_setsPendingInvitationAndResponseDeadline() {
+        InterviewRound round = sampleRound();
+        Instant deadline = FIXED_NOW.plus(12, ChronoUnit.HOURS);
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                ROUND_ID, InterviewScheduleStatus.SCHEDULED)).thenReturn(Optional.empty());
+        when(slotRepository.saveAll(anyList())).thenAnswer(inv -> {
+            List<InterviewSlot> list = inv.getArgument(0);
+            for (InterviewSlot s : list) {
+                if (s.getId() == null) s.setId(UUID.randomUUID());
+            }
+            return list;
+        });
+
+        service.proposeSlots(ROUND_ID, List.of(slotInput(24, 25)), deadline, hrActor, "Bearer tok");
+
+        assertTrue(round.isPendingInvitation());
+        assertEquals(deadline, round.getSlotsResponseDeadline());
+        verify(roundRepository).save(round);
+    }
+
+    @Test
+    void expireOverdueInterviewInvitations_keepsWavePendingWhileFutureOpenSlotRemains() {
+        InterviewRound round = sampleRound();
+        round.setPendingInvitation(true);
+        InterviewSlot passedSlot = sampleSlot(round, FIXED_NOW.minus(30, ChronoUnit.MINUTES), InterviewSlotStatus.OPEN);
+        InterviewSlot futureSlot = sampleSlot(round, FIXED_NOW.plus(6, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+
+        when(roundRepository.findPendingInvitationRounds()).thenReturn(List.of(round));
+        when(slotRepository.findByRound_IdInOrderByStartAtAsc(List.of(ROUND_ID)))
+                .thenReturn(List.of(passedSlot, futureSlot));
+        when(scheduleRepository.findAllWithDetailsByRoundIds(List.of(ROUND_ID))).thenReturn(List.of());
+
+        var result = service.expireOverdueInterviewInvitations();
+
+        assertEquals(1, result.expiredSlotsCount());
+        assertEquals(0, result.expiredInvitationsCount());
+        assertEquals(0, result.autoRejectedCount());
+        assertEquals(InterviewSlotStatus.EXPIRED, passedSlot.getStatus());
+        assertEquals(InterviewSlotStatus.OPEN, futureSlot.getStatus());
+        assertEquals(0, round.getRecruitment().getInterviewExpiredCount());
+        verify(roundRepository, never()).claimPendingInvitationExpiration(any());
+        verify(notificationClient, never()).sendNotification(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void expireOverdueInterviewInvitations_marksExpiredNotifiesCandidateWithoutRejectingBeforeThirdStrike() {
+        InterviewRound round = sampleRound();
+        round.setPendingInvitation(true);
+        round.getRecruitment().setInterviewExpiredCount(1);
+        InterviewSlot expiredSlot = sampleSlot(round, FIXED_NOW.minus(1, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+
+        when(roundRepository.findPendingInvitationRounds()).thenReturn(List.of(round));
+        when(slotRepository.findByRound_IdInOrderByStartAtAsc(List.of(ROUND_ID))).thenReturn(List.of(expiredSlot));
+        when(scheduleRepository.findAllWithDetailsByRoundIds(List.of(ROUND_ID))).thenReturn(List.of());
+        when(roundRepository.claimPendingInvitationExpiration(ROUND_ID)).thenReturn(1);
+
+        var result = service.expireOverdueInterviewInvitations();
+
+        assertEquals(1, result.expiredSlotsCount());
+        assertEquals(1, result.expiredInvitationsCount());
+        assertEquals(0, result.autoRejectedCount());
+        assertEquals(InterviewSlotStatus.EXPIRED, expiredSlot.getStatus());
+        assertEquals(2, round.getRecruitment().getInterviewExpiredCount());
+        assertEquals(RecruitmentStatus.INTERVIEW, round.getRecruitment().getStatus());
+        verify(recruitmentRepository).save(round.getRecruitment());
+        verify(notificationClient).sendNotification(
+                eq(CANDIDATE_ID),
+                eq("CANDIDATE"),
+                eq("INTERVIEW_INVITATION"),
+                anyString(),
+                anyString(),
+                eq("/candidate/interviews"),
+                any());
+        verify(historyRepository, never()).save(any());
+    }
+
+    @Test
+    void expireOverdueInterviewInvitations_expiresEntireWaveWhenResponseDeadlinePassesEarly() {
+        InterviewRound round = sampleRound();
+        round.setPendingInvitation(true);
+        round.setSlotsResponseDeadline(FIXED_NOW.minus(1, ChronoUnit.SECONDS));
+        InterviewSlot futureSlot = sampleSlot(round, FIXED_NOW.plus(48, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+
+        when(roundRepository.findPendingInvitationRounds()).thenReturn(List.of(round));
+        when(slotRepository.findByRound_IdInOrderByStartAtAsc(List.of(ROUND_ID))).thenReturn(List.of(futureSlot));
+        when(scheduleRepository.findAllWithDetailsByRoundIds(List.of(ROUND_ID))).thenReturn(List.of());
+        when(roundRepository.claimPendingInvitationExpiration(ROUND_ID)).thenReturn(1);
+
+        var result = service.expireOverdueInterviewInvitations();
+
+        assertEquals(1, result.expiredSlotsCount());
+        assertEquals(1, result.expiredInvitationsCount());
+        assertEquals(InterviewSlotStatus.EXPIRED, futureSlot.getStatus());
+        assertEquals(1, round.getRecruitment().getInterviewExpiredCount());
+        verify(notificationClient).sendNotification(
+                eq(CANDIDATE_ID),
+                eq("CANDIDATE"),
+                eq("INTERVIEW_INVITATION"),
+                anyString(),
+                anyString(),
+                eq("/candidate/interviews"),
+                any());
+    }
+
+    @Test
+    void expireOverdueInterviewInvitations_autoRejectsRecruitmentOnThirdExpirationAndNotifiesCandidate() {
+        InterviewRound round = sampleRound();
+        round.setPendingInvitation(true);
+        round.getRecruitment().setInterviewExpiredCount(2);
+        InterviewSlot expiredSlot = sampleSlot(round, FIXED_NOW.minus(2, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+
+        when(roundRepository.findPendingInvitationRounds()).thenReturn(List.of(round));
+        when(slotRepository.findByRound_IdInOrderByStartAtAsc(List.of(ROUND_ID))).thenReturn(List.of(expiredSlot));
+        when(scheduleRepository.findAllWithDetailsByRoundIds(List.of(ROUND_ID))).thenReturn(List.of());
+        when(roundRepository.claimPendingInvitationExpiration(ROUND_ID)).thenReturn(1);
+
+        var result = service.expireOverdueInterviewInvitations();
+
+        assertEquals(1, result.expiredSlotsCount());
+        assertEquals(1, result.expiredInvitationsCount());
+        assertEquals(1, result.autoRejectedCount());
+        assertEquals(3, round.getRecruitment().getInterviewExpiredCount());
+        assertEquals(RecruitmentStatus.REJECTED, round.getRecruitment().getStatus());
+        verify(recruitmentRepository).save(round.getRecruitment());
+        verify(historyRepository).save(any(RecruitmentStatusHistory.class));
+        verify(eventPublisher).publishEvent(any(RecruitmentStatusChangedEvent.class));
+        verify(notificationClient).sendNotification(
+                eq(CANDIDATE_ID),
+                eq("CANDIDATE"),
+                eq("APPLICATION_STATUS_CHANGED"),
+                anyString(),
+                anyString(),
+                eq("/candidate/recruitments"),
+                any());
+    }
+
+    @Test
+    void proposeSlots_notifiesCandidateViaNotificationClient() {
+        InterviewRound round = sampleRound();
+        Instant deadline = FIXED_NOW.plus(12, ChronoUnit.HOURS);
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                ROUND_ID, InterviewScheduleStatus.SCHEDULED)).thenReturn(Optional.empty());
+        when(slotRepository.saveAll(anyList())).thenAnswer(inv -> {
+            List<InterviewSlot> list = inv.getArgument(0);
+            for (InterviewSlot s : list) {
+                if (s.getId() == null) s.setId(UUID.randomUUID());
+            }
+            return list;
+        });
+
+        service.proposeSlots(ROUND_ID, List.of(slotInput(24, 25)), deadline, hrActor, "Bearer tok");
+
+        verify(notificationClient).sendNotification(
+                eq(CANDIDATE_ID),
+                eq("CANDIDATE"),
+                eq("INTERVIEW_INVITATION"),
+                anyString(),
+                anyString(),
+                eq("/candidate/interviews"),
+                any());
+    }
+
+    @Test
+    void reschedule_afterExpirationNotifiesCandidateWithNewSlots() {
+        InterviewRound round = sampleRound();
+        round.getRecruitment().setInterviewExpiredCount(1);
+        InterviewSlot expiredSlot = sampleSlot(round, FIXED_NOW.minus(2, ChronoUnit.HOURS), InterviewSlotStatus.EXPIRED);
+
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(scheduleRepository.findByRound_IdAndStatus(ROUND_ID, InterviewScheduleStatus.SCHEDULED))
+                .thenReturn(List.of());
+        when(slotRepository.findByRound_IdOrderByStartAtAsc(ROUND_ID)).thenReturn(List.of(expiredSlot));
+        when(slotRepository.saveAll(anyList())).thenAnswer(inv -> {
+            List<InterviewSlot> list = inv.getArgument(0);
+            for (InterviewSlot s : list) {
+                if (s.getId() == null) s.setId(UUID.randomUUID());
+            }
+            return list;
+        });
+
+        Instant newDeadline = FIXED_NOW.plus(24, ChronoUnit.HOURS);
+        var result = service.reschedule(ROUND_ID, List.of(slotInput(48, 49)), newDeadline, hrActor, "Bearer tok");
+
+        assertEquals(InterviewSlotStatus.EXPIRED, expiredSlot.getStatus());
+        assertEquals(0, result.cancelledSlotsCount());
+        assertEquals(1, result.slots().size());
+        verify(notificationClient).sendNotification(
+                eq(CANDIDATE_ID),
+                eq("CANDIDATE"),
+                eq("INTERVIEW_INVITATION"),
+                anyString(),
+                anyString(),
+                eq("/candidate/interviews"),
+                any());
+    }
+
+    @Test
+    void pickSlot_notifiesInvitingHrViaNotificationClient() {
+        InterviewRound round = sampleRound();
+        round.setInvitedByUserId(HR_ID);
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(24, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(slotRepository.findByIdAndRound_Id(slot.getId(), ROUND_ID)).thenReturn(Optional.of(slot));
+        when(scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                ROUND_ID, InterviewScheduleStatus.SCHEDULED)).thenReturn(Optional.empty());
+        when(rikkeiMeetClient.createRoom(anyString(), eq(slot.getStartAt()), eq(slot.getEndAt())))
+                .thenReturn("https://meet.rikkei.edu.vn/room-hr-notify");
+        when(slotRepository.findByRound_IdOrderByStartAtAsc(ROUND_ID)).thenReturn(List.of(slot));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> {
+            InterviewSchedule s = inv.getArgument(0);
+            s.setId(UUID.randomUUID());
+            return s;
+        });
+
+        service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok");
+
+        verify(notificationClient).sendNotification(
+                eq(HR_ID),
+                eq("HR"),
+                eq("INTERVIEW_SCHEDULED"),
+                anyString(),
+                anyString(),
+                eq("/hr/interviews"),
+                any());
+        verify(authHrClient, never()).findActiveHrUserIdsByCompany(any());
+    }
+
+    @Test
+    void pickSlot_fallsBackToCompanyHrAccountsWhenInvitedByUserIdIsNull() {
+        InterviewRound round = sampleRound();
+        round.setInvitedByUserId(null);
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(24, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+        UUID fallbackHrId = UUID.randomUUID();
+
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(slotRepository.findByIdAndRound_Id(slot.getId(), ROUND_ID)).thenReturn(Optional.of(slot));
+        when(scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                ROUND_ID, InterviewScheduleStatus.SCHEDULED)).thenReturn(Optional.empty());
+        when(rikkeiMeetClient.createRoom(anyString(), eq(slot.getStartAt()), eq(slot.getEndAt())))
+                .thenReturn("https://meet.rikkei.edu.vn/room-hr-fallback");
+        when(slotRepository.findByRound_IdOrderByStartAtAsc(ROUND_ID)).thenReturn(List.of(slot));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> {
+            InterviewSchedule s = inv.getArgument(0);
+            s.setId(UUID.randomUUID());
+            return s;
+        });
+        when(authHrClient.findActiveHrUserIdsByCompany(COMPANY_ID)).thenReturn(List.of(fallbackHrId));
+
+        service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok");
+
+        verify(notificationClient).sendNotification(
+                eq(fallbackHrId),
+                eq("HR"),
+                eq("INTERVIEW_SCHEDULED"),
+                anyString(),
+                anyString(),
+                eq("/hr/interviews"),
+                any());
+    }
+
+    @Test
+    void pickSlot_usesInternalRoomPathWhenRikkeiMeetInInternalMode() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(24, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+        UUID scheduleId = UUID.randomUUID();
+
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(slotRepository.findByIdAndRound_Id(slot.getId(), ROUND_ID)).thenReturn(Optional.of(slot));
+        when(scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                ROUND_ID, InterviewScheduleStatus.SCHEDULED)).thenReturn(Optional.empty());
+        when(rikkeiMeetClient.isInternalMode()).thenReturn(true);
+        when(rikkeiMeetClient.buildInternalRoomPath(scheduleId)).thenReturn("/interviews/room/" + scheduleId);
+        when(slotRepository.findByRound_IdOrderByStartAtAsc(ROUND_ID)).thenReturn(List.of(slot));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> {
+            InterviewSchedule s = inv.getArgument(0);
+            if (s.getId() == null) {
+                s.setId(scheduleId);
+            }
+            return s;
+        });
+
+        InterviewScheduleResponse response = service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok");
+
+        assertThat(response.meetUrl()).isEqualTo("/interviews/room/" + scheduleId);
+        verify(rikkeiMeetClient, never()).createRoom(anyString(), any(), any());
+    }
+
+    @Test
+    void getRoomAccess_returnsHostAccessAndValidRoomTokenForCompanyHr() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(2, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
+        InterviewSchedule schedule = sampleSchedule(round, slot, InterviewScheduleStatus.SCHEDULED);
+
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+
+        InterviewRoomAccessResponse access = service.getRoomAccess(schedule.getId(), hrActor);
+
+        assertThat(access.roleInRoom()).isEqualTo("HOST");
+        assertThat(access.wsPath()).isEqualTo("/ws/interviews");
+        assertThat(access.iceServers()).isNotEmpty();
+        var parsed = roomTokenService.parseRoomToken(access.roomToken());
+        assertThat(parsed.scheduleId()).isEqualTo(schedule.getId());
+        assertThat(parsed.userId()).isEqualTo(HR_ID);
+        assertThat(parsed.roleInRoom()).isEqualTo("HOST");
+    }
+
+    @Test
+    void getRoomAccess_returnsParticipantAccessForMatchingCandidate() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(2, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
+        InterviewSchedule schedule = sampleSchedule(round, slot, InterviewScheduleStatus.SCHEDULED);
+
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+
+        InterviewRoomAccessResponse access = service.getRoomAccess(schedule.getId(), candidateActor);
+
+        assertThat(access.roleInRoom()).isEqualTo("PARTICIPANT");
+        var parsed = roomTokenService.parseRoomToken(access.roomToken());
+        assertThat(parsed.userId()).isEqualTo(CANDIDATE_ID);
+        assertThat(parsed.roleInRoom()).isEqualTo("PARTICIPANT");
+    }
+
+    @Test
+    void getRoomAccess_deniesUnrelatedCandidateOrHr() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(2, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
+        InterviewSchedule schedule = sampleSchedule(round, slot, InterviewScheduleStatus.SCHEDULED);
+        UserPrincipal otherCandidate = new UserPrincipal(OTHER_CANDIDATE_ID, "CANDIDATE", null, "other@test.com");
+        UserPrincipal otherHr = new UserPrincipal(UUID.randomUUID(), "HR", UUID.randomUUID(), "otherhr@test.com");
+
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+
+        assertThatThrownBy(() -> service.getRoomAccess(schedule.getId(), otherCandidate))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+
+        assertThatThrownBy(() -> service.getRoomAccess(schedule.getId(), otherHr))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void completeInterview_marksScheduleDoneForCompanyHrAndForbidsCandidate() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(2, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
+        InterviewSchedule schedule = sampleSchedule(round, slot, InterviewScheduleStatus.SCHEDULED);
+
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThatThrownBy(() -> service.completeInterview(schedule.getId(), candidateActor))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+
+        InterviewScheduleResponse completed = service.completeInterview(schedule.getId(), hrActor);
+        assertThat(completed.status()).isEqualTo(InterviewScheduleStatus.DONE);
+    }
+
+    @Test
+    void pickSlot_allowsMultipleCandidatesInSameCompanyAndSameInterviewerAtSameTime() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(24, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+
+        Recruitment otherRecruitmentSameCompany = new Recruitment();
+        otherRecruitmentSameCompany.setId(UUID.randomUUID());
+        otherRecruitmentSameCompany.setUser_id(OTHER_CANDIDATE_ID);
+        otherRecruitmentSameCompany.setCompany_id(COMPANY_ID);
+        otherRecruitmentSameCompany.setCandidate_email("other@rikkeijobs.test");
+        InterviewRound otherRoundSameCompany = new InterviewRound();
+        otherRoundSameCompany.setId(UUID.randomUUID());
+        otherRoundSameCompany.setRecruitment(otherRecruitmentSameCompany);
+        otherRoundSameCompany.setName("Technical Interview");
+        otherRoundSameCompany.setInterviewerEmail("mentor1@rikkeijobs.test");
+        InterviewSchedule sameCompanySchedule = sampleSchedule(
+                otherRoundSameCompany,
+                sampleSlot(otherRoundSameCompany, slot.getStartAt(), InterviewSlotStatus.PICKED),
+                InterviewScheduleStatus.SCHEDULED);
+
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(slotRepository.findByIdAndRound_Id(slot.getId(), ROUND_ID)).thenReturn(Optional.of(slot));
+        when(scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                ROUND_ID, InterviewScheduleStatus.SCHEDULED)).thenReturn(Optional.empty());
+        when(scheduleRepository.findConflictingCandidateSchedules(any(), any(), any(), any())).thenReturn(List.of());
+        when(scheduleRepository.findConflictingInterviewerSchedules(
+                eq("mentor1@rikkeijobs.test"), eq(ROUND_ID), eq(slot.getStartAt()), eq(slot.getEndAt())))
+                .thenReturn(List.of(sameCompanySchedule));
+        when(rikkeiMeetClient.isInternalMode()).thenReturn(true);
+        when(rikkeiMeetClient.buildInternalRoomPath(any())).thenAnswer(inv -> "/interviews/room/" + inv.getArgument(0));
+        when(slotRepository.findByRound_IdOrderByStartAtAsc(ROUND_ID)).thenReturn(List.of(slot));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> {
+            InterviewSchedule s = inv.getArgument(0);
+            if (s.getId() == null) {
+                s.setId(UUID.randomUUID());
+            }
+            return s;
+        });
+
+        InterviewScheduleResponse response = service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok");
+        assertThat(response.status()).isEqualTo(InterviewScheduleStatus.SCHEDULED);
+    }
+
+    @Test
+    void pickSlot_blocksSameCandidateAcrossDifferentCompaniesAtSameTime() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(24, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+
+        Recruitment otherCompanyRec = new Recruitment();
+        otherCompanyRec.setId(UUID.randomUUID());
+        otherCompanyRec.setUser_id(CANDIDATE_ID);
+        otherCompanyRec.setCompany_id(UUID.randomUUID());
+        InterviewRound otherCompanyRound = new InterviewRound();
+        otherCompanyRound.setId(UUID.randomUUID());
+        otherCompanyRound.setRecruitment(otherCompanyRec);
+        otherCompanyRound.setName("HR Screening");
+        InterviewSchedule otherCompanySchedule = sampleSchedule(
+                otherCompanyRound,
+                sampleSlot(otherCompanyRound, slot.getStartAt(), InterviewSlotStatus.PICKED),
+                InterviewScheduleStatus.SCHEDULED);
+
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(slotRepository.findByIdAndRound_Id(slot.getId(), ROUND_ID)).thenReturn(Optional.of(slot));
+        when(scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                ROUND_ID, InterviewScheduleStatus.SCHEDULED)).thenReturn(Optional.empty());
+        when(scheduleRepository.findConflictingCandidateSchedules(
+                eq(CANDIDATE_ID), eq(ROUND_ID), eq(slot.getStartAt()), eq(slot.getEndAt())))
+                .thenReturn(List.of(otherCompanySchedule));
+
+        assertThatThrownBy(() -> service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok"))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("CANDIDATE_SCHEDULE_CONFLICT");
+    }
+
+    @Test
+    void pickSlot_blocksSameInterviewerAcrossDifferentCompaniesAtSameTime() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(24, ChronoUnit.HOURS), InterviewSlotStatus.OPEN);
+
+        Recruitment otherCompanyRec = new Recruitment();
+        otherCompanyRec.setId(UUID.randomUUID());
+        otherCompanyRec.setUser_id(OTHER_CANDIDATE_ID);
+        otherCompanyRec.setCompany_id(UUID.randomUUID());
+        InterviewRound otherCompanyRound = new InterviewRound();
+        otherCompanyRound.setId(UUID.randomUUID());
+        otherCompanyRound.setRecruitment(otherCompanyRec);
+        otherCompanyRound.setName("Tech Round");
+        otherCompanyRound.setInterviewerEmail("mentor1@rikkeijobs.test");
+        InterviewSchedule otherCompanySchedule = sampleSchedule(
+                otherCompanyRound,
+                sampleSlot(otherCompanyRound, slot.getStartAt(), InterviewSlotStatus.PICKED),
+                InterviewScheduleStatus.SCHEDULED);
+
+        when(roundRepository.findById(ROUND_ID)).thenReturn(Optional.of(round));
+        when(slotRepository.findByIdAndRound_Id(slot.getId(), ROUND_ID)).thenReturn(Optional.of(slot));
+        when(scheduleRepository.findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
+                ROUND_ID, InterviewScheduleStatus.SCHEDULED)).thenReturn(Optional.empty());
+        when(scheduleRepository.findConflictingCandidateSchedules(any(), any(), any(), any())).thenReturn(List.of());
+        when(scheduleRepository.findConflictingInterviewerSchedules(
+                eq("mentor1@rikkeijobs.test"), eq(ROUND_ID), eq(slot.getStartAt()), eq(slot.getEndAt())))
+                .thenReturn(List.of(otherCompanySchedule));
+
+        assertThatThrownBy(() -> service.pickSlot(ROUND_ID, slot.getId(), candidateActor, "Bearer tok"))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("INTERVIEWER_SCHEDULE_CONFLICT");
+    }
+
+    private InterviewSchedule sampleSchedule(
+            InterviewRound round,
+            InterviewSlot slot,
+            InterviewScheduleStatus status) {
+        UUID scheduleId = UUID.randomUUID();
+        InterviewSchedule schedule = new InterviewSchedule();
+        schedule.setId(scheduleId);
+        schedule.setRound(round);
+        schedule.setSlot(slot);
+        schedule.setMeetUrl("/interviews/room/" + scheduleId);
+        schedule.setStatus(status);
+        return schedule;
     }
 
     private InterviewSlotInput slotInput(long plusStartHours, long plusEndHours) {

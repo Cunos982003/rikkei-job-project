@@ -85,7 +85,9 @@ public class JobService {
 
     private UUID getRequiredCompanyId(UserPrincipal principal) {
         if (principal == null || principal.getCompanyId() == null) {
-            throw new ForbiddenException("Tài khoản chưa được liên kết với doanh nghiệp");
+            throw new BadRequestException(
+                    "Tài khoản HR chưa được liên kết với doanh nghiệp, vui lòng cập nhật thông tin doanh nghiệp",
+                    "MISSING_COMPANY_CONTEXT");
         }
         return principal.getCompanyId();
     }

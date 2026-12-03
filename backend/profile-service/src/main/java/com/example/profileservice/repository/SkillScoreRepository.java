@@ -9,5 +9,6 @@ import java.util.UUID;
 
 public interface SkillScoreRepository extends JpaRepository<SkillScore, SkillScoreId> {
     List<SkillScore> findByUserId(UUID userId);
+    List<SkillScore> findByUserIdIn(List<UUID> userIds);
     Optional<SkillScore> findByUserIdAndSkillId(UUID userId, UUID skillId);
 }

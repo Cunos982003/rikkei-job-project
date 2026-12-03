@@ -1,19 +1,25 @@
 package com.example.jobservice.match.controller;
 
 import com.example.jobservice.common.ApiResponse;
+import com.example.jobservice.match.domain.MatchScoreRepository;
 import com.example.jobservice.match.dto.MatchResultResponse;
 import com.example.jobservice.match.service.MatchService;
 import com.example.jobservice.security.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Map;
 import java.util.UUID;
 
 @Tag(name = "Độ khớp kỹ năng ứng viên với JD", description = "API tính toán điểm khớp ứng viên với JD theo kỹ năng (DN-06)")
@@ -22,9 +28,16 @@ import java.util.UUID;
 public class MatchController {
 
     private final MatchService matchService;
+    private final MatchScoreRepository matchScoreRepository;
+    private final String internalServiceKey;
 
-    public MatchController(MatchService matchService) {
+    public MatchController(
+            MatchService matchService,
+            MatchScoreRepository matchScoreRepository,
+            @Value("${app.internal.service-key:${LMS_SERVICE_KEY:dev-key}}") String internalServiceKey) {
         this.matchService = matchService;
+        this.matchScoreRepository = matchScoreRepository;
+        this.internalServiceKey = internalServiceKey != null ? internalServiceKey : "dev-key";
     }
 
     @Operation(summary = "Xem điểm khớp của chính mình với tin tuyển dụng (CANDIDATE)",
@@ -48,5 +61,30 @@ public class MatchController {
             @AuthenticationPrincipal UserPrincipal principal) {
         MatchResultResponse response = matchService.computeMatch(id, userId, principal);
         return ResponseEntity.ok(ApiResponse.success("Lấy điểm khớp kỹ năng ứng viên thành công", response));
+    }
+
+    @Operation(summary = "Đánh dấu stale cache match_scores của một ứng viên (Internal)",
+            description = "Gọi từ profile-service khi chỉ số kỹ năng ứng viên thay đổi để tính lại điểm khớp ở lần tìm tiếp theo")
+    @PostMapping("/internal/match-scores/mark-stale/{userId}")
+    @Transactional
+    public ResponseEntity<ApiResponse<Map<String, Object>>> markUserScoresStale(
+            @PathVariable("userId") UUID userId,
+            @RequestHeader(value = "X-Service-Key", required = false) String serviceKey) {
+
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean hasAuth = auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal());
+        boolean hasValidKey = serviceKey != null && MessageDigest.isEqual(
+                serviceKey.getBytes(StandardCharsets.UTF_8),
+                internalServiceKey.getBytes(StandardCharsets.UTF_8));
+
+        if (!hasAuth && !hasValidKey) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ", null));
+        }
+
+        int updated = matchScoreRepository.markStaleByUserId(userId);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã đánh dấu stale điểm khớp cho ứng viên",
+                Map.of("userId", userId, "updatedRows", updated)));
     }
 }

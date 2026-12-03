@@ -328,4 +328,26 @@ class ProfileIntegrationTest {
                 .andExpect(jsonPath("$.data[?(@.skillCode=='JAVA_CORE')].evidences[?(@.source=='SELF')].score", hasItem(88)));
     }
 
+    @Test
+    void self_assessed_skill_rejects_score_above_100_or_below_0_with_400() throws Exception {
+        UUID userId = UUID.randomUUID();
+        Skill javaCore = skillRepo.findByCode("JAVA_CORE").orElseThrow();
+
+        mvc.perform(put("/api/v1/profiles/me/self-skills")
+                        .header("X-User-Id", userId.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[{\"skillId\":\"" + javaCore.getId() + "\",\"selfScore\":999}]"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.statusCode").value(400))
+                .andExpect(jsonPath("$.message").value("Điểm kỹ năng phải nằm trong khoảng từ 0 đến 100"));
+
+        mvc.perform(put("/api/v1/profiles/me/self-skills")
+                        .header("X-User-Id", userId.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[{\"skillId\":\"" + javaCore.getId() + "\",\"selfScore\":-1}]"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.statusCode").value(400))
+                .andExpect(jsonPath("$.message").value("Điểm kỹ năng phải nằm trong khoảng từ 0 đến 100"));
+    }
+
 }

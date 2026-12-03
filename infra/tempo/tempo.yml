@@ -10,6 +10,10 @@ distributor:
         grpc:
           endpoint: 0.0.0.0:4317
 
+compactor:
+  compaction:
+    block_retention: 168h
+
 storage:
   trace:
     backend: local
@@ -17,3 +21,4 @@ storage:
       path: /tmp/tempo/traces
     wal:
       path: /tmp/tempo/wal
+

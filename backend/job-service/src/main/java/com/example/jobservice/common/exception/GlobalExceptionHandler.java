@@ -24,9 +24,12 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException ex) {
+    public ResponseEntity<ApiResponse<Map<String, String>>> handleBusinessException(BusinessException ex) {
+        Map<String, String> data = ex.getErrorCode() != null
+                ? Map.of("code", ex.getErrorCode())
+                : null;
         return ResponseEntity.status(ex.getStatus())
-                .body(ApiResponse.error(ex.getStatus(), ex.getMessage()));
+                .body(ApiResponse.error(ex.getStatus(), ex.getMessage(), data));
     }
 
     @ExceptionHandler(ResponseStatusException.class)

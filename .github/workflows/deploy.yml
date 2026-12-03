@@ -24,7 +24,7 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT }}
-          source: "docker-compose.prod.yml,infra/monitoring,infra/docker,infra/init-db"
+          source: "docker-compose.prod.yml,infra/monitoring,infra/docker,infra/init-db,infra/tempo,infra/seed"
           target: "/home/ubuntu/rikkei-job-project"
           overwrite: true
 
@@ -39,10 +39,10 @@ jobs:
             cd /home/ubuntu/rikkei-job-project
 
             echo "=== Uploaded files ==="
-            ls -l docker-compose.prod.yml infra/monitoring/prometheus/prometheus.yml infra/docker/frontend.prod.conf
+            ls -l docker-compose.prod.yml infra/monitoring/prometheus/prometheus.yml infra/docker/frontend.prod.conf infra/tempo/tempo.yml
 
             echo "=== File checksum ==="
-            sha256sum docker-compose.prod.yml infra/monitoring/prometheus/prometheus.yml infra/docker/frontend.prod.conf
+            sha256sum docker-compose.prod.yml infra/monitoring/prometheus/prometheus.yml infra/docker/frontend.prod.conf infra/tempo/tempo.yml
 
       - name: Deploy to VPS
         uses: appleboy/ssh-action@v1.2.2
@@ -82,7 +82,7 @@ jobs:
             docker compose \
               --env-file .env.prod \
               -f docker-compose.prod.yml \
-              up -d --force-recreate --no-deps frontend prometheus
+              up -d --force-recreate --no-deps frontend prometheus grafana tempo
 
             echo "=== Cleanup ==="
 

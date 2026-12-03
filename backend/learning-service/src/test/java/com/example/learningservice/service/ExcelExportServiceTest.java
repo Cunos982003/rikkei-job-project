@@ -4,115 +4,111 @@ import com.example.learningservice.model.dto.response.staff.CandidateInfoDto;
 import com.example.learningservice.model.dto.response.staff.EnrollmentProgressDto;
 import com.example.learningservice.model.dto.response.staff.MissingSkillDto;
 import com.example.learningservice.model.dto.response.staff.UpskillingCandidateDto;
-import org.junit.jupiter.api.DisplayName;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ExcelExportServiceTest {
 
-    private final ExcelExportService excelExportService = new ExcelExportService();
+    private final ExcelExportService service = new ExcelExportService();
 
     @Test
-    @DisplayName("Sinh tệp .xlsx hợp lệ chứa đúng dữ liệu ứng viên và thoát ký tự XML an toàn")
-    void exportUpskillingCandidates_generatesValidXlsxZipWithData() throws Exception {
-        UpskillingCandidateDto candidate = UpskillingCandidateDto.builder()
+    void exportsValidXlsxWithHeadersAndVietnameseContent() throws Exception {
+        UpskillingCandidateDto candidate = sampleCandidate(1);
+
+        byte[] bytes = service.exportUpskillingCandidates(List.of(candidate));
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            Sheet sheet = wb.getSheet("Dao tao bo sung");
+            assertThat(sheet).isNotNull();
+            assertThat(sheet.getPhysicalNumberOfRows()).isEqualTo(2);
+
+            Row header = sheet.getRow(0);
+            assertThat(header.getCell(0).getStringCellValue()).isEqualTo("STT");
+            assertThat(header.getCell(1).getStringCellValue()).isEqualTo("Họ và tên");
+            assertThat(header.getCell(10).getStringCellValue()).isEqualTo("Trạng thái");
+
+            Row row = sheet.getRow(1);
+            assertThat(row.getCell(0).getNumericCellValue()).isEqualTo(1.0);
+            assertThat(row.getCell(1).getStringCellValue()).isEqualTo("Nguyễn Văn An 1");
+            assertThat(row.getCell(4).getStringCellValue()).isEqualTo("RA-JAVA-2026");
+            assertThat(row.getCell(7).getStringCellValue()).contains("Java Core");
+            assertThat(row.getCell(8).getStringCellValue()).contains("Spring Boot nâng cao");
+            assertThat(row.getCell(9).getNumericCellValue()).isEqualTo(75.5);
+            assertThat(row.getCell(10).getStringCellValue()).isEqualTo("Đang học");
+        }
+    }
+
+    @Test
+    void streams10000CandidatesUsingSxssfWithoutOom() throws Exception {
+        int count = 10_000;
+        List<UpskillingCandidateDto> candidates = new ArrayList<>(count);
+        for (int i = 1; i <= count; i++) {
+            candidates.add(sampleCandidate(i));
+        }
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        service.exportUpskillingCandidates(candidates, out);
+        byte[] bytes = out.toByteArray();
+
+        assertThat(bytes).isNotEmpty();
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            Sheet sheet = wb.getSheet("Dao tao bo sung");
+            assertThat(sheet).isNotNull();
+            assertThat(sheet.getLastRowNum()).isEqualTo(count);
+            assertThat(sheet.getRow(1).getCell(1).getStringCellValue()).isEqualTo("Nguyễn Văn An 1");
+            assertThat(sheet.getRow(count).getCell(0).getNumericCellValue()).isEqualTo(10_000.0);
+            assertThat(sheet.getRow(count).getCell(1).getStringCellValue()).isEqualTo("Nguyễn Văn An 10000");
+        }
+    }
+
+    @Test
+    void handlesNullAndEmptyCandidateListsGracefully() throws Exception {
+        byte[] bytes = service.exportUpskillingCandidates(null);
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            Sheet sheet = wb.getSheet("Dao tao bo sung");
+            assertThat(sheet).isNotNull();
+            assertThat(sheet.getPhysicalNumberOfRows()).isEqualTo(1);
+        }
+    }
+
+    private UpskillingCandidateDto sampleCandidate(int index) {
+        return UpskillingCandidateDto.builder()
                 .candidate(CandidateInfoDto.builder()
                         .userId(UUID.randomUUID())
-                        .fullName("Nguyễn Văn An & Cộng sự")
-                        .email("an.nv@rikkeijobs.test")
-                        .phone("0912345600")
+                        .fullName("Nguyễn Văn An " + index)
+                        .email("candidate" + index + "@rikkeijobs.test")
+                        .phone("0912345678")
                         .build())
                 .classCode("RA-JAVA-2026")
                 .courseName("Khóa đào tạo Kỹ sư Phần mềm Java")
                 .target("Java Backend Fresher")
-                .missingSkills(List.of(
-                        MissingSkillDto.builder()
-                                .skillId("JAVA_CORE")
-                                .skillName("Java Core")
-                                .required(80)
-                                .current(55)
-                                .gap(25)
-                                .priority("HIGH")
-                                .build()
-                ))
-                .enrollments(List.of(
-                        EnrollmentProgressDto.builder()
-                                .course("Lập trình Spring Boot nâng cao & Microservices")
-                                .progress(new BigDecimal("100.00"))
-                                .score(new BigDecimal("85.00"))
-                                .status("COMPLETED")
-                                .build()
-                ))
+                .missingSkills(List.of(MissingSkillDto.builder()
+                        .skillId("JAVA_CORE")
+                        .skillName("Java Core")
+                        .required(80)
+                        .current(60)
+                        .gap(20)
+                        .build()))
+                .enrollments(List.of(EnrollmentProgressDto.builder()
+                        .course("Spring Boot nâng cao")
+                        .progress(new BigDecimal("50"))
+                        .score(new BigDecimal("8.5"))
+                        .status("IN_PROGRESS")
+                        .build()))
                 .readiness(75.5)
                 .status("IN_PROGRESS")
                 .build();
-
-        byte[] xlsxBytes = excelExportService.exportUpskillingCandidates(List.of(candidate));
-
-        assertThat(xlsxBytes).isNotNull();
-        assertThat(xlsxBytes.length).isGreaterThan(500);
-        // Magic bytes của file ZIP / XLSX: PK\u0003\u0004
-        assertThat(xlsxBytes[0]).isEqualTo((byte) 'P');
-        assertThat(xlsxBytes[1]).isEqualTo((byte) 'K');
-
-        Map<String, String> entries = new HashMap<>();
-        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(xlsxBytes))) {
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
-                String content = new String(zis.readAllBytes(), StandardCharsets.UTF_8);
-                entries.put(entry.getName(), content);
-            }
-        }
-
-        assertThat(entries).containsKeys(
-                "[Content_Types].xml",
-                "_rels/.rels",
-                "xl/workbook.xml",
-                "xl/_rels/workbook.xml.rels",
-                "xl/styles.xml",
-                "xl/worksheets/sheet1.xml"
-        );
-
-        String sheet1 = entries.get("xl/worksheets/sheet1.xml");
-        assertThat(sheet1).contains("Nguyễn Văn An &amp; Cộng sự");
-        assertThat(sheet1).contains("RA-JAVA-2026");
-        assertThat(sheet1).contains("Java Core (thiếu 25đ)");
-        assertThat(sheet1).contains("75.5");
-        assertThat(sheet1).contains("Đang học");
-    }
-
-    @Test
-    @DisplayName("Xuất Excel khi danh sách rỗng vẫn sinh tệp .xlsx hợp lệ có dòng tiêu đề")
-    void exportUpskillingCandidates_emptyList_generatesValidXlsxWithHeaders() throws Exception {
-        byte[] xlsxBytes = excelExportService.exportUpskillingCandidates(List.of());
-
-        assertThat(xlsxBytes).isNotNull();
-        assertThat(xlsxBytes[0]).isEqualTo((byte) 'P');
-        assertThat(xlsxBytes[1]).isEqualTo((byte) 'K');
-
-        String sheet1 = null;
-        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(xlsxBytes))) {
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
-                if ("xl/worksheets/sheet1.xml".equals(entry.getName())) {
-                    sheet1 = new String(zis.readAllBytes(), StandardCharsets.UTF_8);
-                }
-            }
-        }
-
-        assertThat(sheet1).isNotNull();
-        assertThat(sheet1).contains("Họ và tên");
-        assertThat(sheet1).contains("Mã lớp");
     }
 }

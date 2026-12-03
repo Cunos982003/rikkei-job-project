@@ -2,11 +2,15 @@ import { useState, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, CheckCircle2, XCircle, Search } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/common/Button";
 import { Card, CardContent } from "@/components/common/Card";
 import { Badge } from "@/components/common/Badge";
 import { Modal } from "@/components/common/Modal";
 import { Input } from "@/components/common/Input";
+import { Skeleton } from "@/components/feedback/Skeleton";
+import { EmptyState } from "@/components/feedback/EmptyState";
+import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { contactApi, type ContactRequest, type ContactRequestStatus } from "@/api/endpoints/contact.api";
 
 const STATUS_BADGE: Record<ContactRequestStatus, { label: string; variant: "default" | "primary" | "warning" | "danger" | "verified" }> = {
@@ -28,7 +32,7 @@ export function StaffContactRequestsPage() {
   const [page, setPage] = useState(() => parseInt(searchParams.get("page") || "0", 10));
   const pageSize = 10;
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["staff", "contact-requests", statusFilter, searchQuery, page],
     queryFn: () => contactApi.getContactRequests(statusFilter || undefined),
     staleTime: 30_000,
@@ -47,27 +51,46 @@ export function StaffContactRequestsPage() {
     );
   }, [requests, searchQuery]);
 
+  const [rejectModal, setRejectModal] = useState<{ id: string; reason: string } | null>(null);
+  const [rejectError, setRejectError] = useState("");
+
   const approveMutation = useMutation({
     mutationFn: (id: string) => contactApi.approveContactRequest(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] }),
+    onSuccess: () => {
+      toast.success("Đã duyệt yêu cầu mở khóa liên hệ");
+      queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] });
+    },
   });
 
   const rejectMutation = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => contactApi.rejectContactRequest(id, reason),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] }),
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      contactApi.rejectContactRequest(id, reason),
+    onSuccess: () => {
+      toast.success("Đã từ chối yêu cầu mở khóa liên hệ");
+      setRejectModal(null);
+      setRejectError("");
+      queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] });
+    },
   });
-
-  const [rejectModal, setRejectModal] = useState<{ id: string; reason: string } | null>(null);
 
   const handleApprove = (id: string) => {
     if (confirm("Duyệt yêu cầu này?")) approveMutation.mutate(id);
   };
 
-  const handleReject = (id: string) => setRejectModal({ id, reason: "" });
+  const handleReject = (id: string) => {
+    setRejectError("");
+    setRejectModal({ id, reason: "" });
+  };
 
   const confirmReject = () => {
-    if (rejectModal) rejectMutation.mutate({ id: rejectModal.id, reason: rejectModal.reason });
-    setRejectModal(null);
+    if (!rejectModal) return;
+    const reason = rejectModal.reason.trim();
+    if (!reason) {
+      setRejectError("Vui lòng nhập lý do từ chối yêu cầu.");
+      return;
+    }
+    setRejectError("");
+    rejectMutation.mutate({ id: rejectModal.id, reason });
   };
 
   // Update URL when filters change
@@ -97,12 +120,12 @@ export function StaffContactRequestsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold">Quản lý yêu cầu mở liên hệ</h1>
           <p className="text-sm text-muted">Duyệt/từ chối yêu cầu của HR xem liên hệ ứng viên</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] })}>
+        <Button variant="outline" size="sm" className="self-start sm:self-auto" onClick={() => queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] })}>
           <RefreshCw className="h-3.5 w-3.5" /> Làm mới
         </Button>
       </div>
@@ -133,9 +156,41 @@ export function StaffContactRequestsPage() {
           </div>
 
           {isLoading ? (
-            <div className="flex items-center justify-center py-12">Đang tải...</div>
+            <div className="space-y-3 py-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full" />
+              ))}
+            </div>
+          ) : isError ? (
+            <ListErrorState
+              title="Không thể tải danh sách yêu cầu liên hệ"
+              message="Vui lòng kiểm tra kết nối máy chủ và thử lại."
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+            />
           ) : paginatedRequests.length === 0 ? (
-            <p className="text-center text-muted py-8">Không có yêu cầu nào</p>
+            <EmptyState
+              title="Không có yêu cầu liên hệ nào"
+              description={
+                statusFilter || searchQuery
+                  ? "Không tìm thấy yêu cầu phù hợp với bộ lọc hiện tại."
+                  : "Hiện chưa có yêu cầu mở khóa liên hệ nào từ doanh nghiệp."
+              }
+              action={
+                statusFilter || searchQuery ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setStatusFilter("");
+                      setSearchQuery("");
+                    }}
+                  >
+                    Xóa bộ lọc
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -208,19 +263,60 @@ export function StaffContactRequestsPage() {
       </Card>
 
       {/* Reject Modal */}
-      <Modal isOpen={!!rejectModal} onClose={() => setRejectModal(null)} title="Từ chối yêu cầu" size="md">
+      <Modal
+        isOpen={!!rejectModal}
+        onClose={() => {
+          if (!rejectMutation.isPending) {
+            setRejectModal(null);
+            setRejectError("");
+          }
+        }}
+        closeOnOverlayClick={!rejectMutation.isPending}
+        title="Từ chối yêu cầu"
+        size="md"
+      >
         <div className="space-y-4">
-          <p className="text-sm">Nhập lý do từ chối:</p>
-          <textarea
-            value={rejectModal?.reason || ""}
-            onChange={(e) => setRejectModal({ ...rejectModal!, reason: e.target.value })}
-            placeholder="Lý do từ chối..."
-            rows={3}
-            className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted transition-colors outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 resize-none"
-          />
+          <div className="space-y-1.5">
+            <label htmlFor="reject-contact-reason" className="block text-sm font-medium text-foreground">
+              Lý do từ chối <span className="text-danger">*</span>
+            </label>
+            <textarea
+              id="reject-contact-reason"
+              value={rejectModal?.reason || ""}
+              disabled={rejectMutation.isPending}
+              onChange={(e) => {
+                setRejectModal({ ...rejectModal!, reason: e.target.value });
+                if (rejectError) setRejectError("");
+              }}
+              placeholder="Nhập lý do từ chối..."
+              rows={3}
+              aria-invalid={rejectError ? true : undefined}
+              className={`w-full rounded-lg border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted transition-colors outline-none focus:ring-2 resize-none ${
+                rejectError
+                  ? "border-danger focus:border-danger focus:ring-danger/20"
+                  : "border-border focus:border-primary focus:ring-primary/20"
+              }`}
+            />
+            {rejectError && (
+              <p className="text-xs text-danger font-medium" role="alert">
+                {rejectError}
+              </p>
+            )}
+          </div>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setRejectModal(null)}>Hủy</Button>
-            <Button variant="danger" onClick={confirmReject} isLoading={rejectMutation.isPending}>Từ chối</Button>
+            <Button
+              variant="outline"
+              disabled={rejectMutation.isPending}
+              onClick={() => {
+                setRejectModal(null);
+                setRejectError("");
+              }}
+            >
+              Hủy
+            </Button>
+            <Button variant="danger" onClick={confirmReject} isLoading={rejectMutation.isPending}>
+              Từ chối
+            </Button>
           </div>
         </div>
       </Modal>

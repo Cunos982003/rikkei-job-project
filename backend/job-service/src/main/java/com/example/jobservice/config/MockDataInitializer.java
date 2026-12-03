@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
@@ -32,6 +33,7 @@ import java.util.*;
 
 @Component
 @Profile({ "local", "test" })
+@ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true")
 public class MockDataInitializer implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(MockDataInitializer.class);

@@ -4,6 +4,8 @@ import type { MentorEvaluation } from '@/api/types/evaluation';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { ListErrorState } from '@/components/feedback/ListErrorState';
 import { EvaluationDetailDialog } from '../EvaluationDetailDialog';
 import { ChevronRight, Calendar, UserCircle2 } from 'lucide-react';
 
@@ -11,7 +13,7 @@ const CONTEXT_LABEL: Record<string, string> = { INTERNSHIP: 'Thực tập', INTE
 function formatDate(iso: string): string { return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' }).format(new Date(iso)); }
 
 export function MentorEvaluationsBlock({ userId }: { userId: string | undefined }) {
-    const { data, isLoading, isError } = useProfileEvaluations(userId);
+    const { data, isLoading, isError, refetch, isFetching } = useProfileEvaluations(userId);
     const [selected, setSelected] = useState<MentorEvaluation | null>(null);
 
     return (
@@ -25,8 +27,22 @@ export function MentorEvaluationsBlock({ userId }: { userId: string | undefined 
                 </CardHeader>
                 <CardContent className="p-4 space-y-3 bg-gray-50/50">
                     {isLoading && <div className="space-y-3"><Skeleton className="h-20 w-full rounded-xl" /><Skeleton className="h-20 w-full rounded-xl" /></div>}
-                    {isError && <p className="text-sm text-red-500 font-medium text-center py-4">Không tải được đánh giá.</p>}
-                    {data && data.length === 0 && <p className="text-sm text-gray-500 text-center py-6 italic">Chưa có đánh giá nào.</p>}
+                    {isError && (
+                        <ListErrorState
+                            title="Không tải được đánh giá từ Mentor"
+                            message="Vui lòng kiểm tra kết nối máy chủ rồi thử lại."
+                            onRetry={() => void refetch()}
+                            isRetrying={isFetching}
+                            className="bg-white"
+                        />
+                    )}
+                    {!isError && data && data.length === 0 && (
+                        <EmptyState
+                            icon={<UserCircle2 className="w-6 h-6" />}
+                            title="Chưa có đánh giá nào"
+                            description="Đánh giá của Mentor qua quá trình thực tập hoặc phỏng vấn sẽ hiển thị tại đây."
+                        />
+                    )}
 
                     {data?.map((e) => (
                         <button key={e.id} type="button" onClick={() => setSelected(e)}

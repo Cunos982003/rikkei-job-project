@@ -4,8 +4,36 @@
 --   - 40 ứng viên trong 02_seed_profile_db.sql
 --   - 40 cv_id trong 04_seed_recruitment_db.sql & 16 cv_id trong 07_seed_ai_db.sql (cv_reviews)
 --   - 7 cv_id bổ sung trong ut06_interview_scheduling_seed.sql (2) và ut07_offer_seed.sql (5)
--- Yêu cầu: Đã chạy V8__hs04_cv_generation.sql, V9__hs04_cv_schema_update.sql và 02_seed_profile_db.sql
+-- Yêu cầu: Đã chạy 02_seed_profile_db.sql (skill_scores cho các section SKILLS)
 -- =============================================================================
+
+CREATE TABLE IF NOT EXISTS cvs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    target_position VARCHAR(200),
+    template VARCHAR(50) NOT NULL DEFAULT 'RIKKEI_STANDARD',
+    public_token VARCHAR(64) NOT NULL UNIQUE,
+    is_public BOOLEAN NOT NULL DEFAULT false,
+    pdf_url VARCHAR(500),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp()
+);
+
+CREATE TABLE IF NOT EXISTS cv_sections (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    cv_id UUID NOT NULL REFERENCES cvs(id) ON DELETE CASCADE,
+    section_type VARCHAR(50) NOT NULL CHECK (section_type IN ('SUMMARY','SKILLS','EDUCATION','PROJECTS','CERTIFICATES','INTERNSHIP')),
+    item_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    included BOOLEAN NOT NULL DEFAULT true,
+    sort_order INT NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_cvs_user_id ON cvs(user_id);
+CREATE INDEX IF NOT EXISTS idx_cvs_public_token ON cvs(public_token);
+CREATE INDEX IF NOT EXISTS idx_cv_sections_cv_id ON cv_sections(cv_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cv_sections_cv_type ON cv_sections(cv_id, section_type);
+CREATE INDEX IF NOT EXISTS idx_cv_sections_item_ids ON cv_sections USING GIN (item_ids);
 
 -- 1. Bảng cvs (47 bản ghi: 40 CV chính + 7 CV cho UT-06/UT-07)
 INSERT INTO cvs (id, user_id, title, target_position, template, public_token, is_public, pdf_url, created_at, updated_at) VALUES

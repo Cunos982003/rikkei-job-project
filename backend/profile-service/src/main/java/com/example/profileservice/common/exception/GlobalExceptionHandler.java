@@ -4,12 +4,15 @@ import com.example.profileservice.client.LmsClient;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.exception.ResourceNotFoundException;
 import com.example.profileservice.service.InvalidTransitionException;
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 import java.util.List;
 import java.util.Map;
@@ -38,6 +41,49 @@ public class GlobalExceptionHandler {
         );
 
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+    }
+
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ApiResponse<Map<String, List<Map<String, String>>>>> handleMethodValidation(
+            HandlerMethodValidationException ex) {
+        List<Map<String, String>> fieldErrors = ex.getAllErrors().stream()
+                .map(err -> {
+                    String msg = err.getDefaultMessage() != null ? err.getDefaultMessage() : "Dữ liệu không hợp lệ";
+                    String field = (err instanceof org.springframework.validation.FieldError fe) ? fe.getField() : "request";
+                    return Map.of("field", field, "message", msg);
+                })
+                .toList();
+
+        String topMessage = fieldErrors.isEmpty()
+                ? "Dữ liệu nhập vào không hợp lệ, vui lòng kiểm tra lại"
+                : fieldErrors.get(0).get("message");
+
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(HttpStatus.BAD_REQUEST, topMessage, Map.of("errors", fieldErrors)));
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ApiResponse<Map<String, List<Map<String, String>>>>> handleConstraintViolation(
+            ConstraintViolationException ex) {
+        List<Map<String, String>> fieldErrors = ex.getConstraintViolations().stream()
+                .map(v -> Map.of(
+                        "field", v.getPropertyPath() != null ? v.getPropertyPath().toString() : "request",
+                        "message", v.getMessage() != null ? v.getMessage() : "Dữ liệu không hợp lệ"
+                ))
+                .toList();
+
+        String topMessage = fieldErrors.isEmpty()
+                ? "Dữ liệu nhập vào không hợp lệ, vui lòng kiểm tra lại"
+                : fieldErrors.get(0).get("message");
+
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(HttpStatus.BAD_REQUEST, topMessage, Map.of("errors", fieldErrors)));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Nội dung yêu cầu không hợp lệ hoặc sai định dạng JSON"));
     }
 
     @ExceptionHandler(InvalidTransitionException.class)

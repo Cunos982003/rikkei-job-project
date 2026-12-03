@@ -73,6 +73,15 @@ public class TraceContextFilter extends OncePerRequestFilter {
         } finally {
             try {
                 long durationMs = System.currentTimeMillis() - startTime;
+                if (MDC.get("traceId") == null) {
+                    MDC.put("traceId", traceId);
+                }
+                if (MDC.get("spanId") == null) {
+                    MDC.put("spanId", spanId);
+                }
+                if (MDC.get("service") == null) {
+                    MDC.put("service", serviceName != null ? serviceName : "unknown-service");
+                }
                 MDC.put("status", String.valueOf(response.getStatus()));
                 MDC.put("durationMs", String.valueOf(durationMs));
 
@@ -93,6 +102,10 @@ public class TraceContextFilter extends OncePerRequestFilter {
     }
 
     private String resolveTraceId(HttpServletRequest request) {
+        String traceparent = request.getHeader(TRACEPARENT_HEADER);
+        if (traceparent != null && traceparent.startsWith("00-") && traceparent.length() >= 35) {
+            return traceparent.substring(3, 35);
+        }
         String correlationId = request.getHeader(CORRELATION_ID_HEADER);
         if (correlationId != null && !correlationId.isBlank()) {
             return correlationId.trim();
@@ -105,11 +118,7 @@ public class TraceContextFilter extends OncePerRequestFilter {
         if (requestId != null && !requestId.isBlank()) {
             return requestId.trim();
         }
-        String traceparent = request.getHeader(TRACEPARENT_HEADER);
-        if (traceparent != null && traceparent.startsWith("00-") && traceparent.length() >= 35) {
-            return traceparent.substring(3, 35);
-        }
-        return UUID.randomUUID().toString();
+        return UUID.randomUUID().toString().replace("-", "");
     }
 
     private String resolveUserId(HttpServletRequest request) {

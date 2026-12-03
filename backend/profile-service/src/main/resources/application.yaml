@@ -19,7 +19,6 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:123}
     driver-class-name: org.postgresql.Driver
   jpa:
-    database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
       ddl-auto: none
     open-in-view: false
@@ -55,6 +54,9 @@ app:
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:28800}
+  sync:
+    nightly-cron: ${APP_SYNC_NIGHTLY_CRON:0 0 1 * * ?}
+    nightly-enabled: ${APP_SYNC_NIGHTLY_ENABLED:true}
   lms:
     base-url: ${LMS_BASE_URL:http://localhost:9000}
     service-key: ${LMS_SERVICE_KEY:dev-key}
@@ -70,6 +72,7 @@ app:
     bucket: ${MINIO_BUCKET:portfolio}
     region: ${MINIO_REGION:us-east-1}
     secure: ${MINIO_SECURE:false}
+    verify-bucket-on-startup: ${MINIO_VERIFY_BUCKET_ON_STARTUP:false}
 
 management:
   endpoints:
@@ -97,8 +100,15 @@ management:
     sampling:
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:1.0}
   otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
     tracing:
-      endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}}
+      export:
+        otlp:
+          enabled: ${OTEL_TRACING_EXPORT_ENABLED:false}
+          endpoint: ${MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT:${MANAGEMENT_OTLP_TRACING_ENDPOINT:${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}}}
 ---
 spring:
   config:
@@ -108,6 +118,11 @@ management:
   tracing:
     sampling:
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.1}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          enabled: ${OTEL_TRACING_EXPORT_ENABLED:true}
 
 springdoc:
   api-docs:
