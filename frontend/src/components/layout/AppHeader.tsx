@@ -33,6 +33,7 @@ import {
   Users,
   Mail,
   Send,
+  BarChart3,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -456,6 +457,13 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: Award,
             badge: "DG-03",
           },
+          {
+            title: "Cấu hình AI",
+            description: "Quản lý provider, model mặc định và hạn mức sử dụng AI",
+            path: "/admin/ai-config",
+            icon: Sparkles,
+            badge: "AI-05",
+          },
         ],
       },
       {
@@ -475,6 +483,13 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Truy vết toàn bộ thao tác hệ thống append-only",
             path: "/admin/audit-logs",
             icon: ShieldCheck,
+          },
+          {
+            title: "Nhật ký AI",
+            description: "Theo dõi chi phí, độ trễ và lịch sử gọi AI đã ẩn danh PII",
+            path: "/admin/ai-logs",
+            icon: BarChart3,
+            badge: "AI-05",
           },
         ],
       },
