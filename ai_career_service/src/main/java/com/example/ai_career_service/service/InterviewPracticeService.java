@@ -1,5 +1,6 @@
 package com.example.ai_career_service.service;
 
+import com.example.ai_career_service.dto.chat.AiQuotaResponse;
 import com.example.ai_career_service.dto.interview.InterviewPracticeResponse;
 import com.example.ai_career_service.dto.interview.PracticeQuestionResponse;
 import com.example.ai_career_service.enums.AiFeature;
@@ -16,6 +17,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -47,11 +51,35 @@ public class InterviewPracticeService {
     @Value("${app.integrations.job-service-url:http://localhost:8085}")
     private String jobServiceUrl;
 
-    @Value("${app.ai.practice-max-per-user:10}")
-    private int maxPracticesPerUser = 10;
+    @Value("${app.ai.practice-max-per-user:50}")
+    private int maxPracticesPerUser = 50;
+
+    @Value("${app.ai.practice-daily-limit:5}")
+    private int dailyPracticeLimit = 5;
+
+    @Value("${app.ai.timezone:Asia/Ho_Chi_Minh}")
+    private String timezone = "Asia/Ho_Chi_Minh";
 
     @Transactional
     public InterviewPracticeResponse createPractice(UUID userId, UUID jobId) {
+        ZoneId zone = ZoneId.of(timezone != null && !timezone.isBlank() ? timezone : "Asia/Ho_Chi_Minh");
+        LocalDate today = LocalDate.now(zone);
+        Instant startOfToday = today.atStartOfDay(zone).toInstant();
+        int effectiveDailyLimit = Math.max(1, dailyPracticeLimit);
+        long todayCount = practiceRepository.countByUserIdAndCreatedAtGreaterThanEqual(userId, startOfToday);
+        if (todayCount >= effectiveDailyLimit) {
+            ZonedDateTime resetTime = today.plusDays(1).atStartOfDay(zone);
+            AiQuotaResponse quota = new AiQuotaResponse(
+                    (int) todayCount,
+                    effectiveDailyLimit,
+                    0,
+                    resetTime.toOffsetDateTime().toString());
+            throw new QuotaExceededException(
+                    "Bạn đã tạo tối đa " + effectiveDailyLimit + " buổi luyện phỏng vấn hôm nay. Vui lòng quay lại sau khi đặt lại lúc "
+                            + quota.resetAt() + ".",
+                    quota);
+        }
+
         int effectiveLimit = Math.max(1, maxPracticesPerUser);
         if (practiceRepository.countByUserId(userId) >= effectiveLimit) {
             throw new ResponseStatusException(
@@ -261,7 +289,7 @@ public class InterviewPracticeService {
     private JsonNode callAiWithRetry(UUID userId, String systemPrompt, String userPrompt, boolean expectArray) {
         String rawResponse = null;
         try {
-            rawResponse = aiGatewayService.execute(userId, AiFeature.PRACTICE, systemPrompt, userPrompt).content();
+            rawResponse = aiGatewayService.execute(userId, AiFeature.PRACTICE, systemPrompt, userPrompt, null, false).content();
             return parseJson(rawResponse, expectArray);
         } catch (AiDisabledException | QuotaExceededException | PromptInjectionException ex) {
             throw ex;
@@ -269,7 +297,7 @@ public class InterviewPracticeService {
             log.warn("AI response parsing failed on first attempt: {}. Retrying once with explicit instruction...", firstError.getMessage());
             try {
                 String retrySystemPrompt = systemPrompt + "\nLƯU Ý: Lần trước định dạng sai. Chỉ trả về chuỗi JSON thô hợp lệ, không thêm bất kỳ văn bản nào khác.";
-                rawResponse = aiGatewayService.execute(userId, AiFeature.PRACTICE, retrySystemPrompt, userPrompt).content();
+                rawResponse = aiGatewayService.execute(userId, AiFeature.PRACTICE, retrySystemPrompt, userPrompt, null, false).content();
                 return parseJson(rawResponse, expectArray);
             } catch (AiDisabledException | QuotaExceededException | PromptInjectionException ex) {
                 throw ex;

@@ -2,7 +2,9 @@ package com.example.ai_career_service.service;
 
 import com.example.ai_career_service.dto.chat.AiQuotaResponse;
 import com.example.ai_career_service.exception.QuotaExceededException;
+import com.example.ai_career_service.model.AiDraftUsage;
 import com.example.ai_career_service.model.AiUsage;
+import com.example.ai_career_service.repository.AiDraftUsageRepository;
 import com.example.ai_career_service.repository.AiUsageRepository;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -22,8 +24,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class AiUsageService {
 
     private final AiUsageRepository aiUsageRepository;
+    private final AiDraftUsageRepository aiDraftUsageRepository;
     private final AiConfigService aiConfigService;
     private final int defaultDailyLimit;
+    private final int draftDailyLimit;
     private final ZoneId zoneId;
     private final Clock clock;
     private final TransactionTemplate requiresNewTx;
@@ -32,33 +36,41 @@ public class AiUsageService {
     @Autowired
     public AiUsageService(
             AiUsageRepository aiUsageRepository,
+            AiDraftUsageRepository aiDraftUsageRepository,
             AiConfigService aiConfigService,
             PlatformTransactionManager transactionManager,
             @Value("${app.ai.daily-limit:30}") int dailyLimit,
+            @Value("${app.ai.draft-daily-limit:30}") int draftDailyLimit,
             @Value("${app.ai.timezone:Asia/Ho_Chi_Minh}") String timezone) {
         this(
                 aiUsageRepository,
+                aiDraftUsageRepository,
                 aiConfigService,
                 transactionManager,
                 dailyLimit,
+                draftDailyLimit,
                 ZoneId.of(timezone),
                 Clock.system(ZoneId.of(timezone)));
     }
 
     AiUsageService(AiUsageRepository aiUsageRepository, int dailyLimit, ZoneId zoneId, Clock clock) {
-        this(aiUsageRepository, null, null, dailyLimit, zoneId, clock);
+        this(aiUsageRepository, null, null, null, dailyLimit, dailyLimit, zoneId, clock);
     }
 
     AiUsageService(
             AiUsageRepository aiUsageRepository,
+            AiDraftUsageRepository aiDraftUsageRepository,
             AiConfigService aiConfigService,
             PlatformTransactionManager transactionManager,
             int dailyLimit,
+            int draftDailyLimit,
             ZoneId zoneId,
             Clock clock) {
         this.aiUsageRepository = aiUsageRepository;
+        this.aiDraftUsageRepository = aiDraftUsageRepository;
         this.aiConfigService = aiConfigService;
         this.defaultDailyLimit = Math.max(1, dailyLimit);
+        this.draftDailyLimit = Math.max(1, draftDailyLimit);
         this.zoneId = zoneId;
         this.clock = clock;
         if (transactionManager != null) {
@@ -94,6 +106,19 @@ public class AiUsageService {
         }
     }
 
+    public AiQuotaResponse consumeDraftQuota(UUID userId) {
+        if (aiDraftUsageRepository == null) {
+            return toResponse(0, draftDailyLimit, LocalDate.now(clock));
+        }
+        Object lock = userLocks.computeIfAbsent(userId, k -> new Object());
+        synchronized (lock) {
+            if (requiresNewTx != null) {
+                return requiresNewTx.execute(status -> doConsumeDraftQuota(userId));
+            }
+            return doConsumeDraftQuota(userId);
+        }
+    }
+
     private AiQuotaResponse doConsumeQuota(UUID userId, Integer limitOverride) {
         int effectiveLimit = resolveDailyLimit(limitOverride);
         LocalDate today = LocalDate.now(clock);
@@ -111,6 +136,24 @@ public class AiUsageService {
         usage.setCount(usage.getCount() + 1);
         aiUsageRepository.save(usage);
         return toResponse(usage.getCount(), effectiveLimit, today);
+    }
+
+    private AiQuotaResponse doConsumeDraftQuota(UUID userId) {
+        LocalDate today = LocalDate.now(clock);
+        AiDraftUsage usage = aiDraftUsageRepository.findByIdUserIdAndIdDate(userId, today)
+                .orElseGet(() -> new AiDraftUsage(userId, today, 0));
+
+        if (usage.getCount() >= draftDailyLimit) {
+            AiQuotaResponse quota = toResponse(usage.getCount(), draftDailyLimit, today);
+            throw new QuotaExceededException(
+                    "Bạn đã sử dụng hết " + draftDailyLimit + " lượt viết CV bằng AI hôm nay. Vui lòng quay lại sau khi đặt lại lúc "
+                            + quota.resetAt() + ".",
+                    quota);
+        }
+
+        usage.setCount(usage.getCount() + 1);
+        aiDraftUsageRepository.save(usage);
+        return toResponse(usage.getCount(), draftDailyLimit, today);
     }
 
     private int resolveDailyLimit(Integer limitOverride) {

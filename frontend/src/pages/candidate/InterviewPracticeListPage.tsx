@@ -29,7 +29,7 @@ import { ListErrorState } from "../../components/feedback/ListErrorState";
 
 const MAX_STORED_PRACTICES = Math.max(
   1,
-  Number(import.meta.env.VITE_AI_PRACTICE_MAX_PER_USER || 10)
+  Number(import.meta.env.VITE_AI_PRACTICE_MAX_PER_USER || 50)
 );
 
 export const InterviewPracticeListPage: React.FC = () => {
