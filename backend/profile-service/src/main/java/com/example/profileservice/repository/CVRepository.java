@@ -32,4 +32,18 @@ public interface CVRepository extends JpaRepository<CV, UUID> {
 
     @Query("SELECT DISTINCT c FROM CV c LEFT JOIN FETCH c.sections s WHERE c.id = :cvId")
     Optional<CV> findByIdWithSections(@Param("cvId") UUID cvId);
+
+    /**
+     * Find CV by ID and userId. Returns empty if not found or not owned by user.
+     * Prevents user enumeration - both "not found" and "not owned" return empty.
+     */
+    @Query("SELECT DISTINCT c FROM CV c LEFT JOIN FETCH c.sections s WHERE c.id = :cvId AND c.userId = :userId")
+    Optional<CV> findByIdAndUserId(@Param("cvId") UUID cvId, @Param("userId") UUID userId);
+
+    /**
+     * Find maximum sortOrder for sections in a CV.
+     * Used to assign sortOrder to new sections (max + 1).
+     */
+    @Query("SELECT MAX(s.sortOrder) FROM CVSection s WHERE s.cv.id = :cvId")
+    Optional<Integer> findMaxSortOrderByCvId(@Param("cvId") UUID cvId);
 }

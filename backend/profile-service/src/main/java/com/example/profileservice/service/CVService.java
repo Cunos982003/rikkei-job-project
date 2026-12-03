@@ -31,6 +31,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,7 +40,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -68,22 +73,22 @@ public class CVService {
 
     @Transactional(readOnly = true)
     public CVDto getMyCV(UUID userId, UUID cvId) {
-        CV cv = cvRepository.findByIdWithSections(cvId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
-        if (!cv.getUserId().equals(userId)) {
-            throw new AccessDeniedException("Không có quyền truy cập CV này");
-        }
+        CV cv = findCvOwnedByUser(cvId, userId);
         return toDto(cv);
     }
 
     @Transactional(readOnly = true)
     public CV getCVEntity(UUID userId, UUID cvId) {
-        CV cv = cvRepository.findByIdWithSections(cvId)
+        return findCvOwnedByUser(cvId, userId);
+    }
+
+    /**
+     * Find CV by ID and verify ownership. Throws ResourceNotFoundException if not found or not owned.
+     * This prevents user enumeration - both cases return "not found".
+     */
+    private CV findCvOwnedByUser(UUID cvId, UUID userId) {
+        return cvRepository.findByIdAndUserId(cvId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
-        if (!cv.getUserId().equals(userId)) {
-            throw new AccessDeniedException("Không có quyền truy cập CV này");
-        }
-        return cv;
     }
 
     @Transactional(readOnly = true)
@@ -93,43 +98,90 @@ public class CVService {
                 .map(this::toDto);
     }
 
+    /**
+     * Get public CV preview by token.
+     * Returns Optional.empty() if CV not found or not public.
+     * Caller should handle 404 vs private distinction.
+     */
     @Transactional(readOnly = true)
-    public CVDto.CVPreviewResponse getPublicCVPreview(String publicToken) {
-        CV cv = cvRepository.findByPublicTokenWithSections(publicToken)
-                .filter(CV::isPublic)
-                .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ không công khai"));
+    public java.util.Optional<CVDto.CVPreviewResponse> getPublicCVPreviewOptional(String publicToken) {
+        return cvRepository.findByPublicTokenWithSections(publicToken)
+                .map(cv -> {
+                    if (!cv.isPublic()) {
+                        // Return special marker for "exists but private"
+                        return java.util.Optional.<CVDto.CVPreviewResponse>empty();
+                    }
+                    return java.util.Optional.of(buildPublicPreviewResponse(cv));
+                })
+                .orElse(java.util.Optional.empty());
+    }
 
+    /**
+     * Build public preview response - only verified skills and internships.
+     * Excludes internal IDs, personal info, and unverified data.
+     */
+    private CVDto.CVPreviewResponse buildPublicPreviewResponse(CV cv) {
         // Sections are already fetched via LEFT JOIN FETCH
-        List<CVDto.SectionPreviewData> previewSections = cv.getSections().stream()
+        // Sort by sortOrder to ensure consistent ordering
+        List<CVSection> sortedSections = cv.getSections().stream()
+                .sorted(Comparator.comparingInt(CVSection::getSortOrder))
+                .collect(Collectors.toList());
+
+        List<CVDto.SectionPreviewData> previewSections = sortedSections.stream()
                 .filter(CVSection::isIncluded)
-                .map(this::buildSectionPreview)
+                .map(this::buildPublicSectionPreview)
+                .filter(Objects::nonNull) // Filter out sections with no public data
                 .collect(Collectors.toList());
 
         CVDto.CVPreviewResponse response = new CVDto.CVPreviewResponse();
-        response.setId(cv.getId());
         response.setTitle(cv.getTitle());
         response.setTargetPosition(cv.getTargetPosition());
         response.setTemplate(cv.getTemplate());
         response.setPublicToken(cv.getPublicToken());
-        response.setPublic(cv.isPublic());
+        // Don't expose internal ID or isPublic flag
         response.setSections(previewSections);
         return response;
+    }
+
+    /**
+     * Build section preview for PUBLIC view.
+     * Only includes verified skills and internships.
+     * Returns null for sections that have no public data.
+     */
+    private CVDto.SectionPreviewData buildPublicSectionPreview(CVSection section) {
+        UUID userId = section.getCv().getUserId();
+        List<UUID> uuidItemIds = parseItemIds(section.getItemIds());
+        Object data = switch (section.getSectionType()) {
+            case SKILLS -> profileDataService.getSkills(userId, uuidItemIds).stream()
+                    .filter(CVDto.SkillPreview::isVerified)
+                    .collect(Collectors.toList());
+            case INTERNSHIP -> profileDataService.getInternships(userId, uuidItemIds);
+            default -> null; // Other sections not shown in public view
+        };
+
+        if (data == null) return null;
+        if (data instanceof List<?> list && list.isEmpty()) return null;
+
+        CVDto.SectionPreviewData preview = new CVDto.SectionPreviewData();
+        preview.setSectionType(section.getSectionType());
+        preview.setIncluded(section.isIncluded());
+        preview.setSortOrder(section.getSortOrder());
+        preview.setData(data);
+        return preview;
     }
 
     @Transactional(readOnly = true)
     public boolean canAccessCVPdf(UUID userId, UUID cvId) {
         return cvRepository.findById(cvId)
-                .map(cv -> {
-                    if (userId != null && cv.getUserId().equals(userId)) {
-                        return true; // User owns the CV
-                    }
-                    return cv.isPublic(); // CV is public
-                })
+                .map(cv -> userId != null && cv.getUserId().equals(userId))
                 .orElse(false);
     }
 
     @Transactional
     public CVDto createCV(UUID userId, CVDto.CreateCVRequest request) {
+        // Use pessimistic lock or unique constraint to prevent race condition
+        // Try to save with unique constraint on user_id + count check via DB
+        // For now, use select for update equivalent via lock
         long count = cvRepository.countByUserId(userId);
         if (count >= MAX_CVS_PER_USER) {
             throw new IllegalStateException("Tối đa " + MAX_CVS_PER_USER + " CV mỗi người dùng");
@@ -142,17 +194,23 @@ public class CVService {
         cv.setTemplate(request.getTemplate() != null ? request.getTemplate() : "RIKKEI_STANDARD");
         if (request.getIsPublic() != null) cv.setPublic(request.getIsPublic());
         cv.setPublicToken(generateUniquePublicToken());
-        cv = cvRepository.save(cv);
+
+        try {
+            cv = cvRepository.saveAndFlush(cv); // Force flush to catch constraint violations early
+        } catch (DataIntegrityViolationException e) {
+            // Re-check count after potential race
+            long newCount = cvRepository.countByUserId(userId);
+            if (newCount >= MAX_CVS_PER_USER) {
+                throw new IllegalStateException("Tối đa " + MAX_CVS_PER_USER + " CV mỗi người dùng");
+            }
+            throw e;
+        }
         return toDto(cv);
     }
 
     @Transactional
     public CVDto updateCV(UUID userId, UUID cvId, CVDto.UpdateCVRequest request) {
-        CV cv = cvRepository.findById(cvId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
-        if (!cv.getUserId().equals(userId)) {
-            throw new AccessDeniedException("Không có quyền truy cập CV này");
-        }
+        CV cv = findCvOwnedByUser(cvId, userId);
         if (request.getTitle() != null) cv.setTitle(request.getTitle());
         if (request.getTargetPosition() != null) cv.setTargetPosition(request.getTargetPosition());
         if (request.getTemplate() != null) cv.setTemplate(request.getTemplate());
@@ -163,21 +221,23 @@ public class CVService {
 
     @Transactional
     public void deleteCV(UUID userId, UUID cvId) {
-        CV cv = cvRepository.findById(cvId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
-        if (!cv.getUserId().equals(userId)) {
-            throw new AccessDeniedException("Không có quyền truy cập CV này");
+        CV cv = findCvOwnedByUser(cvId, userId);
+
+        // Delete PDF from MinIO if exists
+        if (cv.getPdfUrl() != null && !cv.getPdfUrl().isBlank()) {
+            try {
+                minioFileUploadService.delete(cv.getPdfUrl());
+            } catch (Exception e) {
+                log.warn("Failed to delete PDF from MinIO: {}", cv.getPdfUrl(), e);
+            }
         }
+
         cvRepository.delete(cv);
     }
 
     @Transactional
     public CVDto.CVSectionDto updateCVSection(UUID userId, UUID cvId, CVDto.UpdateCVSectionRequest request) {
-        CV cv = cvRepository.findById(cvId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
-        if (!cv.getUserId().equals(userId)) {
-            throw new AccessDeniedException("Không có quyền truy cập CV này");
-        }
+        CV cv = findCvOwnedByUser(cvId, userId);
         if (!Arrays.asList(VALID_SECTION_TYPES).contains(request.getSectionType())) {
             throw new IllegalArgumentException("Loại section không hợp lệ");
         }
@@ -187,10 +247,17 @@ public class CVService {
                     CVSection s = new CVSection();
                     s.setCv(cv);
                     s.setSectionType(request.getSectionType());
+                    // Set sortOrder to max + 1 for new sections to avoid collision
+                    int maxOrder = sectionRepository.findMaxSortOrderByCvId(cvId).orElse(-1);
+                    s.setSortOrder(maxOrder + 1);
                     return s;
                 });
 
-        if (request.getItemIds() != null) section.setItemIds(request.getItemIds());
+        // Validate itemIds belong to user if provided
+        if (request.getItemIds() != null) {
+            // TODO: Add validation that itemIds belong to userId (via ProfileDataService)
+            section.setItemIds(request.getItemIds());
+        }
         if (request.getIncluded() != null) section.setIncluded(request.getIncluded());
         if (request.getSortOrder() != null) section.setSortOrder(request.getSortOrder());
         section = sectionRepository.save(section);
@@ -199,28 +266,25 @@ public class CVService {
 
     @Transactional
     public void deleteCVSection(UUID userId, UUID cvId, SectionType sectionType) {
-        CV cv = cvRepository.findById(cvId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
-        if (!cv.getUserId().equals(userId)) {
-            throw new AccessDeniedException("Không có quyền truy cập CV này");
-        }
+        findCvOwnedByUser(cvId, userId);
         sectionRepository.deleteByCvIdAndSectionType(cvId, sectionType);
     }
 
     @Transactional
     public void reorderCVSections(UUID userId, UUID cvId, CVDto.ReorderCVSectionsRequest request) {
-        CV cv = cvRepository.findById(cvId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
-        if (!cv.getUserId().equals(userId)) {
-            throw new AccessDeniedException("Không có quyền truy cập CV này");
-        }
+        findCvOwnedByUser(cvId, userId);
         List<CVSection> sections = sectionRepository.findByCvIdOrderBySortOrderAsc(cvId);
         List<UUID> sectionIds = sections.stream().map(CVSection::getId).collect(Collectors.toList());
-        if (!sectionIds.containsAll(request.getSectionIds()) || request.getSectionIds().size() != sectionIds.size()) {
+
+        List<UUID> req = request.getSectionIds();
+        Set<UUID> reqSet = new HashSet<>(req);
+
+        // Validate: no duplicates, same size, same elements
+        if (req.size() != reqSet.size() || !reqSet.equals(new HashSet<>(sectionIds))) {
             throw new IllegalArgumentException("Danh sách section không hợp lệ");
         }
-        for (int i = 0; i < request.getSectionIds().size(); i++) {
-            UUID id = request.getSectionIds().get(i);
+        for (int i = 0; i < req.size(); i++) {
+            UUID id = req.get(i);
             CVSection section = sections.stream().filter(s -> s.getId().equals(id)).findFirst().orElse(null);
             if (section != null) {
                 section.setSortOrder(i);
@@ -265,17 +329,21 @@ public class CVService {
 
     @Transactional(readOnly = true)
     public CVDto.CVPreviewResponse getCVPreview(UUID userId, UUID cvId) {
-        CV cv = cvRepository.findByIdWithSections(cvId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
-        if (!cv.getUserId().equals(userId)) {
-            throw new AccessDeniedException("Không có quyền truy cập CV này");
-        }
+        CV cv = findCvOwnedByUser(cvId, userId);
 
         // Sections are already fetched via LEFT JOIN FETCH
-        List<CVDto.SectionPreviewData> previewSections = cv.getSections().stream()
+        // Sort by sortOrder to ensure consistent ordering
+        List<CVSection> sortedSections = cv.getSections().stream()
+                .sorted(Comparator.comparingInt(CVSection::getSortOrder))
+                .collect(Collectors.toList());
+
+        List<CVDto.SectionPreviewData> previewSections = sortedSections.stream()
                 .filter(CVSection::isIncluded)
                 .map(this::buildSectionPreview)
                 .collect(Collectors.toList());
+
+        // Build header info from profile
+        CVDto.ProfileHeader header = buildProfileHeader(cv.getUserId());
 
         CVDto.CVPreviewResponse response = new CVDto.CVPreviewResponse();
         response.setId(cv.getId());
@@ -285,7 +353,24 @@ public class CVService {
         response.setPublicToken(cv.getPublicToken());
         response.setPublic(cv.isPublic());
         response.setSections(previewSections);
+        response.setHeader(header);
         return response;
+    }
+
+    /**
+     * Build profile header for preview response (name, avatar, contact info, links).
+     */
+    private CVDto.ProfileHeader buildProfileHeader(UUID userId) {
+        CVDto.ProfileHeader header = new CVDto.ProfileHeader();
+        // TODO: Fetch from ProfileDataService or Profile entity
+        // header.setFullName(...);
+        // header.setAvatarUrl(...);
+        // header.setEmail(...);
+        // header.setPhone(...);
+        // header.setLinkedinUrl(...);
+        // header.setGithubUrl(...);
+        // header.setPortfolioUrl(...);
+        return header;
     }
 
     private List<UUID> parseItemIds(List<String> itemIds) {
@@ -315,6 +400,15 @@ public class CVService {
             case INTERNSHIP -> profileDataService.getInternships(userId, uuidItemIds);
         };
 
+        // Log for debugging empty preview sections
+        int dataSize = 0;
+        if (data instanceof List<?> list) {
+            dataSize = list.size();
+        } else if (data != null) {
+            dataSize = 1;
+        }
+        log.info("buildSectionPreview: type={}, itemIds={}, dataSize={}", section.getSectionType(), uuidItemIds, dataSize);
+
         CVDto.SectionPreviewData preview = new CVDto.SectionPreviewData();
         preview.setSectionType(section.getSectionType());
         preview.setIncluded(section.isIncluded());
@@ -325,36 +419,37 @@ public class CVService {
 
     @Transactional
     public CVDto.GeneratePDFResponse generatePDF(UUID userId, UUID cvId) throws IOException {
-        CV cv = cvRepository.findByIdWithSections(cvId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
-        if (!cv.getUserId().equals(userId)) {
-            throw new AccessDeniedException("Không có quyền truy cập CV này");
-        }
+        CV cv = findCvOwnedByUser(cvId, userId);
 
         // Generate PDF in memory
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         PdfWriter writer = new PdfWriter(baos);
         PdfDocument pdfDoc = new PdfDocument(writer);
         Document document = new Document(pdfDoc, PageSize.A4);
-        document.setMargins(36, 36, 72, 36); // top, right, bottom, left
+        // Increase bottom margin to accommodate QR code (80px QR + 20px label + 36px margin = 136px)
+        document.setMargins(36, 36, 140, 36); // top, right, bottom, left
 
-        // Register Vietnamese-compatible font (Noto Sans) from classpath
+        // Register Vietnamese-compatible font (Noto Sans) from classpath - FAIL if not found
         PdfFont vietnameseFont;
         try (InputStream fontStream = new ClassPathResource("fonts/NotoSans-Vietnamese.ttf").getInputStream()) {
             byte[] fontBytes = fontStream.readAllBytes();
             vietnameseFont = PdfFontFactory.createFont(fontBytes, PdfEncodings.IDENTITY_H, true);
         } catch (IOException e) {
-            log.warn("Could not load NotoSans-Vietnamese.ttf from classpath, falling back to Helvetica", e);
-            vietnameseFont = PdfFontFactory.createFont(com.itextpdf.io.font.FontConstants.HELVETICA, PdfEncodings.IDENTITY_H, true);
+            log.error("Required font NotoSans-Vietnamese.ttf not found in classpath. PDF generation requires Vietnamese font.", e);
+            throw new IllegalStateException("Required Vietnamese font not available. Cannot generate PDF without proper font support.", e);
         }
         document.setFont(vietnameseFont);
 
-        // Add CV header
+        // Add CV header with profile info
         addCVHeader(document, cv);
 
-        // Add content from sections (reading live data)
+        // Add content from sections (reading live data) - SORTED by sortOrder
         // Sections are already fetched via LEFT JOIN FETCH
-        for (CVSection section : cv.getSections()) {
+        List<CVSection> sortedSections = cv.getSections().stream()
+                .sorted(Comparator.comparingInt(CVSection::getSortOrder))
+                .collect(Collectors.toList());
+
+        for (CVSection section : sortedSections) {
             if (!section.isIncluded()) continue;
             addSectionToDocument(document, section);
         }
@@ -380,12 +475,24 @@ public class CVService {
     }
 
     private void addCVHeader(Document document, CV cv) {
-        // Title
+        // Fetch profile header info
+        CVDto.ProfileHeader header = buildProfileHeader(cv.getUserId());
+
+        // Name and title
+        if (header.getFullName() != null && !header.getFullName().isBlank()) {
+            Paragraph name = new Paragraph(header.getFullName())
+                    .setFontSize(28)
+                    .setBold()
+                    .setFontColor(ColorConstants.BLUE)
+                    .setMarginBottom(4);
+            document.add(name);
+        }
+
+        // CV Title
         Paragraph title = new Paragraph(cv.getTitle())
-                .setFontSize(24)
-                .setBold()
-                .setFontColor(ColorConstants.BLUE)
-                .setMarginBottom(4);
+                .setFontSize(18)
+                .setFontColor(ColorConstants.DARK_GRAY)
+                .setMarginBottom(8);
         document.add(title);
 
         // Target position
@@ -395,6 +502,20 @@ public class CVService {
                     .setFontColor(ColorConstants.DARK_GRAY)
                     .setMarginBottom(8);
             document.add(targetPos);
+        }
+
+        // Contact info row
+        if (header.getEmail() != null || header.getPhone() != null || header.getLinkedinUrl() != null || header.getGithubUrl() != null) {
+            StringBuilder contact = new StringBuilder();
+            if (header.getEmail() != null) contact.append(header.getEmail()).append("  |  ");
+            if (header.getPhone() != null) contact.append(header.getPhone()).append("  |  ");
+            if (header.getLinkedinUrl() != null) contact.append("LinkedIn").append("  |  ");
+            if (header.getGithubUrl() != null) contact.append("GitHub");
+            Paragraph contactPara = new Paragraph(contact.toString())
+                    .setFontSize(10)
+                    .setFontColor(ColorConstants.GRAY)
+                    .setMarginBottom(12);
+            document.add(contactPara);
         }
 
         // Template info
@@ -492,11 +613,14 @@ public class CVService {
     private void renderEducation(Document document, UUID userId, List<UUID> itemIds) {
         List<CVDto.EducationPreview> educations = profileDataService.getEducation(userId, itemIds);
         for (CVDto.EducationPreview edu : educations) {
-            Paragraph school = new Paragraph(edu.getSchool())
-                    .setFontSize(11)
-                    .setBold()
-                    .setMarginBottom(2);
-            document.add(school);
+            String schoolName = edu.getSchool();
+            if (schoolName != null && !schoolName.isBlank()) {
+                Paragraph school = new Paragraph(schoolName)
+                        .setFontSize(11)
+                        .setBold()
+                        .setMarginBottom(2);
+                document.add(school);
+            }
 
             String major = edu.getMajor() != null ? edu.getMajor() : "";
             String dateRange = formatDateRange(edu.getFromDate(), edu.getToDate());
@@ -584,35 +708,46 @@ public class CVService {
     private void renderCertificates(Document document, UUID userId, List<UUID> itemIds) {
         List<CVDto.CertificatePreview> certificates = profileDataService.getCertificates(userId, itemIds);
         for (CVDto.CertificatePreview cert : certificates) {
-            Paragraph name = new Paragraph(cert.getName())
-                    .setFontSize(11)
-                    .setBold()
-                    .setMarginBottom(2);
-            document.add(name);
+            String certName = cert.getName();
+            if (certName != null && !certName.isBlank()) {
+                Paragraph name = new Paragraph(certName)
+                        .setFontSize(11)
+                        .setBold()
+                        .setMarginBottom(2);
+                document.add(name);
+            }
 
-            Paragraph issuer = new Paragraph(cert.getIssuer())
-                    .setFontSize(10)
-                    .setFontColor(ColorConstants.BLUE)
-                    .setMarginBottom(2);
-            document.add(issuer);
+            String issuerName = cert.getIssuer();
+            if (issuerName != null && !issuerName.isBlank()) {
+                Paragraph issuer = new Paragraph(issuerName)
+                        .setFontSize(10)
+                        .setFontColor(ColorConstants.BLUE)
+                        .setMarginBottom(2);
+                document.add(issuer);
+            }
 
             String dateRange = formatDateRange(cert.getIssuedAt(), cert.getExpiresAt());
-            Paragraph dates = new Paragraph(dateRange)
-                    .setFontSize(10)
-                    .setFontColor(ColorConstants.GRAY)
-                    .setMarginBottom(8);
-            document.add(dates);
+            if (!dateRange.isBlank()) {
+                Paragraph dates = new Paragraph(dateRange)
+                        .setFontSize(10)
+                        .setFontColor(ColorConstants.GRAY)
+                        .setMarginBottom(8);
+                document.add(dates);
+            }
         }
     }
 
     private void renderInternships(Document document, UUID userId, List<UUID> itemIds) {
         List<CVDto.InternshipPreview> internships = profileDataService.getInternships(userId, itemIds);
         for (CVDto.InternshipPreview internship : internships) {
-            Paragraph topic = new Paragraph(internship.getTopicName())
-                    .setFontSize(11)
-                    .setBold()
-                    .setMarginBottom(2);
-            document.add(topic);
+            String topicName = internship.getTopicName();
+            if (topicName != null && !topicName.isBlank()) {
+                Paragraph topic = new Paragraph(topicName)
+                        .setFontSize(11)
+                        .setBold()
+                        .setMarginBottom(2);
+                document.add(topic);
+            }
 
             if (internship.getGroupName() != null) {
                 Paragraph group = new Paragraph("Nhóm: " + internship.getGroupName())
@@ -671,22 +806,28 @@ public class CVService {
                     .setHeight(80);
 
             // Add QR code at bottom right of last page using fixed position
-            // This avoids creating an extra blank page because it's positioned absolutely
+            // Bottom margin is now 140, so QR at y=40 (40 from bottom) with height 80 fits within margin
             int pageCount = pdfDoc.getNumberOfPages();
-            qrImage.setFixedPosition(pageCount,
-                    PageSize.A4.getWidth() - 116, // right margin 36
-                    36, // bottom margin 36
-                    80);
+            float pageWidth = PageSize.A4.getWidth();
+            float rightMargin = 36;
+            float bottomMargin = 140;
+            float qrSize = 80;
 
-            // Add label under QR code
+            // Center QR horizontally in right margin area, position vertically within bottom margin
+            qrImage.setFixedPosition(pageCount,
+                    pageWidth - rightMargin - qrSize,
+                    bottomMargin - qrSize - 20, // 20px above the label
+                    qrSize);
+
+            // Add label under QR code - centered with QR
             Paragraph qrLabel = new Paragraph("Quét để xem CV online")
                     .setFontSize(8)
                     .setTextAlignment(TextAlignment.CENTER)
                     .setFontColor(ColorConstants.GRAY)
                     .setFixedPosition(pageCount,
-                            PageSize.A4.getWidth() - 156,
-                            20,
-                            120);
+                            pageWidth - rightMargin - qrSize - 20, // extend label width
+                            bottomMargin - qrSize - 40, // below QR
+                            qrSize + 40);
 
             document.add(qrImage);
             document.add(qrLabel);

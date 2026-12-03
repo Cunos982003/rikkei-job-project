@@ -18,6 +18,9 @@ import com.example.recruitment_service.exception.ApiException;
 @Component
 public class JobServiceClient {
     private static final String CLIENT_NAME = "job-service";
+    private static final String USER_ID_HEADER = "X-User-Id";
+    private static final String USER_ROLE_HEADER = "X-User-Role";
+    private static final String AUTHORIZATION_HEADER = "Authorization";
 
     private final RestClient restClient;
     private final String jobPath;
@@ -37,24 +40,44 @@ public class JobServiceClient {
         this.resilience = resilience;
     }
 
-    public JobDetails getJob(UUID jobId, String authorization) {
+    public JobDetails getJob(UUID jobId, String userId, String userRole) {
+        return getJob(jobId, userId, userRole, null);
+    }
+
+    public JobDetails getJob(UUID jobId, String userId, String userRole, String authorization) {
         return resilience.execute(
                 CLIENT_NAME,
-                () -> fetchJob(jobId, authorization),
+                () -> fetchJob(jobId, userId, userRole, authorization),
                 () -> new ApiException(
                         HttpStatus.SERVICE_UNAVAILABLE,
                         "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
                         "SERVICE_UNAVAILABLE"));
     }
 
-    private JobDetails fetchJob(UUID jobId, String authorization) {
-        JobApiEnvelope envelope;
+    private JobDetails fetchJob(UUID jobId, String userId, String userRole, String authorization) {
         try {
-            var request = restClient.get().uri(jobPath, jobId);
-            if (StringUtils.hasText(authorization)) {
-                request = request.header(HttpHeaders.AUTHORIZATION, authorization);
+            var requestBuilder = restClient.get()
+                    .uri(jobPath, jobId);
+            if (userId != null) {
+                requestBuilder.header(USER_ID_HEADER, userId);
             }
-            envelope = request.retrieve().body(JobApiEnvelope.class);
+            if (userRole != null) {
+                requestBuilder.header(USER_ROLE_HEADER, userRole);
+            }
+            if (authorization != null) {
+                requestBuilder.header(AUTHORIZATION_HEADER, authorization);
+            }
+            // Job service returns wrapped response with data field
+            JobServiceResponse response = requestBuilder
+                    .retrieve()
+                    .body(JobServiceResponse.class);
+            if (response == null || response.data() == null) {
+                throw new ApiException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
+                        "SERVICE_UNAVAILABLE");
+            }
+            return response.data();
         } catch (RestClientResponseException exception) {
             if (exception.getStatusCode().value() == 404) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Job not found");
@@ -67,15 +90,15 @@ public class JobServiceClient {
             }
             throw exception;
         }
-        JobDetails job = envelope != null ? envelope.unwrap() : null;
-        if (job == null) {
-            throw new ApiException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
-                    "SERVICE_UNAVAILABLE");
-        }
-        return job;
     }
+
+    // Wrapper for job service API response
+    private record JobServiceResponse(
+            boolean success,
+            int statusCode,
+            String message,
+            JobDetails data,
+            String timestamp) {}
 
     private record JobApiEnvelope(
             Boolean success,

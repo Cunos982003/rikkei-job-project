@@ -83,11 +83,13 @@ public class OfferService {
             UUID applicationId,
             SendOfferRequest request,
             UserPrincipal actor,
-            String authorization) {
+            String authorization,
+            String userId,
+            String userRole) {
         Recruitment recruitment = recruitmentRepository.findById(applicationId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Application not found"));
 
-        var job = verifyHrOwnership(recruitment, actor, authorization);
+        var job = verifyHrOwnership(recruitment, actor, authorization, userId, userRole);
 
         if (recruitment.getStatus() != RecruitmentStatus.INTERVIEW) {
             throw new ApiException(
@@ -299,11 +301,13 @@ public class OfferService {
     public EmploymentRecordResponse confirmOnboard(
             UUID applicationId,
             UserPrincipal actor,
-            String authorization) {
+            String authorization,
+            String userId,
+            String userRole) {
         Recruitment recruitment = recruitmentRepository.findById(applicationId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Application not found"));
 
-        verifyHrOwnership(recruitment, actor, authorization);
+        verifyHrOwnership(recruitment, actor, authorization, userId, userRole);
 
         Offer offer = offerRepository.findByRecruitment_Id(applicationId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offer not found for this application"));
@@ -365,11 +369,13 @@ public class OfferService {
     private JobServiceClient.JobDetails verifyHrOwnership(
             Recruitment recruitment,
             UserPrincipal actor,
-            String authorization) {
+            String authorization,
+            String userId,
+            String userRole) {
         if (!"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ HR của doanh nghiệp sở hữu tin mới có quyền thực hiện");
         }
-        var job = jobServiceClient.getJob(recruitment.getJob_id(), authorization);
+        var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
         if (!actor.companyId().equals(job.companyId())) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Application not found");
         }

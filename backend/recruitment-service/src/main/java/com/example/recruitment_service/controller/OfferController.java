@@ -50,8 +50,10 @@ public class OfferController {
             @PathVariable UUID id,
             @Valid @RequestBody SendOfferRequest request,
             @AuthenticationPrincipal UserPrincipal hr,
-            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
-        OfferResponse offer = offerService.sendOffer(id, request, hr, authorization);
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+        OfferResponse offer = offerService.sendOffer(id, request, hr, authorization, userId, userRole);
         return ResponseEntity.status(201).body(ApiResponse.created("Gửi thư mời nhận việc (Offer) thành công", offer));
     }
 
@@ -59,8 +61,10 @@ public class OfferController {
     public ResponseEntity<ApiResponse<EmploymentRecordResponse>> confirmOnboard(
             @PathVariable UUID id,
             @AuthenticationPrincipal UserPrincipal hr,
-            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
-        EmploymentRecordResponse record = offerService.confirmOnboard(id, hr, authorization);
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+        EmploymentRecordResponse record = offerService.confirmOnboard(id, hr, authorization, userId, userRole);
         return ResponseEntity.ok(ApiResponse.success("Xác nhận ứng viên đã đi làm thành công", record));
     }
 

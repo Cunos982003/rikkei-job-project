@@ -126,6 +126,7 @@ public class CVDto {
         @JsonProperty("isPublic")
         private boolean isPublic;
         private List<SectionPreviewData> sections;
+        private ProfileHeader header;
     }
 
     @Getter
@@ -213,6 +214,10 @@ public class CVDto {
         private Short verifiedScore;
         private Short selfScore;
         private String verificationStatus; // "Đã xác thực" or "Tự khai"
+
+        public boolean isVerified() {
+            return verifiedScore != null && verifiedScore > 0;
+        }
     }
 
     @Getter
@@ -249,5 +254,20 @@ public class CVDto {
     @Builder
     public static class SummaryPreview {
         private String summary;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class ProfileHeader {
+        private String fullName;
+        private String avatarUrl;
+        private String email;
+        private String phone;
+        private String linkedinUrl;
+        private String githubUrl;
+        private String portfolioUrl;
     }
 }

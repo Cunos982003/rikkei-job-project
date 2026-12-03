@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Lock, Pencil, Eye } from "lucide-react";
+import { AlertCircle, Lock, Pencil, Eye, Kanban } from "lucide-react";
 import { toast } from "sonner";
 import { hrJobsApi } from "../../api/endpoints/hrJobs.api";
 import { JobDetailView } from "../../components/job/JobDetailView";
@@ -68,6 +68,14 @@ export function HrJobDetailPage() {
         backTo={{ label: "Quay lại danh sách", onClick: () => navigate("/hr/jobs") }}
         actions={
           <>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Kanban className="h-4 w-4" />}
+              onClick={() => navigate(`/hr/jobs/${id}/board`)}
+            >
+              Bảng Kanban
+            </Button>
             <Button
               variant="outline"
               size="sm"

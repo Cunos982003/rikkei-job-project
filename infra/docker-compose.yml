@@ -200,9 +200,7 @@ services:
     restart: unless-stopped
 
   recruitment-service:
-    build:
-      context: ..
-      dockerfile: backend/recruitment-service/Dockerfile
+    image: rikkei-recruitment-service:latest
     env_file:
       - .env
     profiles: ["app"]
@@ -213,6 +211,7 @@ services:
       RECRUITMENT_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       JOB_SERVICE_URL: http://job-service:8085
+      JOB_DETAILS_PATH: /api/v1/jobs/{jobId}
       PROFILE_SERVICE_URL: http://profile-service:8082
       AI_CAREER_SERVICE_URL: http://ai-career-service:8090
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
@@ -254,6 +253,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       PROFILE_SERVICE_URL: http://profile-service:8082
       JOB_SERVICE_URL: http://job-service:8085
+      JOB_DETAILS_PATH: /api/v1/jobs/{jobId}
       MOCK_SERVER_URL: http://mock-api:9000
     depends_on:
       postgres:
@@ -282,6 +282,7 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       PROFILE_SERVICE_URL: http://profile-service:8082
       JOB_SERVICE_URL: http://job-service:8085
+      JOB_DETAILS_PATH: /api/v1/jobs/{jobId}
     depends_on:
       postgres:
         condition: service_healthy
