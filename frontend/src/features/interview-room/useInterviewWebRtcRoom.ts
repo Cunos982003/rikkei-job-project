@@ -154,7 +154,9 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     }
     const cameraTrack = localStreamRef.current?.getVideoTracks()[0] ?? null;
     for (const pc of peerConnectionsRef.current.values()) {
-      const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
+      const videoSender =
+        pc.getSenders().find((s) => s.track?.kind === "video") ??
+        pc.getTransceivers().find((t) => t.receiver.track?.kind === "video")?.sender;
       if (videoSender) {
         await videoSender.replaceTrack(cameraTrack);
       }
@@ -207,12 +209,17 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         const [stream] = event.streams;
         setRemotePeers((prev) => {
           const current = prev[peerInfo.peerId];
-          const fallbackStream = stream ?? current?.stream ?? new MediaStream([event.track]);
+          const nextStream = stream
+            ? new MediaStream(stream.getTracks())
+            : new MediaStream([
+                ...(current?.stream?.getTracks().filter((t) => t.id !== event.track.id) ?? []),
+                event.track,
+              ]);
           return {
             ...prev,
             [peerInfo.peerId]: {
               info: current?.info ?? peerInfo,
-              stream: fallbackStream,
+              stream: nextStream,
             },
           };
         });
@@ -274,6 +281,16 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   const initPreviewDevices = useCallback(async () => {
     if (localStreamRef.current) return;
     setDeviceWarning(null);
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      micOnRef.current = false;
+      camOnRef.current = false;
+      setMicOn(false);
+      setCamOn(false);
+      setDeviceWarning(
+        "Trình duyệt yêu cầu kết nối HTTPS (hoặc localhost) để bật Camera, Micro và Chia sẻ màn hình. Bạn vẫn có thể vào phòng ở chế độ nghe & chat."
+      );
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
       localStreamRef.current = stream;
@@ -589,12 +606,41 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       screenSharingRef.current = true;
       setScreenSharing(true);
 
-      for (const pc of peerConnectionsRef.current.values()) {
-        const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
+      for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
+        const existingSender = pc.getSenders().find((s) => s.track?.kind === "video");
+        const transceiver = pc.getTransceivers().find((t) => t.receiver.track?.kind === "video");
+        const videoSender = existingSender ?? transceiver?.sender;
+        let needsRenegotiation = false;
+
         if (videoSender) {
+          const hadVideoTrack = Boolean(videoSender.track);
+          if (transceiver && (transceiver.direction === "recvonly" || transceiver.direction === "inactive")) {
+            transceiver.direction = "sendrecv";
+            needsRenegotiation = true;
+          } else if (!hadVideoTrack) {
+            needsRenegotiation = true;
+          }
           await videoSender.replaceTrack(screenTrack);
         } else {
           pc.addTrack(screenTrack, displayStream);
+          needsRenegotiation = true;
+        }
+
+        if (needsRenegotiation && pc.signalingState === "stable") {
+          try {
+            const offer = await pc.createOffer({
+              offerToReceiveAudio: true,
+              offerToReceiveVideo: true,
+            });
+            await pc.setLocalDescription(offer);
+            sendSignal({
+              type: "OFFER",
+              targetPeerId: peerId,
+              sdp: offer,
+            });
+          } catch (err) {
+            console.error("Failed to renegotiate screen share offer", err);
+          }
         }
       }
 
@@ -605,7 +651,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     } catch {
       // User cancelled screen picker
     }
-  }, [stopScreenTrackOnly, syncMediaState]);
+  }, [sendSignal, stopScreenTrackOnly, syncMediaState]);
 
   const admitParticipant = useCallback(
     (targetPeerId: string) => {

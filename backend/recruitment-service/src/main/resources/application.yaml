@@ -49,6 +49,10 @@ app:
   interview:
     reminder-cron: ${INTERVIEW_REMINDER_CRON:0 */15 * * * *}
     expiration-cron: ${INTERVIEW_EXPIRATION_CRON:0 * * * * *}
+    stun-urls: ${INTERVIEW_STUN_URLS:stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
+    turn-urls: ${INTERVIEW_TURN_URLS:}
+    turn-username: ${INTERVIEW_TURN_USERNAME:}
+    turn-credential: ${INTERVIEW_TURN_CREDENTIAL:}
   cv:
     snapshot-directory: ${CV_SNAPSHOT_DIRECTORY:uploads/recruitments}
     max-pdf-bytes: ${CV_MAX_PDF_BYTES:10485760}

@@ -36,7 +36,10 @@ export function VideoTile({
     if (el.srcObject !== stream) {
       el.srcObject = stream;
     }
-  }, [stream]);
+    if (stream) {
+      void el.play().catch(() => {});
+    }
+  }, [stream, camOn, screenSharing]);
 
   const showVideo = Boolean(stream) && (camOn || screenSharing);
 
