@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Check, X } from "lucide-react";
+import { AlertCircle, Check, X, Kanban } from "lucide-react";
 import { toast } from "sonner";
 import { hrJobsApi } from "../../api/endpoints/hrJobs.api";
 import { staffJobsApi } from "../../api/endpoints/staffJobs.api";
@@ -89,30 +89,42 @@ export function StaffJobDetailPage() {
         job={response}
         viewer="staff"
         backTo={{ label: "Quay lại danh sách", onClick: () => navigate("/staff/jobs") }}
-        actions={response.status === "PENDING" ? (
+        actions={
           <>
             <Button
               variant="outline"
               size="sm"
-              className="border-rose-200 text-danger hover:bg-rose-50"
-              leftIcon={<X className="h-4 w-4" />}
-              disabled={approveMutation.isPending || rejectMutation.isPending}
-              onClick={openReject}
+              leftIcon={<Kanban className="h-4 w-4" />}
+              onClick={() => navigate(`/staff/jobs/${id}/board`)}
             >
-              Từ chối (kèm lý do)
+              Bảng Kanban
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Check className="h-4 w-4" />}
-              isLoading={approveMutation.isPending}
-              disabled={rejectMutation.isPending}
-              onClick={() => approveMutation.mutate()}
-            >
-              Phê duyệt tin
-            </Button>
+            {response.status === "PENDING" ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="border-rose-200 text-danger hover:bg-rose-50"
+                  leftIcon={<X className="h-4 w-4" />}
+                  disabled={approveMutation.isPending || rejectMutation.isPending}
+                  onClick={openReject}
+                >
+                  Từ chối (kèm lý do)
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Check className="h-4 w-4" />}
+                  isLoading={approveMutation.isPending}
+                  disabled={rejectMutation.isPending}
+                  onClick={() => approveMutation.mutate()}
+                >
+                  Phê duyệt tin
+                </Button>
+              </>
+            ) : undefined}
           </>
-        ) : undefined}
+        }
       />
 
       <Modal

@@ -15,6 +15,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import com.example.recruitment_service.dto.BoardDto;
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 
@@ -73,4 +74,28 @@ public interface RecruitmentRepository
                 : Pageable.unpaged();
         return findAll(spec, unsorted);
     }
+
+    @Query(value = """
+            SELECT
+                r.id as id,
+                r.candidate_email as candidateName,
+                NULL as matchScore,
+                r.created_at as appliedAt,
+                (
+                    SELECT MIN(isl.start_at)
+                    FROM interview_rounds ir2
+                    JOIN interview_schedules ish ON ish.round_id = ir2.id
+                    JOIN interview_slots isl ON isl.id = ish.slot_id
+                    WHERE ir2.recruitment_id = r.id
+                    AND ish.status = 'SCHEDULED'
+                    AND isl.start_at > CURRENT_TIMESTAMP
+                ) as nextInterviewAt,
+                r.status as status,
+                r.user_id as candidateId,
+                r.cv_id as cvId
+            FROM recruitments r
+            WHERE r.job_id = :jobId
+            ORDER BY r.created_at DESC
+            """, nativeQuery = true)
+    List<BoardDto.ApplicationBoardProjection> findBoardDataByJobId(@Param("jobId") UUID jobId);
 }

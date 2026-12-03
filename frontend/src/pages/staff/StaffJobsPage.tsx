@@ -18,6 +18,7 @@ import {
   UserCheck,
   Clock,
   AlertTriangle,
+  Kanban,
 } from "lucide-react";
 import { staffJobsApi } from "../../api/endpoints/staffJobs.api";
 import { staffCompaniesApi } from "../../api/endpoints/staffCompanies.api";
@@ -394,6 +395,15 @@ export function StaffJobsPage() {
                     )}
 
                     <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Kanban className="h-4 w-4" />}
+                        onClick={() => navigate(`/staff/jobs/${job.id}/board`)}
+                      >
+                        Bảng Kanban
+                      </Button>
+
                       <Button
                         variant="outline"
                         size="sm"
