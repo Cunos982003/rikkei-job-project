@@ -16,6 +16,10 @@ spring:
     baseline-on-migrate: true
     baseline-version: 3
     validate-on-migrate: false
+  servlet:
+    multipart:
+      max-file-size: ${RECORDING_MAX_SEGMENT_SIZE:200MB}
+      max-request-size: ${RECORDING_MAX_REQUEST_SIZE:250MB}
   mail:
     host: ${SMTP_HOST:}
     port: ${SMTP_PORT:25}
@@ -53,6 +57,8 @@ app:
     turn-urls: ${INTERVIEW_TURN_URLS:}
     turn-username: ${INTERVIEW_TURN_USERNAME:}
     turn-credential: ${INTERVIEW_TURN_CREDENTIAL:}
+    recording-directory: ${RECORDING_DIRECTORY:uploads/recruitments/recordings}
+    ffmpeg-path: ${FFMPEG_PATH:ffmpeg}
   cv:
     snapshot-directory: ${CV_SNAPSHOT_DIRECTORY:uploads/recruitments}
     max-pdf-bytes: ${CV_MAX_PDF_BYTES:10485760}

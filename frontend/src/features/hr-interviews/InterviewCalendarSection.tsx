@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -7,6 +8,7 @@ import {
   Info,
   Plus,
   RefreshCw,
+  Users,
   Video,
 } from "lucide-react";
 import type {
@@ -14,7 +16,9 @@ import type {
   InterviewScheduleStatus,
 } from "@/api/endpoints/interviews.api";
 import type { JobListItem } from "@/api/endpoints/hrJobs.api";
+import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
+import { Modal } from "@/components/common/Modal";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
 import { RoundEvaluationModal } from "./RoundEvaluationModal";
@@ -75,41 +79,110 @@ const SCHEDULE_STATUS_META: Record<
   },
 };
 
+function isItemScored(item: CompanyInterviewItem): boolean {
+  return item.roundResult === "PASS" || item.roundResult === "FAIL";
+}
+
+function getSlotStatusMeta(peers: CompanyInterviewItem[]) {
+  const hasScheduled = peers.some((p) => p.status === "SCHEDULED");
+  if (hasScheduled) {
+    return SCHEDULE_STATUS_META.SCHEDULED;
+  }
+  const allCancelled = peers.every((p) => p.status === "CANCELLED");
+  if (allCancelled) {
+    return SCHEDULE_STATUS_META.CANCELLED;
+  }
+  const hasPendingScore = peers.some(
+    (p) => p.status === "DONE" && !isItemScored(p)
+  );
+  if (hasPendingScore) {
+    return {
+      badgeLabel: "Chờ chấm điểm",
+      badgeClass: "bg-amber-500/15 border-amber-500/40 text-amber-500",
+      actionLabel: "Chấm điểm",
+      actionClass: "bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-400",
+    };
+  }
+  return SCHEDULE_STATUS_META.DONE;
+}
+
+interface SlotGroup {
+  key: string;
+  peers: CompanyInterviewItem[];
+}
+
+function groupDayItemsBySlot(dayItems: CompanyInterviewItem[]): SlotGroup[] {
+  const groups: SlotGroup[] = [];
+  const bySlotKey = new Map<string, CompanyInterviewItem[]>();
+
+  for (const item of dayItems) {
+    if (item.status === "CANCELLED") {
+      groups.push({ key: `cancelled-${item.scheduleId}`, peers: [item] });
+      continue;
+    }
+    const slotKey = `${formatTime(item.startAt)}-${formatTime(item.endAt)}`;
+    const existing = bySlotKey.get(slotKey);
+    if (existing) {
+      existing.push(item);
+    } else {
+      const list = [item];
+      bySlotKey.set(slotKey, list);
+      groups.push({ key: slotKey, peers: list });
+    }
+  }
+  return groups;
+}
+
 interface InterviewScheduleCardProps {
-  item: CompanyInterviewItem;
+  peers: CompanyInterviewItem[];
   displayCompany: string;
   job?: JobListItem;
-  sameSlotCount: number;
   onSelectDetail: (item: CompanyInterviewItem) => void;
   onEvaluate: (item: CompanyInterviewItem) => void;
+  onOpenSlotPeers: (peers: CompanyInterviewItem[]) => void;
 }
 
 function InterviewScheduleCard({
-  item,
+  peers,
   displayCompany,
   job,
-  sameSlotCount,
   onSelectDetail,
   onEvaluate,
+  onOpenSlotPeers,
 }: InterviewScheduleCardProps) {
-  const statusMeta = SCHEDULE_STATUS_META[item.status] ?? SCHEDULE_STATUS_META.SCHEDULED;
+  const item = peers[0];
+  const sameSlotCount = peers.length;
+  const scoredCount = peers.filter(isItemScored).length;
+  const pendingScoreCount = sameSlotCount - scoredCount;
+  const statusMeta = getSlotStatusMeta(peers);
   const roundTitle = `Vòng ${item.roundNo} - ${item.roundName}`;
   const mainTitle =
     job?.title || `Đơn ứng tuyển #${item.recruitmentId.substring(0, 8)}`;
-  const participantLine = item.candidateEmail
-    ? `Ứng viên: ${item.candidateEmail}`
-    : item.interviewerEmail
-    ? `Người phỏng vấn: ${item.interviewerEmail}`
-    : "Nhấn Chi tiết để xem hồ sơ ứng viên";
+  const primaryCandidate =
+    item.candidateEmail || `Ứng viên #${item.candidateId.substring(0, 8)}`;
+  const participantLine =
+    sameSlotCount > 1
+      ? `Ứng viên: ${primaryCandidate} (+${sameSlotCount - 1} người khác)`
+      : item.candidateEmail
+      ? `Ứng viên: ${item.candidateEmail}`
+      : item.interviewerEmail
+      ? `Người phỏng vấn: ${item.interviewerEmail}`
+      : "Nhấn Chi tiết để xem hồ sơ ứng viên";
   const participantTooltip =
-    item.candidateEmail && item.interviewerEmail
+    sameSlotCount > 1
+      ? peers
+          .map((p) => p.candidateEmail || `Ứng viên #${p.candidateId.substring(0, 8)}`)
+          .join(", ")
+      : item.candidateEmail && item.interviewerEmail
       ? `Ứng viên: ${item.candidateEmail} • PV: ${item.interviewerEmail}`
       : participantLine;
 
+  const scheduledPeer = peers.find((p) => p.status === "SCHEDULED" && p.meetUrl);
+
   return (
     <article
-      className={`w-[260px] sm:w-[268px] shrink-0 rounded-xl bg-surface border border-border hover:border-primary/40 p-3.5 flex flex-col justify-between shadow-xs transition-colors ${
-        item.status === "CANCELLED" ? "opacity-60" : ""
+      className={`w-[260px] sm:w-[276px] shrink-0 rounded-xl bg-surface border border-border hover:border-primary/40 p-3.5 flex flex-col justify-between shadow-xs transition-colors ${
+        peers.every((p) => p.status === "CANCELLED") ? "opacity-60" : ""
       }`}
     >
       <div>
@@ -158,10 +231,22 @@ function InterviewScheduleCard({
             {participantLine}
           </p>
           {sameSlotCount > 1 && (
-            <div className="pt-1">
-              <span className="inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-[10px] font-semibold text-amber-600">
-                {sameSlotCount} ứng viên cùng giờ
-              </span>
+            <div className="pt-1.5">
+              <button
+                type="button"
+                onClick={() => onOpenSlotPeers(peers)}
+                title="Nhấn để xem danh sách ứng viên và trạng thái chấm điểm"
+                className="w-full inline-flex items-center justify-between gap-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 px-2.5 py-1 text-[10px] font-semibold text-amber-500 transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1">
+                  <Users className="h-3 w-3 shrink-0" />
+                  {sameSlotCount} ứng viên cùng giờ
+                </span>
+                <span className="inline-flex items-center gap-1 text-[10px] opacity-90">
+                  {scoredCount}/{sameSlotCount} đã chấm
+                  <ChevronDown className="h-3 w-3 shrink-0" />
+                </span>
+              </button>
             </div>
           )}
         </div>
@@ -171,32 +256,44 @@ function InterviewScheduleCard({
       <div className="grid grid-cols-2 gap-2 pt-3 mt-3 border-t border-border-subtle">
         <button
           type="button"
-          onClick={() => onSelectDetail(item)}
+          onClick={() =>
+            sameSlotCount > 1 ? onOpenSlotPeers(peers) : onSelectDetail(item)
+          }
           className="min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-background hover:bg-border-subtle border border-border text-[11px] font-medium text-foreground transition-colors cursor-pointer whitespace-nowrap"
         >
           <Info className="h-3 w-3 shrink-0 text-muted" />
-          <span>Chi tiết</span>
+          <span>{sameSlotCount > 1 ? "DS ứng viên" : "Chi tiết"}</span>
         </button>
 
-        {item.status === "SCHEDULED" && item.meetUrl ? (
+        {scheduledPeer ? (
           <MeetRoomLink
-            meetUrl={item.meetUrl}
-            scheduleId={item.scheduleId}
+            meetUrl={scheduledPeer.meetUrl}
+            scheduleId={scheduledPeer.scheduleId}
             title="Mở phòng họp Rikkei Meet"
-            className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${statusMeta.actionClass}`}
+            className="min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap bg-blue-600 hover:bg-blue-700 text-white"
           >
             <Video className="h-3 w-3 shrink-0" />
-            <span>{statusMeta.actionLabel}</span>
+            <span>Rikkei Meet</span>
           </MeetRoomLink>
-        ) : item.status === "DONE" ? (
+        ) : peers.some((p) => p.status === "DONE") ? (
           <button
             type="button"
-            onClick={() => onEvaluate(item)}
+            onClick={() =>
+              sameSlotCount > 1 ? onOpenSlotPeers(peers) : onEvaluate(item)
+            }
             title="Chấm điểm kết quả phỏng vấn"
-            className="min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-semibold text-emerald-700 transition-colors cursor-pointer whitespace-nowrap"
+            className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              pendingScoreCount > 0
+                ? "bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-500"
+                : "bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-700"
+            }`}
           >
             <ClipboardCheck className="h-3 w-3 shrink-0" />
-            <span>Chấm điểm</span>
+            <span>
+              {sameSlotCount > 1 && pendingScoreCount > 0
+                ? `Chấm (${pendingScoreCount})`
+                : "Chấm điểm"}
+            </span>
           </button>
         ) : (
           <span
@@ -234,6 +331,7 @@ export function InterviewCalendarSection({
   onSelectDetail,
 }: InterviewCalendarSectionProps) {
   const [evaluatingItem, setEvaluatingItem] = useState<CompanyInterviewItem | null>(null);
+  const [slotPeersModal, setSlotPeersModal] = useState<CompanyInterviewItem[] | null>(null);
   const scheduledCount = schedules.filter((s) => s.status === "SCHEDULED").length;
   const displayCompany = companyName?.trim() || "DOANH NGHIỆP";
 
@@ -399,30 +497,17 @@ export function InterviewCalendarSection({
                     </span>
                   ) : (
                     <div className="w-full flex items-stretch gap-3 overflow-x-auto pb-1.5 hr-dark-scrollbar">
-                      {dayItems.map((item) => {
-                        const startMs = new Date(item.startAt).getTime();
-                        const endMs = new Date(item.endAt).getTime();
-                        const sameSlotCount =
-                          item.status === "CANCELLED"
-                            ? 1
-                            : dayItems.filter(
-                                (other) =>
-                                  other.status !== "CANCELLED" &&
-                                  new Date(other.startAt).getTime() < endMs &&
-                                  new Date(other.endAt).getTime() > startMs
-                              ).length;
-                        return (
-                          <InterviewScheduleCard
-                            key={item.scheduleId}
-                            item={item}
-                            displayCompany={displayCompany}
-                            job={jobsById.get(item.jobId)}
-                            sameSlotCount={sameSlotCount}
-                            onSelectDetail={onSelectDetail}
-                            onEvaluate={setEvaluatingItem}
-                          />
-                        );
-                      })}
+                      {groupDayItemsBySlot(dayItems).map((group) => (
+                        <InterviewScheduleCard
+                          key={group.key}
+                          peers={group.peers}
+                          displayCompany={displayCompany}
+                          job={jobsById.get(group.peers[0].jobId)}
+                          onSelectDetail={onSelectDetail}
+                          onEvaluate={setEvaluatingItem}
+                          onOpenSlotPeers={setSlotPeersModal}
+                        />
+                      ))}
                     </div>
                   )}
                 </div>
@@ -430,6 +515,102 @@ export function InterviewCalendarSection({
             );
           })}
         </div>
+      )}
+
+      {slotPeersModal && slotPeersModal.length > 0 && (
+        <Modal
+          isOpen
+          onClose={() => setSlotPeersModal(null)}
+          title={`Ứng viên khung giờ ${formatTime(slotPeersModal[0].startAt)} - ${formatTime(slotPeersModal[0].endAt)}`}
+          description={`Tổng cộng ${slotPeersModal.length} ứng viên • ${slotPeersModal.filter(isItemScored).length} đã chấm điểm • ${slotPeersModal.filter((p) => !isItemScored(p)).length} chưa chấm điểm`}
+          size="lg"
+          footer={
+            <Button variant="outline" size="sm" onClick={() => setSlotPeersModal(null)}>
+              Đóng
+            </Button>
+          }
+        >
+          <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
+            {slotPeersModal.map((peer) => {
+              const scored = isItemScored(peer);
+              const peerJobTitle =
+                jobsById.get(peer.jobId)?.title ||
+                `Đơn #${peer.recruitmentId.substring(0, 8)}`;
+              const peerStatusMeta = getSlotStatusMeta([peer]);
+              return (
+                <div
+                  key={peer.scheduleId}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-surface hover:bg-background/60 transition-colors"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-foreground">
+                        {peer.candidateEmail || `Ứng viên #${peer.candidateId.substring(0, 8)}`}
+                      </span>
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-semibold ${peerStatusMeta.badgeClass}`}
+                      >
+                        {peerStatusMeta.badgeLabel}
+                      </span>
+                      {scored ? (
+                        <Badge variant="verified" size="sm">
+                          Đã chấm điểm ({peer.roundResult}
+                          {peer.roundScore !== null && peer.roundScore !== undefined
+                            ? ` • ${peer.roundScore}/100`
+                            : ""}
+                          )
+                        </Badge>
+                      ) : (
+                        <Badge variant="warning" size="sm">
+                          Chưa chấm điểm
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="text-xs text-muted">
+                      Vòng {peer.roundNo} - {peer.roundName} • {peerJobTitle}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setSlotPeersModal(null);
+                        onSelectDetail(peer);
+                      }}
+                    >
+                      Chi tiết
+                    </Button>
+                    {peer.status !== "CANCELLED" && (
+                      <Button
+                        size="sm"
+                        variant={scored ? "outline" : "primary"}
+                        leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
+                        onClick={() => {
+                          setSlotPeersModal(null);
+                          setEvaluatingItem(peer);
+                        }}
+                      >
+                        {scored ? "Sửa điểm" : "Chấm điểm"}
+                      </Button>
+                    )}
+                    {peer.status === "SCHEDULED" && peer.meetUrl && (
+                      <MeetRoomLink
+                        meetUrl={peer.meetUrl}
+                        scheduleId={peer.scheduleId}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
+                      >
+                        <Video className="h-3.5 w-3.5" />
+                        Rikkei Meet
+                      </MeetRoomLink>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Modal>
       )}
 
       {evaluatingItem && (

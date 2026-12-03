@@ -1,9 +1,10 @@
-import { api } from "../client";
+import { api, getAccessToken } from "../client";
 import type { ApiResponse } from "../types/api";
 import type { InterviewRoundResult, RecruitmentStatus } from "./recruitment.api";
 
 export type InterviewSlotStatus = "OPEN" | "PICKED" | "CANCELLED" | "EXPIRED";
 export type InterviewScheduleStatus = "SCHEDULED" | "DONE" | "CANCELLED";
+export type InterviewRecordingStatus = "NONE" | "RECORDING" | "PROCESSING" | "READY" | "FAILED";
 export type InterviewInvitationStatus =
   | "PENDING_CANDIDATE"
   | "EXPIRED"
@@ -70,6 +71,31 @@ export interface CompanyInterviewItem {
   status: InterviewScheduleStatus;
   reminded24hAt: string | null;
   reminded1hAt: string | null;
+  roundResult?: InterviewRoundResult;
+  roundScore?: number | null;
+  roundNote?: string | null;
+  recordingStatus?: InterviewRecordingStatus;
+  recordingDurationSeconds?: number | null;
+  recordingSizeBytes?: number | null;
+  recordedAt?: string | null;
+}
+
+export interface InterviewRecordingResult {
+  scheduleId: string;
+  recordingStatus: InterviewRecordingStatus;
+  recordingDurationSeconds: number | null;
+  recordingSizeBytes: number | null;
+  recordedAt: string | null;
+  uploadedSegmentsCount: number | null;
+}
+
+export interface InterviewRecordingVersion {
+  id: string;
+  scheduleId: string;
+  versionNo: number;
+  durationSeconds: number | null;
+  sizeBytes: number | null;
+  recordedAt: string | null;
 }
 
 export interface CompanyInterviewInvitationItem {
@@ -184,5 +210,107 @@ export const interviewsApi = {
 
   completeInterview: (scheduleId: string): Promise<ApiResponse<InterviewScheduleItem>> => {
     return api.post<InterviewScheduleItem>(`/interviews/${scheduleId}/complete`);
+  },
+
+  listCompanyInterviewHistory: (params?: {
+    result?: InterviewRoundResult;
+    q?: string;
+  }): Promise<ApiResponse<CompanyInterviewItem[]>> => {
+    return api.get<CompanyInterviewItem[]>("/companies/me/interview-history", {
+      params,
+    });
+  },
+
+  getRecordingStatus: (
+    scheduleId: string
+  ): Promise<ApiResponse<InterviewRecordingResult>> => {
+    return api.get<InterviewRecordingResult>(
+      `/interviews/${scheduleId}/recordings/status`
+    );
+  },
+
+  listRecordings: (
+    scheduleId: string
+  ): Promise<ApiResponse<InterviewRecordingVersion[]>> => {
+    return api.get<InterviewRecordingVersion[]>(
+      `/interviews/${scheduleId}/recordings`
+    );
+  },
+
+  getRecordingStreamToken: (
+    scheduleId: string
+  ): Promise<ApiResponse<{ streamToken: string; expiresInSeconds: number }>> => {
+    return api.get<{ streamToken: string; expiresInSeconds: number }>(
+      `/interviews/${scheduleId}/recordings/stream-token`
+    );
+  },
+
+  buildRecordingStreamUrl: (
+    scheduleId: string,
+    streamToken: string,
+    options?: { download?: boolean; recordingId?: string }
+  ): string => {
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+    const params = new URLSearchParams({ streamToken });
+    if (options?.download) params.set("download", "true");
+    if (options?.recordingId) params.set("recordingId", options.recordingId);
+    return `${baseUrl}/interviews/${scheduleId}/recording?${params.toString()}`;
+  },
+
+  uploadRecordingSegment: (
+    scheduleId: string,
+    segmentIndex: number,
+    blob: Blob
+  ): Promise<ApiResponse<InterviewRecordingResult>> => {
+    const formData = new FormData();
+    formData.append("segmentIndex", String(segmentIndex));
+    formData.append("file", blob, `segment-${segmentIndex}.webm`);
+    return api.post<InterviewRecordingResult>(
+      `/interviews/${scheduleId}/recordings/segments`,
+      formData,
+      {
+        headers: { "Content-Type": "multipart/form-data" },
+        timeout: 120000,
+      }
+    );
+  },
+
+  finalizeRecording: (
+    scheduleId: string,
+    durationSeconds?: number
+  ): Promise<ApiResponse<InterviewRecordingResult>> => {
+    return api.post<InterviewRecordingResult>(
+      `/interviews/${scheduleId}/recordings/finalize`,
+      null,
+      {
+        params:
+          durationSeconds !== undefined ? { durationSeconds } : undefined,
+        timeout: 180000,
+      }
+    );
+  },
+
+  fetchRecordingBlob: async (
+    scheduleId: string,
+    download = false,
+    recordingId?: string
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const token = getAccessToken();
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+    const params = new URLSearchParams();
+    if (download) params.set("download", "true");
+    if (recordingId) params.set("recordingId", recordingId);
+    const qs = params.toString();
+    const url = `${baseUrl}/interviews/${scheduleId}/recording${qs ? `?${qs}` : ""}`;
+    const response = await fetch(url, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!response.ok) {
+      throw new Error("Không thể tải video buổi phỏng vấn");
+    }
+    const contentType = response.headers.get("Content-Type") || "video/mp4";
+    const ext = contentType.includes("webm") ? "webm" : "mp4";
+    const blob = await response.blob();
+    return { blob, filename: `rikkei-meet-${scheduleId}.${ext}` };
   },
 };

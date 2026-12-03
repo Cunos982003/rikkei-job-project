@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import com.example.recruitment_service.enums.InterviewRecordingStatus;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 
 import jakarta.persistence.Column;
@@ -59,6 +60,28 @@ public class InterviewSchedule {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private InterviewScheduleStatus status = InterviewScheduleStatus.SCHEDULED;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "recording_status", nullable = false, length = 20)
+    private InterviewRecordingStatus recordingStatus = InterviewRecordingStatus.NONE;
+
+    @Column(name = "recording_path", length = 500)
+    private String recordingPath;
+
+    @Column(name = "recording_duration_seconds")
+    private Integer recordingDurationSeconds;
+
+    @Column(name = "recording_size_bytes")
+    private Long recordingSizeBytes;
+
+    @Column(name = "recorded_at")
+    private Instant recordedAt;
+
+    @Column(name = "admitted_user_ids", columnDefinition = "TEXT")
+    private String admittedUserIds;
+
+    @Column(name = "recording_active", nullable = false)
+    private boolean recordingActive = false;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

@@ -1,0 +1,6 @@
+ALTER TABLE interview_schedules
+    ADD COLUMN IF NOT EXISTS recording_status VARCHAR(20) NOT NULL DEFAULT 'NONE',
+    ADD COLUMN IF NOT EXISTS recording_path VARCHAR(500) NULL,
+    ADD COLUMN IF NOT EXISTS recording_duration_seconds INTEGER NULL,
+    ADD COLUMN IF NOT EXISTS recording_size_bytes BIGINT NULL,
+    ADD COLUMN IF NOT EXISTS recorded_at TIMESTAMP WITH TIME ZONE NULL;
