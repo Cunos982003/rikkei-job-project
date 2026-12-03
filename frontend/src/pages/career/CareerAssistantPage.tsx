@@ -392,6 +392,23 @@ export const CareerAssistantPage: React.FC = () => {
     [conversations, sidebarTab]
   );
 
+  const handleSwitchTab = (nextMode: ConversationMode) => {
+    if (isStreaming) return;
+    setSidebarTab(nextMode);
+    setStreamingContent("");
+    const currentActive = conversations.find((c) => c.id === activeConvId);
+    if (currentActive?.mode === nextMode) return;
+    const firstInMode = conversations.find((c) => c.mode === nextMode);
+    if (firstInMode) {
+      setIsLoadingMsgs(true);
+      setActiveConvId(firstInMode.id);
+    } else {
+      setActiveConvId(null);
+      setMessages([]);
+      setIsLoadingMsgs(false);
+    }
+  };
+
   return (
     <div className="grid h-[calc(100vh-13rem)] min-h-[560px] grid-cols-1 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs lg:grid-cols-[300px_1fr]">
       {/* Left Sidebar: Mode Tabs + Conversation List */}
@@ -400,7 +417,7 @@ export const CareerAssistantPage: React.FC = () => {
         <div className="grid grid-cols-2 gap-1 border-b border-border p-2">
           <button
             type="button"
-            onClick={() => setSidebarTab("CAREER")}
+            onClick={() => handleSwitchTab("CAREER")}
             className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
               sidebarTab === "CAREER"
                 ? "bg-primary text-white shadow-2xs"
@@ -412,7 +429,7 @@ export const CareerAssistantPage: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setSidebarTab("INTERVIEW")}
+            onClick={() => handleSwitchTab("INTERVIEW")}
             className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
               sidebarTab === "INTERVIEW"
                 ? "bg-primary text-white shadow-2xs"

@@ -108,7 +108,11 @@ public class AiGatewayService {
         AiQuotaResponse quota = null;
         if (consumeQuota && userId != null) {
             try {
-                quota = aiUsageService.consumeQuota(userId, config.getDailyLimitPerUser());
+                if (feature == AiFeature.CV) {
+                    quota = aiUsageService.consumeDraftQuota(userId);
+                } else if (feature == AiFeature.CHAT) {
+                    quota = aiUsageService.consumeQuota(userId, config.getDailyLimitPerUser());
+                }
             } catch (QuotaExceededException ex) {
                 long latencyMs = elapsedMs(startNanos);
                 saveLog(userId, feature, config, promptForLog, ex.getMessage(), 0, 0, latencyMs, AiLogStatus.BLOCKED);

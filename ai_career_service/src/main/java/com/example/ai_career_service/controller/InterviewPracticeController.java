@@ -1,6 +1,7 @@
 package com.example.ai_career_service.controller;
 
 import com.example.ai_career_service.dto.ApiResponse;
+import com.example.ai_career_service.dto.chat.AiQuotaResponse;
 import com.example.ai_career_service.dto.interview.CreatePracticeRequest;
 import com.example.ai_career_service.dto.interview.InterviewPracticeResponse;
 import com.example.ai_career_service.dto.interview.PracticeQuestionResponse;
@@ -42,6 +43,17 @@ public class InterviewPracticeController {
         InterviewPracticeResponse response = practiceService.createPractice(userId, request.jobId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created("Khởi tạo buổi luyện phỏng vấn thành công", response));
+    }
+
+    @GetMapping("/quota")
+    public ResponseEntity<ApiResponse<AiQuotaResponse>> getPracticeQuota(
+            Principal principal,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole) {
+        UUID userId = extractUserId(principal, headerUserId, headerRole);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy hạn mức luyện phỏng vấn thành công",
+                practiceService.getPracticeQuota(userId)));
     }
 
     @GetMapping

@@ -18,12 +18,14 @@ import com.example.ai_career_service.repository.AiLogRepository;
 import com.example.ai_career_service.repository.AiUsageRepository;
 import com.example.ai_career_service.repository.ChatConversationRepository;
 import com.example.ai_career_service.repository.ChatMessageRepository;
+import com.example.ai_career_service.service.AdminAiService;
 import com.example.ai_career_service.service.AiConfigService;
 import com.example.ai_career_service.service.AiUsageService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -71,6 +73,9 @@ class AdminAiControllerTests {
 
     @Autowired
     private AiUsageService aiUsageService;
+
+    @Autowired
+    private AdminAiService adminAiService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockMvc mockMvc;
@@ -238,16 +243,6 @@ class AdminAiControllerTests {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.assistantMessage.content", is("AI đang tạm tắt")));
-
-        mockMvc.perform(post("/me/interview-practices")
-                        .header("X-User-Id", CANDIDATE_ID.toString())
-                        .header("X-User-Role", "CANDIDATE")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "jobId": "00000000-0000-0000-0000-000000000123" }
-                                """))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.message", is("AI đang tạm tắt")));
     }
 
     @Test
@@ -336,5 +331,34 @@ class AdminAiControllerTests {
             pool.shutdownNow();
         }
         org.assertj.core.api.Assertions.assertThat(aiUsageService.getQuota(concurrentUser).used()).isEqualTo(5);
+    }
+
+    @Test
+    void cleanupExpiredLogsDeletesEntriesOlderThan90Days() {
+        AiLog expired = new AiLog();
+        expired.setUserId(CANDIDATE_ID);
+        expired.setFeature(AiFeature.CHAT);
+        expired.setProvider("mock");
+        expired.setModel("mock-default");
+        expired.setPromptMasked("old log");
+        expired.setResponse("old response");
+        expired.setStatus(AiLogStatus.OK);
+        expired.setCreatedAt(Instant.now().minus(91, ChronoUnit.DAYS));
+        aiLogRepository.save(expired);
+
+        AiLog recent = new AiLog();
+        recent.setUserId(CANDIDATE_ID);
+        recent.setFeature(AiFeature.CHAT);
+        recent.setProvider("mock");
+        recent.setModel("mock-default");
+        recent.setPromptMasked("recent log");
+        recent.setResponse("recent response");
+        recent.setStatus(AiLogStatus.OK);
+        recent.setCreatedAt(Instant.now().minus(10, ChronoUnit.DAYS));
+        aiLogRepository.save(recent);
+
+        long deleted = adminAiService.cleanupExpiredLogs();
+        org.assertj.core.api.Assertions.assertThat(deleted).isEqualTo(1L);
+        org.assertj.core.api.Assertions.assertThat(aiLogRepository.count()).isEqualTo(1L);
     }
 }

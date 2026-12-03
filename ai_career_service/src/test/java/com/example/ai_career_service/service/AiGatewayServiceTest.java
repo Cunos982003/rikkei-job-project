@@ -117,7 +117,7 @@ class AiGatewayServiceTest {
         when(aiUsageService.consumeQuota(USER_ID, 30))
                 .thenThrow(new QuotaExceededException("Vượt hạn mức", quota));
 
-        assertThatThrownBy(() -> gatewayService.execute(USER_ID, AiFeature.PRACTICE, "sys", "0987654321"))
+        assertThatThrownBy(() -> gatewayService.execute(USER_ID, AiFeature.CHAT, "sys", "0987654321"))
                 .isInstanceOf(QuotaExceededException.class);
 
         verifyNoInteractions(mockProvider);
@@ -130,8 +130,6 @@ class AiGatewayServiceTest {
     @Test
     void logsErrorStatusWhenProviderFails() {
         when(aiConfigService.getCurrentConfig()).thenReturn(enabledConfig);
-        when(aiUsageService.consumeQuota(USER_ID, 30))
-                .thenReturn(new AiQuotaResponse(1, 30, 29, "2026-12-03T00:00:00+07:00"));
         when(mockProvider.execute(any(), any(), any()))
                 .thenThrow(new IllegalStateException("Provider timeout"));
 

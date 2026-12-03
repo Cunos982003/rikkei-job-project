@@ -113,7 +113,7 @@ public class CareerService {
                                                             EXPLANATION_SYSTEM_PROMPT,
                                                             prompt.toUserPrompt(),
                                                             180,
-                                                            true)
+                                                            false)
                                                     .content()
                                             : aiProvider.generateExplanation(prompt),
                                     aiExecutor)

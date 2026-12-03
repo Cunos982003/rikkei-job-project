@@ -11,8 +11,24 @@ import type { ApiResponse } from "../../../api/types/api";
 
 export const INTERVIEW_QUERY_KEYS = {
   all: ["interview-practices"] as const,
+  quota: ["interview-practices", "quota"] as const,
   detail: (id: string) => ["interview-practices", id] as const,
 };
+
+export function useInterviewPracticeQuota() {
+  return useQuery<{ used: number; limit: number; remaining: number; resetAt: string } | null>({
+    queryKey: INTERVIEW_QUERY_KEYS.quota,
+    queryFn: async () => {
+      try {
+        const res = await interviewPracticeApi.getQuota();
+        return res.data ?? null;
+      } catch {
+        return null;
+      }
+    },
+    staleTime: 30 * 1000,
+  });
+}
 
 export function useInterviewPracticeList() {
   return useQuery<InterviewPracticeItem[]>({
@@ -46,6 +62,7 @@ export function useCreatePractice() {
     onSuccess: (res) => {
       toast.success(res.message || "Bắt đầu buổi luyện phỏng vấn thành công!");
       queryClient.invalidateQueries({ queryKey: INTERVIEW_QUERY_KEYS.all });
+      queryClient.invalidateQueries({ queryKey: INTERVIEW_QUERY_KEYS.quota });
     },
     onError: (err: any) => {
       const msg = err.response?.data?.message || "Không thể khởi tạo buổi phỏng vấn. Vui lòng thử lại.";
