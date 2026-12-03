@@ -23,6 +23,12 @@ public class ChatExceptionHandler {
                 .body(ApiResponse.error(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage()));
     }
 
+    @ExceptionHandler(PromptInjectionException.class)
+    public ResponseEntity<ApiResponse<Void>> handlePromptInjection(PromptInjectionException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(HttpStatus.BAD_REQUEST, ex.getMessage()));
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ApiResponse<Void>> handleResponseStatus(ResponseStatusException ex) {
         HttpStatus resolved = HttpStatus.resolve(ex.getStatusCode().value());

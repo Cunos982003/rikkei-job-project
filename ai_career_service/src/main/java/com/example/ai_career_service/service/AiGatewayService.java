@@ -4,6 +4,7 @@ import com.example.ai_career_service.dto.chat.AiQuotaResponse;
 import com.example.ai_career_service.enums.AiFeature;
 import com.example.ai_career_service.enums.AiLogStatus;
 import com.example.ai_career_service.exception.AiDisabledException;
+import com.example.ai_career_service.exception.PromptInjectionException;
 import com.example.ai_career_service.exception.QuotaExceededException;
 import com.example.ai_career_service.model.AiConfig;
 import com.example.ai_career_service.model.AiLog;
@@ -13,6 +14,7 @@ import com.example.ai_career_service.provider.AiCallResult;
 import com.example.ai_career_service.provider.AiExecutionOptions;
 import com.example.ai_career_service.repository.AiLogRepository;
 import com.example.ai_career_service.utils.AiPiiMasker;
+import com.example.ai_career_service.utils.PromptInjectionGuard;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -88,6 +90,21 @@ public class AiGatewayService {
         }
 
         long startNanos = System.nanoTime();
+        if (PromptInjectionGuard.isSuspicious(userPrompt)) {
+            long latencyMs = elapsedMs(startNanos);
+            saveLog(
+                    userId,
+                    feature,
+                    config,
+                    promptForLog,
+                    PromptInjectionException.DEFAULT_MESSAGE,
+                    0,
+                    0,
+                    latencyMs,
+                    AiLogStatus.BLOCKED);
+            throw new PromptInjectionException();
+        }
+
         AiQuotaResponse quota = null;
         if (consumeQuota && userId != null) {
             try {

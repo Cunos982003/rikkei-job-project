@@ -5,6 +5,7 @@ import com.example.ai_career_service.dto.draft.AIDraftResponse;
 import com.example.ai_career_service.enums.AIDraftStatus;
 import com.example.ai_career_service.enums.AiFeature;
 import com.example.ai_career_service.exception.AiDisabledException;
+import com.example.ai_career_service.exception.PromptInjectionException;
 import com.example.ai_career_service.exception.QuotaExceededException;
 import com.example.ai_career_service.integration.AIDraftCvWriter;
 import com.example.ai_career_service.integration.AIDraftDataSource;
@@ -190,7 +191,7 @@ public class AIDraftService {
                     : aiProvider.generateDraft(prompt);
             String raw = stripMarkdownCodeFences(rawOutput);
             response = objectMapper.readTree(raw);
-        } catch (AiDisabledException | QuotaExceededException exception) {
+        } catch (AiDisabledException | QuotaExceededException | PromptInjectionException exception) {
             throw exception;
         } catch (IOException | RuntimeException exception) {
             throw new ResponseStatusException(

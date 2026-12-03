@@ -12,6 +12,7 @@ import com.example.ai_career_service.enums.ConversationMode;
 import com.example.ai_career_service.enums.MessageRole;
 import com.example.ai_career_service.enums.PracticeStatus;
 import com.example.ai_career_service.exception.AiDisabledException;
+import com.example.ai_career_service.exception.PromptInjectionException;
 import com.example.ai_career_service.exception.QuotaExceededException;
 import com.example.ai_career_service.model.ChatConversation;
 import com.example.ai_career_service.model.ChatMessage;
@@ -218,8 +219,8 @@ public class ConversationService {
                                 "quota", quota
                         ), MediaType.APPLICATION_JSON));
                 emitter.complete();
-            } catch (QuotaExceededException ex) {
-                log.info("AI quota exceeded while streaming conversation {}: {}", conversationId, ex.getMessage());
+            } catch (QuotaExceededException | PromptInjectionException ex) {
+                log.info("AI request blocked while streaming conversation {}: {}", conversationId, ex.getMessage());
                 try {
                     emitter.send(SseEmitter.event()
                             .name("error")

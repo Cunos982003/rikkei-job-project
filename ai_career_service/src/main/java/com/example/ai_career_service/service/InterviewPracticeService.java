@@ -6,6 +6,7 @@ import com.example.ai_career_service.enums.AiFeature;
 import com.example.ai_career_service.enums.PracticeStatus;
 import com.example.ai_career_service.enums.QuestionType;
 import com.example.ai_career_service.exception.AiDisabledException;
+import com.example.ai_career_service.exception.PromptInjectionException;
 import com.example.ai_career_service.exception.QuotaExceededException;
 import com.example.ai_career_service.model.InterviewPractice;
 import com.example.ai_career_service.model.PracticeQuestion;
@@ -262,7 +263,7 @@ public class InterviewPracticeService {
         try {
             rawResponse = aiGatewayService.execute(userId, AiFeature.PRACTICE, systemPrompt, userPrompt).content();
             return parseJson(rawResponse, expectArray);
-        } catch (AiDisabledException | QuotaExceededException ex) {
+        } catch (AiDisabledException | QuotaExceededException | PromptInjectionException ex) {
             throw ex;
         } catch (Exception firstError) {
             log.warn("AI response parsing failed on first attempt: {}. Retrying once with explicit instruction...", firstError.getMessage());
@@ -270,7 +271,7 @@ public class InterviewPracticeService {
                 String retrySystemPrompt = systemPrompt + "\nLƯU Ý: Lần trước định dạng sai. Chỉ trả về chuỗi JSON thô hợp lệ, không thêm bất kỳ văn bản nào khác.";
                 rawResponse = aiGatewayService.execute(userId, AiFeature.PRACTICE, retrySystemPrompt, userPrompt).content();
                 return parseJson(rawResponse, expectArray);
-            } catch (AiDisabledException | QuotaExceededException ex) {
+            } catch (AiDisabledException | QuotaExceededException | PromptInjectionException ex) {
                 throw ex;
             } catch (Exception secondError) {
                 log.error("AI response failed on retry. Raw response: {}", rawResponse, secondError);
