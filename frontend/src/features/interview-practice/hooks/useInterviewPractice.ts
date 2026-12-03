@@ -71,6 +71,18 @@ export function useCreatePractice() {
   });
 }
 
+export function useStartQuestion(practiceId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation<ApiResponse<PracticeQuestion>, any, string>({
+    mutationFn: (questionId: string) =>
+      interviewPracticeApi.startQuestion(practiceId, questionId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: INTERVIEW_QUERY_KEYS.detail(practiceId) });
+    },
+  });
+}
+
 export function useSubmitAnswer(practiceId: string) {
   const queryClient = useQueryClient();
 
