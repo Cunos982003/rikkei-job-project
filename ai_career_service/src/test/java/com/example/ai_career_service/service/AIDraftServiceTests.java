@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -78,7 +78,7 @@ class AIDraftServiceTests {
                 """);
         when(dataSource.loadInputSnapshot(USER_ID, CV_ID, AIDraftSection.SUMMARY, null, null))
                 .thenReturn(snapshot);
-        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), anyInt(), anyBoolean()))
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), isNull(), anyBoolean()))
                 .thenReturn(new AiGatewayService.AiExecutionOutcome(
                         new AiCallResult("""
                                 {"content":"Built Java APIs with Rust and improved performance by 20% in 3 years.",
@@ -130,7 +130,7 @@ class AIDraftServiceTests {
                 """);
         when(dataSource.loadInputSnapshot(USER_ID, CV_ID, AIDraftSection.SUMMARY, null, null))
                 .thenReturn(snapshot);
-        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), anyInt(), anyBoolean()))
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), isNull(), anyBoolean()))
                 .thenReturn(new AiGatewayService.AiExecutionOutcome(
                         new AiCallResult("""
                                 {"content":"Java developer.","skills":["Java"]}
@@ -153,7 +153,7 @@ class AIDraftServiceTests {
 
         service.createDraft(USER_ID, CV_ID, new AIDraftRequest(AIDraftSection.SUMMARY, null, null));
 
-        verify(aiGatewayService).execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), eq(700), eq(true));
+        verify(aiGatewayService).execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), isNull(), eq(true));
         verify(repository).deleteAll(sevenDrafts.subList(5, 7));
     }
 
@@ -162,7 +162,7 @@ class AIDraftServiceTests {
         var snapshot = new ObjectMapper().createObjectNode();
         when(dataSource.loadInputSnapshot(USER_ID, CV_ID, AIDraftSection.SUMMARY, null, null))
                 .thenReturn(snapshot);
-        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), anyInt(), anyBoolean()))
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), isNull(), anyBoolean()))
                 .thenThrow(new QuotaExceededException(
                         "Quota exceeded",
                         new AiQuotaResponse(30, 30, 0, "2026-12-01T00:00:00+07:00")));
@@ -177,7 +177,7 @@ class AIDraftServiceTests {
         var snapshot = new ObjectMapper().createObjectNode();
         when(dataSource.loadInputSnapshot(USER_ID, CV_ID, AIDraftSection.SUMMARY, null, null))
                 .thenReturn(snapshot);
-        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), anyInt(), anyBoolean()))
+        when(aiGatewayService.execute(eq(USER_ID), eq(AiFeature.CV), anyString(), anyString(), isNull(), anyBoolean()))
                 .thenThrow(new AiDisabledException());
 
         assertThatThrownBy(() -> service.createDraft(

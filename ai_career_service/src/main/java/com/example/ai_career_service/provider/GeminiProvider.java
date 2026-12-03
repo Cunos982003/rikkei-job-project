@@ -40,7 +40,7 @@ public class GeminiProvider extends AbstractHttpAIProvider {
                 "temperature", temperature));
 
         String targetEndpoint = resolveEndpoint(options != null ? options.model() : null);
-        return chatRequestBuilder(targetEndpoint)
+        return chatRequestBuilder(targetEndpoint, options)
                 .header("x-goog-api-key", apiKey())
                 .POST(HttpRequest.BodyPublishers.ofByteArray(json(body)))
                 .build();

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Briefcase,
@@ -20,6 +20,10 @@ import {
   type ConversationItem,
   type ConversationMode,
 } from "../../api/endpoints/careerChat.api";
+import {
+  interviewPracticeApi,
+  type InterviewPracticeItem,
+} from "../../api/endpoints/interviewPractice.api";
 import { jobsApi, type JobPostingItem } from "../../api/endpoints/jobs.api";
 import { Button } from "../../components/common/Button";
 import { Modal } from "../../components/common/Modal";
@@ -64,15 +68,61 @@ export const CareerAssistantPage: React.FC = () => {
   const [streamingContent, setStreamingContent] = useState("");
   const [conversationToDelete, setConversationToDelete] = useState<ConversationItem | null>(null);
   const [isDeletingConv, setIsDeletingConv] = useState(false);
+  const [activePractice, setActivePractice] = useState<InterviewPracticeItem | null>(null);
+  const [interviewRemainingSeconds, setInterviewRemainingSeconds] = useState<number | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const shouldAutoScrollRef = useRef(true);
+  const inputRef = useRef(input);
+  const autoSubmittedQuestionRef = useRef<string | null>(null);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeConvId) || null,
     [conversations, activeConvId]
   );
+
+  useEffect(() => {
+    inputRef.current = input;
+  }, [input]);
+
+  const activeInterviewQuestion = useMemo(() => {
+    if (
+      activeConversation?.mode !== "INTERVIEW" ||
+      !activePractice ||
+      activePractice.status === "DONE"
+    ) {
+      return null;
+    }
+    return (
+      (activePractice.questions || []).find(
+        (q) => !q.answer || !q.answer.trim()
+      ) || null
+    );
+  }, [activeConversation?.mode, activePractice]);
+
+  const refreshActivePractice = useCallback(async (practiceId?: string | null) => {
+    if (!practiceId) {
+      setActivePractice(null);
+      setInterviewRemainingSeconds(null);
+      return;
+    }
+    try {
+      const res = await interviewPracticeApi.getPractice(practiceId);
+      setActivePractice(res.data ?? null);
+    } catch {
+      setActivePractice(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeConversation?.mode === "INTERVIEW" && activeConversation.practiceId) {
+      void refreshActivePractice(activeConversation.practiceId);
+    } else {
+      setActivePractice(null);
+      setInterviewRemainingSeconds(null);
+    }
+  }, [activeConversation?.mode, activeConversation?.practiceId, refreshActivePractice]);
 
   // Load approved jobs for the Interview Practice tab
   const { data: jobsRes, isLoading: isJobsLoading } = useQuery({
@@ -265,10 +315,12 @@ export const CareerAssistantPage: React.FC = () => {
     setIsStreaming(false);
   };
 
-  const handleSend = async (overrideContent?: string) => {
-    const text = (overrideContent ?? input).trim();
-    if (!text || isStreaming) return;
-    if (quota && quota.remaining <= 0) {
+  const handleSend = useCallback(async (overrideContent?: string, autoSubmitted = false) => {
+    const rawText = overrideContent ?? inputRef.current;
+    const text = rawText.trim();
+    const isInterviewMode = activeConversation?.mode === "INTERVIEW";
+    if ((!text && !(autoSubmitted && isInterviewMode)) || isStreaming) return;
+    if (!isInterviewMode && quota && quota.remaining <= 0) {
       setQuotaError(
         `Bạn đã dùng hết ${quota.limit} lượt hôm nay. Đặt lại lúc ${formatResetTime(quota.resetAt)}.`
       );
@@ -297,12 +349,13 @@ export const CareerAssistantPage: React.FC = () => {
     }
     setQuotaError(null);
 
+    const displayUserText = text || "(Hết thời gian 180s - tự động nộp bài)";
     const tempUserId = `temp-user-${Date.now()}`;
     const optimisticUserMsg: ChatMessageItem = {
       id: tempUserId,
       conversationId: targetConvId,
       role: "USER",
-      content: text,
+      content: displayUserText,
       tokens: 0,
       createdAt: new Date().toISOString(),
     };
@@ -348,10 +401,13 @@ export const CareerAssistantPage: React.FC = () => {
               return [...withoutTemp, payload.userMessage, payload.assistantMessage];
             });
             setQuota(payload.quota);
-            if (payload.quota.remaining <= 0) {
+            if (!isInterviewMode && payload.quota.remaining <= 0) {
               setQuotaError(
                 `Bạn đã dùng hết ${payload.quota.limit} lượt hôm nay. Đặt lại lúc ${formatResetTime(payload.quota.resetAt)}.`
               );
+            }
+            if (isInterviewMode && activeConversation?.practiceId) {
+              void refreshActivePractice(activeConversation.practiceId);
             }
           },
           onQuotaExceeded: (message, latestQuota) => {
@@ -373,7 +429,8 @@ export const CareerAssistantPage: React.FC = () => {
             }).catch(() => {});
           },
         },
-        controller.signal
+        controller.signal,
+        { autoSubmitted }
       );
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -385,7 +442,34 @@ export const CareerAssistantPage: React.FC = () => {
       abortControllerRef.current = null;
       toast.error("Mất kết nối khi nhận phản hồi từ AI.");
     }
-  };
+  }, [activeConvId, activeConversation?.mode, activeConversation?.practiceId, isStreaming, quota, refreshActivePractice]);
+
+  useEffect(() => {
+    const deadlineAt = activeInterviewQuestion?.deadlineAt;
+    const questionId = activeInterviewQuestion?.id;
+    if (!deadlineAt || !questionId) {
+      setInterviewRemainingSeconds(null);
+      return;
+    }
+
+    const computeRemaining = () => {
+      const ms = new Date(deadlineAt).getTime() - Date.now();
+      return Math.max(0, Math.ceil(ms / 1000));
+    };
+
+    const tick = () => {
+      const next = computeRemaining();
+      setInterviewRemainingSeconds(next);
+      if (next === 0 && !isStreaming && autoSubmittedQuestionRef.current !== questionId) {
+        autoSubmittedQuestionRef.current = questionId;
+        void handleSend(inputRef.current, true);
+      }
+    };
+
+    tick();
+    const timerId = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timerId);
+  }, [activeInterviewQuestion?.id, activeInterviewQuestion?.deadlineAt, isStreaming, handleSend]);
 
   const filteredConversations = useMemo(
     () => conversations.filter((c) => c.mode === sidebarTab),
@@ -718,6 +802,33 @@ export const CareerAssistantPage: React.FC = () => {
           </div>
         )}
 
+        {/* Interview Question Countdown Bar */}
+        {activeInterviewQuestion && interviewRemainingSeconds !== null && (
+          <div
+            className={`mx-4 mb-2 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
+              interviewRemainingSeconds <= 30
+                ? "border-rose-300 bg-rose-50 text-rose-700"
+                : interviewRemainingSeconds <= 60
+                ? "border-amber-300 bg-amber-50 text-amber-800"
+                : "border-border bg-slate-50 text-foreground"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Clock className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Câu {activeInterviewQuestion.qOrder}/{(activePractice?.questions || []).length} ({activeInterviewQuestion.type}) ·{" "}
+                {interviewRemainingSeconds === 0
+                  ? "Hết giờ! Đang khóa và gửi bài..."
+                  : "Thời gian trả lời còn lại:"}
+              </span>
+            </div>
+            <span className="font-mono text-sm font-bold tabular-nums">
+              {String(Math.floor(interviewRemainingSeconds / 60)).padStart(2, "0")}:
+              {String(interviewRemainingSeconds % 60).padStart(2, "0")}
+            </span>
+          </div>
+        )}
+
         {/* Input Composer */}
         <form
           onSubmit={(e) => {
@@ -739,10 +850,16 @@ export const CareerAssistantPage: React.FC = () => {
               }}
               placeholder={
                 activeConversation?.mode === "INTERVIEW"
-                  ? "Nhập câu trả lời phỏng vấn của bạn (Enter để gửi, Shift+Enter xuống dòng)..."
+                  ? interviewRemainingSeconds === 0
+                    ? "Đã hết thời gian 180 giây cho câu hỏi này..."
+                    : "Nhập câu trả lời phỏng vấn của bạn (Enter để gửi, Shift+Enter xuống dòng)..."
                   : "Hỏi trợ lý về nghề nghiệp, kỹ năng, học tập hoặc tuyển dụng..."
               }
-              disabled={isStreaming || Boolean(quota && quota.remaining <= 0)}
+              disabled={
+                isStreaming ||
+                (activeConversation?.mode !== "INTERVIEW" && Boolean(quota && quota.remaining <= 0)) ||
+                (activeConversation?.mode === "INTERVIEW" && interviewRemainingSeconds === 0)
+              }
               className="flex-1 resize-none rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none disabled:bg-slate-100"
             />
             {isStreaming ? (
@@ -760,7 +877,11 @@ export const CareerAssistantPage: React.FC = () => {
                 type="submit"
                 variant="primary"
                 size="sm"
-                disabled={!input.trim() || Boolean(quota && quota.remaining <= 0)}
+                disabled={
+                  !input.trim() ||
+                  (activeConversation?.mode !== "INTERVIEW" && Boolean(quota && quota.remaining <= 0)) ||
+                  (activeConversation?.mode === "INTERVIEW" && interviewRemainingSeconds === 0)
+                }
                 leftIcon={<Send className="h-3.5 w-3.5" />}
               >
                 Gửi

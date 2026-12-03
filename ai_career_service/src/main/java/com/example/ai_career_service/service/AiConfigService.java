@@ -5,6 +5,7 @@ import com.example.ai_career_service.repository.AiConfigRepository;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -13,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AiConfigService {
 
+    private static final long CACHE_TTL_NANOS = TimeUnit.SECONDS.toNanos(30);
+
     private final AiConfigRepository repository;
     private final String defaultProvider;
     private final String defaultOpenAiModel;
@@ -20,7 +23,7 @@ public class AiConfigService {
     private final String defaultGeminiModel;
     private final int defaultDailyLimit;
 
-    private volatile AiConfig cachedConfig;
+    private volatile CachedAiConfig cachedConfig;
 
     @Autowired
     public AiConfigService(
@@ -28,7 +31,7 @@ public class AiConfigService {
             @Value("${app.ai.provider:mock}") String defaultProvider,
             @Value("${app.ai.openai.model:gpt-4o-mini}") String defaultOpenAiModel,
             @Value("${app.ai.claude.model:claude-3-5-haiku-latest}") String defaultClaudeModel,
-            @Value("${app.ai.gemini.model:gemini-2.0-flash}") String defaultGeminiModel,
+            @Value("${app.ai.gemini.model:gemini-3.8-flash}") String defaultGeminiModel,
             @Value("${app.ai.daily-limit:30}") int defaultDailyLimit) {
         this.repository = repository;
         this.defaultProvider = normalizeProvider(defaultProvider);
@@ -40,14 +43,15 @@ public class AiConfigService {
 
     @Transactional(readOnly = true)
     public AiConfig getCurrentConfig() {
-        AiConfig cached = this.cachedConfig;
-        if (cached != null) {
-            return cached;
+        CachedAiConfig cached = this.cachedConfig;
+        long now = System.nanoTime();
+        if (cached != null && now < cached.expiresAtNanos()) {
+            return cached.config();
         }
         AiConfig loaded = repository.findById(AiConfig.DEFAULT_CONFIG_ID)
                 .or(() -> repository.findFirstByOrderByUpdatedAtDesc())
                 .orElseGet(this::buildDefaultConfig);
-        this.cachedConfig = loaded;
+        this.cachedConfig = new CachedAiConfig(loaded, now + CACHE_TTL_NANOS);
         return loaded;
     }
 
@@ -81,7 +85,7 @@ public class AiConfigService {
         config.setUpdatedAt(Instant.now());
 
         AiConfig saved = repository.save(config);
-        this.cachedConfig = saved;
+        this.cachedConfig = new CachedAiConfig(saved, System.nanoTime() + CACHE_TTL_NANOS);
         return saved;
     }
 
@@ -116,5 +120,8 @@ public class AiConfigService {
             case "gemini" -> defaultGeminiModel;
             default -> "mock-default";
         };
+    }
+
+    private record CachedAiConfig(AiConfig config, long expiresAtNanos) {
     }
 }

@@ -27,6 +27,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -48,6 +49,9 @@ public class CareerService {
     private final JobRecommendationMapper recommendationMapper;
     private final Executor aiExecutor;
     private final AiGatewayService aiGatewayService;
+
+    @Value("${app.ai.recommendation-timeout-seconds:10}")
+    private long recommendationTimeoutSeconds = AI_TIMEOUT_SECONDS;
 
     @Autowired
     public CareerService(
@@ -104,6 +108,7 @@ public class CareerService {
             }
 
             String fallback = RecommendationExplanation.fallback(prompt);
+            long timeoutSeconds = Math.max(1L, recommendationTimeoutSeconds);
             CompletableFuture<String> explanation = aiExplanation
                     ? CompletableFuture.supplyAsync(
                                     () -> aiGatewayService != null
@@ -113,11 +118,12 @@ public class CareerService {
                                                             EXPLANATION_SYSTEM_PROMPT,
                                                             prompt.toUserPrompt(),
                                                             180,
-                                                            false)
+                                                            false,
+                                                            (int) timeoutSeconds)
                                                     .content()
                                             : aiProvider.generateExplanation(prompt),
                                     aiExecutor)
-                            .orTimeout(AI_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                            .orTimeout(timeoutSeconds, TimeUnit.SECONDS)
                             .handle((text, error) -> {
                                 Throwable cause = error instanceof CompletionException && error.getCause() != null
                                         ? error.getCause()

@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import {
   useInterviewPractice,
+  useStartQuestion,
   useSubmitAnswer,
   useFinishPractice,
 } from "../../features/interview-practice/hooks/useInterviewPractice";
@@ -17,8 +18,46 @@ export const InterviewPracticePage: React.FC = () => {
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
 
   const { data: practice, isLoading } = useInterviewPractice(id);
+  const startQuestionMutation = useStartQuestion(id || "");
   const submitAnswerMutation = useSubmitAnswer(id || "");
   const finishMutation = useFinishPractice(id || "");
+  const initializedPracticeRef = useRef<string | null>(null);
+  const startedQuestionsRef = useRef<Set<string>>(new Set());
+
+  const questions = practice?.questions || [];
+  const currentQuestion = questions[activeQuestionIndex];
+  const isFinished = practice?.status === "DONE";
+
+  useEffect(() => {
+    if (!practice || initializedPracticeRef.current === practice.id) return;
+    initializedPracticeRef.current = practice.id;
+    const firstUnansweredIdx = (practice.questions || []).findIndex(
+      (q) => !q.answer || !q.answer.trim()
+    );
+    if (firstUnansweredIdx >= 0) {
+      setActiveQuestionIndex(firstUnansweredIdx);
+    }
+  }, [practice]);
+
+  useEffect(() => {
+    if (!currentQuestion || isFinished) return;
+    const answered = currentQuestion.score !== null && currentQuestion.score !== undefined;
+    if (!answered && !currentQuestion.startedAt && !startedQuestionsRef.current.has(currentQuestion.id)) {
+      startedQuestionsRef.current.add(currentQuestion.id);
+      startQuestionMutation.mutate(currentQuestion.id);
+    }
+  }, [currentQuestion, isFinished, startQuestionMutation]);
+
+  const handleSubmitAnswer = useCallback(
+    (answer: string, autoSubmitted = false) => {
+      if (!currentQuestion) return;
+      submitAnswerMutation.mutate({
+        questionId: currentQuestion.id,
+        payload: { answer, autoSubmitted },
+      });
+    },
+    [currentQuestion, submitAnswerMutation]
+  );
 
   if (isLoading) {
     return (
@@ -42,19 +81,7 @@ export const InterviewPracticePage: React.FC = () => {
     );
   }
 
-  const questions: PracticeQuestion[] = practice.questions || [];
-  const currentQuestion = questions[activeQuestionIndex];
-  const isFinished = practice.status === "DONE";
-
   const answeredCount = questions.filter((q: PracticeQuestion) => q.score !== null && q.score !== undefined).length;
-
-  const handleSubmitAnswer = (answer: string) => {
-    if (!currentQuestion) return;
-    submitAnswerMutation.mutate({
-      questionId: currentQuestion.id,
-      payload: { answer },
-    });
-  };
 
   const handleNextQuestion = () => {
     if (activeQuestionIndex < questions.length - 1) {
@@ -135,6 +162,7 @@ export const InterviewPracticePage: React.FC = () => {
           {/* Current Question */}
           {currentQuestion && (
             <QuestionCard
+              key={currentQuestion.id}
               question={currentQuestion}
               totalQuestions={questions.length}
               onSubmit={handleSubmitAnswer}

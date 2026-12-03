@@ -77,6 +77,18 @@ public class InterviewPracticeController {
         return ResponseEntity.ok(ApiResponse.success("Lấy thông tin buổi luyện tập thành công", practice));
     }
 
+    @PostMapping("/{id}/questions/{qid}/start")
+    public ResponseEntity<ApiResponse<PracticeQuestionResponse>> startQuestion(
+            Principal principal,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
+            @PathVariable("id") UUID id,
+            @PathVariable("qid") UUID qid) {
+        UUID userId = extractUserId(principal, headerUserId, headerRole);
+        PracticeQuestionResponse question = practiceService.startQuestion(userId, id, qid);
+        return ResponseEntity.ok(ApiResponse.success("Bắt đầu tính giờ câu hỏi thành công", question));
+    }
+
     @PostMapping("/{id}/questions/{qid}/answer")
     public ResponseEntity<ApiResponse<PracticeQuestionResponse>> submitAnswer(
             Principal principal,
@@ -86,7 +98,8 @@ public class InterviewPracticeController {
             @PathVariable("qid") UUID qid,
             @Valid @RequestBody SubmitAnswerRequest request) {
         UUID userId = extractUserId(principal, headerUserId, headerRole);
-        PracticeQuestionResponse question = practiceService.submitAnswer(userId, id, qid, request.answer());
+        PracticeQuestionResponse question = practiceService.submitAnswer(
+                userId, id, qid, request.answer(), Boolean.TRUE.equals(request.autoSubmitted()));
         return ResponseEntity.ok(ApiResponse.success("Chấm điểm câu trả lời thành công", question));
     }
 

@@ -14,6 +14,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -57,4 +58,13 @@ public class PracticeQuestion {
 
     @Column(columnDefinition = "TEXT")
     private String suggestion;
+
+    @Column(name = "started_at")
+    private Instant startedAt;
+
+    @Column(name = "deadline_at")
+    private Instant deadlineAt;
+
+    @Column(name = "timed_out", nullable = false)
+    private boolean timedOut = false;
 }
