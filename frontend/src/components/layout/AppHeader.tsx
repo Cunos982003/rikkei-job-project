@@ -29,7 +29,6 @@ import {
   AlertOctagon,
   ShieldCheck,
   FileEdit,
-  PlusCircle,
   Users,
   Mail,
 } from "lucide-react";
