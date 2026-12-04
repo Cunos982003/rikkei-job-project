@@ -163,12 +163,29 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
         boolean removedAdmitted;
         boolean removedWaiting;
         boolean emptyRoom;
+        boolean recordingStoppedOnDisconnect = false;
         synchronized (room) {
             removedAdmitted = room.admittedParticipants.remove(session.getId()) != null;
             removedWaiting = room.waitingParticipants.remove(session.getId()) != null;
             emptyRoom = room.admittedParticipants.isEmpty() && room.waitingParticipants.isEmpty();
+            if (emptyRoom) {
+                if (room.recordingActive) {
+                    room.recordingActive = false;
+                    recordingStoppedOnDisconnect = true;
+                }
+            } else if (removedAdmitted && room.recordingActive) {
+                boolean anyHostLeft = room.admittedParticipants.values().stream()
+                        .anyMatch(p -> ROLE_HOST.equals(p.roleInRoom));
+                if (!anyHostLeft) {
+                    room.recordingActive = false;
+                    recordingStoppedOnDisconnect = true;
+                }
+            }
         }
 
+        if (recordingStoppedOnDisconnect) {
+            persistRoomState(scheduleId, room);
+        }
         if (emptyRoom) {
             rooms.remove(scheduleId, room);
             return;
@@ -177,6 +194,12 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
             broadcastToAdmittedExcluding(room, session.getId(), Map.of(
                     "type", "PEER_LEFT",
                     "peerId", session.getId()));
+            if (recordingStoppedOnDisconnect) {
+                broadcastToAllAdmitted(room, Map.of(
+                        "type", "RECORDING_STATE",
+                        "recordingActive", false,
+                        "byPeerId", session.getId()));
+            }
         }
         if (removedWaiting) {
             notifyHostsWaitingList(room);

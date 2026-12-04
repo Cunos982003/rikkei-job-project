@@ -503,91 +503,142 @@ export function useInterviewRecorder({
     }
   }, [cleanupMixer, onRecordingStateChange, scheduleId]);
 
-  const finalizeAndMerge = useCallback(async (): Promise<InterviewRecordingResult | null> => {
-    if (!scheduleId) return null;
+  const finalizeAndMerge = useCallback(
+    async (options?: { waitForProcessing?: boolean }): Promise<InterviewRecordingResult | null> => {
+      if (!scheduleId) return null;
+      const waitForProcessing = options?.waitForProcessing ?? true;
 
-    if (inFlightStopPromiseRef.current) {
-      await inFlightStopPromiseRef.current;
-    }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      await stopCurrentSegment();
-    }
-
-    let serverCount = 0;
-    try {
-      const statusRes = await interviewsApi.getRecordingStatus(scheduleId);
-      serverCount = statusRes.data?.uploadedSegmentsCount ?? 0;
-    } catch {
-      serverCount = nextSegmentIndexRef.current;
-    }
-
-    // Re-upload any locally cached segments that did not reach the server
-    const localSegments = await listRecordingSegments(scheduleId);
-    for (const seg of localSegments) {
-      if (seg.segmentIndex >= serverCount && seg.blob.size > 0) {
-        try {
-          await interviewsApi.uploadRecordingSegment(scheduleId, seg.segmentIndex, seg.blob);
-          serverCount = Math.max(serverCount, seg.segmentIndex + 1);
-        } catch (err) {
-          const msg =
-            (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-            "Không thể tải đoạn ghi hình lên máy chủ trước khi tổng hợp";
-          setErrorMessage(msg);
-          setRecorderState("error");
-          toast.error(msg);
-          return null;
-        }
+      if (inFlightStopPromiseRef.current) {
+        await inFlightStopPromiseRef.current;
       }
-    }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        await stopCurrentSegment();
+      }
 
-    nextSegmentIndexRef.current = serverCount;
-    setSegmentCount(serverCount);
+      let serverCount = 0;
+      try {
+        const statusRes = await interviewsApi.getRecordingStatus(scheduleId);
+        serverCount = statusRes.data?.uploadedSegmentsCount ?? 0;
+      } catch {
+        serverCount = nextSegmentIndexRef.current;
+      }
 
-    if (serverCount === 0) {
-      return null;
-    }
-
-    setRecorderState("finalizing");
-    setErrorMessage(null);
-
-    try {
-      const res = await interviewsApi.finalizeRecording(scheduleId, elapsedRef.current);
-      let finalData = res.data;
-
-      if (finalData.recordingStatus === "PROCESSING") {
-        for (let attempt = 0; attempt < 150; attempt += 1) {
-          await new Promise((resolve) => window.setTimeout(resolve, 2000));
-          const statusRes = await interviewsApi.getRecordingStatus(scheduleId);
-          finalData = statusRes.data;
-          if (finalData.recordingStatus === "READY" || finalData.recordingStatus === "FAILED") {
-            break;
+      // Re-upload any locally cached segments that did not reach the server
+      const localSegments = await listRecordingSegments(scheduleId);
+      for (const seg of localSegments) {
+        if (seg.segmentIndex >= serverCount && seg.blob.size > 0) {
+          try {
+            await interviewsApi.uploadRecordingSegment(scheduleId, seg.segmentIndex, seg.blob);
+            serverCount = Math.max(serverCount, seg.segmentIndex + 1);
+          } catch (err) {
+            const msg =
+              (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+              "Không thể tải đoạn ghi hình lên máy chủ trước khi tổng hợp";
+            setErrorMessage(msg);
+            setRecorderState("error");
+            toast.error(msg);
+            return null;
           }
         }
       }
 
-      if (finalData.recordingStatus === "FAILED") {
-        throw new Error("Quá trình ghép video trên máy chủ thất bại");
+      nextSegmentIndexRef.current = serverCount;
+      setSegmentCount(serverCount);
+
+      if (serverCount === 0) {
+        setRecorderState("idle");
+        return null;
       }
 
-      setFinalResult(finalData);
-      setRecorderState("ready");
-      localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
-      localStorage.removeItem(`rikkei_meet_rec_elapsed_${scheduleId}`);
-      await clearLiveChunks(scheduleId);
-      await clearRecordingSegments(scheduleId);
-      toast.success("Đã tổng hợp video buổi phỏng vấn thành công");
-      return finalData;
-    } catch (err) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Không thể tổng hợp video trên máy chủ";
-      setErrorMessage(msg);
-      setRecorderState("error");
-      toast.error(msg);
-      return null;
-    }
-  }, [scheduleId, stopCurrentSegment]);
+      setRecorderState("finalizing");
+      setErrorMessage(null);
+
+      try {
+        const res = await interviewsApi.finalizeRecording(scheduleId, elapsedRef.current);
+        let finalData = res.data;
+
+        if (finalData.recordingStatus === "PROCESSING" && !waitForProcessing) {
+          setFinalResult(finalData);
+          localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
+          localStorage.removeItem(`rikkei_meet_rec_elapsed_${scheduleId}`);
+          await clearLiveChunks(scheduleId);
+          return finalData;
+        }
+
+        if (finalData.recordingStatus === "PROCESSING") {
+          for (let attempt = 0; attempt < 150; attempt += 1) {
+            await new Promise((resolve) => window.setTimeout(resolve, 2000));
+            const statusRes = await interviewsApi.getRecordingStatus(scheduleId);
+            finalData = statusRes.data;
+            if (finalData.recordingStatus === "READY" || finalData.recordingStatus === "FAILED") {
+              break;
+            }
+          }
+        }
+
+        if (finalData.recordingStatus === "FAILED") {
+          throw new Error("Quá trình ghép video trên máy chủ thất bại");
+        }
+
+        setFinalResult(finalData);
+        setRecorderState("ready");
+        localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
+        localStorage.removeItem(`rikkei_meet_rec_elapsed_${scheduleId}`);
+        await clearLiveChunks(scheduleId);
+        await clearRecordingSegments(scheduleId);
+        toast.success("Đã tổng hợp video buổi phỏng vấn thành công");
+        return finalData;
+      } catch (err) {
+        const msg =
+          (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+          (err instanceof Error ? err.message : null) ||
+          "Không thể tổng hợp video trên máy chủ";
+        setErrorMessage(msg);
+        setRecorderState("error");
+        toast.error(msg);
+        return null;
+      }
+    },
+    [scheduleId, stopCurrentSegment]
+  );
+
+  // Background polling after closing room when server is still merging video
+  useEffect(() => {
+    if (!scheduleId || finalResult?.recordingStatus !== "PROCESSING") return;
+    let cancelled = false;
+
+    (async () => {
+      for (let attempt = 0; attempt < 150; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 2500));
+        if (cancelled) return;
+        try {
+          const statusRes = await interviewsApi.getRecordingStatus(scheduleId);
+          if (cancelled) return;
+          const next = statusRes.data;
+          if (next.recordingStatus === "READY") {
+            setFinalResult(next);
+            setRecorderState("ready");
+            await clearRecordingSegments(scheduleId);
+            toast.success("Đã tổng hợp video buổi phỏng vấn thành công");
+            return;
+          }
+          if (next.recordingStatus === "FAILED") {
+            setFinalResult(next);
+            setRecorderState("error");
+            setErrorMessage("Quá trình ghép video trên máy chủ thất bại");
+            toast.error("Quá trình ghép video trên máy chủ thất bại");
+            return;
+          }
+        } catch {
+          // Keep polling on transient network errors
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [scheduleId, finalResult?.recordingStatus]);
 
   const downloadRecording = useCallback(async () => {
     if (!scheduleId) return;
