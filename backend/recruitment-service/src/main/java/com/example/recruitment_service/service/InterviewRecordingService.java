@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,6 +23,8 @@ import jakarta.annotation.PreDestroy;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourceRegion;
@@ -31,6 +34,7 @@ import org.springframework.http.HttpRange;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -53,7 +57,10 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 public class InterviewRecordingService {
     private static final long CHUNK_SIZE = 2L * 1024L * 1024L;
-    private static final long FFMPEG_TIMEOUT_MINUTES = 10L;
+    private static final long FFMPEG_TIMEOUT_MINUTES = 20L;
+    private static final long MIN_USABLE_DISK_BYTES = 100L * 1024L * 1024L;
+    private static final long WARN_USABLE_DISK_BYTES = 2L * 1024L * 1024L * 1024L;
+    private static final Duration TMP_RETENTION = Duration.ofDays(7);
 
     private final InterviewScheduleRepository scheduleRepository;
     private final InterviewRecordingRepository recordingRepository;
@@ -109,6 +116,119 @@ public class InterviewRecordingService {
         mergeExecutor.shutdownNow();
     }
 
+    @EventListener(ApplicationReadyEvent.class)
+    public void recoverStaleProcessingRecordings() {
+        if (!asyncFinalize) {
+            return;
+        }
+        try {
+            List<InterviewSchedule> stuck = scheduleRepository.findByRecordingStatus(InterviewRecordingStatus.PROCESSING);
+            for (InterviewSchedule schedule : stuck) {
+                UUID scheduleId = schedule.getId();
+                Path tmpDir = resolveScheduleTmpDir(scheduleId);
+                try {
+                    List<Path> segments = listSegmentFiles(tmpDir);
+                    if (!segments.isEmpty()) {
+                        log.info("Recovering interrupted recording merge for schedule {} ({} segments)", scheduleId, segments.size());
+                        List<Path> snapshot = List.copyOf(segments);
+                        Integer existingDuration = schedule.getRecordingDurationSeconds();
+                        mergeExecutor.submit(() -> {
+                            try {
+                                executeFinalizeMerge(scheduleId, tmpDir, snapshot, existingDuration);
+                            } catch (Exception ex) {
+                                log.error("Recovered recording merge failed for schedule {}: {}", scheduleId, ex.getMessage());
+                            }
+                        });
+                    } else if (resolveExistingRecordingFile(schedule.getRecordingPath()) != null) {
+                        schedule.setRecordingStatus(InterviewRecordingStatus.READY);
+                        scheduleRepository.save(schedule);
+                    } else {
+                        schedule.setRecordingStatus(InterviewRecordingStatus.FAILED);
+                        scheduleRepository.save(schedule);
+                    }
+                } catch (Exception ex) {
+                    log.warn("Failed recovering stale PROCESSING recording {}: {}", scheduleId, ex.getMessage());
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Could not scan stale PROCESSING recordings on startup: {}", ex.getMessage());
+        }
+    }
+
+    @Scheduled(cron = "0 */15 * * * *")
+    public void autoFinalizeAbandonedRecordings() {
+        if (!asyncFinalize) {
+            return;
+        }
+        try {
+            Instant cutoff = Instant.now(clock).minus(Duration.ofMinutes(30));
+            List<InterviewSchedule> abandoned = scheduleRepository.findStaleRecordingSchedules(cutoff);
+            for (InterviewSchedule schedule : abandoned) {
+                UUID scheduleId = schedule.getId();
+                Path tmpDir = resolveScheduleTmpDir(scheduleId);
+                try {
+                    List<Path> segments = listSegmentFiles(tmpDir);
+                    if (segments.isEmpty()) {
+                        schedule.setRecordingStatus(
+                                resolveExistingRecordingFile(schedule.getRecordingPath()) != null
+                                        ? InterviewRecordingStatus.READY
+                                        : InterviewRecordingStatus.NONE);
+                        schedule.setRecordingActive(false);
+                        scheduleRepository.save(schedule);
+                        continue;
+                    }
+                    schedule.setRecordingStatus(InterviewRecordingStatus.PROCESSING);
+                    schedule.setRecordingActive(false);
+                    scheduleRepository.save(schedule);
+                    List<Path> snapshot = List.copyOf(segments);
+                    Integer existingDuration = schedule.getRecordingDurationSeconds();
+                    mergeExecutor.submit(() -> {
+                        try {
+                            executeFinalizeMerge(scheduleId, tmpDir, snapshot, existingDuration);
+                        } catch (Exception ex) {
+                            log.error("Auto-finalize recording failed for schedule {}: {}", scheduleId, ex.getMessage());
+                        }
+                    });
+                } catch (Exception ex) {
+                    log.warn("Failed auto-finalizing abandoned recording {}: {}", scheduleId, ex.getMessage());
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Abandoned recording scan failed: {}", ex.getMessage());
+        }
+    }
+
+    @Scheduled(cron = "0 0 3 * * *")
+    public void cleanupOrphanedTmpDirectories() {
+        Path tmpRoot = recordingRoot.resolve("tmp").normalize();
+        if (!Files.isDirectory(tmpRoot)) {
+            return;
+        }
+        Instant cutoff = Instant.now(clock).minus(TMP_RETENTION);
+        try (Stream<Path> dirs = Files.list(tmpRoot)) {
+            dirs.filter(Files::isDirectory).forEach(dir -> {
+                try {
+                    Instant modified = Files.getLastModifiedTime(dir).toInstant();
+                    if (modified.isAfter(cutoff)) {
+                        return;
+                    }
+                    UUID scheduleId = UUID.fromString(dir.getFileName().toString());
+                    boolean isProcessing = scheduleRepository.findById(scheduleId)
+                            .map(s -> s.getRecordingStatus() == InterviewRecordingStatus.PROCESSING)
+                            .orElse(false);
+                    if (!isProcessing) {
+                        deleteDirectoryQuietly(dir);
+                        log.info("Cleaned up orphaned recording temp directory: {}", dir.getFileName());
+                    }
+                } catch (Exception ex) {
+                    log.debug("Skipping tmp cleanup for {}: {}", dir, ex.getMessage());
+                }
+            });
+        } catch (IOException ex) {
+            log.warn("Failed scanning tmp recording directory: {}", ex.getMessage());
+        }
+    }
+
     @Transactional(readOnly = true)
     public InterviewRecordingResponse getRecordingStatus(UUID scheduleId, UserPrincipal actor) {
         InterviewSchedule schedule = requireCompanyHrSchedule(scheduleId, actor);
@@ -144,6 +264,15 @@ public class InterviewRecordingService {
         Path tmpDir = resolveScheduleTmpDir(scheduleId);
         try {
             Files.createDirectories(tmpDir);
+            long usableSpace = Files.getFileStore(tmpDir).getUsableSpace();
+            if (usableSpace < MIN_USABLE_DISK_BYTES) {
+                throw new ApiException(
+                        HttpStatus.INSUFFICIENT_STORAGE,
+                        "Dung lượng ổ đĩa máy chủ lưu trữ ghi hình sắp hết, không thể lưu thêm đoạn mới");
+            }
+            if (usableSpace < WARN_USABLE_DISK_BYTES) {
+                log.warn("Low disk space in recording directory ({} MB remaining)", usableSpace / (1024 * 1024));
+            }
             String filename = String.format("segment-%05d.webm", segmentIndex);
             Path target = tmpDir.resolve(filename).normalize();
             if (!target.startsWith(tmpDir)) {
@@ -247,9 +376,21 @@ public class InterviewRecordingService {
             }
 
             if (recordingRepository != null) {
-                InterviewRecording singleRecording = recordingRepository
-                        .findFirstBySchedule_IdOrderByVersionNoDesc(scheduleId)
-                        .orElseGet(InterviewRecording::new);
+                List<InterviewRecording> existingVersions = recordingRepository
+                        .findBySchedule_IdOrderByVersionNoDesc(scheduleId);
+                InterviewRecording singleRecording = existingVersions.stream()
+                        .filter(v -> v.getVersionNo() == 1)
+                        .findFirst()
+                        .orElseGet(() -> existingVersions.isEmpty() ? new InterviewRecording() : existingVersions.get(0));
+
+                List<InterviewRecording> extras = existingVersions.stream()
+                        .filter(v -> singleRecording.getId() == null || !v.getId().equals(singleRecording.getId()))
+                        .toList();
+                if (!extras.isEmpty()) {
+                    recordingRepository.deleteAll(extras);
+                    recordingRepository.flush();
+                }
+
                 singleRecording.setSchedule(schedule);
                 singleRecording.setVersionNo(1);
                 singleRecording.setFilePath(finalOutput.toString());
@@ -281,7 +422,7 @@ public class InterviewRecordingService {
             schedule.setRecordingStatus(InterviewRecordingStatus.FAILED);
             scheduleRepository.save(schedule);
             throw ex;
-        } catch (IOException ex) {
+        } catch (Exception ex) {
             schedule.setRecordingStatus(InterviewRecordingStatus.FAILED);
             scheduleRepository.save(schedule);
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tổng hợp video phỏng vấn");
@@ -482,63 +623,56 @@ public class InterviewRecordingService {
     protected void runFfmpegMerge(Path tmpDir, List<Path> segments, Path outputMp4)
             throws IOException, InterruptedException {
         String ffmpegBin = resolveFfmpegExecutable();
-        List<String> command;
+        List<String> command = new ArrayList<>();
+        command.add(ffmpegBin);
+        command.add("-nostdin");
+        command.add("-y");
         if (segments.size() == 1) {
-            command = List.of(
-                    ffmpegBin,
-                    "-y",
-                    "-i", segments.get(0).toAbsolutePath().toString(),
-                    "-c:v", "libx264",
-                    "-preset", "veryfast",
-                    "-crf", "23",
-                    "-c:a", "aac",
-                    "-movflags", "+faststart",
-                    outputMp4.toAbsolutePath().toString());
+            command.add("-i");
+            command.add(segments.get(0).toAbsolutePath().toString());
         } else {
-            List<String> cmd = new ArrayList<>();
-            cmd.add(ffmpegBin);
-            cmd.add("-y");
             StringBuilder filter = new StringBuilder();
             StringBuilder concatInputs = new StringBuilder();
             for (int i = 0; i < segments.size(); i++) {
-                cmd.add("-i");
-                cmd.add(segments.get(i).toAbsolutePath().toString());
+                command.add("-i");
+                command.add(segments.get(i).toAbsolutePath().toString());
                 filter.append(String.format("[%d:v]fps=25,setpts=PTS-STARTPTS[v%d];", i, i));
                 filter.append(String.format("[%d:a]aresample=async=1,asetpts=PTS-STARTPTS[a%d];", i, i));
                 concatInputs.append(String.format("[v%d][a%d]", i, i));
             }
             filter.append(concatInputs)
                     .append(String.format("concat=n=%d:v=1:a=1[v][a]", segments.size()));
-            cmd.add("-filter_complex");
-            cmd.add(filter.toString());
-            cmd.add("-map");
-            cmd.add("[v]");
-            cmd.add("-map");
-            cmd.add("[a]");
-            cmd.add("-c:v");
-            cmd.add("libx264");
-            cmd.add("-preset");
-            cmd.add("veryfast");
-            cmd.add("-crf");
-            cmd.add("23");
-            cmd.add("-c:a");
-            cmd.add("aac");
-            cmd.add("-movflags");
-            cmd.add("+faststart");
-            cmd.add(outputMp4.toAbsolutePath().toString());
-            command = cmd;
+            command.add("-filter_complex");
+            command.add(filter.toString());
+            command.add("-map");
+            command.add("[v]");
+            command.add("-map");
+            command.add("[a]");
         }
+        command.addAll(List.of(
+                "-c:v", "libx264",
+                "-preset", "ultrafast",
+                "-crf", "25",
+                "-threads", "2",
+                "-c:a", "aac",
+                "-ac", "1",
+                "-b:a", "64k",
+                "-movflags", "+faststart",
+                outputMp4.toAbsolutePath().toString()));
 
+        Files.createDirectories(tmpDir);
+        Path logFile = tmpDir.resolve("ffmpeg-merge.log");
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
+        pb.redirectOutput(logFile.toFile());
         Process process = pb.start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         boolean finished = process.waitFor(FFMPEG_TIMEOUT_MINUTES, TimeUnit.MINUTES);
         if (!finished) {
             process.destroyForcibly();
             throw new IOException("FFmpeg timed out while merging interview recording");
         }
         if (process.exitValue() != 0 || !Files.isRegularFile(outputMp4)) {
+            String output = Files.isRegularFile(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8) : "";
             throw new IOException("FFmpeg failed (exit=" + process.exitValue() + "): " + output);
         }
     }

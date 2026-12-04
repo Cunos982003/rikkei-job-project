@@ -57,8 +57,8 @@ const CANVAS_HEIGHT = 720;
 
 function pickSupportedMimeType(): string {
   const candidates = [
-    "video/webm;codecs=vp9,opus",
     "video/webm;codecs=vp8,opus",
+    "video/webm;codecs=vp9,opus",
     "video/webm",
   ];
   for (const mime of candidates) {
@@ -470,7 +470,7 @@ export function useInterviewRecorder({
       localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
       await clearLiveChunks(scheduleId);
 
-      if (blob.size === 0) {
+      if (blob.size < 4096) {
         setRecorderState("idle");
         return false;
       }
@@ -608,7 +608,7 @@ export function useInterviewRecorder({
     let cancelled = false;
 
     (async () => {
-      for (let attempt = 0; attempt < 150; attempt += 1) {
+      for (let attempt = 0; attempt < 480; attempt += 1) {
         await new Promise((resolve) => window.setTimeout(resolve, 2500));
         if (cancelled) return;
         try {
@@ -665,7 +665,7 @@ export function useInterviewRecorder({
     }
   }, [scheduleId]);
 
-  // Auto-rotate segment every 3 minutes to free browser RAM on long interviews
+  // Auto-rotate segment every 1 minute to minimize unsaved data on tab close and free RAM
   useEffect(() => {
     if (!enabled || !scheduleId || recorderState !== "recording") return;
     const rotateTimer = window.setInterval(() => {
@@ -677,7 +677,7 @@ export function useInterviewRecorder({
           await startRecording();
         }
       })();
-    }, 180_000);
+    }, 60_000);
     return () => window.clearInterval(rotateTimer);
   }, [enabled, recorderState, scheduleId, startRecording, stopCurrentSegment]);
 
