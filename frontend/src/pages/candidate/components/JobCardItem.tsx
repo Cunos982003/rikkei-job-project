@@ -87,25 +87,49 @@ export const JobCardItem = React.memo<JobCardItemProps>(
             {/* 1. Left: Company Avatar + Job Information */}
             <div className="flex items-start gap-4 flex-1 min-w-0">
               {/* Company Logo / Initials */}
-              <div
-                className={cn(
-                  "w-12 h-12 rounded-xl flex items-center justify-center text-white font-extrabold text-sm shrink-0 shadow-xs bg-gradient-to-br",
-                  gradient
-                )}
-              >
-                {initials}
-              </div>
+              {job.companyLogoUrl ? (
+                <img
+                  src={job.companyLogoUrl}
+                  alt={job.companyName}
+                  className="w-12 h-12 rounded-xl object-cover shrink-0 border border-border bg-white"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = "none";
+                  }}
+                />
+              ) : (
+                <div
+                  className={cn(
+                    "w-12 h-12 rounded-xl flex items-center justify-center text-white font-extrabold text-sm shrink-0 shadow-xs bg-gradient-to-br",
+                    gradient
+                  )}
+                >
+                  {initials}
+                </div>
+              )}
 
               {/* Title & Metadata */}
               <div className="space-y-1.5 flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex flex-wrap items-center gap-2">
                   <Link
                     to={`/candidate/jobs/${job.id}`}
                     className="text-base font-bold text-foreground group-hover:text-primary transition-colors line-clamp-1"
-                    title={job.title}
                   >
                     {job.title}
                   </Link>
+                  {job.matchScore != null && (
+                    <span
+                      className={cn(
+                        "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border",
+                        job.matchScore >= 70
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : job.matchScore >= 50
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
+                      )}
+                    >
+                      {Math.round(job.matchScore)}% khớp
+                    </span>
+                  )}
                   {isApplied && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                       <CheckCircle2 className="h-3 w-3" />

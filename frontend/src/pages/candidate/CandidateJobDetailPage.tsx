@@ -11,7 +11,6 @@ import {
   Send,
   ClipboardCheck,
   CheckCircle2,
-  Users,
   FileCheck,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -523,9 +522,20 @@ export function CandidateJobDetailPage() {
           {/* Widget 2: Thông tin công ty */}
           <div className="bg-surface border border-border rounded-3xl p-6 shadow-xs space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-primary font-bold text-base border border-border">
-                {initials}
-              </div>
+              {job.companyLogoUrl ? (
+                <img
+                  src={job.companyLogoUrl}
+                  alt={job.companyName}
+                  className="w-12 h-12 rounded-xl object-cover shrink-0 border border-border bg-white"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = "none";
+                  }}
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-primary font-bold text-base border border-border">
+                  {initials}
+                </div>
+              )}
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-foreground truncate">{job.companyName}</h3>
                 <p className="text-xs text-muted">Doanh nghiệp đối tác tuyển dụng</p>
@@ -533,14 +543,30 @@ export function CandidateJobDetailPage() {
             </div>
 
             <div className="space-y-2.5 text-xs text-slate-700 pt-2 border-t border-border-subtle">
-              <div className="flex items-start gap-2">
-                <MapPin className="h-4 w-4 text-muted shrink-0 mt-0.5" />
-                <span>{job.location}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Users className="h-4 w-4 text-muted shrink-0" />
-                <span>Quy mô: 500 - 1000+ nhân viên</span>
-              </div>
+              {(job.companyAddress || job.location) && (
+                <div className="flex items-start gap-2">
+                  <MapPin className="h-4 w-4 text-muted shrink-0 mt-0.5" />
+                  <span>{job.companyAddress || job.location}</span>
+                </div>
+              )}
+              {job.companyWebsite && (
+                <div className="flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-muted shrink-0" />
+                  <a
+                    href={job.companyWebsite.startsWith("http") ? job.companyWebsite : `https://${job.companyWebsite}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary hover:underline truncate"
+                  >
+                    {job.companyWebsite}
+                  </a>
+                </div>
+              )}
+              {job.companyDescription && (
+                <p className="text-xs text-muted leading-relaxed pt-1 border-t border-border-subtle whitespace-pre-line">
+                  {job.companyDescription}
+                </p>
+              )}
               <div className="flex items-center gap-2">
                 <FileCheck className="h-4 w-4 text-muted shrink-0" />
                 <span>Xác thực doanh nghiệp chính thức</span>
