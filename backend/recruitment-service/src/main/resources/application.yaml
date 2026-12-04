@@ -7,15 +7,23 @@ spring:
     url: ${RECRUITMENT_DATABASE_URL:${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/recruitment_db}}
     username: ${RECRUITMENT_DATABASE_USERNAME:${SPRING_DATASOURCE_USERNAME:postgres}}
     password: ${RECRUITMENT_DATABASE_PASSWORD:${SPRING_DATASOURCE_PASSWORD:123}}
+    driver-class-name: org.postgresql.Driver
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: update
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc:
+          time_zone: UTC
   flyway:
     enabled: ${SPRING_FLYWAY_ENABLED:true}
+    table: flyway_schema_history
     baseline-on-migrate: true
-    baseline-version: 3
-    validate-on-migrate: false
+    baseline-version: ${SPRING_FLYWAY_BASELINE_VERSION:2}
+    validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:false}
+    locations: classpath:db/migration
   servlet:
     multipart:
       max-file-size: ${RECORDING_MAX_SEGMENT_SIZE:200MB}
@@ -122,9 +130,12 @@ spring:
     hibernate:
       ddl-auto: validate
   flyway:
+    enabled: true
+    table: flyway_schema_history
     baseline-on-migrate: true
     baseline-version: 2
     validate-on-migrate: false
+    locations: classpath:db/migration
 management:
   tracing:
     sampling:
