@@ -54,18 +54,26 @@ public class BoardService {
         // Fetch board data
         List<ApplicationBoardProjection> projections = recruitmentRepository.findBoardDataByJobId(jobId);
 
-        // Group by status (convert Integer to RecruitmentStatus)
+        // Group by status (convert Integer to RecruitmentStatus), handling invalid values gracefully
         Map<RecruitmentStatus, List<ApplicationBoardProjection>> grouped = projections.stream()
-                .collect(Collectors.groupingBy(p -> RecruitmentStatus.values()[p.getStatus()]));
+                .collect(Collectors.groupingBy(p -> {
+                    int statusValue = p.getStatus();
+                    if (statusValue >= 0 && statusValue < RecruitmentStatus.values().length) {
+                        return RecruitmentStatus.values()[statusValue];
+                    }
+                    // Fallback for invalid status values - treat as SUBMITTED
+                    return RecruitmentStatus.SUBMITTED;
+                }));
 
-        // Define column order
+        // Define column order (including WITHDRAWN)
         RecruitmentStatus[] columnOrder = {
                 RecruitmentStatus.SUBMITTED,
                 RecruitmentStatus.SCREENING,
                 RecruitmentStatus.INTERVIEW,
                 RecruitmentStatus.OFFER,
                 RecruitmentStatus.HIRED,
-                RecruitmentStatus.REJECTED
+                RecruitmentStatus.REJECTED,
+                RecruitmentStatus.WITHDRAWN
         };
 
         // Build columns
