@@ -82,6 +82,7 @@ public class SecurityConfig {
                                 "/api/v1/interviews/*/recordings/stream-token",
                                 "/api/v1/interviews/*/recordings/status",
                                 "/api/v1/hr/applications",
+                                "/api/v1/hr/applications/**",
                                 "/api/v1/applications")
                         .hasRole("HR")
                         .requestMatchers(
