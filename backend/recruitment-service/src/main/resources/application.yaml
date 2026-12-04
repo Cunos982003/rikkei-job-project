@@ -118,6 +118,13 @@ spring:
   config:
     activate:
       on-profile: prod
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    baseline-on-migrate: true
+    baseline-version: 2
+    validate-on-migrate: false
 management:
   tracing:
     sampling:
