@@ -29,7 +29,6 @@ import {
   AlertOctagon,
   ShieldCheck,
   FileEdit,
-  PlusCircle,
   Users,
   Mail,
   Send,
@@ -217,11 +216,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
       label: "Hồ sơ công ty",
       path: "/hr/company",
       icon: Building2,
-    },
-    quickAction: {
-      label: "Đăng tin mới",
-      path: "/hr/jobs/new",
-      icon: PlusCircle,
     },
     groups: [
       {
