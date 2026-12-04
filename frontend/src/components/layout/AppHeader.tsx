@@ -123,6 +123,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/candidate/jobs/saved",
             icon: Heart,
           },
+          {
+            title: "Lời mời ứng tuyển",
+            description: "Xem các lời mời phỏng vấn & ứng tuyển từ nhà tuyển dụng",
+            path: "/candidate/invitations",
+            icon: Mail,
+          },
         ],
       },
       {
@@ -631,10 +637,22 @@ export function AppHeader() {
     navigate("/login", { replace: true, state: null });
   };
 
+  const isPathActive = (itemPath: string, pathname: string) => {
+    if (itemPath === "/hr/jobs") {
+      return pathname === "/hr/jobs" || /^\/hr\/jobs\/[^/]+\/edit$/.test(pathname);
+    }
+    if (itemPath === "/hr/jobs/overview") {
+      return (
+        pathname === "/hr/jobs/overview" ||
+        pathname.startsWith("/hr/jobs/overview/") ||
+        /^\/hr\/jobs\/[^/]+\/candidates$/.test(pathname)
+      );
+    }
+    return pathname === itemPath || (itemPath !== "/" && pathname.startsWith(`${itemPath}/`));
+  };
+
   const isGroupActive = (group: NavGroup) => {
-    return group.items.some(
-      (item) => location.pathname === item.path || (item.path !== "/" && location.pathname.startsWith(`${item.path}/`))
-    );
+    return group.items.some((item) => isPathActive(item.path, location.pathname));
   };
 
   const QuickActionIcon = roleConfig.quickAction?.icon;
@@ -700,9 +718,7 @@ export function AppHeader() {
                 <div className="absolute left-0 top-[calc(100%-8px)] w-80 rounded-2xl bg-surface border border-border shadow-xl p-2 z-50 transition-all duration-200 opacity-0 translate-y-2 invisible pointer-events-none group-hover/menu:opacity-100 group-hover/menu:translate-y-0 group-hover/menu:visible group-hover/menu:pointer-events-auto">
                   <div className="space-y-1">
                     {group.items.map((item) => {
-                      const isItemActive =
-                        location.pathname === item.path ||
-                        (item.path !== "/" && location.pathname.startsWith(`${item.path}/`));
+                      const isItemActive = isPathActive(item.path, location.pathname);
                       const ItemIcon = item.icon;
 
                       return (

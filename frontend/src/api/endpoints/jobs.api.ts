@@ -6,6 +6,11 @@ export interface JobPostingItem {
   title: string;
   companyId: string;
   companyName: string;
+  companyLogoUrl?: string;
+  companyWebsite?: string;
+  companyAddress?: string;
+  companyDescription?: string;
+  matchScore?: number | null;
   location: string;
   salaryMin?: number;
   salaryMax?: number;
@@ -33,8 +38,15 @@ export interface JobPostingItem {
 
 export interface JobFilterParams extends PageParams {
   keyword?: string;
+  q?: string;
+  position?: string;
+  level?: string;
+  type?: string;
   location?: string;
+  city?: string;
   jobType?: string;
+  skillIds?: string;
+  sort?: string;
   status?: string;
 }
 
