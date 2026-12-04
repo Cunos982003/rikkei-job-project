@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.example.recruitment_service.entity.InterviewSchedule;
+import com.example.recruitment_service.enums.InterviewRecordingStatus;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 
 public interface InterviewScheduleRepository extends JpaRepository<InterviewSchedule, UUID> {
@@ -130,4 +131,14 @@ public interface InterviewScheduleRepository extends JpaRepository<InterviewSche
     List<InterviewSchedule> findDueFor1hReminder(
             @Param("windowStart") Instant windowStart,
             @Param("windowEnd") Instant windowEnd);
+
+    List<InterviewSchedule> findByRecordingStatus(InterviewRecordingStatus recordingStatus);
+
+    @Query("""
+            SELECT s FROM InterviewSchedule s
+            JOIN FETCH s.slot sl
+            WHERE s.recordingStatus = com.example.recruitment_service.enums.InterviewRecordingStatus.RECORDING
+              AND sl.endAt < :cutoff
+            """)
+    List<InterviewSchedule> findStaleRecordingSchedules(@Param("cutoff") Instant cutoff);
 }
