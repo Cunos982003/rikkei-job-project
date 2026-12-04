@@ -84,6 +84,9 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   const camOnRef = useRef(true);
   const screenSharingRef = useRef(false);
   const accessRef = useRef<InterviewRoomAccess | null>(access);
+  const epochRef = useRef(0);
+  const initPromiseRef = useRef<Promise<void> | null>(null);
+  const intentionalCloseRef = useRef(false);
 
   useEffect(() => {
     accessRef.current = access;
@@ -280,42 +283,70 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   );
 
   const initPreviewDevices = useCallback(async () => {
-    if (localStreamRef.current) return;
-    setDeviceWarning(null);
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      micOnRef.current = false;
-      camOnRef.current = false;
-      setMicOn(false);
-      setCamOn(false);
-      setDeviceWarning(
-        "Trình duyệt yêu cầu kết nối HTTPS (hoặc localhost) để bật Camera, Micro và Chia sẻ màn hình. Bạn vẫn có thể vào phòng ở chế độ nghe & chat."
-      );
+    const hasLiveTrack = localStreamRef.current?.getTracks().some((t) => t.readyState === "live");
+    if (hasLiveTrack) return;
+    if (initPromiseRef.current) {
+      await initPromiseRef.current;
       return;
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-      localStreamRef.current = stream;
-      setLocalStream(stream);
-      micOnRef.current = true;
-      camOnRef.current = true;
-      setMicOn(true);
-      setCamOn(true);
-    } catch {
-      try {
-        const audioOnly = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
-        localStreamRef.current = audioOnly;
-        setLocalStream(audioOnly);
-        micOnRef.current = true;
-        camOnRef.current = false;
-        setMicOn(true);
-        setCamOn(false);
-        setDeviceWarning("Không tìm thấy hoặc chưa cấp quyền Camera. Bạn vẫn có thể tham gia bằng Micro.");
-      } catch {
+
+    const epoch = epochRef.current;
+    const run = (async () => {
+      setDeviceWarning(null);
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        if (epoch !== epochRef.current) return;
         micOnRef.current = false;
         camOnRef.current = false;
         setMicOn(false);
         setCamOn(false);
-        setDeviceWarning("Không thể truy cập Camera/Micro. Bạn vẫn có thể vào phòng ở chế độ nghe & chat.");
+        setDeviceWarning(
+          "Trình duyệt yêu cầu kết nối HTTPS (hoặc localhost) để bật Camera, Micro và Chia sẻ màn hình. Bạn vẫn có thể vào phòng ở chế độ nghe & chat."
+        );
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        if (epoch !== epochRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+        micOnRef.current = true;
+        camOnRef.current = true;
+        setMicOn(true);
+        setCamOn(true);
+      } catch {
+        try {
+          const audioOnly = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+          if (epoch !== epochRef.current) {
+            audioOnly.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          localStreamRef.current = audioOnly;
+          setLocalStream(audioOnly);
+          micOnRef.current = true;
+          camOnRef.current = false;
+          setMicOn(true);
+          setCamOn(false);
+          setDeviceWarning("Không tìm thấy hoặc chưa cấp quyền Camera. Bạn vẫn có thể tham gia bằng Micro.");
+        } catch {
+          if (epoch !== epochRef.current) return;
+          micOnRef.current = false;
+          camOnRef.current = false;
+          setMicOn(false);
+          setCamOn(false);
+          setDeviceWarning("Không thể truy cập Camera/Micro. Bạn vẫn có thể vào phòng ở chế độ nghe & chat.");
+        }
+      }
+    })();
+
+    initPromiseRef.current = run;
+    try {
+      await run;
+    } finally {
+      if (initPromiseRef.current === run) {
+        initPromiseRef.current = null;
       }
     }
   }, []);
@@ -326,6 +357,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
 
     setStatusReason(null);
     setRoomPhase("connecting");
+    intentionalCloseRef.current = false;
 
     const ws = new WebSocket(buildWebSocketUrl(accessRef.current));
     wsRef.current = ws;
@@ -390,6 +422,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         }
 
         case "REJECTED": {
+          intentionalCloseRef.current = true;
           closeAllPeerConnections();
           setStatusReason((data.reason as string) || "Yêu cầu tham gia phòng đã bị từ chối");
           setRoomPhase("rejected");
@@ -398,6 +431,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         }
 
         case "ROOM_ENDED": {
+          intentionalCloseRef.current = true;
           closeAllPeerConnections();
           if (screenSharingRef.current) {
             await stopScreenTrackOnly();
@@ -540,7 +574,14 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     };
 
     ws.onclose = () => {
-      wsRef.current = null;
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+      }
+      if (!intentionalCloseRef.current) {
+        closeAllPeerConnections();
+        setRoomPhase("lobby");
+        toast.error("Mất kết nối máy chủ phòng họp. Vui lòng bấm tham gia lại.");
+      }
     };
 
     function remotePeersRefFallback(peerId: string): RoomPeerInfo {
@@ -566,35 +607,148 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     syncMediaState,
   ]);
 
-  const toggleMic = useCallback(() => {
-    const tracks = localStreamRef.current?.getAudioTracks() ?? [];
-    if (!tracks.length) {
-      toast.info("Thiết bị không có Micro khả dụng");
-      return;
-    }
-    const next = !micOnRef.current;
-    tracks.forEach((t) => {
-      t.enabled = next;
-    });
-    micOnRef.current = next;
-    setMicOn(next);
-    syncMediaState(next, camOnRef.current, screenSharingRef.current);
-  }, [syncMediaState]);
+  const acquireAndAttachTrack = useCallback(
+    async (kind: "audio" | "video"): Promise<boolean> => {
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        toast.error("Trình duyệt yêu cầu kết nối HTTPS (hoặc localhost) để bật Camera/Micro.");
+        return false;
+      }
 
-  const toggleCam = useCallback(() => {
-    const tracks = localStreamRef.current?.getVideoTracks() ?? [];
-    if (!tracks.length) {
-      toast.info("Thiết bị không có Camera khả dụng");
-      return;
-    }
-    const next = !camOnRef.current;
-    tracks.forEach((t) => {
-      t.enabled = next;
-    });
-    camOnRef.current = next;
-    setCamOn(next);
-    syncMediaState(micOnRef.current, next, screenSharingRef.current);
-  }, [syncMediaState]);
+      const label = kind === "audio" ? "Micro" : "Camera";
+      let capturedStream: MediaStream;
+      try {
+        capturedStream = await navigator.mediaDevices.getUserMedia(
+          kind === "audio" ? { audio: true, video: false } : { video: true, audio: false }
+        );
+      } catch (err) {
+        const errName = err instanceof DOMException ? err.name : "";
+        if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+          toast.error(`Trình duyệt đang chặn quyền ${label}. Vui lòng cấp quyền trong thanh địa chỉ.`);
+        } else if (errName === "NotReadableError" || errName === "TrackStartError") {
+          toast.error(`${label} đang được sử dụng bởi ứng dụng hoặc tab khác.`);
+        } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+          toast.info(`Không tìm thấy thiết bị ${label} khả dụng.`);
+        } else {
+          toast.error(`Không thể bật ${label}.`);
+        }
+        return false;
+      }
+
+      const newTrack = kind === "audio" ? capturedStream.getAudioTracks()[0] : capturedStream.getVideoTracks()[0];
+      if (!newTrack) {
+        capturedStream.getTracks().forEach((t) => t.stop());
+        toast.info(`Không tìm thấy thiết bị ${label} khả dụng.`);
+        return false;
+      }
+
+      const existingTracks = localStreamRef.current?.getTracks() ?? [];
+      const keptTracks = existingTracks.filter((t) => {
+        if (t.kind === kind) {
+          t.stop();
+          return false;
+        }
+        return t.readyState === "live";
+      });
+      const nextStream = new MediaStream([...keptTracks, newTrack]);
+      localStreamRef.current = nextStream;
+      setLocalStream(nextStream);
+      setDeviceWarning(null);
+
+      // Skip replacing video sender while screen share is active; stopScreenTrackOnly will restore camera.
+      const shouldUpdatePeers = !(kind === "video" && screenSharingRef.current);
+      if (shouldUpdatePeers) {
+        for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
+          const existingSender = pc.getSenders().find((s) => s.track?.kind === kind);
+          const transceiver = pc.getTransceivers().find((t) => t.receiver.track?.kind === kind);
+          const sender = existingSender ?? transceiver?.sender;
+          let needsRenegotiation = false;
+
+          if (sender) {
+            const hadTrack = Boolean(sender.track);
+            if (transceiver && (transceiver.direction === "recvonly" || transceiver.direction === "inactive")) {
+              transceiver.direction = "sendrecv";
+              needsRenegotiation = true;
+            } else if (!hadTrack) {
+              needsRenegotiation = true;
+            }
+            await sender.replaceTrack(newTrack);
+          } else {
+            pc.addTrack(newTrack, nextStream);
+            needsRenegotiation = true;
+          }
+
+          if (needsRenegotiation && pc.signalingState === "stable") {
+            try {
+              const offer = await pc.createOffer({
+                offerToReceiveAudio: true,
+                offerToReceiveVideo: true,
+              });
+              await pc.setLocalDescription(offer);
+              sendSignal({
+                type: "OFFER",
+                targetPeerId: peerId,
+                sdp: offer,
+              });
+            } catch (err) {
+              console.error(`Failed to renegotiate ${kind} track offer`, err);
+            }
+          }
+        }
+      }
+
+      return true;
+    },
+    [sendSignal]
+  );
+
+  const toggleMediaTrack = useCallback(
+    async (kind: "audio" | "video") => {
+      const isAudio = kind === "audio";
+      const currentTracks = isAudio
+        ? localStreamRef.current?.getAudioTracks() ?? []
+        : localStreamRef.current?.getVideoTracks() ?? [];
+      const liveTracks = currentTracks.filter((t) => t.readyState === "live");
+      const next = isAudio ? !micOnRef.current : !camOnRef.current;
+
+      const applyState = (enabled: boolean) => {
+        if (isAudio) {
+          micOnRef.current = enabled;
+          setMicOn(enabled);
+          syncMediaState(enabled, camOnRef.current, screenSharingRef.current);
+        } else {
+          camOnRef.current = enabled;
+          setCamOn(enabled);
+          syncMediaState(micOnRef.current, enabled, screenSharingRef.current);
+        }
+      };
+
+      if (!next) {
+        liveTracks.forEach((t) => {
+          t.enabled = false;
+        });
+        applyState(false);
+        return;
+      }
+
+      if (liveTracks.length > 0) {
+        liveTracks.forEach((t) => {
+          t.enabled = true;
+        });
+        applyState(true);
+        return;
+      }
+
+      const acquired = await acquireAndAttachTrack(kind);
+      if (acquired) {
+        applyState(true);
+      }
+    },
+    [acquireAndAttachTrack, syncMediaState]
+  );
+
+  const toggleMic = useCallback(() => toggleMediaTrack("audio"), [toggleMediaTrack]);
+
+  const toggleCam = useCallback(() => toggleMediaTrack("video"), [toggleMediaTrack]);
 
   const toggleScreenShare = useCallback(async () => {
     if (screenSharingRef.current) {
@@ -704,6 +858,9 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   );
 
   const leaveRoom = useCallback(() => {
+    intentionalCloseRef.current = true;
+    epochRef.current += 1;
+    initPromiseRef.current = null;
     closeAllPeerConnections();
     if (wsRef.current) {
       wsRef.current.close();

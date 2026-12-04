@@ -395,7 +395,7 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
               <svg class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
               </svg>
-              <span>Tự động chuyển tiếp vé sang <code class="code-font bg-slate-100 px-1 py-0.5 rounded text-slate-800">:5173/login?ticket=...</code></span>
+              <span>Tự động chuyển tiếp vé sang <code class="code-font bg-slate-100 px-1 py-0.5 rounded text-slate-800">${resolvedFrontendBaseUrl}/login?ticket=...</code></span>
             </li>
             <li class="flex items-start gap-2">
               <svg class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -765,7 +765,7 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
       document.getElementById('studentTotalRpoint').textContent = 'Hoạt động';
 
       // Update SSO panel for direct redirect
-      document.getElementById('ssoCardTitle').textContent = 'Đăng Nhập Rikkei Jobs (:5173)';
+      document.getElementById('ssoCardTitle').textContent = 'Đăng Nhập Rikkei Jobs';
       document.getElementById('ssoCardDescription').innerHTML = 'Chuyển thẳng sang trang <strong>Rikkei Jobs</strong> với tài khoản <strong>' + user.email + '</strong>.';
       document.getElementById('btnAutoSsoText').textContent = '🚀 Mở Rikkei Jobs & Đăng nhập ngay';
       document.getElementById('btnManualTicket').classList.add('hidden');
@@ -887,14 +887,33 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
 
     function copyTicketToClipboard() {
       const input = document.getElementById('ticketInput');
-      input.select();
-      navigator.clipboard.writeText(input.value).then(() => {
-        const btn = document.getElementById('copyBtnText');
+      const btn = document.getElementById('copyBtnText');
+      const markCopied = () => {
+        if (!btn) return;
         btn.textContent = 'Đã chép!';
         setTimeout(() => {
           btn.textContent = 'Sao chép';
         }, 2000);
-      });
+      };
+
+      try {
+        input.focus();
+        input.select();
+        if (input.setSelectionRange) {
+          input.setSelectionRange(0, input.value.length);
+        }
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(input.value).then(markCopied).catch(() => {
+            try {
+              if (document.execCommand('copy')) markCopied();
+            } catch (_) {}
+          });
+        } else if (document.execCommand('copy')) {
+          markCopied();
+        }
+      } catch (_) {
+        // Ignore clipboard errors on non-HTTPS origins; ticket is still visible in input
+      }
     }
 
     // Initialize on load

@@ -173,7 +173,17 @@ export function InterviewRoomPage() {
     setChatInput("");
   };
 
-  const handleLeave = () => {
+  const handleLeave = async () => {
+    if (
+      isHost &&
+      (recorder.recorderState === "recording" ||
+        recorder.recorderState === "paused" ||
+        recorder.recorderState === "uploading" ||
+        recorder.recorderState === "error" ||
+        recorder.segmentCount > 0)
+    ) {
+      await recorder.finalizeAndMerge();
+    }
     if (scheduleId) {
       localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);
     }
@@ -185,12 +195,17 @@ export function InterviewRoomPage() {
     if (!scheduleId || !isHost) return;
     setEndingInterview(true);
     try {
-      if (
+      const hasRecording =
         recorder.recorderState === "recording" ||
         recorder.recorderState === "paused" ||
-        recorder.segmentCount > 0
-      ) {
-        await recorder.finalizeAndMerge();
+        recorder.recorderState === "uploading" ||
+        recorder.recorderState === "error" ||
+        recorder.segmentCount > 0;
+      if (hasRecording) {
+        const merged = await recorder.finalizeAndMerge();
+        if (!merged) {
+          return;
+        }
       }
       localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);
       await interviewsApi.completeInterview(scheduleId);
@@ -1199,16 +1214,16 @@ export function InterviewRoomPage() {
           )}
         </button>
 
-        <button
-          type="button"
-          onClick={handleLeave}
-          className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-red-300 transition hover:bg-red-500/20"
-        >
-          <PhoneOff className="h-4 w-4" />
-          Rời phòng
-        </button>
-
-        {isHost && (
+        {!isHost ? (
+          <button
+            type="button"
+            onClick={() => void handleLeave()}
+            className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-red-300 transition hover:bg-red-500/20"
+          >
+            <PhoneOff className="h-4 w-4" />
+            Rời phòng
+          </button>
+        ) : (
           <button
             type="button"
             disabled={endingInterview}
