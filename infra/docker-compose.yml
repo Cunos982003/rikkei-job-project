@@ -26,7 +26,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./init-db:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER:-postgres}\" -d \"$${POSTGRES_DB:-rikkei_jobs}\""]
+      test: [ "CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER:-postgres}\" -d \"$${POSTGRES_DB:-rikkei_jobs}\"" ]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -55,7 +55,7 @@ services:
       dockerfile: mock/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     ports:
       - "9000:9000"
     restart: unless-stopped
@@ -66,7 +66,7 @@ services:
       dockerfile: backend/api-gateway/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       PORT: 8080
       REDIS_HOST: redis
@@ -93,7 +93,7 @@ services:
       dockerfile: backend/auth-service/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       SERVER_PORT: 8081
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
@@ -133,10 +133,12 @@ services:
     restart: unless-stopped
 
   profile-service:
-    image: rikkei-profile-service:latest
+    build:
+      context: ..
+      dockerfile: backend/profile-service/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/profile_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
@@ -175,7 +177,7 @@ services:
       dockerfile: backend/job-service/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/job_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
@@ -187,9 +189,12 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
       APP_JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+      AUTH_BASE_URL: http://auth-service:8081
     depends_on:
       postgres:
         condition: service_healthy
+      auth-service:
+        condition: service_started
       mailpit:
         condition: service_started
     volumes:
@@ -204,7 +209,7 @@ services:
       dockerfile: backend/recruitment-service/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       SERVER_PORT: 8086
       RECRUITMENT_DATABASE_URL: jdbc:postgresql://postgres:5432/recruitment_db
@@ -244,7 +249,7 @@ services:
       dockerfile: backend/learning-service/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       SERVER_PORT: 8089
       LEARNING_DATABASE_URL: jdbc:postgresql://postgres:5432/learning_db
@@ -273,7 +278,7 @@ services:
       dockerfile: ai_career_service/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       AI_DATABASE_URL: jdbc:postgresql://postgres:5432/ai_db
       AI_DATABASE_USERNAME: ${POSTGRES_USER:-postgres}
@@ -298,7 +303,7 @@ services:
       dockerfile: backend/notification-service/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
@@ -325,7 +330,7 @@ services:
       dockerfile: backend/evidence-service/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/evidence_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
@@ -344,7 +349,7 @@ services:
       dockerfile: backend/assessment-service/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/assessment_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
@@ -363,7 +368,7 @@ services:
       dockerfile: backend/audit-service/Dockerfile
     env_file:
       - .env
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/audit_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
@@ -380,7 +385,7 @@ services:
     build:
       context: ..
       dockerfile: frontend/Dockerfile
-    profiles: ["app"]
+    profiles: [ "app" ]
     environment:
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       NGINX_ENVSUBST_FILTER: LMS_SERVICE_KEY
@@ -451,7 +456,7 @@ services:
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.16.0
     container_name: rikkei_postgres_exporter
-    profiles: ["monitoring"]
+    profiles: [ "monitoring" ]
     environment:
       DATA_SOURCE_NAME: "postgresql://${POSTGRES_EXPORTER_USER:-prometheus_exporter}:${POSTGRES_EXPORTER_PASSWORD:-prometheus_exporter_readonly}@postgres:5432/${POSTGRES_DB:-rikkei_jobs}?sslmode=disable"
     depends_on:
@@ -462,7 +467,7 @@ services:
   redis-exporter:
     image: oliver006/redis_exporter:v1.67.0
     container_name: rikkei_redis_exporter
-    profiles: ["monitoring"]
+    profiles: [ "monitoring" ]
     environment:
       REDIS_ADDR: "redis://redis:6379"
     depends_on:
@@ -472,7 +477,7 @@ services:
   nginx-exporter:
     image: nginx/nginx-prometheus-exporter:1.4.0
     container_name: rikkei_nginx_exporter
-    profiles: ["monitoring"]
+    profiles: [ "monitoring" ]
     command:
       - "--nginx.scrape-uri=http://frontend:8080/nginx_status"
     restart: unless-stopped
@@ -480,7 +485,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.2.1
     container_name: rikkei_prometheus
-    profiles: ["monitoring"]
+    profiles: [ "monitoring" ]
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -499,7 +504,7 @@ services:
   grafana:
     image: grafana/grafana:11.5.2
     container_name: rikkei_grafana
-    profiles: ["monitoring"]
+    profiles: [ "monitoring" ]
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}

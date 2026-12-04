@@ -72,6 +72,7 @@ public class SecurityConfig {
                                 HttpMethod.GET,
                                 "/api/v1/companies/me/interviews",
                                 "/api/v1/hr/applications",
+                                "/api/v1/hr/applications/**",
                                 "/api/v1/applications")
                         .hasRole("HR")
                         .requestMatchers(

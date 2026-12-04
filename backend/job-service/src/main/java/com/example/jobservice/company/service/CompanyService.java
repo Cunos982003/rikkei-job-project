@@ -46,7 +46,9 @@ public class CompanyService {
     private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of(
             "image/png",
             "image/jpeg",
-            "image/jpg");
+            "image/jpg",
+            "image/pjpeg",
+            "application/octet-stream");
 
     private static final byte[] PNG_SIGNATURE = {
             (byte) 0x89, 0x50, 0x4E, 0x47,
