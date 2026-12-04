@@ -24,7 +24,7 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT }}
-          source: "docker-compose.prod.yml,infra/monitoring,infra/docker,infra/init-db,infra/tempo,infra/seed"
+          source: "docker-compose.prod.yml,infra/monitoring,infra/docker,infra/init-db,infra/tempo,infra/seed,mock"
           target: "/home/ubuntu/rikkei-job-project"
           overwrite: true
 
@@ -39,10 +39,10 @@ jobs:
             cd /home/ubuntu/rikkei-job-project
 
             echo "=== Uploaded files ==="
-            ls -l docker-compose.prod.yml infra/monitoring/prometheus/prometheus.yml infra/docker/frontend.prod.conf infra/tempo/tempo.yml
+            ls -l docker-compose.prod.yml infra/monitoring/prometheus/prometheus.yml infra/docker/frontend.prod.conf infra/tempo/tempo.yml mock/server.js mock/portal.js
 
             echo "=== File checksum ==="
-            sha256sum docker-compose.prod.yml infra/monitoring/prometheus/prometheus.yml infra/docker/frontend.prod.conf infra/tempo/tempo.yml
+            sha256sum docker-compose.prod.yml infra/monitoring/prometheus/prometheus.yml infra/docker/frontend.prod.conf infra/tempo/tempo.yml mock/server.js mock/portal.js
 
       - name: Deploy to VPS
         uses: appleboy/ssh-action@v1.2.2
@@ -83,6 +83,17 @@ jobs:
               --env-file .env.prod \
               -f docker-compose.prod.yml \
               up -d --force-recreate --no-deps frontend prometheus grafana tempo
+
+            echo "=== Restart mock server (PM2) ==="
+
+            if command -v pm2 >/dev/null 2>&1; then
+              FRONTEND_BASE_URL_VAL="$(grep -E '^FRONTEND_BASE_URL=' .env.prod | head -n1 | cut -d= -f2- | tr -d '\r\"'\''' || true)"
+              export FRONTEND_URL="${FRONTEND_BASE_URL_VAL:-https://rikkei-job.duckdns.org}"
+              pm2 restart all --update-env || pm2 start mock/server.js --name rikkei-mock --update-env
+              pm2 save || true
+            else
+              echo "pm2 not found, skipping mock restart"
+            fi
 
             echo "=== Cleanup ==="
 
