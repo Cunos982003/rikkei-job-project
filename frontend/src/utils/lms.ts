@@ -34,6 +34,9 @@ export const getLmsBaseUrl = (): string => {
   if (typeof window !== "undefined" && window.location?.hostname) {
     const hostname = window.location.hostname;
     if (hostname !== "localhost" && hostname !== "127.0.0.1") {
+      if (window.location.protocol === "https:") {
+        return window.location.origin;
+      }
       return `${window.location.protocol}//${hostname}:9000`;
     }
   }
@@ -89,6 +92,9 @@ export const getMockTicketUrl = (): string => {
   if (typeof window !== "undefined" && window.location?.hostname) {
     const hostname = window.location.hostname;
     if (hostname !== "localhost" && hostname !== "127.0.0.1") {
+      if (window.location.protocol === "https:") {
+        return "/lms/sso/tickets";
+      }
       return `${window.location.protocol}//${hostname}:9000/lms/sso/tickets`;
     }
   }

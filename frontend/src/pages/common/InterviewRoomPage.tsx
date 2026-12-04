@@ -54,7 +54,7 @@ export function InterviewRoomPage() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("participants");
   const [pinnedPeerId, setPinnedPeerId] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState("");
-  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [readChatCount, setReadChatCount] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [endingInterview, setEndingInterview] = useState(false);
   const [evalResult, setEvalResult] = useState<InterviewRoundResult>("PENDING");
@@ -146,19 +146,29 @@ export function InterviewRoomPage() {
     return () => window.clearInterval(timer);
   }, [room.roomPhase]);
 
+  const prevRecordingActiveRef = useRef(false);
+
   useEffect(() => {
-    if (!sidebarOpen || sidebarTab !== "chat") {
-      if (room.chatMessages.length > 0) {
-        setUnreadChatCount((c) => c + 1);
-      }
+    const active = !isHost && room.roomPhase === "in_room" && room.roomRecordingActive;
+    if (active && !prevRecordingActiveRef.current) {
+      toast.info("Buổi phỏng vấn đang được nhà tuyển dụng ghi hình", { duration: 5000 });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room.chatMessages.length]);
+    prevRecordingActiveRef.current = active;
+  }, [isHost, room.roomPhase, room.roomRecordingActive]);
+
+  const isChatVisible = sidebarOpen && sidebarTab === "chat";
+  const unreadChatCount = isChatVisible ? 0 : Math.max(0, room.chatMessages.length - readChatCount);
+
+  useEffect(() => {
+    if (isChatVisible && readChatCount !== room.chatMessages.length) {
+      setReadChatCount(room.chatMessages.length);
+    }
+  }, [isChatVisible, readChatCount, room.chatMessages.length]);
 
   const handleOpenChatTab = () => {
     setSidebarOpen(true);
     setSidebarTab("chat");
-    setUnreadChatCount(0);
+    setReadChatCount(room.chatMessages.length);
   };
 
   const handleOpenParticipantsTab = () => {
@@ -202,10 +212,7 @@ export function InterviewRoomPage() {
         recorder.recorderState === "error" ||
         recorder.segmentCount > 0;
       if (hasRecording) {
-        const merged = await recorder.finalizeAndMerge();
-        if (!merged) {
-          return;
-        }
+        await recorder.finalizeAndMerge({ waitForProcessing: false });
       }
       localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);
       await interviewsApi.completeInterview(scheduleId);
@@ -457,6 +464,12 @@ export function InterviewRoomPage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {isHost && recorder.finalResult?.recordingStatus === "PROCESSING" && (
+                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/15 px-4 py-2 text-xs font-medium text-amber-200">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Đang tổng hợp video...
+                  </span>
+                )}
                 {isHost && recorder.finalResult?.recordingStatus === "READY" && (
                   <button
                     type="button"
@@ -650,7 +663,9 @@ export function InterviewRoomPage() {
           {(room.roomRecordingActive || recorder.recorderState === "recording") && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/20 px-3 py-1 text-xs font-semibold text-red-300 ring-1 ring-red-400/40">
               <Circle className="h-2.5 w-2.5 fill-red-500 text-red-500 animate-pulse" />
-              REC {recorder.recorderState === "recording" ? formatDuration(recorder.elapsedSeconds) : ""}
+              {recorder.recorderState === "recording"
+                ? `REC ${formatDuration(recorder.elapsedSeconds)}`
+                : "REC"}
             </span>
           )}
           {isHost && room.waitingPeers.length > 0 && (
@@ -801,13 +816,19 @@ export function InterviewRoomPage() {
                 <button
                   type="button"
                   onClick={handleOpenChatTab}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                     sidebarTab === "chat"
                       ? "bg-[#f05123] text-white"
                       : "text-white/65 hover:bg-white/5 hover:text-white"
                   }`}
                 >
                   Chat
+                  {unreadChatCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-ping" />
+                      {unreadChatCount}
+                    </span>
+                  )}
                 </button>
                 {isHost && (
                   <button
@@ -1208,9 +1229,15 @@ export function InterviewRoomPage() {
           <MessageSquare className="h-4 w-4" />
           Chat
           {unreadChatCount > 0 && (
-            <span className="ml-1 rounded-full bg-[#f05123] px-1.5 py-0.5 text-[10px] font-bold text-white">
-              {unreadChatCount}
-            </span>
+            <>
+              <span className="absolute -right-1 -top-1 flex h-3 w-3">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
+                <span className="relative inline-flex h-3 w-3 rounded-full bg-red-500" />
+              </span>
+              <span className="ml-1 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {unreadChatCount}
+              </span>
+            </>
           )}
         </button>
 
