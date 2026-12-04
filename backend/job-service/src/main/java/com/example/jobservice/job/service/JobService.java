@@ -49,6 +49,12 @@ public class JobService {
     private final Clock clock;
     private final CompanyActionRepository companyActionRepository;
     private MatchScoreRepository matchScoreRepository;
+    private JobViewService jobViewService;
+
+    @Autowired(required = false)
+    public void setJobViewService(JobViewService jobViewService) {
+        this.jobViewService = jobViewService;
+    }
 
     @Autowired(required = false)
     public void setMatchScoreRepository(MatchScoreRepository matchScoreRepository) {
@@ -655,7 +661,23 @@ public class JobService {
             }
         }
 
-        return buildJobResponse(job, principal);
+        JobResponse response = buildJobResponse(job, principal);
+
+        // Ghi nhận lượt xem nếu người xem là khách (null) hoặc CANDIDATE
+        if (jobViewService != null && isGuestOrCandidate(role)) {
+            try {
+                UUID viewerId = principal != null ? principal.getId() : null;
+                jobViewService.recordView(job.getId(), viewerId);
+            } catch (Exception ex) {
+                log.warn("Lỗi ghi nhận lượt xem cho job {}: {}", job.getId(), ex.getMessage());
+            }
+        }
+
+        return response;
+    }
+
+    private boolean isGuestOrCandidate(String normalizedRole) {
+        return normalizedRole == null || normalizedRole.isBlank() || "CANDIDATE".equalsIgnoreCase(normalizedRole);
     }
 
     @Transactional
@@ -682,9 +704,8 @@ public class JobService {
     }
 
     private JobResponse buildJobResponse(Job job, UserPrincipal principal) {
-        String companyName = companyRepository.findById(job.getCompanyId())
-                .map(Company::getName)
-                .orElse("");
+        Company company = companyRepository.findById(job.getCompanyId()).orElse(null);
+        String companyName = company != null ? company.getName() : "";
 
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(job.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
@@ -716,7 +737,7 @@ public class JobService {
             }
         }
 
-        return mapToJobResponse(job, companyName, skillResponses, hrEmails);
+        return mapToJobResponse(job, companyName, skillResponses, hrEmails, company);
     }
 
     private JobResponse mapToJobResponse(
@@ -724,6 +745,15 @@ public class JobService {
             String companyName,
             List<JobSkillResponse> skills,
             List<String> hrEmails) {
+        return mapToJobResponse(job, companyName, skills, hrEmails, null);
+    }
+
+    private JobResponse mapToJobResponse(
+            Job job,
+            String companyName,
+            List<JobSkillResponse> skills,
+            List<String> hrEmails,
+            Company company) {
 
         Instant expiresAt = job.getDeadline() != null
                 ? job.getDeadline().plusDays(1).atStartOfDay(VIETNAM_ZONE).toInstant()
@@ -784,6 +814,10 @@ public class JobService {
                 jobType,
                 location,
                 job.getReviewedBy(),
-                job.getReviewedAt());
+                job.getReviewedAt(),
+                company != null ? company.getLogoUrl() : null,
+                company != null ? company.getWebsite() : null,
+                company != null ? company.getAddress() : null,
+                company != null ? company.getDescription() : null);
     }
 }

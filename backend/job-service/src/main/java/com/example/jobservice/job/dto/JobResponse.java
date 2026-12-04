@@ -44,5 +44,9 @@ public record JobResponse(
         String jobType,
         String location,
         String reviewedBy,
-        OffsetDateTime reviewedAt
+        OffsetDateTime reviewedAt,
+        String companyLogoUrl,
+        String companyWebsite,
+        String companyAddress,
+        String companyDescription
 ) {}

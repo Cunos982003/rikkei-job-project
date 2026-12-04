@@ -159,3 +159,26 @@ Các endpoint không trả email hoặc số điện thoại ứng viên. Cấu 
 ### Quy ước schema/seed
 
 `seed = schema v1 đóng băng`. Không sửa hoặc thêm seed SQL. Mọi thay đổi schema sau phiên bản này phải đi bằng Flyway migration, bắt đầu từ `V2+`; migration đóng băng của service không được sửa.
+
+
+---
+
+## DN-04: Trang việc làm cho ứng viên (Tìm kiếm, Lọc, Điểm khớp, Lượt xem)
+
+### 1. API tìm kiếm công khai (`GET /api/v1/jobs`, `GET /jobs`)
+- **Tham số hỗ trợ (tất cả optional):**
+  - `q` (alias `keyword`): Tìm kiếm theo tiêu đề JD và tên công ty (tự động escape `%`, `_`, `\`).
+  - `position`: Lọc theo vị trí.
+  - `level`: `INTERN | FRESHER | JUNIOR | MID | MIDDLE | SENIOR` (`MID` và `MIDDLE` cùng nhóm).
+  - `type` (alias `jobType`): `FULL_TIME | PART_TIME | INTERNSHIP` (bỏ qua dấu `_`).
+  - `city`: Khớp chính xác thành phố (không phân biệt hoa thường); `location` cũ vẫn hoạt động bình thường.
+  - `skillIds`: Danh sách mã kỹ năng phân cách bởi dấu phẩy (CSV), khớp `skill_code` hoặc `skill_id`.
+  - `sort`: `newest` (mặc định) hoặc `match` (sắp theo điểm khớp giảm dần khi là `CANDIDATE`, tối đa 1000 JD mới nhất).
+  - `page` (mặc định `0`), `size` (mặc định `50`, tối đa `200`).
+- **Quy tắc hiển thị & Bảo mật:**
+  - Luôn chỉ trả về JD có `status = APPROVED`, `deadline >= hôm nay` (múi giờ `Asia/Ho_Chi_Minh`) và công ty không bị `LOCKED`. Tham số `status` khác `APPROVED` sẽ bị bỏ qua.
+  - Mỗi item bổ sung `companyLogoUrl` và `matchScore` (tính bằng `MatchCalculator` theo điểm `verifiedScore`, trả `null` nếu là khách/vai trò khác hoặc lỗi client).
+
+### 2. Chi tiết JD & Ghi nhận lượt xem (`GET /api/v1/jobs/{id}`, `GET /jobs/{id}`)
+- Bổ sung thông tin công khai của công ty: `companyLogoUrl`, `companyWebsite`, `companyAddress`, `companyDescription`.
+- Tự động ghi nhận 1 dòng vào bảng `job_views` (qua transaction `REQUIRES_NEW`, bọc `try/catch` để không làm lỗi response) khi người xem là **khách (`user_id = null`)** hoặc **`CANDIDATE`**. Không ghi với `HR`, `STAFF`, `ADMIN`.

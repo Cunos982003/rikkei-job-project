@@ -1,0 +1,157 @@
+openapi: 3.0.3
+info:
+  title: Job Service - DN-04 Public Job Search & Detail API
+  version: 1.0.0
+  description: API tìm kiếm việc làm công khai cho ứng viên (lọc, sắp xếp theo điểm khớp, thông tin công ty và ghi nhận lượt xem JD).
+paths:
+  /api/v1/jobs:
+    get:
+      summary: Danh sách việc làm công khai (có lọc, phân trang và tính điểm khớp)
+      description: >
+        Chỉ trả về các tin tuyển dụng có trạng thái APPROVED, còn hạn (theo múi giờ Asia/Ho_Chi_Minh)
+        và thuộc doanh nghiệp không bị khóa (LOCKED). Tham số `status` khác APPROVED sẽ bị bỏ qua.
+      parameters:
+        - name: q
+          in: query
+          description: Từ khóa tìm kiếm theo tiêu đề JD hoặc tên công ty (alias của keyword).
+          schema:
+            type: string
+        - name: position
+          in: query
+          description: Lọc theo vị trí tuyển dụng.
+          schema:
+            type: string
+        - name: level
+          in: query
+          description: Cấp bậc (INTERN, FRESHER, JUNIOR, MID, MIDDLE, SENIOR). MID và MIDDLE được coi là cùng nhóm.
+          schema:
+            type: string
+        - name: type
+          in: query
+          description: Hình thức làm việc (FULL_TIME, PART_TIME, INTERNSHIP; alias của jobType).
+          schema:
+            type: string
+        - name: city
+          in: query
+          description: Thành phố (khớp không phân biệt hoa thường).
+          schema:
+            type: string
+        - name: skillIds
+          in: query
+          description: Danh sách mã kỹ năng (skillCode hoặc skillId) phân cách bởi dấu phẩy (CSV).
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: Kiểu sắp xếp (`newest` mặc định hoặc `match` khi người dùng là CANDIDATE).
+          schema:
+            type: string
+            enum: [newest, match]
+            default: newest
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            companyId:
+                              type: string
+                              format: uuid
+                            companyName:
+                              type: string
+                            companyLogoUrl:
+                              type: string
+                              nullable: true
+                            title:
+                              type: string
+                            matchScore:
+                              type: number
+                              format: double
+                              nullable: true
+                              description: Điểm khớp (0-100, làm tròn 1 chữ số) nếu là CANDIDATE, ngược lại null.
+                      page:
+                        type: integer
+                      size:
+                        type: integer
+                      total:
+                        type: integer
+  /api/v1/jobs/{id}:
+    get:
+      summary: Chi tiết tin tuyển dụng
+      description: >
+        Trả về chi tiết JD kèm thông tin công khai của doanh nghiệp. Tự động ghi nhận 1 lượt xem vào bảng `job_views`
+        nếu người xem là khách (user_id = null) hoặc CANDIDATE.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      companyName:
+                        type: string
+                      companyLogoUrl:
+                        type: string
+                        nullable: true
+                      companyWebsite:
+                        type: string
+                        nullable: true
+                      companyAddress:
+                        type: string
+                        nullable: true
+                      companyDescription:
+                        type: string
+                        nullable: true
+        '404':
+          description: Không tìm thấy tin tuyển dụng hoặc không có quyền xem
+
