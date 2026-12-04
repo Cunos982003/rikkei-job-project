@@ -109,7 +109,8 @@ export const careerChatApi = {
       onQuotaExceeded?: (message: string, quota?: AiQuota) => void;
       onError: (message: string) => void;
     },
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { autoSubmitted?: boolean }
   ): Promise<void> => {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -127,7 +128,10 @@ export const careerChatApi = {
       {
         method: "POST",
         headers,
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({
+          content,
+          autoSubmitted: Boolean(options?.autoSubmitted),
+        }),
         signal,
       }
     );

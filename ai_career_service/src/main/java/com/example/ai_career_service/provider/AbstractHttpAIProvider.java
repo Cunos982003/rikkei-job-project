@@ -49,17 +49,31 @@ abstract class AbstractHttpAIProvider implements AIProvider {
     }
 
     private String generateText(String systemPrompt, String userPrompt, int maxOutputTokens) {
+        return execute(systemPrompt, userPrompt, new AiExecutionOptions(null, 0.7, maxOutputTokens)).content();
+    }
+
+    @Override
+    public String chat(String systemPrompt, String userPrompt) {
+        return execute(systemPrompt, userPrompt, new AiExecutionOptions(null, 0.7, 1024)).content();
+    }
+
+    @Override
+    public AiCallResult execute(String systemPrompt, String userPrompt, AiExecutionOptions options) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("The selected AI provider API key is not configured");
         }
         try {
-            HttpRequest request = createRequest(systemPrompt, userPrompt, maxOutputTokens);
+            HttpRequest request = createRequest(systemPrompt != null ? systemPrompt : "", userPrompt, options);
             HttpResponse<String> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("AI provider returned HTTP " + response.statusCode());
+                throw new IllegalStateException("AI provider returned HTTP " + response.statusCode() + ": " + response.body());
             }
-            return extractText(objectMapper.readTree(response.body()));
+            JsonNode root = objectMapper.readTree(response.body());
+            String content = extractText(root);
+            int tokensIn = extractTokensIn(root);
+            int tokensOut = extractTokensOut(root);
+            return new AiCallResult(content, tokensIn, tokensOut);
         } catch (IOException exception) {
             throw new IllegalStateException("Could not communicate with the selected AI provider", exception);
         } catch (InterruptedException exception) {
@@ -68,25 +82,12 @@ abstract class AbstractHttpAIProvider implements AIProvider {
         }
     }
 
-    @Override
-    public String chat(String systemPrompt, String userPrompt) {
-        if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalStateException("The selected AI provider API key is not configured");
-        }
-        try {
-            HttpRequest request = createChatRequest(systemPrompt, userPrompt);
-            HttpResponse<String> response = httpClient.send(
-                    request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("AI provider returned HTTP " + response.statusCode() + ": " + response.body());
-            }
-            return extractText(objectMapper.readTree(response.body()));
-        } catch (IOException exception) {
-            throw new IllegalStateException("Could not communicate with the selected AI provider", exception);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("AI provider request was interrupted", exception);
-        }
+    protected HttpRequest createRequest(
+            String systemPrompt,
+            String userPrompt,
+            AiExecutionOptions options) throws IOException {
+        int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 1024;
+        return createRequest(systemPrompt, userPrompt, maxTokens);
     }
 
     protected abstract HttpRequest createRequest(
@@ -99,6 +100,19 @@ abstract class AbstractHttpAIProvider implements AIProvider {
     }
 
     protected abstract String extractText(JsonNode response);
+
+    protected int extractTokensIn(JsonNode response) {
+        return 0;
+    }
+
+    protected int extractTokensOut(JsonNode response) {
+        return 0;
+    }
+
+    protected final int readInt(JsonNode node, String pointer) {
+        JsonNode value = node.at(pointer);
+        return value.isNumber() ? value.asInt() : 0;
+    }
 
     protected final String endpoint() {
         return endpoint;
@@ -119,8 +133,15 @@ abstract class AbstractHttpAIProvider implements AIProvider {
     }
 
     protected final HttpRequest.Builder chatRequestBuilder(String endpoint) {
+        return chatRequestBuilder(endpoint, null);
+    }
+
+    protected final HttpRequest.Builder chatRequestBuilder(String endpoint, AiExecutionOptions options) {
+        Duration timeout = (options != null && options.timeoutSeconds() != null && options.timeoutSeconds() > 0)
+                ? Duration.ofSeconds(options.timeoutSeconds())
+                : CHAT_TIMEOUT;
         return HttpRequest.newBuilder(URI.create(endpoint))
-                .timeout(CHAT_TIMEOUT)
+                .timeout(timeout)
                 .header("Content-Type", "application/json");
     }
 

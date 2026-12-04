@@ -2,6 +2,8 @@ package com.example.ai_career_service.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.example.ai_career_service.integration.RecommendationSnapshot;
+import com.example.ai_career_service.utils.JobMatchScorer;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

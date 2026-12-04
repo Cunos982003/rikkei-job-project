@@ -1,19 +1,13 @@
 import { useMemo, useState, useEffect } from "react";
-import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import { Link, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Calendar,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  ExternalLink,
-  Mail,
-  RefreshCw,
-  Video,
-  FileText,
-  Bell,
   ArrowRight,
   Briefcase,
+  Clock,
+  FileText,
+  Mail,
+  Send,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/common/Card";
 import { Badge } from "@/components/common/Badge";
@@ -22,32 +16,22 @@ import { Skeleton } from "@/components/feedback/Skeleton";
 import {
   interviewsApi,
   type CompanyInterviewItem,
-  type InterviewScheduleStatus,
 } from "@/api/endpoints/interviews.api";
+import { companiesApi } from "@/api/endpoints/companies.api";
+import { hrJobsApi, type JobListItem } from "@/api/endpoints/hrJobs.api";
 import {
   recruitmentApi,
   type RecruitmentStaffSummary,
   type RecruitmentStatus,
 } from "@/api/endpoints/recruitment.api";
-
-const WEEKDAY_LABELS = [
-  "Thứ 2",
-  "Thứ 3",
-  "Thứ 4",
-  "Thứ 5",
-  "Thứ 6",
-  "Thứ 7",
-  "Chủ nhật",
-];
-
-const SCHEDULE_STATUS_META: Record<
-  InterviewScheduleStatus,
-  { label: string; variant: "primary" | "verified" | "danger" }
-> = {
-  SCHEDULED: { label: "Đã lên lịch", variant: "primary" },
-  DONE: { label: "Đã hoàn thành", variant: "verified" },
-  CANCELLED: { label: "Đã hủy", variant: "danger" },
-};
+import { InterviewCalendarSection } from "@/features/hr-interviews/InterviewCalendarSection";
+import { InterviewDetailModal } from "@/features/hr-interviews/InterviewDetailModal";
+import { QuickScheduleModal } from "@/features/hr-interviews/QuickScheduleModal";
+import {
+  addDays,
+  getMonday,
+  toDayKey,
+} from "@/features/hr-interviews/interviewCalendarUtils";
 
 const APP_STATUS_META: Record<
   RecruitmentStatus,
@@ -71,44 +55,17 @@ const FILTER_TABS: { value: RecruitmentStatus | "ALL"; label: string }[] = [
   { value: "REJECTED", label: "Từ chối (REJECTED)" },
 ];
 
-function getMonday(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setDate(d.getDate() + diff);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-function addDays(date: Date, days: number): Date {
-  const d = new Date(date);
-  d.setDate(d.getDate() + days);
-  return d;
-}
-
-function toDayKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-    date.getDate()
-  ).padStart(2, "0")}`;
-}
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("vi-VN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function formatDayShort(date: Date): string {
-  return date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
-}
-
 export function HrInterviewSchedulePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [weekStart, setWeekStart] = useState<Date>(() => getMonday(new Date()));
+  const [detailItem, setDetailItem] = useState<CompanyInterviewItem | null>(null);
+  const [quickAddState, setQuickAddState] = useState<{
+    isOpen: boolean;
+    targetDate: Date | null;
+  }>({ isOpen: false, targetDate: null });
 
   const rawStatus = searchParams.get("status");
   const rawPage = searchParams.get("page");
@@ -210,7 +167,22 @@ export function HrInterviewSchedulePage() {
       interviewsApi.listCompanyInterviews(weekStart.toISOString(), weekEnd.toISOString()),
   });
 
-  // 2. Danh sách chi tiết các đơn ứng tuyển & Offer của doanh nghiệp
+  // 2. Thông tin công ty & danh sách JD của công ty để hiển thị tên công ty / vị trí trên thẻ lịch
+  const { data: companyRes } = useQuery({
+    queryKey: ["hrCompanyProfile"],
+    queryFn: () => companiesApi.getMyCompany(),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+
+  const { data: myJobsRes } = useQuery({
+    queryKey: ["hrCompanyJobsLookup"],
+    queryFn: () => hrJobsApi.getMyJobs({ page: 0, size: 200 }),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+
+  // 3. Danh sách chi tiết các đơn ứng tuyển & Offer của doanh nghiệp
   const {
     data: appsRes,
     isLoading: appsLoading,
@@ -226,7 +198,20 @@ export function HrInterviewSchedulePage() {
       }),
   });
 
-  const schedules: CompanyInterviewItem[] = useMemo(() => scheduleRes?.data ?? [], [scheduleRes?.data]);
+  const schedules: CompanyInterviewItem[] = useMemo(
+    () => scheduleRes?.data ?? [],
+    [scheduleRes?.data]
+  );
+
+  const jobsById = useMemo(() => {
+    const map = new Map<string, JobListItem>();
+    for (const job of myJobsRes?.data?.items ?? []) {
+      map.set(job.id, job);
+    }
+    return map;
+  }, [myJobsRes?.data?.items]);
+
+  const companyName = companyRes?.data?.name;
   const appsPageData = appsRes?.data;
   const applications: RecruitmentStaffSummary[] = appsPageData?.content ?? [];
   const totalApplications = appsPageData?.totalElements ?? 0;
@@ -252,220 +237,56 @@ export function HrInterviewSchedulePage() {
     void refetchApps();
   };
 
-  return (
-    <div className="space-y-8 pb-12">
-      {/* ==================== PHẦN 1: LỊCH PHỎNG VẤN TUẦN (UT-06) ==================== */}
-      <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-border">
-          <div>
-            <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
-              <Calendar className="h-5 w-5 text-primary" />
-              Lịch phỏng vấn doanh nghiệp (Theo tuần)
-            </h1>
-            <p className="text-xs text-muted mt-1">
-              Theo dõi tất cả buổi phỏng vấn đã xác nhận của doanh nghiệp, link Rikkei Meet và trạng thái nhắc lịch tự động.
-            </p>
-          </div>
+  const openApplicationDetail = (recruitmentId: string) => {
+    setDetailItem(null);
+    navigate(`/hr/applications/${recruitmentId}`, {
+      state: { from: location.pathname + location.search },
+    });
+  };
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              leftIcon={<ChevronLeft className="h-4 w-4" />}
-              onClick={() => setWeekStart((prev) => addDays(prev, -7))}
-            >
-              Tuần trước
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => setWeekStart(getMonday(new Date()))}
-            >
-              Tuần này
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              rightIcon={<ChevronRight className="h-4 w-4" />}
-              onClick={() => setWeekStart((prev) => addDays(prev, 7))}
-            >
-              Tuần sau
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              leftIcon={
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${
-                    scheduleFetching || appsFetching ? "animate-spin" : ""
-                  }`}
-                />
-              }
-              onClick={handleRefreshAll}
-            >
-              Làm mới
-            </Button>
-          </div>
+  return (
+    <div className="space-y-6 pb-12">
+      <div className="border-b border-border pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">
+            Lịch phỏng vấn doanh nghiệp
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            Theo dõi các buổi phỏng vấn của doanh nghiệp, đề xuất khung giờ, tạo phòng Rikkei Meet và quản lý đơn ứng tuyển.
+          </p>
         </div>
 
-        {/* Week Range Banner */}
-        <Card>
-          <CardContent className="py-3 px-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-sm font-semibold text-foreground">
-              Tuần từ {formatDayShort(weekStart)}/{weekStart.getFullYear()} đến{" "}
-              {formatDayShort(weekEnd)}/{weekEnd.getFullYear()}
-            </div>
-            <div className="flex items-center gap-2 text-xs text-muted">
-              <Badge variant="primary" size="sm">
-                Tổng số buổi: {schedules.length}
-              </Badge>
-              <Badge variant="verified" size="sm">
-                Đã lên lịch: {schedules.filter((s) => s.status === "SCHEDULED").length}
-              </Badge>
-            </div>
-          </CardContent>
-        </Card>
+        <Link
+          to="/hr/interview-invitations"
+          className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3.5 py-2 rounded-xl border border-border bg-surface hover:bg-slate-50 text-xs font-semibold text-foreground transition-colors whitespace-nowrap"
+        >
+          <Send className="h-3.5 w-3.5 text-primary" />
+          <span>Lịch phỏng vấn đã gửi</span>
+        </Link>
+      </div>
 
-        {/* Weekly Calendar Grid */}
-        {scheduleLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
-            {Array.from({ length: 7 }).map((_, i) => (
-              <Skeleton key={i} className="h-64 rounded-xl" />
-            ))}
-          </div>
-        ) : scheduleError ? (
-          <Card>
-            <CardContent className="py-10 text-center space-y-2">
-              <p className="text-sm font-medium text-danger">
-                Không thể tải lịch phỏng vấn doanh nghiệp. Vui lòng kiểm tra kết nối dịch vụ tuyển dụng.
-              </p>
-              <Button size="sm" variant="outline" onClick={() => void refetchSchedules()}>
-                Thử lại
-              </Button>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-7 gap-3">
-            {weekDays.map((day, idx) => {
-              const key = toDayKey(day);
-              const dayItems = schedulesByDay[key] ?? [];
-              const isToday = key === todayKey;
-
-              return (
-                <Card
-                  key={key}
-                  className={`flex flex-col min-h-[250px] ${
-                    isToday ? "ring-2 ring-primary/40 border-primary" : ""
-                  }`}
-                >
-                  <CardHeader
-                    className={`py-2.5 px-3 border-b border-border-subtle ${
-                      isToday ? "bg-primary-light/60" : "bg-slate-50/70"
-                    }`}
-                  >
-                    <CardTitle className="text-xs font-bold flex items-center justify-between">
-                      <span className={isToday ? "text-primary" : "text-foreground"}>
-                        {WEEKDAY_LABELS[idx]}
-                      </span>
-                      <span className="text-[11px] font-medium text-muted">
-                        {formatDayShort(day)}
-                      </span>
-                    </CardTitle>
-                  </CardHeader>
-
-                  <CardContent className="p-2.5 space-y-2.5 flex-1">
-                    {dayItems.length === 0 ? (
-                      <div className="h-full flex items-center justify-center text-[11px] text-muted/70 italic py-8">
-                        Trống lịch
-                      </div>
-                    ) : (
-                      dayItems.map((item) => {
-                        const statusCfg = SCHEDULE_STATUS_META[item.status] || {
-                          label: item.status,
-                          variant: "primary" as const,
-                        };
-                        return (
-                          <div
-                            key={item.scheduleId}
-                            className={`p-2.5 rounded-lg border text-xs space-y-1.5 transition-shadow hover:shadow-sm ${
-                              item.status === "CANCELLED"
-                                ? "bg-slate-50 border-border opacity-60"
-                                : "bg-surface border-primary/25"
-                            }`}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-1">
-                              <span className="font-bold text-primary flex items-center gap-1">
-                                <Clock className="h-3 w-3 shrink-0" />
-                                {formatTime(item.startAt)} - {formatTime(item.endAt)}
-                              </span>
-                              <Badge variant={statusCfg.variant} size="sm">
-                                {statusCfg.label}
-                              </Badge>
-                            </div>
-
-                            <div className="font-semibold text-foreground leading-snug">
-                              Vòng {item.roundNo}: {item.roundName}
-                            </div>
-
-                            {item.candidateEmail && (
-                              <div className="text-[11px] text-muted flex items-center gap-1 truncate">
-                                <Mail className="h-3 w-3 shrink-0" />
-                                <span className="truncate">{item.candidateEmail}</span>
-                              </div>
-                            )}
-
-                            {(item.reminded24hAt || item.reminded1hAt) && (
-                              <div className="flex flex-wrap gap-1 pt-0.5">
-                                {item.reminded24hAt && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    <Bell className="h-2.5 w-2.5" /> Đã nhắc 24h
-                                  </span>
-                                )}
-                                {item.reminded1hAt && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
-                                    <Bell className="h-2.5 w-2.5" /> Đã nhắc 1h
-                                  </span>
-                                )}
-                              </div>
-                            )}
-
-                            <div className="pt-1.5 border-t border-border-subtle flex flex-wrap items-center justify-between gap-1.5">
-                              {item.status === "SCHEDULED" && item.meetUrl && (
-                                <a
-                                  href={item.meetUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
-                                >
-                                  <Video className="h-3 w-3" />
-                                  Phòng họp
-                                  <ExternalLink className="h-2.5 w-2.5" />
-                                </a>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  navigate(`/hr/applications/${item.recruitmentId}`, {
-                                    state: { from: location.pathname + location.search },
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 text-[11px] text-muted hover:text-foreground ml-auto"
-                              >
-                                <FileText className="h-3 w-3" />
-                                Chi tiết
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      {/* ==================== PHẦN 1: LỊCH PHỎNG VẤN TUẦN (UT-06) ==================== */}
+      <InterviewCalendarSection
+        weekStart={weekStart}
+        weekEnd={weekEnd}
+        weekDays={weekDays}
+        todayKey={todayKey}
+        schedules={schedules}
+        schedulesByDay={schedulesByDay}
+        companyName={companyName}
+        jobsById={jobsById}
+        isLoading={scheduleLoading}
+        isError={scheduleError}
+        isFetching={scheduleFetching || appsFetching}
+        onPrevWeek={() => setWeekStart((prev) => addDays(prev, -7))}
+        onNextWeek={() => setWeekStart((prev) => addDays(prev, 7))}
+        onSelectWeek={(monday) => setWeekStart(monday)}
+        onRefresh={handleRefreshAll}
+        onAddInterview={(targetDate) =>
+          setQuickAddState({ isOpen: true, targetDate: targetDate ?? null })
+        }
+        onSelectDetail={setDetailItem}
+      />
 
       {/* ==================== PHẦN 2: DANH SÁCH ĐƠN ỨNG TUYỂN & OFFER ==================== */}
       <section className="space-y-4">
@@ -489,9 +310,7 @@ export function HrInterviewSchedulePage() {
               <button
                 key={tab.value}
                 type="button"
-                onClick={() => {
-                  setStatusFilter(tab.value);
-                }}
+                onClick={() => setStatusFilter(tab.value)}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                   active
                     ? "bg-primary text-white border-primary shadow-xs"
@@ -538,6 +357,7 @@ export function HrInterviewSchedulePage() {
                     label: app.status,
                     variant: "default" as const,
                   };
+                  const job = jobsById.get(app.jobId);
                   return (
                     <div
                       key={app.id}
@@ -546,7 +366,7 @@ export function HrInterviewSchedulePage() {
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-semibold text-foreground">
-                            Đơn #{app.id.substring(0, 8)}
+                            {job ? job.title : `Đơn #${app.id.substring(0, 8)}`}
                           </span>
                           <Badge variant={statusCfg.variant} size="sm">
                             {statusCfg.label}
@@ -562,7 +382,7 @@ export function HrInterviewSchedulePage() {
                             Nộp lúc: {new Date(app.createdAt).toLocaleString("vi-VN")}
                           </span>
                           <span className="text-[11px] font-mono text-muted/80">
-                            Job: {app.jobId.substring(0, 8)}...
+                            Đơn #{app.id.substring(0, 8)}
                           </span>
                         </div>
                       </div>
@@ -572,11 +392,7 @@ export function HrInterviewSchedulePage() {
                           size="sm"
                           variant="outline"
                           rightIcon={<ArrowRight className="h-3.5 w-3.5" />}
-                          onClick={() =>
-                            navigate(`/hr/applications/${app.id}`, {
-                              state: { from: location.pathname + location.search },
-                            })
-                          }
+                          onClick={() => openApplicationDetail(app.id)}
                         >
                           Xem chi tiết & Đặt lịch
                         </Button>
@@ -616,6 +432,24 @@ export function HrInterviewSchedulePage() {
           </CardContent>
         </Card>
       </section>
+
+      {/* Modals */}
+      <InterviewDetailModal
+        item={detailItem}
+        companyName={companyName}
+        job={detailItem ? jobsById.get(detailItem.jobId) : undefined}
+        allSchedules={scheduleRes?.data ?? []}
+        jobsById={jobsById}
+        onClose={() => setDetailItem(null)}
+        onOpenApplication={openApplicationDetail}
+      />
+
+      <QuickScheduleModal
+        isOpen={quickAddState.isOpen}
+        initialDate={quickAddState.targetDate}
+        jobsById={jobsById}
+        onClose={() => setQuickAddState({ isOpen: false, targetDate: null })}
+      />
     </div>
   );
 }

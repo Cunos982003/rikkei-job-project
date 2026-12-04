@@ -131,11 +131,13 @@ public class RecruitmentService {
             UUID jobId,
             ApplyRequest request,
             UserPrincipal candidate,
-            String authorization) {
+            String authorization,
+            String userId,
+            String userRole) {
         if (!StringUtils.hasText(candidate.email())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Candidate email is required");
         }
-        var job = jobServiceClient.getJob(jobId, authorization);
+        var job = jobServiceClient.getJob(jobId, userId, userRole);
         if (!"APPROVED".equalsIgnoreCase(job.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "The job must be approved before recruiting");
         }
@@ -197,14 +199,16 @@ public class RecruitmentService {
     public RecruitmentReviewDetails getReviewDetails(
             UUID recruitmentId,
             UserPrincipal actor,
-            String authorization) {
+            String authorization,
+            String userId,
+            String userRole) {
         Recruitment recruitment = recruitmentRepository.findById(recruitmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
         if ("HR".equals(actor.role())) {
             if (actor.companyId() == null) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can view this recruitment");
             }
-            var job = jobServiceClient.getJob(recruitment.getJob_id(), authorization);
+            var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
             if (!actor.companyId().equals(job.companyId())) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
@@ -298,8 +302,10 @@ public class RecruitmentService {
             UUID recruitmentId,
             TransitionRequest request,
             UserPrincipal actor,
-            String authorization) {
-        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization);
+            String authorization,
+            String userId,
+            String userRole) {
+        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization, userId, userRole);
         if (!StringUtils.hasText(recruitment.getCandidate_email())) {
             throw new ApiException(HttpStatus.CONFLICT, "Candidate email must be backfilled before transitioning");
         }
@@ -326,8 +332,10 @@ public class RecruitmentService {
             UUID recruitmentId,
             CreateInterviewRoundRequest request,
             UserPrincipal actor,
-            String authorization) {
-        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization);
+            String authorization,
+            String userId,
+            String userRole) {
+        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization, userId, userRole);
         requireInterviewStatus(recruitment);
 
         List<InterviewRound> rounds = interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
@@ -359,8 +367,10 @@ public class RecruitmentService {
             UUID roundId,
             UpdateInterviewRoundRequest request,
             UserPrincipal actor,
-            String authorization) {
-        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization);
+            String authorization,
+            String userId,
+            String userRole) {
+        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization, userId, userRole);
         requireInterviewStatus(recruitment);
 
         if (request.result() == null) {
@@ -415,8 +425,10 @@ public class RecruitmentService {
             UUID recruitmentId,
             UUID roundId,
             UserPrincipal actor,
-            String authorization) {
-        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization);
+            String authorization,
+            String userId,
+            String userRole) {
+        Recruitment recruitment = getHrOwnedRecruitment(recruitmentId, actor, authorization, userId, userRole);
         requireInterviewStatus(recruitment);
 
         InterviewRound round = interviewRoundRepository.findById(roundId)
@@ -455,7 +467,9 @@ public class RecruitmentService {
     public byte[] getCvSnapshot(
             UUID recruitmentId,
             UserPrincipal principal,
-            String authorization) {
+            String authorization,
+            String userId,
+            String userRole) {
         Recruitment recruitment = recruitmentRepository.findById(recruitmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
         if (principal.role().equals("CANDIDATE")) {
@@ -463,7 +477,7 @@ public class RecruitmentService {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
         } else if (principal.role().equals("HR")) {
-            var job = jobServiceClient.getJob(recruitment.getJob_id(), authorization);
+            var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
             if (principal.companyId() == null || !principal.companyId().equals(job.companyId())) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
@@ -481,13 +495,15 @@ public class RecruitmentService {
     private Recruitment getHrOwnedRecruitment(
             UUID recruitmentId,
             UserPrincipal actor,
-            String authorization) {
+            String authorization,
+            String userId,
+            String userRole) {
         Recruitment recruitment = recruitmentRepository.findById(recruitmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found"));
         if (!"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
         }
-        var job = jobServiceClient.getJob(recruitment.getJob_id(), authorization);
+        var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
         if (!actor.companyId().equals(job.companyId())) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
         }

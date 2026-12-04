@@ -14,11 +14,30 @@ import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 
 public interface InterviewScheduleRepository extends JpaRepository<InterviewSchedule, UUID> {
+    @Query("""
+            SELECT s FROM InterviewSchedule s
+            JOIN FETCH s.slot sl
+            JOIN FETCH s.round r
+            JOIN FETCH r.recruitment rec
+            WHERE s.id = :scheduleId
+            """)
+    Optional<InterviewSchedule> findWithDetailsById(@Param("scheduleId") UUID scheduleId);
+
     Optional<InterviewSchedule> findFirstByRound_IdAndStatusOrderByCreatedAtDesc(
             UUID roundId,
             InterviewScheduleStatus status);
 
     List<InterviewSchedule> findByRound_IdAndStatus(UUID roundId, InterviewScheduleStatus status);
+
+    @Query("""
+            SELECT s FROM InterviewSchedule s
+            JOIN FETCH s.slot sl
+            JOIN FETCH s.round r
+            JOIN FETCH r.recruitment rec
+            WHERE rec.company_id = :companyId
+            ORDER BY sl.startAt DESC
+            """)
+    List<InterviewSchedule> findCompanyHistoryByCompanyId(@Param("companyId") UUID companyId);
 
     @Query("""
             SELECT s FROM InterviewSchedule s
@@ -67,6 +86,7 @@ public interface InterviewScheduleRepository extends JpaRepository<InterviewSche
             SELECT s FROM InterviewSchedule s
             JOIN FETCH s.slot sl
             JOIN FETCH s.round r
+            JOIN FETCH r.recruitment rec
             WHERE s.status = com.example.recruitment_service.enums.InterviewScheduleStatus.SCHEDULED
               AND r.interviewerEmail IS NOT NULL
               AND LOWER(r.interviewerEmail) = LOWER(:interviewerEmail)

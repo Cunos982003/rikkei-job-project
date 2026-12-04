@@ -11,6 +11,7 @@ import com.example.profileservice.entity.CV;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.SectionType;
 import com.example.profileservice.exception.ResourceNotFoundException;
+import org.springframework.security.access.AccessDeniedException;
 import com.example.profileservice.service.CVService;
 import com.example.profileservice.service.MinioFileUploadService;
 import com.example.profileservice.service.PortfolioService;
@@ -448,7 +449,16 @@ public class ProfileController {
     @GetMapping("/public/{publicToken}/preview")
     public ResponseEntity<ApiResponse<CVDto.CVPreviewResponse>> getPublicCVPreview(
             @PathVariable String publicToken) {
-        CVDto.CVPreviewResponse preview = cvService.getPublicCVPreview(publicToken);
+        // Check if CV exists first (regardless of public status)
+        boolean exists = cvService.getCVByPublicToken(publicToken).isPresent();
+        if (!exists) {
+            throw new ResourceNotFoundException("CV không tồn tại");
+        }
+
+        // Now get the public preview (returns empty if private)
+        CVDto.CVPreviewResponse preview = cvService.getPublicCVPreviewOptional(publicToken)
+                .orElseThrow(() -> new AccessDeniedException("Hồ sơ không công khai"));
+
         return ResponseEntity.ok(ApiResponse.success("Lấy xem trước CV công khai thành công", preview));
     }
 

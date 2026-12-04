@@ -13,6 +13,8 @@ const LoginPage = lazy(() => import("../pages/auth/LoginPage").then(m => ({ defa
 const ResetPasswordPage = lazy(() => import("../pages/auth/ResetPasswordPage").then(m => ({ default: m.ResetPasswordPage })));
 const UnauthorizedPage = lazy(() => import("../pages/common/UnauthorizedPage").then(m => ({ default: m.UnauthorizedPage })));
 const NotFoundPage = lazy(() => import("../pages/common/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
+const NotificationsPage = lazy(() => import("../pages/common/NotificationsPage").then(m => ({ default: m.NotificationsPage })));
+const InterviewRoomPage = lazy(() => import("../pages/common/InterviewRoomPage").then(m => ({ default: m.InterviewRoomPage })));
 
 // HS-04 Public CV Page (no auth required)
 const PublicCVPage = lazy(() => import("../pages/public/PublicCVPage").then(m => ({ default: m.PublicCVPage })));
@@ -44,10 +46,13 @@ const CareerLayout = lazy(() => import("../features/career/CareerLayout").then(m
 const OverviewPage = lazy(() => import("../pages/career/OverviewPage").then(m => ({ default: m.OverviewPage })));
 const RecommendationsPage = lazy(() => import("../pages/career/RecommendationsPage").then(m => ({ default: m.RecommendationsPage })));
 const SkillsPage = lazy(() => import("../pages/career/SkillsPage").then(m => ({ default: m.SkillsPage })));
+const CareerAssistantPage = lazy(() => import("../pages/career/CareerAssistantPage").then(m => ({ default: m.CareerAssistantPage })));
 const HrCompanyPage = lazy(() => import("../pages/hr/HrCompanyPage").then(m => ({ default: m.HrCompanyPage })));
 const HrJobsPage = lazy(() => import("../pages/hr/HrJobsPage").then(m => ({ default: m.HrJobsPage })));
 const HrJobFormPage = lazy(() => import("../pages/hr/HrJobFormPage").then(m => ({ default: m.HrJobFormPage })));
 const HrInterviewSchedulePage = lazy(() => import("../pages/hr/HrInterviewSchedulePage").then(m => ({ default: m.HrInterviewSchedulePage })));
+const HrSentInvitationsPage = lazy(() => import("../pages/hr/HrSentInvitationsPage").then(m => ({ default: m.HrSentInvitationsPage })));
+const HrInterviewHistoryPage = lazy(() => import("../pages/hr/HrInterviewHistoryPage").then(m => ({ default: m.HrInterviewHistoryPage })));
 const HrApplicationsPage = lazy(() => import("../pages/hr/HrApplicationsPage").then(m => ({ default: m.HrApplicationsPage })));
 const HrCandidatesPage = lazy(() => import("../pages/hr/HrCandidatesPage").then(m => ({ default: m.default || m.HrCandidatesPage })));
 const InterviewPracticeListPage = lazy(() => import("../pages/candidate/InterviewPracticeListPage").then(m => ({ default: m.InterviewPracticeListPage })));
@@ -72,6 +77,10 @@ const AdminSkillsPage = lazy(() => import("../pages/admin/AdminSkillsPage").then
 // DG-03: Admin Badge Management
 const AdminBadgesPage = lazy(() => import("../pages/admin/AdminBadgesPage"));
 
+// AI-05: Admin AI Governance
+const AdminAiConfigPage = lazy(() => import("../pages/admin/AdminAiConfigPage"));
+const AdminAiLogsPage = lazy(() => import("../pages/admin/AdminAiLogsPage"));
+
 // TT-02: BỔ SUNG IMPORT 2 TRANG MỚI
 const HrInternsPage = lazy(() => import("../pages/hr/HrInternsPage"));
 const StaffPlacementPage = lazy(() => import("../pages/staff/StaffPlacementPage"));
@@ -82,6 +91,9 @@ const StaffJobDetailPage = lazy(() => import("../pages/staff/StaffJobDetailPage"
 const HrJobsOverviewPage = lazy(() => import("../pages/hr/HrJobsOverviewPage").then(m => ({ default: m.HrJobsOverviewPage })));
 const HrJobCandidatesPage = lazy(() => import("../pages/hr/HrJobCandidatesPage").then(m => ({ default: m.HrJobCandidatesPage })));
 const CandidateInvitationsPage = lazy(() => import("../pages/candidate/CandidateInvitationsPage").then(m => ({ default: m.CandidateInvitationsPage })));
+
+// UT-04: Recruitment Kanban Board
+const RecruitmentBoardPage = lazy(() => import("../pages/recruitment/RecruitmentBoardPage").then(m => ({ default: m.RecruitmentBoardPage })));
 
 // UT-05: BÁO CÁO TUYỂN DỤNG
 const RecruitmentReportPage = lazy(() => import("../pages/hr/RecruitmentReportPage"));
@@ -134,9 +146,11 @@ export function AppRoutes() {
                 <Route path="/p/:publicToken" element={<PublicCVPage />} />
 
                 <Route element={<ProtectedRoute />}>
+                    <Route path="/interviews/room/:scheduleId" element={<InterviewRoomPage />} />
                     <Route element={<MainLayout />}>
                         <Route path="/" element={<RootRedirect />} />
                         <Route path="/profile" element={<RootRedirect />} />
+                        <Route path="/notifications" element={<NotificationsPage />} />
 
                         {/* =========================
                         CANDIDATE
@@ -194,6 +208,7 @@ export function AppRoutes() {
                                 <Route path="recommendations" element={<RecommendationsPage />} />
                                 <Route path="skills" element={<SkillsPage />} />
                                 <Route path="interviews" element={<InterviewPracticeListPage />} />
+                                <Route path="assistant" element={<CareerAssistantPage />} />
                             </Route>
 
                             <Route
@@ -309,6 +324,16 @@ export function AppRoutes() {
                             />
 
                             <Route
+                                path="/hr/interview-invitations"
+                                element={<HrSentInvitationsPage />}
+                            />
+
+                            <Route
+                                path="/hr/interview-history"
+                                element={<HrInterviewHistoryPage />}
+                            />
+
+                            <Route
                                 path="/hr/applications/:id"
                                 element={<RecruitmentDetailPage />}
                             />
@@ -352,6 +377,12 @@ export function AppRoutes() {
                             <Route
                                 path="/hr/jobs/:id/candidates"
                                 element={<HrJobCandidatesPage />}
+                            />
+
+                            {/* UT-04: Recruitment Kanban Board */}
+                            <Route
+                                path="/hr/jobs/:id/board"
+                                element={<RecruitmentBoardPage />}
                             />
                         </Route>
 
@@ -397,6 +428,12 @@ export function AppRoutes() {
                             <Route
                                 path="/staff/jobs/:id"
                                 element={<StaffJobDetailPage />}
+                            />
+
+                            {/* UT-04: Recruitment Kanban Board (read-only for STAFF) */}
+                            <Route
+                                path="/staff/jobs/:id/board"
+                                element={<RecruitmentBoardPage />}
                             />
 
                             <Route
@@ -505,6 +542,16 @@ export function AppRoutes() {
                             <Route
                                 path="/admin/badges"
                                 element={<AdminBadgesPage />}
+                            />
+
+                            {/* AI-05: Quản trị AI */}
+                            <Route
+                                path="/admin/ai-config"
+                                element={<AdminAiConfigPage />}
+                            />
+                            <Route
+                                path="/admin/ai-logs"
+                                element={<AdminAiLogsPage />}
                             />
 
                             {/* Các chức năng quản trị khác */}

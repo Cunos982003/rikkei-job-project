@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -19,4 +20,24 @@ public interface InterviewRoundRepository extends JpaRepository<InterviewRound, 
             ORDER BY r.createdAt DESC, r.roundNo DESC
             """)
     List<InterviewRound> findByCandidateUserId(@Param("userId") UUID userId);
+
+    @Query("""
+            SELECT DISTINCT r FROM InterviewRound r
+            JOIN FETCH r.recruitment rec
+            WHERE rec.company_id = :companyId
+              AND EXISTS (SELECT 1 FROM InterviewSlot sl WHERE sl.round = r)
+            ORDER BY r.createdAt DESC, r.roundNo DESC
+            """)
+    List<InterviewRound> findCompanyRoundsWithSlots(@Param("companyId") UUID companyId);
+
+    @Query("""
+            SELECT DISTINCT r FROM InterviewRound r
+            JOIN FETCH r.recruitment rec
+            WHERE r.pendingInvitation = true
+            """)
+    List<InterviewRound> findPendingInvitationRounds();
+
+    @Modifying(flushAutomatically = true, clearAutomatically = false)
+    @Query("UPDATE InterviewRound r SET r.pendingInvitation = false WHERE r.id = :roundId AND r.pendingInvitation = true")
+    int claimPendingInvitationExpiration(@Param("roundId") UUID roundId);
 }

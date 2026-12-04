@@ -1,0 +1,312 @@
+openapi: 3.0.3
+info:
+  title: AI Career Service - AI Governance & Admin APIs (AI-05)
+  version: 1.0.0
+  description: >
+    Quản lý cấu hình AI động, truy vấn nhật ký gọi AI đã che PII và thống kê lượt dùng / token theo ngày và tính năng.
+servers:
+  - url: http://localhost:8080
+    description: API Gateway
+  - url: http://localhost:8090
+    description: AI Career Service (trực tiếp)
+paths:
+  /admin/ai-config:
+    get:
+      summary: Lấy cấu hình AI hiện tại
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiConfigApiResponse"
+        "403":
+          description: Không phải tài khoản ADMIN
+    put:
+      summary: Cập nhật cấu hình AI động (không cần restart)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAiConfigRequest"
+      responses:
+        "200":
+          description: Cập nhật thành công
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiConfigApiResponse"
+        "400":
+          description: Dữ liệu cấu hình không hợp lệ
+        "403":
+          description: Không phải tài khoản ADMIN
+
+  /admin/ai-logs:
+    get:
+      summary: Tra cứu nhật ký gọi AI (đã che PII)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: feature
+          in: query
+          schema:
+            type: string
+            enum: [RECOMMEND, CV, PRACTICE, CHAT]
+        - name: userId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [OK, ERROR, BLOCKED]
+        - name: from
+          in: query
+          description: Ngày (YYYY-MM-DD) hoặc ISO-8601 instant
+          schema:
+            type: string
+        - name: to
+          in: query
+          description: Ngày (YYYY-MM-DD) hoặc ISO-8601 instant
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Danh sách nhật ký phân trang
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiLogPageApiResponse"
+        "403":
+          description: Không phải tài khoản ADMIN
+
+  /admin/ai-usage/summary:
+    get:
+      summary: Thống kê lượt dùng theo ngày, theo tính năng và tổng token
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Thống kê sử dụng AI
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiUsageSummaryApiResponse"
+        "403":
+          description: Không phải tài khoản ADMIN
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    UpdateAiConfigRequest:
+      type: object
+      required: [provider, model, temperature, maxTokens, dailyLimitPerUser, enabled]
+      properties:
+        provider:
+          type: string
+          enum: [mock, openai, gemini, claude]
+        model:
+          type: string
+          example: gpt-4o-mini
+        temperature:
+          type: number
+          minimum: 0.0
+          maximum: 2.0
+          example: 0.7
+        maxTokens:
+          type: integer
+          minimum: 64
+          maximum: 32768
+          example: 1024
+        dailyLimitPerUser:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          example: 30
+        enabled:
+          type: boolean
+          example: true
+    AiConfigDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+        model:
+          type: string
+        temperature:
+          type: number
+        maxTokens:
+          type: integer
+        dailyLimitPerUser:
+          type: integer
+        enabled:
+          type: boolean
+        updatedBy:
+          type: string
+          format: uuid
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+    AiLogDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+          nullable: true
+        feature:
+          type: string
+          enum: [RECOMMEND, CV, PRACTICE, CHAT]
+        provider:
+          type: string
+        model:
+          type: string
+        promptMasked:
+          type: string
+        response:
+          type: string
+          nullable: true
+        tokensIn:
+          type: integer
+        tokensOut:
+          type: integer
+        latencyMs:
+          type: integer
+        status:
+          type: string
+          enum: [OK, ERROR, BLOCKED]
+        createdAt:
+          type: string
+          format: date-time
+    AiConfigApiResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/AiConfigDto"
+        timestamp:
+          type: string
+    AiLogPageApiResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/AiLogDto"
+            page:
+              type: integer
+            size:
+              type: integer
+            totalElements:
+              type: integer
+            totalPages:
+              type: integer
+        timestamp:
+          type: string
+    AiUsageSummaryApiResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          type: object
+          properties:
+            totalRequests:
+              type: integer
+            okCount:
+              type: integer
+            errorCount:
+              type: integer
+            blockedCount:
+              type: integer
+            totalTokensIn:
+              type: integer
+            totalTokensOut:
+              type: integer
+            byDate:
+              type: array
+              items:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  count:
+                    type: integer
+                  tokensIn:
+                    type: integer
+                  tokensOut:
+                    type: integer
+            byFeature:
+              type: array
+              items:
+                type: object
+                properties:
+                  feature:
+                    type: string
+                    enum: [RECOMMEND, CV, PRACTICE, CHAT]
+                  count:
+                    type: integer
+                  tokensIn:
+                    type: integer
+                  tokensOut:
+                    type: integer
+        timestamp:
+          type: string

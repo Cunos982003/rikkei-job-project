@@ -1,7 +1,6 @@
 -- =============================================================================
 -- 03_seed_job_db.sql : JOB SERVICE SEED DATA (job_db)
--- 10 Companies (khớp UUID company_id trong clean_and_sync_users.sql)
--- + 12 JobCategories + 24 JobLocations + 120 Jobs (84 APPROVED, 12 PENDING, 12 REJECTED, 12 CLOSED) + 360 JobSkills
+-- 10 Companies + 120 Jobs (84 APPROVED, 12 PENDING, 12 REJECTED, 12 CLOSED) + 360 JobSkills
 -- =============================================================================
 
 CREATE TABLE IF NOT EXISTS companies (
@@ -19,21 +18,6 @@ CREATE TABLE IF NOT EXISTS companies (
     created_by VARCHAR(100),
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS job_categories (
-    id UUID PRIMARY KEY,
-    code VARCHAR(50) NOT NULL UNIQUE,
-    name VARCHAR(150) NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS job_locations (
-    id UUID PRIMARY KEY,
-    code VARCHAR(50) NOT NULL UNIQUE,
-    city VARCHAR(100) NOT NULL,
-    district VARCHAR(150),
-    country VARCHAR(100) NOT NULL DEFAULT 'Việt Nam'
 );
 
 CREATE TABLE IF NOT EXISTS jobs (
@@ -85,6 +69,7 @@ CREATE TABLE IF NOT EXISTS job_skills (
     PRIMARY KEY (job_id, skill_id)
 );
 CREATE INDEX IF NOT EXISTS idx_job_skills_job ON job_skills(job_id);
+CREATE INDEX IF NOT EXISTS idx_job_skills_job_id ON job_skills(job_id);
 
 CREATE TABLE IF NOT EXISTS match_scores (
     job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
@@ -97,6 +82,7 @@ CREATE TABLE IF NOT EXISTS match_scores (
     PRIMARY KEY (job_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_match_scores_user ON match_scores(user_id);
+CREATE INDEX IF NOT EXISTS idx_match_scores_job_score_desc ON match_scores(job_id, score DESC);
 
 -- 1. 10 Companies
 INSERT INTO companies (id, name, tax_code, industry, size, address, city, website, logo_url, description, status, created_by, created_at, updated_at) VALUES
@@ -112,51 +98,7 @@ INSERT INTO companies (id, name, tax_code, industry, size, address, city, websit
     ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Base.vn SaaS Enterprise', '0107519468', 'Phần mềm Quản trị SaaS', '51-200', 'Tầng 3, Tòa nhà Autumn, 47 Nguyễn Tuân, Thanh Xuân', 'Hà Nội', 'https://base.vn', 'https://api.dicebear.com/7.x/initials/svg?seed=comp10', 'Nền tảng SaaS quản trị doanh nghiệp phục vụ hơn 9.000 doanh nghiệp Việt Nam.', 'ACTIVE', 'staff2@rikkeijobs.test', NOW() - interval '33 days', NOW())
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, industry = EXCLUDED.industry, size = EXCLUDED.size, status = EXCLUDED.status, updated_at = NOW();
 
--- 2. 12 Job Categories
-INSERT INTO job_categories (id, code, name) VALUES
-    ('4b852ce4-a695-417d-8802-237e0ff6279d', 'BACKEND', 'Backend Engineering'),
-    ('9a26a1e2-b29e-462f-9920-b112666b929a', 'FRONTEND', 'Frontend Engineering'),
-    ('a1f07f52-d6f4-4b1f-8d5c-c310b9966298', 'FULLSTACK', 'Fullstack Development'),
-    ('99209648-9626-48ba-81f6-d3aadac13658', 'MOBILE', 'Mobile App Development'),
-    ('109afe72-ff18-4bb3-8c2e-a2c19aa4fcd2', 'DEVOPS', 'DevOps & Cloud Infrastructure'),
-    ('ec063c7e-9c2f-459c-9bef-cc742391c648', 'QA_QC', 'QA / QC & Test Automation'),
-    ('b5b03c40-8a33-445a-b75c-c02270d9d714', 'DATA_AI', 'Data Science & AI'),
-    ('55b9dc8c-7d03-419f-83de-aa6c0f35b7b7', 'DATABASE', 'Database Engineering'),
-    ('b40502cc-8adf-4587-949f-f839d47ab6ab', 'SECURITY', 'Cyber Security'),
-    ('7c863e13-b0e1-43b0-adb4-d27b378e735a', 'SYSTEM_ARCH', 'Solution & System Architecture'),
-    ('a889df91-8b57-42ff-b9a6-9b1af179c026', 'BA_PM', 'Business Analyst & Project Management'),
-    ('5591de37-4a13-4c33-b0a7-0a6e3881060e', 'UI_UX', 'UI/UX Product Design')
-ON CONFLICT (code) DO NOTHING;
-
--- 3. 24 Job Locations
-INSERT INTO job_locations (id, code, city, district, country) VALUES
-    ('0baec7e5-7a8c-4462-96e6-29a694e0f9e2', 'HN-CG', 'Hà Nội', 'Cầu Giấy', 'Việt Nam'),
-    ('987d1869-6468-4314-8c71-988926f886cb', 'HN-NTL', 'Hà Nội', 'Nam Từ Liêm', 'Việt Nam'),
-    ('27f18ac1-3f27-475f-9dd1-b7c25c5edb3f', 'HN-TX', 'Hà Nội', 'Thanh Xuân', 'Việt Nam'),
-    ('c1ce8b9f-2d4b-48aa-8443-25827d36d9ff', 'HN-DD', 'Hà Nội', 'Đống Đa', 'Việt Nam'),
-    ('d0a07c84-caea-4054-94da-61886bfb5337', 'HN-HBT', 'Hà Nội', 'Hai Bà Trưng', 'Việt Nam'),
-    ('41f90b97-e513-40b1-8851-920b9acc27e2', 'HN-HL', 'Hà Nội', 'Hòa Lạc Hi-Tech Park', 'Việt Nam'),
-    ('1b954992-1976-45e5-9cf0-ffe9e2ee4d30', 'HCM-Q1', 'TP. Hồ Chí Minh', 'Quận 1', 'Việt Nam'),
-    ('267d7233-936c-49d1-a929-bc111fcfbe43', 'HCM-Q3', 'TP. Hồ Chí Minh', 'Quận 3', 'Việt Nam'),
-    ('4c49bc25-9ef9-446a-8f52-1212c232bcd5', 'HCM-Q7', 'TP. Hồ Chí Minh', 'Quận 7', 'Việt Nam'),
-    ('de194896-e5d2-40ae-b0ea-a01d6871cca6', 'HCM-TB', 'TP. Hồ Chí Minh', 'Tân Bình', 'Việt Nam'),
-    ('fa74746f-8c69-4d5a-9782-81728c4746eb', 'HCM-TD', 'TP. Hồ Chí Minh', 'TP. Thủ Đức', 'Việt Nam'),
-    ('b1c4b181-0fa1-4807-a5ce-274c182b59f7', 'HCM-BT', 'TP. Hồ Chí Minh', 'Bình Thạnh', 'Việt Nam'),
-    ('284ff9f1-55a6-4638-966c-be5680b686ad', 'DN-HC', 'Đà Nẵng', 'Hải Châu', 'Việt Nam'),
-    ('d32e27a8-aec4-4e1d-a34d-80413d3c4812', 'DN-ST', 'Đà Nẵng', 'Sơn Trà', 'Việt Nam'),
-    ('99d08a43-b33b-4c27-9dd6-6101e7ed299b', 'DN-NHS', 'Đà Nẵng', 'Ngũ Hành Sơn', 'Việt Nam'),
-    ('8c430958-60aa-4f51-b567-42c7a31d0f2d', 'HUE-TT', 'Huế', 'TP. Huế', 'Việt Nam'),
-    ('5f948e07-ab86-4bd2-a39d-ca5ed77139fe', 'CT-NK', 'Cần Thơ', 'Ninh Kiều', 'Việt Nam'),
-    ('d68ead2e-cd59-4367-8ec2-d28fe84823ce', 'HP-HB', 'Hải Phòng', 'Hồng Bàng', 'Việt Nam'),
-    ('f762679d-1840-4e5a-bbc9-b748ceb172fd', 'JP-TYO', 'Tokyo', 'Minato-ku', 'Nhật Bản'),
-    ('08149568-8b35-4374-a745-6a52ba14cc8d', 'JP-OSA', 'Osaka', 'Kita-ku', 'Nhật Bản'),
-    ('1db267f0-294f-4c56-a993-595cd3dd1fae', 'JP-FUK', 'Fukuoka', 'Hakata-ku', 'Nhật Bản'),
-    ('78b2ebb3-2e90-482e-863f-3e6f0a1a7cc2', 'SG-CBD', 'Singapore', 'Marina Bay', 'Singapore'),
-    ('f2694b93-3557-4339-a74a-732f507bddfa', 'VN-REMOTE', 'Remote', 'Toàn quốc', 'Việt Nam'),
-    ('f7ecde9e-e671-46c1-8604-8364b0d2638b', 'VN-HYBRID', 'Hybrid', 'Hà Nội / TP.HCM / Đà Nẵng', 'Việt Nam')
-ON CONFLICT (code) DO NOTHING;
-
--- 4. 120 Jobs (84 APPROVED [70%], 12 PENDING [10%], 12 REJECTED [10%], 12 CLOSED [10%])
+-- 2. 120 Jobs (84 APPROVED [70%], 12 PENDING [10%], 12 REJECTED [10%], 12 CLOSED [10%])
 INSERT INTO jobs (id, company_id, title, position, level, type, quantity, city, address, work_mode, salary_min, salary_max, description, requirements, benefits, deadline, status, rejected_reason, created_by, created_at, updated_at) VALUES
     ('d0000000-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'Java Backend Developer (FRESHER) #1', 'Java Backend Developer', 'FRESHER', 'FULLTIME', 2, 'Hà Nội', 'Cầu Giấy, Hà Nội', 'ONSITE', 12000000, 18000000, 'Cơ hội gia nhập Công ty Cổ phần Rikkeisoft ở vị trí Java Backend Developer (FRESHER) #1. Tham gia phát triển các hệ thống quy mô lớn, môi trường Agile chuyên nghiệp, hỗ trợ đào tạo và thưởng dự án hấp dẫn.', 'Thành thạo JAVA_CORE, SPRING_BOOT, SQL. Cấp độ mong muốn: FRESHER. Tư duy giải quyết vấn đề tốt và chủ động trong công việc.', 'Lương thưởng cạnh tranh theo năng lực, đóng BHXH đầy đủ, hỗ trợ thiết bị làm việc và đào tạo nâng cao.', ((NOW() + interval '30 days')::date), 'APPROVED', NULL, '5326dd94-3eef-481a-ab1c-1067d9697875', NOW() - interval '30 days', NOW()),
     ('d0000000-0000-4000-8000-000000000002', '22222222-2222-4222-8222-222222222222', 'Frontend React Developer (JUNIOR) #2', 'Frontend React Developer', 'JUNIOR', 'FULLTIME', 2, 'Hà Nội', 'Nam Từ Liêm, Hà Nội', 'ONSITE', 18000000, 26000000, 'Cơ hội gia nhập Rikkei Digital Solutions ở vị trí Frontend React Developer (JUNIOR) #2. Tham gia phát triển các hệ thống quy mô lớn, môi trường Agile chuyên nghiệp, hỗ trợ đào tạo và thưởng dự án hấp dẫn.', 'Thành thạo REACT, TYPESCRIPT, JAVASCRIPT. Cấp độ mong muốn: JUNIOR. Tư duy giải quyết vấn đề tốt và chủ động trong công việc.', 'Lương thưởng cạnh tranh theo năng lực, đóng BHXH đầy đủ, hỗ trợ thiết bị làm việc và đào tạo nâng cao.', ((NOW() + interval '30 days')::date), 'APPROVED', NULL, 'f4c530f6-3b46-4e5d-b4db-ce699cd3db25', NOW() - interval '29 days', NOW()),

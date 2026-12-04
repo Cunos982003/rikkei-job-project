@@ -7,12 +7,15 @@ import com.example.ai_career_service.dto.chat.CreateConversationRequest;
 import com.example.ai_career_service.dto.chat.SendMessageResponse;
 import com.example.ai_career_service.dto.interview.InterviewPracticeResponse;
 import com.example.ai_career_service.dto.interview.PracticeQuestionResponse;
+import com.example.ai_career_service.enums.AiFeature;
+import com.example.ai_career_service.enums.ConversationMode;
+import com.example.ai_career_service.enums.MessageRole;
+import com.example.ai_career_service.enums.PracticeStatus;
+import com.example.ai_career_service.exception.AiDisabledException;
+import com.example.ai_career_service.exception.PromptInjectionException;
+import com.example.ai_career_service.exception.QuotaExceededException;
 import com.example.ai_career_service.model.ChatConversation;
 import com.example.ai_career_service.model.ChatMessage;
-import com.example.ai_career_service.model.ConversationMode;
-import com.example.ai_career_service.model.MessageRole;
-import com.example.ai_career_service.model.PracticeStatus;
-import com.example.ai_career_service.provider.AIProvider;
 import com.example.ai_career_service.repository.ChatConversationRepository;
 import com.example.ai_career_service.repository.ChatMessageRepository;
 import java.io.IOException;
@@ -92,7 +95,7 @@ public class ConversationService {
     private final AiUsageService aiUsageService;
     private final CandidateContextService candidateContextService;
     private final InterviewPracticeService interviewPracticeService;
-    private final AIProvider aiProvider;
+    private final AiGatewayService aiGatewayService;
     private final Executor aiExecutor;
 
     @Transactional
@@ -155,14 +158,26 @@ public class ConversationService {
 
     @Transactional
     public SendMessageResponse sendMessage(UUID userId, UUID conversationId, String rawContent) {
-        String content = validateMessageContent(rawContent);
+        return sendMessage(userId, conversationId, rawContent, false);
+    }
+
+    @Transactional
+    public SendMessageResponse sendMessage(UUID userId, UUID conversationId, String rawContent, boolean autoSubmitted) {
         ChatConversation conversation = findOwnedConversation(userId, conversationId);
-        AiQuotaResponse quota = aiUsageService.consumeQuota(userId);
+        boolean allowBlank = autoSubmitted && conversation.getMode() == ConversationMode.INTERVIEW;
+        String content = allowBlank ? (rawContent != null ? rawContent.trim() : "") : validateMessageContent(rawContent);
+        String displayUserContent = content.isBlank() ? "(Hết thời gian 180s - tự động nộp bài)" : content;
 
-        ChatMessage userMessage = saveMessage(conversation, MessageRole.USER, content);
-        maybeUpdateTitle(conversation, content);
+        ChatMessage userMessage = saveMessage(conversation, MessageRole.USER, displayUserContent);
+        maybeUpdateTitle(conversation, displayUserContent);
 
-        String assistantReply = generateReply(userId, conversation, content);
+        String assistantReply;
+        try {
+            assistantReply = generateReply(userId, conversation, content, autoSubmitted);
+        } catch (AiDisabledException ex) {
+            assistantReply = ex.getMessage();
+        }
+        AiQuotaResponse quota = aiUsageService.getQuota(userId);
         ChatMessage assistantMessage = saveMessage(conversation, MessageRole.ASSISTANT, assistantReply);
 
         return new SendMessageResponse(
@@ -173,22 +188,34 @@ public class ConversationService {
     }
 
     public SseEmitter streamMessage(UUID userId, UUID conversationId, String rawContent) {
-        String content = validateMessageContent(rawContent);
-        ChatConversation conversation = findOwnedConversation(userId, conversationId);
-        AiQuotaResponse quota = aiUsageService.consumeQuota(userId);
+        return streamMessage(userId, conversationId, rawContent, false);
+    }
 
-        ChatMessage userMessage = saveMessage(conversation, MessageRole.USER, content);
-        maybeUpdateTitle(conversation, content);
+    public SseEmitter streamMessage(UUID userId, UUID conversationId, String rawContent, boolean autoSubmitted) {
+        ChatConversation conversation = findOwnedConversation(userId, conversationId);
+        boolean allowBlank = autoSubmitted && conversation.getMode() == ConversationMode.INTERVIEW;
+        String content = allowBlank ? (rawContent != null ? rawContent.trim() : "") : validateMessageContent(rawContent);
+        String displayUserContent = content.isBlank() ? "(Hết thời gian 180s - tự động nộp bài)" : content;
 
         SseEmitter emitter = new SseEmitter(120_000L);
         aiExecutor.execute(() -> {
             try {
+                String fullReply;
+                try {
+                    fullReply = generateReply(userId, conversation, content, autoSubmitted);
+                } catch (AiDisabledException ex) {
+                    fullReply = ex.getMessage();
+                }
+
+                maybeUpdateTitle(conversation, displayUserContent);
+                ChatMessage userMessage = saveMessage(conversation, MessageRole.USER, displayUserContent);
+                ChatMessage assistantMessage = saveMessage(conversation, MessageRole.ASSISTANT, fullReply);
+                AiQuotaResponse quota = aiUsageService.getQuota(userId);
+
                 emitter.send(SseEmitter.event()
                         .name("user_message")
                         .data(ChatMessageResponse.from(userMessage), MediaType.APPLICATION_JSON));
 
-                String fullReply = generateReply(userId, conversation, content);
-                ChatMessage assistantMessage = saveMessage(conversation, MessageRole.ASSISTANT, fullReply);
                 List<String> chunks = splitIntoChunks(fullReply, 60);
 
                 for (String chunk : chunks) {
@@ -206,11 +233,29 @@ public class ConversationService {
                                 "quota", quota
                         ), MediaType.APPLICATION_JSON));
                 emitter.complete();
+            } catch (QuotaExceededException | PromptInjectionException ex) {
+                log.info("AI request blocked while streaming conversation {}: {}", conversationId, ex.getMessage());
+                try {
+                    emitter.send(SseEmitter.event()
+                            .name("error")
+                            .data(Map.of("message", ex.getMessage()), MediaType.APPLICATION_JSON));
+                } catch (IOException ignored) {
+                }
+                emitter.complete();
             } catch (IOException ex) {
                 log.debug("SSE client disconnected during streaming for conversation {}: {}", conversationId, ex.getMessage());
                 emitter.complete();
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
+                emitter.complete();
+            } catch (ResponseStatusException ex) {
+                log.info("Interview/chat rejected while streaming conversation {}: {}", conversationId, ex.getReason());
+                try {
+                    emitter.send(SseEmitter.event()
+                            .name("error")
+                            .data(Map.of("message", ex.getReason() != null ? ex.getReason() : "Yêu cầu không hợp lệ."), MediaType.APPLICATION_JSON));
+                } catch (IOException ignored) {
+                }
                 emitter.complete();
             } catch (Exception ex) {
                 log.error("Error streaming message for conversation {}", conversationId, ex);
@@ -226,9 +271,13 @@ public class ConversationService {
         return emitter;
     }
 
-    private String generateReply(UUID userId, ChatConversation conversation, String latestUserContent) {
+    private String generateReply(
+            UUID userId,
+            ChatConversation conversation,
+            String latestUserContent,
+            boolean autoSubmitted) {
         if (conversation.getMode() == ConversationMode.INTERVIEW) {
-            return handleInterviewReply(userId, conversation, latestUserContent);
+            return handleInterviewReply(userId, conversation, latestUserContent, autoSubmitted);
         }
         return handleCareerReply(userId, conversation.getId(), latestUserContent);
     }
@@ -260,10 +309,14 @@ public class ConversationService {
             userPrompt.append("\n(Lưu ý: Giao diện đã hiển thị lời chào mở đầu, không cần chào dài dòng hay tự giới thiệu lại; hãy đi thẳng vào câu trả lời.)");
         }
 
-        return aiProvider.chat(CAREER_SYSTEM_PROMPT, userPrompt.toString());
+        return aiGatewayService.execute(userId, AiFeature.CHAT, CAREER_SYSTEM_PROMPT, userPrompt.toString()).content();
     }
 
-    private String handleInterviewReply(UUID userId, ChatConversation conversation, String answerContent) {
+    private String handleInterviewReply(
+            UUID userId,
+            ChatConversation conversation,
+            String answerContent,
+            boolean autoSubmitted) {
         UUID practiceId = conversation.getPracticeId();
         if (practiceId == null) {
             return "Phiên luyện phỏng vấn chưa được liên kết với bộ câu hỏi JD. Vui lòng tạo phiên luyện phỏng vấn mới.";
@@ -288,7 +341,7 @@ public class ConversationService {
         }
 
         PracticeQuestionResponse graded = interviewPracticeService.submitAnswer(
-                userId, practiceId, currentQuestion.id(), answerContent);
+                userId, practiceId, currentQuestion.id(), answerContent, autoSubmitted);
 
         StringBuilder reply = new StringBuilder();
         reply.append("### Đánh giá Câu ").append(graded.qOrder()).append(" (").append(graded.type()).append(")\n")

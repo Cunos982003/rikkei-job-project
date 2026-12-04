@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 import com.example.recruitment_service.entity.InterviewSchedule;
+import com.example.recruitment_service.enums.InterviewRecordingStatus;
+import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 
 public record CompanyInterviewResponse(
@@ -21,7 +23,14 @@ public record CompanyInterviewResponse(
         String meetUrl,
         InterviewScheduleStatus status,
         Instant reminded24hAt,
-        Instant reminded1hAt) {
+        Instant reminded1hAt,
+        InterviewRoundResult roundResult,
+        Integer roundScore,
+        String roundNote,
+        InterviewRecordingStatus recordingStatus,
+        Integer recordingDurationSeconds,
+        Long recordingSizeBytes,
+        Instant recordedAt) {
 
     public static CompanyInterviewResponse from(InterviewSchedule schedule) {
         var round = schedule.getRound();
@@ -42,6 +51,13 @@ public record CompanyInterviewResponse(
                 schedule.getMeetUrl(),
                 schedule.getStatus(),
                 schedule.getReminded24hAt(),
-                schedule.getReminded1hAt());
+                schedule.getReminded1hAt(),
+                round.getResult(),
+                round.getScore(),
+                round.getNote(),
+                schedule.getRecordingStatus() != null ? schedule.getRecordingStatus() : InterviewRecordingStatus.NONE,
+                schedule.getRecordingDurationSeconds(),
+                schedule.getRecordingSizeBytes(),
+                schedule.getRecordedAt());
     }
 }

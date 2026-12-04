@@ -1,6 +1,7 @@
 package com.example.ai_career_service.controller;
 
 import com.example.ai_career_service.dto.ApiResponse;
+import com.example.ai_career_service.dto.chat.AiQuotaResponse;
 import com.example.ai_career_service.dto.interview.CreatePracticeRequest;
 import com.example.ai_career_service.dto.interview.InterviewPracticeResponse;
 import com.example.ai_career_service.dto.interview.PracticeQuestionResponse;
@@ -44,6 +45,17 @@ public class InterviewPracticeController {
                 .body(ApiResponse.created("Khởi tạo buổi luyện phỏng vấn thành công", response));
     }
 
+    @GetMapping("/quota")
+    public ResponseEntity<ApiResponse<AiQuotaResponse>> getPracticeQuota(
+            Principal principal,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole) {
+        UUID userId = extractUserId(principal, headerUserId, headerRole);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy hạn mức luyện phỏng vấn thành công",
+                practiceService.getPracticeQuota(userId)));
+    }
+
     @GetMapping
     public ResponseEntity<ApiResponse<List<InterviewPracticeResponse>>> listPractices(
             Principal principal,
@@ -65,6 +77,18 @@ public class InterviewPracticeController {
         return ResponseEntity.ok(ApiResponse.success("Lấy thông tin buổi luyện tập thành công", practice));
     }
 
+    @PostMapping("/{id}/questions/{qid}/start")
+    public ResponseEntity<ApiResponse<PracticeQuestionResponse>> startQuestion(
+            Principal principal,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
+            @PathVariable("id") UUID id,
+            @PathVariable("qid") UUID qid) {
+        UUID userId = extractUserId(principal, headerUserId, headerRole);
+        PracticeQuestionResponse question = practiceService.startQuestion(userId, id, qid);
+        return ResponseEntity.ok(ApiResponse.success("Bắt đầu tính giờ câu hỏi thành công", question));
+    }
+
     @PostMapping("/{id}/questions/{qid}/answer")
     public ResponseEntity<ApiResponse<PracticeQuestionResponse>> submitAnswer(
             Principal principal,
@@ -74,7 +98,8 @@ public class InterviewPracticeController {
             @PathVariable("qid") UUID qid,
             @Valid @RequestBody SubmitAnswerRequest request) {
         UUID userId = extractUserId(principal, headerUserId, headerRole);
-        PracticeQuestionResponse question = practiceService.submitAnswer(userId, id, qid, request.answer());
+        PracticeQuestionResponse question = practiceService.submitAnswer(
+                userId, id, qid, request.answer(), Boolean.TRUE.equals(request.autoSubmitted()));
         return ResponseEntity.ok(ApiResponse.success("Chấm điểm câu trả lời thành công", question));
     }
 

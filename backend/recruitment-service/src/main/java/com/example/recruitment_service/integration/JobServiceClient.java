@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -17,6 +18,9 @@ import com.example.recruitment_service.exception.ApiException;
 @Component
 public class JobServiceClient {
     private static final String CLIENT_NAME = "job-service";
+    private static final String USER_ID_HEADER = "X-User-Id";
+    private static final String USER_ROLE_HEADER = "X-User-Role";
+    private static final String AUTHORIZATION_HEADER = "Authorization";
 
     private final RestClient restClient;
     private final String jobPath;
@@ -36,24 +40,44 @@ public class JobServiceClient {
         this.resilience = resilience;
     }
 
-    public JobDetails getJob(UUID jobId, String authorization) {
+    public JobDetails getJob(UUID jobId, String userId, String userRole) {
+        return getJob(jobId, userId, userRole, null);
+    }
+
+    public JobDetails getJob(UUID jobId, String userId, String userRole, String authorization) {
         return resilience.execute(
                 CLIENT_NAME,
-                () -> fetchJob(jobId, authorization),
+                () -> fetchJob(jobId, userId, userRole, authorization),
                 () -> new ApiException(
                         HttpStatus.SERVICE_UNAVAILABLE,
                         "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
                         "SERVICE_UNAVAILABLE"));
     }
 
-    private JobDetails fetchJob(UUID jobId, String authorization) {
-        JobDetails job;
+    private JobDetails fetchJob(UUID jobId, String userId, String userRole, String authorization) {
         try {
-            job = restClient.get()
-                    .uri(jobPath, jobId)
-                    .header(HttpHeaders.AUTHORIZATION, authorization)
+            var requestBuilder = restClient.get()
+                    .uri(jobPath, jobId);
+            if (userId != null) {
+                requestBuilder.header(USER_ID_HEADER, userId);
+            }
+            if (userRole != null) {
+                requestBuilder.header(USER_ROLE_HEADER, userRole);
+            }
+            if (authorization != null) {
+                requestBuilder.header(AUTHORIZATION_HEADER, authorization);
+            }
+            // Job service returns wrapped response with data field
+            JobServiceResponse response = requestBuilder
                     .retrieve()
-                    .body(JobDetails.class);
+                    .body(JobServiceResponse.class);
+            if (response == null || response.data() == null) {
+                throw new ApiException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
+                        "SERVICE_UNAVAILABLE");
+            }
+            return response.data();
         } catch (RestClientResponseException exception) {
             if (exception.getStatusCode().value() == 404) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Job not found");
@@ -66,13 +90,33 @@ public class JobServiceClient {
             }
             throw exception;
         }
-        if (job == null) {
-            throw new ApiException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
-                    "SERVICE_UNAVAILABLE");
+    }
+
+    // Wrapper for job service API response
+    private record JobServiceResponse(
+            boolean success,
+            int statusCode,
+            String message,
+            JobDetails data,
+            String timestamp) {}
+
+    private record JobApiEnvelope(
+            Boolean success,
+            JobDetails data,
+            String status,
+            Instant expiresAt,
+            UUID companyId,
+            List<String> hrEmails,
+            String companyName) {
+        JobDetails unwrap() {
+            if (data != null) {
+                return data;
+            }
+            if (status != null || expiresAt != null || companyId != null || hrEmails != null || companyName != null) {
+                return new JobDetails(status, expiresAt, companyId, hrEmails, companyName);
+            }
+            return null;
         }
-        return job;
     }
 
     public record JobDetails(

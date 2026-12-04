@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,12 +21,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/common/Ca
 import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
 import { Skeleton } from "@/components/feedback/Skeleton";
+import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
+import { buildShareableMeetUrl } from "@/features/interview-room/meetLinkUtils";
 import {
   interviewsApi,
   type CandidateInterviewItem,
   type InterviewSlotItem,
 } from "@/api/endpoints/interviews.api";
 import { candidateKeys } from "@/api/queryKeys";
+import { isSlotSelectable } from "@/features/hr-interviews/interviewCalendarUtils";
 import { useAuthStore } from "@/store/useAuthStore";
 
 function formatRange(startIso: string, endIso: string): string {
@@ -58,6 +61,14 @@ export function CandidateInterviewsPage() {
   const { user } = useAuthStore();
   const queryClient = useQueryClient();
   const [selectedSlotByRound, setSelectedSlotByRound] = useState<Record<string, string>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const { data: res, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: candidateKeys.interviews.list(user?.id),
@@ -68,13 +79,14 @@ export function CandidateInterviewsPage() {
   const pickMutation = useMutation({
     mutationFn: ({ roundId, slotId }: { roundId: string; slotId: string }) =>
       interviewsApi.pickSlot(roundId, slotId),
-    onSuccess: (response) => {
+    onSuccess: () => {
       toast.success(
-        `Đã chốt lịch phỏng vấn! Link phòng họp: ${response.data.meetUrl}`
+        `Đã chốt lịch phỏng vấn! Phòng họp Rikkei Meet đã sẵn sàng.`
       );
       queryClient.invalidateQueries({ queryKey: candidateKeys.interviews.all() });
     },
     onError: (err: any) => {
+      queryClient.invalidateQueries({ queryKey: candidateKeys.interviews.all() });
       toast.error(
         err?.response?.data?.message ||
           err?.message ||
@@ -140,7 +152,10 @@ export function CandidateInterviewsPage() {
           size="sm"
           variant="outline"
           leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} />}
-          onClick={() => void refetch()}
+          onClick={() => {
+            setNowMs(Date.now());
+            void refetch();
+          }}
         >
           Làm mới
         </Button>
@@ -182,7 +197,21 @@ export function CandidateInterviewsPage() {
               (item.schedule.status === "SCHEDULED" || item.schedule.status === "DONE")
                 ? item.schedule
                 : null;
-            const openSlots: InterviewSlotItem[] = item.slots.filter((s) => s.status === "OPEN");
+            const openSlots: InterviewSlotItem[] = item.slots.filter((s) =>
+              isSlotSelectable(s, item.slotsResponseDeadline, nowMs)
+            );
+            const expiredSlots: InterviewSlotItem[] = item.slots.filter(
+              (s) =>
+                s.status === "EXPIRED" ||
+                (s.status === "OPEN" && !isSlotSelectable(s, item.slotsResponseDeadline, nowMs))
+            );
+            const isAutoRejectedByExpiry =
+              item.applicationStatus === "REJECTED" && item.interviewExpiredCount >= 3;
+            const isInvitationExpired =
+              !activeSchedule &&
+              !isAutoRejectedByExpiry &&
+              openSlots.length === 0 &&
+              expiredSlots.length > 0;
             const selectedSlotId = selectedSlotByRound[item.roundId] || "";
             const hasResultReport =
               item.result !== "PENDING" || item.score !== null || Boolean(item.note);
@@ -203,6 +232,10 @@ export function CandidateInterviewsPage() {
                         <Badge variant="danger" size="sm">
                           Không đạt (FAIL)
                         </Badge>
+                      ) : isAutoRejectedByExpiry ? (
+                        <Badge variant="danger" size="sm">
+                          Đã từ chối (Quá hạn 3/3 lần)
+                        </Badge>
                       ) : activeSchedule ? (
                         <Badge variant="verified" size="sm">
                           {activeSchedule.status === "DONE" ? "Đã phỏng vấn" : "Đã chốt lịch"}
@@ -210,6 +243,10 @@ export function CandidateInterviewsPage() {
                       ) : openSlots.length > 0 ? (
                         <Badge variant="warning" size="sm">
                           Chờ bạn chọn khung giờ ({openSlots.length})
+                        </Badge>
+                      ) : isInvitationExpired ? (
+                        <Badge variant="danger" size="sm">
+                          Quá hạn phản hồi ({item.interviewExpiredCount}/3)
                         </Badge>
                       ) : (
                         <Badge variant="default" size="sm">
@@ -226,6 +263,12 @@ export function CandidateInterviewsPage() {
                       <p className="text-xs text-muted flex items-center gap-1.5 mt-1">
                         <Mail className="h-3.5 w-3.5" />
                         Người phỏng vấn: {item.interviewerEmail}
+                      </p>
+                    )}
+                    {!activeSchedule && item.slotsResponseDeadline && (
+                      <p className="text-xs text-amber-700 flex items-center gap-1.5 mt-1 font-medium">
+                        <Clock className="h-3.5 w-3.5 shrink-0" />
+                        Hạn chọn khung giờ: {new Date(item.slotsResponseDeadline).toLocaleString("vi-VN")}
                       </p>
                     )}
                   </div>
@@ -338,7 +381,9 @@ export function CandidateInterviewsPage() {
                           {formatRange(activeSchedule.startAt, activeSchedule.endAt)}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-[11px] text-emerald-800">
-                          <span className="truncate max-w-md">{activeSchedule.meetUrl}</span>
+                          <span className="truncate max-w-md">
+                            {buildShareableMeetUrl(activeSchedule.meetUrl, activeSchedule.id)}
+                          </span>
                           {activeSchedule.reminded24hAt && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-emerald-200">
                               <Bell className="h-3 w-3" /> Đã nhắc 24h
@@ -353,22 +398,40 @@ export function CandidateInterviewsPage() {
                       </div>
 
                       {activeSchedule.status === "SCHEDULED" && (
-                        <a
-                          href={activeSchedule.meetUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                        <MeetRoomLink
+                          meetUrl={activeSchedule.meetUrl}
+                          scheduleId={activeSchedule.id}
                           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-primary/90 transition-colors shrink-0 shadow-xs"
                         >
                           <Video className="h-4 w-4" />
                           Vào phòng họp
                           <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
+                        </MeetRoomLink>
                       )}
                     </div>
                   )}
 
+                  {/* Expiration / Auto-reject alert banner */}
+                  {isAutoRejectedByExpiry && (
+                    <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50/90 text-xs text-rose-800 flex items-start gap-2">
+                      <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                      <p className="leading-relaxed">
+                        Đơn ứng tuyển của bạn đã tự động chuyển sang trạng thái <strong>Từ chối</strong> vì đã quá hạn phản hồi chọn khung giờ phỏng vấn <strong>3/3 lần</strong>.
+                      </p>
+                    </div>
+                  )}
+
+                  {isInvitationExpired && (
+                    <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/90 text-xs text-amber-900 flex items-start gap-2">
+                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                      <p className="leading-relaxed">
+                        Lời mời chọn khung giờ phỏng vấn này đã quá thời hạn phản hồi (<strong>{item.interviewExpiredCount}/3 lần</strong>). Vui lòng chờ nhà tuyển dụng gửi lại khung giờ mới — lưu ý nếu quá hạn đủ 3 lần, đơn ứng tuyển sẽ tự động bị từ chối.
+                      </p>
+                    </div>
+                  )}
+
                   {/* Slot Selection Block */}
-                  {!activeSchedule && openSlots.length > 0 && (
+                  {!activeSchedule && !isAutoRejectedByExpiry && openSlots.length > 0 && (
                     <div className="space-y-3">
                       <p className="text-xs font-semibold text-foreground">
                         Chọn 1 khung giờ thuận tiện nhất cho bạn:
@@ -453,6 +516,26 @@ export function CandidateInterviewsPage() {
                         >
                           Xác nhận chọn khung giờ & Tạo phòng họp
                         </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Expired Slots */}
+                  {!activeSchedule && expiredSlots.length > 0 && (
+                    <div className="pt-2 border-t border-border-subtle">
+                      <p className="text-[11px] font-medium text-rose-700 mb-1.5">
+                        Các khung giờ đã quá hạn (không thể chọn):
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {expiredSlots.map((slot) => (
+                          <span
+                            key={slot.id}
+                            className="inline-flex items-center gap-1 text-[11px] text-rose-700/80 line-through px-2.5 py-1 rounded-lg bg-rose-50/70 border border-rose-200/70"
+                          >
+                            <Clock className="h-3 w-3 shrink-0" />
+                            {formatRange(slot.startAt, slot.endAt)}
+                          </span>
+                        ))}
                       </div>
                     </div>
                   )}

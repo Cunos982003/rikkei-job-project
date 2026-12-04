@@ -4,8 +4,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
@@ -17,16 +19,24 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.example.recruitment_service.dto.ApiResponse;
 import com.example.recruitment_service.dto.CandidateInterviewResponse;
+import com.example.recruitment_service.dto.CompanyInterviewInvitationResponse;
 import com.example.recruitment_service.dto.CompanyInterviewResponse;
+import com.example.recruitment_service.enums.InterviewInvitationStatus;
+import com.example.recruitment_service.enums.InterviewRoundResult;
+import com.example.recruitment_service.dto.InterviewRecordingResponse;
+import com.example.recruitment_service.dto.InterviewRecordingVersionResponse;
+import com.example.recruitment_service.dto.InterviewRoomAccessResponse;
 import com.example.recruitment_service.dto.InterviewScheduleResponse;
 import com.example.recruitment_service.dto.InterviewSlotInput;
 import com.example.recruitment_service.dto.InterviewSlotResponse;
 import com.example.recruitment_service.dto.PickInterviewSlotRequest;
 import com.example.recruitment_service.dto.RescheduleResponse;
 import com.example.recruitment_service.security.UserPrincipal;
+import com.example.recruitment_service.service.InterviewRecordingService;
 import com.example.recruitment_service.service.InterviewScheduleService;
 
 import jakarta.validation.Valid;
@@ -36,18 +46,30 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/v1")
 public class InterviewScheduleController {
     private final InterviewScheduleService interviewScheduleService;
+    private final InterviewRecordingService interviewRecordingService;
+
+    @Autowired
+    public InterviewScheduleController(
+            InterviewScheduleService interviewScheduleService,
+            InterviewRecordingService interviewRecordingService) {
+        this.interviewScheduleService = interviewScheduleService;
+        this.interviewRecordingService = interviewRecordingService;
+    }
 
     public InterviewScheduleController(InterviewScheduleService interviewScheduleService) {
-        this.interviewScheduleService = interviewScheduleService;
+        this(interviewScheduleService, null);
     }
 
     @PostMapping("/rounds/{roundId}/slots")
     public ResponseEntity<ApiResponse<List<InterviewSlotResponse>>> proposeSlots(
             @PathVariable UUID roundId,
             @RequestBody List<InterviewSlotInput> slots,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant responseDeadline,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        List<InterviewSlotResponse> created = interviewScheduleService.proposeSlots(roundId, slots, actor, authorization);
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+        List<InterviewSlotResponse> created = interviewScheduleService.proposeSlots(roundId, slots, responseDeadline, actor, authorization, userId, userRole);
         return ResponseEntity.status(201).body(ApiResponse.created("Đề xuất khung giờ phỏng vấn thành công", created));
     }
 
@@ -55,8 +77,10 @@ public class InterviewScheduleController {
     public ResponseEntity<ApiResponse<List<InterviewSlotResponse>>> listRoundSlots(
             @PathVariable UUID roundId,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        List<InterviewSlotResponse> slots = interviewScheduleService.listRoundSlots(roundId, actor, authorization);
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+        List<InterviewSlotResponse> slots = interviewScheduleService.listRoundSlots(roundId, actor, authorization, userId, userRole);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách khung giờ phỏng vấn thành công", slots));
     }
 
@@ -64,9 +88,12 @@ public class InterviewScheduleController {
     public ResponseEntity<ApiResponse<RescheduleResponse>> reschedule(
             @PathVariable UUID roundId,
             @RequestBody List<InterviewSlotInput> slots,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant responseDeadline,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        RescheduleResponse response = interviewScheduleService.reschedule(roundId, slots, actor, authorization);
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+        RescheduleResponse response = interviewScheduleService.reschedule(roundId, slots, responseDeadline, actor, authorization, userId, userRole);
         return ResponseEntity.ok(ApiResponse.success("Đổi lịch phỏng vấn thành công", response));
     }
 
@@ -82,9 +109,11 @@ public class InterviewScheduleController {
             @PathVariable UUID roundId,
             @Valid @RequestBody PickInterviewSlotRequest request,
             @AuthenticationPrincipal UserPrincipal candidate,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
         InterviewScheduleResponse schedule =
-                interviewScheduleService.pickSlot(roundId, request.slotId(), candidate, authorization);
+                interviewScheduleService.pickSlot(roundId, request.slotId(), candidate, authorization, userId, userRole);
         return ResponseEntity.ok(ApiResponse.success("Xác nhận lịch phỏng vấn thành công", schedule));
     }
 
@@ -95,5 +124,98 @@ public class InterviewScheduleController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to) {
         List<CompanyInterviewResponse> schedules = interviewScheduleService.listCompanyInterviews(actor, from, to);
         return ResponseEntity.ok(ApiResponse.success("Lấy lịch phỏng vấn doanh nghiệp thành công", schedules));
+    }
+
+    @GetMapping("/companies/me/interview-invitations")
+    public ResponseEntity<ApiResponse<List<CompanyInterviewInvitationResponse>>> listCompanyInterviewInvitations(
+            @AuthenticationPrincipal UserPrincipal actor,
+            @RequestParam(required = false) InterviewInvitationStatus status,
+            @RequestParam(required = false) String q) {
+        List<CompanyInterviewInvitationResponse> invitations =
+                interviewScheduleService.listCompanyInterviewInvitations(actor, status, q);
+        return ResponseEntity.ok(
+                ApiResponse.success("Lấy danh sách lời mời phỏng vấn đã gửi thành công", invitations));
+    }
+
+    @GetMapping("/interviews/{scheduleId}/room-access")
+    public ResponseEntity<ApiResponse<InterviewRoomAccessResponse>> getRoomAccess(
+            @PathVariable UUID scheduleId,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        InterviewRoomAccessResponse access = interviewScheduleService.getRoomAccess(scheduleId, actor);
+        return ResponseEntity.ok(ApiResponse.success("Lấy thông tin phòng phỏng vấn thành công", access));
+    }
+
+    @PostMapping("/interviews/{scheduleId}/complete")
+    public ResponseEntity<ApiResponse<InterviewScheduleResponse>> completeInterview(
+            @PathVariable UUID scheduleId,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        InterviewScheduleResponse schedule = interviewScheduleService.completeInterview(scheduleId, actor);
+        return ResponseEntity.ok(ApiResponse.success("Kết thúc buổi phỏng vấn thành công", schedule));
+    }
+
+    @GetMapping("/companies/me/interview-history")
+    public ResponseEntity<ApiResponse<List<CompanyInterviewResponse>>> listCompanyInterviewHistory(
+            @AuthenticationPrincipal UserPrincipal actor,
+            @RequestParam(required = false) InterviewRoundResult result,
+            @RequestParam(required = false) String q) {
+        List<CompanyInterviewResponse> history =
+                interviewScheduleService.listCompanyInterviewHistory(actor, result, q);
+        return ResponseEntity.ok(ApiResponse.success("Lấy lịch sử phỏng vấn thành công", history));
+    }
+
+    @GetMapping("/interviews/{scheduleId}/recordings")
+    public ResponseEntity<ApiResponse<List<InterviewRecordingVersionResponse>>> listRecordings(
+            @PathVariable UUID scheduleId,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        List<InterviewRecordingVersionResponse> versions = interviewRecordingService.listRecordings(scheduleId, actor);
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách video ghi hình thành công", versions));
+    }
+
+    @GetMapping("/interviews/{scheduleId}/recordings/stream-token")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> issueRecordingStreamToken(
+            @PathVariable UUID scheduleId,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        var tokenInfo = interviewRecordingService.issueStreamToken(scheduleId, actor);
+        return ResponseEntity.ok(ApiResponse.success("Cấp token phát video thành công", tokenInfo));
+    }
+
+    @GetMapping("/interviews/{scheduleId}/recordings/status")
+    public ResponseEntity<ApiResponse<InterviewRecordingResponse>> getRecordingStatus(
+            @PathVariable UUID scheduleId,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        InterviewRecordingResponse response = interviewRecordingService.getRecordingStatus(scheduleId, actor);
+        return ResponseEntity.ok(ApiResponse.success("Lấy trạng thái ghi hình thành công", response));
+    }
+
+    @PostMapping(value = "/interviews/{scheduleId}/recordings/segments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<InterviewRecordingResponse>> uploadRecordingSegment(
+            @PathVariable UUID scheduleId,
+            @RequestParam("segmentIndex") int segmentIndex,
+            @RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        InterviewRecordingResponse response =
+                interviewRecordingService.uploadSegment(scheduleId, segmentIndex, file, actor);
+        return ResponseEntity.ok(ApiResponse.success("Tải lên đoạn ghi hình thành công", response));
+    }
+
+    @PostMapping("/interviews/{scheduleId}/recordings/finalize")
+    public ResponseEntity<ApiResponse<InterviewRecordingResponse>> finalizeRecording(
+            @PathVariable UUID scheduleId,
+            @RequestParam(required = false) Integer durationSeconds,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        InterviewRecordingResponse response =
+                interviewRecordingService.finalizeRecording(scheduleId, durationSeconds, actor);
+        return ResponseEntity.ok(ApiResponse.success("Tổng hợp video phỏng vấn thành công", response));
+    }
+
+    @GetMapping("/interviews/{scheduleId}/recording")
+    public ResponseEntity<?> streamRecording(
+            @PathVariable UUID scheduleId,
+            @RequestParam(defaultValue = "false") boolean download,
+            @RequestParam(required = false) String streamToken,
+            @RequestParam(required = false) UUID recordingId,
+            @RequestHeader HttpHeaders headers,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        return interviewRecordingService.streamRecording(scheduleId, actor, streamToken, recordingId, headers, download);
     }
 }

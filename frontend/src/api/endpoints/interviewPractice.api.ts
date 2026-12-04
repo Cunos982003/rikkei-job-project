@@ -11,6 +11,9 @@ export interface PracticeQuestion {
   score?: number | null;
   feedback?: string | null;
   suggestion?: string | null;
+  startedAt?: string | null;
+  deadlineAt?: string | null;
+  timedOut?: boolean;
 }
 
 export interface InterviewPracticeItem {
@@ -30,6 +33,7 @@ export interface CreatePracticePayload {
 
 export interface SubmitAnswerPayload {
   answer: string;
+  autoSubmitted?: boolean;
 }
 
 const AI_CAREER_BASE = import.meta.env.VITE_AI_CAREER_BASE_URL || "/ai-career";
@@ -60,6 +64,10 @@ interviewAxios.interceptors.response.use(
 );
 
 export const interviewPracticeApi = {
+  getQuota: async (): Promise<ApiResponse<{ used: number; limit: number; remaining: number; resetAt: string }>> => {
+    return interviewAxios.get("/quota");
+  },
+
   listPractices: async (): Promise<ApiResponse<InterviewPracticeItem[]>> => {
     return interviewAxios.get("");
   },
@@ -70,6 +78,10 @@ export const interviewPracticeApi = {
 
   createPractice: async (payload: CreatePracticePayload): Promise<ApiResponse<InterviewPracticeItem>> => {
     return interviewAxios.post("", payload);
+  },
+
+  startQuestion: async (practiceId: string, questionId: string): Promise<ApiResponse<PracticeQuestion>> => {
+    return interviewAxios.post(`/${practiceId}/questions/${questionId}/start`);
   },
 
   submitAnswer: async (practiceId: string, questionId: string, payload: SubmitAnswerPayload): Promise<ApiResponse<PracticeQuestion>> => {

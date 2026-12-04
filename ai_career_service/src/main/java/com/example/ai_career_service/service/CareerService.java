@@ -1,12 +1,18 @@
 package com.example.ai_career_service.service;
 
-import com.example.ai_career_service.dto.JobRecommendationResponse;
-import com.example.ai_career_service.dto.SkillGapResponse;
 import com.example.ai_career_service.dto.prompt.RecommendationPrompt;
+import com.example.ai_career_service.dto.recommendation.JobRecommendationResponse;
+import com.example.ai_career_service.dto.recommendation.SkillGapResponse;
+import com.example.ai_career_service.enums.AiFeature;
+import com.example.ai_career_service.exception.AiDisabledException;
+import com.example.ai_career_service.integration.RecommendationDataSource;
+import com.example.ai_career_service.integration.RecommendationSnapshot;
 import com.example.ai_career_service.mapper.JobRecommendationMapper;
 import com.example.ai_career_service.model.JobRecommendation;
 import com.example.ai_career_service.provider.AIProvider;
 import com.example.ai_career_service.repository.JobRecommendationRepository;
+import com.example.ai_career_service.utils.JobMatchScorer;
+import com.example.ai_career_service.utils.RecommendationExplanation;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -16,28 +22,61 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class CareerService {
 
     private static final int AI_EXPLANATION_LIMIT = 5;
     private static final Duration CACHE_TTL = Duration.ofHours(24);
     private static final long AI_TIMEOUT_SECONDS = 10;
+    private static final String EXPLANATION_SYSTEM_PROMPT =
+            "Bạn là trợ lý tuyển dụng. Giải thích ngắn gọn bằng tiếng Việt (tối đa 60 từ) "
+                    + "mức độ phù hợp của ứng viên với công việc dựa trên kỹ năng đã xác thực và kỹ năng còn thiếu.";
 
     private final RecommendationDataSource dataSource;
     private final JobRecommendationRepository repository;
     private final AIProvider aiProvider;
     private final JobRecommendationMapper recommendationMapper;
     private final Executor aiExecutor;
+    private final AiGatewayService aiGatewayService;
+
+    @Value("${app.ai.recommendation-timeout-seconds:10}")
+    private long recommendationTimeoutSeconds = AI_TIMEOUT_SECONDS;
+
+    @Autowired
+    public CareerService(
+            RecommendationDataSource dataSource,
+            JobRecommendationRepository repository,
+            AIProvider aiProvider,
+            JobRecommendationMapper recommendationMapper,
+            Executor aiExecutor,
+            AiGatewayService aiGatewayService) {
+        this.dataSource = dataSource;
+        this.repository = repository;
+        this.aiProvider = aiProvider;
+        this.recommendationMapper = recommendationMapper;
+        this.aiExecutor = aiExecutor;
+        this.aiGatewayService = aiGatewayService;
+    }
+
+    CareerService(
+            RecommendationDataSource dataSource,
+            JobRecommendationRepository repository,
+            AIProvider aiProvider,
+            JobRecommendationMapper recommendationMapper,
+            Executor aiExecutor) {
+        this(dataSource, repository, aiProvider, recommendationMapper, aiExecutor, null);
+    }
 
     public List<JobRecommendationResponse> getRecommendations(UUID userId, int limit) {
         RecommendationSnapshot snapshot = dataSource.loadSnapshot(userId);
@@ -69,11 +108,29 @@ public class CareerService {
             }
 
             String fallback = RecommendationExplanation.fallback(prompt);
+            long timeoutSeconds = Math.max(1L, recommendationTimeoutSeconds);
             CompletableFuture<String> explanation = aiExplanation
                     ? CompletableFuture.supplyAsync(
-                                    () -> aiProvider.generateExplanation(prompt), aiExecutor)
-                            .orTimeout(AI_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                                    () -> aiGatewayService != null
+                                            ? aiGatewayService.execute(
+                                                            userId,
+                                                            AiFeature.RECOMMEND,
+                                                            EXPLANATION_SYSTEM_PROMPT,
+                                                            prompt.toUserPrompt(),
+                                                            180,
+                                                            false,
+                                                            (int) timeoutSeconds)
+                                                    .content()
+                                            : aiProvider.generateExplanation(prompt),
+                                    aiExecutor)
+                            .orTimeout(timeoutSeconds, TimeUnit.SECONDS)
                             .handle((text, error) -> {
+                                Throwable cause = error instanceof CompletionException && error.getCause() != null
+                                        ? error.getCause()
+                                        : error;
+                                if (cause instanceof AiDisabledException) {
+                                    return AiDisabledException.DEFAULT_MESSAGE;
+                                }
                                 if (error != null || text == null || text.isBlank()) {
                                     log.warn(
                                             "AI explanation unavailable for job {}; using data-based fallback",

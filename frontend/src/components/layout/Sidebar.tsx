@@ -23,6 +23,8 @@ import {
   RefreshCw,
   Mail,
   BarChart3, // <-- BỔ SUNG ICON BÁO CÁO
+  Kanban, // <-- ICON BẢNG KANBAN
+  History,
 } from "lucide-react";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useUiStore } from "../../store/useUiStore";
@@ -60,9 +62,11 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
     items: [
       { title: "Hồ sơ công ty", path: "/hr/company", icon: Building2 },
       { title: "Tin tuyển dụng", path: "/hr/jobs", icon: Briefcase },
+      { title: "Bảng Kanban Tuyển Dụng", path: "/hr/jobs", icon: Kanban },
       { title: "Đơn ứng tuyển", path: "/hr/applications", icon: FileText },
       { title: "Tìm kiếm ứng viên", path: "/hr/candidates", icon: Users },
       { title: "Phỏng vấn & Offer", path: "/hr/interviews", icon: CalendarCheck },
+      { title: "Lịch sử phỏng vấn", path: "/hr/interview-history", icon: History },
       { title: "Thực tập IOC", path: "/hr/ioc", icon: Layers },
       { title: "Tổng quan JD", path: "/hr/jobs/overview", icon: Briefcase },
 
@@ -88,6 +92,7 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
     items: [
       { title: "Duyệt hồ sơ ứng viên", path: "/staff/candidates", icon: ClipboardCheck },
       { title: "Duyệt tin tuyển dụng", path: "/staff/jobs", icon: CheckSquare },
+      { title: "Bảng Kanban Tuyển Dụng", path: "/staff/jobs", icon: Kanban },
       { title: "Doanh nghiệp & HR", path: "/staff/companies", icon: Building2 },
       { title: "Quản lý đơn tuyển dụng", path: "/staff/recruitments", icon: FileText },
       { title: "Ghép đợt IOC", path: "/staff/ioc", icon: Layers },
@@ -106,6 +111,8 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
     items: [
       { title: "Danh mục & Trọng số", path: "/admin/skills", icon: Sliders },
       { title: "Quản lý Huy hiệu", path: "/admin/badges", icon: Award },
+      { title: "Cấu hình AI", path: "/admin/ai-config", icon: Sparkles },
+      { title: "Nhật ký AI", path: "/admin/ai-logs", icon: BarChart3 },
       { title: "Báo sai bằng chứng", path: "/admin/overrides", icon: AlertOctagon },
       { title: "Nhật ký Audit Log", path: "/admin/audit-logs", icon: ShieldCheck },
       { title: "Đồng bộ dữ liệu", path: "/staff/sync", icon: RefreshCw },

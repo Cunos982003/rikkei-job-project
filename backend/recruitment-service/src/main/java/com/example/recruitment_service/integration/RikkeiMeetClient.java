@@ -2,6 +2,7 @@ package com.example.recruitment_service.integration;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,7 +11,6 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 import com.example.recruitment_service.exception.ApiException;
 
@@ -18,21 +18,24 @@ import com.example.recruitment_service.exception.ApiException;
 public class RikkeiMeetClient {
     private static final String CLIENT_NAME = "rikkei-meet-service";
     private static final String CREATE_ROOM_PATH = "/meet/rooms";
+    private static final String INTERNAL_MODE = "internal";
 
     private final RestClient restClient;
     private final String serviceKey;
     private final UpstreamResilienceSupport resilience;
+    private final String meetMode;
 
     @Autowired
     public RikkeiMeetClient(
             @Value("${app.integrations.meet-service-url:http://localhost:9000}") String baseUrl,
             @Value("${app.integrations.meet-service-key:}") String serviceKey,
+            @Value("${app.integrations.meet-mode:internal}") String meetMode,
             UpstreamResilienceSupport resilience) {
-        this(baseUrl, serviceKey, UpstreamResilienceSupport.defaultRestClientBuilder(), resilience);
+        this(baseUrl, serviceKey, meetMode, UpstreamResilienceSupport.defaultRestClientBuilder(), resilience);
     }
 
     RikkeiMeetClient(String baseUrl, String serviceKey, RestClient.Builder builder) {
-        this(baseUrl, serviceKey, builder, new UpstreamResilienceSupport());
+        this(baseUrl, serviceKey, "external", builder, new UpstreamResilienceSupport());
     }
 
     RikkeiMeetClient(
@@ -40,9 +43,30 @@ public class RikkeiMeetClient {
             String serviceKey,
             RestClient.Builder builder,
             UpstreamResilienceSupport resilience) {
+        this(baseUrl, serviceKey, "external", builder, resilience);
+    }
+
+    RikkeiMeetClient(
+            String baseUrl,
+            String serviceKey,
+            String meetMode,
+            RestClient.Builder builder,
+            UpstreamResilienceSupport resilience) {
         this.restClient = builder.baseUrl(baseUrl).build();
         this.serviceKey = serviceKey;
+        this.meetMode = StringUtils.hasText(meetMode) ? meetMode.trim().toLowerCase() : INTERNAL_MODE;
         this.resilience = resilience;
+    }
+
+    public boolean isInternalMode() {
+        return INTERNAL_MODE.equals(meetMode);
+    }
+
+    public String buildInternalRoomPath(UUID scheduleId) {
+        if (scheduleId == null) {
+            throw new IllegalArgumentException("scheduleId is required for internal room path");
+        }
+        return "/interviews/room/" + scheduleId;
     }
 
     public String createRoom(String title, Instant startAt, Instant endAt) {

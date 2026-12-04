@@ -27,8 +27,11 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/actuator/health",
-                                "/actuator/health/**")
+                                "/actuator/health/**",
+                                "/ws/interviews",
+                                "/ws/interviews/**")
                         .permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/interviews/*/recording").permitAll()
                         .requestMatchers("/error").permitAll()
 
                         // --- BẮT ĐẦU PHẦN THÊM MỚI CHO TT-04 ---
@@ -60,17 +63,24 @@ public class SecurityConfig {
                         .hasRole("STAFF")
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/api/v1/recruitments/*/cv-snapshot")
+                                "/api/v1/recruitments/*/cv-snapshot",
+                                "/api/v1/interviews/*/room-access")
                         .hasAnyRole("CANDIDATE", "HR")
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/recruitments/*",
                                 "/api/v1/applications/*",
+                                "/api/v1/jobs/*/board",
                                 "/api/v1/rounds/*/slots")
                         .hasAnyRole("HR", "STAFF")
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/companies/me/interviews",
+                                "/api/v1/companies/me/interview-invitations",
+                                "/api/v1/companies/me/interview-history",
+                                "/api/v1/interviews/*/recordings",
+                                "/api/v1/interviews/*/recordings/stream-token",
+                                "/api/v1/interviews/*/recordings/status",
                                 "/api/v1/hr/applications",
                                 "/api/v1/hr/applications/**",
                                 "/api/v1/applications")
@@ -86,7 +96,10 @@ public class SecurityConfig {
                                 "/api/v1/applications/*/offer/confirm-onboard",
                                 "/api/v1/recruitments/*/offer/confirm-onboard",
                                 "/api/v1/rounds/*/slots",
-                                "/api/v1/rounds/*/reschedule")
+                                "/api/v1/rounds/*/reschedule",
+                                "/api/v1/interviews/*/complete",
+                                "/api/v1/interviews/*/recordings/segments",
+                                "/api/v1/interviews/*/recordings/finalize")
                         .hasRole("HR")
                         .requestMatchers(
                                 HttpMethod.PUT,

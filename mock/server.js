@@ -15,6 +15,28 @@ const { renderLmsPortalHtml } = require('./portal');
 const PORT = Number(process.env.PORT || 9000);
 const DEFAULT_LMS_SERVICE_KEY = 'fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870';
 const SERVICE_KEY = process.env.LMS_SERVICE_KEY || DEFAULT_LMS_SERVICE_KEY;
+const CONFIGURED_FRONTEND_URL = (process.env.FRONTEND_URL || process.env.APP_FRONTEND_URL || '').trim().replace(/\/+$/, '');
+
+function resolveFrontendBaseUrl(req) {
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const rawHost = (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host || 'localhost';
+  const hostname = String(rawHost).split(',')[0].trim().split(':')[0] || 'localhost';
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) || 'http';
+  const isLocalRequest = hostname === 'localhost' || hostname === '127.0.0.1';
+
+  if (CONFIGURED_FRONTEND_URL) {
+    const isConfiguredLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(CONFIGURED_FRONTEND_URL);
+    if (!isConfiguredLocal || isLocalRequest) {
+      return CONFIGURED_FRONTEND_URL;
+    }
+  }
+
+  if (isLocalRequest) {
+    return `${proto}://${hostname}:5173`;
+  }
+  return `${proto}://${hostname}`;
+}
 
 // Đọc dữ liệu mẫu từ mock/data/
 function loadData(fileName) {
@@ -220,7 +242,7 @@ async function requestHandler(req, res) {
         timestamp: new Date().toISOString()
       });
     }
-    return sendHtml(res, 200, renderLmsPortalHtml(lmsData, users));
+    return sendHtml(res, 200, renderLmsPortalHtml(lmsData, users, resolveFrontendBaseUrl(req)));
   }
 
   // -------------------------------------------------------------
@@ -256,7 +278,7 @@ async function requestHandler(req, res) {
       ticket,
       lmsUserId,
       expiresIn: 60,
-      redirectUrl: `http://localhost:5173/login?ticket=${encodeURIComponent(ticket)}&auto=true`
+      redirectUrl: `${resolveFrontendBaseUrl(req)}/login?ticket=${encodeURIComponent(ticket)}&auto=true`
     });
   }
 

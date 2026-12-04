@@ -3,7 +3,9 @@
  * Phục vụ tại: http://localhost:9000/ hoặc http://localhost:9000/lms/portal
  */
 
-function renderLmsPortalHtml(lmsData, usersData = []) {
+function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
+  const resolvedFrontendBaseUrl = (frontendBaseUrl || 'http://localhost:5173').replace(/\/+$/, '');
+  const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '');
   const students = lmsData.students || {};
   const studentsJson = JSON.stringify(students).replace(/</g, '\\u003c');
   
@@ -99,9 +101,9 @@ function renderLmsPortalHtml(lmsData, usersData = []) {
           <span>LMS Mock Server Online</span>
         </div>
 
-        <a href="http://localhost:5173" target="_blank" rel="noopener noreferrer" 
+        <a href="${resolvedFrontendBaseUrl}" target="_blank" rel="noopener noreferrer" 
            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-all shadow-xs">
-          <span>Mở Rikkei Jobs (:5173)</span>
+          <span>Mở Rikkei Jobs</span>
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
           </svg>
@@ -393,7 +395,7 @@ function renderLmsPortalHtml(lmsData, usersData = []) {
               <svg class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
               </svg>
-              <span>Tự động chuyển tiếp vé sang <code class="code-font bg-slate-100 px-1 py-0.5 rounded text-slate-800">:5173/login?ticket=...</code></span>
+              <span>Tự động chuyển tiếp vé sang <code class="code-font bg-slate-100 px-1 py-0.5 rounded text-slate-800">${resolvedFrontendBaseUrl}/login?ticket=...</code></span>
             </li>
             <li class="flex items-start gap-2">
               <svg class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -470,7 +472,7 @@ function renderLmsPortalHtml(lmsData, usersData = []) {
           <p class="leading-relaxed">
             - Endpoint cấp vé: <code class="code-font bg-slate-100 px-1 py-0.5 rounded text-slate-800">POST /lms/sso/tickets</code><br>
             - Endpoint backend xác thực: <code class="code-font bg-slate-100 px-1 py-0.5 rounded text-slate-800">POST /lms/sso/verify</code><br>
-            - Frontend Rikkei Jobs: <a href="http://localhost:5173/login" target="_blank" class="text-rose-600 hover:underline font-semibold">http://localhost:5173/login</a>
+            - Frontend Rikkei Jobs: <a href="${resolvedFrontendBaseUrl}/login" target="_blank" class="text-rose-600 hover:underline font-semibold">${resolvedFrontendBaseUrl}/login</a>
           </p>
         </div>
 
@@ -763,7 +765,7 @@ function renderLmsPortalHtml(lmsData, usersData = []) {
       document.getElementById('studentTotalRpoint').textContent = 'Hoạt động';
 
       // Update SSO panel for direct redirect
-      document.getElementById('ssoCardTitle').textContent = 'Đăng Nhập Rikkei Jobs (:5173)';
+      document.getElementById('ssoCardTitle').textContent = 'Đăng Nhập Rikkei Jobs';
       document.getElementById('ssoCardDescription').innerHTML = 'Chuyển thẳng sang trang <strong>Rikkei Jobs</strong> với tài khoản <strong>' + user.email + '</strong>.';
       document.getElementById('btnAutoSsoText').textContent = '🚀 Mở Rikkei Jobs & Đăng nhập ngay';
       document.getElementById('btnManualTicket').classList.add('hidden');
@@ -787,9 +789,15 @@ function renderLmsPortalHtml(lmsData, usersData = []) {
     }
 
     async function handleGenerateTicketAndRedirect() {
+      const frontendBaseUrl = ${safeFrontendBaseUrl} || (
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+          ? (window.location.protocol + '//' + window.location.hostname + ':5173')
+          : (window.location.protocol + '//' + window.location.hostname)
+      );
+
       // If non-student, redirect directly to login page with prefilled email
       if (!currentStudentId && currentLoggedInUser) {
-        window.location.href = 'http://localhost:5173/login?email=' + encodeURIComponent(currentLoggedInUser.email);
+        window.location.href = frontendBaseUrl + '/login?email=' + encodeURIComponent(currentLoggedInUser.email);
         return;
       }
 
@@ -806,7 +814,7 @@ function renderLmsPortalHtml(lmsData, usersData = []) {
         const ticket = data.ticket;
 
         // Redirect URL to Rikkei Jobs LoginPage with ticket and auto=true
-        const targetUrl = 'http://localhost:5173/login?ticket=' + encodeURIComponent(ticket) + '&auto=true';
+        const targetUrl = data.redirectUrl || (frontendBaseUrl + '/login?ticket=' + encodeURIComponent(ticket) + '&auto=true');
 
         // Brief delay for smooth UX transition
         setTimeout(() => {
@@ -879,14 +887,33 @@ function renderLmsPortalHtml(lmsData, usersData = []) {
 
     function copyTicketToClipboard() {
       const input = document.getElementById('ticketInput');
-      input.select();
-      navigator.clipboard.writeText(input.value).then(() => {
-        const btn = document.getElementById('copyBtnText');
+      const btn = document.getElementById('copyBtnText');
+      const markCopied = () => {
+        if (!btn) return;
         btn.textContent = 'Đã chép!';
         setTimeout(() => {
           btn.textContent = 'Sao chép';
         }, 2000);
-      });
+      };
+
+      try {
+        input.focus();
+        input.select();
+        if (input.setSelectionRange) {
+          input.setSelectionRange(0, input.value.length);
+        }
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(input.value).then(markCopied).catch(() => {
+            try {
+              if (document.execCommand('copy')) markCopied();
+            } catch (_) {}
+          });
+        } else if (document.execCommand('copy')) {
+          markCopied();
+        }
+      } catch (_) {
+        // Ignore clipboard errors on non-HTTPS origins; ticket is still visible in input
+      }
     }
 
     // Initialize on load

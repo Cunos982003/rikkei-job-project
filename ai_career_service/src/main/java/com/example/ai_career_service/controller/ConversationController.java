@@ -103,7 +103,8 @@ public class ConversationController {
             @PathVariable("id") UUID id,
             @Valid @RequestBody SendMessageRequest request) {
         UUID userId = resolveCandidateId(principal, headerUserId, headerRole);
-        SendMessageResponse response = conversationService.sendMessage(userId, id, request.content());
+        SendMessageResponse response = conversationService.sendMessage(
+                userId, id, request.content(), Boolean.TRUE.equals(request.autoSubmitted()));
         return ResponseEntity.ok(ApiResponse.success("Gửi tin nhắn thành công", response));
     }
 
@@ -115,7 +116,8 @@ public class ConversationController {
             @PathVariable("id") UUID id,
             @Valid @RequestBody SendMessageRequest request) {
         UUID userId = resolveCandidateId(principal, headerUserId, headerRole);
-        return conversationService.streamMessage(userId, id, request.content());
+        return conversationService.streamMessage(
+                userId, id, request.content(), Boolean.TRUE.equals(request.autoSubmitted()));
     }
 
     private UUID resolveCandidateId(Principal principal, String headerUserId, String headerRole) {

@@ -7,7 +7,7 @@ public class MockProvider implements AIProvider {
     public String generateExplanation(
             RecommendationPrompt prompt) {
 
-        return com.example.ai_career_service.service.RecommendationExplanation.fallback(prompt);
+        return com.example.ai_career_service.utils.RecommendationExplanation.fallback(prompt);
     }
 
     @Override
@@ -18,9 +18,34 @@ public class MockProvider implements AIProvider {
     }
 
     @Override
+    public AiCallResult execute(String systemPrompt, String userPrompt, AiExecutionOptions options) {
+        String content = chat(systemPrompt, userPrompt);
+        int inTokens = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
+        int outTokens = estimateTokens(content);
+        return new AiCallResult(content, inTokens, outTokens);
+    }
+
+    private int estimateTokens(String text) {
+        if (text == null || text.isBlank()) {
+            return 0;
+        }
+        return Math.max(1, text.length() / 4);
+    }
+
+    @Override
     public String chat(String systemPrompt, String userPrompt) {
         String sysLower = systemPrompt != null ? systemPrompt.toLowerCase() : "";
         String userLower = userPrompt != null ? userPrompt.toLowerCase() : "";
+
+        // -2. Job Recommendation explanation (RECOMMEND)
+        if (sysLower.contains("trợ lý tuyển dụng") || sysLower.contains("mức độ phù hợp của ứng viên với công việc")) {
+            return buildRecommendationExplanation(userPrompt);
+        }
+
+        // -1. AI CV Draft (CV)
+        if (sysLower.contains("trợ lý viết cv") || userLower.contains("tạo bản nháp cv")) {
+            return generateDraft(userPrompt);
+        }
 
         // 0. Career Assistant chat mode (Rikkei Buddy)
         if (sysLower.contains("rikkei buddy") || sysLower.contains("trợ lý nghề nghiệp") || sysLower.contains("nghề nghiệp, học tập, tuyển dụng")) {
@@ -64,6 +89,27 @@ public class MockProvider implements AIProvider {
                   "suggestion": "Để đạt điểm tối đa, bạn nên bổ sung thêm ví dụ cụ thể từ dự án thực tế đã từng tham gia."
                 }
                 """;
+    }
+
+    private String buildRecommendationExplanation(String userPrompt) {
+        if (userPrompt == null || userPrompt.isBlank()) {
+            return "Chưa có dữ liệu kỹ năng đã xác thực để giải thích mức độ phù hợp.";
+        }
+        String[] lines = userPrompt.split("\\R");
+        String matchedLine = "";
+        String missingLine = "";
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.toLowerCase().startsWith("kỹ năng đạt")) {
+                matchedLine = trimmed;
+            } else if (trimmed.toLowerCase().startsWith("kỹ năng còn thiếu")) {
+                missingLine = trimmed;
+            }
+        }
+        if (!matchedLine.isEmpty() || !missingLine.isEmpty()) {
+            return (matchedLine + ". " + missingLine + ".").trim();
+        }
+        return "Ứng viên có các kỹ năng nền tảng phù hợp với yêu cầu của vị trí tuyển dụng; nên bổ sung thêm các kỹ năng còn thiếu để tăng độ khớp.";
     }
 
     private String buildCareerChatResponse(String userLower) {

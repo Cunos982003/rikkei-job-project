@@ -26,6 +26,11 @@ app:
     daily-limit: ${AI_CHAT_DAILY_LIMIT:30}
     draft-daily-limit: ${AI_DRAFT_DAILY_LIMIT:30}
     draft-max-per-cv: ${AI_DRAFT_MAX_PER_CV:5}
+    practice-max-per-user: ${AI_PRACTICE_MAX_PER_USER:50}
+    practice-daily-limit: ${AI_PRACTICE_DAILY_LIMIT:5}
+    practice-question-seconds: ${AI_PRACTICE_QUESTION_SECONDS:180}
+    log-retention-days: ${AI_LOG_RETENTION_DAYS:90}
+    recommendation-timeout-seconds: ${AI_RECOMMENDATION_TIMEOUT_SECONDS:10}
     timezone: ${AI_QUOTA_TIMEZONE:Asia/Ho_Chi_Minh}
     openai:
       api-key: ${AI_OPENAI_API_KEY:}
@@ -33,7 +38,8 @@ app:
       model: ${AI_OPENAI_MODEL:gpt-4o-mini}
     gemini:
       api-key: ${AI_GEMINI_API_KEY:}
-      endpoint: ${AI_GEMINI_ENDPOINT:https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent}
+      endpoint: ${AI_GEMINI_ENDPOINT:https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent}
+      model: ${AI_GEMINI_MODEL:gemini-3.8-flash}
     claude:
       api-key: ${AI_CLAUDE_API_KEY:}
       endpoint: ${AI_CLAUDE_ENDPOINT:https://api.anthropic.com/v1/messages}
@@ -72,8 +78,15 @@ management:
     sampling:
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:1.0}
   otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
     tracing:
-      endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}}
+      export:
+        otlp:
+          enabled: ${OTEL_TRACING_EXPORT_ENABLED:false}
+          endpoint: ${MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT:${MANAGEMENT_OTLP_TRACING_ENDPOINT:${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}}}
 ---
 spring:
   config:
@@ -83,3 +96,8 @@ management:
   tracing:
     sampling:
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.1}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          enabled: ${OTEL_TRACING_EXPORT_ENABLED:true}
