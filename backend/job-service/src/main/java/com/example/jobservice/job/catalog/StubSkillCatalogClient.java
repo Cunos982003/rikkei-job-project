@@ -32,7 +32,14 @@ public class StubSkillCatalogClient implements SkillCatalogClient {
             createSkill("PYTHON", "Python", "Programming"),
             createSkill("DATA_STRUCTURES", "Data Structures", "CS Fundamental"),
             createSkill("ALGORITHMS", "Algorithms", "CS Fundamental"),
-            createSkill("DESIGN_PATTERNS", "Design Patterns", "Architecture")
+            createSkill("DESIGN_PATTERNS", "Design Patterns", "Architecture"),
+            createSkill("REST_API", "REST API", "Backend"),
+            createSkill("TYPESCRIPT", "TypeScript", "Programming"),
+            createSkill("MICROSERVICES", "Microservices", "Architecture"),
+            createSkill("REDIS", "Redis", "Database"),
+            createSkill("APACHE_KAFKA", "Apache Kafka", "DevOps"),
+            createSkill("LINUX_BASH", "Linux & Bash", "DevOps"),
+            createSkill("TAILWIND_CSS", "Tailwind CSS", "Frontend")
     );
 
     private static final java.util.Map<String, String> MOCK_ID_MAP = java.util.Map.ofEntries(
@@ -40,21 +47,21 @@ public class StubSkillCatalogClient implements SkillCatalogClient {
             java.util.Map.entry("skl-02", "SPRING_BOOT"),
             java.util.Map.entry("skl-03", "SQL"),
             java.util.Map.entry("skl-04", "GIT"),
-            java.util.Map.entry("skl-05", "SPRING_BOOT"),
+            java.util.Map.entry("skl-05", "REST_API"),
             java.util.Map.entry("skl-06", "HTML_CSS"),
             java.util.Map.entry("skl-07", "JAVASCRIPT"),
             java.util.Map.entry("skl-08", "REACT"),
-            java.util.Map.entry("skl-09", "REACT"),
+            java.util.Map.entry("skl-09", "TYPESCRIPT"),
             java.util.Map.entry("skl-10", "DOCKER"),
             java.util.Map.entry("skl-11", "ENGLISH"),
             java.util.Map.entry("skl-12", "PYTHON"),
-            java.util.Map.entry("skl-13", "DESIGN_PATTERNS"),
-            java.util.Map.entry("skl-14", "SQL"),
-            java.util.Map.entry("skl-15", "CI_CD"),
+            java.util.Map.entry("skl-13", "MICROSERVICES"),
+            java.util.Map.entry("skl-14", "REDIS"),
+            java.util.Map.entry("skl-15", "APACHE_KAFKA"),
             java.util.Map.entry("skl-16", "TESTING"),
             java.util.Map.entry("skl-17", "CI_CD"),
-            java.util.Map.entry("skl-18", "DOCKER"),
-            java.util.Map.entry("skl-19", "HTML_CSS"),
+            java.util.Map.entry("skl-18", "LINUX_BASH"),
+            java.util.Map.entry("skl-19", "TAILWIND_CSS"),
             java.util.Map.entry("skl-20", "TEAMWORK")
     );
 

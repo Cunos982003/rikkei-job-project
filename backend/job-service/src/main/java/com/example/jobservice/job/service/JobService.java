@@ -201,15 +201,28 @@ public class JobService {
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
 
-        List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
-        List<JobSkillResponse> skillResponses = jobSkills.stream()
-                .map(s -> new JobSkillResponse(
-                        s.getSkillId(),
-                        s.getSkillCode(),
-                        s.getSkillName(),
-                        s.isRequired(),
-                        s.getMinScore()))
-                .toList();
+        List<JobSkillResponse> skillResponses;
+        if (request.skills() != null) {
+            jobSkillRepository.deleteByJobId(saved.getId());
+            skillResponses = saveJobSkills(saved.getId(), request.skills());
+            if (matchScoreRepository != null) {
+                try {
+                    matchScoreRepository.markStaleByJobId(saved.getId());
+                } catch (Exception e) {
+                    log.warn("Lỗi khi đánh dấu match score stale cho job {}: {}", saved.getId(), e.getMessage());
+                }
+            }
+        } else {
+            List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
+            skillResponses = jobSkills.stream()
+                    .map(s -> new JobSkillResponse(
+                            s.getSkillId(),
+                            s.getSkillCode(),
+                            s.getSkillName(),
+                            s.isRequired(),
+                            s.getMinScore()))
+                    .toList();
+        }
 
         return mapToJobResponse(saved, company.getName(), skillResponses, Collections.emptyList());
     }
@@ -238,6 +251,13 @@ public class JobService {
         jobSkillRepository.deleteByJobId(job.getId());
         List<JobSkillResponse> skillResponses = saveJobSkills(job.getId(), skills);
 
+        // Sửa kỹ năng yêu cầu của JD đang APPROVED -> quay về PENDING để duyệt lại (DN-02)
+        if (job.getStatus() == JobStatus.APPROVED) {
+            job.setStatus(JobStatus.PENDING);
+            job.setRejectedReason(null);
+            job = jobRepository.save(job);
+        }
+
         if (matchScoreRepository != null) {
             try {
                 matchScoreRepository.markStaleByJobId(job.getId());
@@ -263,6 +283,9 @@ public class JobService {
         if (job.getStatus() != JobStatus.DRAFT && job.getStatus() != JobStatus.REJECTED) {
             throw new ConflictException("Tin không ở trạng thái có thể gửi duyệt");
         }
+
+        validateSalary(job.getSalaryMin(), job.getSalaryMax());
+        validateDeadline(job.getDeadline());
 
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(job.getId());
         boolean hasRequired = jobSkills.stream().anyMatch(JobSkill::isRequired);

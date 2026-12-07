@@ -273,4 +273,92 @@ class JobServiceTest {
                                 .isInstanceOf(BadRequestException.class)
                                 .hasMessageContaining("Kỹ năng bị trùng lặp");
         }
+
+        @Test
+        @DisplayName("Cập nhật kỹ năng JD đang APPROVED -> chuyển sang PENDING và xoá rejectedReason")
+        void replaceSkills_approvedToPending_clearsRejectedReason() {
+                Job job = createMockJob(JobStatus.APPROVED);
+                job.setRejectedReason("Lý do cũ");
+
+                when(jobRepository.findByIdAndCompanyId(job.getId(), companyId)).thenReturn(Optional.of(job));
+                when(skillCatalogClient.findByIdOrCode("JAVA_CORE"))
+                                .thenReturn(Optional.of(new CatalogSkill("skill-1", "JAVA_CORE", "Java Core", "Backend")));
+                when(jobRepository.save(any(Job.class))).thenAnswer(invocation -> invocation.getArgument(0));
+                when(companyRepository.findById(companyId)).thenReturn(Optional.of(new Company()));
+
+                List<JobSkillItem> items = List.of(new JobSkillItem("JAVA_CORE", true, 75));
+                JobResponse response = jobService.replaceSkills(job.getId(), hrPrincipal, items);
+
+                assertThat(response.status()).isEqualTo(JobStatus.PENDING);
+                assertThat(response.rejectedReason()).isNull();
+                assertThat(response.skills()).hasSize(1);
+                assertThat(response.skills().get(0).skillCode()).isEqualTo("JAVA_CORE");
+                verify(jobSkillRepository).deleteByJobId(job.getId());
+                verify(jobSkillRepository).saveAll(anyList());
+                verify(jobRepository).save(job);
+        }
+
+        @Test
+        @DisplayName("Sửa đồng thời nội dung và kỹ năng của JD APPROVED -> chuyển sang PENDING trong 1 lần gọi")
+        void updateJob_withSkills_approvedToPendingAndSavesSkills() {
+                Job job = createMockJob(JobStatus.APPROVED);
+                job.setRejectedReason("Lý do cũ");
+
+                when(jobRepository.findByIdAndCompanyId(job.getId(), companyId)).thenReturn(Optional.of(job));
+                when(jobRepository.save(any(Job.class))).thenAnswer(invocation -> invocation.getArgument(0));
+                when(companyRepository.findById(companyId)).thenReturn(Optional.of(new Company()));
+                when(skillCatalogClient.findByIdOrCode("JAVA_CORE"))
+                                .thenReturn(Optional.of(new CatalogSkill("skill-1", "JAVA_CORE", "Java Core", "Backend")));
+
+                UpdateJobRequest request = new UpdateJobRequest(
+                                "Java Backend Updated",
+                                "Backend Dev",
+                                JobLevel.FRESHER,
+                                JobType.FULLTIME,
+                                2,
+                                "Hà Nội",
+                                "Duy Tân",
+                                WorkMode.ONSITE,
+                                BigDecimal.valueOf(12000000),
+                                BigDecimal.valueOf(20000000),
+                                "Mô tả mới",
+                                "Yêu cầu mới",
+                                "Quyền lợi",
+                                LocalDate.now(fixedClock).plusDays(20),
+                                List.of(new JobSkillItem("JAVA_CORE", true, 70)));
+
+                JobResponse response = jobService.updateJob(job.getId(), hrPrincipal, request);
+
+                assertThat(response.status()).isEqualTo(JobStatus.PENDING);
+                assertThat(response.rejectedReason()).isNull();
+                assertThat(response.skills()).hasSize(1);
+                assertThat(response.skills().get(0).skillCode()).isEqualTo("JAVA_CORE");
+                verify(jobSkillRepository).deleteByJobId(job.getId());
+                verify(jobSkillRepository).saveAll(anyList());
+        }
+
+        @Test
+        @DisplayName("Submit JD có deadline quá khứ -> ném BadRequestException 400")
+        void submitJob_pastDeadline_throwsBadRequest() {
+                Job job = createMockJob(JobStatus.DRAFT);
+                job.setDeadline(LocalDate.now(fixedClock).minusDays(1));
+                when(jobRepository.findByIdAndCompanyId(job.getId(), companyId)).thenReturn(Optional.of(job));
+
+                assertThatThrownBy(() -> jobService.submitJob(job.getId(), hrPrincipal))
+                                .isInstanceOf(BadRequestException.class)
+                                .hasMessageContaining("Hạn nộp hồ sơ phải từ hôm nay trở đi");
+        }
+
+        @Test
+        @DisplayName("Submit JD có salaryMin > salaryMax -> ném BadRequestException 400")
+        void submitJob_invalidSalary_throwsBadRequest() {
+                Job job = createMockJob(JobStatus.DRAFT);
+                job.setSalaryMin(BigDecimal.valueOf(30000000));
+                job.setSalaryMax(BigDecimal.valueOf(15000000));
+                when(jobRepository.findByIdAndCompanyId(job.getId(), companyId)).thenReturn(Optional.of(job));
+
+                assertThatThrownBy(() -> jobService.submitJob(job.getId(), hrPrincipal))
+                                .isInstanceOf(BadRequestException.class)
+                                .hasMessageContaining("Lương tối thiểu không được lớn hơn lương tối đa");
+        }
 }
