@@ -205,6 +205,7 @@ public class GlobalExceptionHandler {
             case RESET_TOKEN_ALREADY_USED -> "Mã đặt lại mật khẩu đã được sử dụng hoặc đã hết hạn";
             case MUST_CHANGE_PASSWORD -> "Bắt buộc phải đổi mật khẩu lần đầu trước khi tiếp tục truy cập";
             case EXTERNAL_UNAVAILABLE -> "Hệ thống LMS tạm thời không khả dụng. Vui lòng thử lại sau";
+            case MAIL_DELIVERY_FAILED -> "Không thể gửi email đặt lại mật khẩu. Vui lòng kiểm tra cấu hình SMTP hoặc thử lại sau";
             case LMS_ERROR -> "Hệ thống LMS phản hồi lỗi trong quá trình xác thực";
             case LMS_UNAUTHORIZED -> "Hệ thống LMS từ chối quyền truy cập (HTTP 401)";
             case DATABASE_ERROR -> "Đã xảy ra sự cố cơ sở dữ liệu";
