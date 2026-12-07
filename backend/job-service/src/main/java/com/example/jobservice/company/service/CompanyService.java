@@ -291,6 +291,11 @@ public class CompanyService {
     }
 
     @Transactional
+    public void deleteHrAccount(UUID hrUserId) {
+        authClient.deleteHrAccount(hrUserId);
+    }
+
+    @Transactional
     public CompanyResponse lockCompany(UUID companyId, String reason, UserPrincipal staff) {
         if (reason == null || reason.trim().isEmpty()) {
             throw new BadRequestException("Vui lòng nhập lý do khoá công ty");

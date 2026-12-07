@@ -165,6 +165,20 @@ export function StaffCompanyDetailPage() {
     },
   });
 
+  // Mutation: Xóa HR
+  const deleteHrMutation = useMutation({
+    mutationFn: (hrId: string) => staffCompaniesApi.deleteHrAccount(hrId),
+    onSuccess: () => {
+      toast.success("Đã xóa tài khoản HR thành công");
+      void queryClient.invalidateQueries({ queryKey: ["staff", "companies", id] });
+      void queryClient.invalidateQueries({ queryKey: ["staff", "companies"] });
+    },
+    onError: (err: any) => {
+      const msg = err?.response?.data?.message || err?.response?.data?.detail || err?.message || "Không thể xóa tài khoản HR";
+      toast.error(msg);
+    },
+  });
+
   // Mutation: Mở khóa HR
   const unlockHrMutation = useMutation({
     mutationFn: (hrId: string) => staffCompaniesApi.unlockHrAccount(hrId),
@@ -667,25 +681,40 @@ export function StaffCompanyDetailPage() {
                           </td>
 
                           <td className="px-6 py-4 text-right whitespace-nowrap">
-                            {hr.status === "ACTIVE" ? (
-                              <Button
-                                variant="danger"
-                                size="sm"
-                                leftIcon={<Lock className="h-3.5 w-3.5" />}
-                                onClick={() => handleOpenLock(hr)}
-                              >
-                                Khóa
-                              </Button>
-                            ) : (
+                            <div className="inline-flex items-center justify-end gap-2">
+                              {hr.status === "ACTIVE" ? (
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  leftIcon={<Lock className="h-3.5 w-3.5" />}
+                                  onClick={() => handleOpenLock(hr)}
+                                >
+                                  Khóa
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  leftIcon={<Unlock className="h-3.5 w-3.5" />}
+                                  onClick={() => handleOpenUnlock(hr)}
+                                >
+                                  Mở khóa
+                                </Button>
+                              )}
                               <Button
                                 variant="outline"
                                 size="sm"
-                                leftIcon={<Unlock className="h-3.5 w-3.5" />}
-                                onClick={() => handleOpenUnlock(hr)}
+                                className="text-danger border-rose-200 hover:bg-rose-50"
+                                isLoading={deleteHrMutation.isPending}
+                                onClick={() => {
+                                  if (window.confirm(`Bạn có chắc chắn muốn xóa tài khoản HR "${hr.fullName}" (${hr.email}) không?`)) {
+                                    deleteHrMutation.mutate(hr.id);
+                                  }
+                                }}
                               >
-                                Mở khóa
+                                Xóa
                               </Button>
-                            )}
+                            </div>
                           </td>
                         </tr>
                       ))}
