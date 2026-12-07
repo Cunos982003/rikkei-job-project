@@ -181,6 +181,17 @@ public class RestAuthClient implements AuthClient {
     }
 
     @Override
+    public void deleteHrAccount(UUID userId) {
+        ParameterizedTypeReference<AuthEnvelope<Void>> typeRef = new ParameterizedTypeReference<>() {
+        };
+        execute(
+                restClient.delete()
+                        .uri("/api/v1/auth/internal/hr-accounts/{id}", userId),
+                typeRef,
+                false);
+    }
+
+    @Override
     public List<AuthHrAccount> listHrAccounts(UUID companyId) {
         ParameterizedTypeReference<AuthEnvelope<List<AuthHrAccount>>> typeRef = new ParameterizedTypeReference<>() {
         };

@@ -130,6 +130,10 @@ export const staffCompaniesApi = {
     return api.post<StaffHrAccount>(`/staff/hr-accounts/${id}/unlock`);
   },
 
+  deleteHrAccount(id: string): Promise<ApiResponse<void>> {
+    return api.delete<void>(`/staff/hr-accounts/${id}`);
+  },
+
   lockCompany(id: string, reason: string): Promise<ApiResponse<StaffCompanyDetail>> {
     return api.post<StaffCompanyDetail>(`/staff/companies/${id}/lock`, { reason });
   },

@@ -120,6 +120,13 @@ public class HrAccountAdminService {
     }
 
     @Transactional
+    public void deleteHrAccount(UUID id) {
+        User user = userRepository.findById(id)
+                .filter(this::isHrUser)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
+        userRepository.delete(user);
+    }
+
     public HrAccountAdminResponse unlockHrAccount(UUID id) {
         User user = userRepository.findById(id)
                 .filter(this::isHrUser)
