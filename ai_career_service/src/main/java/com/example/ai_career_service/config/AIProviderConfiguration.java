@@ -24,7 +24,7 @@ public class AIProviderConfiguration {
 
     @Bean(destroyMethod = "shutdown")
     ExecutorService aiExecutor() {
-        return Executors.newFixedThreadPool(5);
+        return Executors.newFixedThreadPool(16);
     }
 
     @Bean
@@ -34,7 +34,7 @@ public class AIProviderConfiguration {
             @Value("${app.ai.openai.endpoint:https://api.openai.com/v1/chat/completions}") String openAiEndpoint,
             @Value("${app.ai.openai.model:gpt-4o-mini}") String openAiModel,
             @Value("${app.ai.gemini.api-key:}") String geminiKey,
-            @Value("${app.ai.gemini.endpoint:https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent}") String geminiEndpoint,
+            @Value("${app.ai.gemini.endpoint:https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent}") String geminiEndpoint,
             @Value("${app.ai.claude.api-key:}") String claudeKey,
             @Value("${app.ai.claude.endpoint:https://api.anthropic.com/v1/messages}") String claudeEndpoint,
             @Value("${app.ai.claude.model:claude-3-5-haiku-latest}") String claudeModel) {

@@ -136,7 +136,7 @@ public class HrAuthService {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password"));
 
-        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+        if (user.getPasswordHash() == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
             throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Current password is incorrect");
         }
 
@@ -157,6 +157,10 @@ public class HrAuthService {
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "User not found"));
+
+        if (!user.isMustChangePassword()) {
+            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Password is already set; use change-password instead");
+        }
 
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         user.setMustChangePassword(false);

@@ -309,6 +309,8 @@ services:
     image: ghcr.io/cunos982003/rikkei-job-project-ai-career-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT:-http://tempo:4318/v1/traces}
       AI_DATABASE_URL: ${AI_DATABASE_URL:-jdbc:postgresql://postgres:5432/ai_db}
       AI_DATABASE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       AI_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
@@ -324,8 +326,8 @@ services:
       AI_OPENAI_ENDPOINT: ${AI_OPENAI_ENDPOINT:-https://api.openai.com/v1/chat/completions}
       AI_OPENAI_MODEL: ${AI_OPENAI_MODEL:-gpt-4o-mini}
       AI_GEMINI_API_KEY: ${AI_GEMINI_API_KEY:-${AI_PROVIDER_API_KEY:-}}
-      AI_GEMINI_ENDPOINT: ${AI_GEMINI_ENDPOINT:-https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent}
-      AI_GEMINI_MODEL: ${AI_GEMINI_MODEL:-gemini-3.8-flash}
+      AI_GEMINI_ENDPOINT: ${AI_GEMINI_ENDPOINT:-https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent}
+      AI_GEMINI_MODEL: ${AI_GEMINI_MODEL:-gemini-2.0-flash}
       AI_CLAUDE_API_KEY: ${AI_CLAUDE_API_KEY:-${AI_PROVIDER_API_KEY:-}}
       AI_CLAUDE_ENDPOINT: ${AI_CLAUDE_ENDPOINT:-https://api.anthropic.com/v1/messages}
       AI_CLAUDE_MODEL: ${AI_CLAUDE_MODEL:-claude-3-5-haiku-latest}

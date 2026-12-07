@@ -34,8 +34,10 @@ public class ContactController {
     // ========== HR Endpoints ==========
 
     @PostMapping("/candidates/{userId}/contact-requests")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('HR', 'ADMIN')")
     public ResponseEntity<ApiResponse<ContactRequestDto>> createContactRequest(
             @RequestHeader(value = "X-User-Id", required = false) UUID hrId,
+            @RequestHeader(value = "X-Company-Id", required = false) UUID headerCompanyId,
             @PathVariable UUID userId,
             @Valid @RequestBody ContactRequestDto.CreateRequest request) {
         UUID effectiveHrId = resolveUserId(hrId);
@@ -43,7 +45,7 @@ public class ContactController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
         }
-        UUID companyId = getCompanyIdForHr(effectiveHrId);
+        UUID companyId = getCompanyIdForHr(effectiveHrId, headerCompanyId);
 
         ContactRequestDto dto = ContactRequestDto.from(
                 contactAccessService.requestContactAccess(companyId, effectiveHrId, userId, request.getJobId(), request.getReason())
@@ -53,15 +55,17 @@ public class ContactController {
     }
 
     @GetMapping("/candidates/{userId}/contact")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('HR', 'ADMIN')")
     public ResponseEntity<ApiResponse<ContactAccessService.ContactResponse>> getContact(
             @RequestHeader(value = "X-User-Id", required = false) UUID hrId,
+            @RequestHeader(value = "X-Company-Id", required = false) UUID headerCompanyId,
             @PathVariable UUID userId) {
         UUID effectiveHrId = resolveUserId(hrId);
         if (effectiveHrId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
         }
-        UUID companyId = getCompanyIdForHr(effectiveHrId);
+        UUID companyId = getCompanyIdForHr(effectiveHrId, headerCompanyId);
 
         try {
             ContactAccessService.ContactResponse contact = contactAccessService.getContact(companyId, effectiveHrId, userId);
@@ -149,10 +153,7 @@ public class ContactController {
         return ResponseEntity.ok(ApiResponse.success("Lấy nhật ký xem liên hệ thành công", logs));
     }
 
-    // Helper - TODO: implement properly via company-service or JWT claims
-    private UUID getCompanyIdForHr(UUID hrId) {
-        // For now, return a placeholder - should be resolved from HR's company association
-        // This needs integration with company-service or auth-service
-        return UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private UUID getCompanyIdForHr(UUID hrId, UUID headerCompanyId) {
+        return headerCompanyId != null ? headerCompanyId : hrId;
     }
 }

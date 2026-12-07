@@ -160,7 +160,14 @@ public class ExcelExportService {
 
     private void setStringCell(Row row, int colIdx, String value, CellStyle style) {
         Cell cell = row.createCell(colIdx);
-        cell.setCellValue(value != null ? value : "");
+        String sanitized = value != null ? value : "";
+        if (!sanitized.isEmpty()) {
+            char first = sanitized.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+                sanitized = "'" + sanitized;
+            }
+        }
+        cell.setCellValue(sanitized);
         cell.setCellStyle(style);
     }
 

@@ -230,7 +230,7 @@ export function InterviewRecordingPlayerModal({
         )}
 
         {/* Video Player Area */}
-        <div className="aspect-video w-full rounded-xl bg-slate-950 border border-slate-800 overflow-hidden flex items-center justify-center">
+        <div className="min-h-[260px] max-h-[65vh] w-full rounded-xl bg-slate-950 border border-slate-800 overflow-hidden flex items-center justify-center">
           {item.recordingStatus !== "READY" ? (
             <div className="px-6 text-center space-y-2 text-slate-300">
               <Film className="h-10 w-10 mx-auto text-slate-500" />

@@ -31,7 +31,7 @@ public class AiConfigService {
             @Value("${app.ai.provider:mock}") String defaultProvider,
             @Value("${app.ai.openai.model:gpt-4o-mini}") String defaultOpenAiModel,
             @Value("${app.ai.claude.model:claude-3-5-haiku-latest}") String defaultClaudeModel,
-            @Value("${app.ai.gemini.model:gemini-3.8-flash}") String defaultGeminiModel,
+            @Value("${app.ai.gemini.model:gemini-2.0-flash}") String defaultGeminiModel,
             @Value("${app.ai.daily-limit:30}") int defaultDailyLimit) {
         this.repository = repository;
         this.defaultProvider = normalizeProvider(defaultProvider);

@@ -1,6 +1,7 @@
 package com.example.recruitment_service.service;
 
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,9 +15,11 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
 import jakarta.annotation.PreDestroy;
@@ -125,6 +128,13 @@ public class InterviewRecordingService {
             List<InterviewSchedule> stuck = scheduleRepository.findByRecordingStatus(InterviewRecordingStatus.PROCESSING);
             for (InterviewSchedule schedule : stuck) {
                 UUID scheduleId = schedule.getId();
+                if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+                    continue;
+                }
+                ReentrantLock lock = scheduleLocks.computeIfAbsent(scheduleId, id -> new ReentrantLock());
+                if (lock.isLocked()) {
+                    continue;
+                }
                 Path tmpDir = resolveScheduleTmpDir(scheduleId);
                 try {
                     List<Path> segments = listSegmentFiles(tmpDir);
@@ -165,6 +175,13 @@ public class InterviewRecordingService {
             List<InterviewSchedule> abandoned = scheduleRepository.findStaleRecordingSchedules(cutoff);
             for (InterviewSchedule schedule : abandoned) {
                 UUID scheduleId = schedule.getId();
+                if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+                    continue;
+                }
+                ReentrantLock lock = scheduleLocks.computeIfAbsent(scheduleId, id -> new ReentrantLock());
+                if (lock.isLocked()) {
+                    continue;
+                }
                 Path tmpDir = resolveScheduleTmpDir(scheduleId);
                 try {
                     List<Path> segments = listSegmentFiles(tmpDir);
@@ -298,11 +315,22 @@ public class InterviewRecordingService {
         }
     }
 
+    private final ConcurrentHashMap<UUID, ReentrantLock> scheduleLocks = new ConcurrentHashMap<>();
+
     public InterviewRecordingResponse finalizeRecording(
             UUID scheduleId,
             Integer durationSeconds,
             UserPrincipal actor) {
         InterviewSchedule schedule = requireCompanyHrSchedule(scheduleId, actor);
+        if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+            return new InterviewRecordingResponse(
+                    schedule.getId(),
+                    InterviewRecordingStatus.PROCESSING,
+                    schedule.getRecordingDurationSeconds(),
+                    schedule.getRecordingSizeBytes(),
+                    schedule.getRecordedAt(),
+                    0);
+        }
         Path tmpDir = resolveScheduleTmpDir(scheduleId);
         List<Path> segments;
         try {
@@ -347,6 +375,8 @@ public class InterviewRecordingService {
             Path tmpDir,
             List<Path> segments,
             Integer durationSeconds) {
+        ReentrantLock lock = scheduleLocks.computeIfAbsent(scheduleId, id -> new ReentrantLock());
+        lock.lock();
         InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
         try {
@@ -409,7 +439,17 @@ public class InterviewRecordingService {
             }
             schedule = scheduleRepository.save(schedule);
 
-            deleteDirectoryQuietly(tmpDir);
+            for (Path processedSeg : segments) {
+                Files.deleteIfExists(processedSeg);
+            }
+            Files.deleteIfExists(tmpDir.resolve("ffmpeg-merge.log"));
+            try (Stream<Path> remaining = Files.list(tmpDir)) {
+                if (remaining.findAny().isEmpty()) {
+                    Files.deleteIfExists(tmpDir);
+                }
+            } catch (IOException ignored) {
+                // Keep tmpDir if new segments arrived concurrently
+            }
 
             return new InterviewRecordingResponse(
                     schedule.getId(),
@@ -426,6 +466,8 @@ public class InterviewRecordingService {
             schedule.setRecordingStatus(InterviewRecordingStatus.FAILED);
             scheduleRepository.save(schedule);
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tổng hợp video phỏng vấn");
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -536,18 +578,36 @@ public class InterviewRecordingService {
                 return ResponseEntity.ok()
                         .contentType(mediaType)
                         .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                        .header(HttpHeaders.CACHE_CONTROL, "no-store, no-cache, must-revalidate")
+                        .header(HttpHeaders.PRAGMA, "no-cache")
                         .contentLength(contentLength)
                         .body(resource);
             }
             HttpRange range = ranges.get(0);
             long start = range.getRangeStart(contentLength);
             long end = range.getRangeEnd(contentLength);
-            long regionLength = Math.min(CHUNK_SIZE, end - start + 1);
-            ResourceRegion region = new ResourceRegion(resource, start, regionLength);
+            if (start < 0 || start >= contentLength || end < start) {
+                return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        .header(HttpHeaders.CONTENT_RANGE, "bytes */" + contentLength)
+                        .build();
+            }
+            int regionLength = (int) Math.min(CHUNK_SIZE, end - start + 1);
+            long rangeEnd = start + regionLength - 1;
+            byte[] chunk = new byte[regionLength];
+            try (RandomAccessFile raf = new RandomAccessFile(filePath.toFile(), "r")) {
+                raf.seek(start);
+                raf.readFully(chunk);
+            }
             return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
                     .contentType(mediaType)
                     .header(HttpHeaders.ACCEPT_RANGES, "bytes")
-                    .body(region);
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store, no-cache, must-revalidate")
+                    .header(HttpHeaders.PRAGMA, "no-cache")
+                    .header(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + rangeEnd + "/" + contentLength)
+                    .contentLength(regionLength)
+                    .body(chunk);
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).build();
         } catch (IOException ex) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đọc luồng video ghi hình");
         }
@@ -620,6 +680,75 @@ public class InterviewRecordingService {
         return ffmpegPath;
     }
 
+    private String resolveFfprobeExecutable() {
+        String ffmpegBin = resolveFfmpegExecutable();
+        if (ffmpegBin.endsWith("ffmpeg.exe")) {
+            Path probe = Path.of(ffmpegBin.substring(0, ffmpegBin.length() - "ffmpeg.exe".length()) + "ffprobe.exe");
+            if (Files.isRegularFile(probe)) {
+                return probe.toAbsolutePath().toString();
+            }
+        } else if (ffmpegBin.endsWith("ffmpeg")) {
+            Path probe = Path.of(ffmpegBin.substring(0, ffmpegBin.length() - "ffmpeg".length()) + "ffprobe");
+            if (Files.isRegularFile(probe)) {
+                return probe.toAbsolutePath().toString();
+            }
+        }
+        return "ffprobe";
+    }
+
+    private boolean hasAudioStream(Path videoFile) {
+        String ffprobeBin = resolveFfprobeExecutable();
+        try {
+            ProcessBuilder pb = new ProcessBuilder(
+                    ffprobeBin,
+                    "-v", "error",
+                    "-select_streams", "a",
+                    "-show_entries", "stream=index",
+                    "-of", "csv=p=0",
+                    videoFile.toAbsolutePath().toString());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            boolean finished = process.waitFor(10, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                return true;
+            }
+            return process.exitValue() == 0 && StringUtils.hasText(output);
+        } catch (Exception ignored) {
+            return true;
+        }
+    }
+
+    private Integer probeVideoDurationSeconds(Path videoFile) {
+        String ffprobeBin = resolveFfprobeExecutable();
+        try {
+            ProcessBuilder pb = new ProcessBuilder(
+                    ffprobeBin,
+                    "-v", "error",
+                    "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1",
+                    videoFile.toAbsolutePath().toString());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            boolean finished = process.waitFor(10, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                return null;
+            }
+            if (process.exitValue() == 0 && StringUtils.hasText(output)) {
+                double seconds = Double.parseDouble(output);
+                if (seconds >= 0) {
+                    return (int) Math.round(seconds);
+                }
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+        return null;
+    }
+
     protected void runFfmpegMerge(Path tmpDir, List<Path> segments, Path outputMp4)
             throws IOException, InterruptedException {
         String ffmpegBin = resolveFfmpegExecutable();
@@ -628,16 +757,38 @@ public class InterviewRecordingService {
         command.add("-nostdin");
         command.add("-y");
         if (segments.size() == 1) {
+            Path seg = segments.get(0);
             command.add("-i");
-            command.add(segments.get(0).toAbsolutePath().toString());
+            command.add(seg.toAbsolutePath().toString());
+            command.add("-vf");
+            command.add("scale=1600:720:force_original_aspect_ratio=decrease,pad=1600:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p");
+            if (hasAudioStream(seg)) {
+                command.add("-af");
+                command.add("aresample=async=1");
+            } else {
+                command.add("-f");
+                command.add("lavfi");
+                command.add("-i");
+                command.add("anullsrc=r=44100:cl=mono");
+                command.add("-shortest");
+            }
         } else {
             StringBuilder filter = new StringBuilder();
             StringBuilder concatInputs = new StringBuilder();
             for (int i = 0; i < segments.size(); i++) {
+                Path segPath = segments.get(i);
                 command.add("-i");
-                command.add(segments.get(i).toAbsolutePath().toString());
-                filter.append(String.format("[%d:v]fps=25,setpts=PTS-STARTPTS[v%d];", i, i));
-                filter.append(String.format("[%d:a]aresample=async=1,asetpts=PTS-STARTPTS[a%d];", i, i));
+                command.add(segPath.toAbsolutePath().toString());
+                filter.append(String.format(
+                        "[%d:v]scale=1600:720:force_original_aspect_ratio=decrease,pad=1600:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p,setpts=PTS-STARTPTS[v%d];",
+                        i, i));
+                if (hasAudioStream(segPath)) {
+                    filter.append(String.format("[%d:a]aresample=async=1,asetpts=PTS-STARTPTS[a%d];", i, i));
+                } else {
+                    Integer probed = probeVideoDurationSeconds(segPath);
+                    int dur = probed != null && probed > 0 ? probed : 1;
+                    filter.append(String.format("anullsrc=r=44100:cl=mono,atrim=duration=%d[a%d];", dur, i));
+                }
                 concatInputs.append(String.format("[v%d][a%d]", i, i));
             }
             filter.append(concatInputs)
@@ -651,6 +802,7 @@ public class InterviewRecordingService {
         }
         command.addAll(List.of(
                 "-c:v", "libx264",
+                "-pix_fmt", "yuv420p",
                 "-preset", "ultrafast",
                 "-crf", "25",
                 "-threads", "2",
@@ -672,7 +824,11 @@ public class InterviewRecordingService {
             throw new IOException("FFmpeg timed out while merging interview recording");
         }
         if (process.exitValue() != 0 || !Files.isRegularFile(outputMp4)) {
-            String output = Files.isRegularFile(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8) : "";
+            String output = "";
+            if (Files.isRegularFile(logFile)) {
+                String raw = Files.readString(logFile, StandardCharsets.UTF_8);
+                output = raw.length() > 4000 ? raw.substring(raw.length() - 4000) : raw;
+            }
             throw new IOException("FFmpeg failed (exit=" + process.exitValue() + "): " + output);
         }
     }

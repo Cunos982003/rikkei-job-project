@@ -40,8 +40,8 @@ class AICareerControllerTests {
     @Test
     void bindsExplicitAndDefaultLimitsWithoutParameterNameMetadata() throws Exception {
         RequestParam requestParam = AICareerController.class
-                .getMethod("getRecommendations", Principal.class, int.class)
-                .getParameters()[1].getAnnotation(RequestParam.class);
+                .getMethod("getRecommendations", Principal.class, String.class, String.class, int.class)
+                .getParameters()[3].getAnnotation(RequestParam.class);
         assertThat(requestParam.name()).isEqualTo("limit");
 
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
@@ -68,7 +68,7 @@ class AICareerControllerTests {
                         List.of()));
         when(careerService.getRecommendations(USER_ID, 5)).thenReturn(expected);
 
-        var responseEntity = controller.getRecommendations(principal, 5);
+        var responseEntity = controller.getRecommendations(principal, null, null, 5);
 
         assertThat(responseEntity.getBody()).isNotNull();
         assertThat(responseEntity.getBody().success()).isTrue();
@@ -78,7 +78,7 @@ class AICareerControllerTests {
 
     @Test
     void rejectsMissingPrincipal() {
-        assertThatThrownBy(() -> controller.getRecommendations(null, 10))
+        assertThatThrownBy(() -> controller.getRecommendations(null, null, null, 10))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
@@ -90,7 +90,7 @@ class AICareerControllerTests {
     void rejectsPrincipalWithBlankName() {
         Principal principal = () -> " ";
 
-        assertThatThrownBy(() -> controller.getRecommendations(principal, 10))
+        assertThatThrownBy(() -> controller.getRecommendations(principal, null, null, 10))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
@@ -102,7 +102,7 @@ class AICareerControllerTests {
     void rejectsPrincipalWithoutCanonicalUuid() {
         for (String name : List.of("candidate-1", "1-1-1-1-1")) {
             Principal principal = () -> name;
-            assertThatThrownBy(() -> controller.getRecommendations(principal, 10))
+            assertThatThrownBy(() -> controller.getRecommendations(principal, null, null, 10))
                     .isInstanceOf(ResponseStatusException.class)
                     .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
                     .isEqualTo(HttpStatus.UNAUTHORIZED);

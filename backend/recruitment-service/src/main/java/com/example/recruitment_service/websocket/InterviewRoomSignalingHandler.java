@@ -181,13 +181,15 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
                     recordingStoppedOnDisconnect = true;
                 }
             }
+            if (emptyRoom) {
+                rooms.remove(scheduleId, room);
+            }
         }
 
         if (recordingStoppedOnDisconnect) {
             persistRoomState(scheduleId, room);
         }
         if (emptyRoom) {
-            rooms.remove(scheduleId, room);
             return;
         }
         if (removedAdmitted) {
@@ -487,8 +489,9 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
             allSessions.addAll(room.waitingParticipants.values());
             room.admittedParticipants.clear();
             room.waitingParticipants.clear();
+            room.recordingActive = false;
+            rooms.remove(scheduleId, room);
         }
-        rooms.remove(scheduleId, room);
 
         Map<String, Object> endedEvent = Map.of(
                 "type", "ROOM_ENDED",
