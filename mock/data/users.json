@@ -559,5 +559,16 @@
     "companyId": null,
     "companyName": null,
     "mustChangePassword": false
+  },
+  {
+    "id": "a41b2c3d-4e5f-4111-8222-000000000041",
+    "lmsUserId": "std-041",
+    "email": "tungvntob@gmail.com",
+    "password": "Test@123",
+    "role": "CANDIDATE",
+    "fullName": "Vũ Ngọc Tùng",
+    "companyId": null,
+    "companyName": null,
+    "mustChangePassword": false
   }
 ]

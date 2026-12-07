@@ -1,5 +1,25 @@
 {
   "students": {
+    "std-041": {
+      "lmsUserId": "std-041",
+      "email": "tungvntob@gmail.com",
+      "fullName": "Vũ Ngọc Tùng",
+      "role": "STUDENT",
+      "program": "Lập trình Java Fullstack Chuyên sâu",
+      "classCode": "RA-JAVA-2026",
+      "courseName": "Khóa đào tạo Kỹ sư Phần mềm Java",
+      "results": [
+        {
+          "subjectCode": "JV-01",
+          "subjectName": "Java Core & OOP",
+          "score": 8.6,
+          "attendanceRate": 98,
+          "homeworkRate": 95,
+          "rpoint": 140
+        }
+      ],
+      "enrollments": []
+    },
     "std-001": {
       "lmsUserId": "std-001",
       "email": "candidate1@rikkeijobs.test",
