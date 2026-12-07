@@ -69,10 +69,11 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
   const isExpired = remainingSeconds === 0;
   const isLocked = Boolean(question.timedOut) || (isExpired && !isAnswered);
+  const isReadOnly = isAnswered || isLocked;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!answerText.trim() || isSubmitting || isLocked) return;
+    if (!answerText.trim() || isSubmitting || isReadOnly) return;
     onSubmit(answerText.trim(), false);
   };
 
@@ -136,26 +137,29 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             <label className="block text-xs font-medium text-muted mb-1.5">
               Câu trả lời của bạn:
             </label>
-            <textarea
+              <textarea
               rows={5}
               value={answerText}
               onChange={(e) => setAnswerText(e.target.value)}
-              disabled={isSubmitting || isLocked}
+              disabled={isSubmitting || isReadOnly}
+              readOnly={isReadOnly}
               placeholder={
                 isLocked
                   ? "Câu hỏi này đã hết thời gian 180 giây và đã bị khóa."
                   : "Nhập câu trả lời chi tiết và dẫn chứng kinh nghiệm thực tế của bạn..."
               }
-              className="w-full text-sm rounded-xl border border-border bg-surface p-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all disabled:opacity-60 resize-none"
+              className="w-full text-sm rounded-xl border border-border bg-surface p-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all disabled:opacity-75 disabled:bg-slate-50 resize-none"
             />
           </div>
 
           <div className="flex items-center justify-between">
             <span className="text-xs text-muted">
-              {answerText.trim().length} ký tự
+              {isAnswered
+                ? "Đã nộp câu trả lời · Chế độ chỉ xem"
+                : `${answerText.trim().length} ký tự`}
             </span>
             <div className="flex items-center gap-2">
-              {!isLocked && (
+              {!isReadOnly && (
                 <Button
                   type="submit"
                   variant="primary"
@@ -164,7 +168,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   disabled={!answerText.trim() || isSubmitting}
                   leftIcon={<Send className="w-3.5 h-3.5" />}
                 >
-                  {isAnswered ? "Chấm lại câu này" : "Gửi câu trả lời"}
+                  Gửi câu trả lời
                 </Button>
               )}
               {(isAnswered || isLocked) && onNext && (

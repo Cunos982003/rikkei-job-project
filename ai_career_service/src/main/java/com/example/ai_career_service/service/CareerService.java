@@ -79,13 +79,19 @@ public class CareerService {
     }
 
     public List<JobRecommendationResponse> getRecommendations(UUID userId, int limit) {
+        return getRecommendations(userId, limit, true);
+    }
+
+    public List<JobRecommendationResponse> getRecommendations(UUID userId, int limit, boolean diverse) {
         RecommendationSnapshot snapshot = dataSource.loadSnapshot(userId);
         Instant now = Instant.now();
         List<ScoredJob> allScored = snapshot.eligibleJobs().stream()
                 .map(job -> new ScoredJob(job, JobMatchScorer.score(snapshot.verifiedSkills(), job.requirements())))
                 .sorted((first, second) -> Double.compare(second.match().score(), first.match().score()))
                 .toList();
-        List<ScoredJob> jobs = selectDiverseTopJobs(allScored, limit);
+        List<ScoredJob> jobs = diverse
+                ? selectDiverseTopJobs(allScored, limit)
+                : allScored.stream().limit(limit).toList();
 
         List<PendingRecommendation> pending = new java.util.ArrayList<>();
         JobRecommendationResponse[] results = new JobRecommendationResponse[jobs.size()];
@@ -161,7 +167,9 @@ public class CareerService {
             recommendation.setInputHash(item.inputHash());
             results[item.index()] = toResponse(repository.save(recommendation), item.match(), item.job());
         }
-        return java.util.Arrays.asList(results);
+        return java.util.Arrays.stream(results)
+                .sorted(java.util.Comparator.comparingDouble(JobRecommendationResponse::score).reversed())
+                .toList();
     }
 
     public double getMatchScore(UUID userId, UUID jobId) {

@@ -19,10 +19,15 @@ export interface JobRecommendation {
   skillGaps: SkillGap[];
 }
 
-export async function fetchRecommendations(limit: number, token: string, signal?: AbortSignal) {
+export async function fetchRecommendations(
+  limit: number,
+  token: string,
+  signal?: AbortSignal,
+  diverse = true
+) {
   const response = await axios.get<JobRecommendation[] | { data?: JobRecommendation[] }>("/me/job-recommendations", {
     baseURL: import.meta.env.VITE_AI_CAREER_BASE_URL || "/ai-career",
-    params: { limit },
+    params: { limit, diverse },
     timeout: 15000,
     headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
     signal,

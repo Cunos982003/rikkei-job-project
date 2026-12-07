@@ -82,8 +82,16 @@ export const InterviewPracticePage: React.FC = () => {
   }
 
   const answeredCount = questions.filter((q: PracticeQuestion) => q.score !== null && q.score !== undefined).length;
+  const firstUnansweredIndex = questions.findIndex(
+    (q: PracticeQuestion) => q.score === null || q.score === undefined
+  );
+  const maxReachableIndex =
+    firstUnansweredIndex === -1 ? Math.max(0, questions.length - 1) : firstUnansweredIndex;
 
   const handleNextQuestion = () => {
+    const currentAnswered =
+      currentQuestion && currentQuestion.score !== null && currentQuestion.score !== undefined;
+    if (!currentAnswered) return;
     if (activeQuestionIndex < questions.length - 1) {
       setActiveQuestionIndex((prev) => prev + 1);
     } else {
@@ -141,16 +149,30 @@ export const InterviewPracticePage: React.FC = () => {
             {questions.map((q: PracticeQuestion, idx: number) => {
               const answered = q.score !== null && q.score !== undefined;
               const isActive = idx === activeQuestionIndex;
+              const isLockedStep = idx > maxReachableIndex;
               return (
                 <button
                   key={q.id}
-                  onClick={() => setActiveQuestionIndex(idx)}
-                  className={`flex-1 min-w-[50px] py-2 px-1 text-xs font-semibold rounded-lg border transition-all text-center select-none cursor-pointer ${
-                    isActive
-                      ? "border-primary bg-primary text-white shadow-xs"
+                  type="button"
+                  disabled={isLockedStep}
+                  onClick={() => {
+                    if (!isLockedStep) setActiveQuestionIndex(idx);
+                  }}
+                  title={
+                    isLockedStep
+                      ? "Vui lòng hoàn thành các câu trước đó"
                       : answered
-                      ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                      : "border-border bg-surface text-muted hover:bg-slate-50"
+                      ? "Xem lại câu trả lời và nhận xét (chỉ đọc)"
+                      : undefined
+                  }
+                  className={`flex-1 min-w-[50px] py-2 px-1 text-xs font-semibold rounded-lg border transition-all text-center select-none ${
+                    isLockedStep
+                      ? "border-border bg-slate-100 text-slate-400 cursor-not-allowed opacity-60"
+                      : isActive
+                      ? "border-primary bg-primary text-white shadow-xs cursor-pointer"
+                      : answered
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/70 cursor-pointer"
+                      : "border-border bg-surface text-muted hover:bg-slate-50 cursor-pointer"
                   }`}
                 >
                   Câu {q.qOrder}

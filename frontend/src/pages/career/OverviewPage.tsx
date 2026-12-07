@@ -8,7 +8,8 @@ import { formatScore, getSkillGaps, useCareerData } from '../../features/career/
 const ScoreChart = lazy(() => import('../../features/career/charts').then((module) => ({ default: module.ScoreChart })))
 
 export function OverviewPage() {
-  const { recommendations, isLoading, isSuccess } = useCareerData()
+  const { recommendations, topJobs, isLoading, isSuccess } = useCareerData()
+  const highlightedJobs = topJobs.length > 0 ? topJobs : recommendations
   const gaps = getSkillGaps(recommendations)
   const missingRequired = new Set(
     gaps.filter((gap) => gap.required && gap.gap > 0).map((gap) => gap.skillName),
@@ -94,7 +95,7 @@ export function OverviewPage() {
             </Link>
           </div>
           <div className="space-y-3">
-            {recommendations.slice(0, 3).map((item) => <RecommendationCard key={item.jobId} item={item} />)}
+            {highlightedJobs.slice(0, 3).map((item) => <RecommendationCard key={item.jobId} item={item} />)}
           </div>
         </>
       )}
