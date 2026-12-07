@@ -39,4 +39,11 @@ public class StaffHrAccountController {
         StaffHrAccountResponse response = companyService.unlockHrAccount(id);
         return ResponseEntity.ok(ApiResponse.success("Mở khóa tài khoản HR thành công", response));
     }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Xóa tài khoản HR", description = "STAFF xóa tài khoản HR.")
+    public ResponseEntity<ApiResponse<Void>> deleteHrAccount(@PathVariable("id") UUID id) {
+        companyService.deleteHrAccount(id);
+        return ResponseEntity.ok(ApiResponse.success("Xóa tài khoản HR thành công", null));
+    }
 }

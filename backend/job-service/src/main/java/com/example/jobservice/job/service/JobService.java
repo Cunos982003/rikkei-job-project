@@ -461,7 +461,6 @@ public class JobService {
     public PageResult<JobResponse> listStaffJobs(String statusStr, UUID companyId, int page, int size) {
         int validPage = Math.max(page, 0);
         int validSize = size > 0 ? Math.min(size, 100) : 10;
-        Pageable pageable = PageRequest.of(validPage, validSize, Sort.by(Sort.Direction.DESC, "createdAt"));
 
         JobStatus statusFilter = null;
         if (statusStr != null && !statusStr.isBlank() && !"ALL".equalsIgnoreCase(statusStr.trim())) {
@@ -471,6 +470,11 @@ public class JobService {
                 throw new BadRequestException("Trạng thái không hợp lệ: " + statusStr);
             }
         }
+
+        Sort sort = (statusFilter == JobStatus.APPROVED || statusFilter == JobStatus.REJECTED)
+                ? Sort.by(Sort.Direction.DESC, "reviewedAt", "updatedAt", "createdAt")
+                : Sort.by(Sort.Direction.DESC, "createdAt");
+        Pageable pageable = PageRequest.of(validPage, validSize, sort);
 
         Page<Job> jobPage;
         if (statusFilter != null && companyId != null) {
