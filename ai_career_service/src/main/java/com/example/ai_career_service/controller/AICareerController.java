@@ -14,10 +14,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/me/job-recommendations")
@@ -30,19 +30,10 @@ public class AICareerController {
     @GetMapping
     public ResponseEntity<ApiResponse<List<JobRecommendationResponse>>> getRecommendations(
             Principal principal,
+            @RequestHeader(name = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(name = "X-User-Role", required = false) String headerRole,
             @RequestParam(name = "limit", defaultValue = "10") @Min(1) @Max(50) int limit) {
-        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated candidate is required");
-        }
-        UUID userId;
-        try {
-            userId = UUID.fromString(principal.getName());
-            if (!userId.toString().equalsIgnoreCase(principal.getName())) {
-                throw new IllegalArgumentException("Invalid UUID format");
-            }
-        } catch (IllegalArgumentException exception) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated candidate ID must be a UUID", exception);
-        }
+        UUID userId = AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole);
         List<JobRecommendationResponse> recommendations = careerService.getRecommendations(userId, limit);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách gợi ý việc làm thành công", recommendations));
     }

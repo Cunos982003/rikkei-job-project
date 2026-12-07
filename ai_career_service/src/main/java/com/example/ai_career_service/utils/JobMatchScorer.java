@@ -22,7 +22,7 @@ public final class JobMatchScorer {
     public static MatchResult score(
             List<RecommendationSnapshot.VerifiedSkill> verifiedSkills,
             List<RecommendationSnapshot.SkillRequirement> requirements) {
-        Map<String, Integer> verifiedIndexes = verifiedIndexes(verifiedSkills);
+        SkillLookup lookup = buildSkillLookup(verifiedSkills);
 
         List<SkillGap> gaps = new ArrayList<>(requirements.size());
         List<BigDecimal> requiredRatios = new ArrayList<>();
@@ -30,7 +30,7 @@ public final class JobMatchScorer {
         boolean belowMinimum = false;
 
         for (RecommendationSnapshot.SkillRequirement requirement : requirements) {
-            Integer verifiedIndex = verifiedIndexes.get(normalize(requirement.name()));
+            Integer verifiedIndex = lookup.findScore(requirement);
             int candidateScore = verifiedIndex == null ? 0 : verifiedIndex;
             int minScore = requirement.requiredIndex();
             int gap = Math.max(0, minScore - candidateScore);
@@ -95,15 +95,41 @@ public final class JobMatchScorer {
         return sum.divide(BigDecimal.valueOf(ratios.size()), DIVISION_SCALE, RoundingMode.HALF_UP);
     }
 
-    static Map<String, Integer> verifiedIndexes(List<RecommendationSnapshot.VerifiedSkill> verifiedSkills) {
-        Map<String, Integer> indexes = new HashMap<>();
+    static SkillLookup buildSkillLookup(List<RecommendationSnapshot.VerifiedSkill> verifiedSkills) {
+        Map<String, Integer> byCode = new HashMap<>();
+        Map<String, Integer> byId = new HashMap<>();
+        Map<String, Integer> byName = new HashMap<>();
         for (RecommendationSnapshot.VerifiedSkill skill : verifiedSkills) {
-            String name = normalize(skill.name());
-            if (indexes.putIfAbsent(name, skill.index()) != null) {
-                throw new IllegalStateException("Duplicate verified skill: " + name);
+            if (skill.skillCode() != null && !skill.skillCode().isBlank()) {
+                byCode.merge(normalize(skill.skillCode()), skill.index(), Math::max);
             }
+            if (skill.skillId() != null && !skill.skillId().isBlank()) {
+                byId.merge(normalize(skill.skillId()), skill.index(), Math::max);
+            }
+            byName.merge(normalize(skill.name()), skill.index(), Math::max);
         }
-        return indexes;
+        return new SkillLookup(byCode, byId, byName);
+    }
+
+    record SkillLookup(
+            Map<String, Integer> byCode,
+            Map<String, Integer> byId,
+            Map<String, Integer> byName) {
+        Integer findScore(RecommendationSnapshot.SkillRequirement req) {
+            if (req.skillCode() != null && !req.skillCode().isBlank()) {
+                Integer score = byCode.get(normalize(req.skillCode()));
+                if (score != null) {
+                    return score;
+                }
+            }
+            if (req.skillId() != null && !req.skillId().isBlank()) {
+                Integer score = byId.get(normalize(req.skillId()));
+                if (score != null) {
+                    return score;
+                }
+            }
+            return byName.get(normalize(req.name()));
+        }
     }
 
     static String normalize(String name) {

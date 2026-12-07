@@ -8,10 +8,14 @@ import com.example.notificationservice.service.NotificationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Map;
 import java.util.UUID;
 
@@ -23,11 +27,14 @@ public class NotificationController {
 
     private final NotificationService notificationService;
 
+    @Value("${app.internal-service-token:}")
+    private String internalServiceToken;
+
     private String resolveUserId(String headerUserId) {
         if (headerUserId != null && !headerUserId.isBlank()) {
             return headerUserId.trim();
         }
-        return "cand-001"; // Fallback default user for local testing if header is missing
+        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực người dùng");
     }
 
     @GetMapping({"", "/me"})
@@ -82,7 +89,15 @@ public class NotificationController {
 
     @PostMapping("/internal/send")
     public ResponseEntity<ApiResponse<NotificationDto>> createNotification(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
             @Valid @RequestBody CreateNotificationRequest request) {
+        if (serviceToken == null || serviceToken.isBlank()
+                || internalServiceToken == null || internalServiceToken.isBlank()
+                || !MessageDigest.isEqual(
+                        serviceToken.trim().getBytes(StandardCharsets.UTF_8),
+                        internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal service token");
+        }
 
         NotificationDto created = notificationService.createNotification(request);
         return ResponseEntity.status(HttpStatus.CREATED)

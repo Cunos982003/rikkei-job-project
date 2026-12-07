@@ -230,9 +230,9 @@ export function CandidateJobDetailPage() {
 
   // 6. Nộp đơn ứng tuyển
   const applyMutation = useMutation({
-    mutationFn: ({ coverLetter }: { coverLetter: string }) => {
+    mutationFn: ({ coverLetter, cvId }: { coverLetter: string; cvId?: string }) => {
       if (!job) throw new Error("Chưa chọn việc làm");
-      return recruitmentApi.applyJob(job.id, { coverLetter: coverLetter || undefined });
+      return recruitmentApi.applyJob(job.id, { cvId, coverLetter: coverLetter || undefined });
     },
     onSuccess: () => {
       toast.success("Nộp đơn ứng tuyển thành công! HR doanh nghiệp sẽ liên hệ với bạn.");
@@ -619,7 +619,7 @@ export function CandidateJobDetailPage() {
         job={job}
         isSubmitting={applyMutation.isPending}
         onClose={() => setIsApplyModalOpen(false)}
-        onSubmit={(_jobId, coverLetter) => applyMutation.mutate({ coverLetter })}
+        onSubmit={(_jobId, coverLetter, cvId) => applyMutation.mutate({ coverLetter, cvId })}
       />
     </div>
   );

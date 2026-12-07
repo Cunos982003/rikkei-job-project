@@ -303,15 +303,18 @@ function DetailModal({
               CV đã nộp
             </p>
             {detail.cvSnapshotUrl ? (
-              <a
-                href={recruitmentApi.getCvSnapshotUrl(detail.id)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+              <button
+                type="button"
+                onClick={() =>
+                  void recruitmentApi
+                    .openCvSnapshot(detail.id)
+                    .catch(() => toast.error("Không thể mở bản CV đã nộp"))
+                }
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline cursor-pointer"
               >
                 <FileText className="h-3.5 w-3.5" />
                 Xem bản CV đã nộp
-              </a>
+              </button>
             ) : (
               <span className="text-xs text-muted italic">Chưa có bản snapshot CV đính kèm</span>
             )}

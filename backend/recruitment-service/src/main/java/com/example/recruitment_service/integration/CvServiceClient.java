@@ -28,7 +28,7 @@ public class CvServiceClient {
     @Autowired
     public CvServiceClient(
             @Value("${app.integrations.profile-service-url}") String baseUrl,
-            @Value("${app.integrations.cv-pdf-path:/api/v1/cvs/{cvId}/pdf}") String cvPdfPath,
+            @Value("${app.integrations.cv-pdf-path:/api/v1/profiles/me/cvs/{cvId}/pdf}") String cvPdfPath,
             @Value("${app.cv.max-pdf-bytes:10485760}") int maxPdfBytes,
             UpstreamResilienceSupport resilience) {
         this(baseUrl, cvPdfPath, maxPdfBytes, UpstreamResilienceSupport.defaultRestClientBuilder(), resilience);

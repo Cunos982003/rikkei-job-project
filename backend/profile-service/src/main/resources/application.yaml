@@ -35,8 +35,8 @@ spring:
   mail:
     host: ${SPRING_MAIL_HOST:smtp.gmail.com}
     port: ${SPRING_MAIL_PORT:587}
-    username: ${SPRING_MAIL_USERNAME:haikhac23122004@gmail.com}
-    password: ${SPRING_MAIL_PASSWORD:ipqlsxoxdwismvdq}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
     properties:
       mail:
         smtp:
@@ -44,8 +44,6 @@ spring:
           starttls:
             enable: true
             required: true
-          ssl:
-            trust: "*"
           connectiontimeout: 10000
           timeout: 10000
           writetimeout: 10000
@@ -54,6 +52,8 @@ app:
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:28800}
+  internal:
+    service-token: ${INTERNAL_SERVICE_TOKEN:}
   sync:
     nightly-cron: ${APP_SYNC_NIGHTLY_CRON:0 0 1 * * ?}
     nightly-enabled: ${APP_SYNC_NIGHTLY_ENABLED:true}
@@ -64,7 +64,7 @@ app:
     timeout-seconds: ${LMS_TIMEOUT_SECONDS:5}
     max-retries: ${LMS_MAX_RETRIES:2}
   mail:
-    from: ${MAIL_FROM:haikhac23122004@gmail.com}
+    from: ${MAIL_FROM:noreply@rikkeijobs.local}
   minio:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
     access-key: ${MINIO_ACCESS_KEY:minioadmin}

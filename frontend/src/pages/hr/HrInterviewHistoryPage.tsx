@@ -75,7 +75,7 @@ const RECORDING_META: Record<
   },
   NONE: {
     label: "Chưa có video",
-    className: "bg-white/5 text-slate-400 border-white/10",
+    className: "bg-slate-100 text-slate-600 border-slate-200 dark:bg-white/5 dark:text-slate-400 dark:border-white/10",
   },
 };
 
@@ -188,7 +188,7 @@ export function HrInterviewHistoryPage() {
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-6 pb-12 dark:bg-slate-950 dark:text-slate-100">
       {/* Page Header */}
       <div className="border-b border-border pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -217,43 +217,43 @@ export function HrInterviewHistoryPage() {
       {/* Main Dark Container */}
       <section
         aria-label="Danh sách lịch sử phỏng vấn"
-        className="rounded-2xl bg-[#0f1115] border border-white/10 p-3.5 sm:p-5 space-y-4 text-slate-100 shadow-lg"
+        className="rounded-2xl bg-surface border border-border p-3.5 sm:p-5 space-y-4 text-foreground shadow-lg dark:bg-[#0f1115] dark:border-white/10 dark:text-slate-100"
       >
         {/* Summary Stats */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl bg-[#16181d] border border-white/10 px-4 py-3">
-            <div className="text-xs text-slate-400">Tổng buổi phỏng vấn</div>
-            <div className="mt-1 text-2xl font-bold text-white">{stats.ALL}</div>
+          <div className="rounded-xl bg-slate-50 border border-border px-4 py-3 dark:bg-[#16181d] dark:border-white/10">
+            <div className="text-xs text-muted">Tổng buổi phỏng vấn</div>
+            <div className="mt-1 text-2xl font-bold text-foreground dark:text-white">{stats.ALL}</div>
           </div>
-          <div className="rounded-xl bg-[#16181d] border border-emerald-500/20 px-4 py-3">
-            <div className="text-xs text-emerald-300/80 flex items-center gap-1.5">
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 dark:bg-[#16181d] dark:border-emerald-500/20">
+            <div className="text-xs text-emerald-700 flex items-center gap-1.5 dark:text-emerald-300/80">
               <Film className="h-3.5 w-3.5" />
               Đã có video ghi hình
             </div>
-            <div className="mt-1 text-2xl font-bold text-emerald-300">
+            <div className="mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-300">
               {stats.WITH_VIDEO}
             </div>
           </div>
-          <div className="rounded-xl bg-[#16181d] border border-white/10 px-4 py-3">
-            <div className="text-xs text-slate-400 flex items-center gap-1.5">
+          <div className="rounded-xl bg-slate-50 border border-border px-4 py-3 dark:bg-[#16181d] dark:border-white/10">
+            <div className="text-xs text-muted flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
               Đạt (PASS)
             </div>
-            <div className="mt-1 text-2xl font-bold text-white">{stats.PASS}</div>
+            <div className="mt-1 text-2xl font-bold text-foreground dark:text-white">{stats.PASS}</div>
           </div>
-          <div className="rounded-xl bg-[#16181d] border border-white/10 px-4 py-3">
-            <div className="text-xs text-slate-400 flex items-center gap-1.5">
+          <div className="rounded-xl bg-slate-50 border border-border px-4 py-3 dark:bg-[#16181d] dark:border-white/10">
+            <div className="text-xs text-muted flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5 text-amber-400" />
               Chờ đánh giá
             </div>
-            <div className="mt-1 text-2xl font-bold text-white">
+            <div className="mt-1 text-2xl font-bold text-foreground dark:text-white">
               {stats.PENDING}
             </div>
           </div>
         </div>
 
         {/* Search & Actions Toolbar */}
-        <div className="rounded-2xl bg-[#16181d] border border-white/10 px-3.5 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="rounded-2xl bg-slate-50 border border-border px-3.5 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 dark:bg-[#16181d] dark:border-white/10">
           <div className="relative flex-1 max-w-md">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -261,7 +261,7 @@ export function HrInterviewHistoryPage() {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Tìm theo email ứng viên, vị trí, vòng, nhận xét..."
-              className="w-full h-9 pl-9 pr-3 rounded-xl bg-[#0f1115] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-primary/60"
+              className="w-full h-9 pl-9 pr-3 rounded-xl bg-surface border border-border text-sm text-foreground placeholder:text-muted focus:outline-none focus:border-primary/60 dark:bg-[#0f1115] dark:border-white/10 dark:text-white dark:placeholder:text-slate-500"
             />
           </div>
 
@@ -272,7 +272,7 @@ export function HrInterviewHistoryPage() {
               className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-colors ${
                 onlyWithVideo
                   ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-200"
-                  : "bg-[#0f1115] border-white/10 text-slate-300 hover:bg-white/5"
+                  : "bg-surface border-border text-muted hover:bg-slate-100 dark:bg-[#0f1115] dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5"
               }`}
             >
               <Video className="h-3.5 w-3.5" />
@@ -307,13 +307,13 @@ export function HrInterviewHistoryPage() {
                 className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
                   active
                     ? "bg-primary text-white border-primary"
-                    : "bg-[#16181d] text-slate-300 border-white/10 hover:bg-white/5"
+                    : "bg-surface text-muted border-border hover:bg-slate-100 dark:bg-[#16181d] dark:text-slate-300 dark:border-white/10 dark:hover:bg-white/5"
                 }`}
               >
                 <span>{tab.label}</span>
                 <span
                   className={`px-1.5 py-0.5 rounded-md text-[10px] ${
-                    active ? "bg-white/20 text-white" : "bg-white/10 text-slate-300"
+                    active ? "bg-white/20 text-white" : "bg-slate-200 text-muted dark:bg-white/10 dark:text-slate-300"
                   }`}
                 >
                   {count}
@@ -327,7 +327,7 @@ export function HrInterviewHistoryPage() {
         {isLoading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-32 w-full rounded-2xl bg-white/5" />
+              <Skeleton key={idx} className="h-32 w-full rounded-2xl bg-slate-100 dark:bg-white/5" />
             ))}
           </div>
         ) : isError ? (
@@ -340,12 +340,12 @@ export function HrInterviewHistoryPage() {
             </Button>
           </div>
         ) : filteredItems.length === 0 ? (
-          <div className="rounded-2xl border border-white/10 bg-[#16181d] p-10 text-center space-y-2">
-            <Film className="h-10 w-10 mx-auto text-slate-500" />
-            <p className="text-sm font-semibold text-white">
+          <div className="rounded-2xl border border-border bg-surface p-10 text-center space-y-2 dark:border-white/10 dark:bg-[#16181d]">
+            <Film className="h-10 w-10 mx-auto text-muted dark:text-slate-500" />
+            <p className="text-sm font-semibold text-foreground dark:text-white">
               Chưa có buổi phỏng vấn nào phù hợp bộ lọc
             </p>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted dark:text-slate-400">
               Các buổi phỏng vấn đã hoàn thành hoặc có bản ghi hình sẽ xuất hiện tại đây.
             </p>
           </div>
@@ -372,12 +372,12 @@ export function HrInterviewHistoryPage() {
               return (
                 <article
                   key={item.scheduleId}
-                  className="rounded-2xl bg-[#16181d] border border-white/10 p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:border-white/20 transition-colors"
+                  className="rounded-2xl bg-surface border border-border p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:border-primary/30 transition-colors dark:bg-[#16181d] dark:border-white/10 dark:hover:border-white/20"
                 >
                   <div className="min-w-0 space-y-2">
                     {/* Top row: Candidate + Badges */}
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-sm font-bold text-white">
+                      <span className="inline-flex items-center gap-1.5 text-sm font-bold text-foreground dark:text-white">
                         <Mail className="h-4 w-4 text-primary shrink-0" />
                         {item.candidateEmail ||
                           `Ứng viên #${item.candidateId.substring(0, 8)}`}
@@ -412,17 +412,17 @@ export function HrInterviewHistoryPage() {
                     </div>
 
                     {/* Middle row: Job + Date + Interviewer */}
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
-                      <span className="font-medium text-slate-200">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted dark:text-slate-300">
+                      <span className="font-medium text-foreground dark:text-slate-200">
                         {jobTitle}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-slate-400">
+                      <span className="inline-flex items-center gap-1 text-muted dark:text-slate-400">
                         <Calendar className="h-3.5 w-3.5" />
                         {dateLabel} ({formatTime(item.startAt)} -{" "}
                         {formatTime(item.endAt)})
                       </span>
                       {item.interviewerEmail && (
-                        <span className="inline-flex items-center gap-1 text-slate-400">
+                        <span className="inline-flex items-center gap-1 text-muted dark:text-slate-400">
                           <UserCheck className="h-3.5 w-3.5" />
                           {item.interviewerEmail}
                         </span>
@@ -431,8 +431,8 @@ export function HrInterviewHistoryPage() {
 
                     {/* Note if any */}
                     {item.roundNote && (
-                      <div className="flex items-start gap-1.5 text-xs text-slate-300 bg-[#0f1115] border border-white/5 rounded-xl px-3 py-2">
-                        <FileText className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />
+                      <div className="flex items-start gap-1.5 text-xs text-foreground bg-slate-50 border border-border rounded-xl px-3 py-2 dark:text-slate-300 dark:bg-[#0f1115] dark:border-white/5">
+                        <FileText className="h-3.5 w-3.5 text-muted shrink-0 mt-0.5 dark:text-slate-400" />
                         <span className="line-clamp-2">{item.roundNote}</span>
                       </div>
                     )}

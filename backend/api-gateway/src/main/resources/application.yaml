@@ -126,7 +126,7 @@ spring:
             - id: recruitment
               uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
               predicates:
-                - Path=/api/v1/jobs/*/recruit,/api/v1/jobs/*/board,/api/v1/me/recruitments,/api/v1/me/recruitments/**,/api/v1/recruitments/**,/api/v1/staff/recruitments/**,/api/v1/staff/applications/**,/api/v1/applications,/api/v1/applications/**,/api/v1/rounds/**,/api/v1/interviews/**,/api/v1/me/interviews,/api/v1/me/interviews/**,/api/v1/companies/me/interviews,/api/v1/companies/me/interview-invitations,/api/v1/companies/me/interview-history,/api/v1/hr/applications,/api/v1/hr/applications/**,/api/v1/me/offers,/api/v1/me/offers/**,/api/v1/me/employment-records
+                - Path=/api/v1/jobs/*/recruit,/api/v1/jobs/*/apply,/api/v1/jobs/*/board,/api/v1/me/recruitments,/api/v1/me/recruitments/**,/api/v1/recruitments/**,/api/v1/staff/recruitments/**,/api/v1/staff/applications/**,/api/v1/applications,/api/v1/applications/**,/api/v1/rounds/**,/api/v1/interviews/**,/api/v1/me/interviews,/api/v1/me/interviews/**,/api/v1/companies/me/interviews,/api/v1/companies/me/interview-invitations,/api/v1/companies/me/interview-history,/api/v1/hr/applications,/api/v1/hr/applications/**,/api/v1/me/offers,/api/v1/me/offers/**,/api/v1/me/employment-records
               filters: *cors-response-filters
             - id: profile-skills
               uri: ${GATEWAY_PROFILE_URL:http://localhost:8082}
@@ -157,11 +157,6 @@ spring:
                 - RemoveResponseHeader=Access-Control-Allow-Methods
                 - RemoveResponseHeader=Access-Control-Allow-Headers
                 - RemoveResponseHeader=Access-Control-Max-Age
-            - id: job-jobs
-              uri: ${GATEWAY_JOB_URL:http://localhost:8085}
-              predicates:
-                - Path=/api/v1/jobs/**,/jobs/**
-              filters: *cors-response-filters
             - id: ai-career
               uri: ${GATEWAY_AI_URL:http://localhost:8090}
               predicates:
@@ -176,6 +171,7 @@ spring:
                 - RemoveResponseHeader=Access-Control-Max-Age
             - id: learning
               uri: ${GATEWAY_LEARNING_URL:http://localhost:8089}
+              order: -1
               predicates:
                 - Path=/api/v1/learning/**,/api/v1/staff/upskilling,/api/v1/staff/upskilling/**,/staff/upskilling,/staff/upskilling/**,/api/v1/me/target,/api/v1/me/gap-analysis,/api/v1/me/course-suggestions,/api/v1/me/enrollments/**,/api/v1/me/learning-path,/api/v1/me/learning-path/**,/me/target,/me/gap-analysis,/me/course-suggestions,/me/enrollments/**,/me/learning-path,/me/learning-path/**
               filters: *cors-response-filters

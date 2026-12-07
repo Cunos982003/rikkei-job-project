@@ -15,10 +15,14 @@ public record RecommendationSnapshot(
         eligibleJobs = List.copyOf(eligibleJobs);
     }
 
-    public record VerifiedSkill(String name, int index) {
+    public record VerifiedSkill(String skillCode, String skillId, String name, int index) {
         public VerifiedSkill {
             requireSkillName(name);
             requireIndex(index);
+        }
+
+        public VerifiedSkill(String name, int index) {
+            this(null, null, name, index);
         }
     }
 
@@ -42,11 +46,20 @@ public record RecommendationSnapshot(
         }
     }
 
-    public record SkillRequirement(String name, int requiredIndex, RequirementType type) {
+    public record SkillRequirement(
+            String skillCode,
+            String skillId,
+            String name,
+            int requiredIndex,
+            RequirementType type) {
         public SkillRequirement {
             requireSkillName(name);
             requireIndex(requiredIndex);
             type = Objects.requireNonNull(type, "type");
+        }
+
+        public SkillRequirement(String name, int requiredIndex, RequirementType type) {
+            this(null, null, name, requiredIndex, type);
         }
     }
 

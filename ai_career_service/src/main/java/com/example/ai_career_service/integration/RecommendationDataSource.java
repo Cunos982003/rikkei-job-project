@@ -1,5 +1,6 @@
 package com.example.ai_career_service.integration;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -13,4 +14,8 @@ import java.util.UUID;
 public interface RecommendationDataSource {
 
     RecommendationSnapshot loadSnapshot(UUID userId);
+
+    default Optional<Double> fetchAuthoritativeMatchScore(UUID userId, UUID jobId) {
+        return Optional.empty();
+    }
 }

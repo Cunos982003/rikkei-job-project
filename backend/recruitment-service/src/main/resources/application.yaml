@@ -50,7 +50,7 @@ app:
     job-service-url: ${JOB_SERVICE_URL:http://localhost:8085}
     job-details-path: ${JOB_DETAILS_PATH:/jobs/{jobId}}
     profile-service-url: ${PROFILE_SERVICE_URL:http://localhost:8082}
-    cv-pdf-path: ${CV_PDF_PATH:/api/v1/cvs/{cvId}/pdf}
+    cv-pdf-path: ${CV_PDF_PATH:/api/v1/profiles/me/cvs/{cvId}/pdf}
     ai-career-service-url: ${AI_CAREER_SERVICE_URL:http://localhost:8090}
     internal-service-token: ${INTERNAL_SERVICE_TOKEN:}
     meet-service-url: ${MEET_SERVICE_URL:http://localhost:9000}

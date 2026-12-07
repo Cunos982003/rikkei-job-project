@@ -235,9 +235,12 @@ export const CandidateJobsPage: React.FC = () => {
   });
 
   const applyMutation = useMutation({
-    mutationFn: (coverLetter?: string) => {
+    mutationFn: ({ coverLetter, cvId }: { coverLetter?: string; cvId?: string }) => {
       if (!applyJob) throw new Error("Missing job");
-      return recruitmentApi.applyJob(applyJob.id, { coverLetter });
+      return recruitmentApi.applyJob(applyJob.id, {
+        cvId,
+        coverLetter: coverLetter || undefined,
+      });
     },
     onSuccess: () => {
       toast.success("Ứng tuyển thành công!");
@@ -445,7 +448,7 @@ export const CandidateJobsPage: React.FC = () => {
           isOpen={Boolean(applyJob)}
           onClose={() => setApplyJob(null)}
           isSubmitting={applyMutation.isPending}
-          onSubmit={(coverLetter) => applyMutation.mutate(coverLetter)}
+          onSubmit={(_jobId, coverLetter, cvId) => applyMutation.mutate({ coverLetter, cvId })}
         />
       )}
     </div>

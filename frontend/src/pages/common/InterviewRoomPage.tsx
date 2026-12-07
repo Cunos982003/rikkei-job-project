@@ -86,10 +86,14 @@ export function InterviewRoomPage() {
 
   const recruitmentDetail = recruitmentRes?.data ?? null;
 
+  const evalSyncedRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!recruitmentDetail || !access) return;
+    if (evalSyncedRef.current === access.roundId) return;
     const currentRound = recruitmentDetail.rounds?.find((r) => r.id === access.roundId);
     if (currentRound) {
+      evalSyncedRef.current = access.roundId;
       setEvalResult(currentRound.result);
       setEvalScore(currentRound.score !== null && currentRound.score !== undefined ? String(currentRound.score) : "");
       setEvalNote(currentRound.note ?? "");
@@ -109,6 +113,8 @@ export function InterviewRoomPage() {
     camOn: room.camOn,
     screenSharing: room.screenSharing,
     remotePeers: room.remotePeers,
+    chatMessages: room.chatMessages,
+    selfPeerId: room.selfPeerId,
     onRecordingStateChange: room.sendRecordingState,
   });
 
@@ -181,6 +187,15 @@ export function InterviewRoomPage() {
     if (!chatInput.trim()) return;
     room.sendChatMessage(chatInput);
     setChatInput("");
+  };
+
+  const handleStopAndFinalizeRecording = async () => {
+    const result = await recorder.finalizeAndMerge();
+    if (result?.recordingStatus === "READY") {
+      void queryClient.invalidateQueries({ queryKey: ["company-interviews"] });
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
+      void queryClient.invalidateQueries({ queryKey: ["interview-room-access", scheduleId] });
+    }
   };
 
   const handleLeave = async () => {
@@ -536,15 +551,18 @@ export function InterviewRoomPage() {
                         </td>
                         <td className="px-6 py-3.5 text-right">
                           {recruitmentDetail?.cvSnapshotUrl ? (
-                            <a
-                              href={recruitmentApi.getCvSnapshotUrl(access.recruitmentId)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20"
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void recruitmentApi
+                                  .openCvSnapshot(access.recruitmentId)
+                                  .catch(() => toast.error("Không thể mở snapshot CV"))
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
                             >
                               <FileText className="h-3 w-3 text-[#f05123]" />
                               Xem CV
-                            </a>
+                            </button>
                           ) : (
                             <span className="text-white/40">—</span>
                           )}
@@ -867,16 +885,19 @@ export function InterviewRoomPage() {
                   )}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {recruitmentDetail?.cvSnapshotUrl && (
-                      <a
-                        href={recruitmentApi.getCvSnapshotUrl(access.recruitmentId)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void recruitmentApi
+                            .openCvSnapshot(access.recruitmentId)
+                            .catch(() => toast.error("Không thể mở snapshot CV"))
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
                       >
                         <FileText className="h-3.5 w-3.5 text-[#f05123]" />
                         Xem CV PDF
                         <ExternalLink className="h-3 w-3" />
-                      </a>
+                      </button>
                     )}
                     <a
                       href={`/hr/applications/${access.recruitmentId}`}
@@ -1073,7 +1094,7 @@ export function InterviewRoomPage() {
                             })}
                           </span>
                           <div
-                            className={`max-w-[85%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                            className={`max-w-[85%] min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl px-3 py-2 text-xs leading-relaxed ${
                               isMine ? "bg-[#f05123] text-white" : "bg-white/10 text-white/90"
                             }`}
                           >
@@ -1085,17 +1106,26 @@ export function InterviewRoomPage() {
                   )}
                 </div>
 
-                <form onSubmit={handleSendChat} className="flex gap-2 border-t border-white/10 p-3">
-                  <input
-                    type="text"
+                <form onSubmit={handleSendChat} className="flex items-end gap-2 border-t border-white/10 p-3">
+                  <textarea
+                    rows={1}
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        if (chatInput.trim()) {
+                          room.sendChatMessage(chatInput);
+                          setChatInput("");
+                        }
+                      }
+                    }}
                     placeholder="Nhập tin nhắn..."
-                    className="flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs text-white placeholder:text-white/40 focus:border-[#f05123] focus:outline-none"
+                    className="max-h-24 min-w-0 flex-1 resize-none overflow-y-auto rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs leading-relaxed text-white placeholder:text-white/40 focus:border-[#f05123] focus:outline-none"
                   />
                   <button
                     type="submit"
-                    className="rounded-xl bg-[#f05123] px-3 py-2 text-white transition hover:bg-[#d9451b]"
+                    className="shrink-0 rounded-xl bg-[#f05123] px-3 py-2 text-white transition hover:bg-[#d9451b]"
                   >
                     <Send className="h-4 w-4" />
                   </button>
@@ -1168,11 +1198,11 @@ export function InterviewRoomPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void recorder.stopCurrentSegment()}
+                  onClick={() => void handleStopAndFinalizeRecording()}
                   className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-white/15"
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
-                  Lưu đoạn ({recorder.segmentCount})
+                  Dừng ghi ({recorder.segmentCount})
                 </button>
               </>
             ) : recorder.recorderState === "paused" ? (
@@ -1187,11 +1217,11 @@ export function InterviewRoomPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void recorder.stopCurrentSegment()}
+                  onClick={() => void handleStopAndFinalizeRecording()}
                   className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-white/15"
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
-                  Lưu đoạn ({recorder.segmentCount})
+                  Dừng ghi ({recorder.segmentCount})
                 </button>
               </>
             ) : (

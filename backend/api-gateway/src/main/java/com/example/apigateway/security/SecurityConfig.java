@@ -51,6 +51,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/v1/profiles/me/internships",
                                 "/api/services/profile/api/v1/profiles/me/internships").denyAll()
+                        .requestMatchers(
+                                "/api/v1/*/internal/**",
+                                "/api/services/*/api/v1/*/internal/**").denyAll()
                         // Public Auth APIs
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/sso", "/api/v1/auth/login",
                                 "/api/v1/auth/hr/login", "/api/v1/auth/forgot-password",
@@ -74,6 +77,7 @@ public class SecurityConfig {
                                 "/api/v1/learning/target-positions", "/api/v1/learning/target-positions/**",
                                 "/api/v1/files/**",
                                 "/api/v1/profiles/public/**",
+                                "/api/v1/interviews/*/recording",
                                 "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwt, UsernamePasswordAuthenticationFilter.class)

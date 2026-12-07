@@ -98,6 +98,8 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS:-false}
       MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM in .env.prod}
       RESET_PASSWORD_URL: ${RESET_PASSWORD_URL:?Set RESET_PASSWORD_URL in .env.prod}
+      MAIL_SIMULATE_LOCAL: ${MAIL_SIMULATE_LOCAL:-false}
+      EMAIL_ENABLED: ${EMAIL_ENABLED:-true}
       MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
       SPRING_FLYWAY_ENABLED: "true"
     depends_on:
@@ -175,6 +177,7 @@ services:
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:?Set APP_CORS_ALLOWED_ORIGINS in .env.prod}
       AUTH_BASE_URL: ${AUTH_BASE_URL:-http://auth-service:8081}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
     volumes:
       - job-uploads:/app/uploads/logos
     depends_on:
@@ -311,6 +314,8 @@ services:
     image: ghcr.io/cunos982003/rikkei-job-project-ai-career-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT:-http://tempo:4318/v1/traces}
       AI_DATABASE_URL: ${AI_DATABASE_URL:-jdbc:postgresql://postgres:5432/ai_db}
       AI_DATABASE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       AI_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
@@ -326,8 +331,8 @@ services:
       AI_OPENAI_ENDPOINT: ${AI_OPENAI_ENDPOINT:-https://api.openai.com/v1/chat/completions}
       AI_OPENAI_MODEL: ${AI_OPENAI_MODEL:-gpt-4o-mini}
       AI_GEMINI_API_KEY: ${AI_GEMINI_API_KEY:-${AI_PROVIDER_API_KEY:-}}
-      AI_GEMINI_ENDPOINT: ${AI_GEMINI_ENDPOINT:-https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent}
-      AI_GEMINI_MODEL: ${AI_GEMINI_MODEL:-gemini-3.8-flash}
+      AI_GEMINI_ENDPOINT: ${AI_GEMINI_ENDPOINT:-https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent}
+      AI_GEMINI_MODEL: ${AI_GEMINI_MODEL:-gemini-2.0-flash}
       AI_CLAUDE_API_KEY: ${AI_CLAUDE_API_KEY:-${AI_PROVIDER_API_KEY:-}}
       AI_CLAUDE_ENDPOINT: ${AI_CLAUDE_ENDPOINT:-https://api.anthropic.com/v1/messages}
       AI_CLAUDE_MODEL: ${AI_CLAUDE_MODEL:-claude-3-5-haiku-latest}

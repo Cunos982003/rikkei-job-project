@@ -30,14 +30,42 @@ public class MatchController {
     private final MatchService matchService;
     private final MatchScoreRepository matchScoreRepository;
     private final String internalServiceKey;
+    private final String internalServiceToken;
 
     public MatchController(
             MatchService matchService,
             MatchScoreRepository matchScoreRepository,
-            @Value("${app.internal.service-key:${LMS_SERVICE_KEY:dev-key}}") String internalServiceKey) {
+            @Value("${app.internal.service-key:${LMS_SERVICE_KEY:dev-key}}") String internalServiceKey,
+            @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.matchService = matchService;
         this.matchScoreRepository = matchScoreRepository;
         this.internalServiceKey = internalServiceKey != null ? internalServiceKey : "dev-key";
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken : "";
+    }
+
+    @Operation(summary = "Xem điểm khớp của ứng viên với tin tuyển dụng (Internal)",
+            description = "Dùng cho các microservice nội bộ (ai-career-service) lấy điểm khớp chuẩn từ MatchService")
+    @GetMapping("/internal/{id}/match/{userId}")
+    public ResponseEntity<ApiResponse<MatchResultResponse>> matchCandidateInternal(
+            @PathVariable("id") UUID id,
+            @PathVariable("userId") UUID userId,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken,
+            @RequestHeader(value = "X-Service-Key", required = false) String serviceKey) {
+        boolean validToken = !internalServiceToken.isBlank()
+                && requestToken != null
+                && MessageDigest.isEqual(
+                        internalServiceToken.getBytes(StandardCharsets.UTF_8),
+                        requestToken.getBytes(StandardCharsets.UTF_8));
+        boolean validKey = serviceKey != null
+                && MessageDigest.isEqual(
+                        internalServiceKey.getBytes(StandardCharsets.UTF_8),
+                        serviceKey.getBytes(StandardCharsets.UTF_8));
+        if (!validToken && !validKey) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ", null));
+        }
+        MatchResultResponse response = matchService.computeMatch(id, userId, null);
+        return ResponseEntity.ok(ApiResponse.success("Lấy điểm khớp kỹ năng thành công", response));
     }
 
     @Operation(summary = "Xem điểm khớp của chính mình với tin tuyển dụng (CANDIDATE)",

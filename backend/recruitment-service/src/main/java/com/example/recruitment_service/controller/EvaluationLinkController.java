@@ -7,6 +7,8 @@ import com.example.recruitment_service.exception.UnauthorizedException;
 import com.example.recruitment_service.service.EvaluationLinkService;
 
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -32,7 +34,10 @@ public class EvaluationLinkController {
             @RequestHeader(value = "X-Service-Key", required = false) String serviceKey,
             @Valid @RequestBody CreateEvaluationLinkRequest request) {
 
-        if (serviceKey == null || !serviceKey.equals(expectedServiceKey)) {
+        if (serviceKey == null || expectedServiceKey == null
+                || !MessageDigest.isEqual(
+                        serviceKey.getBytes(StandardCharsets.UTF_8),
+                        expectedServiceKey.getBytes(StandardCharsets.UTF_8))) {
             throw new UnauthorizedException("X-Service-Key không hợp lệ");
         }
 

@@ -15,29 +15,49 @@ public class RestAuthHrClient implements AuthHrClient {
     private static final Logger log = LoggerFactory.getLogger(RestAuthHrClient.class);
 
     private final RestClient restClient;
+    private final String internalServiceToken;
 
     @Autowired
     public RestAuthHrClient(
             @Value("${app.integrations.auth-service-url:${AUTH_SERVICE_URL:http://localhost:8081}}")
-            String authServiceUrl) {
-        this(RestClient.builder().baseUrl(authServiceUrl).build());
+            String authServiceUrl,
+            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}")
+            String internalServiceToken) {
+        this(RestClient.builder().baseUrl(authServiceUrl).build(), internalServiceToken);
     }
 
     RestAuthHrClient(RestClient restClient) {
+        this(restClient, "");
+    }
+
+    RestAuthHrClient(RestClient restClient, String internalServiceToken) {
         this.restClient = restClient;
+        this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
     @Override
     public List<UUID> findActiveHrUserIdsByCompany(UUID companyId) {
+        return findActiveHrAccountsByCompany(companyId).stream()
+                .map(HrAccount::id)
+                .distinct()
+                .toList();
+    }
+
+    @Override
+    public List<HrAccount> findActiveHrAccountsByCompany(UUID companyId) {
         if (companyId == null) {
             return List.of();
         }
         try {
-            HrAccountsEnvelope envelope = restClient.get()
+            RestClient.RequestHeadersSpec<?> spec = restClient.get()
                     .uri(uriBuilder -> uriBuilder
                             .path("/api/v1/auth/internal/hr-accounts")
                             .queryParam("companyId", companyId)
-                            .build())
+                            .build());
+            if (!internalServiceToken.isBlank()) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            HrAccountsEnvelope envelope = spec
                     .retrieve()
                     .body(HrAccountsEnvelope.class);
             if (envelope == null || envelope.data() == null) {
@@ -45,8 +65,7 @@ public class RestAuthHrClient implements AuthHrClient {
             }
             return envelope.data().stream()
                     .filter(item -> item.id() != null && !"LOCKED".equalsIgnoreCase(item.status()))
-                    .map(HrAccountItem::id)
-                    .distinct()
+                    .map(item -> new HrAccount(item.id(), item.email()))
                     .toList();
         } catch (Exception ex) {
             log.warn("Failed to look up HR accounts for companyId={}: {}", companyId, ex.getMessage());
@@ -57,6 +76,6 @@ public class RestAuthHrClient implements AuthHrClient {
     private record HrAccountsEnvelope(Boolean success, List<HrAccountItem> data) {
     }
 
-    private record HrAccountItem(UUID id, String status) {
+    private record HrAccountItem(UUID id, String email, String status) {
     }
 }

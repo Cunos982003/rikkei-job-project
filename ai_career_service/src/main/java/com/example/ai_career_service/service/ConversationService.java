@@ -265,7 +265,7 @@ public class ConversationService {
                             .data(Map.of("message", "Không thể tạo phản hồi lúc này. Vui lòng thử lại."), MediaType.APPLICATION_JSON));
                 } catch (IOException ignored) {
                 }
-                emitter.completeWithError(ex);
+                emitter.complete();
             }
         });
         return emitter;
@@ -302,7 +302,13 @@ public class ConversationService {
                     .append(msg.getContent())
                     .append("\n");
         }
-        userPrompt.append("\nHãy trả lời câu hỏi mới nhất của ứng viên: ").append(latestUserContent);
+        boolean lastIsSameUserMessage = !recentAsc.isEmpty()
+                && recentAsc.get(recentAsc.size() - 1).getRole() == MessageRole.USER
+                && latestUserContent != null
+                && latestUserContent.equals(recentAsc.get(recentAsc.size() - 1).getContent());
+        if (!lastIsSameUserMessage && latestUserContent != null && !latestUserContent.isBlank()) {
+            userPrompt.append("\nHãy trả lời câu hỏi mới nhất của ứng viên: ").append(latestUserContent);
+        }
         if (hasPriorAssistantReply) {
             userPrompt.append("\n(Lưu ý: Cuộc hội thoại đã bắt đầu trước đó, KHÔNG chào lại hay tự giới thiệu lại bản thân; hãy đi thẳng vào câu trả lời.)");
         } else {

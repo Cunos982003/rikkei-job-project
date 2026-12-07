@@ -76,6 +76,7 @@ export const CareerAssistantPage: React.FC = () => {
   const shouldAutoScrollRef = useRef(true);
   const inputRef = useRef(input);
   const autoSubmittedQuestionRef = useRef<string | null>(null);
+  const startedInterviewQuestionsRef = useRef<Set<string>>(new Set());
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeConvId) || null,
@@ -123,6 +124,40 @@ export const CareerAssistantPage: React.FC = () => {
       setInterviewRemainingSeconds(null);
     }
   }, [activeConversation?.mode, activeConversation?.practiceId, refreshActivePractice]);
+
+  useEffect(() => {
+    const practiceId = activePractice?.id;
+    const questionId = activeInterviewQuestion?.id;
+    if (
+      !practiceId ||
+      !questionId ||
+      isStreaming ||
+      activeInterviewQuestion.startedAt ||
+      startedInterviewQuestionsRef.current.has(questionId)
+    ) {
+      return;
+    }
+    startedInterviewQuestionsRef.current.add(questionId);
+    void interviewPracticeApi
+      .startQuestion(practiceId, questionId)
+      .then((res) => {
+        const updated = res.data;
+        if (!updated) return;
+        setActivePractice((prev) =>
+          prev && prev.id === practiceId
+            ? {
+                ...prev,
+                questions: (prev.questions || []).map((q) =>
+                  q.id === updated.id ? { ...q, startedAt: updated.startedAt, deadlineAt: updated.deadlineAt } : q
+                ),
+              }
+            : prev
+        );
+      })
+      .catch(() => {
+        startedInterviewQuestionsRef.current.delete(questionId);
+      });
+  }, [activePractice?.id, activeInterviewQuestion, isStreaming]);
 
   // Load approved jobs for the Interview Practice tab
   const { data: jobsRes, isLoading: isJobsLoading } = useQuery({
@@ -315,10 +350,15 @@ export const CareerAssistantPage: React.FC = () => {
     setIsStreaming(false);
   };
 
+  const isInterviewTab = sidebarTab === "INTERVIEW";
+  const isInterviewMode = activeConversation?.mode === "INTERVIEW";
+  const isInterviewWaitingStart = isInterviewTab && !isInterviewMode;
+  const isInterviewDone = isInterviewMode && activePractice?.status === "DONE";
+
   const handleSend = useCallback(async (overrideContent?: string, autoSubmitted = false) => {
     const rawText = overrideContent ?? inputRef.current;
     const text = rawText.trim();
-    const isInterviewMode = activeConversation?.mode === "INTERVIEW";
+    if (isInterviewWaitingStart || isInterviewDone) return;
     if ((!text && !(autoSubmitted && isInterviewMode)) || isStreaming) return;
     if (!isInterviewMode && quota && quota.remaining <= 0) {
       setQuotaError(
@@ -442,7 +482,7 @@ export const CareerAssistantPage: React.FC = () => {
       abortControllerRef.current = null;
       toast.error("Mất kết nối khi nhận phản hồi từ AI.");
     }
-  }, [activeConvId, activeConversation?.mode, activeConversation?.practiceId, isStreaming, quota, refreshActivePractice]);
+  }, [activeConvId, activeConversation?.practiceId, isInterviewDone, isInterviewMode, isInterviewWaitingStart, isStreaming, quota, refreshActivePractice]);
 
   useEffect(() => {
     const deadlineAt = activeInterviewQuestion?.deadlineAt;
@@ -722,23 +762,34 @@ export const CareerAssistantPage: React.FC = () => {
               <p className="text-[11px] font-medium text-primary">
                 Your Learning &amp; Career Companion.
               </p>
-              <p className="mt-2.5 whitespace-pre-line text-xs leading-relaxed text-muted">
-                {"Xin chào! Mình là Rikkei Buddy – người đồng hành cùng bạn trên hành trình học tập và phát triển sự nghiệp.\n\nBạn cần hỗ trợ học tập, tìm kiếm công việc, hoàn thiện CV hay luyện phỏng vấn? Mình luôn sẵn sàng cùng bạn tìm ra bước tiếp theo!"}
-              </p>
+              {isInterviewWaitingStart ? (
+                <>
+                  <p className="mt-2.5 text-xs leading-relaxed text-muted">
+                    Hãy chọn một tin tuyển dụng (JD) ở cột bên trái và bấm{" "}
+                    <strong className="text-foreground">Bắt đầu phỏng vấn</strong> để mở khung chat luyện phỏng vấn AI.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="mt-2.5 whitespace-pre-line text-xs leading-relaxed text-muted">
+                    {"Xin chào! Mình là Rikkei Buddy – người đồng hành cùng bạn trên hành trình học tập và phát triển sự nghiệp.\n\nBạn cần hỗ trợ học tập, tìm kiếm công việc, hoàn thiện CV hay luyện phỏng vấn? Mình luôn sẵn sàng cùng bạn tìm ra bước tiếp theo!"}
+                  </p>
 
-              <div className="mt-5 grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
-                {SAMPLE_QUESTIONS.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => void handleSend(q)}
-                    disabled={Boolean(quota && quota.remaining <= 0)}
-                    className="rounded-xl border border-border bg-slate-50 p-3 text-left text-xs font-medium text-foreground transition-colors hover:border-primary hover:bg-primary-light/40 disabled:opacity-50"
-                  >
-                    “{q}”
-                  </button>
-                ))}
-              </div>
+                  <div className="mt-5 grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+                    {SAMPLE_QUESTIONS.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => void handleSend(q)}
+                        disabled={Boolean(quota && quota.remaining <= 0)}
+                        className="rounded-xl border border-border bg-slate-50 p-3 text-left text-xs font-medium text-foreground transition-colors hover:border-primary hover:bg-primary-light/40 disabled:opacity-50"
+                      >
+                        “{q}”
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             <>
@@ -849,7 +900,11 @@ export const CareerAssistantPage: React.FC = () => {
                 }
               }}
               placeholder={
-                activeConversation?.mode === "INTERVIEW"
+                isInterviewWaitingStart
+                  ? "Vui lòng chọn JD ở bên trái và bấm 'Bắt đầu phỏng vấn' để bắt đầu..."
+                  : isInterviewDone
+                  ? "Buổi phỏng vấn đã kết thúc. Chọn JD ở bên trái để bắt đầu buổi phỏng vấn mới."
+                  : isInterviewMode
                   ? interviewRemainingSeconds === 0
                     ? "Đã hết thời gian 180 giây cho câu hỏi này..."
                     : "Nhập câu trả lời phỏng vấn của bạn (Enter để gửi, Shift+Enter xuống dòng)..."
@@ -857,10 +912,12 @@ export const CareerAssistantPage: React.FC = () => {
               }
               disabled={
                 isStreaming ||
-                (activeConversation?.mode !== "INTERVIEW" && Boolean(quota && quota.remaining <= 0)) ||
-                (activeConversation?.mode === "INTERVIEW" && interviewRemainingSeconds === 0)
+                isInterviewWaitingStart ||
+                isInterviewDone ||
+                (!isInterviewMode && Boolean(quota && quota.remaining <= 0)) ||
+                (isInterviewMode && interviewRemainingSeconds === 0)
               }
-              className="flex-1 resize-none rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none disabled:bg-slate-100"
+              className="flex-1 resize-none rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100"
             />
             {isStreaming ? (
               <Button
@@ -879,8 +936,10 @@ export const CareerAssistantPage: React.FC = () => {
                 size="sm"
                 disabled={
                   !input.trim() ||
-                  (activeConversation?.mode !== "INTERVIEW" && Boolean(quota && quota.remaining <= 0)) ||
-                  (activeConversation?.mode === "INTERVIEW" && interviewRemainingSeconds === 0)
+                  isInterviewWaitingStart ||
+                  isInterviewDone ||
+                  (!isInterviewMode && Boolean(quota && quota.remaining <= 0)) ||
+                  (isInterviewMode && interviewRemainingSeconds === 0)
                 }
                 leftIcon={<Send className="h-3.5 w-3.5" />}
               >

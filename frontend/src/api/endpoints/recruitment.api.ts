@@ -1,4 +1,4 @@
-import { api } from "../client";
+import { api, getAccessToken } from "../client";
 import type { ApiResponse } from "../types/api";
 import type { InterviewScheduleItem, InterviewSlotItem } from "./interviews.api";
 import type { EmploymentRecordItem, OfferItem } from "./offers.api";
@@ -234,5 +234,38 @@ export const recruitmentApi = {
    */
   getCvSnapshotUrl: (id: string): string => {
     return `/api/v1/recruitments/${id}/cv-snapshot`;
+  },
+
+  /**
+   * Mở CV snapshot kèm Bearer JWT qua Blob URL (tránh lỗi 401 khi mở trực tiếp bằng thẻ <a>)
+   */
+  openCvSnapshot: async (id: string): Promise<void> => {
+    const popup = window.open("", "_blank");
+    try {
+      const token = getAccessToken();
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(`/api/v1/recruitments/${id}/cv-snapshot`, { headers });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      if (popup) {
+        popup.location.href = url;
+      } else {
+        const a = document.createElement("a");
+        a.href = url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.click();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      if (popup) popup.close();
+      throw err;
+    }
   },
 };

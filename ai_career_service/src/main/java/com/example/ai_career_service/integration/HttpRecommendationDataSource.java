@@ -9,8 +9,10 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Profile;
@@ -31,12 +33,47 @@ public class HttpRecommendationDataSource implements RecommendationDataSource {
 
     private final RestClient profileClient;
     private final RestClient jobClient;
+    private final String internalServiceToken;
 
     public HttpRecommendationDataSource(
+            String profileServiceUrl,
+            String jobServiceUrl) {
+        this(profileServiceUrl, jobServiceUrl, "");
+    }
+
+    @Autowired
+    public HttpRecommendationDataSource(
             @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
-            @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl) {
+            @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl,
+            @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.profileClient = RestClient.builder().requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(profileServiceUrl).build();
         this.jobClient = RestClient.builder().requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(jobServiceUrl).build();
+        this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
+    }
+
+    @Override
+    public Optional<Double> fetchAuthoritativeMatchScore(UUID userId, UUID jobId) {
+        if (userId == null || jobId == null) {
+            return Optional.empty();
+        }
+        try {
+            RestClient.RequestHeadersSpec<?> spec = jobClient.get()
+                    .uri("/api/v1/jobs/internal/{jobId}/match/{userId}", jobId, userId);
+            if (!internalServiceToken.isBlank()) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            ApiResponse<Map<String, Object>> response = spec.retrieve()
+                    .body(new ParameterizedTypeReference<ApiResponse<Map<String, Object>>>() {});
+            Map<String, Object> data = (response != null && response.success()) ? response.data() : null;
+            if (data != null && data.get("score") instanceof Number number) {
+                return Optional.of(number.doubleValue());
+            }
+            return Optional.empty();
+        } catch (Exception ex) {
+            log.warn("Could not fetch authoritative match score from job-service for job {} and user {}: {}",
+                    jobId, userId, ex.getMessage());
+            return Optional.empty();
+        }
     }
 
     @Override
@@ -53,6 +90,7 @@ private List<RecommendationSnapshot.VerifiedSkill> fetchVerifiedSkills(UUID user
         ApiResponse<List<ProfileSkillResponse>> response = profileClient.get()
                 .uri("/api/v1/profiles/me/skills")
                 .header("X-User-Id", userId.toString())
+                .header("X-Internal-Service-Token", internalServiceToken)
                 .retrieve()
                 .body(new ParameterizedTypeReference<
                         ApiResponse<List<ProfileSkillResponse>>
@@ -70,18 +108,24 @@ private List<RecommendationSnapshot.VerifiedSkill> fetchVerifiedSkills(UUID user
             }
 
             String name = skill.skillName();
-
             if (name == null || name.isBlank()) {
                 name = skill.skillCode();
             }
-
+            if (name == null || name.isBlank()) {
+                name = skill.skillId() != null ? skill.skillId().toString() : null;
+            }
             if (name == null || name.isBlank()) {
                 continue;
             }
 
             int index = clampScore(skill.verifiedScore().intValue());
+            String skillId = skill.skillId() != null ? skill.skillId().toString() : null;
 
-            result.add(new RecommendationSnapshot.VerifiedSkill(name, index));
+            result.add(new RecommendationSnapshot.VerifiedSkill(
+                    skill.skillCode(),
+                    skillId,
+                    name,
+                    index));
         }
 
         return result;
@@ -141,23 +185,32 @@ private List<RecommendationSnapshot.VerifiedSkill> fetchVerifiedSkills(UUID user
                 } catch (IllegalArgumentException ignored) {
                     continue;
                 }
-                String revision = "job-" + idStr + "-" + stringOrDefault(item.get("createdAt"), "v1");
+                Object rawSkillsObj = item.get("jobSkills");
+                int skillsHash = rawSkillsObj != null ? rawSkillsObj.hashCode() : 0;
+                String updatedOrCreated = stringOrDefault(
+                        item.get("updatedAt"),
+                        stringOrDefault(item.get("createdAt"), "v1"));
+                String revision = "job-" + idStr + "-" + updatedOrCreated + "-" + skillsHash;
                 List<RecommendationSnapshot.SkillRequirement> requirements = new ArrayList<>();
-                if (item.get("jobSkills") instanceof List<?> rawJobSkills) {
+                if (rawSkillsObj instanceof List<?> rawJobSkills) {
                     for (Object jsObj : rawJobSkills) {
                         if (!(jsObj instanceof Map<?, ?> js)) {
                             continue;
                         }
+                        String skillCode = stringOrNull(js.get("skillCode"));
+                        String skillId = stringOrNull(js.get("skillId"));
                         String skillName = stringOrNull(js.get("skillName"));
                         if (skillName == null || skillName.isBlank()) {
-                            skillName = stringOrNull(js.get("skillId"));
+                            skillName = (skillCode != null && !skillCode.isBlank()) ? skillCode : skillId;
                         }
                         if (skillName == null || skillName.isBlank()) {
                             continue;
                         }
                         int minScore = js.get("minScore") instanceof Number n ? clampScore(n.intValue()) : 60;
-                        boolean mandatory = !(js.get("isMandatory") instanceof Boolean b) || b;
+                        boolean mandatory = resolveMandatory(js);
                         requirements.add(new RecommendationSnapshot.SkillRequirement(
+                                skillCode,
+                                skillId,
                                 skillName,
                                 minScore,
                                 mandatory
@@ -194,6 +247,16 @@ private List<RecommendationSnapshot.VerifiedSkill> fetchVerifiedSkills(UUID user
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    private static boolean resolveMandatory(Map<?, ?> js) {
+        if (js.get("required") instanceof Boolean b) {
+            return b;
+        }
+        if (js.get("isMandatory") instanceof Boolean b) {
+            return b;
+        }
+        return true;
     }
 
     private static int clampScore(int score) {

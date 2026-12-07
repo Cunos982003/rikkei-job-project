@@ -20,23 +20,22 @@ public class UserContextHelper {
 
     private static final String DEFAULT_SECRET = "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
     private final String jwtSecret;
+    private final boolean allowHeaderFallback;
 
     public UserContextHelper() {
         this.jwtSecret = DEFAULT_SECRET;
+        this.allowHeaderFallback = true;
     }
 
     @org.springframework.beans.factory.annotation.Autowired
-    public UserContextHelper(@Value("${app.jwt.secret:" + DEFAULT_SECRET + "}") String jwtSecret) {
+    public UserContextHelper(
+            @Value("${app.jwt.secret:" + DEFAULT_SECRET + "}") String jwtSecret,
+            @Value("${spring.profiles.active:}") String activeProfiles) {
         this.jwtSecret = (jwtSecret != null && !jwtSecret.isBlank()) ? jwtSecret : DEFAULT_SECRET;
+        this.allowHeaderFallback = activeProfiles != null && activeProfiles.contains("test");
     }
 
     public UUID resolveCandidateUserId(String headerUserId, String headerUserRole, String authHeader) {
-        validateCandidateRole(headerUserRole);
-
-        if (headerUserId != null && !headerUserId.isBlank()) {
-            return parseOrDeterministicUuid(headerUserId.trim());
-        }
-
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7).trim();
             try {
@@ -60,6 +59,13 @@ public class UserContextHelper {
             }
         }
 
+        if (allowHeaderFallback) {
+            validateCandidateRole(headerUserRole);
+            if (headerUserId != null && !headerUserId.isBlank()) {
+                return parseOrDeterministicUuid(headerUserId.trim());
+            }
+        }
+
         throw new UnauthorizedException("Vui lòng đăng nhập để thực hiện thao tác này.");
     }
 
@@ -73,17 +79,6 @@ public class UserContextHelper {
     }
 
     public void requireStaffOrAdmin(String headerUserId, String headerUserRole, String authHeader) {
-        if (headerUserRole != null && !headerUserRole.isBlank()) {
-            String normalized = headerUserRole.trim().toUpperCase().replace("ROLE_", "");
-            if ("STAFF".equals(normalized) || "ADMIN".equals(normalized)) {
-                return;
-            }
-            if ("HR".equals(normalized) || "CANDIDATE".equals(normalized)) {
-                throw new ForbiddenException("Bạn không có quyền thực hiện thao tác này. Chức năng chỉ dành cho Cán bộ (STAFF).");
-            }
-            throw new ForbiddenException("Bạn không có quyền thực hiện thao tác này. Chức năng chỉ dành cho Cán bộ (STAFF).");
-        }
-
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7).trim();
             try {
@@ -105,6 +100,14 @@ public class UserContextHelper {
                 log.warn("Lỗi giải mã JWT: {}", e.getMessage());
                 throw new UnauthorizedException("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
             }
+        }
+
+        if (allowHeaderFallback && headerUserRole != null && !headerUserRole.isBlank()) {
+            String normalized = headerUserRole.trim().toUpperCase().replace("ROLE_", "");
+            if ("STAFF".equals(normalized) || "ADMIN".equals(normalized)) {
+                return;
+            }
+            throw new ForbiddenException("Bạn không có quyền thực hiện thao tác này. Chức năng chỉ dành cho Cán bộ (STAFF).");
         }
 
         throw new UnauthorizedException("Vui lòng đăng nhập với quyền Cán bộ để thực hiện thao tác này.");
