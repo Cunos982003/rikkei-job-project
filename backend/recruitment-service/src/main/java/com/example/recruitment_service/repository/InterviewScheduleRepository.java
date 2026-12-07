@@ -141,4 +141,6 @@ public interface InterviewScheduleRepository extends JpaRepository<InterviewSche
               AND sl.endAt < :cutoff
             """)
     List<InterviewSchedule> findStaleRecordingSchedules(@Param("cutoff") Instant cutoff);
+
+    List<InterviewSchedule> findByDownloadedAtBeforeAndRecordingPathIsNotNull(Instant cutoff);
 }

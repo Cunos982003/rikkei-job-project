@@ -77,6 +77,9 @@ public class InterviewSchedule {
     @Column(name = "recorded_at")
     private Instant recordedAt;
 
+    @Column(name = "downloaded_at")
+    private Instant downloadedAt;
+
     @Column(name = "admitted_user_ids", columnDefinition = "TEXT")
     private String admittedUserIds;
 

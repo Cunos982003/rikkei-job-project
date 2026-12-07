@@ -58,6 +58,7 @@ import com.example.recruitment_service.repository.RecruitmentRepository;
 import com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository;
 import com.example.recruitment_service.security.InterviewRoomTokenService;
 import com.example.recruitment_service.security.UserPrincipal;
+import com.example.recruitment_service.websocket.InterviewRoomSignalingHandler;
 
 @Service
 public class InterviewScheduleService {
@@ -80,6 +81,12 @@ public class InterviewScheduleService {
     private final InterviewRoomTokenService roomTokenService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+    private InterviewRoomSignalingHandler signalingHandler;
+
+    @Autowired(required = false)
+    public void setSignalingHandler(InterviewRoomSignalingHandler signalingHandler) {
+        this.signalingHandler = signalingHandler;
+    }
 
     @Value("${app.interview.stun-urls:stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}")
     private String stunUrls = "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302";
@@ -1148,6 +1155,12 @@ public class InterviewScheduleService {
                     "Lịch phỏng vấn này đã bị hủy",
                     "INTERVIEW_CANCELLED");
         }
+        if (schedule.getStatus() == InterviewScheduleStatus.DONE) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Buổi phỏng vấn này đã kết thúc",
+                    "INTERVIEW_COMPLETED");
+        }
 
         InterviewRound round = schedule.getRound();
         Recruitment recruitment = round.getRecruitment();
@@ -1226,6 +1239,9 @@ public class InterviewScheduleService {
         if (schedule.getStatus() != InterviewScheduleStatus.DONE) {
             schedule.setStatus(InterviewScheduleStatus.DONE);
             schedule = scheduleRepository.save(schedule);
+        }
+        if (signalingHandler != null) {
+            signalingHandler.closeRoom(scheduleId, "Buổi phỏng vấn đã kết thúc");
         }
         return InterviewScheduleResponse.from(schedule);
     }

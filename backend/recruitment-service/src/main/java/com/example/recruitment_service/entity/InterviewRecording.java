@@ -52,6 +52,9 @@ public class InterviewRecording {
     @Column(name = "recorded_at", nullable = false)
     private Instant recordedAt;
 
+    @Column(name = "downloaded_at")
+    private Instant downloadedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
