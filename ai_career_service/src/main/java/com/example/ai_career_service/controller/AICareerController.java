@@ -27,14 +27,25 @@ public class AICareerController {
 
     private final CareerService careerService;
 
-    @GetMapping
     public ResponseEntity<ApiResponse<List<JobRecommendationResponse>>> getRecommendations(
             Principal principal,
             @RequestHeader(name = "X-User-Id", required = false) String headerUserId,
             @RequestHeader(name = "X-User-Role", required = false) String headerRole,
             @RequestParam(name = "limit", defaultValue = "10") @Min(1) @Max(50) int limit) {
+        return getRecommendations(principal, headerUserId, headerRole, limit, true);
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<List<JobRecommendationResponse>>> getRecommendations(
+            Principal principal,
+            @RequestHeader(name = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(name = "X-User-Role", required = false) String headerRole,
+            @RequestParam(name = "limit", defaultValue = "10") @Min(1) @Max(50) int limit,
+            @RequestParam(name = "diverse", defaultValue = "true") boolean diverse) {
         UUID userId = AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole);
-        List<JobRecommendationResponse> recommendations = careerService.getRecommendations(userId, limit);
+        List<JobRecommendationResponse> recommendations = diverse
+                ? careerService.getRecommendations(userId, limit)
+                : careerService.getRecommendations(userId, limit, false);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách gợi ý việc làm thành công", recommendations));
     }
 }

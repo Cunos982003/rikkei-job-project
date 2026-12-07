@@ -747,6 +747,10 @@ public class JobService {
         return mapToJobResponse(job, companyName, skillResponses, hrEmails, company);
     }
 
+    public JobResponse buildPublicJobResponse(Job job) {
+        return buildJobResponse(job, null);
+    }
+
     private JobResponse mapToJobResponse(
             Job job,
             String companyName,
