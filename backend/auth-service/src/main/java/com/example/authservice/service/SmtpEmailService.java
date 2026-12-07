@@ -2,12 +2,14 @@ package com.example.authservice.service;
 
 import com.example.authservice.exception.ErrorCode;
 import com.example.authservice.exception.SsoException;
+import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -37,7 +39,8 @@ public class SmtpEmailService implements EmailService {
 
     @Override
     public void sendPasswordResetEmail(String toEmail, String resetToken) {
-        String resetLink = resetUrl + "?token=" + resetToken;
+        String normalizedBaseUrl = resetUrl != null ? resetUrl.trim().replaceAll("/+$", "") : "";
+        String resetLink = normalizedBaseUrl + "?token=" + resetToken;
         log.info("[PASSWORD RESET] Yêu cầu đặt lại mật khẩu đã được khởi tạo cho tài khoản email.");
 
         if (simulateLocal || !emailEnabled) {
@@ -45,13 +48,23 @@ public class SmtpEmailService implements EmailService {
             return;
         }
 
-        String content = "Hello,\n\n"
-            + "We received a request to reset your Rikkei Jobs HR account password.\n"
-            + "Please click the link below or use the token to set a new password:\n\n"
+        String textContent = "Xin chào,\n\n"
+            + "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản Rikkei Jobs của bạn.\n"
+            + "Vui lòng mở đường dẫn bên dưới để đặt mật khẩu mới:\n\n"
             + resetLink + "\n\n"
-            + "Token: " + resetToken + "\n\n"
-            + "This token will expire in 30 minutes and can only be used once.\n"
-            + "If you did not request a password reset, please ignore this email.\n";
+            + "Liên kết này có hiệu lực trong 30 phút và chỉ sử dụng được một lần.\n"
+            + "Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email.\n";
+
+        String htmlContent = "<div style=\"font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;color:#111827;\">"
+            + "<h2 style=\"margin:0 0 12px;color:#dc2626;\">Rikkei Jobs — Đặt lại mật khẩu</h2>"
+            + "<p style=\"margin:0 0 16px;line-height:1.6;\">Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn.</p>"
+            + "<p style=\"margin:0 0 20px;\">"
+            + "<a href=\"" + resetLink + "\" style=\"display:inline-block;padding:12px 20px;background:#dc2626;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;\">Đặt lại mật khẩu</a>"
+            + "</p>"
+            + "<p style=\"margin:0 0 8px;font-size:13px;color:#4b5563;\">Nếu nút không hoạt động, hãy sao chép đường dẫn sau vào trình duyệt:</p>"
+            + "<p style=\"margin:0 0 16px;font-size:13px;word-break:break-all;\"><a href=\"" + resetLink + "\">" + resetLink + "</a></p>"
+            + "<p style=\"margin:0;font-size:12px;color:#6b7280;\">Liên kết có hiệu lực trong 30 phút và chỉ sử dụng 1 lần. Nếu bạn không yêu cầu, vui lòng bỏ qua email này.</p>"
+            + "</div>";
 
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (mailSender == null) {
@@ -63,12 +76,22 @@ public class SmtpEmailService implements EmailService {
         }
 
         try {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(fromEmail);
-            message.setTo(toEmail);
-            message.setSubject("Rikkei Jobs - Password Reset Request");
-            message.setText(content);
-            mailSender.send(message);
+            MimeMessage mimeMessage = mailSender.createMimeMessage();
+            if (mimeMessage != null) {
+                MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+                helper.setFrom(fromEmail);
+                helper.setTo(toEmail);
+                helper.setSubject("Rikkei Jobs - Yêu cầu đặt lại mật khẩu");
+                helper.setText(textContent, htmlContent);
+                mailSender.send(mimeMessage);
+            } else {
+                SimpleMailMessage message = new SimpleMailMessage();
+                message.setFrom(fromEmail);
+                message.setTo(toEmail);
+                message.setSubject("Rikkei Jobs - Yêu cầu đặt lại mật khẩu");
+                message.setText(textContent);
+                mailSender.send(message);
+            }
             log.info("Password reset email successfully sent to {}", toEmail);
         } catch (Exception ex) {
             log.error("Failed to deliver password reset email via SMTP to {}: {}", toEmail, ex.getMessage());
