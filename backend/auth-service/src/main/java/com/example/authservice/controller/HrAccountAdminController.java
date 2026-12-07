@@ -51,6 +51,12 @@ public class HrAccountAdminController {
         return ResponseEntity.ok(ApiResponse.ok("Mở khóa tài khoản HR thành công", response));
     }
 
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteHrAccount(@PathVariable UUID id) {
+        hrAccountAdminService.deleteHrAccount(id);
+        return ResponseEntity.ok(ApiResponse.ok("Xóa tài khoản HR thành công", null));
+    }
+
     @GetMapping
     public ResponseEntity<ApiResponse<List<HrAccountAdminResponse>>> listHrAccounts(
         @RequestParam("companyId") UUID companyId

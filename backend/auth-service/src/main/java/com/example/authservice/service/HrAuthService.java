@@ -69,14 +69,18 @@ public class HrAuthService {
 
         Instant now = Instant.now();
 
+        if (user.getStatus() == UserStatus.LOCKED && user.getLockedReason() != null) {
+            if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+                throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password");
+            }
+            log.warn("Login attempt for manually locked account (userId={})", user.getId());
+            throw new SsoException(
+                    ErrorCode.ACCOUNT_LOCKED,
+                    "Tài khoản đã bị khoá. Vui lòng liên hệ cán bộ để được mở khoá.");
+        }
+
         if (user.getStatus() == UserStatus.LOCKED
                 || (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now))) {
-            if (user.getLockedReason() != null) {
-                log.warn("Login attempt for manually locked account (userId={})", user.getId());
-                throw new SsoException(
-                        ErrorCode.ACCOUNT_LOCKED,
-                        "Tài khoản đã bị khoá. Vui lòng liên hệ cán bộ để được mở khoá.");
-            }
             if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now)) {
                 long remainingMinutes = Math.max(1, Duration.between(now, user.getLockedUntil()).toMinutes() + 1);
                 log.warn("Login attempt for locked account (userId={}), locked until {}", user.getId(), user.getLockedUntil());

@@ -13,6 +13,8 @@ public interface AuthClient {
 
     AuthHrAccount unlockHrAccount(UUID userId);
 
+    void deleteHrAccount(UUID userId);
+
     List<AuthHrAccount> listHrAccounts(UUID companyId);
 
     Map<UUID, Long> countHrAccounts(Collection<UUID> companyIds);
