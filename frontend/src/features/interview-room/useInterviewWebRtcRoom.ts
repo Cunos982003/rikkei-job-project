@@ -84,6 +84,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   const camOnRef = useRef(true);
   const screenSharingRef = useRef(false);
   const accessRef = useRef<InterviewRoomAccess | null>(access);
+  const selfPeerIdRef = useRef<string | null>(null);
   const epochRef = useRef(0);
   const initPromiseRef = useRef<Promise<void> | null>(null);
   const intentionalCloseRef = useRef(false);
@@ -91,6 +92,10 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   useEffect(() => {
     accessRef.current = access;
   }, [access]);
+
+  useEffect(() => {
+    selfPeerIdRef.current = selfPeerId;
+  }, [selfPeerId]);
 
   const sendSignal = useCallback((payload: Record<string, unknown>) => {
     const ws = wsRef.current;
@@ -494,6 +499,13 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
           const existingPeer = remotePeersRefFallback(fromPeerId);
           const pc = createPeerConnection(existingPeer);
           try {
+            if (pc.signalingState === "have-local-offer") {
+              const polite = (selfPeerIdRef.current ?? "") < fromPeerId;
+              if (!polite) {
+                break;
+              }
+              await pc.setLocalDescription({ type: "rollback" });
+            }
             await pc.setRemoteDescription(new RTCSessionDescription(sdp));
             await flushPendingIce(fromPeerId, pc);
             const answer = await pc.createAnswer();
@@ -677,20 +689,33 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
             needsRenegotiation = true;
           }
 
-          if (needsRenegotiation && pc.signalingState === "stable") {
-            try {
-              const offer = await pc.createOffer({
-                offerToReceiveAudio: true,
-                offerToReceiveVideo: true,
-              });
-              await pc.setLocalDescription(offer);
-              sendSignal({
-                type: "OFFER",
-                targetPeerId: peerId,
-                sdp: offer,
-              });
-            } catch (err) {
-              console.error(`Failed to renegotiate ${kind} track offer`, err);
+          if (needsRenegotiation) {
+            const sendOfferNow = async () => {
+              try {
+                const offer = await pc.createOffer({
+                  offerToReceiveAudio: true,
+                  offerToReceiveVideo: true,
+                });
+                await pc.setLocalDescription(offer);
+                sendSignal({
+                  type: "OFFER",
+                  targetPeerId: peerId,
+                  sdp: offer,
+                });
+              } catch (err) {
+                console.error(`Failed to renegotiate ${kind} track offer`, err);
+              }
+            };
+            if (pc.signalingState === "stable") {
+              await sendOfferNow();
+            } else {
+              const handleStable = () => {
+                if (pc.signalingState === "stable") {
+                  pc.removeEventListener("signalingstatechange", handleStable);
+                  void sendOfferNow();
+                }
+              };
+              pc.addEventListener("signalingstatechange", handleStable);
             }
           }
         }

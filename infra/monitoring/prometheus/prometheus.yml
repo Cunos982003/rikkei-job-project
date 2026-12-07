@@ -37,22 +37,6 @@ scrape_configs:
           service: "profile-service"
           env: "prod"
 
-  - job_name: "evidence-service"
-    metrics_path: "/actuator/prometheus"
-    static_configs:
-      - targets: ["evidence-service:8083"]
-        labels:
-          service: "evidence-service"
-          env: "prod"
-
-  - job_name: "assessment-service"
-    metrics_path: "/actuator/prometheus"
-    static_configs:
-      - targets: ["assessment-service:8084"]
-        labels:
-          service: "assessment-service"
-          env: "prod"
-
   - job_name: "job-service"
     metrics_path: "/actuator/prometheus"
     static_configs:
@@ -75,14 +59,6 @@ scrape_configs:
       - targets: ["notification-service:8087"]
         labels:
           service: "notification-service"
-          env: "prod"
-
-  - job_name: "audit-service"
-    metrics_path: "/actuator/prometheus"
-    static_configs:
-      - targets: ["audit-service:8088"]
-        labels:
-          service: "audit-service"
           env: "prod"
 
   - job_name: "learning-service"

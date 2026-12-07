@@ -31,12 +31,20 @@ public class HttpRecommendationDataSource implements RecommendationDataSource {
 
     private final RestClient profileClient;
     private final RestClient jobClient;
+    private final String internalServiceToken;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public HttpRecommendationDataSource(
             @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
-            @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl) {
+            @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl,
+            @Value("${internal.service.token:}") String internalServiceToken) {
         this.profileClient = RestClient.builder().requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(profileServiceUrl).build();
         this.jobClient = RestClient.builder().requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(jobServiceUrl).build();
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken : "";
+    }
+
+    public HttpRecommendationDataSource(String profileServiceUrl, String jobServiceUrl) {
+        this(profileServiceUrl, jobServiceUrl, "");
     }
 
     @Override
@@ -53,6 +61,7 @@ private List<RecommendationSnapshot.VerifiedSkill> fetchVerifiedSkills(UUID user
         ApiResponse<List<ProfileSkillResponse>> response = profileClient.get()
                 .uri("/api/v1/profiles/me/skills")
                 .header("X-User-Id", userId.toString())
+                .header("X-Internal-Service-Token", internalServiceToken)
                 .retrieve()
                 .body(new ParameterizedTypeReference<
                         ApiResponse<List<ProfileSkillResponse>>

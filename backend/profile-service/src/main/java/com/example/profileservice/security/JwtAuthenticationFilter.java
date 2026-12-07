@@ -6,10 +6,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -22,6 +25,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
+
+    @Value("${app.internal.service-token:}")
+    private String internalServiceToken;
 
     public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider) {
         this.jwtTokenProvider = jwtTokenProvider;
@@ -43,16 +49,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             resolvedUserId = jwtTokenProvider.getUserId(token);
             List<String> roles = jwtTokenProvider.getRoles(token);
             resolvedRole = (roles != null && !roles.isEmpty()) ? roles.get(0) : "ROLE_CANDIDATE";
-        } else {
+        } else if (StringUtils.hasText(internalServiceToken)) {
+            String providedToken = request.getHeader("X-Internal-Service-Token");
             String headerUserId = request.getHeader("X-User-Id");
-            if (StringUtils.hasText(headerUserId)) {
+            if (StringUtils.hasText(providedToken)
+                    && StringUtils.hasText(headerUserId)
+                    && MessageDigest.isEqual(
+                            providedToken.trim().getBytes(StandardCharsets.UTF_8),
+                            internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
                 resolvedUserId = headerUserId.trim();
-                resolvedRole = request.getHeader("X-User-Role");
-                if (resolvedRole == null || resolvedRole.isBlank()) {
-                    resolvedRole = "ROLE_CANDIDATE";
-                } else if (!resolvedRole.startsWith("ROLE_")) {
-                    resolvedRole = "ROLE_" + resolvedRole;
-                }
+                String headerRole = request.getHeader("X-User-Role");
+                resolvedRole = StringUtils.hasText(headerRole)
+                        ? (headerRole.startsWith("ROLE_") ? headerRole : "ROLE_" + headerRole)
+                        : "ROLE_CANDIDATE";
                 var authorities = List.of(new SimpleGrantedAuthority(resolvedRole));
                 var authentication = new UsernamePasswordAuthenticationToken(resolvedUserId, null, authorities);
                 SecurityContextHolder.getContext().setAuthentication(authentication);

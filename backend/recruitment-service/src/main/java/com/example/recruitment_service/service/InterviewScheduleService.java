@@ -701,6 +701,14 @@ public class InterviewScheduleService {
         return round;
     }
 
+    private UUID resolveRecruitmentCompanyId(Recruitment recruitment, UserPrincipal actor) {
+        if (recruitment.getCompany_id() != null) {
+            return recruitment.getCompany_id();
+        }
+        var job = jobServiceClient.getJob(recruitment.getJob_id(), actor.id().toString(), actor.role());
+        return job != null ? job.companyId() : null;
+    }
+
     private void verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor, String authorization, String userId, String userRole) {
         if (actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
@@ -1158,7 +1166,8 @@ public class InterviewScheduleService {
                             ? recruitment.getCandidate_email()
                             : "Ứng viên");
         } else if ("HR".equals(actor.role())) {
-            if (actor.companyId() == null || !actor.companyId().equals(recruitment.getCompany_id())) {
+            UUID ownerCompanyId = resolveRecruitmentCompanyId(recruitment, actor);
+            if (actor.companyId() == null || !actor.companyId().equals(ownerCompanyId)) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập phòng phỏng vấn này");
             }
             roleInRoom = "HOST";
@@ -1204,7 +1213,8 @@ public class InterviewScheduleService {
         InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
         Recruitment recruitment = schedule.getRound().getRecruitment();
-        if (!actor.companyId().equals(recruitment.getCompany_id())) {
+        UUID ownerCompanyId = resolveRecruitmentCompanyId(recruitment, actor);
+        if (!actor.companyId().equals(ownerCompanyId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền thao tác trên phòng phỏng vấn này");
         }
         if (schedule.getStatus() == InterviewScheduleStatus.CANCELLED) {

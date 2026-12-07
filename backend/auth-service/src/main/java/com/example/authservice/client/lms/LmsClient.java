@@ -87,7 +87,7 @@ public class LmsClient {
                    throw new SsoException(ErrorCode.LMS_ERROR, "Mock LMS server responded with error " + resp.getStatusCode());
                })
                .body(LmsUserResponse.class);
-       } catch (SsoException ex) {
+       } catch (SsoException | ResourceAccessException ex) {
            throw ex;
        } catch (Exception ex) {
            throw new SsoException(ErrorCode.EXTERNAL_UNAVAILABLE, "Unable to verify SSO ticket with Mock LMS", ex);

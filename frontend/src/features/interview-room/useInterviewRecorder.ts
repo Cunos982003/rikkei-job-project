@@ -13,7 +13,7 @@ import {
   saveRecordingSegment,
 } from "./recordingStorage";
 import { saveBlobWithFilePicker } from "./fileDownload";
-import type { RoomPeerInfo } from "./useInterviewWebRtcRoom";
+import type { RoomChatMessage, RoomPeerInfo } from "./useInterviewWebRtcRoom";
 
 export type RecorderUiState =
   | "idle"
@@ -40,6 +40,8 @@ interface UseInterviewRecorderParams {
   camOn: boolean;
   screenSharing: boolean;
   remotePeers: RemotePeerInput[];
+  chatMessages?: RoomChatMessage[];
+  selfPeerId?: string | null;
   onRecordingStateChange?: (active: boolean) => void;
 }
 
@@ -105,6 +107,8 @@ export function useInterviewRecorder({
   camOn,
   screenSharing,
   remotePeers,
+  chatMessages = [],
+  selfPeerId = null,
   onRecordingStateChange,
 }: UseInterviewRecorderParams) {
   const [recorderState, setRecorderState] = useState<RecorderUiState>("idle");
@@ -114,6 +118,7 @@ export function useInterviewRecorder({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasStreamRef = useRef<MediaStream | null>(null);
   const drawTimerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
@@ -131,6 +136,13 @@ export function useInterviewRecorder({
   const elapsedRef = useRef(0);
   const participantsRef = useRef<MixerParticipant[]>([]);
   const audioStreamsRef = useRef<Array<{ key: string; stream: MediaStream | null }>>([]);
+  const chatMessagesRef = useRef<RoomChatMessage[]>([]);
+  const selfPeerIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    chatMessagesRef.current = chatMessages;
+    selfPeerIdRef.current = selfPeerId;
+  }, [chatMessages, selfPeerId]);
 
   useEffect(() => {
     const list: MixerParticipant[] = [
@@ -229,6 +241,9 @@ export function useInterviewRecorder({
     const existing = videoElsRef.current.get(id);
     if (existing && existing.stream === stream) {
       return existing.el;
+    }
+    if (existing) {
+      existing.el.srcObject = null;
     }
     const el = document.createElement("video");
     el.muted = true;
@@ -336,7 +351,14 @@ export function useInterviewRecorder({
       void audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
-    audioDestRef.current = null;
+    if (audioDestRef.current) {
+      audioDestRef.current.stream.getTracks().forEach((t) => t.stop());
+      audioDestRef.current = null;
+    }
+    if (canvasStreamRef.current) {
+      canvasStreamRef.current.getTracks().forEach((t) => t.stop());
+      canvasStreamRef.current = null;
+    }
     for (const entry of videoElsRef.current.values()) {
       entry.el.srcObject = null;
     }
@@ -382,6 +404,7 @@ export function useInterviewRecorder({
       drawTimerRef.current = window.setInterval(drawMixerFrame, 40);
 
       const canvasStream = canvas.captureStream(25);
+      canvasStreamRef.current = canvasStream;
       const mixedStream = new MediaStream([
         ...canvasStream.getVideoTracks(),
         ...audioDest.stream.getAudioTracks(),
@@ -454,6 +477,10 @@ export function useInterviewRecorder({
           const mime = rec.mimeType || "video/webm";
           resolve(new Blob(chunksRef.current, { type: mime }));
         };
+        rec.onerror = () => {
+          const mime = rec.mimeType || "video/webm";
+          resolve(new Blob(chunksRef.current, { type: mime }));
+        };
         if (rec.state === "recording") {
           try {
             rec.requestData();
@@ -470,7 +497,7 @@ export function useInterviewRecorder({
       localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
       await clearLiveChunks(scheduleId);
 
-      if (blob.size < 4096) {
+      if (blob.size === 0) {
         setRecorderState("idle");
         return false;
       }
@@ -672,8 +699,8 @@ export function useInterviewRecorder({
       const rec = mediaRecorderRef.current;
       if (!rec || rec.state !== "recording") return;
       void (async () => {
-        const rotated = await stopCurrentSegment();
-        if (rotated) {
+        await stopCurrentSegment();
+        if (!mediaRecorderRef.current) {
           await startRecording();
         }
       })();

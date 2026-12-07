@@ -143,7 +143,8 @@ class CandidateContactPrivacyTest {
                 .thenThrow(new ContactAccessService.ContactAccessDeniedException("CONTACT_LOCKED"));
 
         contactMvc.perform(get("/api/v1/candidates/" + candidateId + "/contact")
-                        .header("X-User-Id", hrId.toString()))
+                        .header("X-User-Id", hrId.toString())
+                        .header("X-Company-Id", companyId.toString()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("CONTACT_LOCKED"));
     }
@@ -160,7 +161,8 @@ class CandidateContactPrivacyTest {
                 .thenReturn(contactResponse);
 
         contactMvc.perform(get("/api/v1/candidates/" + candidateId + "/contact")
-                        .header("X-User-Id", hrId.toString()))
+                        .header("X-User-Id", hrId.toString())
+                        .header("X-Company-Id", companyId.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.email").value("nguyenvana@example.com"))
                 .andExpect(jsonPath("$.data.phone").value("0912345678"));

@@ -137,7 +137,7 @@ export function CandidateInterviewsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto pb-12">
+    <div className="space-y-6 max-w-4xl mx-auto pb-12 dark:bg-slate-950 dark:text-slate-100">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-border">
         <div>
           <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
@@ -218,7 +218,7 @@ export function CandidateInterviewsPage() {
 
             return (
               <Card key={item.roundId} className="overflow-hidden">
-                <CardHeader className="bg-slate-50/70 border-b border-border-subtle flex flex-row items-center justify-between gap-3">
+                <CardHeader className="bg-slate-50/70 dark:bg-surface border-b border-border-subtle flex flex-row items-center justify-between gap-3">
                   <div>
                     <CardTitle className="text-base flex flex-wrap items-center gap-2">
                       <span>
@@ -280,10 +280,10 @@ export function CandidateInterviewsPage() {
                     <div
                       className={`p-4 rounded-xl border space-y-3 ${
                         item.result === "PASS"
-                          ? "bg-emerald-50/80 border-emerald-200"
+                          ? "bg-emerald-50/80 border-emerald-200 dark:bg-emerald-950/25 dark:border-emerald-800/50"
                           : item.result === "FAIL"
-                          ? "bg-rose-50/80 border-rose-200"
-                          : "bg-amber-50/70 border-amber-200"
+                          ? "bg-rose-50/80 border-rose-200 dark:bg-rose-950/25 dark:border-rose-800/50"
+                          : "bg-amber-50/70 border-amber-200 dark:bg-amber-950/25 dark:border-amber-800/50"
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -324,7 +324,7 @@ export function CandidateInterviewsPage() {
                       </div>
 
                       {item.score !== null && item.score !== undefined && (
-                        <div className="w-full h-2 rounded-full bg-white/80 overflow-hidden border border-border-subtle">
+                        <div className="w-full h-2 rounded-full bg-white/80 dark:bg-black/20 overflow-hidden border border-border-subtle">
                           <div
                             className={`h-full rounded-full transition-all ${
                               item.result === "FAIL"
@@ -339,7 +339,7 @@ export function CandidateInterviewsPage() {
                       )}
 
                       {item.note && (
-                        <div className="rounded-lg bg-white/80 border border-border-subtle p-3 text-xs text-foreground flex items-start gap-2">
+                        <div className="rounded-lg bg-white/80 dark:bg-surface/60 border border-border-subtle p-3 text-xs text-foreground flex items-start gap-2">
                           <MessageSquareText className="h-4 w-4 text-primary shrink-0 mt-0.5" />
                           <div>
                             <span className="font-semibold block text-[11px] text-muted mb-0.5">
@@ -368,7 +368,7 @@ export function CandidateInterviewsPage() {
 
                   {/* Confirmed Schedule Block */}
                   {activeSchedule && (
-                    <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 dark:bg-emerald-950/25 dark:border-emerald-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="space-y-1.5">
                         <div className="text-xs font-bold text-emerald-800 flex items-center gap-1.5">
                           <CheckCircle2 className="h-4 w-4" />
@@ -385,7 +385,7 @@ export function CandidateInterviewsPage() {
                             {buildShareableMeetUrl(activeSchedule.meetUrl, activeSchedule.id)}
                           </span>
                           {activeSchedule.reminded24hAt && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-emerald-200">
+                            <span                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white dark:bg-surface border border-emerald-200 dark:border-emerald-800/50">
                               <Bell className="h-3 w-3" /> Đã nhắc 24h
                             </span>
                           )}
@@ -413,7 +413,7 @@ export function CandidateInterviewsPage() {
 
                   {/* Expiration / Auto-reject alert banner */}
                   {isAutoRejectedByExpiry && (
-                    <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50/90 text-xs text-rose-800 flex items-start gap-2">
+                    <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50/90 text-xs text-rose-800 dark:bg-rose-950/25 dark:border-rose-800/50 dark:text-rose-200 flex items-start gap-2">
                       <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
                       <p className="leading-relaxed">
                         Đơn ứng tuyển của bạn đã tự động chuyển sang trạng thái <strong>Từ chối</strong> vì đã quá hạn phản hồi chọn khung giờ phỏng vấn <strong>3/3 lần</strong>.
@@ -422,7 +422,7 @@ export function CandidateInterviewsPage() {
                   )}
 
                   {isInvitationExpired && (
-                    <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/90 text-xs text-amber-900 flex items-start gap-2">
+                    <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/90 text-xs text-amber-900 dark:bg-amber-950/25 dark:border-amber-800/50 dark:text-amber-200 flex items-start gap-2">
                       <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
                       <p className="leading-relaxed">
                         Lời mời chọn khung giờ phỏng vấn này đã quá thời hạn phản hồi (<strong>{item.interviewExpiredCount}/3 lần</strong>). Vui lòng chờ nhà tuyển dụng gửi lại khung giờ mới — lưu ý nếu quá hạn đủ 3 lần, đơn ứng tuyển sẽ tự động bị từ chối.
@@ -461,7 +461,7 @@ export function CandidateInterviewsPage() {
                                   ? "border-danger/40 bg-danger/5 opacity-70 cursor-not-allowed"
                                   : isSelected
                                   ? "border-primary bg-primary-light/50 ring-2 ring-primary/20"
-                                  : "border-border bg-surface hover:border-primary/50 hover:bg-slate-50"
+                                  : "border-border bg-surface hover:border-primary/50 hover:bg-slate-50 dark:hover:bg-white/5"
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2 w-full">
@@ -530,7 +530,7 @@ export function CandidateInterviewsPage() {
                         {expiredSlots.map((slot) => (
                           <span
                             key={slot.id}
-                            className="inline-flex items-center gap-1 text-[11px] text-rose-700/80 line-through px-2.5 py-1 rounded-lg bg-rose-50/70 border border-rose-200/70"
+                            className="inline-flex items-center gap-1 text-[11px] text-rose-700/80 line-through px-2.5 py-1 rounded-lg bg-rose-50/70 border border-rose-200/70 dark:bg-rose-950/20 dark:border-rose-800/40 dark:text-rose-300"
                           >
                             <Clock className="h-3 w-3 shrink-0" />
                             {formatRange(slot.startAt, slot.endAt)}
@@ -552,7 +552,7 @@ export function CandidateInterviewsPage() {
                           .map((slot) => (
                             <span
                               key={slot.id}
-                              className="inline-flex items-center gap-1 text-[11px] text-muted line-through px-2.5 py-1 rounded-lg bg-slate-100 border border-border-subtle"
+                              className="inline-flex items-center gap-1 text-[11px] text-muted line-through px-2.5 py-1 rounded-lg bg-slate-100 border border-border-subtle dark:bg-white/5"
                             >
                               <XCircle className="h-3 w-3" />
                               {formatRange(slot.startAt, slot.endAt)}
