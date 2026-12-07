@@ -4,7 +4,6 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tansta
 import {
   Briefcase,
   Sparkles,
-  Building2,
   TrendingUp,
   RotateCcw,
   RefreshCw,
@@ -325,7 +324,7 @@ export const CandidateJobsPage: React.FC = () => {
                 seenRoles.add(key);
                 uniquePositions.push({
                   roleTitle,
-                  matchScore: rec.matchScore ?? null,
+                  matchScore: rec.score ?? null,
                 });
                 if (uniquePositions.length >= 3) break;
               }
