@@ -139,9 +139,9 @@ export function CandidateSavedJobsPage() {
 
   // 4. Mutation Nộp đơn ứng tuyển nhanh từ danh sách đã lưu
   const applyMutation = useMutation({
-    mutationFn: ({ coverLetter }: { coverLetter: string }) => {
+    mutationFn: ({ coverLetter, cvId }: { coverLetter: string; cvId?: string }) => {
       if (!applyingJob) throw new Error("Chưa chọn việc làm");
-      return recruitmentApi.applyJob(applyingJob.id, { coverLetter: coverLetter || undefined });
+      return recruitmentApi.applyJob(applyingJob.id, { cvId, coverLetter: coverLetter || undefined });
     },
     onSuccess: () => {
       toast.success("Nộp đơn ứng tuyển thành công! Nhà tuyển dụng sẽ xem xét hồ sơ của bạn.");
@@ -502,7 +502,7 @@ export function CandidateSavedJobsPage() {
           job={applyingJob as JobPostingItem}
           isSubmitting={applyMutation.isPending}
           onClose={() => setApplyingJob(null)}
-          onSubmit={(_jobId, coverLetter) => applyMutation.mutate({ coverLetter })}
+          onSubmit={(_jobId, coverLetter, cvId) => applyMutation.mutate({ coverLetter, cvId })}
         />
       )}
     </div>

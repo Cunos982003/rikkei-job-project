@@ -540,16 +540,19 @@ export function RecruitmentDetailPage() {
             {/* CV Snapshot link */}
             <div className="pt-2 flex items-center justify-between border-t border-border-subtle">
               <span className="text-xs text-muted">CV đính kèm lúc nộp:</span>
-              <a
-                href={recruitmentApi.getCvSnapshotUrl(detail.recruitment.id)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+              <button
+                type="button"
+                onClick={() =>
+                  void recruitmentApi
+                    .openCvSnapshot(detail.recruitment.id)
+                    .catch(() => toast.error("Không thể mở snapshot CV"))
+                }
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
               >
                 <FileText className="h-3.5 w-3.5" />
                 Xem snapshot CV (PDF)
                 <ExternalLink className="h-3 w-3" />
-              </a>
+              </button>
             </div>
           </CardContent>
         </Card>
