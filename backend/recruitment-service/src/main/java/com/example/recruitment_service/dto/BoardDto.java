@@ -12,6 +12,7 @@ public class BoardDto {
     public record BoardCardDto(
             UUID applicationId,
             String candidateName,
+            String candidateEmail,
             Integer matchScore,
             LocalDateTime appliedAt,
             Instant nextInterviewAt,
@@ -39,6 +40,7 @@ public class BoardDto {
     public interface ApplicationBoardProjection {
         UUID getId();
         String getCandidateName();
+        String getCandidateEmail();
         Integer getMatchScore();
         LocalDateTime getAppliedAt();
         Instant getNextInterviewAt();

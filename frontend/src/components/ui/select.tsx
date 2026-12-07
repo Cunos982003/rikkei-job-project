@@ -9,10 +9,11 @@ export interface SelectProps extends React.HTMLAttributes<HTMLDivElement> {
   children: React.ReactNode;
   disabled?: boolean;
   placeholder?: string;
+  displayValue?: string; // Custom value to display in trigger (e.g., job title instead of UUID)
 }
 
 export const Select = forwardRef<HTMLDivElement, SelectProps>(
-  ({ value, onValueChange, children, disabled = false, placeholder, className, ...props }, ref) => {
+  ({ value, onValueChange, children, disabled = false, placeholder, displayValue, className, ...props }, ref) => {
     const [isOpen, setIsOpen] = useState(false);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
@@ -35,6 +36,9 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(
       return () => document.removeEventListener("mousedown", handleClickOutside);
     }, [isOpen]);
 
+    // Use displayValue if provided, otherwise fall back to value or placeholder
+    const triggerDisplayValue = displayValue ?? value ?? placeholder ?? "Chọn...";
+
     return (
       <div ref={ref} className={cn("relative inline-block w-full", className)} {...props}>
         <button
@@ -52,8 +56,8 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(
           aria-haspopup="listbox"
           aria-expanded={isOpen}
         >
-          <span className={cn("truncate flex-1", value ? "" : "text-muted")}>
-            {value || placeholder || "Chọn..."}
+          <span className={cn("truncate flex-1", (displayValue || value) ? "" : "text-muted")}>
+            {triggerDisplayValue}
           </span>
           {isOpen ? <ChevronUp className="h-4 w-4 text-muted shrink-0 ml-2" /> : <ChevronDown className="h-4 w-4 text-muted shrink-0 ml-2" />}
         </button>

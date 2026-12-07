@@ -10,7 +10,9 @@ export type { RecruitmentStatus };
  * Backend: BoardDto.BoardCardDto, BoardDto.BoardColumnDto, BoardDto.BoardResponseDto
  */
 
-// 6 columns in fixed order per spec
+// 7 columns in fixed order per spec (matching backend RecruitmentStatus enum)
+// NOTE: For full intermediate column support (CV Screening, HR Interview, Technical Interview, Final Interview),
+// backend RecruitmentStatus enum needs to be updated with new statuses
 export const BOARD_COLUMNS: RecruitmentStatus[] = [
   "SUBMITTED",
   "SCREENING",
@@ -18,31 +20,33 @@ export const BOARD_COLUMNS: RecruitmentStatus[] = [
   "OFFER",
   "HIRED",
   "REJECTED",
+  "WITHDRAWN",
 ];
 
 export const BOARD_COLUMN_LABELS: Record<RecruitmentStatus, string> = {
-  SUBMITTED: "Đã gửi",
-  SCREENING: "Sàng lọc",
-  INTERVIEW: "Phỏng vấn",
-  OFFER: "Offer",
-  HIRED: "Nhận việc",
+  SUBMITTED: "Đã nộp",
+  SCREENING: "Sàng lọc CV",  // CV Screening
+  INTERVIEW: "Phỏng vấn",     // Could be split into HR/Technical/Final with backend support
+  OFFER: "Đề xuất",
+  HIRED: "Đã tuyển",
   REJECTED: "Không đạt",
   WITHDRAWN: "Đã rút",
 };
 
 export const BOARD_COLUMN_COLORS: Record<RecruitmentStatus, string> = {
   SUBMITTED: "bg-blue-50 border-blue-200",
-  SCREENING: "bg-yellow-50 border-yellow-200",
+  SCREENING: "bg-amber-50 border-amber-200",
   INTERVIEW: "bg-purple-50 border-purple-200",
-  OFFER: "bg-orange-50 border-orange-200",
-  HIRED: "bg-green-50 border-green-200",
-  REJECTED: "bg-red-50 border-red-200",
-  WITHDRAWN: "bg-gray-50 border-gray-200",
+  OFFER: "bg-emerald-50 border-emerald-200",
+  HIRED: "bg-teal-50 border-teal-200",
+  REJECTED: "bg-rose-50 border-rose-200",
+  WITHDRAWN: "bg-slate-50 border-slate-200",
 };
 
 export interface BoardCard {
   applicationId: string;
   candidateName: string;
+  candidateEmail: string;
   matchScore: number | null;
   appliedAt: string;
   nextInterviewAt: string | null;

@@ -1,9 +1,12 @@
 package com.example.profileservice.entity;
 
+import com.example.profileservice.dto.CVDto;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -46,6 +49,10 @@ public class CV {
 
     @Column(name = "pdf_url", length = 500)
     private String pdfUrl;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "header_json", columnDefinition = "jsonb")
+    private CVDto.ProfileHeader headerOverride;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

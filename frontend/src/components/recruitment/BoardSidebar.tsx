@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
 import { createPortal } from "react-dom";
-import { X, User, Calendar, Clock, Star, Briefcase, FileText, ArrowRight, CheckCircle, AlertCircle, Download } from "lucide-react";
+import { X, User, Calendar, Star, FileText, ArrowRight, CheckCircle, AlertCircle, Download, Copy, Upload, Mail, History } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { Card, CardHeader, CardTitle, CardContent } from "../ui/card";
 import { Button } from "../common/Button";
 import { Badge } from "../common/Badge";
+import { Input } from "../common/Input";
 import type { BoardCard, RecruitmentStatus } from "../../api/endpoints/board.api";
 import { BOARD_COLUMN_LABELS, BOARD_COLUMN_COLORS } from "../../api/endpoints/board.api";
 
@@ -17,8 +18,6 @@ interface BoardSidebarProps {
   availableTransitions: RecruitmentStatus[];
   onTransition: (newStatus: RecruitmentStatus) => void;
   onScheduleInterview: () => void;
-  onRecordResult: () => void;
-  onSendOffer: () => void;
   transitionMutation: {
     isPending: boolean;
   };
@@ -33,8 +32,6 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
   availableTransitions,
   onTransition,
   onScheduleInterview,
-  onRecordResult,
-  onSendOffer,
   transitionMutation,
 }) {
   if (!isOpen || !card) return null;
@@ -60,258 +57,364 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
     return `${score}%`;
   };
 
-  const getMatchScoreVariant = (score: number | null): "verified" | "self" | "warning" | "danger" | "default" => {
-    if (score === null || score === undefined) return "default";
-    if (score >= 80) return "verified";
-    if (score >= 60) return "self";
-    if (score >= 40) return "warning";
-    return "danger";
+  
+  // Helper: Check if a string looks like an email
+  const isEmail = (str: string): boolean => {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str);
   };
+
+  // Helper: Derive display name from email prefix
+  const deriveNameFromEmail = (email: string): string => {
+    const prefix = email.split('@')[0];
+    return prefix.charAt(0).toUpperCase() + prefix.slice(1).replace(/[._]/g, ' ');
+  };
+
+  // Fix candidate name/email contradiction:
+  // - If candidateName is email-like, use it as email and derive name from prefix
+  // - Otherwise use candidateName as name, candidateEmail as email
+  let displayName: string;
+  let displayEmail: string;
+
+  if (card.candidateName && isEmail(card.candidateName)) {
+    // Backend returned email in candidateName field
+    displayEmail = card.candidateName;
+    displayName = card.candidateEmail && !isEmail(card.candidateEmail)
+      ? card.candidateEmail
+      : deriveNameFromEmail(card.candidateName);
+  } else {
+    // Normal case: candidateName is actual name
+    displayName = card.candidateName ?? "Không có tên";
+    displayEmail = card.candidateEmail ?? "";
+  }
+
+  // Copy to clipboard helper
+  const copyToClipboard = (text: string, label: string) => {
+    navigator.clipboard.writeText(text);
+    // Could add toast notification here
+    console.log(`Copied ${label}: ${text}`);
+  };
+
+  // Local state for quick note
+  const [quickNote, setQuickNote] = useState("");
 
   const sidebarContent = (
     <div className="fixed right-0 top-0 z-[40] h-full w-full max-w-lg sm:max-w-xl lg:max-w-2xl bg-background shadow-xl border-l border-border animate-in slide-in-from-right flex flex-col">
-      {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-border sticky top-0 bg-background z-10">
-        <div className="flex items-center gap-3 flex-1">
-          <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
+      {/* Header - Compact with status badge */}
+      <div className="flex items-start justify-between gap-3 p-4 border-b border-border sticky top-0 bg-background z-10">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
             <User className="h-5 w-5 text-primary" />
           </div>
-          <div className="min-w-0">
-            <h3 className="text-lg font-semibold text-foreground truncate">{card.candidateName}</h3>
-            <p className="text-sm text-muted">ID đơn: {card.applicationId.slice(0, 8)}...</p>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-lg font-semibold text-foreground truncate">{displayName}</h3>
+              {/* Status badge next to name */}
+              <Badge className={cn("text-xs", BOARD_COLUMN_COLORS[status])} variant="outline">
+                {BOARD_COLUMN_LABELS[status]}
+              </Badge>
+            </div>
+            <p className="text-sm text-muted truncate">
+              Vị trí: {(card as any).appliedPosition || "Chưa cập nhật"} | Nộp: {formatDate(card.appliedAt)}
+            </p>
           </div>
         </div>
-        <Button variant="ghost" size="sm" onClick={onClose} className="shrink-0" aria-label="Đóng">
+        <Button variant="outline" size="sm" onClick={onClose} className="shrink-0 bg-white text-red-700 hover:bg-red-50 border-red-300" aria-label="Đóng">
           <X className="h-5 w-5" />
         </Button>
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-6">
-        {/* Status & Match Score */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 bg-slate-50 rounded-xl">
-          <div className="flex items-center gap-3">
-            <Badge
-              variant={getMatchScoreVariant(card.matchScore)}
-              size="md"
-              showIcon={card.matchScore !== null && card.matchScore !== undefined}
-              className="text-sm"
-            >
-              <Star className="h-3 w-3 mr-1" />
-              Độ phù hợp: {formatMatchScore(card.matchScore)}
-            </Badge>
-            <Badge
-              className={cn("text-sm", BOARD_COLUMN_COLORS[status])}
-            >
-              <span className="flex items-center gap-1.5">
-                {BOARD_COLUMN_LABELS[status]}
-              </span>
-            </Badge>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted">
-            <Calendar className="h-3 w-3" />
-            <span>Nộp: {formatDate(card.appliedAt)}</span>
-          </div>
-        </div>
-
-        {/* Quick Actions - Transition Buttons */}
-        {!isReadOnly && availableTransitions.length > 0 && (
-          <div>
-            <h3 className="text-sm font-medium text-foreground mb-3 flex items-center gap-2">
-              <ArrowRight className="h-4 w-4" />
-              Chuyển trạng thái nhanh
-            </h3>
-            <div className="flex flex-wrap gap-2">
-              {availableTransitions.map((newStatus) => (
-                <Button
-                  key={newStatus}
-                  size="sm"
-                  onClick={() => onTransition(newStatus)}
-                  disabled={transitionMutation.isPending}
-                  className={cn(BOARD_COLUMN_COLORS[newStatus], "whitespace-nowrap")}
-                >
-                  {BOARD_COLUMN_LABELS[newStatus]}
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Detailed Info Sections */}
-        <div className="space-y-4">
-          {/* Candidate Info */}
-          <Card className="border border-border">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <User className="h-4 w-4" />
-                Thông tin ứng viên
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs text-muted block mb-1">ID đơn ứng tuyển</label>
-                  <p className="text-sm font-medium font-mono text-foreground">{card.applicationId.slice(0, 12)}...</p>
-                </div>
-                <div>
-                  <label className="text-xs text-muted block mb-1">ID ứng viên</label>
-                  <p className="text-sm font-medium font-mono text-foreground">{card.candidateId.slice(0, 12)}...</p>
-                </div>
-                <div className="col-span-2">
-                  <label className="text-xs text-muted block mb-1">Ngày nộp đơn</label>
-                  <p className="text-sm text-foreground">{formatDate(card.appliedAt)}</p>
-                </div>
-                {card.nextInterviewAt && (
-                  <div className="col-span-2">
-                    <label className="text-xs text-muted block mb-1">Lịch phỏng vấn gần nhất</label>
-                    <p className="text-sm text-info flex items-center gap-1.5">
-                      <Clock className="h-3 w-3" />
-                      {formatDate(card.nextInterviewAt)}
-                    </p>
-                  </div>
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-20">
+        {/* THÔNG TIN LIÊN HỆ */}
+        <Card className="border border-border">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Mail className="h-4 w-4" />
+              THÔNG TIN LIÊN HỆ
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 pt-0">
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-muted w-[70px] shrink-0">Email</label>
+              <div className="flex items-center gap-1 flex-1 min-w-0">
+                <p className="text-sm text-foreground truncate">{displayEmail || "—"}</p>
+                {displayEmail && (
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(displayEmail, "email")}
+                    className="p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                    title="Sao chép email"
+                    aria-label="Sao chép email"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
                 )}
               </div>
-            </CardContent>
-          </Card>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-muted w-[70px] shrink-0">SĐT</label>
+              <div className="flex items-center gap-1 flex-1 min-w-0">
+                <p className="text-sm text-foreground truncate">{(card as any).phone || "Chưa cập nhật"}</p>
+                {(card as any).phone && (
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard((card as any).phone, "phone")}
+                    className="p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                    title="Sao chép SĐT"
+                    aria-label="Sao chép SĐT"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-muted">
+              <label className="w-[70px] shrink-0">Mã hệ thống</label>
+              <div className="flex items-center gap-2 flex-1 min-w-0">
+                <span className="font-mono text-foreground truncate">Đơn #{card.applicationId.slice(0, 8)}</span>
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(card.applicationId, "applicationId")}
+                  className="p-0.5 text-slate-400 hover:text-slate-600 transition-colors"
+                  title="Sao chép ID đơn"
+                  aria-label="Sao chép ID đơn"
+                >
+                  <Copy className="h-3 w-3" />
+                </button>
+                <span className="text-slate-300">|</span>
+                <span className="font-mono text-foreground truncate">UV #{card.candidateId.slice(0, 8)}</span>
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(card.candidateId, "candidateId")}
+                  className="p-0.5 text-slate-400 hover:text-slate-600 transition-colors"
+                  title="Sao chép ID ứng viên"
+                  aria-label="Sao chép ID ứng viên"
+                >
+                  <Copy className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
-          {/* CV Info */}
-          <Card className="border border-border">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <FileText className="h-4 w-4" />
-                Hồ sơ CV
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs text-muted block mb-1">CV ID</label>
-                  <p className="text-sm font-medium font-mono text-foreground">
-                    {card.cvId ? card.cvId.slice(0, 12) + "..." : "Chưa đính kèm CV"}
-                  </p>
+        {/* HỒ SƠ CV & ĐÁNH GIÁ AI */}
+        <Card className="border border-border">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <FileText className="h-4 w-4" />
+              HỒ SƠ CV & ĐÁNH GIÁ AI
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 pt-0">
+            {!card.cvId ? (
+              <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
+                <div className="flex items-center gap-2 text-slate-600 mb-2">
+                  <FileText className="h-4 w-4" />
+                  <span className="text-sm">Chưa có CV đính kèm</span>
                 </div>
-                <div>
-                  <label className="text-xs text-muted block mb-1">Độ phù hợp</label>
+                <div className="flex items-center gap-2 text-sm text-slate-500 mb-3">
+                  <Star className="h-3.5 w-3.5" />
+                  <span>Độ phù hợp AI: Chưa có điểm (Cần CV để chấm điểm)</span>
+                </div>
+                {!isReadOnly && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      console.log("Upload CV for candidate:", card.candidateId);
+                    }}
+                    leftIcon={<Upload className="h-4 w-4" />}
+                    className="w-full justify-center bg-white text-red-700 hover:bg-red-50 border-red-300"
+                  >
+                    + Tải lên CV cho ứng viên
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-muted w-[60px] shrink-0">CV ID</label>
+                  <div className="flex items-center gap-1 flex-1 min-w-0">
+                    <p className="text-sm font-medium font-mono text-foreground truncate">
+                      {card.cvId?.slice(0, 12)}...
+                    </p>
+                    {card.cvId && (
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(card.cvId!, "cvId")}
+                        className="p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                        title="Sao chép CV ID"
+                        aria-label="Sao chép CV ID"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-muted w-[60px] shrink-0">Độ phù hợp</label>
                   <p className="text-sm text-foreground">{formatMatchScore(card.matchScore)}</p>
                 </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Actions - Show based on status */}
-          {!isReadOnly && (
-            <Card className="border border-border">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Briefcase className="h-4 w-4" />
-                  Hành động
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {/* Đặt lịch phỏng vấn - only for SCREENING and INTERVIEW */}
-                {(status === "SCREENING" || status === "INTERVIEW") && (
+                <div className="flex gap-2">
                   <Button
-                    onClick={onScheduleInterview}
-                    leftIcon={<Calendar className="h-4 w-4" />}
-                    className="flex-1"
+                    variant="outline"
+                    onClick={() => {
+                      console.log("View CV for:", card.cvId);
+                    }}
+                    leftIcon={<FileText className="h-4 w-4" />}
+                    className="flex-1 w-full justify-center bg-white text-red-700 hover:bg-red-50 border-red-300"
                   >
-                    Đặt lịch phỏng vấn
+                    Xem CV chi tiết
                   </Button>
-                )}
-
-                {/* Ghi kết quả PV - only for INTERVIEW */}
-                {status === "INTERVIEW" && (
                   <Button
-                    onClick={onRecordResult}
-                    leftIcon={<CheckCircle className="h-4 w-4" />}
-                    className="flex-1"
-                  >
-                    Ghi kết quả PV
-                  </Button>
-                )}
-
-                {/* Gửi Offer - only for OFFER */}
-                {status === "OFFER" && (
-                  <Button
-                    variant="primary"
-                    onClick={onSendOffer}
-                    leftIcon={<Briefcase className="h-4 w-4" />}
-                    className="flex-1"
-                  >
-                    Gửi Offer
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* View/Download CV */}
-          {!isReadOnly && (
-            <Card className="border border-border">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <FileText className="h-4 w-4" />
-                  CV
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    console.log("View CV for:", card.cvId);
-                  }}
-                  leftIcon={<FileText className="h-4 w-4" />}
-                  className="w-full justify-start"
-                >
-                  Xem CV chi tiết
-                </Button>
-
-                {card.cvId && (
-                  <Button
-                    variant="ghost"
+                    variant="outline"
                     onClick={() => {
                       console.log("Download CV for:", card.cvId);
                     }}
                     leftIcon={<Download className="h-4 w-4" />}
-                    className="w-full justify-start"
+                    className="flex-1 w-full justify-center bg-white text-red-700 hover:bg-red-50 border-red-300"
                   >
                     Tải CV
                   </Button>
-                )}
-              </CardContent>
-            </Card>
-          )}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
-          {/* Read-only mode indicator */}
-          {isReadOnly && (
-            <Card className="bg-blue-50 border-blue-200">
-              <CardContent className="pt-4">
-                <div className="flex items-center gap-2 text-blue-700">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
+        {/* LỊCH SỬ & GHI CHÚ TUYỂN DỤNG */}
+        <Card className="border border-border">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <History className="h-4 w-4" />
+              LỊCH SỬ & GHI CHÚ TUYỂN DỤNG
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 pt-0">
+            <div className="space-y-2 text-sm">
+              <div className="flex items-start gap-2 text-slate-600">
+                <Calendar className="h-3.5 w-3.5 shrink-0 mt-0.5 text-slate-400" />
+                <div>
+                  <p className="font-medium">{formatDate(card.appliedAt)}</p>
+                  <p className="text-slate-500">Đã nộp đơn</p>
+                </div>
+              </div>
+              {status === "REJECTED" && (
+                <div className="flex items-start gap-2 text-slate-600">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-rose-500" />
                   <div>
-                    <p className="font-medium">Chế độ chỉ đọc</p>
-                    <p className="text-sm">Tài khoản STAFF chỉ có thể xem, không thể thực hiện hành động.</p>
+                    <p className="font-medium">Ngày chuyển trạng thái chưa có</p>
+                    <p className="text-slate-500">Chuyển sang Không đạt (Bởi HR Account)</p>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          )}
-        </div>
+              )}
+              {status === "HIRED" && (
+                <div className="flex items-start gap-2 text-slate-600">
+                  <CheckCircle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-emerald-500" />
+                  <div>
+                    <p className="font-medium">Ngày chuyển trạng thái chưa có</p>
+                    <p className="text-slate-500">Đã tuyển dụng</p>
+                  </div>
+                </div>
+              )}
+              {card.nextInterviewAt && (
+                <div className="flex items-start gap-2 text-slate-600">
+                  <Calendar className="h-3.5 w-3.5 shrink-0 mt-0.5 text-indigo-500" />
+                  <div>
+                    <p className="font-medium">{formatDate(card.nextInterviewAt)}</p>
+                    <p className="text-slate-500">Lịch phỏng vấn</p>
+                  </div>
+                </div>
+              )}
+            </div>
+            {!isReadOnly && (
+              <div className="pt-2 border-t border-slate-100">
+                <label className="text-xs text-muted block mb-1">Ghi chú nhanh của HR</label>
+                <Input
+                  placeholder="Nhập ghi chú..."
+                  value={quickNote}
+                  onChange={(e) => setQuickNote(e.target.value)}
+                  className="h-8 text-sm"
+                />
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
-        {/* Footer - Only one close button */}
-        <div className="p-4 border-t border-border sticky bottom-0 bg-background/95 backdrop-blur-sm">
-          <div className="flex items-center justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={onClose}>
-              <X className="h-4 w-4 mr-1" />
-              Đóng
+        {/* Read-only mode indicator */}
+        {isReadOnly && (
+          <Card className="bg-blue-50 border-blue-200">
+            <CardContent className="pt-4">
+              <div className="flex items-center gap-2 text-blue-700">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <div>
+                  <p className="font-medium">Chế độ chỉ đọc</p>
+                  <p className="text-sm">Tài khoản STAFF chỉ có thể xem, không thể thực hiện hành động.</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+      </div>
+
+      {/* Footer - Fixed action buttons (no duplicate close button) */}
+      <div className="p-4 border-t border-border sticky bottom-0 bg-background/95 backdrop-blur-sm flex flex-col sm:flex-row gap-3 justify-end">
+        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+          {/* Khôi phục hồ sơ - only for REJECTED/WITHDRAWN */}
+          {(status === "REJECTED" || status === "WITHDRAWN") && !isReadOnly && (
+            <Button
+              variant="outline"
+              onClick={() => onTransition("SUBMITTED")}
+              leftIcon={<ArrowRight className="h-4 w-4" />}
+              className="w-full sm:w-auto bg-white text-blue-700 hover:bg-blue-50 border-blue-300"
+            >
+              Khôi phục hồ sơ
             </Button>
-          </div>
+          )}
+          {/* Đặt lịch - for SCREENING/INTERVIEW */}
+          {((status === "SCREENING" || status === "INTERVIEW") && !isReadOnly) && (
+            <Button
+              onClick={onScheduleInterview}
+              leftIcon={<Calendar className="h-4 w-4" />}
+              className="w-full sm:w-auto bg-red-700 text-white hover:bg-red-800 border-red-700"
+            >
+              Đặt lịch
+            </Button>
+          )}
+          {/* Chuyển bước - transition buttons based on availableTransitions - Red-brown color theme */}
+          {!isReadOnly && availableTransitions.length > 0 && (
+            <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+              {availableTransitions.map((newStatus) => {
+                // Red-brown (đỏ nâu) theme for all transition buttons as requested
+                // Using amber/rose/slate combinations for red-brown feel
+                const transitionColors: Record<RecruitmentStatus, string> = {
+                  SUBMITTED: "bg-amber-700 text-white border-amber-800 hover:bg-amber-800",
+                  SCREENING: "bg-amber-700 text-white border-amber-800 hover:bg-amber-800",
+                  INTERVIEW: "bg-rose-700 text-white border-rose-800 hover:bg-rose-800",
+                  OFFER: "bg-rose-700 text-white border-rose-800 hover:bg-rose-800",
+                  HIRED: "bg-amber-800 text-white border-amber-900 hover:bg-amber-900",
+                  REJECTED: "bg-rose-800 text-white border-rose-900 hover:bg-rose-900",
+                  WITHDRAWN: "bg-slate-700 text-white border-slate-800 hover:bg-slate-800",
+                };
+                return (
+                  <Button
+                    key={newStatus}
+                    size="sm"
+                    onClick={() => onTransition(newStatus)}
+                    disabled={transitionMutation.isPending}
+                    className={cn(transitionColors[newStatus], "whitespace-nowrap")}
+                  >
+                    {BOARD_COLUMN_LABELS[newStatus]}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 
   // Render via portal to avoid z-index issues with dnd-kit's stacking context
-  // Drawer: z-[40], Dialog: z-[50], Toast: z-[60]
+  // Drawer: z-[40], Dialog: z-[50], Toast: [60]
   return createPortal(sidebarContent, document.body);
 };

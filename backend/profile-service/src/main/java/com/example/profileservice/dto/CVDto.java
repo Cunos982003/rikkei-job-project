@@ -24,6 +24,7 @@ public class CVDto {
     @JsonProperty("isPublic")
     private boolean isPublic;
     private String pdfUrl;
+    private ProfileHeader headerOverride;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
     private List<CVSectionDto> sections;
@@ -57,6 +58,8 @@ public class CVDto {
         private String template;
 
         private Boolean isPublic;
+
+        private ProfileHeader headerOverride;
     }
 
     @Getter
@@ -73,6 +76,8 @@ public class CVDto {
 
         private String template;
         private Boolean isPublic;
+        private ProfileHeader headerOverride;
+        private Boolean clearHeaderOverride;
     }
 
     @Getter
@@ -107,6 +112,7 @@ public class CVDto {
     @AllArgsConstructor
     @Builder
     public static class GeneratePDFResponse {
+        private UUID cvId;
         private String pdfUrl;
         private String publicUrl;
     }
@@ -266,6 +272,13 @@ public class CVDto {
         private String avatarUrl;
         private String email;
         private String phone;
+        private String address;
+        private String dob;
+        private String gender;
+        private String headline;
+        private String program;
+        private String classCode;
+        private String courseName;
         private String linkedinUrl;
         private String githubUrl;
         private String portfolioUrl;
