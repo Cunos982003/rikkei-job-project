@@ -75,6 +75,10 @@ app:
   # --- BẮT ĐẦU PHẦN THÊM MỚI CHO TT-04 ---
   frontend:
     base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
+  mail:
+    enabled: ${EMAIL_ENABLED:true}
+    simulate-local: ${MAIL_SIMULATE_LOCAL:false}
+    from: ${MAIL_FROM:${SMTP_USERNAME:no-reply@rikkeijobs.local}}
   pm:
     service-key: ${PM_SERVICE_KEY:pm-service-key}
   # --- KẾT THÚC PHẦN THÊM MỚI CHO TT-04 ---
