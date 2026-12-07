@@ -88,7 +88,15 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
             List<TargetPosition> positions = targetPositionRepository.findAll();
             if (!positions.isEmpty()) {
                 TargetPosition defaultPos = positions.get(0); // Java Backend Fresher
-                List<ProfileSkillResponse> userSkills = profileServiceClient.getCandidateSkills(userId, authHeader);
+                List<ProfileSkillResponse> userSkills = Collections.emptyList();
+                try {
+                    List<ProfileSkillResponse> fetched = profileServiceClient.getCandidateSkills(userId, authHeader);
+                    if (fetched != null) {
+                        userSkills = fetched;
+                    }
+                } catch (Exception e) {
+                    log.warn("Lỗi khi lấy kỹ năng hồ sơ ở luồng gợi ý dự phòng cho userId={}: {}", userId, e.getMessage());
+                }
                 Map<String, Integer> userScoreMap = userSkills.stream()
                         .filter(s -> s != null && s.getSkillCode() != null)
                         .collect(Collectors.toMap(

@@ -49,19 +49,43 @@ public class SkillEvidence {
     @Column(nullable = false)
     private boolean verified;
 
+    @Transient
+    @Builder.Default
+    private BigDecimal weight = BigDecimal.ONE;
+
     public void updateScore(Score newScore) {
         this.score = newScore.value();
         this.recordedAt = OffsetDateTime.now();
     }
 
+    public BigDecimal getTimeDecayFactor() {
+        if (recordedAt == null) {
+            return BigDecimal.ONE;
+        }
+        long daysDiff = java.time.temporal.ChronoUnit.DAYS.between(recordedAt.toLocalDate(), OffsetDateTime.now().toLocalDate());
+        return daysDiff <= DECAY_THRESHOLD_DAYS ? BigDecimal.ONE : DECAY_FACTOR;
+    }
+
+    public BigDecimal getEffectiveWeight() {
+        if (weight == null || weight.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ONE;
+        }
+        return weight;
+    }
+
+    public BigDecimal getCombinedWeight() {
+        return getEffectiveWeight().multiply(getTimeDecayFactor());
+    }
+
     public BigDecimal getDecayedScore() {
         if (score == null) return BigDecimal.ZERO;
-        long daysDiff = java.time.temporal.ChronoUnit.DAYS.between(recordedAt.toLocalDate(), OffsetDateTime.now().toLocalDate());
-        BigDecimal decay = daysDiff <= DECAY_THRESHOLD_DAYS ? BigDecimal.ONE : DECAY_FACTOR;
-        return BigDecimal.valueOf(score).multiply(decay);
+        return BigDecimal.valueOf(score).multiply(getTimeDecayFactor());
     }
 
     public boolean isRecent() {
+        if (recordedAt == null) {
+            return true;
+        }
         long daysDiff = java.time.temporal.ChronoUnit.DAYS.between(recordedAt.toLocalDate(), OffsetDateTime.now().toLocalDate());
         return daysDiff <= DECAY_THRESHOLD_DAYS;
     }

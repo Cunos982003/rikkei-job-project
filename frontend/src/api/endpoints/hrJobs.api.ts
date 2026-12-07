@@ -78,7 +78,9 @@ export interface CreateJobDto {
   deadline: string;
 }
 
-export interface UpdateJobDto extends CreateJobDto {}
+export interface UpdateJobDto extends CreateJobDto {
+  skills?: JobSkillItemDto[];
+}
 
 export interface JobSkillItemDto {
   skillId: string;

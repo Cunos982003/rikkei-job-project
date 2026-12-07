@@ -73,7 +73,7 @@ export const JobFilterBar: React.FC<JobFilterBarProps> = ({
       for (const job of items) {
         if (Array.isArray(job.jobSkills)) {
           for (const js of job.jobSkills) {
-            const code = toCanonicalSkillCode(js.skillId || js.skillName || "");
+            const code = toCanonicalSkillCode(js.skillName, js.skillCode || js.skillId);
             if (code && !map.has(code)) {
               map.set(code, {
                 id: code,

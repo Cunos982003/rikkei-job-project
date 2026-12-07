@@ -1,5 +1,6 @@
 package com.example.profileservice.service;
 
+import com.example.profileservice.common.domain.Level;
 import com.example.profileservice.skill.application.dto.ExternalRecordDto;
 import com.example.profileservice.entity.Skill;
 import com.example.profileservice.entity.SkillEvidence;
@@ -123,11 +124,11 @@ class SkillRecomputeServiceTest {
         // Recompute with no external records
         service.recomputeSkills(userId, List.of());
 
-        // Should have selfScore but null verifiedScore
+        // Should have selfScore but null verifiedScore and CO_BAN level
         SkillScore score = scoreRepo.findByUserIdAndSkillId(userId, skill.getId()).orElseThrow();
         assertThat(score.getVerifiedScore()).isNull();
         assertThat(score.getSelfScore()).isEqualTo((short) 90);
-        assertThat(score.getLevel()).isEqualTo("Nâng cao"); // 90 >= 85
+        assertThat(score.getLevel()).isEqualTo(Level.CO_BAN);
     }
 
     @Test
@@ -154,10 +155,11 @@ class SkillRecomputeServiceTest {
     void recomputeSkills_timeDecay_boundary365vs366() {
         UUID userId = UUID.randomUUID();
 
-        // Evidence within 1 year (365 days) - should have decay 1.0
+        // Both recent (decay 1.0): JAVA01=60 (weight 0.7) & JAVA_MID=90 (weight 1.0) -> (42 + 90)/1.7 = 78
         OffsetDateTime withinYear = OffsetDateTime.now().minusDays(364);
         List<ExternalRecordDto> recentRecords = List.of(
-                new ExternalRecordDto("EXAM", "JAVA_MID", "Java Midterm", (short) 80, withinYear)
+                new ExternalRecordDto("LMS", "JAVA01", "Java Course", (short) 60, withinYear),
+                new ExternalRecordDto("EXAM", "JAVA_MID", "Java Midterm", (short) 90, withinYear)
         );
 
         service.recomputeSkills(userId, recentRecords);
@@ -165,18 +167,21 @@ class SkillRecomputeServiceTest {
         Skill javaCore = skillRepo.findByCode("JAVA_CORE").orElseThrow();
         SkillScore recentScore = scoreRepo.findByUserIdAndSkillId(userId, javaCore.getId()).orElseThrow();
 
-        // Evidence older than 1 year (366 days) - should have decay 0.5
+        // Recent JAVA01=60 (weight 0.7, decay 1.0) + Old JAVA_MID=90 (weight 1.0, decay 0.5) -> (42 + 45)/1.2 = 73
         UUID userId2 = UUID.randomUUID();
         OffsetDateTime olderThanYear = OffsetDateTime.now().minusDays(366);
-        List<ExternalRecordDto> oldRecords = List.of(
-                new ExternalRecordDto("EXAM", "JAVA_MID", "Java Midterm", (short) 80, olderThanYear)
+        List<ExternalRecordDto> mixedRecords = List.of(
+                new ExternalRecordDto("LMS", "JAVA01", "Java Course", (short) 60, withinYear),
+                new ExternalRecordDto("EXAM", "JAVA_MID", "Java Midterm", (short) 90, olderThanYear)
         );
 
-        service.recomputeSkills(userId2, oldRecords);
+        service.recomputeSkills(userId2, mixedRecords);
 
-        SkillScore oldScore = scoreRepo.findByUserIdAndSkillId(userId2, javaCore.getId()).orElseThrow();
+        SkillScore mixedScore = scoreRepo.findByUserIdAndSkillId(userId2, javaCore.getId()).orElseThrow();
 
-        // Recent score should be higher (no decay) than old score (0.5 decay)
-        assertThat(recentScore.getVerifiedScore()).isGreaterThan(oldScore.getVerifiedScore());
+        // When JAVA_MID (higher score) is older than 1 year, its weight halves (0.5), pulling weighted avg down
+        assertThat(recentScore.getVerifiedScore()).isEqualTo((short) 78);
+        assertThat(mixedScore.getVerifiedScore()).isEqualTo((short) 73);
+        assertThat(recentScore.getVerifiedScore()).isGreaterThan(mixedScore.getVerifiedScore());
     }
 }
