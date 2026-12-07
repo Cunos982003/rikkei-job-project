@@ -317,6 +317,7 @@ export const CandidateJobsPage: React.FC = () => {
                 const roleTitle = rawTitle
                   .replace(/\s*#\d+\s*$/, "")
                   .replace(/\s*\(Đợt\s*\d+\)\s*$/i, "")
+                  .replace(/\s*\((INTERN|FRESHER|JUNIOR|MIDDLE|SENIOR|LEAD)\)\s*$/i, "")
                   .trim();
                 if (!roleTitle) continue;
                 const key = roleTitle.toLowerCase();
@@ -354,7 +355,7 @@ export const CandidateJobsPage: React.FC = () => {
                       {pos.matchScore != null && (
                         <span className="text-[11px] font-bold text-primary shrink-0 flex items-center gap-0.5">
                           <TrendingUp className="h-3 w-3" />
-                          {formatScore(pos.matchScore)}%
+                          {formatScore(pos.matchScore)}
                         </span>
                       )}
                     </div>

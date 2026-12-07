@@ -2,6 +2,7 @@ package com.example.recruitment_service.websocket;
 
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
@@ -12,6 +13,8 @@ import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import com.example.recruitment_service.enums.InterviewScheduleStatus;
+import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.example.recruitment_service.security.InterviewRoomTokenService;
 import com.example.recruitment_service.security.InterviewRoomTokenService.RoomTokenPayload;
 
@@ -25,9 +28,18 @@ public class InterviewRoomHandshakeInterceptor implements HandshakeInterceptor {
     public static final String ATTR_DISPLAY_NAME = "displayName";
 
     private final InterviewRoomTokenService roomTokenService;
+    private final InterviewScheduleRepository scheduleRepository;
 
     public InterviewRoomHandshakeInterceptor(InterviewRoomTokenService roomTokenService) {
+        this(roomTokenService, null);
+    }
+
+    @Autowired
+    public InterviewRoomHandshakeInterceptor(
+            InterviewRoomTokenService roomTokenService,
+            InterviewScheduleRepository scheduleRepository) {
         this.roomTokenService = roomTokenService;
+        this.scheduleRepository = scheduleRepository;
     }
 
     @Override
@@ -47,6 +59,16 @@ public class InterviewRoomHandshakeInterceptor implements HandshakeInterceptor {
         }
         try {
             RoomTokenPayload payload = roomTokenService.parseRoomToken(token.trim());
+            if (scheduleRepository != null) {
+                var scheduleOpt = scheduleRepository.findById(payload.scheduleId());
+                if (scheduleOpt.isPresent()) {
+                    InterviewScheduleStatus status = scheduleOpt.get().getStatus();
+                    if (status == InterviewScheduleStatus.DONE || status == InterviewScheduleStatus.CANCELLED) {
+                        response.setStatusCode(HttpStatus.CONFLICT);
+                        return false;
+                    }
+                }
+            }
             attributes.put(ATTR_SCHEDULE_ID, payload.scheduleId());
             attributes.put(ATTR_USER_ID, payload.userId());
             attributes.put(ATTR_ROLE_IN_ROOM, payload.roleInRoom());

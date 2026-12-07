@@ -1,0 +1,5 @@
+ALTER TABLE interview_schedules
+    ADD COLUMN IF NOT EXISTS downloaded_at TIMESTAMP WITH TIME ZONE NULL;
+
+ALTER TABLE interview_recordings
+    ADD COLUMN IF NOT EXISTS downloaded_at TIMESTAMP WITH TIME ZONE NULL;
