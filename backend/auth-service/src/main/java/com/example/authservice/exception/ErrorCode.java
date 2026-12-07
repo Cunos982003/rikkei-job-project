@@ -14,6 +14,7 @@ public enum ErrorCode {
     RESET_TOKEN_ALREADY_USED(HttpStatus.BAD_REQUEST, "RESET_TOKEN_ALREADY_USED", "Mã đặt lại mật khẩu đã được sử dụng"),
     MUST_CHANGE_PASSWORD(HttpStatus.FORBIDDEN, "MUST_CHANGE_PASSWORD", "Bắt buộc phải đổi mật khẩu lần đầu trước khi tiếp tục truy cập"),
     EXTERNAL_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "EXTERNAL_UNAVAILABLE", "Dịch vụ Mock LMS tạm thời không khả dụng. Vui lòng thử lại sau"),
+    MAIL_DELIVERY_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "MAIL_DELIVERY_FAILED", "Không thể gửi email đặt lại mật khẩu. Vui lòng kiểm tra cấu hình SMTP hoặc thử lại sau"),
     LMS_ERROR(HttpStatus.BAD_GATEWAY, "LMS_ERROR", "Dịch vụ Mock LMS phản hồi lỗi trong quá trình xác thực"),
     LMS_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "LMS_UNAUTHORIZED", "Dịch vụ Mock LMS từ chối quyền truy cập (HTTP 401)"),
     DATABASE_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "DATABASE_ERROR", "Đã xảy ra sự cố cơ sở dữ liệu"),

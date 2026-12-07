@@ -70,7 +70,7 @@ public class SmtpEmailService implements EmailService {
         if (mailSender == null) {
             log.error("JavaMailSender is not configured. Cannot send password reset email to recipient {}", toEmail);
             throw new SsoException(
-                ErrorCode.EXTERNAL_UNAVAILABLE,
+                ErrorCode.MAIL_DELIVERY_FAILED,
                 "Mail service is not configured. Please contact system administrator."
             );
         }
@@ -96,7 +96,7 @@ public class SmtpEmailService implements EmailService {
         } catch (Exception ex) {
             log.error("Failed to deliver password reset email via SMTP to {}: {}", toEmail, ex.getMessage());
             throw new SsoException(
-                ErrorCode.EXTERNAL_UNAVAILABLE,
+                ErrorCode.MAIL_DELIVERY_FAILED,
                 "Unable to deliver password reset email due to mail service error. Please try again later.",
                 ex
             );
