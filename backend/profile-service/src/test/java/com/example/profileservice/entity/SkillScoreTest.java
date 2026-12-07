@@ -4,6 +4,7 @@ import com.example.profileservice.common.domain.Level;
 import com.example.profileservice.common.domain.Score;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -24,7 +25,7 @@ class SkillScoreTest {
     }
 
     @Test
-    void recalculate_withSelfOnly_setsSelfScoreAndLevel() {
+    void recalculate_withSelfOnly_setsSelfScoreAndKeepsVerifiedLevelCoBan() {
         SkillScore s = SkillScore.builder().build();
         List<SkillEvidence> evidences = List.of(
             SkillEvidence.builder().score((short) 90).verified(false).build()
@@ -32,7 +33,7 @@ class SkillScoreTest {
         s.recalculate(evidences);
         assertThat(s.getSelfScore()).isEqualTo((short) 90);
         assertThat(s.getVerifiedScore()).isNull();
-        assertThat(s.getLevel()).isEqualTo(Level.NANG_CAO); // self 90 -> NANG_CAO
+        assertThat(s.getLevel()).isEqualTo(Level.CO_BAN); // self-only does not grant verified level
     }
 
     @Test
@@ -45,18 +46,55 @@ class SkillScoreTest {
         s.recalculate(evidences);
         assertThat(s.getVerifiedScore()).isEqualTo((short) 60);
         assertThat(s.getSelfScore()).isEqualTo((short) 90);
-        assertThat(s.getLevel()).isEqualTo(Level.KHA); // effective = verified (60)
+        assertThat(s.getLevel()).isEqualTo(Level.KHA); // level strictly from verified (60)
     }
 
     @Test
-    void recalculate_withDecay_olderEvidence_halved() {
+    void recalculate_withSingleOlderEvidence_normalizesDenominatorByDecay() {
         SkillScore s = SkillScore.builder().build();
         List<SkillEvidence> evidences = List.of(
-            SkillEvidence.builder().score((short) 100).verified(true).recordedAt(OffsetDateTime.now().minusDays(366)).build() // decayed to 50
+            SkillEvidence.builder().score((short) 100).verified(true).recordedAt(OffsetDateTime.now().minusDays(366)).build()
         );
         s.recalculate(evidences);
-        assertThat(s.getVerifiedScore()).isEqualTo((short) 50);
-        assertThat(s.getLevel()).isEqualTo(Level.KHA); // 50 -> KHA
+        // (100 * 1.0 * 0.5) / (1.0 * 0.5) = 100
+        assertThat(s.getVerifiedScore()).isEqualTo((short) 100);
+        assertThat(s.getLevel()).isEqualTo(Level.NANG_CAO);
+    }
+
+    @Test
+    void recalculate_withRecentAndOldEvidence_weightsRecentTwiceOld() {
+        SkillScore s = SkillScore.builder().build();
+        List<SkillEvidence> evidences = List.of(
+            SkillEvidence.builder().score((short) 90).verified(true).recordedAt(OffsetDateTime.now().minusDays(30)).build(),
+            SkillEvidence.builder().score((short) 60).verified(true).recordedAt(OffsetDateTime.now().minusDays(400)).build()
+        );
+        s.recalculate(evidences);
+        // (90 * 1.0 * 1.0 + 60 * 1.0 * 0.5) / (1.0 + 0.5) = 120 / 1.5 = 80
+        assertThat(s.getVerifiedScore()).isEqualTo((short) 80);
+        assertThat(s.getLevel()).isEqualTo(Level.VUNG);
+    }
+
+    @Test
+    void recalculate_withMappingWeightsAndDecay_usesWeightedAverageFormula() {
+        SkillScore s = SkillScore.builder().build();
+        List<SkillEvidence> evidences = List.of(
+            SkillEvidence.builder()
+                .score((short) 80)
+                .weight(new BigDecimal("0.70"))
+                .verified(true)
+                .recordedAt(OffsetDateTime.now().minusDays(10))
+                .build(),
+            SkillEvidence.builder()
+                .score((short) 60)
+                .weight(new BigDecimal("0.30"))
+                .verified(true)
+                .recordedAt(OffsetDateTime.now().minusDays(400))
+                .build()
+        );
+        s.recalculate(evidences);
+        // (80 * 0.70 * 1.0 + 60 * 0.30 * 0.5) / (0.70 * 1.0 + 0.30 * 0.5) = 65 / 0.85 = 76.47 -> 76
+        assertThat(s.getVerifiedScore()).isEqualTo((short) 76);
+        assertThat(s.getLevel()).isEqualTo(Level.VUNG);
     }
 
     @Test

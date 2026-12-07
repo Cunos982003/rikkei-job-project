@@ -5,6 +5,7 @@ import com.example.profileservice.common.domain.Score;
 import jakarta.persistence.*;
 import lombok.*;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -48,29 +49,43 @@ public class SkillScore {
             .filter(e -> !e.isVerified())
             .collect(Collectors.toList());
 
-        // Calculate verified_score: average of decayed scores
+        // Calculate verified_score: weighted average with time decay factor in both numerator and denominator
         if (!verified.isEmpty()) {
-            BigDecimal totalDecayedScore = BigDecimal.ZERO;
+            BigDecimal weightedScoreSum = BigDecimal.ZERO;
+            BigDecimal totalCombinedWeight = BigDecimal.ZERO;
             for (SkillEvidence evidence : verified) {
-                totalDecayedScore = totalDecayedScore.add(evidence.getDecayedScore());
+                if (evidence.getScore() == null) {
+                    continue;
+                }
+                BigDecimal combinedWeight = evidence.getCombinedWeight();
+                weightedScoreSum = weightedScoreSum.add(
+                        BigDecimal.valueOf(evidence.getScore()).multiply(combinedWeight));
+                totalCombinedWeight = totalCombinedWeight.add(combinedWeight);
             }
-            BigDecimal avg = totalDecayedScore.divide(BigDecimal.valueOf(verified.size()), 0, BigDecimal.ROUND_HALF_UP);
-            this.verifiedScore = avg.shortValueExact();
+            if (totalCombinedWeight.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal avg = weightedScoreSum.divide(totalCombinedWeight, 0, RoundingMode.HALF_UP);
+                this.verifiedScore = avg.shortValueExact();
+            } else {
+                this.verifiedScore = null;
+            }
         } else {
             this.verifiedScore = null;
         }
 
         // Calculate self_score: simple average
         if (!self.isEmpty()) {
-            double avg = self.stream().mapToInt(SkillEvidence::getScore).average().orElse(0);
+            double avg = self.stream()
+                    .filter(e -> e.getScore() != null)
+                    .mapToInt(SkillEvidence::getScore)
+                    .average()
+                    .orElse(0);
             this.selfScore = (short) Math.round(avg);
         } else {
             this.selfScore = null;
         }
 
-        // Determine effective score and level
-        Short effectiveScore = this.verifiedScore != null ? this.verifiedScore : this.selfScore;
-        Level level = Level.fromScore(effectiveScore);
+        // Determine level strictly from verifiedScore (HS-01)
+        Level level = Level.fromScore(this.verifiedScore);
         this.level = level.label();
         this.updatedAt = OffsetDateTime.now();
     }
@@ -81,6 +96,6 @@ public class SkillScore {
     }
 
     public Level getLevel() {
-        return Level.fromScore(this.verifiedScore != null ? this.verifiedScore : this.selfScore);
+        return Level.fromScore(this.verifiedScore);
     }
 }

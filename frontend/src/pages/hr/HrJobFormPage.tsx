@@ -213,27 +213,26 @@ export function HrJobFormPage() {
       benefits: formValues.benefits?.trim() || undefined,
     };
 
+    const skillItems = selectedSkills.map((s) => ({
+      skillId: toCanonicalSkillCode(s.skillName, s.skillCode || s.skillId),
+      required: s.required,
+      minScore: s.minScore,
+    }));
+
     const effectiveJobId = id || createdJobId;
     let targetJobId = effectiveJobId;
 
     if (!effectiveJobId) {
-      // 1. Tạo mới JD
+      // 1. Tạo mới JD (DRAFT) rồi cập nhật danh sách kỹ năng
       const createRes = await hrJobsApi.createJob(payload);
       targetJobId = createRes.data.id;
       setCreatedJobId(createRes.data.id);
+      if (targetJobId) {
+        await hrJobsApi.replaceJobSkills(targetJobId, skillItems);
+      }
     } else {
-      // 2. Cập nhật JD cũ
-      await hrJobsApi.updateJob(effectiveJobId, payload);
-    }
-
-    // 3. Cập nhật kỹ năng nếu có targetJobId
-    if (targetJobId) {
-      const skillItems = selectedSkills.map((s) => ({
-        skillId: toCanonicalSkillCode(s.skillName, s.skillCode || s.skillId),
-        required: s.required,
-        minScore: s.minScore,
-      }));
-      await hrJobsApi.replaceJobSkills(targetJobId, skillItems);
+      // 2. Cập nhật JD kèm kỹ năng trong cùng một request để không lỗi 409 khi APPROVED -> PENDING
+      await hrJobsApi.updateJob(effectiveJobId, { ...payload, skills: skillItems });
     }
 
     return targetJobId || null;
