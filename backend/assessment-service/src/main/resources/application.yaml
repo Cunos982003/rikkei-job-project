@@ -9,11 +9,25 @@ spring:
       - optional:file:.env[.properties]
   application:
     name: assessment-service
+
   datasource:
     url: ${ASSESSMENT_DATABASE_URL:jdbc:postgresql://localhost:5432/assessment_db}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
-    password: ${SPRING_DATASOURCE_PASSWORD:123}
-    driver-class-name: org.postgresql.Driver
+    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+
+  # ===== ✅ THÊM MỚI — cấu hình JPA / Hibernate =====
+  jpa:
+    hibernate:
+      # 'update' cho DEV: Hibernate tự tạo/cập nhật bảng từ Entity.
+      # Đổi thành 'validate' khi đã chạy script SQL thủ công (khuyến nghị cho prod).
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
+    show-sql: ${JPA_SHOW_SQL:false}
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc:
+          time_zone: UTC
 
 management:
   endpoints:
@@ -55,6 +69,10 @@ spring:
   config:
     activate:
       on-profile: prod
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
 management:
   tracing:
     sampling:
