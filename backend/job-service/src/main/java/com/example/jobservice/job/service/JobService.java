@@ -472,7 +472,10 @@ public class JobService {
         }
 
         Sort sort = (statusFilter == JobStatus.APPROVED || statusFilter == JobStatus.REJECTED)
-                ? Sort.by(Sort.Direction.DESC, "reviewedAt", "updatedAt", "createdAt")
+                ? Sort.by(
+                        Sort.Order.desc("reviewedAt").nullsLast(),
+                        Sort.Order.desc("updatedAt"),
+                        Sort.Order.desc("createdAt"))
                 : Sort.by(Sort.Direction.DESC, "createdAt");
         Pageable pageable = PageRequest.of(validPage, validSize, sort);
 
