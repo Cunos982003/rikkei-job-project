@@ -332,7 +332,6 @@ public class InterviewPracticeService {
         }
 
         question = questionRepository.save(question);
-        startNextUnansweredTimer(practice, now);
         return PracticeQuestionResponse.from(question);
     }
 
@@ -393,28 +392,11 @@ public class InterviewPracticeService {
                 .toList();
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public InterviewPracticeResponse getPractice(UUID userId, UUID practiceId) {
         InterviewPractice practice = practiceRepository.findByIdAndUserId(practiceId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên luyện phỏng vấn"));
-        if (practice.getStatus() == PracticeStatus.IN_PROGRESS) {
-            startNextUnansweredTimer(practice, Instant.now());
-        }
         return InterviewPracticeResponse.from(practice);
-    }
-
-    private void startNextUnansweredTimer(InterviewPractice practice, Instant now) {
-        if (practice.getQuestions() == null) {
-            return;
-        }
-        for (PracticeQuestion q : practice.getQuestions()) {
-            if (q.getAnswer() == null || q.getAnswer().isBlank()) {
-                if (ensureTimerStarted(q, now)) {
-                    questionRepository.save(q);
-                }
-                break;
-            }
-        }
     }
 
     private boolean ensureTimerStarted(PracticeQuestion question, Instant now) {

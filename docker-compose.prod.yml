@@ -175,6 +175,7 @@ services:
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:?Set APP_CORS_ALLOWED_ORIGINS in .env.prod}
       AUTH_BASE_URL: ${AUTH_BASE_URL:-http://auth-service:8081}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
     volumes:
       - job-uploads:/app/uploads/logos
     depends_on:

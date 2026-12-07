@@ -11,12 +11,12 @@ public final class RecommendationExplanation {
     }
 
     public static RecommendationPrompt createPrompt(RecommendationSnapshot snapshot, RecommendationSnapshot.EligibleJob job) {
-        var verified = JobMatchScorer.verifiedIndexes(snapshot.verifiedSkills());
+        var verified = JobMatchScorer.buildSkillLookup(snapshot.verifiedSkills());
         var matched = new java.util.ArrayList<SkillComparison>();
         var missing = new java.util.ArrayList<SkillComparison>();
 
         for (var requirement : job.requirements()) {
-            Integer index = verified.get(JobMatchScorer.normalize(requirement.name()));
+            Integer index = verified.findScore(requirement);
             var comparison = new SkillComparison(
                     requirement.name(),
                     index,

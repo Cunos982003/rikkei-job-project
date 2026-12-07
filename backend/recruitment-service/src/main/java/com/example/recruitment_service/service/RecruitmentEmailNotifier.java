@@ -4,11 +4,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.MailException;
@@ -20,6 +23,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.util.StringUtils;
 
+import com.example.recruitment_service.integration.AuthHrClient;
+import com.example.recruitment_service.integration.NotificationClient;
+
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 
@@ -30,21 +36,47 @@ public class RecruitmentEmailNotifier {
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
     private final String senderAddress;
     private final String smtpHost;
+    private final NotificationClient notificationClient;
+    private final AuthHrClient authHrClient;
 
     public RecruitmentEmailNotifier(
             ObjectProvider<JavaMailSender> mailSenderProvider,
             @Value("${spring.mail.username:}") String senderAddress,
             @Value("${spring.mail.host:}") String smtpHost) {
+        this(mailSenderProvider, senderAddress, smtpHost, null, null);
+    }
+
+    @Autowired
+    public RecruitmentEmailNotifier(
+            ObjectProvider<JavaMailSender> mailSenderProvider,
+            @Value("${spring.mail.username:}") String senderAddress,
+            @Value("${spring.mail.host:}") String smtpHost,
+            NotificationClient notificationClient,
+            AuthHrClient authHrClient) {
         this.mailSenderProvider = mailSenderProvider;
         this.senderAddress = senderAddress;
         this.smtpHost = smtpHost;
+        this.notificationClient = notificationClient;
+        this.authHrClient = authHrClient;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyHr(RecruitmentSubmittedEvent event) {
-        List<String> recipients = event.hrEmails() == null
-                ? List.of()
-                : event.hrEmails().stream().filter(StringUtils::hasText).distinct().toList();
+        List<AuthHrClient.HrAccount> activeHrAccounts = (authHrClient != null && event.companyId() != null)
+                ? authHrClient.findActiveHrAccountsByCompany(event.companyId())
+                : List.of();
+
+        sendInAppHrNotifications(event, activeHrAccounts);
+
+        Set<String> recipientSet = new LinkedHashSet<>();
+        if (event.hrEmails() != null) {
+            event.hrEmails().stream().filter(StringUtils::hasText).forEach(recipientSet::add);
+        }
+        activeHrAccounts.stream()
+                .map(AuthHrClient.HrAccount::email)
+                .filter(StringUtils::hasText)
+                .forEach(recipientSet::add);
+        List<String> recipients = List.copyOf(recipientSet);
         if (recipients.isEmpty()) {
             log.error("No HR email recipients were returned for job {}", event.jobId());
             return;
@@ -72,6 +104,36 @@ public class RecruitmentEmailNotifier {
         } catch (MailException exception) {
             log.error("Failed to notify HR for recruitment {}", event.recruitmentId(), exception);
         }
+    }
+
+    private void sendInAppHrNotifications(
+            RecruitmentSubmittedEvent event,
+            List<AuthHrClient.HrAccount> activeHrAccounts) {
+        if (notificationClient == null || activeHrAccounts.isEmpty()) {
+            return;
+        }
+        String candidateDisplay = StringUtils.hasText(event.candidateEmail())
+                ? event.candidateEmail().trim()
+                : "Một ứng viên";
+        String body = candidateDisplay + " vừa nộp hồ sơ ứng tuyển mới.";
+        Map<String, String> metadata = Map.of(
+                "kind", "NEW_APPLICATION",
+                "recruitmentId", event.recruitmentId().toString(),
+                "jobId", event.jobId().toString());
+        String actionUrl = "/hr/applications/" + event.recruitmentId();
+
+        activeHrAccounts.stream()
+                .map(AuthHrClient.HrAccount::id)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .forEach(hrUserId -> notificationClient.sendNotification(
+                        hrUserId,
+                        "HR",
+                        "APPLICATION_SUBMITTED",
+                        "Có hồ sơ ứng tuyển mới",
+                        body,
+                        actionUrl,
+                        metadata));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)

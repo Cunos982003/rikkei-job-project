@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -161,13 +162,18 @@ public class RecruitmentService {
         recruitment.setCover_letter(request.coverLetter());
         recruitment.setStatus(RecruitmentStatus.SUBMITTED);
 
-        Recruitment saved = recruitmentRepository.save(recruitment);
+        Recruitment saved;
+        try {
+            saved = recruitmentRepository.save(recruitment);
+        } catch (DataIntegrityViolationException exception) {
+            throw new ApiException(HttpStatus.CONFLICT, "You have already applied for this job");
+        }
         try {
             saved.setCv_snapshot_url(snapshotStorage.store(saved.getId(), pdf));
             Recruitment persisted = recruitmentRepository.save(saved);
             recordStatus(persisted, candidate.id(), RecruitmentStatus.SUBMITTED, "Recruitment submitted");
             eventPublisher.publishEvent(new RecruitmentSubmittedEvent(
-                    persisted.getId(), jobId, job.hrEmails()));
+                    persisted.getId(), jobId, job.companyId(), candidate.email(), job.hrEmails()));
             return RecruitmentSummary.from(persisted);
         } catch (RuntimeException exception) {
             snapshotStorage.delete(saved.getId());

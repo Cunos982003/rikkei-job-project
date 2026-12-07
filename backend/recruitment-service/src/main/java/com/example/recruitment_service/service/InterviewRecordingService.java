@@ -805,6 +805,7 @@ public class InterviewRecordingService {
                 "-pix_fmt", "yuv420p",
                 "-preset", "ultrafast",
                 "-crf", "25",
+                "-pix_fmt", "yuv420p",
                 "-threads", "2",
                 "-c:a", "aac",
                 "-ac", "1",

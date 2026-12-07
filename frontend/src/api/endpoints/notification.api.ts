@@ -2,6 +2,7 @@ import { api } from "../client";
 import type { ApiResponse, PaginatedData } from "../types/api";
 
 export type NotificationType =
+  | "APPLICATION_SUBMITTED"
   | "APPLICATION_STATUS_CHANGED"
   | "INTERVIEW_INVITATION"
   | "INTERVIEW_SCHEDULED"

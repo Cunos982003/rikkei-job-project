@@ -551,15 +551,18 @@ export function InterviewRoomPage() {
                         </td>
                         <td className="px-6 py-3.5 text-right">
                           {recruitmentDetail?.cvSnapshotUrl ? (
-                            <a
-                              href={recruitmentApi.getCvSnapshotUrl(access.recruitmentId)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20"
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void recruitmentApi
+                                  .openCvSnapshot(access.recruitmentId)
+                                  .catch(() => toast.error("Không thể mở snapshot CV"))
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
                             >
                               <FileText className="h-3 w-3 text-[#f05123]" />
                               Xem CV
-                            </a>
+                            </button>
                           ) : (
                             <span className="text-white/40">—</span>
                           )}
@@ -882,16 +885,19 @@ export function InterviewRoomPage() {
                   )}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {recruitmentDetail?.cvSnapshotUrl && (
-                      <a
-                        href={recruitmentApi.getCvSnapshotUrl(access.recruitmentId)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void recruitmentApi
+                            .openCvSnapshot(access.recruitmentId)
+                            .catch(() => toast.error("Không thể mở snapshot CV"))
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
                       >
                         <FileText className="h-3.5 w-3.5 text-[#f05123]" />
                         Xem CV PDF
                         <ExternalLink className="h-3 w-3" />
-                      </a>
+                      </button>
                     )}
                     <a
                       href={`/hr/applications/${access.recruitmentId}`}

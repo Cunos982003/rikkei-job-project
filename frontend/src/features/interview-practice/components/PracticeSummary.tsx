@@ -62,6 +62,16 @@ export const PracticeSummary: React.FC<PracticeSummaryProps> = ({ practice, onBa
                       {q.score !== null && q.score !== undefined ? `${q.score} / 10` : "Chưa chấm"}
                     </span>
                   </div>
+                  <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-slate-700">
+                    <span className="font-medium text-slate-800">Câu trả lời của bạn: </span>
+                    {q.answer && q.answer.trim() ? (
+                      <span className="whitespace-pre-line">{q.answer}</span>
+                    ) : (
+                      <span className="italic text-slate-400">
+                        {q.timedOut ? "Chưa trả lời (hết giờ)" : "Chưa có câu trả lời"}
+                      </span>
+                    )}
+                  </div>
                   {q.feedback && (
                     <p className="text-slate-600 italic">
                       Nhận xét: {q.feedback}

@@ -150,9 +150,12 @@ public class CareerService {
                     ? item.cached()
                     : repository.findByUserIdAndJobId(userId, item.job().jobId())
                             .orElseGet(JobRecommendation::new);
+            double authoritativeScore = dataSource
+                    .fetchAuthoritativeMatchScore(userId, item.job().jobId())
+                    .orElse(item.match().score());
             recommendation.setUserId(userId);
             recommendation.setJobId(item.job().jobId());
-            recommendation.setScore(item.match().score());
+            recommendation.setScore(authoritativeScore);
             recommendation.setExplanation(RecommendationExplanation.limitWords(item.explanation().join()));
             recommendation.setCreatedAt(item.createdAt());
             recommendation.setInputHash(item.inputHash());
@@ -162,13 +165,16 @@ public class CareerService {
     }
 
     public double getMatchScore(UUID userId, UUID jobId) {
-        RecommendationSnapshot snapshot = dataSource.loadSnapshot(userId);
-        RecommendationSnapshot.EligibleJob job = snapshot.eligibleJobs().stream()
-                .filter(eligibleJob -> eligibleJob.jobId().equals(jobId))
-                .findFirst()
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Eligible job not found for user"));
-        return JobMatchScorer.score(snapshot.verifiedSkills(), job.requirements()).score();
+        return dataSource.fetchAuthoritativeMatchScore(userId, jobId)
+                .orElseGet(() -> {
+                    RecommendationSnapshot snapshot = dataSource.loadSnapshot(userId);
+                    RecommendationSnapshot.EligibleJob job = snapshot.eligibleJobs().stream()
+                            .filter(eligibleJob -> eligibleJob.jobId().equals(jobId))
+                            .findFirst()
+                            .orElseThrow(() -> new ResponseStatusException(
+                                    HttpStatus.NOT_FOUND, "Eligible job not found for user"));
+                    return JobMatchScorer.score(snapshot.verifiedSkills(), job.requirements()).score();
+                });
     }
 
     private List<ScoredJob> selectDiverseTopJobs(List<ScoredJob> sortedScored, int limit) {
