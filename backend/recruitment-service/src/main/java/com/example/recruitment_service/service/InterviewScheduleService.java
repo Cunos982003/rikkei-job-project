@@ -1,5 +1,9 @@
 package com.example.recruitment_service.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -10,7 +14,9 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,6 +37,7 @@ import org.springframework.util.StringUtils;
 import com.example.recruitment_service.dto.CandidateInterviewResponse;
 import com.example.recruitment_service.dto.CompanyInterviewInvitationResponse;
 import com.example.recruitment_service.dto.CompanyInterviewResponse;
+import com.example.recruitment_service.dto.InterviewConfirmationResponse;
 import com.example.recruitment_service.dto.InterviewRoomAccessResponse;
 import com.example.recruitment_service.dto.InterviewScheduleResponse;
 import com.example.recruitment_service.dto.InterviewSlotInput;
@@ -41,6 +48,7 @@ import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.entity.InterviewSlot;
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.entity.RecruitmentStatusHistory;
+import com.example.recruitment_service.enums.InterviewConfirmationStatus;
 import com.example.recruitment_service.enums.InterviewInvitationStatus;
 import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
@@ -64,7 +72,9 @@ public class InterviewScheduleService {
     private static final int MIN_SLOTS = 1;
     private static final int MAX_SLOTS = 5;
     private static final long MIN_DURATION_MINUTES = 30;
+    private static final long CONFIRMATION_DEADLINE_HOURS = 2;
     public static final int MAX_EXPIRATIONS_BEFORE_AUTO_REJECT = 3;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final DateTimeFormatter VIETNAM_DATE_TIME_FORMAT =
             DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
@@ -78,6 +88,7 @@ public class InterviewScheduleService {
     private final NotificationClient notificationClient;
     private final AuthHrClient authHrClient;
     private final InterviewRoomTokenService roomTokenService;
+    private final InterviewConfirmationEmailService confirmationEmailService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
@@ -115,6 +126,7 @@ public class InterviewScheduleService {
                 null,
                 null,
                 null,
+                null,
                 eventPublisher,
                 clock);
     }
@@ -139,6 +151,7 @@ public class InterviewScheduleService {
                 jobServiceClient,
                 rikkeiMeetClient,
                 notificationClient,
+                null,
                 null,
                 null,
                 eventPublisher,
@@ -168,6 +181,36 @@ public class InterviewScheduleService {
                 notificationClient,
                 authHrClient,
                 null,
+                null,
+                eventPublisher,
+                clock);
+    }
+
+    public InterviewScheduleService(
+            InterviewRoundRepository roundRepository,
+            InterviewSlotRepository slotRepository,
+            InterviewScheduleRepository scheduleRepository,
+            RecruitmentRepository recruitmentRepository,
+            RecruitmentStatusHistoryRepository historyRepository,
+            JobServiceClient jobServiceClient,
+            RikkeiMeetClient rikkeiMeetClient,
+            NotificationClient notificationClient,
+            AuthHrClient authHrClient,
+            InterviewRoomTokenService roomTokenService,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock) {
+        this(
+                roundRepository,
+                slotRepository,
+                scheduleRepository,
+                recruitmentRepository,
+                historyRepository,
+                jobServiceClient,
+                rikkeiMeetClient,
+                notificationClient,
+                authHrClient,
+                roomTokenService,
+                null,
                 eventPublisher,
                 clock);
     }
@@ -184,6 +227,7 @@ public class InterviewScheduleService {
             NotificationClient notificationClient,
             AuthHrClient authHrClient,
             InterviewRoomTokenService roomTokenService,
+            InterviewConfirmationEmailService confirmationEmailService,
             ApplicationEventPublisher eventPublisher,
             Clock clock) {
         this.roundRepository = roundRepository;
@@ -196,6 +240,7 @@ public class InterviewScheduleService {
         this.notificationClient = notificationClient;
         this.authHrClient = authHrClient;
         this.roomTokenService = roomTokenService;
+        this.confirmationEmailService = confirmationEmailService;
         this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
@@ -655,6 +700,7 @@ public class InterviewScheduleService {
         List<InterviewSchedule> due24h = scheduleRepository.findDueFor24hReminder(oneHourLater, twentyFourHoursLater);
         for (InterviewSchedule schedule : due24h) {
             schedule.setReminded24hAt(now);
+            dispatch24hConfirmationEmailIfEligible(schedule, now);
             scheduleRepository.save(schedule);
             publishReminder(schedule, "24 giờ");
             sent24h++;
@@ -885,7 +931,251 @@ public class InterviewScheduleService {
     @Transactional
     public ExpirationRunResult expireOverdueInterviewInvitations() {
         List<InterviewRound> pendingRounds = roundRepository.findPendingInvitationRounds();
-        return syncOverdueInvitationsForRounds(pendingRounds);
+        ExpirationRunResult invitationResult = syncOverdueInvitationsForRounds(pendingRounds);
+        int unconfirmedRejected = expireUnconfirmedAttendanceSchedules();
+        return new ExpirationRunResult(
+                invitationResult.expiredSlotsCount(),
+                invitationResult.expiredInvitationsCount(),
+                invitationResult.autoRejectedCount() + unconfirmedRejected);
+    }
+
+    @Transactional
+    public InterviewConfirmationResponse confirmAttendance(String rawToken, String actionParam) {
+        if (!StringUtils.hasText(rawToken)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Thiếu mã xác nhận lịch phỏng vấn");
+        }
+        String normalizedAction = actionParam == null ? "" : actionParam.trim().toUpperCase(Locale.ROOT);
+        if (!"CONFIRM".equals(normalizedAction) && !"DECLINE".equals(normalizedAction)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Hành động xác nhận không hợp lệ (chỉ hỗ trợ CONFIRM hoặc DECLINE)");
+        }
+
+        String tokenHash = hashConfirmationToken(rawToken.trim());
+        InterviewSchedule schedule = scheduleRepository.findByConfirmationTokenHash(tokenHash)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Liên kết xác nhận không hợp lệ hoặc đã hết hạn"));
+
+        InterviewRound round = schedule.getRound();
+        InterviewSlot slot = schedule.getSlot();
+        Recruitment recruitment = round.getRecruitment();
+        String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
+        String jobTitle = "Vị trí ứng tuyển";
+        Instant now = Instant.now(clock);
+        Instant deadline = slot.getStartAt().minus(Duration.ofHours(CONFIRMATION_DEADLINE_HOURS));
+
+        if ("CONFIRM".equals(normalizedAction) && schedule.getConfirmationStatus() == InterviewConfirmationStatus.CONFIRMED) {
+            return new InterviewConfirmationResponse(
+                    schedule.getId(),
+                    schedule.getConfirmationStatus(),
+                    roundLabel,
+                    jobTitle,
+                    slot.getStartAt(),
+                    slot.getEndAt(),
+                    resolvePublicMeetUrl(schedule.getMeetUrl()),
+                    "Bạn đã xác nhận tham gia buổi phỏng vấn này trước đó.");
+        }
+        if ("DECLINE".equals(normalizedAction) && schedule.getConfirmationStatus() == InterviewConfirmationStatus.DECLINED) {
+            return new InterviewConfirmationResponse(
+                    schedule.getId(),
+                    schedule.getConfirmationStatus(),
+                    roundLabel,
+                    jobTitle,
+                    slot.getStartAt(),
+                    slot.getEndAt(),
+                    null,
+                    "Bạn đã từ chối tham gia buổi phỏng vấn này trước đó.");
+        }
+
+        if (schedule.getConfirmationStatus() == InterviewConfirmationStatus.EXPIRED
+                || schedule.getStatus() != InterviewScheduleStatus.SCHEDULED
+                || !now.isBefore(deadline)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Đã quá thời hạn xác nhận (trước giờ phỏng vấn 2 tiếng) hoặc lịch phỏng vấn không còn hiệu lực.");
+        }
+
+        if ("CONFIRM".equals(normalizedAction)) {
+            schedule.setConfirmationStatus(InterviewConfirmationStatus.CONFIRMED);
+            schedule.setConfirmedAt(now);
+            scheduleRepository.save(schedule);
+            return new InterviewConfirmationResponse(
+                    schedule.getId(),
+                    schedule.getConfirmationStatus(),
+                    roundLabel,
+                    jobTitle,
+                    slot.getStartAt(),
+                    slot.getEndAt(),
+                    resolvePublicMeetUrl(schedule.getMeetUrl()),
+                    "Xác nhận tham gia phỏng vấn thành công! Hẹn gặp bạn đúng giờ.");
+        }
+
+        schedule.setConfirmationStatus(InterviewConfirmationStatus.DECLINED);
+        schedule.setConfirmedAt(now);
+        schedule.setStatus(InterviewScheduleStatus.CANCELLED);
+        scheduleRepository.save(schedule);
+        if (slot.getStatus() == InterviewSlotStatus.PICKED) {
+            slot.setStatus(InterviewSlotStatus.EXPIRED);
+            slotRepository.save(slot);
+        }
+        rejectRecruitmentForConfirmation(
+                schedule,
+                "Ứng viên từ chối xác nhận tham gia phỏng vấn (" + roundLabel + ")",
+                "Bạn đã từ chối tham gia buổi phỏng vấn (" + roundLabel
+                        + "). Đơn ứng tuyển đã chuyển sang trạng thái Từ chối.",
+                "INTERVIEW_CONFIRMATION_DECLINED");
+
+        return new InterviewConfirmationResponse(
+                schedule.getId(),
+                schedule.getConfirmationStatus(),
+                roundLabel,
+                jobTitle,
+                slot.getStartAt(),
+                slot.getEndAt(),
+                null,
+                "Bạn đã xác nhận không thể tham gia buổi phỏng vấn. Đơn ứng tuyển đã được cập nhật.");
+    }
+
+    private void dispatch24hConfirmationEmailIfEligible(InterviewSchedule schedule, Instant now) {
+        if (schedule.getConfirmationSentAt() != null
+                || schedule.getConfirmationStatus() != InterviewConfirmationStatus.NOT_REQUIRED) {
+            return;
+        }
+        InterviewSlot slot = schedule.getSlot();
+        Instant deadline = slot.getStartAt().minus(Duration.ofHours(CONFIRMATION_DEADLINE_HOURS));
+        if (!deadline.isAfter(now)) {
+            return;
+        }
+
+        String rawToken = generateConfirmationToken();
+        schedule.setConfirmationTokenHash(hashConfirmationToken(rawToken));
+        schedule.setConfirmationStatus(InterviewConfirmationStatus.PENDING);
+        schedule.setConfirmationSentAt(now);
+
+        if (confirmationEmailService == null) {
+            return;
+        }
+        InterviewRound round = schedule.getRound();
+        Recruitment recruitment = round.getRecruitment();
+        String baseUrl = resolveFrontendBaseUrl();
+        String confirmUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=CONFIRM";
+        String declineUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=DECLINE";
+        String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
+        String jobTitle = "Vị trí ứng tuyển";
+        String candidateEmail = recruitment != null ? recruitment.getCandidate_email() : null;
+        String candidateName = candidateEmail;
+
+        confirmationEmailService.sendConfirmationEmail(
+                candidateEmail,
+                candidateName,
+                round.getInterviewerEmail(),
+                roundLabel,
+                jobTitle,
+                VIETNAM_DATE_TIME_FORMAT.format(slot.getStartAt()),
+                VIETNAM_DATE_TIME_FORMAT.format(slot.getEndAt()),
+                VIETNAM_DATE_TIME_FORMAT.format(deadline),
+                confirmUrl,
+                declineUrl);
+    }
+
+    private int expireUnconfirmedAttendanceSchedules() {
+        Instant now = Instant.now(clock);
+        Instant cutoff = now.plus(Duration.ofHours(CONFIRMATION_DEADLINE_HOURS));
+        List<InterviewSchedule> overdueSchedules = scheduleRepository.findUnconfirmedSchedulesStartingBefore(cutoff);
+        int rejectedCount = 0;
+
+        for (InterviewSchedule schedule : overdueSchedules) {
+            schedule.setConfirmationStatus(InterviewConfirmationStatus.EXPIRED);
+            schedule.setStatus(InterviewScheduleStatus.CANCELLED);
+            scheduleRepository.save(schedule);
+
+            InterviewSlot slot = schedule.getSlot();
+            if (slot != null && slot.getStatus() == InterviewSlotStatus.PICKED) {
+                slot.setStatus(InterviewSlotStatus.EXPIRED);
+                slotRepository.save(slot);
+            }
+
+            InterviewRound round = schedule.getRound();
+            String roundLabel = round != null
+                    ? "Vòng " + round.getRoundNo() + " - " + round.getName()
+                    : "Phỏng vấn";
+            if (rejectRecruitmentForConfirmation(
+                    schedule,
+                    "Tự động loại bỏ đơn do ứng viên không xác nhận tham gia phỏng vấn trước 2 giờ (" + roundLabel + ")",
+                    "Bạn chưa xác nhận tham gia buổi phỏng vấn trước thời hạn 2 giờ (" + roundLabel
+                            + "). Lịch phỏng vấn đã bị hủy và đơn ứng tuyển tự động chuyển sang trạng thái Từ chối.",
+                    "INTERVIEW_CONFIRMATION_AUTO_REJECTED")) {
+                rejectedCount++;
+            }
+        }
+        return rejectedCount;
+    }
+
+    private boolean rejectRecruitmentForConfirmation(
+            InterviewSchedule schedule,
+            String historyNote,
+            String notificationMessage,
+            String notificationKind) {
+        InterviewRound round = schedule.getRound();
+        Recruitment recruitment = round != null ? round.getRecruitment() : null;
+        if (recruitment == null || recruitment.getStatus() != RecruitmentStatus.INTERVIEW) {
+            return false;
+        }
+        RecruitmentStatus previousStatus = recruitment.getStatus();
+        recruitment.setStatus(RecruitmentStatus.REJECTED);
+        if (recruitmentRepository != null) {
+            recruitmentRepository.save(recruitment);
+        }
+        if (historyRepository != null) {
+            RecruitmentStatusHistory history = new RecruitmentStatusHistory();
+            history.setRecruitment_id(recruitment.getId());
+            history.setFrom_status(previousStatus);
+            history.setTo_status(RecruitmentStatus.REJECTED);
+            history.setActor_id(recruitment.getUser_id());
+            history.setNote(historyNote);
+            historyRepository.save(history);
+        }
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
+                    recruitment.getId(),
+                    recruitment.getCandidate_email(),
+                    previousStatus,
+                    RecruitmentStatus.REJECTED));
+        }
+        if (notificationClient != null) {
+            notificationClient.sendNotification(
+                    recruitment.getUser_id(),
+                    "CANDIDATE",
+                    "APPLICATION_STATUS_CHANGED",
+                    "Đơn ứng tuyển đã tự động bị từ chối",
+                    notificationMessage,
+                    "/candidate/recruitments",
+                    Map.of(
+                            "kind", notificationKind,
+                            "recruitmentId", recruitment.getId().toString(),
+                            "scheduleId", schedule.getId().toString()));
+        }
+        return true;
+    }
+
+    private String generateConfirmationToken() {
+        byte[] bytes = new byte[32];
+        SECURE_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private String hashConfirmationToken(String rawToken) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashed = digest.digest(rawToken.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hashed);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 not available", ex);
+        }
+    }
+
+    private String resolveFrontendBaseUrl() {
+        if (StringUtils.hasText(frontendBaseUrl)) {
+            return frontendBaseUrl.trim().replaceAll("/+$", "");
+        }
+        return "http://localhost:5173";
     }
 
     private ExpirationRunResult syncOverdueInvitationsForRounds(List<InterviewRound> rounds) {

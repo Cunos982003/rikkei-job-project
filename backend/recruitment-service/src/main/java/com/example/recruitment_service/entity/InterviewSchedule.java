@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import com.example.recruitment_service.enums.InterviewConfirmationStatus;
 import com.example.recruitment_service.enums.InterviewRecordingStatus;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
 
@@ -60,6 +61,19 @@ public class InterviewSchedule {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private InterviewScheduleStatus status = InterviewScheduleStatus.SCHEDULED;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "confirmation_status", nullable = false, length = 20)
+    private InterviewConfirmationStatus confirmationStatus = InterviewConfirmationStatus.NOT_REQUIRED;
+
+    @Column(name = "confirmation_token_hash", length = 64)
+    private String confirmationTokenHash;
+
+    @Column(name = "confirmation_sent_at")
+    private Instant confirmationSentAt;
+
+    @Column(name = "confirmed_at")
+    private Instant confirmedAt;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "recording_status", nullable = false, length = 20)

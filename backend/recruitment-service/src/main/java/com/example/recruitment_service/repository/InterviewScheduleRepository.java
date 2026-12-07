@@ -141,4 +141,25 @@ public interface InterviewScheduleRepository extends JpaRepository<InterviewSche
               AND sl.endAt < :cutoff
             """)
     List<InterviewSchedule> findStaleRecordingSchedules(@Param("cutoff") Instant cutoff);
+
+    @Query("""
+            SELECT s FROM InterviewSchedule s
+            JOIN FETCH s.slot sl
+            JOIN FETCH s.round r
+            JOIN FETCH r.recruitment rec
+            WHERE s.confirmationTokenHash = :tokenHash
+            """)
+    Optional<InterviewSchedule> findByConfirmationTokenHash(@Param("tokenHash") String tokenHash);
+
+    @Query("""
+            SELECT s FROM InterviewSchedule s
+            JOIN FETCH s.slot sl
+            JOIN FETCH s.round r
+            JOIN FETCH r.recruitment rec
+            WHERE s.status = com.example.recruitment_service.enums.InterviewScheduleStatus.SCHEDULED
+              AND s.confirmationStatus = com.example.recruitment_service.enums.InterviewConfirmationStatus.PENDING
+              AND sl.startAt <= :cutoff
+            ORDER BY sl.startAt ASC
+            """)
+    List<InterviewSchedule> findUnconfirmedSchedulesStartingBefore(@Param("cutoff") Instant cutoff);
 }

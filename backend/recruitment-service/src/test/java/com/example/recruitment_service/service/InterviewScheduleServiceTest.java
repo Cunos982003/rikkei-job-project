@@ -31,6 +31,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
+import com.example.recruitment_service.dto.InterviewConfirmationResponse;
 import com.example.recruitment_service.dto.InterviewRoomAccessResponse;
 import com.example.recruitment_service.dto.InterviewScheduleResponse;
 import com.example.recruitment_service.dto.InterviewSlotInput;
@@ -39,6 +40,7 @@ import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.entity.InterviewSlot;
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.entity.RecruitmentStatusHistory;
+import com.example.recruitment_service.enums.InterviewConfirmationStatus;
 import com.example.recruitment_service.enums.InterviewInvitationStatus;
 import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
@@ -78,6 +80,7 @@ class InterviewScheduleServiceTest {
     private NotificationClient notificationClient;
     private AuthHrClient authHrClient;
     private InterviewRoomTokenService roomTokenService;
+    private InterviewConfirmationEmailService confirmationEmailService;
     private ApplicationEventPublisher eventPublisher;
     private InterviewScheduleService service;
 
@@ -95,6 +98,7 @@ class InterviewScheduleServiceTest {
         rikkeiMeetClient = mock(RikkeiMeetClient.class);
         notificationClient = mock(NotificationClient.class);
         authHrClient = mock(AuthHrClient.class);
+        confirmationEmailService = mock(InterviewConfirmationEmailService.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
         Clock clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
         roomTokenService = new InterviewRoomTokenService(
@@ -112,6 +116,7 @@ class InterviewScheduleServiceTest {
                 notificationClient,
                 authHrClient,
                 roomTokenService,
+                confirmationEmailService,
                 eventPublisher,
                 clock);
 
@@ -1056,6 +1061,111 @@ class InterviewScheduleServiceTest {
         schedule.setMeetUrl("/interviews/room/" + scheduleId);
         schedule.setStatus(status);
         return schedule;
+    }
+
+    @Test
+    void sendDueReminders_dispatches24hConfirmationEmailAndSetsPending() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(23, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
+        InterviewSchedule schedule = new InterviewSchedule();
+        schedule.setId(UUID.randomUUID());
+        schedule.setRound(round);
+        schedule.setSlot(slot);
+        schedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+        schedule.setConfirmationStatus(InterviewConfirmationStatus.NOT_REQUIRED);
+
+        when(scheduleRepository.findDueFor24hReminder(any(), any())).thenReturn(List.of(schedule));
+        when(scheduleRepository.findDueFor1hReminder(any(), any())).thenReturn(List.of());
+
+        var result = service.sendDueReminders();
+
+        assertEquals(1, result.sent24hCount());
+        assertEquals(InterviewConfirmationStatus.PENDING, schedule.getConfirmationStatus());
+        assertNotNull(schedule.getConfirmationTokenHash());
+        assertEquals(FIXED_NOW, schedule.getConfirmationSentAt());
+        verify(confirmationEmailService).sendConfirmationEmail(
+                eq("candidate1@rikkeijobs.test"),
+                any(),
+                eq("mentor1@rikkeijobs.test"),
+                eq("Vòng 1 - Technical Interview"),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyString(),
+                org.mockito.ArgumentMatchers.contains("action=CONFIRM"),
+                org.mockito.ArgumentMatchers.contains("action=DECLINE"));
+    }
+
+    @Test
+    void confirmAttendance_confirmsScheduleWithValidToken() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(10, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
+        InterviewSchedule schedule = new InterviewSchedule();
+        schedule.setId(UUID.randomUUID());
+        schedule.setRound(round);
+        schedule.setSlot(slot);
+        schedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+        schedule.setConfirmationStatus(InterviewConfirmationStatus.PENDING);
+        schedule.setMeetUrl("/interviews/room/" + schedule.getId());
+
+        when(scheduleRepository.findByConfirmationTokenHash(anyString())).thenReturn(Optional.of(schedule));
+
+        InterviewConfirmationResponse response = service.confirmAttendance("sample-raw-token", "CONFIRM");
+
+        assertEquals(InterviewConfirmationStatus.CONFIRMED, response.confirmationStatus());
+        assertEquals(InterviewConfirmationStatus.CONFIRMED, schedule.getConfirmationStatus());
+        assertEquals(FIXED_NOW, schedule.getConfirmedAt());
+        verify(scheduleRepository).save(schedule);
+    }
+
+    @Test
+    void confirmAttendance_declinesScheduleAndRejectsRecruitment() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(10, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
+        InterviewSchedule schedule = new InterviewSchedule();
+        schedule.setId(UUID.randomUUID());
+        schedule.setRound(round);
+        schedule.setSlot(slot);
+        schedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+        schedule.setConfirmationStatus(InterviewConfirmationStatus.PENDING);
+
+        when(scheduleRepository.findByConfirmationTokenHash(anyString())).thenReturn(Optional.of(schedule));
+
+        InterviewConfirmationResponse response = service.confirmAttendance("sample-raw-token", "DECLINE");
+
+        assertEquals(InterviewConfirmationStatus.DECLINED, response.confirmationStatus());
+        assertEquals(InterviewScheduleStatus.CANCELLED, schedule.getStatus());
+        assertEquals(RecruitmentStatus.REJECTED, round.getRecruitment().getStatus());
+        verify(recruitmentRepository).save(round.getRecruitment());
+        verify(historyRepository).save(any(RecruitmentStatusHistory.class));
+        verify(eventPublisher).publishEvent(any(RecruitmentStatusChangedEvent.class));
+    }
+
+    @Test
+    void expireOverdueInterviewInvitations_autoRejectsUnconfirmedWithinTwoHours() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(90, ChronoUnit.MINUTES), InterviewSlotStatus.PICKED);
+        InterviewSchedule schedule = new InterviewSchedule();
+        schedule.setId(UUID.randomUUID());
+        schedule.setRound(round);
+        schedule.setSlot(slot);
+        schedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+        schedule.setConfirmationStatus(InterviewConfirmationStatus.PENDING);
+
+        when(roundRepository.findPendingInvitationRounds()).thenReturn(List.of());
+        when(scheduleRepository.findUnconfirmedSchedulesStartingBefore(FIXED_NOW.plus(2, ChronoUnit.HOURS)))
+                .thenReturn(List.of(schedule));
+
+        var result = service.expireOverdueInterviewInvitations();
+
+        assertEquals(1, result.autoRejectedCount());
+        assertEquals(InterviewConfirmationStatus.EXPIRED, schedule.getConfirmationStatus());
+        assertEquals(InterviewScheduleStatus.CANCELLED, schedule.getStatus());
+        assertEquals(InterviewSlotStatus.EXPIRED, slot.getStatus());
+        assertEquals(RecruitmentStatus.REJECTED, round.getRecruitment().getStatus());
+        verify(recruitmentRepository).save(round.getRecruitment());
+        verify(historyRepository).save(any(RecruitmentStatusHistory.class));
+        verify(eventPublisher).publishEvent(any(RecruitmentStatusChangedEvent.class));
     }
 
     private InterviewSlotInput slotInput(long plusStartHours, long plusEndHours) {

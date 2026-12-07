@@ -67,7 +67,9 @@ public class SecurityConfig {
                                 "/api/services/auth/auth/sso", "/api/services/auth/auth/login",
                                 "/api/services/auth/auth/hr/login", "/api/services/auth/auth/forgot-password",
                                 "/api/services/auth/auth/reset-password",
-                                "/api/services/job/api/v1/auth/login").permitAll()
+                                "/api/services/job/api/v1/auth/login",
+                                "/api/v1/interviews/confirmation",
+                                "/api/services/recruitment/api/v1/interviews/confirmation").permitAll()
                         // Public GET APIs cho khách chưa đăng nhập tra cứu thông tin
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/jobs", "/api/v1/jobs/**", "/jobs", "/jobs/**",
