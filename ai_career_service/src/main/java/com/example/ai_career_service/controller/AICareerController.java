@@ -29,9 +29,9 @@ public class AICareerController {
 
     public ResponseEntity<ApiResponse<List<JobRecommendationResponse>>> getRecommendations(
             Principal principal,
-            String headerUserId,
-            String headerRole,
-            int limit) {
+            @RequestHeader(name = "X-User-Id", required = false) String headerUserId,
+            @RequestHeader(name = "X-User-Role", required = false) String headerRole,
+            @RequestParam(name = "limit", defaultValue = "10") @Min(1) @Max(50) int limit) {
         return getRecommendations(principal, headerUserId, headerRole, limit, true);
     }
 
