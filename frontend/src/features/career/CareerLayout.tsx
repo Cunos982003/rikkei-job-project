@@ -8,6 +8,7 @@ import { useAuthStore } from "../../store/useAuthStore";
 
 export interface CareerOutletContext {
   recommendations: JobRecommendation[];
+  topJobs: JobRecommendation[];
   isLoading: boolean;
   isSuccess: boolean;
   error: unknown;
@@ -20,7 +21,8 @@ export function CareerLayout() {
   const [limit, setLimit] = useState(10);
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id);
-  const query = useRecommendations(limit);
+  const query = useRecommendations(limit, true);
+  const topJobsQuery = useRecommendations(limit, false);
   const authenticated = Boolean(token && userId);
 
   // Tra cứu thông tin việc làm để bổ sung jobTitle và companyName khi cần
@@ -67,13 +69,29 @@ export function CareerLayout() {
     });
   }, [query.data, jobMap]);
 
+  const enrichedTopJobs: JobRecommendation[] = useMemo(() => {
+    const rawList = topJobsQuery.data ?? [];
+    return rawList.map((item) => {
+      const jobInfo = jobMap.get(item.jobId);
+      return {
+        ...item,
+        jobTitle: item.jobTitle || jobInfo?.title,
+        companyName: item.companyName || jobInfo?.companyName,
+      };
+    });
+  }, [topJobsQuery.data, jobMap]);
+
   const context: CareerOutletContext = {
     recommendations: authenticated ? enrichedRecommendations : [],
+    topJobs: authenticated ? enrichedTopJobs : [],
     isLoading: authenticated && query.isPending,
     isSuccess: authenticated && query.isSuccess,
     error: authenticated ? query.error : new Error("Bạn cần đăng nhập để xem đề xuất."),
     refetch: () => {
-      if (authenticated) void query.refetch();
+      if (authenticated) {
+        void query.refetch();
+        void topJobsQuery.refetch();
+      }
     },
     limit,
     setLimit,

@@ -310,32 +310,63 @@ export const CandidateJobsPage: React.FC = () => {
             </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {aiRecommendations.slice(0, 3).map((rec: any) => (
-              <div
-                key={rec.jobId}
-                onClick={() => navigate(`/candidate/jobs/${rec.jobId}`)}
-                className="p-3 rounded-xl bg-surface border border-border hover:border-primary/40 cursor-pointer transition-all flex flex-col justify-between gap-2"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-foreground line-clamp-1">{rec.jobTitle}</span>
-                    {rec.matchScore != null && (
-                      <span className="text-[11px] font-bold text-primary shrink-0 flex items-center gap-0.5">
-                        <TrendingUp className="h-3 w-3" />
-                        {formatScore(rec.matchScore)}%
+            {(() => {
+              const seenRoles = new Set<string>();
+              const uniquePositions: Array<{ roleTitle: string; matchScore: number | null }> = [];
+              for (const rec of aiRecommendations) {
+                const rawTitle = String(rec.jobTitle || "").trim();
+                const roleTitle = rawTitle
+                  .replace(/\s*#\d+\s*$/, "")
+                  .replace(/\s*\(Đợt\s*\d+\)\s*$/i, "")
+                  .trim();
+                if (!roleTitle) continue;
+                const key = roleTitle.toLowerCase();
+                if (seenRoles.has(key)) continue;
+                seenRoles.add(key);
+                uniquePositions.push({
+                  roleTitle,
+                  matchScore: rec.matchScore ?? null,
+                });
+                if (uniquePositions.length >= 3) break;
+              }
+              return uniquePositions.map((pos) => {
+                const isSelected =
+                  draftFilters.position.trim().toLowerCase() === pos.roleTitle.toLowerCase();
+                return (
+                  <button
+                    key={pos.roleTitle}
+                    type="button"
+                    onClick={() =>
+                      handleFiltersChange({
+                        ...draftFilters,
+                        position: isSelected ? "" : pos.roleTitle,
+                      })
+                    }
+                    className={`p-3 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between gap-2 ${
+                      isSelected
+                        ? "bg-primary/10 border-primary shadow-xs"
+                        : "bg-surface border-border hover:border-primary/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 w-full">
+                      <span className="text-xs font-bold text-foreground line-clamp-1">
+                        {pos.roleTitle}
                       </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-muted flex items-center gap-1 mt-1">
-                    <Building2 className="h-3 w-3" />
-                    <span className="truncate">{rec.companyName || "Doanh nghiệp đối tác"}</span>
-                  </p>
-                </div>
-                <span className="text-[11px] font-semibold text-primary flex items-center gap-1">
-                  Xem chi tiết <ArrowRight className="h-3 w-3" />
-                </span>
-              </div>
-            ))}
+                      {pos.matchScore != null && (
+                        <span className="text-[11px] font-bold text-primary shrink-0 flex items-center gap-0.5">
+                          <TrendingUp className="h-3 w-3" />
+                          {formatScore(pos.matchScore)}%
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-semibold text-primary flex items-center gap-1">
+                      {isSelected ? "Đang lọc vị trí này (bấm để bỏ)" : "Lọc công việc vị trí này"}
+                      <ArrowRight className="h-3 w-3" />
+                    </span>
+                  </button>
+                );
+              });
+            })()}
           </div>
         </div>
       )}
