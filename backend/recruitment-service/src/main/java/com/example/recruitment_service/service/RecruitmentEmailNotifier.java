@@ -27,6 +27,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.util.StringUtils;
 
+import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.integration.AuthHrClient;
 import com.example.recruitment_service.integration.NotificationClient;
 
@@ -146,6 +147,7 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyCandidate(RecruitmentStatusChangedEvent event) {
+        sendInAppCandidateNotification(event);
         if (!StringUtils.hasText(event.candidateEmail())) {
             log.error("No candidate email is recorded for recruitment {}", event.recruitmentId());
             return;
@@ -173,6 +175,26 @@ public class RecruitmentEmailNotifier {
         } catch (MailException exception) {
             log.error("Failed to notify candidate for recruitment {}", event.recruitmentId(), exception);
         }
+    }
+
+    private void sendInAppCandidateNotification(RecruitmentStatusChangedEvent event) {
+        if (notificationClient == null
+                || event.candidateUserId() == null
+                || event.toStatus() == RecruitmentStatus.WITHDRAWN) {
+            return;
+        }
+        notificationClient.sendNotification(
+                event.candidateUserId(),
+                "CANDIDATE",
+                "APPLICATION_STATUS_CHANGED",
+                "Trạng thái đơn ứng tuyển đã cập nhật",
+                "Đơn ứng tuyển của bạn đã chuyển từ " + event.fromStatus() + " sang " + event.toStatus() + ".",
+                "/candidate/recruitments",
+                Map.of(
+                        "kind", "APPLICATION_STATUS_CHANGED",
+                        "recruitmentId", event.recruitmentId().toString(),
+                        "fromStatus", String.valueOf(event.fromStatus()),
+                        "toStatus", String.valueOf(event.toStatus())));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -225,6 +247,7 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void notifyInterviewReminder(InterviewReminderEvent event) {
+        sendInAppInterviewReminder(event);
         List<String> recipients = collectRecipients(event.candidateEmail(), event.hrRecipients());
         if (recipients.isEmpty()) {
             log.warn("No email recipients recorded for interview reminder {}", event.scheduleId());
@@ -262,6 +285,44 @@ public class RecruitmentEmailNotifier {
         }
     }
 
+    private void sendInAppInterviewReminder(InterviewReminderEvent event) {
+        if (notificationClient == null) {
+            return;
+        }
+        String title = "Nhắc lịch phỏng vấn (" + event.milestone() + "): " + event.roundName();
+        String body = "Buổi phỏng vấn " + event.roundName()
+                + " sẽ bắt đầu trong " + event.milestone()
+                + " (" + formatVietnamTimeRange(event.startAt(), event.endAt()) + ").";
+        Map<String, String> metadata = Map.of(
+                "kind", "INTERVIEW_REMINDER",
+                "milestone", String.valueOf(event.milestone()),
+                "scheduleId", event.scheduleId().toString(),
+                "roundId", event.roundId().toString());
+        if (event.candidateUserId() != null) {
+            notificationClient.sendNotification(
+                    event.candidateUserId(),
+                    "CANDIDATE",
+                    "INTERVIEW_REMINDER",
+                    title,
+                    body,
+                    "/candidate/interviews",
+                    metadata);
+        }
+        if (authHrClient != null && event.companyId() != null) {
+            authHrClient.findActiveHrUserIdsByCompany(event.companyId()).stream()
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .forEach(hrUserId -> notificationClient.sendNotification(
+                            hrUserId,
+                            "HR",
+                            "INTERVIEW_REMINDER",
+                            title,
+                            body,
+                            "/hr/interviews",
+                            metadata));
+        }
+    }
+
     private List<String> collectRecipients(String candidateEmail, List<String> hrRecipients) {
         Set<String> result = new LinkedHashSet<>();
         if (StringUtils.hasText(candidateEmail)) {
@@ -275,6 +336,25 @@ public class RecruitmentEmailNotifier {
             }
         }
         return new ArrayList<>(result);
+    }
+
+    private void sendInAppOfferReceived(OfferSentEvent event) {
+        if (notificationClient == null || event.candidateUserId() == null) {
+            return;
+        }
+        String companyDisplay = StringUtils.hasText(event.companyName()) ? event.companyName().trim() : "Doanh nghiệp";
+        String positionDisplay = StringUtils.hasText(event.position()) ? event.position().trim() : "Vị trí ứng tuyển";
+        notificationClient.sendNotification(
+                event.candidateUserId(),
+                "CANDIDATE",
+                "OFFER_RECEIVED",
+                "Bạn nhận được thư mời làm việc mới",
+                companyDisplay + " đã gửi Offer cho vị trí " + positionDisplay + ".",
+                "/candidate/offers",
+                Map.of(
+                        "kind", "OFFER_RECEIVED",
+                        "offerId", event.offerId().toString(),
+                        "applicationId", event.applicationId().toString()));
     }
 
     private String formatVietnamTimeRange(Instant startAt, Instant endAt) {
@@ -292,6 +372,7 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyOfferSent(OfferSentEvent event) {
+        sendInAppOfferReceived(event);
         if (!StringUtils.hasText(event.candidateEmail())) {
             log.error("No candidate email is recorded for offer {}", event.offerId());
             return;

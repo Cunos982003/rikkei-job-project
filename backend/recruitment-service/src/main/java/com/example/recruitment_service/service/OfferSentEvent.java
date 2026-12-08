@@ -8,6 +8,7 @@ import java.util.UUID;
 public record OfferSentEvent(
         UUID offerId,
         UUID applicationId,
+        UUID candidateUserId,
         String candidateEmail,
         String companyName,
         String position,
@@ -16,4 +17,16 @@ public record OfferSentEvent(
         String workLocation,
         Instant responseDeadline
 ) {
+    public OfferSentEvent(
+            UUID offerId,
+            UUID applicationId,
+            String candidateEmail,
+            String companyName,
+            String position,
+            BigDecimal salary,
+            LocalDate startDate,
+            String workLocation,
+            Instant responseDeadline) {
+        this(offerId, applicationId, null, candidateEmail, companyName, position, salary, startDate, workLocation, responseDeadline);
+    }
 }
