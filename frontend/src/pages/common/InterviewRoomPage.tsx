@@ -75,6 +75,7 @@ export function InterviewRoomPage() {
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: "always",
+    refetchOnWindowFocus: false,
   });
 
   const access = accessRes?.data ?? null;
@@ -237,7 +238,6 @@ export function InterviewRoomPage() {
       void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
       void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
       void queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
-      void queryClient.invalidateQueries({ queryKey: ["interview-room-access", scheduleId] });
       room.endRoomForAll();
       toast.success("Đã kết thúc buổi phỏng vấn");
     } catch {
@@ -298,16 +298,24 @@ export function InterviewRoomPage() {
   }
 
   if (error || !access) {
+    const errData = (error as { response?: { data?: { code?: string; message?: string } } })?.response?.data;
+    const isCompleted = errData?.code === "INTERVIEW_COMPLETED";
     const errMsg =
-      (error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+      errData?.message ||
       "Bạn không có quyền truy cập phòng phỏng vấn này hoặc lịch phỏng vấn không tồn tại.";
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#0f1014] p-6 text-white">
         <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#18191e] p-6 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-500/15 text-red-400">
-            <ShieldCheck className="h-6 w-6" />
+          <div
+            className={`mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full ${
+              isCompleted ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"
+            }`}
+          >
+            {isCompleted ? <CheckCircle2 className="h-6 w-6" /> : <ShieldCheck className="h-6 w-6" />}
           </div>
-          <h1 className="text-lg font-semibold">Không thể vào phòng phỏng vấn</h1>
+          <h1 className="text-lg font-semibold">
+            {isCompleted ? "Buổi phỏng vấn đã kết thúc" : "Không thể vào phòng phỏng vấn"}
+          </h1>
           <p className="mt-2 text-sm text-white/65">{errMsg}</p>
           <button
             type="button"
