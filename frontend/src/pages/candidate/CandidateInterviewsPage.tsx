@@ -74,6 +74,8 @@ export function CandidateInterviewsPage() {
     queryKey: candidateKeys.interviews.list(user?.id),
     queryFn: () => interviewsApi.listMyInterviews(),
     enabled: Boolean(user?.id),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const pickMutation = useMutation({

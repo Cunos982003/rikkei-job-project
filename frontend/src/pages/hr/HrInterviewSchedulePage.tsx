@@ -165,6 +165,8 @@ export function HrInterviewSchedulePage() {
     queryKey: ["companyInterviews", weekStart.toISOString(), weekEnd.toISOString()],
     queryFn: () =>
       interviewsApi.listCompanyInterviews(weekStart.toISOString(), weekEnd.toISOString()),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   // 2. Thông tin công ty & danh sách JD của công ty để hiển thị tên công ty / vị trí trên thẻ lịch
