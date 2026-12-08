@@ -44,6 +44,76 @@ public class ProfileDataService {
                 .build();
     }
 
+    public CVDto.ProfileHeader getProfileHeader(UUID userId) {
+        CandidateProfile profile = candidateProfileRepository.findByUserId(userId).orElse(null);
+        if (profile == null) {
+            return CVDto.ProfileHeader.builder().build();
+        }
+        List<PortfolioProject> projects = portfolioProjectRepository.findByUserIdOrderBySortOrderAsc(userId);
+        String githubUrl = projects.stream()
+                .map(PortfolioProject::getRepoUrl)
+                .filter(url -> url != null && !url.isBlank())
+                .findFirst()
+                .orElse(null);
+        String portfolioUrl = projects.stream()
+                .map(PortfolioProject::getDemoUrl)
+                .filter(url -> url != null && !url.isBlank())
+                .findFirst()
+                .orElse(null);
+
+        return CVDto.ProfileHeader.builder()
+                .fullName(profile.getFullName())
+                .avatarUrl(profile.getAvatarUrl())
+                .email(profile.getEmail())
+                .phone(profile.getPhone())
+                .address(profile.getAddress())
+                .dob(profile.getDob() != null ? profile.getDob().format(DATE_FORMATTER) : null)
+                .gender(profile.getGender())
+                .headline(profile.getHeadline())
+                .program(profile.getProgram())
+                .classCode(profile.getClassCode())
+                .courseName(profile.getCourseName())
+                .githubUrl(githubUrl)
+                .portfolioUrl(portfolioUrl)
+                .build();
+    }
+
+    public List<String> getAllSkillIds(UUID userId) {
+        return skillScoreRepository.findByUserId(userId).stream()
+                .map(s -> s.getSkillId().toString())
+                .collect(Collectors.toList());
+    }
+
+    public List<String> getAllEducationIds(UUID userId) {
+        return educationRepository.findByUserId(userId).stream()
+                .map(e -> e.getId().toString())
+                .collect(Collectors.toList());
+    }
+
+    public List<String> getAllProjectIds(UUID userId) {
+        return portfolioProjectRepository.findByUserIdOrderBySortOrderAsc(userId).stream()
+                .filter(PortfolioProject::isVisible)
+                .map(p -> p.getId().toString())
+                .collect(Collectors.toList());
+    }
+
+    public List<String> getAllCertificateIds(UUID userId) {
+        return certificateRepository.findByUserId(userId).stream()
+                .map(c -> c.getId().toString())
+                .collect(Collectors.toList());
+    }
+
+    public List<String> getAllInternshipIds(UUID userId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id FROM internships WHERE user_id = ? ORDER BY start_date DESC NULLS LAST",
+                userId);
+        return rows.stream()
+                .map(r -> r.get("id"))
+                .filter(Objects::nonNull)
+                .map(Object::toString)
+                .collect(Collectors.toList());
+    }
+
     public List<CVDto.EducationPreview> getEducation(UUID userId, List<UUID> itemIds) {
         List<Education> allEducations = educationRepository.findByUserId(userId);
         if (itemIds == null || itemIds.isEmpty()) {

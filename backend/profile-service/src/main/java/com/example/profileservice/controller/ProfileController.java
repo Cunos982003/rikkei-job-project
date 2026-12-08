@@ -18,9 +18,14 @@ import com.example.profileservice.service.PortfolioService;
 import com.example.profileservice.service.ProfileCommandService;
 import com.example.profileservice.service.SkillProfileService;
 import com.example.profileservice.service.VisibilityService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.annotation.Validated;
@@ -28,6 +33,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -422,14 +428,16 @@ public class ProfileController {
     @PostMapping("/me/cvs/{cvId}/generate-pdf")
     public ResponseEntity<ApiResponse<CVDto.GeneratePDFResponse>> generatePDF(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
-            @PathVariable UUID cvId) {
+            @PathVariable UUID cvId,
+            @RequestParam(value = "baseUrl", required = false) String baseUrl,
+            HttpServletRequest request) {
         UUID effectiveUserId = resolveUserId(userId);
         if (effectiveUserId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
         }
         try {
-            CVDto.GeneratePDFResponse response = cvService.generatePDF(effectiveUserId, cvId);
+            CVDto.GeneratePDFResponse response = cvService.generatePDF(effectiveUserId, cvId, resolveBaseUrl(baseUrl, request));
             return ResponseEntity.ok(ApiResponse.success("Tạo PDF thành công", response));
         } catch (IOException e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -449,13 +457,10 @@ public class ProfileController {
     @GetMapping("/public/{publicToken}/preview")
     public ResponseEntity<ApiResponse<CVDto.CVPreviewResponse>> getPublicCVPreview(
             @PathVariable String publicToken) {
-        // Check if CV exists first (regardless of public status)
-        boolean exists = cvService.getCVByPublicToken(publicToken).isPresent();
-        if (!exists) {
+        if (!cvService.existsByPublicToken(publicToken)) {
             throw new ResourceNotFoundException("CV không tồn tại");
         }
 
-        // Now get the public preview (returns empty if private)
         CVDto.CVPreviewResponse preview = cvService.getPublicCVPreviewOptional(publicToken)
                 .orElseThrow(() -> new AccessDeniedException("Hồ sơ không công khai"));
 
@@ -464,42 +469,70 @@ public class ProfileController {
 
     @GetMapping("/public/{publicToken}/pdf")
     public ResponseEntity<org.springframework.core.io.Resource> downloadPublicPdf(
-            @PathVariable String publicToken) {
+            @PathVariable String publicToken,
+            @RequestParam(value = "inline", defaultValue = "false") boolean inline,
+            @RequestParam(value = "baseUrl", required = false) String baseUrl,
+            HttpServletRequest request) {
         CVDto cv = cvService.getCVByPublicToken(publicToken)
                 .orElseThrow(() -> new ResourceNotFoundException("CV không tồn tại hoặc không công khai"));
-        if (cv.getPdfUrl() == null) {
-            throw new ResourceNotFoundException("PDF chưa được tạo");
+        try {
+            byte[] pdfBytes = cvService.getOrGeneratePublicPdfBytes(publicToken, resolveBaseUrl(baseUrl, request));
+            return buildPdfResponse(pdfBytes, cv.getTitle(), inline);
+        } catch (IOException e) {
+            throw new IllegalStateException("Không thể tạo file PDF: " + e.getMessage(), e);
         }
-        org.springframework.core.io.InputStreamResource resource =
-                new org.springframework.core.io.InputStreamResource(minioFileUploadService.getObject(cv.getPdfUrl()));
-        return ResponseEntity.ok()
-                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
-                .header("Content-Disposition", "attachment; filename=\"" + cv.getTitle() + ".pdf\"")
-                .body(resource);
     }
 
     @GetMapping("/me/cvs/{cvId}/pdf")
     public ResponseEntity<org.springframework.core.io.Resource> downloadPrivatePdf(
             @RequestHeader(value = "X-User-Id", required = false) Object userId,
-            @PathVariable UUID cvId) {
+            @PathVariable UUID cvId,
+            @RequestParam(value = "inline", defaultValue = "false") boolean inline,
+            @RequestParam(value = "baseUrl", required = false) String baseUrl,
+            HttpServletRequest request) {
         UUID effectiveUserId = resolveUserId(userId);
         if (effectiveUserId == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(null);
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(null);
         }
         CVDto cv = cvService.getMyCV(effectiveUserId, cvId);
-        if (cv.getPdfUrl() == null) {
-            throw new ResourceNotFoundException("PDF chưa được tạo");
+        try {
+            byte[] pdfBytes = cvService.getOrGeneratePrivatePdfBytes(effectiveUserId, cvId, resolveBaseUrl(baseUrl, request));
+            return buildPdfResponse(pdfBytes, cv.getTitle(), inline);
+        } catch (IOException e) {
+            throw new IllegalStateException("Không thể tạo file PDF: " + e.getMessage(), e);
         }
-        // Check access (redundant but safe)
-        if (!cvService.canAccessCVPdf(effectiveUserId, cvId)) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        }
-        org.springframework.core.io.InputStreamResource resource =
-                new org.springframework.core.io.InputStreamResource(minioFileUploadService.getObject(cv.getPdfUrl()));
+    }
+
+    private ResponseEntity<org.springframework.core.io.Resource> buildPdfResponse(byte[] pdfBytes, String title, boolean inline) {
+        String safeTitle = (title != null && !title.isBlank()) ? title.replaceAll("[\\\\/:*?\"<>|]", "_") : "CV";
+        ContentDisposition disposition = ContentDisposition.builder(inline ? "inline" : "attachment")
+                .filename(safeTitle + ".pdf", StandardCharsets.UTF_8)
+                .build();
         return ResponseEntity.ok()
-                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
-                .header("Content-Disposition", "attachment; filename=\"" + cv.getTitle() + ".pdf\"")
-                .body(resource);
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .contentLength(pdfBytes.length)
+                .body(new ByteArrayResource(pdfBytes));
+    }
+
+    private String resolveBaseUrl(String baseUrlParam, HttpServletRequest request) {
+        if (baseUrlParam != null && !baseUrlParam.isBlank()) {
+            return baseUrlParam.trim();
+        }
+        if (request != null) {
+            String origin = request.getHeader("Origin");
+            if (origin != null && !origin.isBlank()) {
+                return origin.trim();
+            }
+            String referer = request.getHeader("Referer");
+            if (referer != null && (referer.startsWith("http://") || referer.startsWith("https://"))) {
+                try {
+                    java.net.URI uri = java.net.URI.create(referer);
+                    int port = uri.getPort();
+                    return uri.getScheme() + "://" + uri.getHost() + (port > 0 ? ":" + port : "");
+                } catch (Exception ignored) {}
+            }
+        }
+        return null;
     }
 }

@@ -78,7 +78,7 @@ public interface RecruitmentRepository
     @Query(value = """
             SELECT
                 r.id as id,
-                r.candidate_email as candidateName,
+                r.candidate_email as candidateEmail,
                 NULL as matchScore,
                 r.created_at as appliedAt,
                 (

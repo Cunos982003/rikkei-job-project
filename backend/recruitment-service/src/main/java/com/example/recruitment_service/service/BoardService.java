@@ -18,6 +18,7 @@ import com.example.recruitment_service.dto.BoardDto.BoardResponseDto;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.JobServiceClient;
+import com.example.recruitment_service.integration.UserClient;
 import com.example.recruitment_service.repository.RecruitmentRepository;
 import com.example.recruitment_service.security.UserPrincipal;
 
@@ -29,10 +30,12 @@ public class BoardService {
 
     private final RecruitmentRepository recruitmentRepository;
     private final JobServiceClient jobServiceClient;
+    private final UserClient userClient;
 
-    public BoardService(RecruitmentRepository recruitmentRepository, JobServiceClient jobServiceClient) {
+    public BoardService(RecruitmentRepository recruitmentRepository, JobServiceClient jobServiceClient, UserClient userClient) {
         this.recruitmentRepository = recruitmentRepository;
         this.jobServiceClient = jobServiceClient;
+        this.userClient = userClient;
     }
 
     @Transactional(readOnly = true)
@@ -53,6 +56,16 @@ public class BoardService {
 
         // Fetch board data
         List<ApplicationBoardProjection> projections = recruitmentRepository.findBoardDataByJobId(jobId);
+
+        // Collect all candidate IDs for batch fetching user names
+        List<UUID> candidateIds = projections.stream()
+                .map(ApplicationBoardProjection::getCandidateId)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+
+        // Batch fetch user names from auth-service
+        Map<UUID, String> userNames = userClient.getUserNamesByIds(candidateIds);
 
         // Group by status (convert Integer to RecruitmentStatus), handling invalid/null values gracefully
         Map<RecruitmentStatus, List<ApplicationBoardProjection>> grouped = projections.stream()
@@ -81,7 +94,7 @@ public class BoardService {
         for (RecruitmentStatus status : columnOrder) {
             List<ApplicationBoardProjection> items = grouped.getOrDefault(status, List.of());
             List<BoardCardDto> cards = items.stream()
-                    .map(this::toCardDto)
+                    .map(p -> toCardDto(p, userNames))
                     .sorted(Comparator.comparing(BoardCardDto::appliedAt).reversed())
                     .toList();
             columns.add(new BoardColumnDto(status, items.size(), cards));
@@ -91,7 +104,7 @@ public class BoardService {
         String jobTitle = "";
         try {
             var job = jobServiceClient.getJob(jobId, userId, userRole, authorization);
-            jobTitle = job.companyName() != null ? job.companyName() : "Unknown";
+            jobTitle = job.title() != null ? job.title() : (job.companyName() != null ? job.companyName() : "Unknown");
         } catch (Exception e) {
             // Job service might be unavailable, continue with empty title
         }
@@ -99,10 +112,14 @@ public class BoardService {
         return new BoardResponseDto(columns, jobId, jobTitle);
     }
 
-    private BoardCardDto toCardDto(ApplicationBoardProjection p) {
+    private BoardCardDto toCardDto(ApplicationBoardProjection p, Map<UUID, String> userNames) {
+        UUID candidateId = p.getCandidateId();
+        String candidateName = candidateId != null ? userNames.getOrDefault(candidateId, "Không có tên") : "Không có tên";
+
         return new BoardCardDto(
                 p.getId(),
-                p.getCandidateName(),
+                candidateName,
+                p.getCandidateEmail(),
                 p.getMatchScore(),
                 p.getAppliedAt(),
                 p.getNextInterviewAt(),
