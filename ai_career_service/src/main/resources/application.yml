@@ -2,7 +2,7 @@ spring:
   config:
     import: optional:file:../.env[.properties],optional:file:.env[.properties]
   application:
-    name: ai_career_service
+    name: ai-career-service
   datasource:
     url: ${AI_DATABASE_URL:jdbc:postgresql://localhost:5432/ai_db}
     username: ${AI_DATABASE_USERNAME:postgres}
