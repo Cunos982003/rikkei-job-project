@@ -313,4 +313,22 @@ export const interviewsApi = {
     const blob = await response.blob();
     return { blob, filename: `rikkei-meet-${scheduleId}.${ext}` };
   },
+
+  confirmAttendance: (
+    token: string,
+    action: "CONFIRM" | "DECLINE"
+  ): Promise<
+    ApiResponse<{
+      scheduleId: string;
+      confirmationStatus: "NOT_REQUIRED" | "PENDING" | "CONFIRMED" | "DECLINED" | "EXPIRED";
+      roundName: string;
+      jobTitle: string;
+      startAt: string;
+      endAt: string;
+      meetUrl?: string | null;
+      message: string;
+    }>
+  > => {
+    return api.post("/interviews/confirmation", { token, action });
+  },
 };

@@ -573,6 +573,14 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
           break;
         }
 
+        case "ROOM_CLOSED": {
+          intentionalCloseRef.current = true;
+          closeAllPeerConnections();
+          setRoomPhase("ended");
+          toast.info((data.reason as string) || "Buổi phỏng vấn đã kết thúc");
+          break;
+        }
+
         case "ERROR": {
           const msg = data.message as string;
           if (msg) toast.error(msg);
@@ -585,9 +593,15 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       toast.error("Không thể kết nối máy chủ phòng họp WebSocket");
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (wsRef.current === ws) {
         wsRef.current = null;
+      }
+      if (event.code === 4000) {
+        intentionalCloseRef.current = true;
+        closeAllPeerConnections();
+        setRoomPhase("ended");
+        return;
       }
       if (!intentionalCloseRef.current) {
         closeAllPeerConnections();

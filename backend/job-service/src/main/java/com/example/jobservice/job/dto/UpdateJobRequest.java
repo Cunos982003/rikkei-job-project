@@ -3,6 +3,7 @@ package com.example.jobservice.job.dto;
 import com.example.jobservice.job.domain.JobLevel;
 import com.example.jobservice.job.domain.JobType;
 import com.example.jobservice.job.domain.WorkMode;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -10,6 +11,7 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 public record UpdateJobRequest(
         @NotBlank(message = "Tiêu đề không được để trống")
@@ -43,6 +45,27 @@ public record UpdateJobRequest(
         String benefits,
 
         @NotNull(message = "Hạn nộp hồ sơ không được để trống")
-        LocalDate deadline
-) {}
+        LocalDate deadline,
+
+        List<@Valid JobSkillItem> skills
+) {
+    public UpdateJobRequest(
+            String title,
+            String position,
+            JobLevel level,
+            JobType type,
+            Integer quantity,
+            String city,
+            String address,
+            WorkMode workMode,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String description,
+            String requirements,
+            String benefits,
+            LocalDate deadline) {
+        this(title, position, level, type, quantity, city, address, workMode,
+                salaryMin, salaryMax, description, requirements, benefits, deadline, null);
+    }
+}
 

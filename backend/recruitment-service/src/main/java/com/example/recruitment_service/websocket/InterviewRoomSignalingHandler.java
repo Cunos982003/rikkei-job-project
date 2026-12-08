@@ -574,6 +574,32 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
         return value instanceof String str ? str : null;
     }
 
+    public void closeRoom(UUID scheduleId, String reason) {
+        if (scheduleId == null) {
+            return;
+        }
+        RoomState room = rooms.remove(scheduleId);
+        if (room == null) {
+            return;
+        }
+        String effectiveReason = StringUtils.hasText(reason) ? reason : "Buổi phỏng vấn đã kết thúc";
+        Map<String, Object> payload = Map.of(
+                "type", "ROOM_CLOSED",
+                "scheduleId", scheduleId.toString(),
+                "reason", effectiveReason);
+        List<ParticipantSession> participants = new ArrayList<>();
+        participants.addAll(room.admittedParticipants.values());
+        participants.addAll(room.waitingParticipants.values());
+        room.admittedParticipants.clear();
+        room.waitingParticipants.clear();
+        room.admittedUserIds.clear();
+        for (ParticipantSession participant : participants) {
+            sendToSession(participant.session, payload);
+            closeQuietly(participant.session, new CloseStatus(4000, "Interview completed"));
+        }
+        log.info("Closed live interview room {} and cleared {} participant session(s)", scheduleId, participants.size());
+    }
+
     int getAdmittedCount(UUID scheduleId) {
         RoomState room = rooms.get(scheduleId);
         return room == null ? 0 : room.admittedParticipants.size();

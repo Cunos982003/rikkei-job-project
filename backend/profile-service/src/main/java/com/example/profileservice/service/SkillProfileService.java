@@ -5,17 +5,24 @@ import com.example.profileservice.common.domain.UserId;
 import com.example.profileservice.dto.SelfSkillDto;
 import com.example.profileservice.entity.Skill;
 import com.example.profileservice.entity.SkillEvidence;
+import com.example.profileservice.entity.SkillMapping;
 import com.example.profileservice.entity.SkillScore;
 import com.example.profileservice.repository.SkillEvidenceRepository;
+import com.example.profileservice.repository.SkillMappingRepository;
 import com.example.profileservice.repository.SkillRepository;
 import com.example.profileservice.repository.SkillScoreRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Application service for self-skills management.
@@ -29,6 +36,12 @@ public class SkillProfileService {
     private final SkillScoreRepository scoreRepo;
     private final SkillRepository skillRepo;
     private final ObjectMapper objectMapper;
+    private SkillMappingRepository mappingRepo;
+
+    @Autowired(required = false)
+    public void setMappingRepo(SkillMappingRepository mappingRepo) {
+        this.mappingRepo = mappingRepo;
+    }
 
     @Transactional
     public void upsertSelfSkills(UUID userId, List<SelfSkillDto> skills) {
@@ -78,8 +91,24 @@ public class SkillProfileService {
                             .skillId(skill.getId())
                             .build());
 
-            // Get all evidences for this user and skill to recalculate
+            // Get all evidences for this user and skill to recalculate with mapping weights
             List<SkillEvidence> allEvidences = evidenceRepo.findByUserIdAndSkillId(userId.value(), skill.getId());
+            if (mappingRepo != null) {
+                Map<String, BigDecimal> weightMap = mappingRepo.findBySkillId(skill.getId()).stream()
+                        .filter(m -> m.getSource() != null && m.getSourceCode() != null && m.getWeight() != null)
+                        .collect(Collectors.toMap(
+                                m -> m.getSource().trim().toUpperCase(Locale.ROOT) + "|"
+                                        + m.getSourceCode().trim().toUpperCase(Locale.ROOT),
+                                SkillMapping::getWeight,
+                                (a, b) -> a));
+                for (SkillEvidence ev : allEvidences) {
+                    if (ev.isVerified() && ev.getSource() != null && ev.getSourceRef() != null) {
+                        String key = ev.getSource().trim().toUpperCase(Locale.ROOT) + "|"
+                                + ev.getSourceRef().trim().toUpperCase(Locale.ROOT);
+                        ev.setWeight(weightMap.getOrDefault(key, BigDecimal.ONE));
+                    }
+                }
+            }
             score.recalculate(allEvidences);
             scoreRepo.save(score);
         }

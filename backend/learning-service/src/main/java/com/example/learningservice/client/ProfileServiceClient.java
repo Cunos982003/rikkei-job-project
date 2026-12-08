@@ -12,6 +12,11 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import com.example.learningservice.exception.BusinessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -24,15 +29,26 @@ public class ProfileServiceClient {
     private final String profileServiceUrl;
     private final ObjectMapper objectMapper;
 
+    @Autowired
     public ProfileServiceClient(
             RestClient.Builder restClientBuilder,
             @Autowired(required = false) ObjectMapper objectMapper,
             @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl) {
         this.profileServiceUrl = profileServiceUrl;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(3));
+        requestFactory.setReadTimeout(Duration.ofSeconds(5));
         this.restClient = restClientBuilder
                 .baseUrl(profileServiceUrl)
+                .requestFactory(requestFactory)
                 .build();
+    }
+
+    ProfileServiceClient(RestClient restClient, String profileServiceUrl, ObjectMapper objectMapper) {
+        this.restClient = restClient;
+        this.profileServiceUrl = profileServiceUrl;
+        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
     }
 
     public List<ProfileSkillResponse> getCandidateSkills(UUID userId, String authorizationHeader) {
@@ -49,12 +65,19 @@ public class ProfileServiceClient {
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (req, resp) -> {
                         log.warn("Dịch vụ hồ sơ trả về trạng thái lỗi {} cho userId: {}", resp.getStatusCode(), userId);
+                        throw new BusinessException(
+                                "Dịch vụ hồ sơ năng lực đang tạm thời gián đoạn (" + resp.getStatusCode().value() + "). Vui lòng thử lại sau.",
+                                HttpStatus.SERVICE_UNAVAILABLE
+                        );
                     })
                     .body(String.class);
 
             if (rawJson == null || rawJson.isBlank()) {
                 log.warn("Dịch vụ hồ sơ trả về phản hồi rỗng cho userId: {}", userId);
-                return Collections.emptyList();
+                throw new BusinessException(
+                        "Dữ liệu kỹ năng từ dịch vụ hồ sơ không hợp lệ. Vui lòng thử lại sau.",
+                        HttpStatus.SERVICE_UNAVAILABLE
+                );
             }
 
             JsonNode root = objectMapper.readTree(rawJson);
@@ -71,10 +94,18 @@ public class ProfileServiceClient {
             }
 
             log.warn("Dữ liệu kỹ năng từ dịch vụ hồ sơ không phải là mảng hợp lệ cho userId: {}", userId);
-            return Collections.emptyList();
+            throw new BusinessException(
+                    "Định dạng dữ liệu kỹ năng từ dịch vụ hồ sơ không hợp lệ.",
+                    HttpStatus.SERVICE_UNAVAILABLE
+            );
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             log.warn("Không thể kết nối hoặc phân tích dữ liệu từ dịch vụ hồ sơ tại {} cho userId {}: {}", profileServiceUrl, userId, e.getMessage());
-            return Collections.emptyList();
+            throw new BusinessException(
+                    "Không thể kết nối đến dịch vụ hồ sơ năng lực. Vui lòng thử lại sau.",
+                    HttpStatus.SERVICE_UNAVAILABLE
+            );
         }
     }
 

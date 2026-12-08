@@ -12,6 +12,7 @@ import {
   ClipboardCheck,
   CheckCircle2,
   FileCheck,
+  Compass,
 } from "lucide-react";
 import { toast } from "sonner";
 import { jobsApi, type JobPostingItem } from "../../api/endpoints/jobs.api";
@@ -137,23 +138,20 @@ export function CandidateJobDetailPage() {
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
 
   // 1. Lấy chi tiết công việc
-  const { data: jobRes, isLoading } = useQuery({
+  const { data: jobRes, isLoading, isError } = useQuery({
     queryKey: candidateKeys.jobs.detail(id),
     queryFn: async () => {
       if (!id) return null;
-      try {
-        const res = await jobsApi.getJobById(id);
-        return res;
-      } catch {
-        return null;
-      }
+      return jobsApi.getJobById(id);
     },
+    retry: false,
     staleTime: 5 * 60 * 1000,
   });
 
   const job: JobPostingItem | undefined = useMemo(() => {
     if (jobRes?.data) return jobRes.data;
-    return FALLBACK_JOBS.find((j) => j.id === id) || FALLBACK_JOBS[0];
+    // Chỉ dùng dữ liệu mẫu nếu ID khớp trực tiếp với danh sách FALLBACK_JOBS (không fallback sang job-001 khi xem UUID không tồn tại)
+    return FALLBACK_JOBS.find((j) => j.id === id);
   }, [jobRes, id]);
 
   // 2. Lấy danh sách việc làm đã lưu
@@ -265,8 +263,14 @@ export function CandidateJobDetailPage() {
   if (!job) {
     return (
       <div className="max-w-2xl mx-auto py-16 px-4 text-center space-y-4">
-        <h2 className="text-xl font-bold text-foreground">Không tìm thấy tin tuyển dụng này</h2>
-        <p className="text-sm text-muted">Tin tuyển dụng có thể đã hết hạn hoặc bị gỡ bỏ.</p>
+        <h2 className="text-xl font-bold text-foreground">
+          {isError ? "Không thể tải thông tin tin tuyển dụng" : "Không tìm thấy tin tuyển dụng này"}
+        </h2>
+        <p className="text-sm text-muted">
+          {isError
+            ? "Tin tuyển dụng không tồn tại, đã hết hạn hoặc máy chủ đang tạm thời gián đoạn."
+            : "Tin tuyển dụng có thể đã hết hạn hoặc bị gỡ bỏ."}
+        </p>
         <Button variant="primary" onClick={() => navigate("/candidate/jobs")}>
           Quay lại danh sách việc làm
         </Button>
@@ -388,6 +392,16 @@ export function CandidateJobDetailPage() {
               Phân tích năng lực
             </Button>
 
+            <Button
+              variant="outline"
+              size="md"
+              onClick={() => navigate(`/candidate/learning?jobId=${encodeURIComponent(job.id)}&tab=gap`)}
+              leftIcon={<Compass className="h-4 w-4 text-primary" />}
+              className="flex-1 md:w-48 justify-center text-xs font-semibold hover:border-primary/60 hover:text-primary"
+            >
+              Phân tích so với JD này
+            </Button>
+
             <button
               type="button"
               onClick={() => toggleSaveMutation.mutate()}
@@ -472,7 +486,7 @@ export function CandidateJobDetailPage() {
                     <div>
                       <p className="font-bold text-foreground">{sk.skillName}</p>
                       <span className="text-[11px] text-muted">
-                        {sk.isMandatory ? (
+                        {(sk.isMandatory ?? sk.required) ? (
                           <span className="text-danger font-medium">* Bắt buộc</span>
                         ) : (
                           "Kỹ năng bổ trợ"

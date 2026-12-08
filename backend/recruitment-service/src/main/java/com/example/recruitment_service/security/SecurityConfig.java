@@ -32,6 +32,7 @@ public class SecurityConfig {
                                 "/ws/interviews/**")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/interviews/*/recording").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/interviews/confirmation").permitAll()
                         .requestMatchers("/error").permitAll()
 
                         // --- BẮT ĐẦU PHẦN THÊM MỚI CHO TT-04 ---

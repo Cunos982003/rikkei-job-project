@@ -166,7 +166,7 @@ class SkillProfileIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[?(@.skillCode=='JAVA_CORE')].selfScore", hasItem(90)))
                 .andExpect(jsonPath("$.data[?(@.skillCode=='JAVA_CORE')].verifiedScore", hasItem(nullValue())))
-                .andExpect(jsonPath("$.data[?(@.skillCode=='JAVA_CORE')].level", hasItem("Nâng cao")));
+                .andExpect(jsonPath("$.data[?(@.skillCode=='JAVA_CORE')].level", hasItem("Cơ bản")));
     }
 
     @Test

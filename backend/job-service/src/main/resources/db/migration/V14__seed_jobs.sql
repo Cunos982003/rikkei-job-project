@@ -1,261 +1,205 @@
--- V14: Seed Jobs for HR Users
--- Jobs for companies created in V10__seed_companies.sql
--- Updated to match actual database schema
+-- V14: Seed sample companies and jobs matching V4..V9 schema safely
+
+INSERT INTO companies (id, name, tax_code, industry, size, address, city, website, logo_url, description, status, created_by, created_at, updated_at)
+VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Công ty Cổ phần Rikkeisoft', '0105982765', 'Công nghệ thông tin & Phần mềm', '1000+', 'Tầng 21, Tòa nhà Handico, Phạm Hùng, Nam Từ Liêm', 'Hà Nội', 'https://rikkeisoft.com', 'https://api.dicebear.com/7.x/initials/svg?seed=comp1', 'Tập đoàn công nghệ hàng đầu Việt Nam chuyên gia công phần mềm, chuyển đổi số và AI.', 'ACTIVE', 'system', NOW(), NOW()),
+    ('22222222-2222-4222-8222-222222222222', 'Rikkei Digital Solutions', '0108123456', 'Chuyển đổi số & Cloud', '201-1000', 'Tầng 12, Tòa nhà FHome, 16 Lý Thường Kiệt, Hải Châu', 'Đà Nẵng', 'https://rikkeidigital.com', 'https://api.dicebear.com/7.x/initials/svg?seed=comp2', 'Đơn vị tư vấn và triển khai nền tảng chuyển đổi số, Cloud Native và Data Analytics.', 'ACTIVE', 'system', NOW(), NOW()),
+    ('33333333-3333-4333-8333-333333333333', 'FPT Software Enterprise', '0101248141', 'Phát triển Phần mềm & Xuất khẩu', '1000+', 'Tòa nhà FPT, 17 Duy Tân, Cầu Giấy', 'Hà Nội', 'https://fptsoftware.com', 'https://api.dicebear.com/7.x/initials/svg?seed=comp3', 'Doanh nghiệp phần mềm toàn cầu cung cấp dịch vụ kỹ thuật số, Cloud và AI.', 'ACTIVE', 'system', NOW(), NOW()),
+    ('44444444-4444-4444-8444-444444444444', 'Viettel Solutions Technology', '0100109106', 'Viễn thông & Hạ tầng số', '1000+', 'Số 1 Trần Hữu Dực, Mỹ Đình 2, Nam Từ Liêm', 'Hà Nội', 'https://solutions.viettel.vn', 'https://api.dicebear.com/7.x/initials/svg?seed=comp4', 'Tổng công ty Giải pháp Doanh nghiệp triển khai Smart City, Cloud Computing và An ninh mạng.', 'ACTIVE', 'system', NOW(), NOW()),
+    ('55555555-5555-4555-8555-555555555555', 'VNG Cloud & Digital Hub', '0303490096', 'Internet, Fintech & Cloud', '1000+', 'Z06 Đường số 13, Tân Thuận Đông, Quận 7', 'TP. Hồ Chí Minh', 'https://vng.com.vn', 'https://api.dicebear.com/7.x/initials/svg?seed=comp5', 'Hệ sinh thái công nghệ số hàng đầu với ZaloPay, VNG Cloud và các sản phẩm nền tảng.', 'ACTIVE', 'system', NOW(), NOW())
+ON CONFLICT DO NOTHING;
 
 INSERT INTO jobs (
-    id, company_id, category_id, location_id, title, position, level, type, quantity,
+    id, company_id, title, position, level, type, quantity,
     city, address, work_mode, salary_min, salary_max, description, requirements, benefits,
-    deadline, status, created_by, created_at, updated_at,
-    experience_level, job_type, work_location, expires_at
+    deadline, status, created_by, created_at, updated_at
 )
-VALUES
-    -- Rikkei Education (hr1, hr2, ducanhn2810@gmail.com)
-    (
-        'a0000000-0000-0000-0000-000000000001',
-        '11111111-1111-4111-8111-111111111111',
-        NULL, -- category_id
-        NULL, -- location_id
-        'Java Backend Developer',
-        'Backend Developer',
-        'SENIOR',
-        'FULLTIME',
-        2,
-        'Hà Nội',
-        'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
-        'HYBRID',
-        25000000,
-        40000000,
-        'Phát triển và bảo trì các hệ thống backend Java Spring Boot',
-        '3+ năm kinh nghiệm Java, Spring Boot, PostgreSQL, Docker',
-        'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
-        CURRENT_DATE + interval '60 days',
-        'APPROVED',
-        'system',
-        NOW() - interval '10 days',
-        NOW() - interval '10 days',
-        'SENIOR', -- experience_level (FRESHER, JUNIOR, MIDDLE, SENIOR)
-        'FULL_TIME', -- job_type (FULL_TIME, PART_TIME, INTERNSHIP, REMOTE)
-        'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
-        CURRENT_DATE + interval '60 days' -- expires_at
-    ),
-    (
-        'a0000000-0000-0000-0000-000000000002',
-        '11111111-1111-4111-8111-111111111111',
-        NULL, -- category_id
-        NULL, -- location_id
-        'Frontend React Developer',
-        'Frontend Developer',
-        'MIDDLE',
-        'FULLTIME',
-        3,
-        'Hà Nội',
-        'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
-        'HYBRID',
-        18000000,
-        30000000,
-        'Xây dựng giao diện người dùng với React, TypeScript, Redux',
-        '2+ năm kinh nghiệm React, TypeScript, Redux, REST API',
-        'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
-        CURRENT_DATE + interval '45 days',
-        'APPROVED',
-        'system',
-        NOW() - interval '5 days',
-        NOW() - interval '5 days',
-        'MIDDLE', -- experience_level
-        'FULL_TIME', -- job_type
-        'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
-        CURRENT_DATE + interval '45 days' -- expires_at
-    ),
-    (
-        'a0000000-0000-0000-0000-000000000003',
-        '11111111-1111-4111-8111-111111111111',
-        NULL, -- category_id
-        NULL, -- location_id
-        'DevOps Engineer',
-        'DevOps Engineer',
-        'SENIOR',
-        'FULLTIME',
-        1,
-        'Hà Nội',
-        'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
-        'ONSITE',
-        30000000,
-        50000000,
-        'Quản trị hạ tầng CI/CD, Kubernetes, AWS/GCP',
-        '3+ năm kinh nghiệm Docker, Kubernetes, Jenkins, Terraform',
-        'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
-        CURRENT_DATE + interval '30 days',
-        'PENDING',
-        'system',
-        NOW() - interval '2 days',
-        NOW() - interval '2 days',
-        'SENIOR', -- experience_level
-        'FULL_TIME', -- job_type
-        'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
-        CURRENT_DATE + interval '30 days' -- expires_at
-    ),
-    -- Rikkei Technology (hr3)
-    (
-        'b0000000-0000-0000-0000-000000000001',
-        '22222222-2222-4222-8222-222222222222',
-        NULL, -- category_id
-        NULL, -- location_id
-        'Fullstack Developer (Java/React)',
-        'Fullstack Developer',
-        'SENIOR',
-        'FULLTIME',
-        2,
-        'Hà Nội',
-        'Tầng 5, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
-        'HYBRID',
-        28000000,
-        45000000,
-        'Phát triển fullstack với Java Spring Boot và React',
-        '3+ năm kinh nghiệm Java, React, Spring Boot, PostgreSQL',
-        'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
-        CURRENT_DATE + interval '60 days',
-        'APPROVED',
-        'system',
-        NOW() - interval '15 days',
-        NOW() - interval '15 days',
-        'SENIOR', -- experience_level
-        'FULL_TIME', -- job_type
-        'Tầng 5, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
-        CURRENT_DATE + interval '60 days' -- expires_at
-    ),
-    (
-        'b0000000-0000-0000-0000-000000000002',
-        '22222222-2222-4222-8222-222222222222',
-        NULL, -- category_id
-        NULL, -- location_id
-        'QA Automation Engineer',
-        'QA Engineer',
-        'MIDDLE',
-        'FULLTIME',
-        2,
-        'Hà Nội',
-        'Tầng 5, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
-        'HYBRID',
-        15000000,
-        25000000,
-        'Tự động hóa testing với Selenium, Cypress, Playwright',
-        '2+ năm kinh nghiệm automation testing, Java/Python',
-        'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
-        CURRENT_DATE + interval '45 days',
-        'APPROVED',
-        'system',
-        NOW() - interval '8 days',
-        NOW() - interval '8 days',
-        'MIDDLE', -- experience_level
-        'FULL_TIME', -- job_type
-        'Tầng 5, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
-        CURRENT_DATE + interval '45 days' -- expires_at
-    ),
-    -- Rikkei Solutions (hr4)
-    (
-        'c0000000-0000-0000-0000-000000000001',
-        '33333333-3333-4333-8333-333333333333',
-        NULL, -- category_id
-        NULL, -- location_id
-        'Business Analyst',
-        'Business Analyst',
-        'MIDDLE',
-        'FULLTIME',
-        1,
-        'Hà Nội',
-        'Tầng 4, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
-        'ONSITE',
-        20000000,
-        35000000,
-        'Phân tích yêu cầu nghiệp vụ, viết tài liệu BRD, FRD',
-        '2+ năm kinh nghiệm BA, SQL, Jira, Confluence, UML',
-        'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
-        CURRENT_DATE + interval '30 days',
-        'APPROVED',
-        'system',
-        NOW() - interval '12 days',
-        NOW() - interval '12 days',
-        'MIDDLE', -- experience_level
-        'FULL_TIME', -- job_type
-        'Tầng 4, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
-        CURRENT_DATE + interval '30 days' -- expires_at
-    ),
-    -- Rikkei Digital (hr5)
-    (
-        'd0000000-0000-0000-0000-000000000001',
-        '44444444-4444-4444-8444-444444444444',
-        NULL, -- category_id
-        NULL, -- location_id
-        'Digital Marketing Specialist',
-        'Marketing Specialist',
-        'JUNIOR',
-        'FULLTIME',
-        2,
-        'Hà Nội',
-        'Tầng 3, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
-        'HYBRID',
-        12000000,
-        18000000,
-        'Chạy quảng cáo Facebook/Google, SEO, Content marketing',
-        '1+ năm kinh nghiệm Digital Marketing, GA, GTM',
-        'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
-        CURRENT_DATE + interval '60 days',
-        'APPROVED',
-        'system',
-        NOW() - interval '20 days',
-        NOW() - interval '20 days',
-        'JUNIOR', -- experience_level
-        'FULL_TIME', -- job_type
-        'Tầng 3, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
-        CURRENT_DATE + interval '60 days' -- expires_at
-    ),
-    -- Rikkei Academy (hr5)
-    (
-        'e0000000-0000-0000-0000-000000000001',
-        '55555555-5555-4555-8555-555555555555',
-        NULL, -- category_id
-        NULL, -- location_id
-        'IT Trainer (Java/Python)',
-        'Trainer',
-        'SENIOR',
-        'FULLTIME',
-        3,
-        'Hà Nội',
-        'Tầng 2, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
-        'ONSITE',
-        25000000,
-        40000000,
-        'Giảng dạy các khóa học Java, Python, Web Development',
-        '3+ năm kinh nghiệm giảng dạy hoặc dev senior có kinh nghiệm mentor',
-        'Lương cạnh tranh, 13th salary, bảo hiểm y tế cao cấp, đào tạo',
-        CURRENT_DATE + interval '45 days',
-        'APPROVED',
-        'system',
-        NOW() - interval '25 days',
-        NOW() - interval '25 days',
-        'SENIOR', -- experience_level
-        'FULL_TIME', -- job_type
-        'Tầng 2, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân, Hà Nội', -- work_location
-        CURRENT_DATE + interval '45 days' -- expires_at
-    )
-ON CONFLICT (id) DO UPDATE SET
-    title = EXCLUDED.title,
-    position = EXCLUDED.position,
-    level = EXCLUDED.level,
-    type = EXCLUDED.type,
-    quantity = EXCLUDED.quantity,
-    city = EXCLUDED.city,
-    address = EXCLUDED.address,
-    work_mode = EXCLUDED.work_mode,
-    salary_min = EXCLUDED.salary_min,
-    salary_max = EXCLUDED.salary_max,
-    description = EXCLUDED.description,
-    requirements = EXCLUDED.requirements,
-    benefits = EXCLUDED.benefits,
-    deadline = EXCLUDED.deadline,
-    status = EXCLUDED.status,
-    experience_level = EXCLUDED.experience_level,
-    job_type = EXCLUDED.job_type,
-    work_location = EXCLUDED.work_location,
-    expires_at = EXCLUDED.expires_at,
-    updated_at = NOW();
+SELECT
+    v.id, v.company_id, v.title, v.position, v.level, v.type, v.quantity,
+    v.city, v.address, v.work_mode, v.salary_min, v.salary_max, v.description, v.requirements, v.benefits,
+    v.deadline, v.status, v.created_by, v.created_at, v.updated_at
+FROM (
+    VALUES
+        (
+            'a0000000-0000-0000-0000-000000000001'::uuid,
+            '11111111-1111-4111-8111-111111111111'::uuid,
+            'Java Backend Developer',
+            'Backend Developer',
+            'SENIOR',
+            'FULLTIME',
+            2,
+            'Hà Nội',
+            'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
+            'HYBRID',
+            25000000::numeric,
+            40000000::numeric,
+            'Phát triển và bảo trì các hệ thống backend Java Spring Boot',
+            '3+ năm kinh nghiệm Java, Spring Boot, PostgreSQL, Docker',
+            'Lương cạnh tranh, thưởng tháng 13, bảo hiểm y tế cao cấp, đào tạo',
+            (CURRENT_DATE + 60),
+            'APPROVED',
+            'system',
+            NOW() - interval '10 days',
+            NOW() - interval '10 days'
+        ),
+        (
+            'a0000000-0000-0000-0000-000000000002'::uuid,
+            '11111111-1111-4111-8111-111111111111'::uuid,
+            'Frontend React Developer',
+            'Frontend Developer',
+            'MIDDLE',
+            'FULLTIME',
+            3,
+            'Hà Nội',
+            'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
+            'HYBRID',
+            18000000::numeric,
+            30000000::numeric,
+            'Xây dựng giao diện người dùng với React, TypeScript, Tailwind CSS',
+            '2+ năm kinh nghiệm React, TypeScript, REST API',
+            'Lương cạnh tranh, thưởng tháng 13, bảo hiểm y tế cao cấp, đào tạo',
+            (CURRENT_DATE + 45),
+            'APPROVED',
+            'system',
+            NOW() - interval '5 days',
+            NOW() - interval '5 days'
+        ),
+        (
+            'a0000000-0000-0000-0000-000000000003'::uuid,
+            '11111111-1111-4111-8111-111111111111'::uuid,
+            'DevOps Engineer',
+            'DevOps Engineer',
+            'SENIOR',
+            'FULLTIME',
+            1,
+            'Hà Nội',
+            'Tầng 6, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
+            'ONSITE',
+            30000000::numeric,
+            50000000::numeric,
+            'Quản trị hạ tầng CI/CD, Kubernetes, AWS/GCP',
+            '3+ năm kinh nghiệm Docker, Kubernetes, CI/CD, Terraform',
+            'Lương cạnh tranh, thưởng tháng 13, bảo hiểm y tế cao cấp, đào tạo',
+            (CURRENT_DATE + 30),
+            'PENDING',
+            'system',
+            NOW() - interval '2 days',
+            NOW() - interval '2 days'
+        ),
+        (
+            'b0000000-0000-0000-0000-000000000001'::uuid,
+            '22222222-2222-4222-8222-222222222222'::uuid,
+            'Fullstack Developer (Java/React)',
+            'Fullstack Developer',
+            'SENIOR',
+            'FULLTIME',
+            2,
+            'Hà Nội',
+            'Tầng 5, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
+            'HYBRID',
+            28000000::numeric,
+            45000000::numeric,
+            'Phát triển fullstack với Java Spring Boot và React',
+            '3+ năm kinh nghiệm Java, React, Spring Boot, PostgreSQL',
+            'Lương cạnh tranh, thưởng tháng 13, bảo hiểm y tế cao cấp, đào tạo',
+            (CURRENT_DATE + 60),
+            'APPROVED',
+            'system',
+            NOW() - interval '15 days',
+            NOW() - interval '15 days'
+        ),
+        (
+            'b0000000-0000-0000-0000-000000000002'::uuid,
+            '22222222-2222-4222-8222-222222222222'::uuid,
+            'QA Automation Engineer',
+            'QA Engineer',
+            'MIDDLE',
+            'FULLTIME',
+            2,
+            'Hà Nội',
+            'Tầng 5, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
+            'HYBRID',
+            15000000::numeric,
+            25000000::numeric,
+            'Tự động hóa testing với Selenium, Playwright',
+            '2+ năm kinh nghiệm automation testing, Java/Python',
+            'Lương cạnh tranh, thưởng tháng 13, bảo hiểm y tế cao cấp, đào tạo',
+            (CURRENT_DATE + 45),
+            'APPROVED',
+            'system',
+            NOW() - interval '8 days',
+            NOW() - interval '8 days'
+        ),
+        (
+            'c0000000-0000-0000-0000-000000000001'::uuid,
+            '33333333-3333-4333-8333-333333333333'::uuid,
+            'Business Analyst',
+            'Business Analyst',
+            'MIDDLE',
+            'FULLTIME',
+            1,
+            'Hà Nội',
+            'Tầng 4, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
+            'ONSITE',
+            20000000::numeric,
+            35000000::numeric,
+            'Phân tích yêu cầu nghiệp vụ, viết tài liệu BRD, FRD',
+            '2+ năm kinh nghiệm BA, SQL, giao tiếp và làm việc nhóm',
+            'Lương cạnh tranh, thưởng tháng 13, bảo hiểm y tế cao cấp, đào tạo',
+            (CURRENT_DATE + 30),
+            'APPROVED',
+            'system',
+            NOW() - interval '12 days',
+            NOW() - interval '12 days'
+        ),
+        (
+            'd0000000-0000-0000-0000-000000000001'::uuid,
+            '44444444-4444-4444-8444-444444444444'::uuid,
+            'Java Backend Fresher',
+            'Java Backend Fresher',
+            'FRESHER',
+            'FULLTIME',
+            2,
+            'Hà Nội',
+            'Tầng 3, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
+            'HYBRID',
+            12000000::numeric,
+            18000000::numeric,
+            'Tham gia phát triển API và dịch vụ backend Java Spring Boot',
+            'Nắm vững Java Core, Spring Boot, SQL, Git',
+            'Lương cạnh tranh, thưởng tháng 13, bảo hiểm y tế cao cấp, đào tạo',
+            (CURRENT_DATE + 60),
+            'APPROVED',
+            'system',
+            NOW() - interval '20 days',
+            NOW() - interval '20 days'
+        ),
+        (
+            'e0000000-0000-0000-0000-000000000001'::uuid,
+            '55555555-5555-4555-8555-555555555555'::uuid,
+            'IT Trainer (Java/Python)',
+            'Trainer',
+            'SENIOR',
+            'FULLTIME',
+            3,
+            'Hà Nội',
+            'Tầng 2, Tòa nhà Rikkei, 333 Nguyễn Trãi, Thanh Xuân',
+            'ONSITE',
+            25000000::numeric,
+            40000000::numeric,
+            'Giảng dạy các khóa học Java, Python, Web Development',
+            '3+ năm kinh nghiệm giảng dạy hoặc dev senior có kinh nghiệm mentor',
+            'Lương cạnh tranh, thưởng tháng 13, bảo hiểm y tế cao cấp, đào tạo',
+            (CURRENT_DATE + 45),
+            'APPROVED',
+            'system',
+            NOW() - interval '25 days',
+            NOW() - interval '25 days'
+        )
+) AS v(
+    id, company_id, title, position, level, type, quantity,
+    city, address, work_mode, salary_min, salary_max, description, requirements, benefits,
+    deadline, status, created_by, created_at, updated_at
+)
+WHERE EXISTS (SELECT 1 FROM companies c WHERE c.id = v.company_id)
+ON CONFLICT (id) DO NOTHING;

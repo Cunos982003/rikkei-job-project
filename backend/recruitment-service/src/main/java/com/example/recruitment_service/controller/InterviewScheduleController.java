@@ -25,6 +25,7 @@ import com.example.recruitment_service.dto.ApiResponse;
 import com.example.recruitment_service.dto.CandidateInterviewResponse;
 import com.example.recruitment_service.dto.CompanyInterviewInvitationResponse;
 import com.example.recruitment_service.dto.CompanyInterviewResponse;
+import com.example.recruitment_service.dto.InterviewConfirmationResponse;
 import com.example.recruitment_service.enums.InterviewInvitationStatus;
 import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.dto.InterviewRecordingResponse;
@@ -217,5 +218,17 @@ public class InterviewScheduleController {
             @RequestHeader HttpHeaders headers,
             @AuthenticationPrincipal UserPrincipal actor) {
         return interviewRecordingService.streamRecording(scheduleId, actor, streamToken, recordingId, headers, download);
+    }
+
+    @PostMapping("/interviews/confirmation")
+    public ResponseEntity<ApiResponse<InterviewConfirmationResponse>> confirmAttendance(
+            @RequestBody ConfirmAttendanceRequest request) {
+        InterviewConfirmationResponse response = interviewScheduleService.confirmAttendance(
+                request != null ? request.token() : null,
+                request != null ? request.action() : null);
+        return ResponseEntity.ok(ApiResponse.success(response.message(), response));
+    }
+
+    public record ConfirmAttendanceRequest(String token, String action) {
     }
 }

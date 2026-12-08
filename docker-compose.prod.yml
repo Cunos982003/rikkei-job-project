@@ -229,6 +229,9 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_AUTH: ${SMTP_AUTH:-false}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM in .env.prod}
+      EMAIL_ENABLED: ${EMAIL_ENABLED:-true}
+      MAIL_SIMULATE_LOCAL: ${MAIL_SIMULATE_LOCAL:-false}
       MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
       CV_SNAPSHOT_DIRECTORY: ${CV_SNAPSHOT_DIRECTORY:-uploads/recruitments}
       RECORDING_DIRECTORY: ${RECORDING_DIRECTORY:-uploads/recruitments/recordings}
@@ -447,7 +450,6 @@ services:
     image: grafana/grafana:11.5.2
     ports:
       - "127.0.0.1:3000:3000"
-      
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}

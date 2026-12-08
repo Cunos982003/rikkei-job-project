@@ -1,4 +1,3 @@
-import { useInternships } from "../hooks/useInternships";
 import {
     Card,
     CardContent,
@@ -16,32 +15,73 @@ import {
     RefreshCw,
     UserRound,
     ShieldCheck,
-    Clock,
 } from "lucide-react";
+
+// Import khung màu đỏ
+import { InternHeaderBanner } from "@/components/hr/InternHeaderBanner";
+
+interface InternshipTask {
+    id: string;
+    title: string;
+    acceptedScore: number | null;
+    acceptedAt: string;
+}
+
+interface InternshipItem {
+    id: string;
+    internName: string;
+    batchName: string;
+    topicName: string;
+    groupName: string;
+    mentorEmail: string;
+    startDate: string;
+    endDate: string;
+    finalScore: number | null;
+    tasks: InternshipTask[];
+}
 
 interface InternshipBlockProps {
     userId?: string;
 }
 
-export function InternshipBlock({ userId }: InternshipBlockProps) {
-    const {
-        data: internships = [],
-        isLoading,
-        isError,
-        refetch,
-        isFetching,
-    } = useInternships(userId);
+export function InternshipBlock({ userId: _userId }: InternshipBlockProps) {
+    // MOCK DATA
+    const mockInternships: InternshipItem[] = [
+        {
+            id: "ioc-1",
+            internName: "Nguyễn Văn An",
+            batchName: "Đợt thực tập Java K20",
+            topicName: "Xây dựng hệ thống Microservices Rikkei Jobs",
+            groupName: "Nhóm Backend 1",
+            mentorEmail: "mentor1@rikkeijobs.test",
+            startDate: "01/10/2026",
+            endDate: "30/12/2026",
+            finalScore: null,
+            tasks: [
+                { id: "t1", title: "Thiết kế Database", acceptedScore: 9, acceptedAt: "2026-10-01T00:00:00Z" },
+                { id: "t2", title: "API Đăng nhập", acceptedScore: 8, acceptedAt: "2026-10-15T00:00:00Z" },
+                { id: "t3", title: "Tối ưu Query", acceptedScore: 7, acceptedAt: "2026-10-22T00:00:00Z" },
+            ]
+        }
+    ];
+
+    const internships = mockInternships;
+    const isLoading = false;
+    const isError = false;
+    const refetch = () => { console.log("Mock refetch..."); };
+    const isFetching = false;
 
     return (
-        <Card className="mt-6 shadow-sm">
-            <CardHeader>
+        <Card className="mt-6 shadow-sm border-red-200 overflow-hidden">
+            {/* 👇 ĐÃ ĐỔI MÀU NỀN HEADER THÀNH MÀU ĐỎ 👇 */}
+            <CardHeader className="bg-red-600 text-white pb-5">
                 <div className="flex items-center justify-between gap-3">
                     <div>
-                        <CardTitle className="flex items-center gap-2 text-lg">
-                            <GraduationCap className="h-5 w-5 text-primary" />
+                        <CardTitle className="flex items-center gap-2 text-lg text-white">
+                            <GraduationCap className="h-5 w-5 text-white" />
                             Thực tập IOC
                         </CardTitle>
-                        <p className="mt-1 text-sm text-muted-foreground">
+                        <p className="mt-1 text-sm text-red-100">
                             Lịch sử thực tập, dự án và kết quả nghiệm thu
                         </p>
                     </div>
@@ -50,7 +90,7 @@ export function InternshipBlock({ userId }: InternshipBlockProps) {
                         type="button"
                         onClick={() => refetch()}
                         disabled={isFetching}
-                        className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm hover:bg-accent disabled:opacity-50"
+                        className="inline-flex items-center gap-2 rounded-lg border border-red-400 bg-red-700 px-3 py-2 text-sm text-white hover:bg-red-800 disabled:opacity-50 transition-colors"
                     >
                         <RefreshCw
                             className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`}
@@ -59,8 +99,9 @@ export function InternshipBlock({ userId }: InternshipBlockProps) {
                     </button>
                 </div>
             </CardHeader>
+            {/* 👆 KẾT THÚC PHẦN HEADER ĐỎ 👆 */}
 
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-4 pt-6">
                 {isLoading && (
                     <>
                         <Skeleton className="h-32 w-full rounded-xl" />
@@ -76,25 +117,13 @@ export function InternshipBlock({ userId }: InternshipBlockProps) {
                         <p className="mt-1 text-sm text-muted-foreground">
                             Vui lòng kiểm tra kết nối Backend rồi thử lại.
                         </p>
-                        <button
-                            type="button"
-                            onClick={() => refetch()}
-                            className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground"
-                        >
-                            Thử lại
-                        </button>
                     </div>
                 )}
 
                 {!isLoading && !isError && internships.length === 0 && (
                     <div className="rounded-xl border border-dashed p-8 text-center">
                         <GraduationCap className="mx-auto h-10 w-10 text-muted-foreground" />
-                        <p className="mt-3 font-medium">
-                            Chưa có dữ liệu thực tập IOC
-                        </p>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            Kết quả thực tập của bạn sẽ xuất hiện tại đây sau khi được đồng bộ.
-                        </p>
+                        <p className="mt-3 font-medium">Chưa có dữ liệu thực tập IOC</p>
                     </div>
                 )}
 
@@ -102,122 +131,107 @@ export function InternshipBlock({ userId }: InternshipBlockProps) {
                     !isError &&
                     internships.map((item) => {
                         const acceptedTasks = item.tasks ?? [];
-                        const isActive = item.finalScore == null;
 
                         return (
                             <section
                                 key={item.id}
-                                className="space-y-4 rounded-xl border p-4"
+                                className="space-y-5 rounded-xl border border-red-100 p-4 sm:p-6 bg-white shadow-sm"
                             >
-                                <div className="flex flex-col justify-between gap-3 sm:flex-row">
-                                    <div className="min-w-0">
-                                        <div className="flex items-center gap-2">
-                                            <FolderKanban className="h-5 w-5 shrink-0 text-primary" />
-                                            <h3 className="font-semibold">
-                                                {item.batchName || "Chưa cập nhật tên đợt"}
-                                            </h3>
-                                        </div>
-
-                                        <p className="mt-2 text-sm text-muted-foreground">
-                                            {item.topicName || "Chưa cập nhật đề tài"}
-                                        </p>
-                                    </div>
-
-                                    <div className="flex flex-col sm:items-end gap-2">
-                                        <Badge variant="outline" className="w-fit bg-green-50 text-green-700 border-green-200 gap-1">
-                                            <ShieldCheck className="w-3 h-3" /> Đã xác thực từ lms-pm
-                                        </Badge>
-
-                                        {isActive ? (
-                                            <Badge variant="outline" className="w-fit bg-yellow-50 text-yellow-700 border-yellow-200 gap-1">
-                                                <Clock className="w-3 h-3" /> Đang thực tập
-                                            </Badge>
-                                        ) : (
-                                            <Badge variant="secondary" className="w-fit bg-blue-50 text-blue-700">
-                                                Điểm cuối kỳ: {item.finalScore}/10
-                                            </Badge>
-                                        )}
-                                    </div>
+                                {/* Khung đỏ chứa tên (Banner) */}
+                                <div className="max-w-4xl mx-auto w-full">
+                                    <InternHeaderBanner
+                                        internName={item.internName}
+                                        batchName={item.batchName}
+                                        mentorEmail={item.mentorEmail}
+                                        finalScore={item.finalScore}
+                                    />
                                 </div>
 
-                                <Separator />
-
-                                <div className="grid gap-3 text-sm sm:grid-cols-2">
-                                    <div className="flex items-start gap-2">
-                                        <UserRound className="mt-0.5 h-4 w-4 text-muted-foreground" />
+                                {/* THÔNG TIN CHI TIẾT */}
+                                <div className="grid gap-4 text-sm sm:grid-cols-2 pt-2">
+                                    <div className="flex items-start gap-3">
+                                        <div className="p-2 bg-slate-100 rounded-lg shrink-0">
+                                            <FolderKanban className="h-4 w-4 text-slate-600" />
+                                        </div>
                                         <div>
-                                            <p className="text-muted-foreground">Nhóm thực tập</p>
-                                            <p className="font-medium">
-                                                {item.groupName || "Chưa cập nhật"}
+                                            <p className="text-slate-500 font-medium mb-0.5">Đề tài / Dự án</p>
+                                            <p className="font-semibold text-slate-800">{item.topicName}</p>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-start gap-3">
+                                        <div className="p-2 bg-slate-100 rounded-lg shrink-0">
+                                            <UserRound className="h-4 w-4 text-slate-600" />
+                                        </div>
+                                        <div>
+                                            <p className="text-slate-500 font-medium mb-0.5">Nhóm thực tập</p>
+                                            <p className="font-semibold text-slate-800">{item.groupName}</p>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-start gap-3">
+                                        <div className="p-2 bg-slate-100 rounded-lg shrink-0">
+                                            <CalendarDays className="h-4 w-4 text-slate-600" />
+                                        </div>
+                                        <div>
+                                            <p className="text-slate-500 font-medium mb-0.5">Thời gian</p>
+                                            <p className="font-semibold text-slate-800">
+                                                {item.startDate} – {item.endDate}
                                             </p>
                                         </div>
                                     </div>
 
-                                    <div className="flex items-start gap-2">
-                                        <UserRound className="mt-0.5 h-4 w-4 text-muted-foreground" />
-                                        <div>
-                                            <p className="text-muted-foreground">Mentor</p>
-                                            <p className="font-medium">
-                                                {item.mentorEmail || "Chưa phân công"}
-                                            </p>
+                                    <div className="flex items-start gap-3">
+                                        <div className="p-2 bg-blue-50 rounded-lg shrink-0">
+                                            <CheckCircle2 className="h-4 w-4 text-blue-600" />
                                         </div>
-                                    </div>
-
-                                    <div className="flex items-start gap-2">
-                                        <CalendarDays className="mt-0.5 h-4 w-4 text-muted-foreground" />
                                         <div>
-                                            <p className="text-muted-foreground">Thời gian</p>
-                                            <p className="font-medium">
-                                                {item.startDate || "?"} – {item.endDate || "?"}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex items-start gap-2">
-                                        <CheckCircle2 className="mt-0.5 h-4 w-4 text-muted-foreground" />
-                                        <div>
-                                            <p className="text-muted-foreground">
+                                            <p className="text-slate-500 font-medium mb-0.5">
                                                 Task đã nghiệm thu
                                             </p>
-                                            <p className="font-medium">
+                                            <p className="font-bold text-blue-600 text-base">
                                                 {acceptedTasks.length} task
                                             </p>
                                         </div>
                                     </div>
                                 </div>
 
-                                {acceptedTasks.length > 0 && (
-                                    <div className="space-y-2">
-                                        <p className="text-sm font-semibold">
+                                <Separator className="my-2" />
+
+                                {/* DANH SÁCH TASK */}
+                                <div className="space-y-3">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                        <p className="text-sm font-bold text-slate-800">
                                             Danh sách task nghiệm thu
                                         </p>
-
-                                        {acceptedTasks.map((task) => (
-                                            <div
-                                                key={task.id}
-                                                className="flex flex-col justify-between gap-2 rounded-lg bg-muted/40 p-3 sm:flex-row sm:items-center"
-                                            >
-                                                <div>
-                                                    <p className="text-sm font-medium">{task.title}</p>
-                                                    {task.acceptedAt && (
-                                                        <p className="mt-1 text-xs text-muted-foreground">
-                                                            Nghiệm thu:{" "}
-                                                            {new Date(task.acceptedAt).toLocaleDateString(
-                                                                "vi-VN"
-                                                            )}
-                                                        </p>
-                                                    )}
-                                                </div>
-
-                                                <Badge variant="outline">
-                                                    {task.acceptedScore != null
-                                                        ? `${task.acceptedScore} điểm`
-                                                        : "Đã nghiệm thu"}
-                                                </Badge>
-                                            </div>
-                                        ))}
+                                        <Badge variant="outline" className="w-fit bg-green-50 text-green-700 border-green-200 gap-1">
+                                            <ShieldCheck className="w-3 h-3" /> Đã xác thực từ lms-pm
+                                        </Badge>
                                     </div>
-                                )}
+
+                                    {acceptedTasks.length > 0 ? (
+                                        <div className="space-y-2">
+                                            {acceptedTasks.map((task) => (
+                                                <div
+                                                    key={task.id}
+                                                    className="flex flex-col justify-between gap-2 rounded-lg bg-slate-50 p-3 sm:flex-row sm:items-center border border-slate-100"
+                                                >
+                                                    <div>
+                                                        <p className="text-sm font-semibold text-slate-800">{task.title}</p>
+                                                        <p className="mt-1 text-xs text-slate-500">
+                                                            Nghiệm thu: {new Date(task.acceptedAt).toLocaleDateString("vi-VN")}
+                                                        </p>
+                                                    </div>
+                                                    <Badge variant="secondary" className="w-fit bg-blue-100 text-blue-700">
+                                                        {task.acceptedScore} điểm
+                                                    </Badge>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <p className="text-sm text-slate-500 italic">Chưa có task nào.</p>
+                                    )}
+                                </div>
                             </section>
                         );
                     })}

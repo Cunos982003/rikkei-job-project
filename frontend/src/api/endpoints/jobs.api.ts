@@ -29,6 +29,7 @@ export interface JobPostingItem {
   expiresAt?: string;
   jobSkills?: {
     skillId: string;
+    skillCode?: string;
     skillName: string;
     minScore: number;
     isMandatory?: boolean;

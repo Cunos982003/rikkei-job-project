@@ -64,6 +64,7 @@ public class InterviewRecordingService {
     private static final long MIN_USABLE_DISK_BYTES = 100L * 1024L * 1024L;
     private static final long WARN_USABLE_DISK_BYTES = 2L * 1024L * 1024L * 1024L;
     private static final Duration TMP_RETENTION = Duration.ofDays(7);
+    private static final Duration DOWNLOADED_RECORDING_RETENTION = Duration.ofDays(30);
 
     private final InterviewScheduleRepository scheduleRepository;
     private final InterviewRecordingRepository recordingRepository;
@@ -243,6 +244,56 @@ public class InterviewRecordingService {
             });
         } catch (IOException ex) {
             log.warn("Failed scanning tmp recording directory: {}", ex.getMessage());
+        }
+    }
+
+    @Scheduled(cron = "0 10 3 * * *")
+    @Transactional
+    public void cleanupDownloadedRecordings() {
+        Instant cutoff = Instant.now(clock).minus(DOWNLOADED_RECORDING_RETENTION);
+
+        if (recordingRepository != null) {
+            List<InterviewRecording> expiredVersions = recordingRepository.findByDownloadedAtBefore(cutoff);
+            for (InterviewRecording version : expiredVersions) {
+                deleteRecordingFileIfInsideRoot(version.getFilePath());
+                InterviewSchedule schedule = version.getSchedule();
+                if (schedule != null
+                        && StringUtils.hasText(schedule.getRecordingPath())
+                        && schedule.getRecordingPath().equals(version.getFilePath())) {
+                    schedule.setRecordingPath(null);
+                    schedule.setRecordingSizeBytes(null);
+                    schedule.setRecordingStatus(InterviewRecordingStatus.NONE);
+                    scheduleRepository.save(schedule);
+                }
+                recordingRepository.delete(version);
+                log.info("Deleted downloaded recording version {} (schedule={}, downloadedAt={})",
+                        version.getId(), schedule != null ? schedule.getId() : null, version.getDownloadedAt());
+            }
+        }
+
+        List<InterviewSchedule> expiredSchedules = scheduleRepository.findByDownloadedAtBeforeAndRecordingPathIsNotNull(cutoff);
+        for (InterviewSchedule schedule : expiredSchedules) {
+            deleteRecordingFileIfInsideRoot(schedule.getRecordingPath());
+            schedule.setRecordingPath(null);
+            schedule.setRecordingSizeBytes(null);
+            schedule.setRecordingStatus(InterviewRecordingStatus.NONE);
+            scheduleRepository.save(schedule);
+            log.info("Deleted downloaded recording file for schedule {} (downloadedAt={})",
+                    schedule.getId(), schedule.getDownloadedAt());
+        }
+    }
+
+    private void deleteRecordingFileIfInsideRoot(String rawPath) {
+        if (!StringUtils.hasText(rawPath)) {
+            return;
+        }
+        try {
+            Path path = Path.of(rawPath).toAbsolutePath().normalize();
+            if (path.startsWith(recordingRoot)) {
+                Files.deleteIfExists(path);
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to delete expired recording file {}: {}", rawPath, ex.getMessage());
         }
     }
 
@@ -524,7 +575,7 @@ public class InterviewRecordingService {
         return streamRecording(scheduleId, actor, null, null, requestHeaders, download);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public ResponseEntity<?> streamRecording(
             UUID scheduleId,
             UserPrincipal actor,
@@ -535,10 +586,12 @@ public class InterviewRecordingService {
         InterviewSchedule schedule = authorizeRecordingStream(scheduleId, actor, streamToken);
 
         String targetPath = schedule.getRecordingPath();
+        InterviewRecording targetVersion = null;
         if (recordingId != null && recordingRepository != null) {
             var versionOpt = recordingRepository.findById(recordingId);
             if (versionOpt.isPresent() && versionOpt.get().getSchedule().getId().equals(scheduleId)) {
-                targetPath = versionOpt.get().getFilePath();
+                targetVersion = versionOpt.get();
+                targetPath = targetVersion.getFilePath();
             }
         }
 
@@ -553,6 +606,19 @@ public class InterviewRecordingService {
         Path filePath = Path.of(targetPath).toAbsolutePath().normalize();
         if (!filePath.startsWith(recordingRoot) || !Files.isRegularFile(filePath)) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Tệp video ghi hình không tồn tại trên máy chủ");
+        }
+
+        if (download) {
+            Instant now = Instant.now(clock);
+            if (targetVersion != null && targetVersion.getDownloadedAt() == null) {
+                targetVersion.setDownloadedAt(now);
+                recordingRepository.save(targetVersion);
+            }
+            if (schedule.getDownloadedAt() == null
+                    && (targetVersion == null || targetPath.equals(schedule.getRecordingPath()))) {
+                schedule.setDownloadedAt(now);
+                scheduleRepository.save(schedule);
+            }
         }
 
         Resource resource = new FileSystemResource(filePath);

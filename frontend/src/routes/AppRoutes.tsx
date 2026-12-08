@@ -18,6 +18,7 @@ const InterviewRoomPage = lazy(() => import("../pages/common/InterviewRoomPage")
 
 // HS-04 Public CV Page (no auth required)
 const PublicCVPage = lazy(() => import("../pages/public/PublicCVPage").then(m => ({ default: m.PublicCVPage })));
+const InterviewConfirmationPage = lazy(() => import("../pages/public/InterviewConfirmationPage").then(m => ({ default: m.InterviewConfirmationPage })));
 
 // Feature Profile Pages
 const EvaluationsPage = lazy(() => import("../features/profile/EvaluationsPage"));
@@ -144,6 +145,7 @@ export function AppRoutes() {
 
                 {/* Public CV Page - no auth required (HS-04) */}
                 <Route path="/p/:publicToken" element={<PublicCVPage />} />
+                <Route path="/interviews/confirm" element={<InterviewConfirmationPage />} />
 
                 <Route element={<ProtectedRoute />}>
                     <Route path="/interviews/room/:scheduleId" element={<InterviewRoomPage />} />

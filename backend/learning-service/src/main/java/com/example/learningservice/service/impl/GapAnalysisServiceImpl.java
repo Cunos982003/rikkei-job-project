@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -155,38 +156,7 @@ public class GapAnalysisServiceImpl implements GapAnalysisService {
 
     private TargetContext resolveTarget(UUID userId, String jobIdOverride) {
         if (jobIdOverride != null && !jobIdOverride.trim().isEmpty()) {
-            String jobId = jobIdOverride.trim();
-            JobDetailResponse job = jobServiceClient.getJobById(jobId);
-            if (job == null) {
-                throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng với mã: " + jobId);
-            }
-
-            List<SkillRequirement> requirements = new ArrayList<>();
-            if (job.getJobSkills() != null && !job.getJobSkills().isEmpty()) {
-                requirements = job.getJobSkills().stream()
-                        .map(js -> SkillRequirement.builder()
-                                .skillId(js.getSkillId())
-                                .skillName(js.getSkillName())
-                                .minScore(js.getMinScore() != null ? js.getMinScore() : 70)
-                                .isMandatory(js.getIsMandatory() != null ? js.getIsMandatory() : true)
-                                .build())
-                        .collect(Collectors.toList());
-            }
-
-            TargetInfoResponse targetInfo = TargetInfoResponse.builder()
-                    .type(TargetType.JOB)
-                    .id(job.getId())
-                    .code(job.getId())
-                    .name(job.getTitle())
-                    .description(job.getCompanyName() != null ? "Doanh nghiệp: " + job.getCompanyName() : "Tin tuyển dụng")
-                    .build();
-
-            return TargetContext.builder()
-                    .targetType(TargetType.JOB)
-                    .targetId(job.getId())
-                    .targetInfo(targetInfo)
-                    .requiredSkills(requirements)
-                    .build();
+            return buildJobTargetContext(jobIdOverride.trim());
         }
 
         CandidateTarget candidateTarget = candidateTargetRepository.findByUserId(userId)
@@ -199,12 +169,17 @@ public class GapAnalysisServiceImpl implements GapAnalysisService {
 
             List<SkillRequirement> requirements = position.getSkills() != null
                     ? position.getSkills().stream()
-                    .map(ps -> SkillRequirement.builder()
-                            .skillId(ps.getId() != null ? ps.getId().getSkillId() : ps.getSkillName())
-                            .skillName(ps.getSkillName())
-                            .minScore(ps.getMinScore())
-                            .isMandatory(ps.getIsMandatory())
-                            .build())
+                    .map(ps -> {
+                        String idOrCode = ps.getId() != null ? ps.getId().getSkillId() : ps.getSkillName();
+                        return SkillRequirement.builder()
+                                .skillId(idOrCode)
+                                .rawSkillId(idOrCode)
+                                .skillCode(idOrCode)
+                                .skillName(ps.getSkillName())
+                                .minScore(ps.getMinScore())
+                                .isMandatory(ps.getIsMandatory())
+                                .build();
+                    })
                     .collect(Collectors.toList())
                     : Collections.emptyList();
 
@@ -223,83 +198,135 @@ public class GapAnalysisServiceImpl implements GapAnalysisService {
                     .requiredSkills(requirements)
                     .build();
         } else {
-            String jobId = candidateTarget.getJobId();
-            JobDetailResponse job = jobServiceClient.getJobById(jobId);
-            if (job == null) {
-                throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng với mã: " + jobId);
-            }
-
-            List<SkillRequirement> requirements = job.getJobSkills() != null
-                    ? job.getJobSkills().stream()
-                    .map(js -> SkillRequirement.builder()
-                            .skillId(js.getSkillId())
-                            .skillName(js.getSkillName())
-                            .minScore(js.getMinScore() != null ? js.getMinScore() : 70)
-                            .isMandatory(js.getIsMandatory() != null ? js.getIsMandatory() : true)
-                            .build())
-                    .collect(Collectors.toList())
-                    : Collections.emptyList();
-
-            TargetInfoResponse targetInfo = TargetInfoResponse.builder()
-                    .type(TargetType.JOB)
-                    .id(job.getId())
-                    .code(job.getId())
-                    .name(job.getTitle())
-                    .description(job.getCompanyName() != null ? "Doanh nghiệp: " + job.getCompanyName() : "Tin tuyển dụng")
-                    .build();
-
-            return TargetContext.builder()
-                    .targetType(TargetType.JOB)
-                    .targetId(job.getId())
-                    .targetInfo(targetInfo)
-                    .requiredSkills(requirements)
-                    .build();
+            return buildJobTargetContext(candidateTarget.getJobId());
         }
+    }
+
+    private TargetContext buildJobTargetContext(String jobId) {
+        JobDetailResponse job = jobServiceClient.getJobById(jobId);
+        if (job == null) {
+            throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng với mã: " + jobId);
+        }
+
+        List<SkillRequirement> requirements = new ArrayList<>();
+        if (job.getJobSkills() != null && !job.getJobSkills().isEmpty()) {
+            requirements = job.getJobSkills().stream()
+                    .map(this::toJobSkillRequirement)
+                    .collect(Collectors.toList());
+        } else if (job.getRequiredSkills() != null && !job.getRequiredSkills().isEmpty()) {
+            requirements = job.getRequiredSkills().stream()
+                    .filter(s -> s != null && !s.isBlank())
+                    .map(skillName -> {
+                        String trimmed = skillName.trim();
+                        String derivedCode = trimmed.toUpperCase(Locale.ROOT)
+                                .replaceAll("[^A-Z0-9]+", "_")
+                                .replaceAll("^_|_$", "");
+                        return SkillRequirement.builder()
+                                .skillId(!derivedCode.isEmpty() ? derivedCode : trimmed)
+                                .skillName(trimmed)
+                                .minScore(70)
+                                .isMandatory(true)
+                                .build();
+                    })
+                    .collect(Collectors.toList());
+        }
+
+        TargetInfoResponse targetInfo = TargetInfoResponse.builder()
+                .type(TargetType.JOB)
+                .id(job.getId())
+                .code(job.getId())
+                .name(job.getTitle())
+                .description(job.getCompanyName() != null ? "Doanh nghiệp: " + job.getCompanyName() : "Tin tuyển dụng")
+                .build();
+
+        return TargetContext.builder()
+                .targetType(TargetType.JOB)
+                .targetId(job.getId())
+                .targetInfo(targetInfo)
+                .requiredSkills(requirements)
+                .build();
+    }
+
+    private SkillRequirement toJobSkillRequirement(JobSkillResponse js) {
+        String rawSkillId = trimToNull(js.getSkillId());
+        String skillCode = trimToNull(js.getSkillCode());
+        String canonicalSkillId = skillCode != null
+                ? skillCode.toUpperCase(Locale.ROOT)
+                : (rawSkillId != null ? rawSkillId : trimToNull(js.getSkillName()));
+
+        return SkillRequirement.builder()
+                .skillId(canonicalSkillId)
+                .rawSkillId(rawSkillId)
+                .skillCode(skillCode != null ? skillCode.toUpperCase(Locale.ROOT) : null)
+                .skillName(trimToNull(js.getSkillName()) != null ? js.getSkillName().trim() : canonicalSkillId)
+                .minScore(js.getMinScore() != null ? js.getMinScore() : 70)
+                .isMandatory(js.resolveMandatory())
+                .build();
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private Optional<ProfileSkillResponse> findMatchingCandidateSkill(List<ProfileSkillResponse> candidateSkills, SkillRequirement req) {
+        // Ưu tiên khớp theo mã kỹ năng hoặc ID chính xác trước
+        Optional<ProfileSkillResponse> exactIdMatch = candidateSkills.stream()
+                .filter(cs -> isExactIdOrCodeMatch(cs, req))
+                .findFirst();
+        if (exactIdMatch.isPresent()) {
+            return exactIdMatch;
+        }
+        // Fallback sang khớp chính xác tên chuẩn hóa (tuyệt đối không dùng startsWith)
         return candidateSkills.stream()
-                .filter(cs -> isSkillMatch(cs, req))
+                .filter(cs -> isExactNormalizedNameMatch(cs, req))
                 .findFirst();
     }
 
-    private boolean isSkillMatch(ProfileSkillResponse cs, SkillRequirement req) {
+    private boolean isExactIdOrCodeMatch(ProfileSkillResponse cs, SkillRequirement req) {
         if (cs == null) return false;
 
-        String reqId = req.getSkillId();
-        String reqName = req.getSkillName();
-
-        if (reqId != null) {
-            if (reqId.equalsIgnoreCase(cs.getSkillId()) || reqId.equalsIgnoreCase(cs.getSkillCode())) {
+        if (req.getSkillCode() != null) {
+            if (req.getSkillCode().equalsIgnoreCase(cs.getSkillCode())
+                    || req.getSkillCode().equalsIgnoreCase(cs.getSkillId())) {
                 return true;
             }
         }
-
-        if (reqName != null) {
-            if (reqName.equalsIgnoreCase(cs.getSkillName()) || reqName.equalsIgnoreCase(cs.getSkillCode())) {
+        if (req.getSkillId() != null) {
+            if (req.getSkillId().equalsIgnoreCase(cs.getSkillId())
+                    || req.getSkillId().equalsIgnoreCase(cs.getSkillCode())) {
                 return true;
             }
-
-            String normReq = normalize(reqName);
-            String normCandidateName = normalize(cs.getSkillName());
-            String normCandidateCode = normalize(cs.getSkillCode());
-
-            if (!normReq.isEmpty()) {
-                if (normReq.equals(normCandidateName) || normReq.equals(normCandidateCode)) {
-                    return true;
-                }
-                if (normCandidateName.startsWith(normReq) || normReq.startsWith(normCandidateName)) {
-                    return true;
-                }
+        }
+        if (req.getRawSkillId() != null) {
+            if (req.getRawSkillId().equalsIgnoreCase(cs.getSkillId())
+                    || req.getRawSkillId().equalsIgnoreCase(cs.getSkillCode())) {
+                return true;
             }
         }
-
         return false;
+    }
+
+    private boolean isExactNormalizedNameMatch(ProfileSkillResponse cs, SkillRequirement req) {
+        if (cs == null || req.getSkillName() == null) return false;
+
+        String reqName = req.getSkillName();
+        if (reqName.equalsIgnoreCase(cs.getSkillName()) || reqName.equalsIgnoreCase(cs.getSkillCode())) {
+            return true;
+        }
+
+        String normReq = normalize(reqName);
+        if (normReq.isEmpty()) return false;
+
+        String normCandidateName = normalize(cs.getSkillName());
+        String normCandidateCode = normalize(cs.getSkillCode());
+        return normReq.equals(normCandidateName) || normReq.equals(normCandidateCode);
     }
 
     private String normalize(String str) {
         if (str == null) return "";
-        return str.toLowerCase().replaceAll("[^a-z0-9]", "");
+        return str.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
     private GapPriority calculatePriority(Boolean isMandatory, int gap) {
@@ -325,6 +352,8 @@ public class GapAnalysisServiceImpl implements GapAnalysisService {
     @Builder
     private static class SkillRequirement {
         private String skillId;
+        private String rawSkillId;
+        private String skillCode;
         private String skillName;
         private Integer minScore;
         private Boolean isMandatory;
