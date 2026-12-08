@@ -1,168 +1,131 @@
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, FileText, Eye, Download, AlertCircle, CheckCircle2, Smartphone, QrCode, ExternalLink } from "lucide-react";
 import {
-  type SectionType,
-  type SectionPreviewData,
-  type EducationPreview,
-  type ProjectPreview,
-  type CertificatePreview,
-  type SkillPreview,
-  type InternshipPreview,
-  type SummaryPreview,
+  Loader2,
+  FileText,
+  Download,
+  AlertCircle,
+  CheckCircle2,
+  ExternalLink,
+  Copy,
+  Check,
+  Eye,
+} from "lucide-react";
+import {
   getPublicCV,
+  getPublicCVPreview,
   downloadPublicPdf,
 } from "../../api/endpoints/profile.api";
 import { candidateKeys } from "../../api/queryKeys";
 import { Card, CardContent } from "../../components/common/Card";
-import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
-import { QRCodeSVG } from "qrcode.react";
+import { TopCVTemplate } from "../../components/cv/TopCVTemplate";
 import { toast } from "sonner";
 
-const SECTION_TYPES: { type: SectionType; label: string; icon: React.ReactNode }[] = [
-  { type: "SUMMARY", label: "Tóm tắt", icon: <FileText className="h-4 w-4" /> },
-  { type: "SKILLS", label: "Kỹ năng", icon: <FileText className="h-4 w-4" /> },
-  { type: "EDUCATION", label: "Học vấn", icon: <FileText className="h-4 w-4" /> },
-  { type: "PROJECTS", label: "Dự án", icon: <FileText className="h-4 w-4" /> },
-  { type: "CERTIFICATES", label: "Chứng chỉ", icon: <FileText className="h-4 w-4" /> },
-  { type: "INTERNSHIP", label: "Thực tập", icon: <FileText className="h-4 w-4" /> },
-];
-
-function getSectionLabel(type: SectionType): string {
-  return SECTION_TYPES.find(s => s.type === type)?.label || type;
+function sanitizePdfFilename(title?: string): string {
+  const clean = (title || "CV").replace(/[\\/:*?"<>|]/g, "_").trim();
+  return `${clean || "CV"}.pdf`;
 }
-
-function getSectionIcon(type: SectionType): React.ReactNode {
-  return SECTION_TYPES.find(s => s.type === type)?.icon || <FileText className="h-4 w-4" />;
-}
-
-function sortSections(sections: SectionPreviewData[]): SectionPreviewData[] {
-  return [...sections].sort((a, b) => a.sortOrder - b.sortOrder);
-}
-
-const renderSectionContent = (sectionPreview: SectionPreviewData) => {
-  const { sectionType, data } = sectionPreview;
-
-  switch (sectionType) {
-    case "SUMMARY":
-      return (
-        <div className="text-sm whitespace-pre-wrap text-foreground/80">
-          {(data as SummaryPreview).summary || "Chưa có tóm tắt"}
-        </div>
-      );
-    case "EDUCATION":
-      return (
-        <div className="space-y-3">
-          {(data as EducationPreview[])?.map((edu, idx) => (
-            <div key={idx} className="border-l-2 border-border pl-3 space-y-1">
-              <p className="font-medium text-sm">{edu.school}</p>
-              <p className="text-xs text-muted">{edu.major} | {edu.fromDate} - {edu.toDate || "Hiện tại"}</p>
-              {edu.gpa && <p className="text-xs text-muted">GPA: {edu.gpa}</p>}
-              {edu.note && <p className="text-xs text-muted">{edu.note}</p>}
-            </div>
-          )) || <p className="text-xs text-muted">Chưa có học vấn nào</p>}
-        </div>
-      );
-    case "PROJECTS":
-      return (
-        <div className="space-y-3">
-          {(data as ProjectPreview[])?.map((proj, idx) => (
-            <div key={idx} className="border-l-2 border-border pl-3 space-y-1">
-              <p className="font-medium text-sm">{proj.name}</p>
-              {proj.role && <p className="text-xs text-muted">Vai trò: {proj.role}</p>}
-              {proj.techStack && <p className="text-xs text-muted">Công nghệ: {proj.techStack}</p>}
-              {proj.description && <p className="text-xs text-foreground/80">{proj.description}</p>}
-              <div className="flex gap-2 mt-1">
-                {proj.repoUrl && <a href={proj.repoUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline">Repo</a>}
-                {proj.demoUrl && <a href={proj.demoUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline">Demo</a>}
-              </div>
-            </div>
-          )) || <p className="text-xs text-muted">Chưa có dự án nào</p>}
-        </div>
-      );
-    case "CERTIFICATES":
-      return (
-        <div className="space-y-3">
-          {(data as CertificatePreview[])?.map((cert, idx) => (
-            <div key={idx} className="border-l-2 border-border pl-3 space-y-1">
-              <p className="font-medium text-sm">{cert.name}</p>
-              <p className="text-xs text-muted">{cert.issuer} | {cert.issuedAt} {cert.expiresAt ? ` - ${cert.expiresAt}` : ""}</p>
-            </div>
-          )) || <p className="text-xs text-muted">Chưa có chứng chỉ nào</p>}
-        </div>
-      );
-    case "SKILLS":
-      return (
-        <div className="flex flex-wrap gap-2">
-          {(data as SkillPreview[])?.map((skill, idx) => {
-            const isVerified = skill.verifiedScore != null;
-            return (
-              <Badge key={idx} variant={isVerified ? "verified" : "outline"} size="sm" className="gap-1">
-                {skill.skillName}
-                <span className="text-xs">{skill.level}</span>
-                <span className="text-xs ml-1">{isVerified ? "Đã xác thực" : "Tự khai"}</span>
-              </Badge>
-            );
-          }) || <p className="text-xs text-muted">Chưa có kỹ năng nào</p>}
-        </div>
-      );
-    case "INTERNSHIP":
-      return (
-        <div className="space-y-3">
-          {(data as InternshipPreview[])?.map((intern, idx) => (
-            <div key={idx} className="border-l-2 border-border pl-3 space-y-1">
-              <p className="font-medium text-sm">{intern.batchName || intern.topicName || "Thực tập"}</p>
-              {intern.topicName && <p className="text-xs text-muted">Đề tài: {intern.topicName}</p>}
-              {intern.groupName && <p className="text-xs text-muted">Nhóm: {intern.groupName}</p>}
-              {intern.startDate && intern.endDate && <p className="text-xs text-muted">{intern.startDate} - {intern.endDate}</p>}
-              {intern.finalScore && <p className="text-xs text-muted">Điểm: {intern.finalScore}</p>}
-              {intern.tasks && intern.tasks.length > 0 && (
-                <div className="mt-1 space-y-1 ml-2 border-l border-border/50 pl-2">
-                  {intern.tasks.map((task, tIdx) => (
-                    <div key={tIdx} className="text-xs text-muted">
-                      {task.title} {task.acceptedScore && `(${task.acceptedScore})`}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )) || <p className="text-xs text-muted">Chưa có thực tập nào</p>}
-        </div>
-      );
-    default:
-      return <p className="text-xs text-muted">Loại phần không được hỗ trợ</p>;
-  }
-};
 
 export function PublicCVPage() {
   const { publicToken } = useParams<{ publicToken: string }>();
+  const [viewMode, setViewMode] = useState<"pdf" | "web">("pdf");
+  const [copied, setCopied] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: candidateKeys.profile.cvs.public(publicToken!),
     queryFn: () => getPublicCV(publicToken!),
-    enabled: !!publicToken,
+    enabled: Boolean(publicToken),
     retry: false,
   });
 
-  // Fetch preview data for richer display - only when CV is public
+  const isPublicCvReady = Boolean(data?.data);
+
   const { data: previewData } = useQuery({
     queryKey: ["public", "cv", "preview", publicToken],
-    queryFn: async () => {
-      const res = await fetch(`/api/v1/profiles/public/${publicToken}/preview`);
-      if (!res.ok) return null;
-      return res.json();
-    },
-    enabled: !!publicToken,
+    queryFn: () => getPublicCVPreview(publicToken!),
+    enabled: Boolean(publicToken && isPublicCvReady),
     retry: false,
   });
+
+  const {
+    data: pdfBlob,
+    isLoading: pdfLoading,
+    isError: pdfError,
+    refetch: refetchPdf,
+  } = useQuery({
+    queryKey: ["public", "cv", "pdf", publicToken],
+    queryFn: async () => {
+      const res = await downloadPublicPdf(publicToken!, {
+        inline: true,
+        baseUrl: window.location.origin,
+      });
+      return res.data;
+    },
+    enabled: Boolean(publicToken && isPublicCvReady),
+    retry: 1,
+    staleTime: 60 * 1000,
+  });
+
+  const pdfBlobUrl = useMemo(() => {
+    if (!pdfBlob) return null;
+    return window.URL.createObjectURL(pdfBlob);
+  }, [pdfBlob]);
+
+  useEffect(() => {
+    return () => {
+      if (pdfBlobUrl) {
+        window.URL.revokeObjectURL(pdfBlobUrl);
+      }
+    };
+  }, [pdfBlobUrl]);
+
+  const handleDownloadPdf = async () => {
+    if (!publicToken || !data?.data) return;
+    setDownloading(true);
+    try {
+      const response = await downloadPublicPdf(publicToken, {
+        inline: false,
+        baseUrl: window.location.origin,
+      });
+      const blob = response.data;
+      if (blob) {
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = sanitizePdfFilename(data.data.title);
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+        toast.success("Đã tải file PDF");
+      }
+    } catch {
+      toast.error("Không thể tải file PDF");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      toast.success("Đã sao chép liên kết CV");
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Không thể sao chép liên kết");
+    }
+  };
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+      <div className="min-h-screen flex items-center justify-center bg-slate-100">
         <div className="text-center">
           <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto mb-4" />
-          <p className="text-muted">Đang tải CV...</p>
+          <p className="text-muted text-sm">Đang tải CV...</p>
         </div>
       </div>
     );
@@ -170,17 +133,17 @@ export function PublicCVPage() {
 
   if (isError || !data?.data) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <Card className="max-w-md w-full mx-4">
+      <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
+        <Card className="max-w-md w-full">
           <CardContent className="py-12 text-center">
             <div className="mx-auto mb-4 p-4 rounded-full bg-rose-100 w-16 h-16 flex items-center justify-center">
               <AlertCircle className="h-8 w-8 text-rose-500" />
             </div>
             <h3 className="text-lg font-semibold text-foreground mb-2">Hồ sơ không công khai</h3>
             <p className="text-muted text-sm mb-6">
-              CV này không tồn tại hoặc chưa được công khai.
+              CV này không tồn tại hoặc đang ở chế độ Riêng tư. Nếu bạn là chủ sở hữu, hãy bật &quot;Công khai (QR)&quot; trong mục Quản lý CV.
             </p>
-            <a href="/" className="text-primary hover:underline text-sm">
+            <a href="/" className="text-primary hover:underline text-sm font-medium">
               ← Quay về trang chủ
             </a>
           </CardContent>
@@ -190,164 +153,207 @@ export function PublicCVPage() {
   }
 
   const cv = data.data;
+  const directInlinePdfUrl = `/api/v1/profiles/public/${publicToken}/pdf?inline=true`;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-12 px-4">
-      <div className="max-w-3xl mx-auto">
-        {/* Header */}
-        <div className="mb-8 text-center">
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20 text-primary text-sm font-medium mb-4">
-            <CheckCircle2 className="h-4 w-4" />
-            CV công khai
-          </div>
-          <h1 className="text-3xl font-bold text-foreground mb-2">{cv.title}</h1>
-          {cv.targetPosition && (
-            <p className="text-primary font-medium mb-2">{cv.targetPosition}</p>
-          )}
-          <Badge variant="verified" size="md" className="gap-1">
-            <Eye className="h-3.5 w-3.5" />
-            Đang công khai
-          </Badge>
-        </div>
-
-        {/* QR Code */}
-        <div className="mb-8 text-center">
-          <div className="inline-flex flex-col items-center gap-3 p-4 bg-white rounded-xl border border-border shadow-sm">
-            <div className="bg-white p-4 rounded-lg border border-border">
-              <QRCodeSVG
-                value={window.location.href}
-                size={120}
-                level="M"
-                includeMargin={true}
-              />
-            </div>
-            <div className="flex items-center gap-2 text-sm text-muted">
-              <Smartphone className="h-4 w-4" />
-              <span>Quét mã QR để xem CV trên điện thoại</span>
-            </div>
-          </div>
-        </div>
-
-        {/* CV Content */}
-        <Card className="bg-white shadow-sm">
-          <CardContent className="p-8">
-            {previewData?.data ? (
-              // Use preview data with live profile data
-              <div className="space-y-8">
-                {sortSections(previewData.data.sections)
-                  .filter((s: SectionPreviewData) => s.included)
-                  .map((sectionPreview) => (
-                    <div key={sectionPreview.sectionType} className="space-y-3">
-                      <div className="flex items-center gap-2 pb-3 border-b border-border">
-                        {getSectionIcon(sectionPreview.sectionType)}
-                        <h2 className="text-xl font-semibold text-foreground">{getSectionLabel(sectionPreview.sectionType)}</h2>
-                      </div>
-                      <div className="pt-2">
-                        {renderSectionContent(sectionPreview)}
-                      </div>
-                    </div>
-                  ))}
-                {(previewData.data.sections.length === 0 || previewData.data.sections.every((s: SectionPreviewData) => !s.included)) && (
-                  <p className="text-muted text-center py-8">CV này chưa có nội dung được bật</p>
+    <div className="min-h-screen bg-slate-100 py-6 px-4">
+      <div className="max-w-5xl mx-auto space-y-5">
+        {/* Top Action Bar */}
+        <Card className="bg-white shadow-sm border-border">
+          <CardContent className="p-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    CV Công khai
+                  </span>
+                  <span className="text-xs text-muted">Rikkei Jobs</span>
+                </div>
+                <h1 className="text-xl font-bold text-foreground truncate">{cv.title}</h1>
+                {cv.targetPosition && (
+                  <p className="text-sm text-primary font-medium truncate">{cv.targetPosition}</p>
                 )}
               </div>
-            ) : (
-              // Fallback to stored CV data (for backward compatibility)
-              <div className="space-y-8">
-                {cv.sections?.map((section: any) => (
-                  <div key={section.id} className="space-y-3">
-                    <div className="flex items-center gap-2 pb-3 border-b border-border">
-                      <FileText className="h-6 w-6 text-primary" />
-                      <h2 className="text-xl font-semibold text-foreground">{getSectionLabel(section.sectionType)}</h2>
-                    </div>
-                    <div className="pt-2">
-                      {(() => {
-                        try {
-                          const content = JSON.parse(section.contentJson || "{}");
-                          return renderSectionContent({ sectionType: section.sectionType, included: true, sortOrder: section.sortOrder, data: content });
-                        } catch {
-                          return <pre className="text-xs bg-slate-100 p-3 rounded overflow-auto">{section.contentJson}</pre>;
-                        }
-                      })()}
-                    </div>
-                  </div>
-                ))}
-                {(!cv.sections || cv.sections.length === 0) && (
-                  <p className="text-muted text-center py-8">CV này chưa có nội dung</p>
-                )}
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-lg bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("pdf")}
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                      viewMode === "pdf"
+                        ? "bg-white text-primary shadow-2xs"
+                        : "text-muted hover:text-foreground"
+                    }`}
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    Xem dạng PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("web")}
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                      viewMode === "web"
+                        ? "bg-white text-primary shadow-2xs"
+                        : "text-muted hover:text-foreground"
+                    }`}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Xem bản TopCV
+                  </button>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<ExternalLink className="h-4 w-4" />}
+                  onClick={() => window.open(directInlinePdfUrl, "_blank", "noopener,noreferrer")}
+                >
+                  Mở PDF
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Download className="h-4 w-4" />}
+                  onClick={handleDownloadPdf}
+                  isLoading={downloading}
+                >
+                  Tải file PDF
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                  onClick={handleCopyLink}
+                >
+                  {copied ? "Đã chép" : "Sao chép link"}
+                </Button>
               </div>
-            )}
+            </div>
           </CardContent>
         </Card>
 
-        {/* Footer */}
-        <div className="mt-8 text-center text-sm text-muted">
-          <p>CV được tạo từ <strong>Rikkei Jobs</strong></p>
-          <p className="mt-1">Mã định danh: {cv.publicToken}</p>
-        </div>
+        {/* Main Content: PDF Viewer Mode vs Web TopCV Mode */}
+        {viewMode === "pdf" ? (
+          <div className="space-y-4">
+            {pdfLoading ? (
+              <Card className="bg-white">
+                <CardContent className="py-24 text-center">
+                  <Loader2 className="h-10 w-10 animate-spin text-primary mx-auto mb-3" />
+                  <p className="text-sm font-medium text-foreground">Đang chuẩn bị CV dưới dạng PDF...</p>
+                  <p className="text-xs text-muted mt-1">Vui lòng đợi trong giây lát</p>
+                </CardContent>
+              </Card>
+            ) : pdfError || !pdfBlobUrl ? (
+              <Card className="bg-white">
+                <CardContent className="py-16 text-center space-y-4">
+                  <AlertCircle className="h-10 w-10 text-amber-500 mx-auto" />
+                  <div>
+                    <p className="text-sm font-medium text-foreground">Không thể tải trực tiếp khung PDF</p>
+                    <p className="text-xs text-muted mt-1">
+                      Bạn có thể thử tải lại hoặc chuyển sang bản Web TopCV để xem ngay.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => refetchPdf()}>
+                      Thử lại
+                    </Button>
+                    <Button type="button" variant="primary" size="sm" onClick={() => setViewMode("web")}>
+                      Xem bản TopCV
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : (
+              <>
+                {/* Desktop inline PDF viewer */}
+                <div className="hidden md:block">
+                  <iframe
+                    src={`${pdfBlobUrl}#view=FitH`}
+                    title={cv.title}
+                    className="w-full h-[85vh] min-h-[780px] rounded-xl border border-slate-300 bg-white shadow-lg"
+                  />
+                </div>
 
-        {/* PDF Download if available */}
-        {cv.pdfUrl && (
-          <div className="mt-6 text-center">
-            <Button
-              variant="outline"
-              leftIcon={<Download className="h-4 w-4" />}
-              onClick={async () => {
-                try {
-                  const response = await downloadPublicPdf(publicToken!);
-                  const blob = response.data;
-                  const url = window.URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `${cv.title}.pdf`;
-                  document.body.appendChild(a);
-                  a.click();
-                  window.URL.revokeObjectURL(url);
-                  document.body.removeChild(a);
-                } catch (error) {
-                  toast.error("Không thể tải PDF");
-                }
-              }}
-              className="gap-2"
-            >
-              Tải PDF
-            </Button>
+                {/* Mobile-friendly PDF action + TopCV fallback so phone QR scans never show a blank iframe */}
+                <div className="md:hidden space-y-4">
+                  <Card className="bg-primary/5 border-primary/20">
+                    <CardContent className="p-4 flex flex-col gap-3 text-center">
+                      <p className="text-sm font-medium text-foreground">
+                        Xem hoặc tải file PDF trực tiếp trên thiết bị di động
+                      </p>
+                      <div className="flex items-center justify-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          leftIcon={<ExternalLink className="h-4 w-4" />}
+                          onClick={() => window.open(directInlinePdfUrl, "_blank", "noopener,noreferrer")}
+                        >
+                          Mở PDF toàn màn hình
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          leftIcon={<Download className="h-4 w-4" />}
+                          onClick={handleDownloadPdf}
+                          isLoading={downloading}
+                        >
+                          Tải PDF
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {previewData?.data && (
+                    <div className="overflow-x-auto pb-4">
+                      <TopCVTemplate
+                        title={previewData.data.title || cv.title}
+                        targetPosition={previewData.data.targetPosition || cv.targetPosition}
+                        header={previewData.data.header}
+                        sections={previewData.data.sections || []}
+                        publicToken={cv.publicToken}
+                        isPublic={true}
+                        publicBaseUrl={window.location.origin}
+                      />
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto flex justify-center py-2">
+            {previewData?.data ? (
+              <TopCVTemplate
+                title={previewData.data.title || cv.title}
+                targetPosition={previewData.data.targetPosition || cv.targetPosition}
+                header={previewData.data.header}
+                sections={previewData.data.sections || []}
+                publicToken={cv.publicToken}
+                isPublic={true}
+                publicBaseUrl={window.location.origin}
+              />
+            ) : (
+              <Card className="w-full bg-white">
+                <CardContent className="py-16 text-center text-muted text-sm">
+                  Đang tải dữ liệu CV...
+                </CardContent>
+              </Card>
+            )}
           </div>
         )}
 
-        {/* Share QR Code Section */}
-        <Card className="mt-8 bg-primary/5 border-primary/20">
-          <CardContent className="p-6">
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="text-center sm:text-left">
-                <p className="font-medium text-foreground mb-1">Chia sẻ CV này</p>
-                <p className="text-sm text-muted truncate max-w-xs sm:max-w-md">
-                  {window.location.href}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  leftIcon={<ExternalLink className="h-4 w-4" />}
-                  onClick={() => navigator.clipboard.writeText(window.location.href)}
-                  className="gap-2"
-                >
-                  Sao chép link
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<QrCode className="h-4 w-4" />}
-                  onClick={() => {}}
-                  className="gap-2"
-                >
-                  Mã QR
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <div className="text-center text-xs text-muted pb-6">
+          CV được tạo từ <strong>Rikkei Jobs</strong> • Mã định danh: {cv.publicToken}
+        </div>
       </div>
     </div>
   );

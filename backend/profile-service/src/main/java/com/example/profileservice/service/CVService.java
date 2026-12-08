@@ -4,29 +4,42 @@ import com.example.profileservice.dto.CVDto;
 import com.example.profileservice.entity.CV;
 import com.example.profileservice.entity.CVSection;
 import com.example.profileservice.entity.SectionType;
+import com.example.profileservice.exception.ConflictException;
 import com.example.profileservice.exception.ResourceNotFoundException;
-import org.springframework.security.access.AccessDeniedException;
 import com.example.profileservice.repository.CVRepository;
 import com.example.profileservice.repository.CVSectionRepository;
-import com.example.profileservice.service.MinioFileUploadService;
-import com.itextpdf.io.font.PdfEncodings;
-import com.itextpdf.io.image.ImageDataFactory;
-import com.itextpdf.kernel.colors.ColorConstants;
-import com.itextpdf.kernel.font.PdfFont;
-import com.itextpdf.kernel.font.PdfFontFactory;
-import com.itextpdf.kernel.geom.PageSize;
-import com.itextpdf.kernel.pdf.PdfDocument;
-import com.itextpdf.kernel.pdf.PdfWriter;
-import com.itextpdf.layout.Document;
-import com.itextpdf.layout.borders.Border;
-import com.itextpdf.layout.borders.SolidBorder;
-import com.itextpdf.layout.element.*;
-import com.itextpdf.layout.property.TextAlignment;
-import com.itextpdf.layout.property.UnitValue;
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
+import com.itextpdf.io.font.PdfEncodings;
+import com.itextpdf.io.image.ImageDataFactory;
+import com.itextpdf.kernel.colors.DeviceRgb;
+import com.itextpdf.kernel.events.Event;
+import com.itextpdf.kernel.events.IEventHandler;
+import com.itextpdf.kernel.events.PdfDocumentEvent;
+import com.itextpdf.kernel.font.PdfFont;
+import com.itextpdf.kernel.font.PdfFontFactory;
+import com.itextpdf.kernel.geom.PageSize;
+import com.itextpdf.kernel.geom.Rectangle;
+import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfPage;
+import com.itextpdf.kernel.pdf.PdfWriter;
+import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
+import com.itextpdf.layout.Document;
+import com.itextpdf.layout.borders.Border;
+import com.itextpdf.layout.borders.SolidBorder;
+import com.itextpdf.layout.element.Cell;
+import com.itextpdf.layout.element.Image;
+import com.itextpdf.layout.element.Paragraph;
+import com.itextpdf.layout.element.Table;
+import com.itextpdf.layout.element.Text;
+import com.itextpdf.layout.property.BorderRadius;
+import com.itextpdf.layout.property.HorizontalAlignment;
+import com.itextpdf.layout.property.TextAlignment;
+import com.itextpdf.layout.property.UnitValue;
+import com.itextpdf.layout.property.VerticalAlignment;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,15 +48,34 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import javax.imageio.ImageIO;
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.Ellipse2D;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -58,11 +90,32 @@ public class CVService {
     private final ProfileDataService profileDataService;
     private final MinioFileUploadService minioFileUploadService;
 
-    @Value("${app.public-base-url:http://localhost:8080}")
+    @Value("${app.public-base-url:http://localhost:5173}")
     private String publicBaseUrl;
+
+    @Value("${app.upload.dir:uploads}")
+    private String uploadDir;
 
     private static final int MAX_CVS_PER_USER = 5;
     private static final SectionType[] VALID_SECTION_TYPES = SectionType.values();
+    private static final Set<SectionType> LEFT_COLUMN_SECTIONS = EnumSet.of(SectionType.EDUCATION, SectionType.SKILLS);
+
+    // TopCV warm dark-brown palette matching reference template
+    private static final float PAGE_WIDTH = PageSize.A4.getWidth();   // ~595.28pt
+    private static final float SIDEBAR_WIDTH = 202f;                  // ~34% of A4
+    private static final float MAIN_WIDTH = PAGE_WIDTH - SIDEBAR_WIDTH;
+    private static final float SIDEBAR_CONTENT_WIDTH = SIDEBAR_WIDTH - 32f; // 170pt
+    private static final float MAIN_CONTENT_WIDTH = MAIN_WIDTH - 42f;       // ~351pt
+    private static final DeviceRgb COLOR_SIDEBAR_BG = new DeviceRgb(70, 53, 50);       // #463532
+    private static final DeviceRgb COLOR_SIDEBAR_PILL = new DeviceRgb(99, 77, 74);     // #634D4A
+    private static final DeviceRgb COLOR_SIDEBAR_LINE = new DeviceRgb(125, 100, 96);   // #7D6460
+    private static final DeviceRgb COLOR_SIDEBAR_TEXT = new DeviceRgb(245, 240, 239);  // #F5F0EF
+    private static final DeviceRgb COLOR_SIDEBAR_MUTED = new DeviceRgb(218, 206, 203); // #DACECB
+    private static final DeviceRgb COLOR_MAIN_PILL = new DeviceRgb(85, 64, 62);        // #55403E
+    private static final DeviceRgb COLOR_MAIN_TEXT = new DeviceRgb(34, 34, 34);        // #222222
+    private static final DeviceRgb COLOR_MAIN_MUTED = new DeviceRgb(95, 95, 95);       // #5F5F5F
+    private static final DeviceRgb COLOR_VERIFIED_GREEN = new DeviceRgb(16, 185, 129); // #10B981
+    private static final DeviceRgb COLOR_WHITE = new DeviceRgb(255, 255, 255);
 
     @Transactional(readOnly = true)
     public List<CVDto> getMyCVs(UUID userId) {
@@ -82,55 +135,38 @@ public class CVService {
         return findCvOwnedByUser(cvId, userId);
     }
 
-    /**
-     * Find CV by ID and verify ownership. Throws ResourceNotFoundException if not found or not owned.
-     * This prevents user enumeration - both cases return "not found".
-     */
     private CV findCvOwnedByUser(UUID cvId, UUID userId) {
         return cvRepository.findByIdAndUserId(cvId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy CV"));
     }
 
     @Transactional(readOnly = true)
-    public java.util.Optional<CVDto> getCVByPublicToken(String publicToken) {
+    public boolean existsByPublicToken(String publicToken) {
+        return cvRepository.existsByPublicToken(publicToken);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<CVDto> getCVByPublicToken(String publicToken) {
         return cvRepository.findByPublicTokenWithSections(publicToken)
                 .filter(CV::isPublic)
                 .map(this::toDto);
     }
 
-    /**
-     * Get public CV preview by token.
-     * Returns Optional.empty() if CV not found or not public.
-     * Caller should handle 404 vs private distinction.
-     */
     @Transactional(readOnly = true)
-    public java.util.Optional<CVDto.CVPreviewResponse> getPublicCVPreviewOptional(String publicToken) {
+    public Optional<CVDto.CVPreviewResponse> getPublicCVPreviewOptional(String publicToken) {
         return cvRepository.findByPublicTokenWithSections(publicToken)
-                .map(cv -> {
-                    if (!cv.isPublic()) {
-                        // Return special marker for "exists but private"
-                        return java.util.Optional.<CVDto.CVPreviewResponse>empty();
-                    }
-                    return java.util.Optional.of(buildPublicPreviewResponse(cv));
-                })
-                .orElse(java.util.Optional.empty());
+                .filter(CV::isPublic)
+                .map(this::buildPublicPreviewResponse);
     }
 
-    /**
-     * Build public preview response - only verified skills and internships.
-     * Excludes internal IDs, personal info, and unverified data.
-     */
     private CVDto.CVPreviewResponse buildPublicPreviewResponse(CV cv) {
-        // Sections are already fetched via LEFT JOIN FETCH
-        // Sort by sortOrder to ensure consistent ordering
         List<CVSection> sortedSections = cv.getSections().stream()
                 .sorted(Comparator.comparingInt(CVSection::getSortOrder))
                 .collect(Collectors.toList());
 
         List<CVDto.SectionPreviewData> previewSections = sortedSections.stream()
                 .filter(CVSection::isIncluded)
-                .map(this::buildPublicSectionPreview)
-                .filter(Objects::nonNull) // Filter out sections with no public data
+                .map(this::buildSectionPreview)
                 .collect(Collectors.toList());
 
         CVDto.CVPreviewResponse response = new CVDto.CVPreviewResponse();
@@ -138,36 +174,10 @@ public class CVService {
         response.setTargetPosition(cv.getTargetPosition());
         response.setTemplate(cv.getTemplate());
         response.setPublicToken(cv.getPublicToken());
-        // Don't expose internal ID or isPublic flag
+        response.setPublic(cv.isPublic());
+        response.setHeader(buildProfileHeader(cv.getUserId()));
         response.setSections(previewSections);
         return response;
-    }
-
-    /**
-     * Build section preview for PUBLIC view.
-     * Only includes verified skills and internships.
-     * Returns null for sections that have no public data.
-     */
-    private CVDto.SectionPreviewData buildPublicSectionPreview(CVSection section) {
-        UUID userId = section.getCv().getUserId();
-        List<UUID> uuidItemIds = parseItemIds(section.getItemIds());
-        Object data = switch (section.getSectionType()) {
-            case SKILLS -> profileDataService.getSkills(userId, uuidItemIds).stream()
-                    .filter(CVDto.SkillPreview::isVerified)
-                    .collect(Collectors.toList());
-            case INTERNSHIP -> profileDataService.getInternships(userId, uuidItemIds);
-            default -> null; // Other sections not shown in public view
-        };
-
-        if (data == null) return null;
-        if (data instanceof List<?> list && list.isEmpty()) return null;
-
-        CVDto.SectionPreviewData preview = new CVDto.SectionPreviewData();
-        preview.setSectionType(section.getSectionType());
-        preview.setIncluded(section.isIncluded());
-        preview.setSortOrder(section.getSortOrder());
-        preview.setData(data);
-        return preview;
     }
 
     @Transactional(readOnly = true)
@@ -179,33 +189,84 @@ public class CVService {
 
     @Transactional
     public CVDto createCV(UUID userId, CVDto.CreateCVRequest request) {
-        // Use pessimistic lock or unique constraint to prevent race condition
-        // Try to save with unique constraint on user_id + count check via DB
-        // For now, use select for update equivalent via lock
         long count = cvRepository.countByUserId(userId);
         if (count >= MAX_CVS_PER_USER) {
-            throw new IllegalStateException("Tối đa " + MAX_CVS_PER_USER + " CV mỗi người dùng");
+            throw new ConflictException("Tối đa " + MAX_CVS_PER_USER + " CV mỗi người dùng");
         }
 
         CV cv = new CV();
         cv.setUserId(userId);
         cv.setTitle(request.getTitle());
         cv.setTargetPosition(request.getTargetPosition());
-        cv.setTemplate(request.getTemplate() != null ? request.getTemplate() : "RIKKEI_STANDARD");
-        if (request.getIsPublic() != null) cv.setPublic(request.getIsPublic());
+        cv.setTemplate(request.getTemplate() != null && !request.getTemplate().isBlank()
+                ? request.getTemplate() : "RIKKEI_STANDARD");
+        if (request.getIsPublic() != null) {
+            cv.setPublic(request.getIsPublic());
+        }
         cv.setPublicToken(generateUniquePublicToken());
 
         try {
-            cv = cvRepository.saveAndFlush(cv); // Force flush to catch constraint violations early
+            cv = cvRepository.saveAndFlush(cv);
         } catch (DataIntegrityViolationException e) {
-            // Re-check count after potential race
             long newCount = cvRepository.countByUserId(userId);
             if (newCount >= MAX_CVS_PER_USER) {
-                throw new IllegalStateException("Tối đa " + MAX_CVS_PER_USER + " CV mỗi người dùng");
+                throw new ConflictException("Tối đa " + MAX_CVS_PER_USER + " CV mỗi người dùng");
             }
             throw e;
         }
+
+        // Auto-initialize default TopCV sections populated from live profile data
+        List<CVSection> defaultSections = createDefaultSections(cv, userId);
+        cv.setSections(defaultSections);
+
         return toDto(cv);
+    }
+
+    private List<CVSection> createDefaultSections(CV cv, UUID userId) {
+        List<CVSection> sections = new ArrayList<>();
+        sections.add(sectionRepository.save(CVSection.builder()
+                .cv(cv)
+                .sectionType(SectionType.SUMMARY)
+                .itemIds(List.of())
+                .included(true)
+                .sortOrder(0)
+                .build()));
+        sections.add(sectionRepository.save(CVSection.builder()
+                .cv(cv)
+                .sectionType(SectionType.EDUCATION)
+                .itemIds(profileDataService.getAllEducationIds(userId))
+                .included(true)
+                .sortOrder(1)
+                .build()));
+        sections.add(sectionRepository.save(CVSection.builder()
+                .cv(cv)
+                .sectionType(SectionType.SKILLS)
+                .itemIds(profileDataService.getAllSkillIds(userId))
+                .included(true)
+                .sortOrder(2)
+                .build()));
+        sections.add(sectionRepository.save(CVSection.builder()
+                .cv(cv)
+                .sectionType(SectionType.INTERNSHIP)
+                .itemIds(profileDataService.getAllInternshipIds(userId))
+                .included(true)
+                .sortOrder(3)
+                .build()));
+        sections.add(sectionRepository.save(CVSection.builder()
+                .cv(cv)
+                .sectionType(SectionType.CERTIFICATES)
+                .itemIds(profileDataService.getAllCertificateIds(userId))
+                .included(true)
+                .sortOrder(4)
+                .build()));
+        sections.add(sectionRepository.save(CVSection.builder()
+                .cv(cv)
+                .sectionType(SectionType.PROJECTS)
+                .itemIds(profileDataService.getAllProjectIds(userId))
+                .included(true)
+                .sortOrder(5)
+                .build()));
+        return sections;
     }
 
     @Transactional
@@ -215,6 +276,7 @@ public class CVService {
         if (request.getTargetPosition() != null) cv.setTargetPosition(request.getTargetPosition());
         if (request.getTemplate() != null) cv.setTemplate(request.getTemplate());
         if (request.getIsPublic() != null) cv.setPublic(request.getIsPublic());
+        cv.setPdfUrl(null);
         cv = cvRepository.save(cv);
         return toDto(cv);
     }
@@ -222,16 +284,7 @@ public class CVService {
     @Transactional
     public void deleteCV(UUID userId, UUID cvId) {
         CV cv = findCvOwnedByUser(cvId, userId);
-
-        // Delete PDF from MinIO if exists
-        if (cv.getPdfUrl() != null && !cv.getPdfUrl().isBlank()) {
-            try {
-                minioFileUploadService.delete(cv.getPdfUrl());
-            } catch (Exception e) {
-                log.warn("Failed to delete PDF from MinIO: {}", cv.getPdfUrl(), e);
-            }
-        }
-
+        deleteStoredPdf(cv.getId(), cv.getPdfUrl());
         cvRepository.delete(cv);
     }
 
@@ -247,39 +300,41 @@ public class CVService {
                     CVSection s = new CVSection();
                     s.setCv(cv);
                     s.setSectionType(request.getSectionType());
-                    // Set sortOrder to max + 1 for new sections to avoid collision
                     int maxOrder = sectionRepository.findMaxSortOrderByCvId(cvId).orElse(-1);
                     s.setSortOrder(maxOrder + 1);
                     return s;
                 });
 
-        // Validate itemIds belong to user if provided
         if (request.getItemIds() != null) {
-            // TODO: Add validation that itemIds belong to userId (via ProfileDataService)
             section.setItemIds(request.getItemIds());
         }
         if (request.getIncluded() != null) section.setIncluded(request.getIncluded());
         if (request.getSortOrder() != null) section.setSortOrder(request.getSortOrder());
         section = sectionRepository.save(section);
+
+        cv.setPdfUrl(null);
+        cvRepository.save(cv);
+
         return toSectionDto(section);
     }
 
     @Transactional
     public void deleteCVSection(UUID userId, UUID cvId, SectionType sectionType) {
-        findCvOwnedByUser(cvId, userId);
+        CV cv = findCvOwnedByUser(cvId, userId);
         sectionRepository.deleteByCvIdAndSectionType(cvId, sectionType);
+        cv.setPdfUrl(null);
+        cvRepository.save(cv);
     }
 
     @Transactional
     public void reorderCVSections(UUID userId, UUID cvId, CVDto.ReorderCVSectionsRequest request) {
-        findCvOwnedByUser(cvId, userId);
+        CV cv = findCvOwnedByUser(cvId, userId);
         List<CVSection> sections = sectionRepository.findByCvIdOrderBySortOrderAsc(cvId);
         List<UUID> sectionIds = sections.stream().map(CVSection::getId).collect(Collectors.toList());
 
         List<UUID> req = request.getSectionIds();
         Set<UUID> reqSet = new HashSet<>(req);
 
-        // Validate: no duplicates, same size, same elements
         if (req.size() != reqSet.size() || !reqSet.equals(new HashSet<>(sectionIds))) {
             throw new IllegalArgumentException("Danh sách section không hợp lệ");
         }
@@ -291,6 +346,8 @@ public class CVService {
                 sectionRepository.save(section);
             }
         }
+        cv.setPdfUrl(null);
+        cvRepository.save(cv);
     }
 
     private String generateUniquePublicToken() {
@@ -312,8 +369,11 @@ public class CVService {
         dto.setPdfUrl(cv.getPdfUrl());
         dto.setCreatedAt(cv.getCreatedAt());
         dto.setUpdatedAt(cv.getUpdatedAt());
-        // Sections are already fetched via LEFT JOIN FETCH in repository queries
-        dto.setSections(cv.getSections().stream().map(this::toSectionDto).collect(Collectors.toList()));
+        List<CVSection> sections = cv.getSections() != null ? cv.getSections() : List.of();
+        dto.setSections(sections.stream()
+                .sorted(Comparator.comparingInt(CVSection::getSortOrder))
+                .map(this::toSectionDto)
+                .collect(Collectors.toList()));
         return dto;
     }
 
@@ -331,8 +391,6 @@ public class CVService {
     public CVDto.CVPreviewResponse getCVPreview(UUID userId, UUID cvId) {
         CV cv = findCvOwnedByUser(cvId, userId);
 
-        // Sections are already fetched via LEFT JOIN FETCH
-        // Sort by sortOrder to ensure consistent ordering
         List<CVSection> sortedSections = cv.getSections().stream()
                 .sorted(Comparator.comparingInt(CVSection::getSortOrder))
                 .collect(Collectors.toList());
@@ -342,7 +400,6 @@ public class CVService {
                 .map(this::buildSectionPreview)
                 .collect(Collectors.toList());
 
-        // Build header info from profile
         CVDto.ProfileHeader header = buildProfileHeader(cv.getUserId());
 
         CVDto.CVPreviewResponse response = new CVDto.CVPreviewResponse();
@@ -357,20 +414,8 @@ public class CVService {
         return response;
     }
 
-    /**
-     * Build profile header for preview response (name, avatar, contact info, links).
-     */
     private CVDto.ProfileHeader buildProfileHeader(UUID userId) {
-        CVDto.ProfileHeader header = new CVDto.ProfileHeader();
-        // TODO: Fetch from ProfileDataService or Profile entity
-        // header.setFullName(...);
-        // header.setAvatarUrl(...);
-        // header.setEmail(...);
-        // header.setPhone(...);
-        // header.setLinkedinUrl(...);
-        // header.setGithubUrl(...);
-        // header.setPortfolioUrl(...);
-        return header;
+        return profileDataService.getProfileHeader(userId);
     }
 
     private List<UUID> parseItemIds(List<String> itemIds) {
@@ -381,7 +426,7 @@ public class CVService {
                         UUID.fromString(id);
                         return true;
                     } catch (IllegalArgumentException e) {
-                        return false; // Skip non-UUID strings like "summary"
+                        return false;
                     }
                 })
                 .map(UUID::fromString)
@@ -400,15 +445,6 @@ public class CVService {
             case INTERNSHIP -> profileDataService.getInternships(userId, uuidItemIds);
         };
 
-        // Log for debugging empty preview sections
-        int dataSize = 0;
-        if (data instanceof List<?> list) {
-            dataSize = list.size();
-        } else if (data != null) {
-            dataSize = 1;
-        }
-        log.info("buildSectionPreview: type={}, itemIds={}, dataSize={}", section.getSectionType(), uuidItemIds, dataSize);
-
         CVDto.SectionPreviewData preview = new CVDto.SectionPreviewData();
         preview.setSectionType(section.getSectionType());
         preview.setIncluded(section.isIncluded());
@@ -419,372 +455,737 @@ public class CVService {
 
     @Transactional
     public CVDto.GeneratePDFResponse generatePDF(UUID userId, UUID cvId) throws IOException {
+        return generatePDF(userId, cvId, null);
+    }
+
+    @Transactional
+    public CVDto.GeneratePDFResponse generatePDF(UUID userId, UUID cvId, String baseUrlOverride) throws IOException {
         CV cv = findCvOwnedByUser(cvId, userId);
+        String effectiveBase = resolvePublicBaseUrl(baseUrlOverride);
+        String publicUrl = effectiveBase + "/p/" + cv.getPublicToken();
 
-        // Generate PDF in memory
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        PdfWriter writer = new PdfWriter(baos);
-        PdfDocument pdfDoc = new PdfDocument(writer);
-        Document document = new Document(pdfDoc, PageSize.A4);
-        // Increase bottom margin to accommodate QR code (80px QR + 20px label + 36px margin = 136px)
-        document.setMargins(36, 36, 140, 36); // top, right, bottom, left
+        byte[] pdfBytes = renderTopCvPdfBytes(cv, publicUrl);
+        String objectName = storePdfBytes(cv.getId(), pdfBytes);
 
-        // Register Vietnamese-compatible font (Noto Sans) from classpath - FAIL if not found
-        PdfFont vietnameseFont;
-        try (InputStream fontStream = new ClassPathResource("fonts/NotoSans-Vietnamese.ttf").getInputStream()) {
-            byte[] fontBytes = fontStream.readAllBytes();
-            vietnameseFont = PdfFontFactory.createFont(fontBytes, PdfEncodings.IDENTITY_H, true);
-        } catch (IOException e) {
-            log.error("Required font NotoSans-Vietnamese.ttf not found in classpath. PDF generation requires Vietnamese font.", e);
-            throw new IllegalStateException("Required Vietnamese font not available. Cannot generate PDF without proper font support.", e);
-        }
-        document.setFont(vietnameseFont);
-
-        // Add CV header with profile info
-        addCVHeader(document, cv);
-
-        // Add content from sections (reading live data) - SORTED by sortOrder
-        // Sections are already fetched via LEFT JOIN FETCH
-        List<CVSection> sortedSections = cv.getSections().stream()
-                .sorted(Comparator.comparingInt(CVSection::getSortOrder))
-                .collect(Collectors.toList());
-
-        for (CVSection section : sortedSections) {
-            if (!section.isIncluded()) continue;
-            addSectionToDocument(document, section);
-        }
-
-        // Generate QR code for public URL
-        String publicUrl = publicBaseUrl + "/p/" + cv.getPublicToken();
-        addQRCodeToDocument(document, pdfDoc, publicUrl);
-
-        document.close();
-
-        // Upload to MinIO
-        String objectName = "cvs/" + cv.getId() + ".pdf";
-        minioFileUploadService.store(objectName, new ByteArrayInputStream(baos.toByteArray()), "application/pdf");
-
-        // Update CV with PDF URL
         cv.setPdfUrl(objectName);
         cvRepository.save(cv);
 
-        CVDto.GeneratePDFResponse response = new CVDto.GeneratePDFResponse();
-        response.setPdfUrl(objectName);
-        response.setPublicUrl(publicUrl);
-        return response;
+        return CVDto.GeneratePDFResponse.builder()
+                .cvId(cv.getId())
+                .pdfUrl(objectName)
+                .publicUrl(publicUrl)
+                .build();
     }
 
-    private void addCVHeader(Document document, CV cv) {
-        // Fetch profile header info
-        CVDto.ProfileHeader header = buildProfileHeader(cv.getUserId());
-
-        // Name and title
-        if (header.getFullName() != null && !header.getFullName().isBlank()) {
-            Paragraph name = new Paragraph(header.getFullName())
-                    .setFontSize(28)
-                    .setBold()
-                    .setFontColor(ColorConstants.BLUE)
-                    .setMarginBottom(4);
-            document.add(name);
+    @Transactional
+    public byte[] getOrGeneratePrivatePdfBytes(UUID userId, UUID cvId, String baseUrlOverride) throws IOException {
+        CV cv = findCvOwnedByUser(cvId, userId);
+        byte[] existing = loadStoredPdfBytes(cv.getId(), cv.getPdfUrl());
+        if (existing != null) {
+            return existing;
         }
-
-        // CV Title
-        Paragraph title = new Paragraph(cv.getTitle())
-                .setFontSize(18)
-                .setFontColor(ColorConstants.DARK_GRAY)
-                .setMarginBottom(8);
-        document.add(title);
-
-        // Target position
-        if (cv.getTargetPosition() != null && !cv.getTargetPosition().isBlank()) {
-            Paragraph targetPos = new Paragraph("Vị trí ứng tuyển: " + cv.getTargetPosition())
-                    .setFontSize(12)
-                    .setFontColor(ColorConstants.DARK_GRAY)
-                    .setMarginBottom(8);
-            document.add(targetPos);
-        }
-
-        // Contact info row
-        if (header.getEmail() != null || header.getPhone() != null || header.getLinkedinUrl() != null || header.getGithubUrl() != null) {
-            StringBuilder contact = new StringBuilder();
-            if (header.getEmail() != null) contact.append(header.getEmail()).append("  |  ");
-            if (header.getPhone() != null) contact.append(header.getPhone()).append("  |  ");
-            if (header.getLinkedinUrl() != null) contact.append("LinkedIn").append("  |  ");
-            if (header.getGithubUrl() != null) contact.append("GitHub");
-            Paragraph contactPara = new Paragraph(contact.toString())
-                    .setFontSize(10)
-                    .setFontColor(ColorConstants.GRAY)
-                    .setMarginBottom(12);
-            document.add(contactPara);
-        }
-
-        // Template info
-        Paragraph templateInfo = new Paragraph("Mẫu: " + (cv.getTemplate() != null ? cv.getTemplate() : "RIKKEI_STANDARD"))
-                .setFontSize(10)
-                .setFontColor(ColorConstants.GRAY)
-                .setMarginBottom(16);
-        document.add(templateInfo);
-
-        // Line separator
-        Table lineTable = new Table(UnitValue.createPercentArray(new float[]{100}))
-                .useAllAvailableWidth()
-                .setBorder(new SolidBorder(ColorConstants.BLUE, 1))
-                .setMarginBottom(16)
-                .setMarginTop(0);
-        lineTable.addCell(new Cell().setBorder(Border.NO_BORDER).setPadding(0));
-        document.add(lineTable);
+        String publicUrl = resolvePublicBaseUrl(baseUrlOverride) + "/p/" + cv.getPublicToken();
+        byte[] generated = renderTopCvPdfBytes(cv, publicUrl);
+        String objectName = storePdfBytes(cv.getId(), generated);
+        cv.setPdfUrl(objectName);
+        cvRepository.save(cv);
+        return generated;
     }
 
-    private void addSectionToDocument(Document document, CVSection section) {
+    @Transactional
+    public byte[] getOrGeneratePublicPdfBytes(String publicToken, String baseUrlOverride) throws IOException {
+        CV cv = cvRepository.findByPublicTokenWithSections(publicToken)
+                .filter(CV::isPublic)
+                .orElseThrow(() -> new ResourceNotFoundException("CV không tồn tại hoặc không công khai"));
+        byte[] existing = loadStoredPdfBytes(cv.getId(), cv.getPdfUrl());
+        if (existing != null) {
+            return existing;
+        }
+        String publicUrl = resolvePublicBaseUrl(baseUrlOverride) + "/p/" + cv.getPublicToken();
+        byte[] generated = renderTopCvPdfBytes(cv, publicUrl);
+        String objectName = storePdfBytes(cv.getId(), generated);
+        cv.setPdfUrl(objectName);
+        cvRepository.save(cv);
+        return generated;
+    }
+
+    private String resolvePublicBaseUrl(String override) {
+        if (override != null && !override.isBlank()) {
+            String trimmed = override.trim();
+            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+            }
+        }
+        String fallback = (publicBaseUrl != null && !publicBaseUrl.isBlank()) ? publicBaseUrl.trim() : "http://localhost:5173";
+        return fallback.endsWith("/") ? fallback.substring(0, fallback.length() - 1) : fallback;
+    }
+
+    private String storePdfBytes(UUID cvId, byte[] pdfBytes) throws IOException {
+        String objectName = "cvs/" + cvId + ".pdf";
         try {
-            UUID userId = section.getCv().getUserId();
-            List<UUID> uuidItemIds = parseItemIds(section.getItemIds());
+            minioFileUploadService.store(objectName, new ByteArrayInputStream(pdfBytes), "application/pdf");
+            return objectName;
+        } catch (Exception minioEx) {
+            log.warn("MinIO unavailable while storing CV PDF {}, falling back to local storage: {}", cvId, minioEx.getMessage());
+            Path localPath = resolveLocalPdfPath(cvId);
+            Files.createDirectories(localPath.getParent());
+            Files.write(localPath, pdfBytes);
+            return objectName;
+        }
+    }
 
-            // Add section title
-            String sectionTitle = getSectionTitle(section.getSectionType());
-            if (sectionTitle != null) {
-                Paragraph title = new Paragraph(sectionTitle)
-                        .setFontSize(14)
-                        .setBold()
-                        .setFontColor(ColorConstants.BLUE)
-                        .setMarginBottom(8)
-                        .setMarginTop(16);
-                document.add(title);
-
-                // Add a line under title using a table with border
-                Table lineTable = new Table(UnitValue.createPercentArray(new float[]{100}))
-                        .useAllAvailableWidth()
-                        .setBorder(new SolidBorder(ColorConstants.BLUE, 1))
-                        .setMarginBottom(8)
-                        .setMarginTop(0);
-                lineTable.addCell(new Cell().setBorder(Border.NO_BORDER).setPadding(0));
-                document.add(lineTable);
-                document.add(new Paragraph("\n"));
+    private byte[] loadStoredPdfBytes(UUID cvId, String pdfUrl) {
+        if (pdfUrl != null && !pdfUrl.isBlank()) {
+            try (InputStream is = minioFileUploadService.getObject(pdfUrl)) {
+                return is.readAllBytes();
+            } catch (Exception ignored) {
+                // Fall back to local disk
             }
+        }
+        Path localPath = resolveLocalPdfPath(cvId);
+        if (Files.exists(localPath)) {
+            try {
+                return Files.readAllBytes(localPath);
+            } catch (IOException e) {
+                log.warn("Failed reading local CV PDF {}: {}", localPath, e.getMessage());
+            }
+        }
+        return null;
+    }
 
-            // Render content based on section type
+    private void deleteStoredPdf(UUID cvId, String pdfUrl) {
+        if (pdfUrl != null && !pdfUrl.isBlank()) {
+            try {
+                minioFileUploadService.delete(pdfUrl);
+            } catch (Exception e) {
+                log.debug("Could not delete PDF from MinIO {}: {}", pdfUrl, e.getMessage());
+            }
+        }
+        try {
+            Files.deleteIfExists(resolveLocalPdfPath(cvId));
+        } catch (IOException e) {
+            log.debug("Could not delete local PDF for CV {}: {}", cvId, e.getMessage());
+        }
+    }
+
+    private Path resolveLocalPdfPath(UUID cvId) {
+        Path root = Paths.get(uploadDir != null && !uploadDir.isBlank() ? uploadDir : "uploads")
+                .toAbsolutePath()
+                .normalize();
+        return root.resolve("cvs").resolve(cvId + ".pdf");
+    }
+
+    // ==================== TopCV PDF Rendering ====================
+
+    private byte[] renderTopCvPdfBytes(CV cv, String publicUrl) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PdfWriter writer = new PdfWriter(baos);
+        PdfDocument pdfDoc = new PdfDocument(writer);
+        pdfDoc.setDefaultPageSize(PageSize.A4);
+
+        // Paint left dark-brown TopCV sidebar across the full height of every page
+        pdfDoc.addEventHandler(PdfDocumentEvent.START_PAGE, new SidebarBackgroundHandler());
+
+        Document document = new Document(pdfDoc, PageSize.A4);
+        // Reserve bottom margin 92pt so right-column text never overlaps QR code footer
+        document.setMargins(22f, 0f, 92f, 0f);
+
+        PdfFont regularFont = loadFont("fonts/DejaVuSans.ttf", "fonts/NotoSans-Vietnamese.ttf");
+        PdfFont boldFont = loadFont("fonts/DejaVuSans-Bold.ttf", "fonts/NotoSans-Vietnamese.ttf");
+        document.setFont(regularFont);
+
+        CVDto.ProfileHeader header = buildProfileHeader(cv.getUserId());
+        List<CVSection> includedSections = (cv.getSections() != null ? cv.getSections() : List.<CVSection>of())
+                .stream()
+                .filter(CVSection::isIncluded)
+                .sorted(Comparator.comparingInt(CVSection::getSortOrder))
+                .toList();
+
+        List<CVSection> leftSections = includedSections.stream()
+                .filter(s -> LEFT_COLUMN_SECTIONS.contains(s.getSectionType()))
+                .toList();
+        List<CVSection> rightSections = includedSections.stream()
+                .filter(s -> !LEFT_COLUMN_SECTIONS.contains(s.getSectionType()))
+                .toList();
+
+        Table layoutTable = new Table(new UnitValue[]{
+                UnitValue.createPointValue(SIDEBAR_WIDTH),
+                UnitValue.createPointValue(MAIN_WIDTH)
+        });
+        layoutTable.setWidth(UnitValue.createPointValue(PAGE_WIDTH));
+        layoutTable.setMargin(0);
+
+        Cell leftCell = new Cell()
+                .setBorder(Border.NO_BORDER)
+                .setPaddingTop(0f)
+                .setPaddingBottom(8f)
+                .setPaddingLeft(16f)
+                .setPaddingRight(16f)
+                .setVerticalAlignment(VerticalAlignment.TOP);
+
+        populateLeftSidebar(leftCell, cv, header, leftSections, regularFont, boldFont);
+
+        Cell rightCell = new Cell()
+                .setBorder(Border.NO_BORDER)
+                .setPaddingTop(0f)
+                .setPaddingBottom(8f)
+                .setPaddingLeft(20f)
+                .setPaddingRight(22f)
+                .setVerticalAlignment(VerticalAlignment.TOP);
+
+        populateRightMainColumn(rightCell, cv, rightSections, regularFont, boldFont);
+
+        layoutTable.addCell(leftCell);
+        layoutTable.addCell(rightCell);
+        document.add(layoutTable);
+
+        addQRCodeToDocument(document, pdfDoc, publicUrl, regularFont, boldFont);
+
+        document.close();
+        return baos.toByteArray();
+    }
+
+    private PdfFont loadFont(String primaryClasspath, String fallbackClasspath) {
+        try (InputStream is = new ClassPathResource(primaryClasspath).getInputStream()) {
+            return PdfFontFactory.createFont(is.readAllBytes(), PdfEncodings.IDENTITY_H, true);
+        } catch (IOException primaryEx) {
+            try (InputStream is = new ClassPathResource(fallbackClasspath).getInputStream()) {
+                return PdfFontFactory.createFont(is.readAllBytes(), PdfEncodings.IDENTITY_H, true);
+            } catch (IOException fallbackEx) {
+                throw new IllegalStateException("Required Vietnamese font not available in classpath.", fallbackEx);
+            }
+        }
+    }
+
+    private void populateLeftSidebar(
+            Cell leftCell,
+            CV cv,
+            CVDto.ProfileHeader header,
+            List<CVSection> leftSections,
+            PdfFont regularFont,
+            PdfFont boldFont
+    ) {
+        // Circular Avatar
+        byte[] circularAvatar = buildCircularAvatarPng(header.getAvatarUrl(), header.getFullName());
+        if (circularAvatar != null) {
+            Image avatarImg = new Image(ImageDataFactory.create(circularAvatar))
+                    .setWidth(84f)
+                    .setHeight(84f)
+                    .setHorizontalAlignment(HorizontalAlignment.CENTER)
+                    .setMarginBottom(10f);
+            leftCell.add(avatarImg);
+        }
+
+        // Candidate Name
+        String displayName = hasText(header.getFullName()) ? header.getFullName() : cv.getTitle();
+        leftCell.add(new Paragraph(displayName)
+                .setFont(boldFont)
+                .setFontSize(14f)
+                .setFontColor(COLOR_WHITE)
+                .setTextAlignment(TextAlignment.CENTER)
+                .setMarginBottom(3f));
+
+        // Position / Headline
+        String roleTitle = hasText(cv.getTargetPosition()) ? cv.getTargetPosition() : header.getHeadline();
+        if (hasText(roleTitle)) {
+            leftCell.add(new Paragraph(roleTitle)
+                    .setFont(regularFont)
+                    .setFontSize(9.5f)
+                    .setFontColor(COLOR_SIDEBAR_TEXT)
+                    .setTextAlignment(TextAlignment.CENTER)
+                    .setMarginBottom(10f));
+        } else {
+            leftCell.add(new Paragraph("").setMarginBottom(8f));
+        }
+
+        // Divider
+        leftCell.add(createDividerLine(COLOR_SIDEBAR_LINE, 0.75f, 8f));
+
+        // Contact Info Block
+        addSidebarContactRow(leftCell, "SĐT", header.getPhone(), regularFont, boldFont);
+        addSidebarContactRow(leftCell, "Ngày sinh", header.getDob(), regularFont, boldFont);
+        addSidebarContactRow(leftCell, "Email", header.getEmail(), regularFont, boldFont);
+        addSidebarContactRow(leftCell, "GitHub", header.getGithubUrl(), regularFont, boldFont);
+        addSidebarContactRow(leftCell, "Portfolio", header.getPortfolioUrl(), regularFont, boldFont);
+        addSidebarContactRow(leftCell, "Địa chỉ", header.getAddress(), regularFont, boldFont);
+
+        // Left Sections (EDUCATION, SKILLS)
+        UUID userId = cv.getUserId();
+        for (CVSection section : leftSections) {
+            List<UUID> itemIds = parseItemIds(section.getItemIds());
             switch (section.getSectionType()) {
-                case SUMMARY -> renderSummary(document, userId);
-                case SKILLS -> renderSkills(document, userId, uuidItemIds);
-                case EDUCATION -> renderEducation(document, userId, uuidItemIds);
-                case PROJECTS -> renderProjects(document, userId, uuidItemIds);
-                case CERTIFICATES -> renderCertificates(document, userId, uuidItemIds);
-                case INTERNSHIP -> renderInternships(document, userId, uuidItemIds);
-            }
-        } catch (Exception e) {
-            // Log error but continue with other sections
-            log.error("Error rendering section {}: {}", section.getSectionType(), e.getMessage(), e);
-        }
-    }
-
-    private String getSectionTitle(SectionType sectionType) {
-        return switch (sectionType) {
-            case SUMMARY -> "TÓM TẮT";
-            case SKILLS -> "KỸ NĂNG";
-            case EDUCATION -> "HỌC VẤN";
-            case PROJECTS -> "DỰ ÁN";
-            case CERTIFICATES -> "CHỨNG CHỈ";
-            case INTERNSHIP -> "THỰC TẬP";
-        };
-    }
-
-    private void renderSummary(Document document, UUID userId) {
-        CVDto.SummaryPreview summary = profileDataService.getSummary(userId);
-        if (summary.getSummary() != null && !summary.getSummary().isBlank()) {
-            Paragraph summaryPara = new Paragraph(summary.getSummary())
-                    .setFontSize(10)
-                    .setMarginBottom(12);
-            document.add(summaryPara);
-        }
-    }
-
-    private void renderSkills(Document document, UUID userId, List<UUID> itemIds) {
-        List<CVDto.SkillPreview> skills = profileDataService.getSkills(userId, itemIds);
-        for (CVDto.SkillPreview skill : skills) {
-            Paragraph skillPara = new Paragraph()
-                    .add(new Text(skill.getSkillName() + "  ").setFontSize(10).setBold())
-                    .add(new Text("[" + skill.getVerificationStatus() + "]  ").setFontSize(9).setFontColor(ColorConstants.BLUE))
-                    .add(new Text(skill.getLevel()).setFontSize(10).setFontColor(ColorConstants.GRAY))
-                    .setMarginBottom(4);
-            document.add(skillPara);
-        }
-    }
-
-    private void renderEducation(Document document, UUID userId, List<UUID> itemIds) {
-        List<CVDto.EducationPreview> educations = profileDataService.getEducation(userId, itemIds);
-        for (CVDto.EducationPreview edu : educations) {
-            String schoolName = edu.getSchool();
-            if (schoolName != null && !schoolName.isBlank()) {
-                Paragraph school = new Paragraph(schoolName)
-                        .setFontSize(11)
-                        .setBold()
-                        .setMarginBottom(2);
-                document.add(school);
-            }
-
-            String major = edu.getMajor() != null ? edu.getMajor() : "";
-            String dateRange = formatDateRange(edu.getFromDate(), edu.getToDate());
-            Paragraph details = new Paragraph()
-                    .add(new Text(major + "  ").setFontSize(10))
-                    .add(new Text(dateRange).setFontSize(10).setFontColor(ColorConstants.GRAY))
-                    .setMarginBottom(4);
-            document.add(details);
-
-            if (edu.getGpa() != null) {
-                Paragraph gpa = new Paragraph("GPA: " + edu.getGpa())
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.GRAY)
-                        .setMarginBottom(8);
-                document.add(gpa);
-            }
-            if (edu.getNote() != null) {
-                Paragraph note = new Paragraph(edu.getNote())
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.GRAY)
-                        .setMarginBottom(8);
-                document.add(note);
-            }
-        }
-    }
-
-    private void renderProjects(Document document, UUID userId, List<UUID> itemIds) {
-        List<CVDto.ProjectPreview> projects = profileDataService.getProjects(userId, itemIds);
-        for (CVDto.ProjectPreview proj : projects) {
-            Paragraph name = new Paragraph(proj.getName())
-                    .setFontSize(11)
-                    .setBold()
-                    .setMarginBottom(2);
-            document.add(name);
-
-            if (proj.getRole() != null) {
-                Paragraph role = new Paragraph("Vai trò: " + proj.getRole())
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.BLUE)
-                        .setMarginBottom(2);
-                document.add(role);
-            }
-
-            if (proj.getTechStack() != null) {
-                Paragraph tech = new Paragraph("Công nghệ: " + proj.getTechStack())
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.GRAY)
-                        .setMarginBottom(2);
-                document.add(tech);
-            }
-
-            if (proj.getDescription() != null) {
-                Paragraph desc = new Paragraph(proj.getDescription())
-                        .setFontSize(10)
-                        .setMarginBottom(4);
-                document.add(desc);
-            }
-
-            String dateRange = formatDateRange(proj.getStartDate(), proj.getEndDate());
-            if (!dateRange.isEmpty()) {
-                Paragraph dates = new Paragraph(dateRange)
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.GRAY)
-                        .setMarginBottom(2);
-                document.add(dates);
-            }
-
-            if (proj.getRepoUrl() != null) {
-                Paragraph repo = new Paragraph("Repo: " + proj.getRepoUrl())
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.BLUE)
-                        .setMarginBottom(2);
-                document.add(repo);
-            }
-            if (proj.getDemoUrl() != null) {
-                Paragraph demo = new Paragraph("Demo: " + proj.getDemoUrl())
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.BLUE)
-                        .setMarginBottom(8);
-                document.add(demo);
-            }
-        }
-    }
-
-    private void renderCertificates(Document document, UUID userId, List<UUID> itemIds) {
-        List<CVDto.CertificatePreview> certificates = profileDataService.getCertificates(userId, itemIds);
-        for (CVDto.CertificatePreview cert : certificates) {
-            String certName = cert.getName();
-            if (certName != null && !certName.isBlank()) {
-                Paragraph name = new Paragraph(certName)
-                        .setFontSize(11)
-                        .setBold()
-                        .setMarginBottom(2);
-                document.add(name);
-            }
-
-            String issuerName = cert.getIssuer();
-            if (issuerName != null && !issuerName.isBlank()) {
-                Paragraph issuer = new Paragraph(issuerName)
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.BLUE)
-                        .setMarginBottom(2);
-                document.add(issuer);
-            }
-
-            String dateRange = formatDateRange(cert.getIssuedAt(), cert.getExpiresAt());
-            if (!dateRange.isBlank()) {
-                Paragraph dates = new Paragraph(dateRange)
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.GRAY)
-                        .setMarginBottom(8);
-                document.add(dates);
-            }
-        }
-    }
-
-    private void renderInternships(Document document, UUID userId, List<UUID> itemIds) {
-        List<CVDto.InternshipPreview> internships = profileDataService.getInternships(userId, itemIds);
-        for (CVDto.InternshipPreview internship : internships) {
-            String topicName = internship.getTopicName();
-            if (topicName != null && !topicName.isBlank()) {
-                Paragraph topic = new Paragraph(topicName)
-                        .setFontSize(11)
-                        .setBold()
-                        .setMarginBottom(2);
-                document.add(topic);
-            }
-
-            if (internship.getGroupName() != null) {
-                Paragraph group = new Paragraph("Nhóm: " + internship.getGroupName())
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.BLUE)
-                        .setMarginBottom(2);
-                document.add(group);
-            }
-
-            String dateRange = formatDateRange(internship.getStartDate(), internship.getEndDate());
-            Paragraph dates = new Paragraph(dateRange)
-                    .setFontSize(10)
-                    .setFontColor(ColorConstants.GRAY)
-                    .setMarginBottom(4);
-            document.add(dates);
-
-            if (internship.getFinalScore() != null) {
-                Paragraph score = new Paragraph("Điểm: " + internship.getFinalScore())
-                        .setFontSize(10)
-                        .setFontColor(ColorConstants.GRAY)
-                        .setMarginBottom(4);
-                document.add(score);
-            }
-
-            if (internship.getTasks() != null && !internship.getTasks().isEmpty()) {
-                for (CVDto.InternshipTaskPreview task : internship.getTasks()) {
-                    Paragraph taskPara = new Paragraph("• " + task.getTitle())
-                            .setFontSize(10)
-                            .setMarginBottom(2);
-                    if (task.getAcceptedScore() != null) {
-                        taskPara.add(new Text(" - Điểm: " + task.getAcceptedScore()).setFontColor(ColorConstants.GRAY));
+                case EDUCATION -> {
+                    List<CVDto.EducationPreview> educations = profileDataService.getEducation(userId, itemIds);
+                    if (!educations.isEmpty()) {
+                        leftCell.add(createTopCvSectionHeader("Học vấn", COLOR_SIDEBAR_PILL, COLOR_SIDEBAR_LINE, boldFont, 9.5f, 12f, SIDEBAR_CONTENT_WIDTH));
+                        for (CVDto.EducationPreview edu : educations) {
+                            if (hasText(edu.getMajor())) {
+                                leftCell.add(new Paragraph(edu.getMajor())
+                                        .setFont(boldFont)
+                                        .setFontSize(9f)
+                                        .setFontColor(COLOR_WHITE)
+                                        .setMarginBottom(1f));
+                            }
+                            String range = formatDateRange(edu.getFromDate(), edu.getToDate());
+                            if (hasText(range)) {
+                                leftCell.add(new Paragraph(range)
+                                        .setFont(boldFont)
+                                        .setFontSize(8.5f)
+                                        .setFontColor(COLOR_SIDEBAR_TEXT)
+                                        .setMarginBottom(1f));
+                            }
+                            if (hasText(edu.getSchool())) {
+                                leftCell.add(new Paragraph(edu.getSchool())
+                                        .setFont(regularFont)
+                                        .setFontSize(8.5f)
+                                        .setFontColor(COLOR_SIDEBAR_MUTED)
+                                        .setMarginBottom(1f));
+                            }
+                            if (hasText(edu.getGpa())) {
+                                leftCell.add(new Paragraph("GPA: " + edu.getGpa())
+                                        .setFont(regularFont)
+                                        .setFontSize(8f)
+                                        .setFontColor(COLOR_SIDEBAR_MUTED)
+                                        .setMarginBottom(1f));
+                            }
+                            if (hasText(edu.getNote())) {
+                                leftCell.add(new Paragraph(edu.getNote())
+                                        .setFont(regularFont)
+                                        .setFontSize(8f)
+                                        .setFontColor(COLOR_SIDEBAR_MUTED)
+                                        .setMarginBottom(6f));
+                            } else {
+                                leftCell.add(new Paragraph("").setMarginBottom(5f));
+                            }
+                        }
                     }
-                    document.add(taskPara);
+                }
+                case SKILLS -> {
+                    List<CVDto.SkillPreview> skills = profileDataService.getSkills(userId, itemIds);
+                    if (!skills.isEmpty()) {
+                        leftCell.add(createTopCvSectionHeader("Kỹ năng", COLOR_SIDEBAR_PILL, COLOR_SIDEBAR_LINE, boldFont, 9.5f, 12f, SIDEBAR_CONTENT_WIDTH));
+                        for (CVDto.SkillPreview skill : skills) {
+                            boolean verified = skill.isVerified();
+                            Paragraph p = new Paragraph()
+                                    .add(new Text(skill.getSkillName()).setFont(boldFont).setFontSize(8.5f).setFontColor(COLOR_WHITE))
+                                    .add(new Text("  •  " + skill.getLevel() + " ").setFont(regularFont).setFontSize(8f).setFontColor(COLOR_SIDEBAR_MUTED))
+                                    .add(new Text(verified ? "[Đã xác thực]" : "[Tự khai]")
+                                            .setFont(boldFont)
+                                            .setFontSize(7.5f)
+                                            .setFontColor(verified ? COLOR_VERIFIED_GREEN : COLOR_SIDEBAR_MUTED))
+                                    .setMarginBottom(4f);
+                            leftCell.add(p);
+                        }
+                    }
+                }
+                default -> { }
+            }
+        }
+    }
+
+    private void populateRightMainColumn(
+            Cell rightCell,
+            CV cv,
+            List<CVSection> rightSections,
+            PdfFont regularFont,
+            PdfFont boldFont
+    ) {
+        UUID userId = cv.getUserId();
+        boolean isFirst = true;
+
+        for (CVSection section : rightSections) {
+            List<UUID> itemIds = parseItemIds(section.getItemIds());
+            float topGap = isFirst ? 0f : 12f;
+
+            switch (section.getSectionType()) {
+                case SUMMARY -> {
+                    CVDto.SummaryPreview summary = profileDataService.getSummary(userId);
+                    if (summary != null && hasText(summary.getSummary())) {
+                        rightCell.add(createTopCvSectionHeader("Mục tiêu nghề nghiệp", COLOR_MAIN_PILL, COLOR_MAIN_PILL, boldFont, 10f, topGap, MAIN_CONTENT_WIDTH));
+                        isFirst = false;
+                        for (String line : summary.getSummary().split("\\r?\\n")) {
+                            String trimmed = line.trim();
+                            if (trimmed.isEmpty()) continue;
+                            String text = (trimmed.startsWith("•") || trimmed.startsWith("-")) ? trimmed : "• " + trimmed;
+                            rightCell.add(new Paragraph(text)
+                                    .setFont(regularFont)
+                                    .setFontSize(9f)
+                                    .setFontColor(COLOR_MAIN_TEXT)
+                                    .setMultipliedLeading(1.35f)
+                                    .setMarginBottom(3f));
+                        }
+                    }
+                }
+                case INTERNSHIP -> {
+                    List<CVDto.InternshipPreview> internships = profileDataService.getInternships(userId, itemIds);
+                    if (!internships.isEmpty()) {
+                        rightCell.add(createTopCvSectionHeader("Kinh nghiệm làm việc / Thực tập", COLOR_MAIN_PILL, COLOR_MAIN_PILL, boldFont, 10f, topGap, MAIN_CONTENT_WIDTH));
+                        isFirst = false;
+                        for (CVDto.InternshipPreview intern : internships) {
+                            String title = hasText(intern.getTopicName()) ? intern.getTopicName()
+                                    : (hasText(intern.getBatchName()) ? intern.getBatchName() : "Thực tập");
+                            String dateRange = formatDateRange(intern.getStartDate(), intern.getEndDate());
+                            rightCell.add(createSplitRow(title, dateRange, boldFont, 9.5f, COLOR_MAIN_TEXT));
+
+                            StringBuilder sub = new StringBuilder();
+                            if (hasText(intern.getBatchName()) && !intern.getBatchName().equals(title)) {
+                                sub.append(intern.getBatchName());
+                            }
+                            if (hasText(intern.getGroupName())) {
+                                if (!sub.isEmpty()) sub.append(" • ");
+                                sub.append("Nhóm: ").append(intern.getGroupName());
+                            }
+                            if (hasText(intern.getFinalScore())) {
+                                if (!sub.isEmpty()) sub.append(" • ");
+                                sub.append("Điểm: ").append(intern.getFinalScore());
+                            }
+                            if (!sub.isEmpty()) {
+                                rightCell.add(new Paragraph(sub.toString())
+                                        .setFont(regularFont)
+                                        .setFontSize(8.5f)
+                                        .setFontColor(COLOR_MAIN_MUTED)
+                                        .setMarginBottom(3f));
+                            }
+                            if (intern.getTasks() != null) {
+                                for (CVDto.InternshipTaskPreview task : intern.getTasks()) {
+                                    String taskText = "• " + (task.getTitle() != null ? task.getTitle() : "")
+                                            + (hasText(task.getAcceptedScore()) ? " (Điểm: " + task.getAcceptedScore() + ")" : "");
+                                    rightCell.add(new Paragraph(taskText)
+                                            .setFont(regularFont)
+                                            .setFontSize(8.5f)
+                                            .setFontColor(COLOR_MAIN_TEXT)
+                                            .setMultipliedLeading(1.3f)
+                                            .setMarginBottom(2f));
+                                }
+                            }
+                            rightCell.add(new Paragraph("").setMarginBottom(6f));
+                        }
+                    }
+                }
+                case CERTIFICATES -> {
+                    List<CVDto.CertificatePreview> certificates = profileDataService.getCertificates(userId, itemIds);
+                    if (!certificates.isEmpty()) {
+                        rightCell.add(createTopCvSectionHeader("Chứng chỉ", COLOR_MAIN_PILL, COLOR_MAIN_PILL, boldFont, 10f, topGap, MAIN_CONTENT_WIDTH));
+                        isFirst = false;
+                        for (CVDto.CertificatePreview cert : certificates) {
+                            Table row = new Table(new UnitValue[]{
+                                    UnitValue.createPercentValue(24f),
+                                    UnitValue.createPercentValue(76f)
+                            }).useAllAvailableWidth().setMarginBottom(4f);
+
+                            String dateText = hasText(cert.getIssuedAt()) ? cert.getIssuedAt() : "";
+                            row.addCell(new Cell().setBorder(Border.NO_BORDER).setPadding(0)
+                                    .add(new Paragraph(dateText).setFont(boldFont).setFontSize(8.5f).setFontColor(COLOR_MAIN_TEXT)));
+
+                            Cell infoCell = new Cell().setBorder(Border.NO_BORDER).setPadding(0);
+                            Paragraph certTitle = new Paragraph(cert.getName() != null ? cert.getName() : "")
+                                    .setFont(boldFont)
+                                    .setFontSize(9f)
+                                    .setFontColor(COLOR_MAIN_TEXT)
+                                    .setMarginBottom(1f);
+                            infoCell.add(certTitle);
+                            if (hasText(cert.getIssuer())) {
+                                infoCell.add(new Paragraph(cert.getIssuer())
+                                        .setFont(regularFont)
+                                        .setFontSize(8.5f)
+                                        .setFontColor(COLOR_MAIN_MUTED));
+                            }
+                            row.addCell(infoCell);
+                            rightCell.add(row);
+                        }
+                    }
+                }
+                case PROJECTS -> {
+                    List<CVDto.ProjectPreview> projects = profileDataService.getProjects(userId, itemIds);
+                    if (!projects.isEmpty()) {
+                        rightCell.add(createTopCvSectionHeader("Dự án", COLOR_MAIN_PILL, COLOR_MAIN_PILL, boldFont, 10f, topGap, MAIN_CONTENT_WIDTH));
+                        isFirst = false;
+                        for (CVDto.ProjectPreview proj : projects) {
+                            String leftRole = hasText(proj.getRole()) ? proj.getRole() : proj.getName();
+                            String dateRange = formatDateRange(proj.getStartDate(), proj.getEndDate());
+                            rightCell.add(createSplitRow(leftRole, dateRange, boldFont, 9.5f, COLOR_MAIN_TEXT));
+
+                            if (hasText(proj.getName()) && !proj.getName().equals(leftRole)) {
+                                rightCell.add(new Paragraph(proj.getName())
+                                        .setFont(boldFont)
+                                        .setFontSize(9f)
+                                        .setFontColor(COLOR_MAIN_TEXT)
+                                        .setMarginBottom(2f));
+                            }
+                            if (hasText(proj.getRepoUrl())) {
+                                rightCell.add(new Paragraph()
+                                        .add(new Text("Link Project: ").setFont(boldFont).setFontSize(8.5f))
+                                        .add(new Text(proj.getRepoUrl()).setFont(regularFont).setFontSize(8.5f))
+                                        .setFontColor(COLOR_MAIN_TEXT)
+                                        .setMarginBottom(2f));
+                            }
+                            if (hasText(proj.getDemoUrl())) {
+                                rightCell.add(new Paragraph()
+                                        .add(new Text("Demo: ").setFont(boldFont).setFontSize(8.5f))
+                                        .add(new Text(proj.getDemoUrl()).setFont(regularFont).setFontSize(8.5f))
+                                        .setFontColor(COLOR_MAIN_TEXT)
+                                        .setMarginBottom(2f));
+                            }
+                            if (hasText(proj.getTechStack())) {
+                                rightCell.add(new Paragraph()
+                                        .add(new Text("Công nghệ sử dụng: ").setFont(boldFont).setFontSize(8.5f))
+                                        .add(new Text(proj.getTechStack()).setFont(regularFont).setFontSize(8.5f))
+                                        .setFontColor(COLOR_MAIN_TEXT)
+                                        .setMarginBottom(2f));
+                            }
+                            if (hasText(proj.getDescription())) {
+                                rightCell.add(new Paragraph("Mô tả dự án:")
+                                        .setFont(boldFont)
+                                        .setFontSize(8.5f)
+                                        .setFontColor(COLOR_MAIN_TEXT)
+                                        .setMarginBottom(1f));
+                                for (String line : proj.getDescription().split("\\r?\\n")) {
+                                    String trimmed = line.trim();
+                                    if (trimmed.isEmpty()) continue;
+                                    rightCell.add(new Paragraph(trimmed)
+                                            .setFont(regularFont)
+                                            .setFontSize(8.5f)
+                                            .setFontColor(COLOR_MAIN_TEXT)
+                                            .setMultipliedLeading(1.3f)
+                                            .setMarginBottom(2f));
+                                }
+                            }
+                            rightCell.add(new Paragraph("").setMarginBottom(6f));
+                        }
+                    }
+                }
+                default -> { }
+            }
+        }
+    }
+
+    private void addSidebarContactRow(Cell cell, String label, String value, PdfFont regularFont, PdfFont boldFont) {
+        if (!hasText(value)) return;
+        Paragraph p = new Paragraph()
+                .add(new Text(label + ": ").setFont(boldFont).setFontSize(8f).setFontColor(COLOR_SIDEBAR_MUTED))
+                .add(new Text(value).setFont(regularFont).setFontSize(8.5f).setFontColor(COLOR_WHITE))
+                .setMarginBottom(4f)
+                .setMultipliedLeading(1.25f);
+        cell.add(p);
+    }
+
+    private Table createTopCvSectionHeader(
+            String title,
+            DeviceRgb pillColor,
+            DeviceRgb lineColor,
+            PdfFont boldFont,
+            float fontSize,
+            float marginTop,
+            float availableWidth
+    ) {
+        float textWidth = boldFont.getWidth(title, fontSize);
+        float pillWidth = Math.min(textWidth + 24f, availableWidth - 18f);
+        float lineWidth = Math.max(12f, availableWidth - pillWidth);
+
+        Table headerTable = new Table(new UnitValue[]{
+                UnitValue.createPointValue(pillWidth),
+                UnitValue.createPointValue(lineWidth)
+        }).setWidth(UnitValue.createPointValue(availableWidth))
+                .setMarginTop(marginTop)
+                .setMarginBottom(7f);
+
+        Paragraph pill = new Paragraph(title)
+                .setFont(boldFont)
+                .setFontSize(fontSize)
+                .setFontColor(COLOR_WHITE)
+                .setBackgroundColor(pillColor)
+                .setBorderRadius(new BorderRadius(10f))
+                .setTextAlignment(TextAlignment.CENTER)
+                .setPaddingTop(3f)
+                .setPaddingBottom(3f)
+                .setPaddingLeft(10f)
+                .setPaddingRight(10f)
+                .setMargin(0);
+
+        Cell pillCell = new Cell()
+                .setBorder(Border.NO_BORDER)
+                .setPadding(0)
+                .setVerticalAlignment(VerticalAlignment.MIDDLE)
+                .setKeepTogether(true)
+                .add(pill);
+
+        Table line = new Table(1).useAllAvailableWidth().setMarginLeft(6f);
+        line.addCell(new Cell()
+                .setBorder(Border.NO_BORDER)
+                .setBorderBottom(new SolidBorder(lineColor, 1f))
+                .setHeight(2f)
+                .setPadding(0));
+
+        Cell lineCell = new Cell()
+                .setBorder(Border.NO_BORDER)
+                .setPadding(0)
+                .setVerticalAlignment(VerticalAlignment.MIDDLE)
+                .add(line);
+
+        headerTable.addCell(pillCell);
+        headerTable.addCell(lineCell);
+        return headerTable;
+    }
+
+    private Table createSplitRow(String leftText, String rightText, PdfFont boldFont, float fontSize, DeviceRgb textColor) {
+        Table row = new Table(new UnitValue[]{
+                UnitValue.createPercentValue(70f),
+                UnitValue.createPercentValue(30f)
+        }).useAllAvailableWidth().setMarginBottom(2f);
+
+        row.addCell(new Cell().setBorder(Border.NO_BORDER).setPadding(0)
+                .add(new Paragraph(leftText != null ? leftText : "")
+                        .setFont(boldFont).setFontSize(fontSize).setFontColor(textColor)));
+        row.addCell(new Cell().setBorder(Border.NO_BORDER).setPadding(0)
+                .add(new Paragraph(rightText != null ? rightText : "")
+                        .setFont(boldFont).setFontSize(fontSize - 0.5f).setFontColor(textColor)
+                        .setTextAlignment(TextAlignment.RIGHT)));
+        return row;
+    }
+
+    private Table createDividerLine(DeviceRgb color, float thickness, float marginBottom) {
+        Table line = new Table(1).useAllAvailableWidth().setMarginBottom(marginBottom);
+        line.addCell(new Cell()
+                .setBorder(Border.NO_BORDER)
+                .setBorderBottom(new SolidBorder(color, thickness))
+                .setPadding(0)
+                .setHeight(1f));
+        return line;
+    }
+
+    private byte[] buildCircularAvatarPng(String avatarUrl, String fullName) {
+        BufferedImage sourceImage = loadAvatarImage(avatarUrl);
+        int size = 180;
+        BufferedImage output = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = output.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+
+        int stroke = 5;
+        int inner = size - stroke * 2;
+        Ellipse2D.Double clip = new Ellipse2D.Double(stroke, stroke, inner, inner);
+
+        if (sourceImage != null) {
+            int minDim = Math.min(sourceImage.getWidth(), sourceImage.getHeight());
+            int cropX = (sourceImage.getWidth() - minDim) / 2;
+            int cropY = (sourceImage.getHeight() - minDim) / 2;
+            BufferedImage cropped = sourceImage.getSubimage(cropX, cropY, minDim, minDim);
+
+            g2.setClip(clip);
+            g2.drawImage(cropped, stroke, stroke, inner, inner, null);
+            g2.setClip(null);
+        } else {
+            g2.setColor(new Color(99, 77, 74));
+            g2.fill(clip);
+            g2.setColor(Color.WHITE);
+            String initials = extractInitials(fullName);
+            g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 56));
+            FontMetrics fm = g2.getFontMetrics();
+            int tx = (size - fm.stringWidth(initials)) / 2;
+            int ty = (size - fm.getHeight()) / 2 + fm.getAscent();
+            g2.drawString(initials, tx, ty);
+        }
+
+        g2.setComposite(AlphaComposite.SrcOver);
+        g2.setColor(new Color(214, 206, 204));
+        g2.setStroke(new BasicStroke(stroke));
+        g2.draw(new Ellipse2D.Double(stroke / 2.0, stroke / 2.0, size - stroke, size - stroke));
+        g2.dispose();
+
+        try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+            ImageIO.write(output, "PNG", baos);
+            return baos.toByteArray();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private BufferedImage loadAvatarImage(String avatarUrl) {
+        if (!hasText(avatarUrl)) return null;
+        try {
+            if (avatarUrl.startsWith("/api/v1/files/minio/")) {
+                try (InputStream is = minioFileUploadService.getObject(avatarUrl)) {
+                    return ImageIO.read(is);
                 }
             }
-            document.add(new Paragraph("\n"));
+            if (avatarUrl.startsWith("/api/v1/files/") || avatarUrl.startsWith("/files/")) {
+                String storedName = avatarUrl.substring(avatarUrl.lastIndexOf('/') + 1);
+                if (storedName.matches("[0-9a-fA-F-]{36}\\.(jpg|jpeg|png)")) {
+                    Path root = Paths.get(uploadDir != null && !uploadDir.isBlank() ? uploadDir : "uploads")
+                            .toAbsolutePath().normalize();
+                    Path filePath = root.resolve(storedName).normalize();
+                    if (filePath.startsWith(root) && Files.exists(filePath)) {
+                        return ImageIO.read(filePath.toFile());
+                    }
+                }
+            }
+            if (avatarUrl.startsWith("http://") || avatarUrl.startsWith("https://")) {
+                HttpURLConnection conn = (HttpURLConnection) URI.create(avatarUrl).toURL().openConnection();
+                conn.setConnectTimeout(2000);
+                conn.setReadTimeout(2000);
+                try (InputStream is = conn.getInputStream()) {
+                    return ImageIO.read(is);
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Could not load avatar image '{}': {}", avatarUrl, e.getMessage());
         }
+        return null;
+    }
+
+    private String extractInitials(String fullName) {
+        if (!hasText(fullName)) return "CV";
+        String[] parts = fullName.trim().split("\\s+");
+        if (parts.length == 1) {
+            return parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase();
+        }
+        return (parts[0].substring(0, 1) + parts[parts.length - 1].substring(0, 1)).toUpperCase();
+    }
+
+    private void addQRCodeToDocument(Document document, PdfDocument pdfDoc, String publicUrl, PdfFont regularFont, PdfFont boldFont) {
+        try {
+            QRCodeWriter qrCodeWriter = new QRCodeWriter();
+            Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
+            hints.put(EncodeHintType.MARGIN, 1);
+            BitMatrix bitMatrix = qrCodeWriter.encode(publicUrl, BarcodeFormat.QR_CODE, 220, 220, hints);
+            ByteArrayOutputStream qrOutputStream = new ByteArrayOutputStream();
+            MatrixToImageWriter.writeToStream(bitMatrix, "PNG", qrOutputStream);
+
+            Image qrImage = new Image(ImageDataFactory.create(qrOutputStream.toByteArray()))
+                    .setWidth(58f)
+                    .setHeight(58f);
+
+            int pageCount = pdfDoc.getNumberOfPages();
+            float rightMargin = 22f;
+            float qrSize = 58f;
+            float qrX = PAGE_WIDTH - rightMargin - qrSize;
+            float qrY = 22f;
+
+            qrImage.setFixedPosition(pageCount, qrX, qrY, qrSize);
+
+            Paragraph qrLabel = new Paragraph("Quét để xem CV PDF")
+                    .setFont(regularFont)
+                    .setFontSize(7.5f)
+                    .setTextAlignment(TextAlignment.RIGHT)
+                    .setFontColor(COLOR_MAIN_MUTED)
+                    .setFixedPosition(pageCount, qrX - 60f, 10f, qrSize + 60f);
+
+            Paragraph brandMark = new Paragraph("© rikkei-jobs")
+                    .setFont(boldFont)
+                    .setFontSize(7.5f)
+                    .setFontColor(COLOR_MAIN_MUTED)
+                    .setFixedPosition(pageCount, SIDEBAR_WIDTH + 20f, 10f, 120f);
+
+            document.add(qrImage);
+            document.add(qrLabel);
+            document.add(brandMark);
+        } catch (Exception e) {
+            log.error("Error generating QR code: {}", e.getMessage(), e);
+        }
+    }
+
+    private static boolean hasText(String val) {
+        return val != null && !val.isBlank();
     }
 
     private String formatDateRange(String from, String to) {
@@ -793,46 +1194,18 @@ public class CVService {
         return from + " - " + to;
     }
 
-    private void addQRCodeToDocument(Document document, PdfDocument pdfDoc, String publicUrl) {
-        try {
-            QRCodeWriter qrCodeWriter = new QRCodeWriter();
-            BitMatrix bitMatrix = qrCodeWriter.encode(publicUrl, BarcodeFormat.QR_CODE, 200, 200);
-            ByteArrayOutputStream qrOutputStream = new ByteArrayOutputStream();
-            MatrixToImageWriter.writeToStream(bitMatrix, "PNG", qrOutputStream);
-
-            com.itextpdf.io.image.ImageData imageData = ImageDataFactory.create(qrOutputStream.toByteArray());
-            Image qrImage = new Image(imageData)
-                    .setWidth(80)
-                    .setHeight(80);
-
-            // Add QR code at bottom right of last page using fixed position
-            // Bottom margin is now 140, so QR at y=40 (40 from bottom) with height 80 fits within margin
-            int pageCount = pdfDoc.getNumberOfPages();
-            float pageWidth = PageSize.A4.getWidth();
-            float rightMargin = 36;
-            float bottomMargin = 140;
-            float qrSize = 80;
-
-            // Center QR horizontally in right margin area, position vertically within bottom margin
-            qrImage.setFixedPosition(pageCount,
-                    pageWidth - rightMargin - qrSize,
-                    bottomMargin - qrSize - 20, // 20px above the label
-                    qrSize);
-
-            // Add label under QR code - centered with QR
-            Paragraph qrLabel = new Paragraph("Quét để xem CV online")
-                    .setFontSize(8)
-                    .setTextAlignment(TextAlignment.CENTER)
-                    .setFontColor(ColorConstants.GRAY)
-                    .setFixedPosition(pageCount,
-                            pageWidth - rightMargin - qrSize - 20, // extend label width
-                            bottomMargin - qrSize - 40, // below QR
-                            qrSize + 40);
-
-            document.add(qrImage);
-            document.add(qrLabel);
-        } catch (Exception e) {
-            log.error("Error generating QR code: {}", e.getMessage(), e);
+    private static class SidebarBackgroundHandler implements IEventHandler {
+        @Override
+        public void handleEvent(Event event) {
+            PdfDocumentEvent docEvent = (PdfDocumentEvent) event;
+            PdfPage page = docEvent.getPage();
+            Rectangle pageSize = page.getPageSize();
+            PdfCanvas canvas = new PdfCanvas(page.newContentStreamBefore(), page.getResources(), docEvent.getDocument());
+            canvas.saveState()
+                    .setFillColor(COLOR_SIDEBAR_BG)
+                    .rectangle(0, 0, SIDEBAR_WIDTH, pageSize.getHeight())
+                    .fill()
+                    .restoreState();
         }
     }
 }

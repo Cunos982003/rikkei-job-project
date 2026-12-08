@@ -2,6 +2,8 @@ package com.example.profileservice.common.exception;
 
 import com.example.profileservice.client.LmsClient;
 import com.example.profileservice.common.ApiResponse;
+import com.example.profileservice.exception.ConflictException;
+import com.example.profileservice.exception.InvalidFileException;
 import com.example.profileservice.exception.ResourceNotFoundException;
 import com.example.profileservice.service.InvalidTransitionException;
 import jakarta.validation.ConstraintViolationException;
@@ -90,6 +92,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleInvalidTransition(InvalidTransitionException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiResponse.error(HttpStatus.CONFLICT, ex.getMessage()));
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ApiResponse<Void>> handleConflict(ConflictException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error(HttpStatus.CONFLICT, ex.getMessage()));
+    }
+
+    @ExceptionHandler(InvalidFileException.class)
+    public ResponseEntity<ApiResponse<Void>> handleInvalidFile(InvalidFileException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(HttpStatus.BAD_REQUEST, ex.getMessage()));
     }
 
     @ExceptionHandler(LmsClient.LmsClientException.class)

@@ -49,6 +49,9 @@ spring:
           writetimeout: 10000
 
 app:
+  public-base-url: ${PUBLIC_BASE_URL:${FRONTEND_BASE_URL:http://localhost:5173}}
+  upload:
+    dir: ${APP_UPLOAD_DIR:uploads}
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:28800}

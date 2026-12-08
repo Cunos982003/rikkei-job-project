@@ -696,8 +696,26 @@ export interface ReorderCVSectionsRequest {
 }
 
 export interface GeneratePDFResponse {
+  cvId?: string;
   pdfUrl: string;
   publicUrl: string;
+}
+
+export interface ProfileHeader {
+  fullName?: string;
+  avatarUrl?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  dob?: string;
+  gender?: string;
+  headline?: string;
+  program?: string;
+  classCode?: string;
+  courseName?: string;
+  linkedinUrl?: string;
+  githubUrl?: string;
+  portfolioUrl?: string;
 }
 
 // Preview types - reads live data from profile tables
@@ -779,13 +797,14 @@ export interface SectionPreviewData {
 }
 
 export interface CVPreviewResponse {
-  id: string;
+  id?: string;
   title: string;
   targetPosition?: string;
   template?: string;
   publicToken: string;
   isPublic: boolean;
   sections: SectionPreviewData[];
+  header?: ProfileHeader;
 }
 
 // ===== HS-04 CV Endpoints =====
@@ -856,31 +875,55 @@ export const getCVPreview = (cvId: string): Promise<ApiResponse<CVPreviewRespons
 /**
  * Tạo PDF cho CV
  */
-export const generateCVPDF = (cvId: string): Promise<ApiResponse<GeneratePDFResponse>> => {
-  return api.post<GeneratePDFResponse>(`/profiles/me/cvs/${cvId}/generate-pdf`, {});
+export const generateCVPDF = (cvId: string, baseUrl?: string): Promise<ApiResponse<GeneratePDFResponse>> => {
+  return api.post<GeneratePDFResponse>(`/profiles/me/cvs/${cvId}/generate-pdf`, {}, {
+    params: baseUrl ? { baseUrl } : undefined,
+  });
 };
 
 /**
  * Lấy CV công khai (không cần auth)
  */
 export const getPublicCV = (publicToken: string): Promise<ApiResponse<CV>> => {
-  return api.get<CV>(`/profiles/public/${publicToken}`);
+  return api.get<CV>(`/profiles/public/${publicToken}`, { silentError: true });
 };
 
 /**
- * Tải PDF công khai
+ * Lấy preview CV công khai (không cần auth)
  */
-export const downloadPublicPdf = (publicToken: string): Promise<ApiResponse<Blob>> => {
+export const getPublicCVPreview = (publicToken: string): Promise<ApiResponse<CVPreviewResponse>> => {
+  return api.get<CVPreviewResponse>(`/profiles/public/${publicToken}/preview`, { silentError: true });
+};
+
+/**
+ * Tải hoặc xem PDF công khai
+ */
+export const downloadPublicPdf = (
+  publicToken: string,
+  options?: { inline?: boolean; baseUrl?: string }
+): Promise<ApiResponse<Blob>> => {
   return api.get<Blob>(`/profiles/public/${publicToken}/pdf`, {
+    params: {
+      ...(options?.inline ? { inline: true } : {}),
+      ...(options?.baseUrl ? { baseUrl: options.baseUrl } : {}),
+    },
     responseType: 'blob',
+    silentError: Boolean(options?.inline),
   });
 };
 
 /**
  * Tải PDF riêng tư (cần xác thực)
  */
-export const downloadPrivatePdf = (cvId: string): Promise<ApiResponse<Blob>> => {
+export const downloadPrivatePdf = (
+  cvId: string,
+  options?: { inline?: boolean; baseUrl?: string }
+): Promise<ApiResponse<Blob>> => {
   return api.get<Blob>(`/profiles/me/cvs/${cvId}/pdf`, {
+    params: {
+      ...(options?.inline ? { inline: true } : {}),
+      ...(options?.baseUrl ? { baseUrl: options.baseUrl } : {}),
+    },
     responseType: 'blob',
   });
 };

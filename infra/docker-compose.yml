@@ -159,6 +159,8 @@ services:
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
       MINIO_SECURE: ${MINIO_SECURE:-false}
       MINIO_VERIFY_BUCKET_ON_STARTUP: "true"
+      APP_PUBLIC_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
+      APP_UPLOAD_DIR: /app/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -205,7 +207,9 @@ services:
     restart: unless-stopped
 
   recruitment-service:
-    image: rikkei-recruitment-service:latest
+    build:
+      context: ..
+      dockerfile: backend/recruitment-service/Dockerfile
     env_file:
       - .env
     profiles: [ "app" ]
