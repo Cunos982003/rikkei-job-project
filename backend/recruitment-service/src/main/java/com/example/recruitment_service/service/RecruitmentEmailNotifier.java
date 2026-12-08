@@ -1,6 +1,10 @@
 package com.example.recruitment_service.service;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,6 +36,10 @@ import jakarta.mail.internet.MimeMessage;
 @Component
 public class RecruitmentEmailNotifier {
     private static final Logger log = LoggerFactory.getLogger(RecruitmentEmailNotifier.class);
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter DATE_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
 
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
     private final String senderAddress;
@@ -186,7 +194,7 @@ public class RecruitmentEmailNotifier {
         }
         String subject = "[Rikkei Jobs] Xác nhận lịch phỏng vấn: " + event.roundName();
         String body = "Lịch phỏng vấn vòng \"" + event.roundName() + "\" đã được xác nhận.\n"
-                + "Thời gian: " + event.startAt() + " - " + event.endAt() + "\n"
+                + "Thời gian: " + formatVietnamTimeRange(event.startAt(), event.endAt()) + "\n"
                 + "Phòng họp Rikkei Meet: " + event.meetUrl() + "\n"
                 + "Đính kèm file lịch (.ics) để bạn thêm vào Google Calendar / Outlook.";
         byte[] icsBytes = event.icsContent() != null
@@ -235,7 +243,7 @@ public class RecruitmentEmailNotifier {
         String subject = "[Rikkei Jobs] Nhắc lịch phỏng vấn (" + event.milestone() + "): " + event.roundName();
         String body = "Nhắc lịch phỏng vấn sắp diễn ra trong " + event.milestone() + ".\n"
                 + "Vòng phỏng vấn: " + event.roundName() + "\n"
-                + "Thời gian: " + event.startAt() + " - " + event.endAt() + "\n"
+                + "Thời gian: " + formatVietnamTimeRange(event.startAt(), event.endAt()) + "\n"
                 + "Link phòng họp Rikkei Meet: " + event.meetUrl();
         for (String recipient : recipients) {
             SimpleMailMessage message = new SimpleMailMessage();
@@ -267,6 +275,19 @@ public class RecruitmentEmailNotifier {
             }
         }
         return new ArrayList<>(result);
+    }
+
+    private String formatVietnamTimeRange(Instant startAt, Instant endAt) {
+        if (startAt == null || endAt == null) {
+            return String.valueOf(startAt) + " - " + String.valueOf(endAt);
+        }
+        ZonedDateTime startVn = startAt.atZone(VIETNAM_ZONE);
+        ZonedDateTime endVn = endAt.atZone(VIETNAM_ZONE);
+        if (startVn.toLocalDate().equals(endVn.toLocalDate())) {
+            return TIME_FORMAT.format(startVn) + " - " + TIME_FORMAT.format(endVn)
+                    + " ngày " + DATE_FORMAT.format(startVn) + " (Giờ Việt Nam)";
+        }
+        return DATE_TIME_FORMAT.format(startVn) + " - " + DATE_TIME_FORMAT.format(endVn) + " (Giờ Việt Nam)";
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
