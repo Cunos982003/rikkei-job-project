@@ -3,6 +3,7 @@ package com.example.recruitment_service.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,7 +26,9 @@ import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.OfferStatus;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.exception.ApiException;
+import com.example.recruitment_service.integration.AuthHrClient;
 import com.example.recruitment_service.integration.JobServiceClient;
+import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.repository.EmploymentRecordRepository;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
 import com.example.recruitment_service.repository.OfferRepository;
@@ -44,6 +47,18 @@ public class OfferService {
     private final JobServiceClient jobServiceClient;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+    private NotificationClient notificationClient;
+    private AuthHrClient authHrClient;
+
+    @Autowired(required = false)
+    public void setNotificationClient(NotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
+
+    @Autowired(required = false)
+    public void setAuthHrClient(AuthHrClient authHrClient) {
+        this.authHrClient = authHrClient;
+    }
 
     @Autowired
     public OfferService(
@@ -159,6 +174,7 @@ public class OfferService {
         eventPublisher.publishEvent(new OfferSentEvent(
                 savedOffer.getId(),
                 savedRecruitment.getId(),
+                savedRecruitment.getUser_id(),
                 savedRecruitment.getCandidate_email(),
                 savedOffer.getCompanyName(),
                 savedOffer.getPosition(),
@@ -247,9 +263,12 @@ public class OfferService {
 
         eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
                 savedRecruitment.getId(),
+                savedRecruitment.getUser_id(),
                 savedRecruitment.getCandidate_email(),
                 previousStatus,
                 RecruitmentStatus.HIRED));
+
+        notifyHrOfferStatusChanged(savedRecruitment, savedOffer, "ACCEPTED", null);
 
         return OfferResponse.from(savedOffer);
     }
@@ -290,9 +309,12 @@ public class OfferService {
 
         eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
                 savedRecruitment.getId(),
+                savedRecruitment.getUser_id(),
                 savedRecruitment.getCandidate_email(),
                 previousStatus,
                 RecruitmentStatus.REJECTED));
+
+        notifyHrOfferStatusChanged(savedRecruitment, savedOffer, "DECLINED", trimmedReason);
 
         return OfferResponse.from(savedOffer);
     }
@@ -358,9 +380,11 @@ public class OfferService {
                 recordStatus(saved, saved.getUser_id(), previous, "Offer hết hạn phản hồi (EXPIRED)");
                 eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
                         saved.getId(),
+                        saved.getUser_id(),
                         saved.getCandidate_email(),
                         previous,
                         RecruitmentStatus.REJECTED));
+                notifyCandidateOfferExpired(saved, offer);
             }
         }
         return overdueOffers.size();
@@ -394,5 +418,59 @@ public class OfferService {
         history.setActor_id(actorId);
         history.setNote(note);
         historyRepository.save(history);
+    }
+
+    private void notifyHrOfferStatusChanged(
+            Recruitment recruitment,
+            Offer offer,
+            String status,
+            String reason) {
+        if (notificationClient == null || authHrClient == null || recruitment.getCompany_id() == null) {
+            return;
+        }
+        String candidateLabel = StringUtils.hasText(recruitment.getCandidate_email())
+                ? recruitment.getCandidate_email()
+                : "Ứng viên";
+        String position = StringUtils.hasText(offer.getPosition()) ? offer.getPosition() : "vị trí đã ứng tuyển";
+        String title = "ACCEPTED".equals(status)
+                ? "Ứng viên đã chấp nhận offer"
+                : "Ứng viên đã từ chối offer";
+        String body = "ACCEPTED".equals(status)
+                ? candidateLabel + " đã chấp nhận offer cho vị trí " + position + "."
+                : candidateLabel + " đã từ chối offer cho vị trí " + position
+                        + (StringUtils.hasText(reason) ? " (Lý do: " + reason + ")." : ".");
+        Map<String, String> metadata = Map.of(
+                "offerId", offer.getId().toString(),
+                "recruitmentId", recruitment.getId().toString(),
+                "status", status);
+        for (UUID hrUserId : authHrClient.findActiveHrUserIdsByCompany(recruitment.getCompany_id())) {
+            notificationClient.sendNotification(
+                    hrUserId,
+                    "HR",
+                    "OFFER_STATUS_CHANGED",
+                    title,
+                    body,
+                    "/hr/applications/" + recruitment.getId(),
+                    metadata);
+        }
+    }
+
+    private void notifyCandidateOfferExpired(Recruitment recruitment, Offer offer) {
+        if (notificationClient == null || recruitment.getUser_id() == null) {
+            return;
+        }
+        String company = StringUtils.hasText(offer.getCompanyName()) ? offer.getCompanyName() : "nhà tuyển dụng";
+        String position = StringUtils.hasText(offer.getPosition()) ? offer.getPosition() : "vị trí đã ứng tuyển";
+        notificationClient.sendNotification(
+                recruitment.getUser_id(),
+                "CANDIDATE",
+                "OFFER_STATUS_CHANGED",
+                "Offer đã hết hạn phản hồi",
+                "Offer từ " + company + " cho vị trí " + position + " đã quá hạn phản hồi và tự động đóng.",
+                "/candidate/applications/" + recruitment.getId(),
+                Map.of(
+                        "offerId", offer.getId().toString(),
+                        "recruitmentId", recruitment.getId().toString(),
+                        "status", "EXPIRED"));
     }
 }
