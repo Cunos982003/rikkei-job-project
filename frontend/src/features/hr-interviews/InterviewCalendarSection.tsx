@@ -278,19 +278,26 @@ function InterviewScheduleCard({
         ) : peers.some((p) => p.status === "DONE") ? (
           <button
             type="button"
+            disabled={pendingScoreCount === 0}
             onClick={() =>
               sameSlotCount > 1 ? onOpenSlotPeers(peers) : onEvaluate(item)
             }
-            title="Chấm điểm kết quả phỏng vấn"
-            className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            title={
+              pendingScoreCount === 0
+                ? "Buổi phỏng vấn đã được chấm điểm"
+                : "Chấm điểm kết quả phỏng vấn"
+            }
+            className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap ${
               pendingScoreCount > 0
-                ? "bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-500"
-                : "bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-700"
+                ? "bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-500 cursor-pointer"
+                : "bg-emerald-500/10 border-emerald-500/30 text-emerald-500 cursor-not-allowed opacity-80"
             }`}
           >
             <ClipboardCheck className="h-3 w-3 shrink-0" />
             <span>
-              {sameSlotCount > 1 && pendingScoreCount > 0
+              {pendingScoreCount === 0
+                ? "Đã chấm điểm"
+                : sameSlotCount > 1
                 ? `Chấm (${pendingScoreCount})`
                 : "Chấm điểm"}
             </span>
@@ -586,13 +593,14 @@ export function InterviewCalendarSection({
                       <Button
                         size="sm"
                         variant={scored ? "outline" : "primary"}
+                        disabled={scored}
                         leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
                         onClick={() => {
                           setSlotPeersModal(null);
                           setEvaluatingItem(peer);
                         }}
                       >
-                        {scored ? "Sửa điểm" : "Chấm điểm"}
+                        {scored ? "Đã chấm điểm" : "Chấm điểm"}
                       </Button>
                     )}
                     {peer.status === "SCHEDULED" && peer.meetUrl && (

@@ -29,6 +29,9 @@ spring:
     time-zone: Asia/Ho_Chi_Minh
     date-format: yyyy-MM-dd'T'HH:mm:ss.SSSXXX
 
+app:
+  internal-service-token: ${INTERNAL_SERVICE_TOKEN:}
+
 management:
   endpoints:
     web:
