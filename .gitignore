@@ -40,8 +40,29 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 
+# AI / agent / local tooling
 docs/superpowers
 .superpowers
 .claude
 .agents
+.gemini/
 graphify-out/
+scratch/
+
+# Local uploads & build staging
+uploads/
+**/uploads/
+docker-build-*/
+target/
+*.iml
+*.tmp
+*.bak
+check_braces*.js
+
+# Python (ai_career_service)
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
