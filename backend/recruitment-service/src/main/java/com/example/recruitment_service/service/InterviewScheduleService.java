@@ -735,6 +735,8 @@ public class InterviewScheduleService {
         eventPublisher.publishEvent(new InterviewReminderEvent(
                 schedule.getId(),
                 round.getId(),
+                recruitment.getUser_id(),
+                recruitment.getCompany_id(),
                 round.getName(),
                 milestone,
                 recruitment.getCandidate_email(),

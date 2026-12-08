@@ -329,7 +329,7 @@ public class RecruitmentService {
         String note = request.note() == null ? null : request.note().trim();
         recordStatus(saved, actor.id(), previousStatus, note);
         eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
-                saved.getId(), saved.getCandidate_email(), previousStatus, nextStatus));
+                saved.getId(), saved.getUser_id(), saved.getCandidate_email(), previousStatus, nextStatus));
         return RecruitmentSummary.from(saved);
     }
 
@@ -547,7 +547,7 @@ public class RecruitmentService {
         Recruitment saved = recruitmentRepository.save(recruitment);
         recordStatus(saved, actorId, previousStatus, note);
         eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
-                saved.getId(), saved.getCandidate_email(), previousStatus, nextStatus));
+                saved.getId(), saved.getUser_id(), saved.getCandidate_email(), previousStatus, nextStatus));
         return saved;
     }
 
