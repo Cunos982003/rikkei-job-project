@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from "react";
-import { useParams } from "react-router-dom";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Building2, Briefcase, Users, Download, X } from "lucide-react";
+import { Building2, Briefcase, Users, Download } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { Card, CardContent } from "../../components/ui/card";
 import { Button } from "../../components/common/Button";
@@ -16,16 +16,27 @@ import { BoardSidebar } from "../../components/recruitment/BoardSidebar";
 import { boardApi } from "../../api/endpoints/board.api";
 import { boardKeys } from "../../api/queryKeys";
 import { jobCandidatesApi } from "../../api/endpoints/jobCandidates.api";
-import { interviewsApi } from "../../api/endpoints/interviews.api";
+import { interviewsApi, type CompanyInterviewItem } from "../../api/endpoints/interviews.api";
 import { recruitmentApi } from "../../api/endpoints/recruitment.api";
 import { offersApi } from "../../api/endpoints/offers.api";
 import { api } from "../../api/client";
 import { useAuthStore } from "../../store/useAuthStore";
 import type { BoardCard, RecruitmentStatus } from "../../api/endpoints/board.api";
-import type { InterviewRoundResult } from "../../api/endpoints/recruitment.api";
+import type { InterviewRoundResult, InterviewRoundSummary } from "../../api/endpoints/recruitment.api";
 import type { JobSummaryItem } from "../../api/endpoints/jobCandidates.api";
 import { BOARD_COLUMNS, BOARD_COLUMN_LABELS, BOARD_COLUMN_COLORS } from "../../api/endpoints/board.api";
 import { toast } from "sonner";
+import { SlotDraftListEditor } from "../../features/hr-interviews/SlotDraftListEditor";
+import { ResponseDeadlineSelector } from "../../features/hr-interviews/ResponseDeadlineSelector";
+import { InterviewDetailModal } from "../../features/hr-interviews/InterviewDetailModal";
+import {
+  type ResponseDeadlineMode,
+  type SlotDraft,
+  createDefaultSlotDraft,
+  resolveResponseDeadlineIso,
+  toLocalDateTimeInput,
+  validateAndBuildSlotInputs,
+} from "../../features/hr-interviews/interviewCalendarUtils";
 
 // DialogWrapper with createPortal for proper z-index layering
 // Drawer: z-40, Dialog: z-50, Toast: z-60
@@ -52,10 +63,12 @@ interface JobSummary {
 
 export const RecruitmentBoardPage: React.FC = () => {
   const { user } = useAuthStore();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { id: jobIdFromUrl } = useParams<{ id: string }>();
   const isStaff = user?.role === "STAFF";
   const isHR = user?.role === "HR";
+  const minDateTime = useMemo(() => toLocalDateTimeInput(), []);
 
   // State
   const [selectedJobId, setSelectedJobId] = useState<string>(jobIdFromUrl || "");
@@ -179,8 +192,24 @@ export const RecruitmentBoardPage: React.FC = () => {
   const [scheduleForm, setScheduleForm] = useState({
     roundName: "",
     interviewerEmail: "",
-    slots: [] as Array<{ startAt: string; endAt: string }>,
   });
+  const [scheduleSlotDrafts, setScheduleSlotDrafts] = useState<SlotDraft[]>(() => [
+    createDefaultSlotDraft(),
+  ]);
+  const [scheduleDeadlineMode, setScheduleDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
+  const [scheduleCustomDeadline, setScheduleCustomDeadline] = useState("");
+  const [detailInterviewItem, setDetailInterviewItem] = useState<CompanyInterviewItem | null>(null);
+  const [fallbackRoundDetail, setFallbackRoundDetail] = useState<InterviewRoundSummary | null>(null);
+
+  const { data: selectedAppDetailsRes, isLoading: selectedAppDetailsLoading } = useQuery({
+    queryKey: ["recruitment", selectedCard?.applicationId],
+    enabled: Boolean(sidebarOpen && selectedCard?.applicationId),
+    queryFn: () => recruitmentApi.getReviewDetails(selectedCard!.applicationId),
+  });
+  const selectedAppRounds = useMemo(
+    () => selectedAppDetailsRes?.data?.rounds ?? [],
+    [selectedAppDetailsRes?.data?.rounds]
+  );
 
   // Record result form state
   const [recordResultForm, setRecordResultForm] = useState({
@@ -203,38 +232,56 @@ export const RecruitmentBoardPage: React.FC = () => {
 
   // ===== MUTATIONS =====
 
-  // Create interview round
-  const createRoundMutation = useMutation({
-    mutationFn: (data: { name: string; interviewerEmail?: string }) =>
-      recruitmentApi.createRound(selectedCard!.applicationId, data),
-    onSuccess: (response) => {
-      const roundId = response.data.id;
-      // Now propose slots for this round
-      if (scheduleForm.slots.length > 0) {
-        proposeSlotsMutation.mutate({ roundId, slots: scheduleForm.slots });
-      } else {
-        // If no slots, just close dialog and refresh
-        queryClient.invalidateQueries({ queryKey: boardKeys.detail(selectedJobId) });
-        setScheduleInterviewDialogOpen(false);
-        handleSidebarClose();
+  // Schedule interview (synced with QuickScheduleModal / Lịch phỏng vấn & Offer)
+  const scheduleInterviewMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedCard) throw new Error("Không tìm thấy đơn ứng tuyển");
+      const trimmedRoundName = scheduleForm.roundName.trim();
+      if (!trimmedRoundName) {
+        throw new Error("Vui lòng nhập tên vòng phỏng vấn");
       }
-    },
-    onError: (error: any) => {
-      console.error("Create round error:", error);
-    },
-  });
+      const validation = validateAndBuildSlotInputs(scheduleSlotDrafts);
+      if (validation.error || !validation.slots) {
+        throw new Error(validation.error || "Khung giờ không hợp lệ");
+      }
+      const deadlineCheck = resolveResponseDeadlineIso(scheduleDeadlineMode, scheduleCustomDeadline);
+      if (deadlineCheck.error) {
+        throw new Error(deadlineCheck.error);
+      }
 
-  // Propose interview slots
-  const proposeSlotsMutation = useMutation({
-    mutationFn: ({ roundId, slots }: { roundId: string; slots: Array<{ startAt: string; endAt: string }> }) =>
-      interviewsApi.proposeSlots(roundId, slots),
-    onSuccess: () => {
+      if (cardStatus === "SCREENING") {
+        await recruitmentApi.transitionStatus(selectedCard.applicationId, {
+          toStatus: "INTERVIEW",
+          note: "Chuyển sang phỏng vấn để gửi khung giờ cho ứng viên",
+        });
+      }
+
+      const roundRes = await recruitmentApi.createRound(selectedCard.applicationId, {
+        name: trimmedRoundName,
+        interviewerEmail: scheduleForm.interviewerEmail.trim() || undefined,
+      });
+
+      await interviewsApi.proposeSlots(
+        roundRes.data.id,
+        validation.slots,
+        deadlineCheck.responseDeadline
+      );
+      return selectedCard.applicationId;
+    },
+    onSuccess: (appId) => {
+      toast.success("Đã tạo vòng phỏng vấn và gửi đề xuất khung giờ tới ứng viên!");
       queryClient.invalidateQueries({ queryKey: boardKeys.detail(selectedJobId) });
+      queryClient.invalidateQueries({ queryKey: ["recruitment", appId] });
+      queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+      queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
       setScheduleInterviewDialogOpen(false);
-      handleSidebarClose();
     },
     onError: (error: any) => {
-      console.error("Propose slots error:", error);
+      toast.error(
+        error?.response?.data?.message ||
+          error?.message ||
+          "Không thể tạo lịch phỏng vấn"
+      );
     },
   });
 
@@ -243,12 +290,16 @@ export const RecruitmentBoardPage: React.FC = () => {
     mutationFn: ({ roundId, data }: { roundId: string; data: { result: InterviewRoundResult; score?: number | null; note?: string } }) =>
       recruitmentApi.updateRound(selectedCard!.applicationId, roundId, data),
     onSuccess: () => {
+      toast.success("Đã ghi nhận kết quả phỏng vấn");
       queryClient.invalidateQueries({ queryKey: boardKeys.detail(selectedJobId) });
+      if (selectedCard?.applicationId) {
+        queryClient.invalidateQueries({ queryKey: ["recruitment", selectedCard.applicationId] });
+      }
+      queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
       setRecordResultDialogOpen(false);
-      handleSidebarClose();
     },
     onError: (error: any) => {
-      console.error("Record result error:", error);
+      toast.error(error?.response?.data?.message || "Không thể ghi kết quả phỏng vấn");
     },
   });
 
@@ -270,27 +321,62 @@ export const RecruitmentBoardPage: React.FC = () => {
   const handleScheduleInterview = useCallback(() => {
     if (!selectedCard) return;
     setScheduleInterviewDialogOpen(true);
-    // Reset form
     setScheduleForm({
-      roundName: "Vòng phỏng vấn 1",
-      interviewerEmail: "",
-      slots: [{ startAt: "", endAt: "" }],
+      roundName: `Vòng ${selectedAppRounds.length + 1} - Kỹ thuật`,
+      interviewerEmail: user?.email ?? "",
     });
-  }, [selectedCard]);
+    setScheduleSlotDrafts([createDefaultSlotDraft()]);
+    setScheduleDeadlineMode("NONE");
+    setScheduleCustomDeadline("");
+  }, [selectedCard, selectedAppRounds.length, user?.email]);
 
   // Record interview result - open dialog
   const handleRecordResult = useCallback(() => {
     if (!selectedCard) return;
-    // We need to fetch recruitment details to get available rounds
-    // For now, open dialog - the roundId will be selected
+    const defaultRound =
+      selectedAppRounds.find((r) => r.result === "PENDING") ?? selectedAppRounds[0];
     setRecordResultDialogOpen(true);
     setRecordResultForm({
-      roundId: "",
-      result: "PENDING",
-      score: "",
-      note: "",
+      roundId: defaultRound?.id ?? "",
+      result: defaultRound?.result ?? "PENDING",
+      score:
+        defaultRound?.score !== null && defaultRound?.score !== undefined
+          ? String(defaultRound.score)
+          : "",
+      note: defaultRound?.note ?? "",
     });
-  }, [selectedCard]);
+  }, [selectedCard, selectedAppRounds]);
+
+  const handleSelectRoundDetail = useCallback(
+    (round: InterviewRoundSummary) => {
+      if (!selectedCard) return;
+      if (round.schedule) {
+        setDetailInterviewItem({
+          scheduleId: round.schedule.id,
+          roundId: round.id,
+          recruitmentId: selectedCard.applicationId,
+          jobId: selectedJobId,
+          candidateId: selectedCard.candidateId,
+          candidateEmail: selectedAppDetailsRes?.data?.candidateEmail ?? selectedCard.candidateName,
+          roundNo: round.roundNo,
+          roundName: round.name,
+          interviewerEmail: round.interviewerEmail,
+          startAt: round.schedule.startAt,
+          endAt: round.schedule.endAt,
+          meetUrl: round.schedule.meetUrl,
+          status: round.schedule.status,
+          reminded24hAt: round.schedule.reminded24hAt,
+          reminded1hAt: round.schedule.reminded1hAt,
+          roundResult: round.result,
+          roundScore: round.score,
+          roundNote: round.note,
+        });
+      } else {
+        setFallbackRoundDetail(round);
+      }
+    },
+    [selectedCard, selectedJobId, selectedAppDetailsRes?.data?.candidateEmail]
+  );
 
   // Send offer - open dialog
   const handleSendOffer = useCallback(() => {
@@ -576,104 +662,178 @@ export const RecruitmentBoardPage: React.FC = () => {
             onScheduleInterview={handleScheduleInterview}
             onRecordResult={handleRecordResult}
             onSendOffer={handleSendOffer}
+            rounds={selectedAppRounds}
+            roundsLoading={selectedAppDetailsLoading}
+            onSelectRoundDetail={handleSelectRoundDetail}
             transitionMutation={transitionMutation}
           />
         )}
 
-        {/* Schedule Interview Dialog */}
+        {/* Schedule Interview Dialog (Synced with Lịch phỏng vấn & Offer) */}
         <Dialog open={scheduleInterviewDialogOpen} onOpenChange={setScheduleInterviewDialogOpen}>
-      <DialogWrapper className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Đặt lịch phỏng vấn</DialogTitle>
-        </DialogHeader>
-        <div className="p-4 space-y-4">
-          <div className="space-y-2">
-            <Input
-              label="Tên vòng phỏng vấn"
-              id="roundName"
-              value={scheduleForm.roundName}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setScheduleForm({ ...scheduleForm, roundName: e.target.value })}
-              placeholder="Ví dụ: Vòng phỏng vấn 1, Technical Interview, HR Interview..."
-            />
-          </div>
-          <div className="space-y-2">
-            <Input
-              label="Email người phỏng vấn"
-              id="interviewerEmail"
-              type="email"
-              value={scheduleForm.interviewerEmail}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setScheduleForm({ ...scheduleForm, interviewerEmail: e.target.value })}
-              placeholder="interviewer@company.com"
-            />
-          </div>
-          <div className="space-y-2">
-            <h4 className="text-sm font-medium text-foreground">Khung giờ phỏng vấn</h4>
-            <div className="space-y-2">
-              {scheduleForm.slots.map((slot, index) => (
-                <div key={index} className="flex gap-2 items-center">
-                  <Input
-                    type="datetime-local"
-                    value={slot.startAt}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      const newSlots = [...scheduleForm.slots];
-                      newSlots[index] = { ...newSlots[index], startAt: e.target.value };
-                      setScheduleForm({ ...scheduleForm, slots: newSlots });
-                    }}
-                    placeholder="Bắt đầu"
-                    className="flex-1"
-                  />
-                  <span className="text-muted">đến</span>
-                  <Input
-                    type="datetime-local"
-                    value={slot.endAt}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      const newSlots = [...scheduleForm.slots];
-                      newSlots[index] = { ...newSlots[index], endAt: e.target.value };
-                      setScheduleForm({ ...scheduleForm, slots: newSlots });
-                    }}
-                    placeholder="Kết thúc"
-                    className="flex-1"
-                  />
-                  {scheduleForm.slots.length > 1 && (
-                    <Button type="button" variant="ghost" size="sm" onClick={() => {
-                      const newSlots = scheduleForm.slots.filter((_, i) => i !== index);
-                      setScheduleForm({ ...scheduleForm, slots: newSlots });
-                    }}>
-                      <X className="h-4 w-4" />
+          <DialogWrapper className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Đặt lịch phỏng vấn</DialogTitle>
+            </DialogHeader>
+            <div className="p-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="Tên vòng phỏng vấn *"
+                  id="roundName"
+                  required
+                  value={scheduleForm.roundName}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                    setScheduleForm({ ...scheduleForm, roundName: e.target.value })
+                  }
+                  placeholder="VD: Vòng 1 - Kỹ thuật, HR Interview..."
+                />
+                <Input
+                  label="Email người phỏng vấn"
+                  id="interviewerEmail"
+                  type="email"
+                  value={scheduleForm.interviewerEmail}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                    setScheduleForm({ ...scheduleForm, interviewerEmail: e.target.value })
+                  }
+                  placeholder="interviewer@company.com"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="text-xs font-semibold text-foreground">
+                  Đề xuất khung giờ bắt đầu (1–5 khung) <span className="text-danger">*</span>
+                </h4>
+                <SlotDraftListEditor
+                  slotDrafts={scheduleSlotDrafts}
+                  minDateTime={minDateTime}
+                  onChange={setScheduleSlotDrafts}
+                />
+              </div>
+
+              <ResponseDeadlineSelector
+                mode={scheduleDeadlineMode}
+                customValue={scheduleCustomDeadline}
+                minDateTime={minDateTime}
+                onModeChange={setScheduleDeadlineMode}
+                onCustomValueChange={setScheduleCustomDeadline}
+              />
+
+              <div className="flex justify-end gap-2 pt-4 border-t">
+                <Button variant="ghost" onClick={() => setScheduleInterviewDialogOpen(false)}>
+                  Hủy
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => scheduleInterviewMutation.mutate()}
+                  isLoading={scheduleInterviewMutation.isPending}
+                  disabled={
+                    scheduleInterviewMutation.isPending ||
+                    !scheduleForm.roundName.trim() ||
+                    scheduleSlotDrafts.some((s) => !s.startAt)
+                  }
+                >
+                  {scheduleInterviewMutation.isPending ? "Đang xử lý..." : "Tạo & Gửi khung giờ"}
+                </Button>
+              </div>
+            </div>
+          </DialogWrapper>
+        </Dialog>
+
+        {detailInterviewItem && (
+          <InterviewDetailModal
+            item={detailInterviewItem}
+            onClose={() => setDetailInterviewItem(null)}
+            onOpenApplication={(recId) => {
+              setDetailInterviewItem(null);
+              navigate(`/hr/applications/${recId}`);
+            }}
+          />
+        )}
+
+        <Dialog
+          open={Boolean(fallbackRoundDetail)}
+          onOpenChange={(open) => {
+            if (!open) setFallbackRoundDetail(null);
+          }}
+        >
+          <DialogWrapper className="max-w-lg max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>
+                Chi tiết vòng phỏng vấn {fallbackRoundDetail ? `— Vòng ${fallbackRoundDetail.roundNo}` : ""}
+              </DialogTitle>
+            </DialogHeader>
+            {fallbackRoundDetail && (
+              <div className="p-4 space-y-3 text-sm">
+                <div>
+                  <span className="text-muted">Tên vòng: </span>
+                  <strong className="text-foreground">{fallbackRoundDetail.name}</strong>
+                </div>
+                <div>
+                  <span className="text-muted">Người phỏng vấn: </span>
+                  <strong className="text-foreground">
+                    {fallbackRoundDetail.interviewerEmail || "Chưa gán"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-muted">Kết quả: </span>
+                  <strong className="text-foreground">{fallbackRoundDetail.result}</strong>
+                  {fallbackRoundDetail.score !== null && fallbackRoundDetail.score !== undefined && (
+                    <span className="ml-2 text-foreground font-semibold">
+                      ({fallbackRoundDetail.score}/100 điểm)
+                    </span>
+                  )}
+                </div>
+                {fallbackRoundDetail.note && (
+                  <div>
+                    <span className="text-muted">Nhận xét: </span>
+                    <p className="mt-1 rounded-lg border border-border bg-surface p-2.5 text-xs text-foreground">
+                      {fallbackRoundDetail.note}
+                    </p>
+                  </div>
+                )}
+                {fallbackRoundDetail.slots && fallbackRoundDetail.slots.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-semibold text-muted">Khung giờ đã đề xuất:</span>
+                    <div className="space-y-1">
+                      {fallbackRoundDetail.slots.map((slot) => (
+                        <div
+                          key={slot.id}
+                          className="flex items-center justify-between rounded-lg border border-border px-3 py-1.5 text-xs"
+                        >
+                          <span>
+                            {new Date(slot.startAt).toLocaleString("vi-VN")} –{" "}
+                            {new Date(slot.endAt).toLocaleTimeString("vi-VN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                          <Badge size="sm">{slot.status}</Badge>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-3 border-t">
+                  <Button variant="outline" size="sm" onClick={() => setFallbackRoundDetail(null)}>
+                    Đóng
+                  </Button>
+                  {selectedCard && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        setFallbackRoundDetail(null);
+                        navigate(`/hr/applications/${selectedCard.applicationId}`);
+                      }}
+                    >
+                      Xem hồ sơ & Chấm kết quả
                     </Button>
                   )}
                 </div>
-              ))}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setScheduleForm({ ...scheduleForm, slots: [...scheduleForm.slots, { startAt: "", endAt: "" }] })}
-              >
-                + Thêm khung giờ
-              </Button>
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-4 border-t">
-            <Button variant="ghost" onClick={() => setScheduleInterviewDialogOpen(false)}>
-              Hủy
-            </Button>
-            <Button
-              onClick={() => {
-                if (!selectedCard) return;
-                createRoundMutation.mutate({
-                  name: scheduleForm.roundName,
-                  interviewerEmail: scheduleForm.interviewerEmail || undefined,
-                });
-              }}
-              disabled={createRoundMutation.isPending || proposeSlotsMutation.isPending || !scheduleForm.roundName || scheduleForm.slots.some(s => !s.startAt || !s.endAt)}
-            >
-              {createRoundMutation.isPending || proposeSlotsMutation.isPending ? "Đang xử lý..." : "Tạo lịch phỏng vấn"}
-            </Button>
-          </div>
-        </div>
-      </DialogWrapper>
-    </Dialog>
+              </div>
+            )}
+          </DialogWrapper>
+        </Dialog>
 
     {/* Record Interview Result Dialog */}
     <Dialog open={recordResultDialogOpen} onOpenChange={setRecordResultDialogOpen}>
@@ -689,11 +849,19 @@ export const RecruitmentBoardPage: React.FC = () => {
                 <SelectValue placeholder="Chọn vòng phỏng vấn" />
               </SelectTrigger>
               <SelectContent>
-                {/* We need to fetch rounds for this recruitment - for now show placeholder */}
-                <SelectItem value="">Chọn vòng phỏng vấn...</SelectItem>
+                {selectedAppRounds.length === 0 ? (
+                  <SelectItem value="" disabled>
+                    Chưa có vòng phỏng vấn nào
+                  </SelectItem>
+                ) : (
+                  selectedAppRounds.map((round) => (
+                    <SelectItem key={round.id} value={round.id}>
+                      Vòng {round.roundNo} - {round.name} ({round.result})
+                    </SelectItem>
+                  ))
+                )}
               </SelectContent>
             </Select>
-            <p className="text-xs text-muted">Tải danh sách vòng phỏng vấn từ API...</p>
           </div>
           <div className="space-y-2">
             <h4 className="text-sm font-medium text-foreground">Kết quả</h4>
