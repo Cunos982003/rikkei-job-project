@@ -41,6 +41,7 @@ spring:
           writetimeout: 10000
 
 app:
+  internal-service-token: ${INTERNAL_SERVICE_TOKEN:}
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:28800}
@@ -118,6 +119,7 @@ spring:
     enabled: false
 
 app:
+  internal-service-token: ${INTERNAL_SERVICE_TOKEN:}
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
 

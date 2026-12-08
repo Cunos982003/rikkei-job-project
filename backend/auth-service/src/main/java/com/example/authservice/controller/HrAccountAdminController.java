@@ -58,6 +58,7 @@ public class HrAccountAdminController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
     public ResponseEntity<ApiResponse<List<HrAccountAdminResponse>>> listHrAccounts(
         @RequestParam("companyId") UUID companyId
     ) {
@@ -66,6 +67,7 @@ public class HrAccountAdminController {
     }
 
     @GetMapping("/count")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
     public ResponseEntity<ApiResponse<Map<String, Long>>> countHrAccounts(
         @RequestParam(value = "companyIds", required = false) List<UUID> companyIds
     ) {
