@@ -15,6 +15,7 @@ import { Modal } from "@/components/common/Modal";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { SlotDraftListEditor } from "./SlotDraftListEditor";
 import { ResponseDeadlineSelector } from "./ResponseDeadlineSelector";
+import { useAuthStore } from "@/store/useAuthStore";
 import {
   type ResponseDeadlineMode,
   type SlotDraft,
@@ -59,13 +60,14 @@ function QuickScheduleModalBody({
   onClose,
 }: QuickScheduleModalProps) {
   const queryClient = useQueryClient();
+  const currentUserEmail = useAuthStore((s) => s.user?.email ?? "");
   const minDateTime = useMemo(() => toLocalDateTimeInput(), []);
   const initialPreset = useMemo(() => createSlotDraftForDate(initialDate), [initialDate]);
 
   const [selectedAppId, setSelectedAppId] = useState("");
   const [roundChoice, setRoundChoice] = useState<string>("");
   const [customRoundName, setCustomRoundName] = useState<string | null>(null);
-  const [interviewerEmail, setInterviewerEmail] = useState("");
+  const [interviewerEmail, setInterviewerEmail] = useState(currentUserEmail);
   const [slotDrafts, setSlotDrafts] = useState<SlotDraft[]>(() => [initialPreset.draft]);
   const [deadlineMode, setDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
   const [customDeadline, setCustomDeadline] = useState("");
@@ -377,7 +379,7 @@ function QuickScheduleModalBody({
           {/* 3. Đề xuất 1-5 khung giờ */}
           <div className="space-y-2">
             <label className="block text-xs font-semibold text-foreground">
-              3. Đề xuất khung giờ (1–5 khung, tối thiểu 30 phút) <span className="text-danger">*</span>
+              3. Đề xuất khung giờ bắt đầu (1–5 khung) <span className="text-danger">*</span>
             </label>
             <SlotDraftListEditor
               slotDrafts={slotDrafts}

@@ -67,7 +67,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
 
         boolean autoAdmit;
         synchronized (room) {
-            autoAdmit = ROLE_HOST.equals(roleInRoom) || (userId != null && room.admittedUserIds.contains(userId));
+            autoAdmit = ROLE_HOST.equals(roleInRoom);
         }
 
         if (autoAdmit) {
@@ -165,7 +165,11 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
         boolean emptyRoom;
         boolean recordingStoppedOnDisconnect = false;
         synchronized (room) {
-            removedAdmitted = room.admittedParticipants.remove(session.getId()) != null;
+            ParticipantSession removedSession = room.admittedParticipants.remove(session.getId());
+            removedAdmitted = removedSession != null;
+            if (removedSession != null && removedSession.userId != null && !ROLE_HOST.equals(removedSession.roleInRoom)) {
+                room.admittedUserIds.remove(removedSession.userId);
+            }
             removedWaiting = room.waitingParticipants.remove(session.getId()) != null;
             emptyRoom = room.admittedParticipants.isEmpty() && room.waitingParticipants.isEmpty();
             if (emptyRoom) {

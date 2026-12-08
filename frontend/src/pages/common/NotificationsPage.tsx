@@ -33,7 +33,8 @@ export function NotificationsPage() {
   const { data: unreadRes } = useQuery({
     queryKey: notificationKeys.unreadCount(),
     queryFn: () => notificationApi.getUnreadCount(),
-    staleTime: 30 * 1000,
+    refetchInterval: 10 * 1000,
+    staleTime: 5 * 1000,
   });
 
   const {
@@ -54,6 +55,8 @@ export function NotificationsPage() {
         page,
         size: PAGE_SIZE,
       }),
+    refetchInterval: 10 * 1000,
+    staleTime: 5 * 1000,
   });
 
   const markAsReadMutation = useMutation({

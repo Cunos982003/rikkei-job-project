@@ -29,7 +29,8 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
         page: 0,
         size: 30,
       }),
-    staleTime: 15 * 1000,
+    refetchInterval: 10 * 1000,
+    staleTime: 5 * 1000,
   });
 
   const notifications = notificationsRes?.data?.items || [];

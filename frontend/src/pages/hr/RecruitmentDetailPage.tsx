@@ -149,9 +149,10 @@ export function RecruitmentDetailPage() {
   const [transitionNote, setTransitionNote] = useState("");
 
   // Create round modal
+  const currentUserEmail = useAuthStore((s) => s.user?.email ?? "");
   const [isCreateRoundOpen, setIsCreateRoundOpen] = useState(false);
   const [newRoundName, setNewRoundName] = useState("");
-  const [newRoundEmail, setNewRoundEmail] = useState("");
+  const [newRoundEmail, setNewRoundEmail] = useState(currentUserEmail);
   const [newRoundSlots, setNewRoundSlots] = useState<SlotDraft[]>(() => [createDefaultSlotDraft()]);
   const [newRoundDeadlineMode, setNewRoundDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
   const [newRoundCustomDeadline, setNewRoundCustomDeadline] = useState("");
@@ -229,7 +230,7 @@ export function RecruitmentDetailPage() {
       toast.success("Đã tạo vòng phỏng vấn và gửi đề xuất khung giờ tới ứng viên");
       setIsCreateRoundOpen(false);
       setNewRoundName("");
-      setNewRoundEmail("");
+      setNewRoundEmail(currentUserEmail);
       setNewRoundSlots([createDefaultSlotDraft()]);
       setNewRoundDeadlineMode("NONE");
       setNewRoundCustomDeadline("");

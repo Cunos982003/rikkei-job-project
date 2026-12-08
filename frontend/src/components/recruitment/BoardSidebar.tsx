@@ -1,11 +1,12 @@
 import React from "react";
 import { createPortal } from "react-dom";
-import { X, User, Calendar, Clock, Star, Briefcase, FileText, ArrowRight, CheckCircle, AlertCircle, Download } from "lucide-react";
+import { X, User, Calendar, Clock, Star, Briefcase, FileText, ArrowRight, CheckCircle, AlertCircle, Download, Info } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { Card, CardHeader, CardTitle, CardContent } from "../ui/card";
 import { Button } from "../common/Button";
 import { Badge } from "../common/Badge";
 import type { BoardCard, RecruitmentStatus } from "../../api/endpoints/board.api";
+import type { InterviewRoundSummary } from "../../api/endpoints/recruitment.api";
 import { BOARD_COLUMN_LABELS, BOARD_COLUMN_COLORS } from "../../api/endpoints/board.api";
 
 interface BoardSidebarProps {
@@ -19,6 +20,9 @@ interface BoardSidebarProps {
   onScheduleInterview: () => void;
   onRecordResult: () => void;
   onSendOffer: () => void;
+  rounds?: InterviewRoundSummary[];
+  roundsLoading?: boolean;
+  onSelectRoundDetail?: (round: InterviewRoundSummary) => void;
   transitionMutation: {
     isPending: boolean;
   };
@@ -35,6 +39,9 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
   onScheduleInterview,
   onRecordResult,
   onSendOffer,
+  rounds = [],
+  roundsLoading = false,
+  onSelectRoundDetail,
   transitionMutation,
 }) {
   if (!isOpen || !card) return null;
@@ -241,6 +248,79 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                     Gửi Offer
                   </Button>
                 )}
+
+                {/* Lịch sử các vòng phỏng vấn & Điểm */}
+                <div className="pt-3 mt-3 border-t border-border space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-foreground">
+                      Các vòng phỏng vấn đã tham gia ({rounds.length})
+                    </span>
+                  </div>
+                  {roundsLoading ? (
+                    <p className="text-xs text-muted">Đang tải danh sách vòng phỏng vấn...</p>
+                  ) : rounds.length === 0 ? (
+                    <p className="text-xs text-muted">Ứng viên chưa tham gia vòng phỏng vấn nào.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {rounds.map((round) => {
+                        const resultMeta =
+                          round.result === "PASS"
+                            ? { label: "Đạt (PASS)", variant: "verified" as const }
+                            : round.result === "FAIL"
+                            ? { label: "Không đạt (FAIL)", variant: "danger" as const }
+                            : { label: "Chờ kết quả", variant: "warning" as const };
+                        const timeStr = round.schedule?.startAt
+                          ? formatDate(round.schedule.startAt)
+                          : round.scheduledAt
+                          ? formatDate(round.scheduledAt)
+                          : null;
+                        return (
+                          <div
+                            key={round.id}
+                            className="rounded-xl border border-border bg-background/60 p-3 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-xs font-semibold text-foreground truncate">
+                                  Vòng {round.roundNo} - {round.name}
+                                </span>
+                                <Badge variant={resultMeta.variant} size="sm">
+                                  {resultMeta.label}
+                                </Badge>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+                                <span>
+                                  Điểm:{" "}
+                                  <strong className="text-foreground">
+                                    {round.score !== null && round.score !== undefined
+                                      ? `${round.score}/100`
+                                      : "Chưa chấm"}
+                                  </strong>
+                                </span>
+                                {timeStr && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Clock className="h-3 w-3" />
+                                    {timeStr}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => onSelectRoundDetail?.(round)}
+                              leftIcon={<Info className="h-3.5 w-3.5" />}
+                              className="shrink-0"
+                            >
+                              Chi tiết
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </CardContent>
             </Card>
           )}

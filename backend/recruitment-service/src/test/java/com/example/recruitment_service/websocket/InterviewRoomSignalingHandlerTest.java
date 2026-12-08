@@ -136,6 +136,38 @@ class InterviewRoomSignalingHandlerTest {
         verify(hostSession, never()).close(any());
     }
 
+    @Test
+    void rejoiningCandidate_requiresWaitingRoomApprovalAgain() throws Exception {
+        UUID scheduleId = UUID.randomUUID();
+        UUID hostUserId = UUID.randomUUID();
+        UUID candUserId = UUID.randomUUID();
+
+        WebSocketSession hostSession = mockSession("host-1", scheduleId, hostUserId, "HOST", "HR Lead");
+        WebSocketSession candFirst = mockSession("cand-1", scheduleId, candUserId, "PARTICIPANT", "Ứng viên A");
+
+        handler.afterConnectionEstablished(hostSession);
+        handler.afterConnectionEstablished(candFirst);
+
+        // Host admits candidate the first time
+        handler.handleTextMessage(hostSession, textMsg(Map.of(
+                "type", "ADMIT_PARTICIPANT",
+                "targetPeerId", "cand-1")));
+        assertThat(handler.getAdmittedCount(scheduleId)).isEqualTo(2);
+
+        // Candidate leaves the room
+        handler.afterConnectionClosed(candFirst, CloseStatus.NORMAL);
+        assertThat(handler.getAdmittedCount(scheduleId)).isEqualTo(1);
+
+        // Candidate rejoins: must go to waiting room, NOT auto-admit
+        WebSocketSession candSecond = mockSession("cand-2", scheduleId, candUserId, "PARTICIPANT", "Ứng viên A");
+        handler.afterConnectionEstablished(candSecond);
+
+        assertThat(handler.getAdmittedCount(scheduleId)).isEqualTo(1);
+        assertThat(handler.getWaitingCount(scheduleId)).isEqualTo(1);
+        assertThat(sentMessages(candSecond)).anyMatch(m ->
+                "ROOM_STATE".equals(m.get("type")) && "WAITING".equals(m.get("status")));
+    }
+
     private WebSocketSession mockSession(
             String id,
             UUID scheduleId,
