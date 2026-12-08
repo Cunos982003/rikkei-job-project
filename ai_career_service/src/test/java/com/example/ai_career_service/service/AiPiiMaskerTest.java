@@ -65,7 +65,19 @@ class AiPiiMaskerTest {
                 // 12. Normal years, scores, and salary numbers must remain untouched
                 Arguments.of(
                         "Kinh nghiệm 5 năm từ 2020-2025, mức lương mong muốn 25000000 VND.",
-                        "Kinh nghiệm 5 năm từ 2020-2025, mức lương mong muốn 25000000 VND.")
+                        "Kinh nghiệm 5 năm từ 2020-2025, mức lương mong muốn 25000000 VND."),
+                // 13. Group 1: JWT & API Keys & Account credentials
+                Arguments.of(
+                        "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.abcDEF123456, api_key=sk-proj-abc1234567890XYZ9876, password=MySecret123, username=an.nv",
+                        "Authorization: Bearer [JWT], api_key=[API_KEY], password=[PASSWORD], username=[USERNAME]"),
+                // 14. Group 1: Passport, Tax ID, DOB, Gender, Street address keeping City
+                Arguments.of(
+                        "Hộ chiếu: B1234567, MST: 0123456789, ngày sinh: 15/08/2000, giới tính: Nam, Số nhà 12, Đường Duy Tân, Hà Nội",
+                        "Hộ chiếu: [PASSPORT], MST: [TAX_ID], ngày sinh: [DOB], giới tính: [GENDER], [ADDRESS_DETAIL], [ADDRESS_DETAIL], Hà Nội"),
+                // 15. Group 2: Financial numbers masked ONLY with context keywords
+                Arguments.of(
+                        "STK: 19034567890123, Số thẻ: 4111 2222 3333 4444, lương mong muốn 25000000",
+                        "STK: [BANK_ACCOUNT], Số thẻ: [CARD_NUMBER], lương mong muốn 25000000")
         );
     }
 
@@ -79,5 +91,19 @@ class AiPiiMaskerTest {
     void handlesNullAndEmptyGracefully() {
         assertThat(AiPiiMasker.mask(null)).isNull();
         assertThat(AiPiiMasker.mask("")).isEmpty();
+    }
+
+    @Test
+    void supportsTwoWayCandidateNamePseudonymization() {
+        String prompt = "Chào bạn, hồ sơ của Nguyễn Văn An (cvTitle: CV Java - nguyễn văn an) rất tốt.";
+        String masked = AiPiiMasker.pseudonymizeName(prompt, "Nguyễn Văn An", AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER);
+
+        assertThat(masked).doesNotContain("Nguyễn Văn An").doesNotContain("nguyễn văn an");
+        assertThat(masked).contains(AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER);
+
+        String aiReply = "Chào " + AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER + ", bạn đáp ứng tốt vị trí Backend.";
+        String restored = AiPiiMasker.depseudonymizeName(aiReply, "Nguyễn Văn An", AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER);
+
+        assertThat(restored).isEqualTo("Chào Nguyễn Văn An, bạn đáp ứng tốt vị trí Backend.");
     }
 }

@@ -1,13 +1,31 @@
 package com.example.ai_career_service.utils;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Masks personal identifiable information (PII) before sending prompts to external AI models
- * and before persisting prompt_masked into ai_logs.
+ * and before persisting prompt_masked into ai_logs, plus 2-way candidate name pseudonymization.
  */
 public final class AiPiiMasker {
 
+    public static final String CANDIDATE_NAME_PLACEHOLDER = "[CANDIDATE_NAME]";
+
+    // Group 1 - Authentication & Credentials (run before numeric patterns to avoid partial matches)
+    private static final Pattern BEARER_JWT_PATTERN = Pattern.compile(
+            "(?i)\\b(Bearer\\s+)eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\b");
+    private static final Pattern RAW_JWT_PATTERN = Pattern.compile(
+            "\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\b");
+    private static final Pattern KNOWN_API_KEY_PATTERN = Pattern.compile(
+            "\\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\\b|(?<![A-Za-z0-9])AQ\\.[A-Za-z0-9._-]{20,}");
+    private static final Pattern CONTEXT_SECRET_PATTERN = Pattern.compile(
+            "(?i)(\\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|secret[_-]?key)\\b\\s*[:=]\\s*[\"']?)(?!\\[)([^\\s\"',;}]{6,})([\"']?)");
+    private static final Pattern PASSWORD_PATTERN = Pattern.compile(
+            "(?iu)(\\b(?:password|passwd|pwd)\\b|mật\\s*khẩu|mat\\s*khau)(\\s*[:=]\\s*[\"']?)(?!\\[)([^\\s\"',;}]{3,})([\"']?)");
+    private static final Pattern USERNAME_PATTERN = Pattern.compile(
+            "(?iu)(\\busername\\b|tên\\s*đăng\\s*nhập|ten\\s*dang\\s*nhap)(\\s*[:=]\\s*[\"']?)(?!\\[)([^\\s\"',;}]{3,})([\"']?)");
+
+    // Group 1 - Contact & Personal IDs
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
             "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b");
 
@@ -15,9 +33,28 @@ public final class AiPiiMasker {
     private static final Pattern CCCD_PATTERN = Pattern.compile(
             "(?<![\\dA-Za-z-])\\d{12}(?![\\dA-Za-z-])");
 
+    private static final Pattern PASSPORT_PATTERN = Pattern.compile(
+            "(?iu)(hộ\\s*chiếu|ho\\s*chieu|passport)(\\s*[:=#]?\\s*)([A-Z]{1,2}\\d{6,8}|[A-Z]\\d{7})\\b");
+    private static final Pattern TAX_ID_PATTERN = Pattern.compile(
+            "(?iu)(mã\\s*số\\s*thuế|ma\\s*so\\s*thue|\\bmst\\b)(\\s*[:=#]?\\s*)(\\d{10}(?:-\\d{3})?)\\b");
+
     // Vietnamese mobile numbers: 0xx..., +84xx..., 84xx... with optional separators (space, dot, hyphen).
     private static final Pattern VN_PHONE_PATTERN = Pattern.compile(
             "(?<![\\dA-Za-z-])(?:\\+?84|0)[.\\s-]?(?:3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-9])(?:[.\\s-]?\\d){7}(?![\\dA-Za-z-])");
+
+    // Group 1 - Personal info (DOB, gender, detailed street/ward address keeping city/province)
+    private static final Pattern DOB_PATTERN = Pattern.compile(
+            "(?iu)(ngày\\s*sinh|ngay\\s*sinh|sinh\\s*ngày|\\bdob\\b|date\\s*of\\s*birth)(\\s*[:=]?\\s*)(\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4})\\b");
+    private static final Pattern GENDER_PATTERN = Pattern.compile(
+            "(?iu)(giới\\s*tính|gioi\\s*tinh|\\bgender\\b)(\\s*[:=]?\\s*)(nam|nữ|nu|male|female|khác|khac)\\b");
+    private static final Pattern STREET_ADDRESS_PATTERN = Pattern.compile(
+            "(?iu)(số\\s*nhà|so\\s*nha|đường|duong|ngõ|ngo|hẻm|hem|phường|phuong|xã|xa|quận|quan|huyện|huyen)\\s+[^,\\n;]+");
+
+    // Group 2 - Financial info (masked ONLY when accompanied by context keywords)
+    private static final Pattern CARD_WITH_CONTEXT_PATTERN = Pattern.compile(
+            "(?iu)(số\\s*thẻ|so\\s*the|thẻ\\s*ngân\\s*hàng|the\\s*ngan\\s*hang|\\bcard\\s*(?:no|number)?\\b|\\bvisa\\b|\\bmastercard\\b)(\\s*[:=#]?\\s*)((?:\\d{4}[\\s-]?){3}\\d{4})\\b");
+    private static final Pattern BANK_ACCOUNT_WITH_CONTEXT_PATTERN = Pattern.compile(
+            "(?iu)(số\\s*tài\\s*khoản|so\\s*tai\\s*khoan|tài\\s*khoản\\s*ngân\\s*hàng|\\bstk\\b|bank\\s*account|account\\s*(?:no|number))(\\s*[:=#]?\\s*)(\\d{6,20})\\b");
 
     private AiPiiMasker() {
     }
@@ -26,9 +63,56 @@ public final class AiPiiMasker {
         if (input == null || input.isEmpty()) {
             return input;
         }
-        String result = EMAIL_PATTERN.matcher(input).replaceAll("[EMAIL]");
+        String result = BEARER_JWT_PATTERN.matcher(input).replaceAll("$1[JWT]");
+        result = RAW_JWT_PATTERN.matcher(result).replaceAll("[JWT]");
+        result = KNOWN_API_KEY_PATTERN.matcher(result).replaceAll("[API_KEY]");
+        result = CONTEXT_SECRET_PATTERN.matcher(result).replaceAll("$1[SECRET]$3");
+        result = PASSWORD_PATTERN.matcher(result).replaceAll("$1$2[PASSWORD]$4");
+        result = USERNAME_PATTERN.matcher(result).replaceAll("$1$2[USERNAME]$4");
+
+        result = CARD_WITH_CONTEXT_PATTERN.matcher(result).replaceAll("$1$2[CARD_NUMBER]");
+        result = BANK_ACCOUNT_WITH_CONTEXT_PATTERN.matcher(result).replaceAll("$1$2[BANK_ACCOUNT]");
+
+        result = EMAIL_PATTERN.matcher(result).replaceAll("[EMAIL]");
+        result = PASSPORT_PATTERN.matcher(result).replaceAll("$1$2[PASSPORT]");
+        result = TAX_ID_PATTERN.matcher(result).replaceAll("$1$2[TAX_ID]");
         result = CCCD_PATTERN.matcher(result).replaceAll("[ID]");
         result = VN_PHONE_PATTERN.matcher(result).replaceAll("[PHONE]");
+
+        result = DOB_PATTERN.matcher(result).replaceAll("$1$2[DOB]");
+        result = GENDER_PATTERN.matcher(result).replaceAll("$1$2[GENDER]");
+        result = STREET_ADDRESS_PATTERN.matcher(result).replaceAll("[ADDRESS_DETAIL]");
         return result;
+    }
+
+    /**
+     * Replaces occurrences of the candidate's real name with a pseudonym placeholder before sending to the AI model.
+     */
+    public static String pseudonymizeName(String input, String realName, String placeholder) {
+        if (input == null || input.isEmpty() || realName == null || realName.isBlank()) {
+            return input;
+        }
+        String trimmedName = realName.trim();
+        if (trimmedName.length() < 2) {
+            return input;
+        }
+        String effectivePlaceholder = (placeholder == null || placeholder.isBlank())
+                ? CANDIDATE_NAME_PLACEHOLDER
+                : placeholder;
+        Pattern namePattern = Pattern.compile(Pattern.quote(trimmedName), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        return namePattern.matcher(input).replaceAll(Matcher.quoteReplacement(effectivePlaceholder));
+    }
+
+    /**
+     * Restores the candidate's real name in the AI model output before returning it to the user.
+     */
+    public static String depseudonymizeName(String output, String realName, String placeholder) {
+        if (output == null || output.isEmpty() || realName == null || realName.isBlank()) {
+            return output;
+        }
+        String effectivePlaceholder = (placeholder == null || placeholder.isBlank())
+                ? CANDIDATE_NAME_PLACEHOLDER
+                : placeholder;
+        return output.replace(effectivePlaceholder, realName.trim());
     }
 }
