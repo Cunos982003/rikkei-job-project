@@ -59,6 +59,7 @@ export function InterviewDetailModal({
 
   if (!item) return null;
 
+  const isScored = item.roundResult === "PASS" || item.roundResult === "FAIL";
   const itemStartMs = new Date(item.startAt).getTime();
   const itemEndMs = new Date(item.endAt).getTime();
   const sameSlotSchedules = allSchedules.filter(
@@ -199,10 +200,11 @@ export function InterviewDetailModal({
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={isScored}
                   leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
                   onClick={() => setShowEvaluationModal(true)}
                 >
-                  Chấm điểm vòng
+                  {isScored ? "Đã chấm điểm" : "Chấm điểm vòng"}
                 </Button>
                 {item.recordingStatus === "READY" && (
                   <Button

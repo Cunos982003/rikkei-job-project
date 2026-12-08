@@ -19,17 +19,25 @@ public class RestNotificationClient implements NotificationClient {
     private static final Logger log = LoggerFactory.getLogger(RestNotificationClient.class);
 
     private final RestClient restClient;
+    private final String internalServiceToken;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
     public RestNotificationClient(
             @Value("${app.integrations.notification-service-url:${NOTIFICATION_SERVICE_URL:http://localhost:8087}}")
-            String notificationServiceUrl) {
-        this(RestClient.builder().baseUrl(notificationServiceUrl).build());
+            String notificationServiceUrl,
+            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}")
+            String internalServiceToken) {
+        this(RestClient.builder().baseUrl(notificationServiceUrl).build(), internalServiceToken);
     }
 
     RestNotificationClient(RestClient restClient) {
+        this(restClient, "");
+    }
+
+    RestNotificationClient(RestClient restClient, String internalServiceToken) {
         this.restClient = restClient;
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
 
     @Override
@@ -60,10 +68,13 @@ public class RestNotificationClient implements NotificationClient {
                 payload.put("metadata", objectMapper.writeValueAsString(metadata));
             }
 
-            restClient.post()
+            var requestSpec = restClient.post()
                     .uri("/api/v1/notifications/internal/send")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (!internalServiceToken.isBlank()) {
+                requestSpec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            requestSpec.body(payload)
                     .retrieve()
                     .toBodilessEntity();
         } catch (Exception ex) {

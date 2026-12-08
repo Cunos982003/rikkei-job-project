@@ -6,7 +6,7 @@ import { QueryClient } from "@tanstack/react-query";
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 60 * 5, // 5 phút (tránh gọi lại API liên tục)
+      staleTime: 1000 * 15, // 15 giây để dữ liệu luôn mới khi chuyển trang
       gcTime: 1000 * 60 * 15, // 15 phút (giữ trong cache trước khi garbage collect)
       retry: (failureCount, error: any) => {
         // Không retry cho các lỗi 4xx (400, 401, 403, 404, 422) vì dữ liệu/quyền không đổi
@@ -16,7 +16,7 @@ export const queryClient = new QueryClient({
         }
         return failureCount < 1;
       },
-      refetchOnWindowFocus: false, // Không tự refetch khi người dùng đổi tab trình duyệt
+      refetchOnWindowFocus: true, // Tự refetch khi người dùng quay lại tab trình duyệt
       refetchOnReconnect: true, // Tự refetch khi có mạng trở lại
     },
     mutations: {

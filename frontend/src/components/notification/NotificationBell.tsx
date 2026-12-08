@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Bell } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { notificationApi } from "../../api/endpoints/notification.api";
 import { notificationKeys } from "../../api/queryKeys";
 import { useAuthStore } from "../../store/useAuthStore";
@@ -14,9 +14,11 @@ interface NotificationBellProps {
 export const NotificationBell: React.FC<NotificationBellProps> = ({ className }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const prevUnreadCountRef = useRef<number | null>(null);
+  const queryClient = useQueryClient();
   const { isAuthenticated } = useAuthStore();
 
-  // Lấy số lượng thông báo chưa đọc theo chu kỳ định kỳ (60s)
+  // Kiểm tra thông báo mới mỗi 10 giây và tự động làm mới dữ liệu trang hiện tại khi có thay đổi
   const { data: unreadRes } = useQuery({
     queryKey: notificationKeys.unreadCount(),
     queryFn: () =>
@@ -29,13 +31,26 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
           data: { unreadCount: 0 },
           timestamp: "",
         })),
-    refetchInterval: 60 * 1000,
-    staleTime: 30 * 1000,
+    refetchInterval: 10 * 1000,
+    refetchIntervalInBackground: false,
+    staleTime: 5 * 1000,
     enabled: isAuthenticated,
     retry: false,
   });
 
   const unreadCount = unreadRes?.data?.unreadCount ?? 0;
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      prevUnreadCountRef.current = null;
+      return;
+    }
+    if (prevUnreadCountRef.current !== null && unreadCount > prevUnreadCountRef.current) {
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
+      void queryClient.invalidateQueries({ refetchType: "active" });
+    }
+    prevUnreadCountRef.current = unreadCount;
+  }, [isAuthenticated, unreadCount, queryClient]);
 
   // Đóng dropdown khi click ra ngoài
   useEffect(() => {

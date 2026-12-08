@@ -188,23 +188,20 @@ export function validateAndBuildSlotInputs(
 
   const parsed: { start: number; end: number }[] = [];
   for (let i = 0; i < drafts.length; i++) {
-    const { startAt, endAt } = drafts[i];
-    if (!startAt || !endAt) {
+    const { startAt } = drafts[i];
+    if (!startAt) {
       return {
-        error: `Khung giờ #${i + 1}: Vui lòng nhập đầy đủ thời gian bắt đầu và kết thúc`,
+        error: `Khung giờ #${i + 1}: Vui lòng nhập thời gian bắt đầu`,
       };
     }
     const s = new Date(startAt).getTime();
-    const en = new Date(endAt).getTime();
-    if (Number.isNaN(s) || Number.isNaN(en)) {
+    if (Number.isNaN(s)) {
       return { error: `Khung giờ #${i + 1}: Thời gian không hợp lệ` };
     }
     if (s <= nowMs) {
       return { error: `Khung giờ #${i + 1}: Thời gian bắt đầu phải ở trong tương lai` };
     }
-    if ((en - s) / 60000 < 30) {
-      return { error: `Khung giờ #${i + 1}: Thời lượng mỗi khung phải từ 30 phút trở lên` };
-    }
+    const en = s + 60 * 60 * 1000;
     parsed.push({ start: s, end: en });
   }
 

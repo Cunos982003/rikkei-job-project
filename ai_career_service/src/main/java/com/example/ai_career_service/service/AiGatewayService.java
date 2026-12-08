@@ -36,6 +36,12 @@ public class AiGatewayService {
     private final AiLogRepository aiLogRepository;
     private final AIProviderRegistry providerRegistry;
     private final TransactionTemplate requiresNewTx;
+    private CandidateContextService candidateContextService;
+
+    @Autowired(required = false)
+    public void setCandidateContextService(CandidateContextService candidateContextService) {
+        this.candidateContextService = candidateContextService;
+    }
 
     @Autowired
     public AiGatewayService(
@@ -92,8 +98,13 @@ public class AiGatewayService {
             boolean consumeQuota,
             Integer timeoutSeconds) {
         AiConfig config = aiConfigService.getCurrentConfig();
-        String maskedSystem = AiPiiMasker.mask(systemPrompt);
-        String maskedUser = AiPiiMasker.mask(userPrompt);
+        String candidateName = (userId != null && candidateContextService != null)
+                ? candidateContextService.fetchCandidateFullName(userId).orElse(null)
+                : null;
+        String maskedSystem = AiPiiMasker.mask(
+                AiPiiMasker.pseudonymizeName(systemPrompt, candidateName, AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER));
+        String maskedUser = AiPiiMasker.mask(
+                AiPiiMasker.pseudonymizeName(userPrompt, candidateName, AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER));
         String promptForLog = formatPromptForLog(maskedSystem, maskedUser);
 
         if (!config.isEnabled()) {
@@ -154,7 +165,10 @@ public class AiGatewayService {
                     result.tokensOut(),
                     latencyMs,
                     AiLogStatus.OK);
-            return new AiExecutionOutcome(result, quota);
+            String restoredContent = AiPiiMasker.depseudonymizeName(
+                    result.content(), candidateName, AiPiiMasker.CANDIDATE_NAME_PLACEHOLDER);
+            AiCallResult finalResult = new AiCallResult(restoredContent, result.tokensIn(), result.tokensOut());
+            return new AiExecutionOutcome(finalResult, quota);
         } catch (RuntimeException ex) {
             long latencyMs = elapsedMs(startNanos);
             saveLog(userId, feature, config, promptForLog, ex.getMessage(), 0, 0, latencyMs, AiLogStatus.ERROR);

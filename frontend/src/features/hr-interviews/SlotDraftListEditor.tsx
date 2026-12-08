@@ -22,7 +22,7 @@ export function SlotDraftListEditor({
             key={index}
             className="p-3 rounded-xl border border-border bg-slate-50/70 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
           >
-            <div className="sm:col-span-5">
+            <div className="sm:col-span-10">
               <Input
                 label={`Khung #${index + 1} — Bắt đầu *`}
                 type="datetime-local"
@@ -33,23 +33,6 @@ export function SlotDraftListEditor({
                   onChange((prev) =>
                     prev.map((item, idx) =>
                       idx === index ? { ...item, startAt: val } : item
-                    )
-                  );
-                }}
-                required
-              />
-            </div>
-            <div className="sm:col-span-5">
-              <Input
-                label="Kết thúc *"
-                type="datetime-local"
-                min={slot.startAt || minDateTime}
-                value={slot.endAt}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  onChange((prev) =>
-                    prev.map((item, idx) =>
-                      idx === index ? { ...item, endAt: val } : item
                     )
                   );
                 }}

@@ -72,6 +72,9 @@ export function InterviewRoomPage() {
     queryFn: () => interviewsApi.getRoomAccess(scheduleId!),
     enabled: Boolean(scheduleId),
     retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
   });
 
   const access = accessRes?.data ?? null;
@@ -192,7 +195,7 @@ export function InterviewRoomPage() {
   const handleStopAndFinalizeRecording = async () => {
     const result = await recorder.finalizeAndMerge();
     if (result?.recordingStatus === "READY") {
-      void queryClient.invalidateQueries({ queryKey: ["company-interviews"] });
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
       void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
       void queryClient.invalidateQueries({ queryKey: ["interview-room-access", scheduleId] });
     }
@@ -231,6 +234,10 @@ export function InterviewRoomPage() {
       }
       localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);
       await interviewsApi.completeInterview(scheduleId);
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
+      void queryClient.invalidateQueries({ queryKey: ["interview-room-access", scheduleId] });
       room.endRoomForAll();
       toast.success("Đã kết thúc buổi phỏng vấn");
     } catch {
@@ -258,7 +265,7 @@ export function InterviewRoomPage() {
       setEvalSaved(true);
       void queryClient.invalidateQueries({ queryKey: ["recruitment", access.recruitmentId] });
       void queryClient.invalidateQueries({ queryKey: ["interview-room-recruitment", access.recruitmentId] });
-      void queryClient.invalidateQueries({ queryKey: ["company-interviews"] });
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
       toast.success("Đã lưu kết quả đánh giá vòng phỏng vấn");
     } catch {
       toast.error("Không thể lưu đánh giá vòng phỏng vấn");
@@ -1271,21 +1278,22 @@ export function InterviewRoomPage() {
           )}
         </button>
 
-        {!isHost ? (
-          <button
-            type="button"
-            onClick={() => void handleLeave()}
-            className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-red-300 transition hover:bg-red-500/20"
-          >
-            <PhoneOff className="h-4 w-4" />
-            Rời phòng
-          </button>
-        ) : (
+        <button
+          type="button"
+          disabled={endingInterview}
+          onClick={() => void handleLeave()}
+          className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-medium text-red-300 transition hover:bg-red-500/20 disabled:opacity-60 cursor-pointer"
+        >
+          <PhoneOff className="h-4 w-4" />
+          Rời phòng
+        </button>
+
+        {isHost && (
           <button
             type="button"
             disabled={endingInterview}
             onClick={() => void handleEndInterviewForAll()}
-            className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-60 cursor-pointer"
           >
             {endingInterview && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Kết thúc phỏng vấn

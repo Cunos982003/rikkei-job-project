@@ -214,8 +214,8 @@ public class RecruitmentService {
             if (actor.companyId() == null) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can view this recruitment");
             }
-            var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
-            if (!actor.companyId().equals(job.companyId())) {
+            UUID companyId = resolveCompanyId(recruitment, userId, userRole);
+            if (!actor.companyId().equals(companyId)) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
         } else if (!"STAFF".equals(actor.role())) {
@@ -483,8 +483,8 @@ public class RecruitmentService {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
         } else if (principal.role().equals("HR")) {
-            var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
-            if (principal.companyId() == null || !principal.companyId().equals(job.companyId())) {
+            UUID companyId = resolveCompanyId(recruitment, userId, userRole);
+            if (principal.companyId() == null || !principal.companyId().equals(companyId)) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
         } else {
@@ -509,11 +509,26 @@ public class RecruitmentService {
         if (!"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
         }
-        var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
-        if (!actor.companyId().equals(job.companyId())) {
+        UUID companyId = resolveCompanyId(recruitment, userId, userRole);
+        if (!actor.companyId().equals(companyId)) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
         }
         return recruitment;
+    }
+
+    private UUID resolveCompanyId(Recruitment recruitment, String userId, String userRole) {
+        try {
+            var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
+            if (job != null && job.companyId() != null) {
+                return job.companyId();
+            }
+        } catch (ApiException ex) {
+            if (ex.getStatus() == HttpStatus.NOT_FOUND && recruitment.getCompany_id() != null) {
+                return recruitment.getCompany_id();
+            }
+            throw ex;
+        }
+        return recruitment.getCompany_id();
     }
 
     private void requireInterviewStatus(Recruitment recruitment) {
