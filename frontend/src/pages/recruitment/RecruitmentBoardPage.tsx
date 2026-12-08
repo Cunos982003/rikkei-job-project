@@ -13,6 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../componen
 import { createPortal } from "react-dom";
 import { KanbanBoard } from "../../components/recruitment/KanbanBoard";
 import { BoardSidebar } from "../../components/recruitment/BoardSidebar";
+import { SlotDraftListEditor } from "../../features/hr-interviews/SlotDraftListEditor";
+import { ResponseDeadlineSelector } from "../../features/hr-interviews/ResponseDeadlineSelector";
 import { boardApi } from "../../api/endpoints/board.api";
 import { boardKeys } from "../../api/queryKeys";
 import { jobCandidatesApi } from "../../api/endpoints/jobCandidates.api";
@@ -22,8 +24,9 @@ import { offersApi } from "../../api/endpoints/offers.api";
 import { api } from "../../api/client";
 import { useAuthStore } from "../../store/useAuthStore";
 import type { BoardCard, BoardResponse, RecruitmentStatus } from "../../api/endpoints/board.api";
-import type { InterviewRoundResult } from "../../api/endpoints/recruitment.api";
+import type { InterviewRoundResult, InterviewRoundSummary } from "../../api/endpoints/recruitment.api";
 import type { JobSummaryItem } from "../../api/endpoints/jobCandidates.api";
+import type { SlotDraft, ResponseDeadlineMode } from "../../features/hr-interviews/interviewCalendarUtils";
 import { BOARD_COLUMNS, BOARD_COLUMN_LABELS, BOARD_COLUMN_COLORS } from "../../api/endpoints/board.api";
 import { toast } from "sonner";
 
@@ -65,7 +68,11 @@ export const RecruitmentBoardPage: React.FC = () => {
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [companies, setCompanies] = useState<Array<{ id: string; name: string }>>([]);
   const [activeStatusFilter, setActiveStatusFilter] = useState<RecruitmentStatus | "ALL">("ALL");
-  const [interviewRounds] = useState<Array<{ id: string; name: string }>>([]);
+
+  // Interview scheduling state
+  const [scheduleSlotDrafts, setScheduleSlotDrafts] = useState<SlotDraft[]>([]);
+  const [scheduleDeadlineMode, setScheduleDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
+  const [scheduleCustomDeadline, setScheduleCustomDeadline] = useState<string>("");
 
   // Sync selectedJobId with URL param
   useEffect(() => {
@@ -145,7 +152,6 @@ export const RecruitmentBoardPage: React.FC = () => {
   const [scheduleForm, setScheduleForm] = useState({
     roundName: "",
     interviewerEmail: "",
-    slots: [] as Array<{ startAt: string; endAt: string }>,
   });
 
   // Record result form state
@@ -175,8 +181,10 @@ export const RecruitmentBoardPage: React.FC = () => {
     setScheduleForm({
       roundName: "Vòng phỏng vấn 1",
       interviewerEmail: "",
-      slots: [{ startAt: "", endAt: "" }],
     });
+    setScheduleSlotDrafts([{ startAt: "", endAt: "" }]);
+    setScheduleDeadlineMode("NONE");
+    setScheduleCustomDeadline("");
   }, [selectedCard]);
 
   // Handle quick actions from Kanban card
@@ -200,6 +208,41 @@ export const RecruitmentBoardPage: React.FC = () => {
         break;
     }
   }, [handleScheduleInterview]);
+
+  // Handle record result - open dialog
+  const handleRecordResult = useCallback(() => {
+    if (!selectedCard) return;
+    setRecordResultDialogOpen(true);
+    // Reset form
+    setRecordResultForm({
+      roundId: "",
+      result: "PENDING",
+      score: "",
+      note: "",
+    });
+  }, [selectedCard]);
+
+  // Handle send offer - open dialog
+  const handleSendOffer = useCallback(() => {
+    if (!selectedCard) return;
+    setSendOfferDialogOpen(true);
+    // Reset form
+    setSendOfferForm({
+      position: "",
+      salary: "",
+      startDate: "",
+      workLocation: "",
+      responseDeadline: "",
+      note: "",
+      companyName: "",
+    });
+  }, [selectedCard]);
+
+  // Handle select round detail
+  const handleSelectRoundDetail = useCallback((round: InterviewRoundSummary) => {
+    console.log("Select round detail:", round);
+    // Could open a detailed view modal here
+  }, []);
 
   // Handle sidebar close
   const handleSidebarClose = useCallback(() => {
@@ -250,8 +293,8 @@ export const RecruitmentBoardPage: React.FC = () => {
     onSuccess: (response) => {
       const roundId = response.data.id;
       // Now propose slots for this round
-      if (scheduleForm.slots.length > 0) {
-        proposeSlotsMutation.mutate({ roundId, slots: scheduleForm.slots });
+      if (scheduleSlotDrafts.length > 0) {
+        proposeSlotsMutation.mutate({ roundId, slots: scheduleSlotDrafts });
       } else {
         // If no slots, just close dialog and refresh
         queryClient.invalidateQueries({ queryKey: boardKeys.detail(selectedJobId) });
@@ -266,7 +309,7 @@ export const RecruitmentBoardPage: React.FC = () => {
 
   // Propose interview slots
   const proposeSlotsMutation = useMutation({
-    mutationFn: ({ roundId, slots }: { roundId: string; slots: Array<{ startAt: string; endAt: string }> }) =>
+    mutationFn: ({ roundId, slots }: { roundId: string; slots: SlotDraft[] }) =>
       interviewsApi.proposeSlots(roundId, slots),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: boardKeys.detail(selectedJobId) });
@@ -277,6 +320,20 @@ export const RecruitmentBoardPage: React.FC = () => {
       console.error("Propose slots error:", error);
     },
   });
+
+  // Fetch interview rounds for the selected card
+  const { data: roundsData, isLoading: roundsLoading } = useQuery({
+    queryKey: ["recruitment", "rounds", selectedCard?.applicationId],
+    queryFn: async () => {
+      if (!selectedCard) return [];
+      const response = await recruitmentApi.getReviewDetails(selectedCard.applicationId);
+      return response.data.rounds || [];
+    },
+    enabled: !!selectedCard,
+    staleTime: 30000,
+  });
+
+  const rounds = roundsData || [];
 
   // Record interview result
   const recordResultMutation = useMutation({
@@ -650,6 +707,11 @@ export const RecruitmentBoardPage: React.FC = () => {
             onTransition={handleQuickTransition}
             onScheduleInterview={handleScheduleInterview}
             transitionMutation={transitionMutation}
+            rounds={rounds}
+            roundsLoading={roundsLoading}
+            onSelectRoundDetail={handleSelectRoundDetail}
+            onRecordResult={handleRecordResult}
+            onSendOffer={handleSendOffer}
           />
         )}
 
@@ -689,74 +751,19 @@ export const RecruitmentBoardPage: React.FC = () => {
               <Clock className="h-4 w-4 text-muted" />
               Khung giờ phỏng vấn
             </label>
-            <div className="space-y-3">
-              {scheduleForm.slots.map((slot, index) => (
-                <div key={index} className="flex flex-col gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200 sm:flex-row sm:items-center">
-                  <span className="text-sm font-medium text-muted w-8 text-center shrink-0">{index + 1}</span>
-                  <div className="flex-1 space-y-1.5 w-full">
-                    <label className="text-xs text-muted">Bắt đầu</label>
-                    <Input
-                      type="datetime-local"
-                      value={slot.startAt}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                        const newSlots = [...scheduleForm.slots];
-                        newSlots[index] = { ...newSlots[index], startAt: e.target.value };
-                        setScheduleForm({ ...scheduleForm, slots: newSlots });
-                      }}
-                      placeholder="Chọn ngày giờ bắt đầu"
-                      className="h-10 w-full"
-                    />
-                  </div>
-                  <span className="text-muted px-2 shrink-0 text-center">đến</span>
-                  <div className="flex-1 space-y-1.5 w-full">
-                    <label className="text-xs text-muted">Kết thúc</label>
-                    <Input
-                      type="datetime-local"
-                      value={slot.endAt}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                        const newSlots = [...scheduleForm.slots];
-                        newSlots[index] = { ...newSlots[index], endAt: e.target.value };
-                        setScheduleForm({ ...scheduleForm, slots: newSlots });
-                      }}
-                      placeholder="Chọn ngày giờ kết thúc"
-                      className="h-10 w-full"
-                    />
-                  </div>
-                  {scheduleForm.slots.length > 1 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        const newSlots = scheduleForm.slots.filter((_, i) => i !== index);
-                        setScheduleForm({ ...scheduleForm, slots: newSlots });
-                      }}
-                      className="h-10 text-muted hover:text-danger hover:bg-red-50 shrink-0"
-                      aria-label="Xóa khung giờ"
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-              ))}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setScheduleForm({ ...scheduleForm, slots: [...scheduleForm.slots, { startAt: "", endAt: "" }] })}
-                className="w-full justify-center"
-              >
-                <span className="flex items-center gap-1.5">
-                  <span className="h-4 w-4 border border-dashed rounded" />
-                  Thêm khung giờ khác
-                </span>
-              </Button>
-            </div>
-            <p className="text-xs text-muted flex items-center gap-1">
-              <Info className="h-3 w-3" />
-              Tối thiểu 1 khung giờ. Có thể thêm nhiều khung giờ để ứng viên lựa chọn.
-            </p>
+            <SlotDraftListEditor
+              slotDrafts={scheduleSlotDrafts}
+              minDateTime={new Date().toISOString().slice(0, 16)}
+              onChange={setScheduleSlotDrafts}
+            />
           </div>
+          <ResponseDeadlineSelector
+            mode={scheduleDeadlineMode}
+            onModeChange={setScheduleDeadlineMode}
+            customValue={scheduleCustomDeadline}
+            onCustomValueChange={setScheduleCustomDeadline}
+            minDateTime={new Date().toISOString().slice(0, 16)}
+          />
           <div className="flex justify-end gap-3 pt-4 border-t border-border">
             <Button variant="outline" onClick={() => setScheduleInterviewDialogOpen(false)} className="px-6 bg-white text-red-700 hover:bg-red-50 border-red-300">
               Hủy
@@ -769,7 +776,7 @@ export const RecruitmentBoardPage: React.FC = () => {
                   interviewerEmail: scheduleForm.interviewerEmail || undefined,
                 });
               }}
-              disabled={createRoundMutation.isPending || proposeSlotsMutation.isPending || !scheduleForm.roundName.trim() || scheduleForm.slots.some(s => !s.startAt || !s.endAt)}
+              disabled={createRoundMutation.isPending || proposeSlotsMutation.isPending || !scheduleForm.roundName.trim() || scheduleSlotDrafts.some(s => !s.startAt || !s.endAt)}
               className="px-6 bg-red-700 text-white hover:bg-red-800 border-red-700"
             >
               {createRoundMutation.isPending || proposeSlotsMutation.isPending ? (
@@ -800,18 +807,18 @@ export const RecruitmentBoardPage: React.FC = () => {
                 <SelectValue placeholder="Chọn vòng phỏng vấn" />
               </SelectTrigger>
               <SelectContent>
-                {interviewRounds.length === 0 ? (
+                {rounds.length === 0 ? (
                   <SelectItem value="" disabled>Không có vòng phỏng vấn nào</SelectItem>
                 ) : (
-                  interviewRounds.map((round) => (
+                  rounds.map((round) => (
                     <SelectItem key={round.id} value={round.id}>
-                      {round.name}
+                      Vòng {round.roundNo}: {round.name}
                     </SelectItem>
                   ))
                 )}
               </SelectContent>
             </Select>
-            {interviewRounds.length === 0 && (
+            {rounds.length === 0 && (
               <p className="text-xs text-muted">Chưa có vòng phỏng vấn nào cho đơn này</p>
             )}
           </div>

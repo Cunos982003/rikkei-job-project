@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
-import { X, User, Calendar, Star, FileText, ArrowRight, CheckCircle, AlertCircle, Download, Copy, Upload, Mail, History } from "lucide-react";
+import { X, User, Calendar, Star, FileText, ArrowRight, CheckCircle, AlertCircle, Download, Copy, Upload, Mail, History, Clock, Briefcase, Info } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { Card, CardHeader, CardTitle, CardContent } from "../ui/card";
 import { Button } from "../common/Button";
 import { Badge } from "../common/Badge";
 import { Input } from "../common/Input";
 import type { BoardCard, RecruitmentStatus } from "../../api/endpoints/board.api";
+import type { InterviewRoundSummary } from "../../api/endpoints/recruitment.api";
 import { BOARD_COLUMN_LABELS, BOARD_COLUMN_COLORS } from "../../api/endpoints/board.api";
 
 interface BoardSidebarProps {
@@ -21,6 +22,11 @@ interface BoardSidebarProps {
   transitionMutation: {
     isPending: boolean;
   };
+  rounds?: InterviewRoundSummary[];
+  roundsLoading?: boolean;
+  onSelectRoundDetail?: (round: InterviewRoundSummary) => void;
+  onRecordResult?: () => void;
+  onSendOffer?: () => void;
 }
 
 export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
@@ -33,6 +39,11 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
   onTransition,
   onScheduleInterview,
   transitionMutation,
+  rounds,
+  roundsLoading,
+  onSelectRoundDetail,
+  onRecordResult,
+  onSendOffer,
 }) {
   if (!isOpen || !card) return null;
 
@@ -354,6 +365,81 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
             </CardContent>
           </Card>
         )}
+
+        {/* VÒNG PHỎNG VẤN */}
+        {(rounds && rounds.length > 0) && (
+          <Card className="border border-border">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Clock className="h-4 w-4" />
+                VÒNG PHỎNG VẤN ({rounds.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 pt-0">
+              {roundsLoading ? (
+                <div className="flex items-center justify-center py-4">
+                  <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary" />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {rounds.map((round) => (
+                    <div
+                      key={round.id}
+                      className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors cursor-pointer"
+                      onClick={() => onSelectRoundDetail?.(round)}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="text-sm font-medium text-foreground">
+                              Vòng {round.roundNo}: {round.name}
+                            </span>
+                            <Badge variant="outline" className={cn(
+                              round.result === "PASS" && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                              round.result === "FAIL" && "bg-rose-50 text-rose-700 border-rose-200",
+                              round.result === "PENDING" && "bg-amber-50 text-amber-700 border-amber-200"
+                            )}>
+                              {round.result === "PASS" && "Đậu"}
+                              {round.result === "FAIL" && "Rớt"}
+                              {round.result === "PENDING" && "Đang chờ"}
+                            </Badge>
+                          </div>
+                          <div className="flex flex-wrap gap-3 text-xs text-muted">
+                            {round.interviewerEmail && (
+                              <span className="flex items-center gap-1">
+                                <User className="h-3 w-3" />
+                                {round.interviewerEmail}
+                              </span>
+                            )}
+                            {round.scheduledAt && (
+                              <span className="flex items-center gap-1">
+                                <Calendar className="h-3 w-3" />
+                                {new Date(round.scheduledAt).toLocaleDateString("vi-VN", {
+                                  day: "2-digit", month: "2-digit", year: "numeric",
+                                  hour: "2-digit", minute: "2-digit"
+                                })}
+                              </span>
+                            )}
+                            {round.score !== null && round.score !== undefined && (
+                              <span className="flex items-center gap-1">
+                                <Star className="h-3 w-3 text-amber-500" />
+                                {round.score}%
+                              </span>
+                            )}
+                          </div>
+                          {round.note && (
+                            <p className="text-xs text-slate-500 mt-1 line-clamp-1">{round.note}</p>
+                          )}
+                        </div>
+                        <Info className="h-4 w-4 text-muted shrink-0" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Footer - Fixed action buttons (no duplicate close button) */}
@@ -378,6 +464,26 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
               className="w-full sm:w-auto bg-red-700 text-white hover:bg-red-800 border-red-700"
             >
               Đặt lịch
+            </Button>
+          )}
+          {/* Ghi kết quả PV - for INTERVIEW */}
+          {(status === "INTERVIEW" && !isReadOnly && onRecordResult) && (
+            <Button
+              onClick={onRecordResult}
+              leftIcon={<FileText className="h-4 w-4" />}
+              className="w-full sm:w-auto bg-amber-700 text-white hover:bg-amber-800 border-amber-700"
+            >
+              Ghi kết quả PV
+            </Button>
+          )}
+          {/* Gửi Offer - for OFFER */}
+          {(status === "OFFER" && !isReadOnly && onSendOffer) && (
+            <Button
+              onClick={onSendOffer}
+              leftIcon={<Briefcase className="h-4 w-4" />}
+              className="w-full sm:w-auto bg-emerald-700 text-white hover:bg-emerald-800 border-emerald-700"
+            >
+              Gửi Offer
             </Button>
           )}
           {/* Chuyển bước - transition buttons based on availableTransitions - Red-brown color theme */}
