@@ -4,8 +4,10 @@ import com.example.ai_career_service.dto.ApiResponse;
 import com.example.ai_career_service.dto.recommendation.ProfileSkillResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Service;
@@ -20,10 +22,53 @@ import org.springframework.web.client.RestClient;
 public class CandidateContextService {
 
     private final RestClient profileClient;
+    private final String internalServiceToken;
 
+    public CandidateContextService(String profileServiceUrl) {
+        this(profileServiceUrl, "");
+    }
+
+    @Autowired
     public CandidateContextService(
-            @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl) {
-        this.profileClient = RestClient.builder().requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(profileServiceUrl).build();
+            @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
+            @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
+        this.profileClient = RestClient.builder()
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(profileServiceUrl)
+                .build();
+        this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
+    }
+
+    @SuppressWarnings("unchecked")
+    public Optional<String> fetchCandidateFullName(UUID userId) {
+        if (userId == null) {
+            return Optional.empty();
+        }
+        try {
+            RestClient.RequestHeadersSpec<?> spec = profileClient.get()
+                    .uri("/api/v1/profiles/me")
+                    .header("X-User-Id", userId.toString());
+            if (!internalServiceToken.isBlank()) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            Map<String, Object> profileRes = spec.retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+            if (profileRes != null && profileRes.get("data") instanceof Map<?, ?> data) {
+                Object rawName = data.get("fullName");
+                if (rawName == null) {
+                    rawName = data.get("name");
+                }
+                if (rawName != null) {
+                    String name = String.valueOf(rawName).trim();
+                    if (!name.isBlank() && !"null".equalsIgnoreCase(name)) {
+                        return Optional.of(name);
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Candidate fullName unavailable for user {}: {}", userId, ex.getMessage());
+        }
+        return Optional.empty();
     }
 
     @SuppressWarnings("unchecked")
@@ -31,9 +76,13 @@ public class CandidateContextService {
         StringBuilder summary = new StringBuilder();
 
         try {
-            Map<String, Object> profileRes = profileClient.get()
+            RestClient.RequestHeadersSpec<?> profileSpec = profileClient.get()
                     .uri("/api/v1/profiles/me")
-                    .header("X-User-Id", userId.toString())
+                    .header("X-User-Id", userId.toString());
+            if (!internalServiceToken.isBlank()) {
+                profileSpec = profileSpec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            Map<String, Object> profileRes = profileSpec
                     .retrieve()
                     .body(new ParameterizedTypeReference<Map<String, Object>>() {});
 
@@ -52,9 +101,13 @@ public class CandidateContextService {
         }
 
         try {
-            ApiResponse<List<ProfileSkillResponse>> skillsRes = profileClient.get()
+            RestClient.RequestHeadersSpec<?> skillsSpec = profileClient.get()
                     .uri("/api/v1/profiles/me/skills")
-                    .header("X-User-Id", userId.toString())
+                    .header("X-User-Id", userId.toString());
+            if (!internalServiceToken.isBlank()) {
+                skillsSpec = skillsSpec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            ApiResponse<List<ProfileSkillResponse>> skillsRes = skillsSpec
                     .retrieve()
                     .body(new ParameterizedTypeReference<ApiResponse<List<ProfileSkillResponse>>>() {});
 
