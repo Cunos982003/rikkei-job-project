@@ -107,3 +107,10 @@ scrape_configs:
         labels:
           service: "cadvisor"
           env: "prod"
+
+  - job_name: "node-exporter"
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          service: "vps-host"
+          env: "prod"
