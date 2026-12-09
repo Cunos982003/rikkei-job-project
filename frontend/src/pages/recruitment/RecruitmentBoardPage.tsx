@@ -23,7 +23,8 @@ import {
 import { boardApi } from "../../api/endpoints/board.api";
 import { boardKeys } from "../../api/queryKeys";
 import { jobCandidatesApi } from "../../api/endpoints/jobCandidates.api";
-import { interviewsApi, type InterviewSlotInput } from "../../api/endpoints/interviews.api";
+import { interviewsApi, type InterviewSlotInput, type CompanyInterviewItem } from "../../api/endpoints/interviews.api";
+import { InterviewDetailModal } from "../../features/hr-interviews/InterviewDetailModal";
 import { recruitmentApi } from "../../api/endpoints/recruitment.api";
 import { offersApi } from "../../api/endpoints/offers.api";
 import { api } from "../../api/client";
@@ -352,16 +353,46 @@ export const RecruitmentBoardPage: React.FC = () => {
   }, [selectedCard, selectedJob?.title]);
 
   // Handle select round detail
+  const [detailInterviewItem, setDetailInterviewItem] = useState<CompanyInterviewItem | null>(null);
+  const [fallbackRoundDetail, setFallbackRoundDetail] = useState<InterviewRoundSummary | null>(null);
+
   const handleSelectRoundDetail = useCallback((round: InterviewRoundSummary) => {
     if (!selectedCard) return;
-    setRecordResultForm({
-      roundId: round.id,
-      result: round.result || "PENDING",
-      score: round.score !== null && round.score !== undefined ? String(round.score) : "",
-      note: round.note || "",
-    });
-    setRecordResultDialogOpen(true);
-  }, [selectedCard]);
+    if (round.schedule) {
+      const schedule = round.schedule as typeof round.schedule & {
+        recordingStatus?: CompanyInterviewItem["recordingStatus"];
+        recordingDurationSeconds?: number | null;
+        recordingSizeBytes?: number | null;
+        recordedAt?: string | null;
+      };
+      setDetailInterviewItem({
+        scheduleId: schedule.id,
+        roundId: round.id,
+        recruitmentId: selectedCard.applicationId,
+        jobId: selectedJobId,
+        candidateId: selectedCard.candidateId,
+        candidateEmail: reviewDetails?.candidateEmail ?? selectedCard.candidateName,
+        roundNo: round.roundNo,
+        roundName: round.name,
+        interviewerEmail: round.interviewerEmail,
+        startAt: schedule.startAt,
+        endAt: schedule.endAt,
+        meetUrl: schedule.meetUrl,
+        status: schedule.status,
+        reminded24hAt: schedule.reminded24hAt,
+        reminded1hAt: schedule.reminded1hAt,
+        roundResult: round.result,
+        roundScore: round.score,
+        roundNote: round.note,
+        recordingStatus: schedule.recordingStatus,
+        recordingDurationSeconds: schedule.recordingDurationSeconds,
+        recordingSizeBytes: schedule.recordingSizeBytes,
+        recordedAt: schedule.recordedAt,
+      });
+    } else {
+      setFallbackRoundDetail(round);
+    }
+  }, [selectedCard, selectedJobId, reviewDetails?.candidateEmail]);
 
   // Handle sidebar close
   const handleSidebarClose = useCallback(() => {
@@ -955,6 +986,80 @@ export const RecruitmentBoardPage: React.FC = () => {
             onSendOffer={handleSendOffer}
           />
         )}
+
+        {detailInterviewItem && (
+          <InterviewDetailModal
+            item={detailInterviewItem}
+            onClose={() => setDetailInterviewItem(null)}
+            onOpenApplication={(recId) => {
+              setDetailInterviewItem(null);
+              navigate(`/hr/applications/${recId}`);
+            }}
+          />
+        )}
+
+        <Dialog
+          open={Boolean(fallbackRoundDetail)}
+          onOpenChange={(open) => {
+            if (!open) setFallbackRoundDetail(null);
+          }}
+        >
+          <DialogWrapper className="max-w-lg max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>
+                Chi tiết vòng phỏng vấn {fallbackRoundDetail ? `— Vòng ${fallbackRoundDetail.roundNo}` : ""}
+              </DialogTitle>
+            </DialogHeader>
+            {fallbackRoundDetail && (
+              <div className="p-4 space-y-3 text-sm">
+                <div>
+                  <span className="text-muted">Tên vòng: </span>
+                  <strong className="text-foreground">{fallbackRoundDetail.name}</strong>
+                </div>
+                <div>
+                  <span className="text-muted">Người phỏng vấn: </span>
+                  <strong className="text-foreground">
+                    {fallbackRoundDetail.interviewerEmail || "Chưa gán"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-muted">Kết quả: </span>
+                  <strong className="text-foreground">{fallbackRoundDetail.result}</strong>
+                  {fallbackRoundDetail.score !== null && fallbackRoundDetail.score !== undefined && (
+                    <span className="ml-2 text-foreground font-semibold">
+                      ({fallbackRoundDetail.score}/100 điểm)
+                    </span>
+                  )}
+                </div>
+                {fallbackRoundDetail.note && (
+                  <div>
+                    <span className="text-muted">Nhận xét: </span>
+                    <p className="mt-1 rounded-lg border border-border bg-surface p-2.5 text-xs text-foreground">
+                      {fallbackRoundDetail.note}
+                    </p>
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-3 border-t">
+                  <Button variant="outline" size="sm" onClick={() => setFallbackRoundDetail(null)}>
+                    Đóng
+                  </Button>
+                  {selectedCard && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        setFallbackRoundDetail(null);
+                        navigate(`/hr/applications/${selectedCard.applicationId}`);
+                      }}
+                    >
+                      Xem hồ sơ &amp; Chấm kết quả
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          </DialogWrapper>
+        </Dialog>
 
         {/* Schedule Interview Dialog */}
         <Dialog open={scheduleInterviewDialogOpen} onOpenChange={setScheduleInterviewDialogOpen}>
