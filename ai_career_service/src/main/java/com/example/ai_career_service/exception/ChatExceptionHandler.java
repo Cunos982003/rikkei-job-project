@@ -2,6 +2,8 @@ package com.example.ai_career_service.exception;
 
 import com.example.ai_career_service.dto.ApiResponse;
 import com.example.ai_career_service.dto.chat.AiQuotaResponse;
+import com.example.ai_career_service.metrics.AiMetrics;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -11,8 +13,18 @@ import org.springframework.web.server.ResponseStatusException;
 @RestControllerAdvice
 public class ChatExceptionHandler {
 
+    private AiMetrics aiMetrics;
+
+    @Autowired(required = false)
+    public void setAiMetrics(AiMetrics aiMetrics) {
+        this.aiMetrics = aiMetrics;
+    }
+
     @ExceptionHandler(QuotaExceededException.class)
     public ResponseEntity<ApiResponse<AiQuotaResponse>> handleQuotaExceeded(QuotaExceededException ex) {
+        if (aiMetrics != null) {
+            aiMetrics.recordQuotaExceeded();
+        }
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .body(ApiResponse.error(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), ex.getQuota()));
     }
