@@ -1,7 +1,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { X, User, Calendar, Star, FileText, CheckCircle, AlertCircle, Copy, Mail, History, Clock, Briefcase, Info, ExternalLink, Gift, Award } from "lucide-react";
+import { X, User, Calendar, Star, FileText, CheckCircle, AlertCircle, Copy, Mail, History, Clock, Briefcase, Info, ExternalLink, Gift, Award, ClipboardCheck, Film } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "../../utils/cn";
 import { Card, CardHeader, CardTitle, CardContent } from "../ui/card";
@@ -33,6 +33,8 @@ interface BoardSidebarProps {
   detailPath?: string;
   onViewCv?: () => void;
   onSelectRoundDetail?: (round: InterviewRoundSummary) => void;
+  onEvaluateRound?: (round: InterviewRoundSummary) => void;
+  onWatchRecording?: (round: InterviewRoundSummary) => void;
   onRecordResult?: () => void;
   onSendOffer?: () => void;
 }
@@ -55,6 +57,8 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
   detailPath,
   onViewCv,
   onSelectRoundDetail,
+  onEvaluateRound,
+  onWatchRecording,
   onRecordResult,
   onSendOffer,
 }) {
@@ -498,7 +502,12 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {rounds.map((round) => (
+                  {rounds.map((round) => {
+                    const isScored = round.result === "PASS" || round.result === "FAIL";
+                    const hasRecording =
+                      (round.schedule as { recordingStatus?: string } | null | undefined)
+                        ?.recordingStatus === "READY";
+                    return (
                     <div
                       key={round.id}
                       className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors cursor-pointer"
@@ -506,7 +515,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
                             <span className="text-sm font-medium text-foreground">
                               Vòng {round.roundNo}: {round.name}
                             </span>
@@ -515,10 +524,16 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                               round.result === "FAIL" && "bg-rose-50 text-rose-700 border-rose-200",
                               round.result === "PENDING" && "bg-amber-50 text-amber-700 border-amber-200"
                             )}>
-                              {round.result === "PASS" && "Đậu"}
-                              {round.result === "FAIL" && "Rớt"}
+                              {round.result === "PASS" && "Đạt (PASS)"}
+                              {round.result === "FAIL" && "Không đạt (FAIL)"}
                               {round.result === "PENDING" && "Đang chờ"}
                             </Badge>
+                            {round.score !== null && round.score !== undefined && (
+                              <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200">
+                                <Star className="h-3 w-3 mr-1 text-amber-500" />
+                                {round.score}/100
+                              </Badge>
+                            )}
                           </div>
                           <div className="flex flex-wrap gap-3 text-xs text-muted">
                             {round.interviewerEmail && (
@@ -536,21 +551,47 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                                 })}
                               </span>
                             )}
-                            {round.score !== null && round.score !== undefined && (
-                              <span className="flex items-center gap-1">
-                                <Star className="h-3 w-3 text-amber-500" />
-                                {round.score}%
-                              </span>
-                            )}
                           </div>
                           {round.note && (
                             <p className="text-xs text-slate-500 mt-1 line-clamp-1">{round.note}</p>
                           )}
+                          <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-slate-200/70">
+                            {onEvaluateRound && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={isScored ? "outline" : "primary"}
+                                disabled={isScored}
+                                leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onEvaluateRound(round);
+                                }}
+                              >
+                                {isScored ? "Đã chấm điểm" : "Chấm điểm"}
+                              </Button>
+                            )}
+                            {hasRecording && onWatchRecording && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                leftIcon={<Film className="h-3.5 w-3.5" />}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onWatchRecording(round);
+                                }}
+                              >
+                                Xem lại video
+                              </Button>
+                            )}
+                          </div>
                         </div>
                         <Info className="h-4 w-4 text-muted shrink-0" />
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               )}
             </CardContent>
