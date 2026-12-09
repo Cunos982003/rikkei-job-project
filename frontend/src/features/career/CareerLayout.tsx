@@ -22,7 +22,7 @@ export function CareerLayout() {
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id);
   const query = useRecommendations(limit, true);
-  const topJobsQuery = useRecommendations(limit, false);
+  const topJobsQuery = useRecommendations(20, false);
   const authenticated = Boolean(token && userId);
 
   // Tra cứu thông tin việc làm để bổ sung jobTitle và companyName khi cần

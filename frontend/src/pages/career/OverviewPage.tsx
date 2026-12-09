@@ -55,7 +55,7 @@ export function OverviewPage() {
               </CardHeader>
               <CardContent>
                 <Suspense fallback={<ChartLoading />}>
-                  <ScoreChart recommendations={recommendations} />
+                  <ScoreChart recommendations={topJobs.length > 0 ? topJobs : recommendations} />
                 </Suspense>
               </CardContent>
             </Card>
