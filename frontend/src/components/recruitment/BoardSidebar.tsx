@@ -504,7 +504,9 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                 <div className="space-y-2">
                   {rounds.map((round) => {
                     const isScored = round.result === "PASS" || round.result === "FAIL";
-                    const hasRecording = round.schedule?.recordingStatus === "READY";
+                    const hasRecording =
+                      (round.schedule as { recordingStatus?: string } | null | undefined)
+                        ?.recordingStatus === "READY";
                     return (
                     <div
                       key={round.id}
