@@ -168,6 +168,23 @@ class InterviewRoomSignalingHandlerTest {
                 "ROOM_STATE".equals(m.get("type")) && "WAITING".equals(m.get("status")));
     }
 
+    @Test
+    void secondHost_isRejectedWhenHostAlreadyInRoom() throws Exception {
+        UUID scheduleId = UUID.randomUUID();
+        UUID hostUserId = UUID.randomUUID();
+
+        WebSocketSession firstHost = mockSession("host-1", scheduleId, hostUserId, "HOST", "HR 1");
+        WebSocketSession secondHost = mockSession("host-2", scheduleId, hostUserId, "HOST", "HR 2");
+
+        handler.afterConnectionEstablished(firstHost);
+        handler.afterConnectionEstablished(secondHost);
+
+        assertThat(handler.getAdmittedCount(scheduleId)).isEqualTo(1);
+        assertThat(sentMessages(secondHost)).anyMatch(m -> "HOST_ALREADY_IN_ROOM".equals(m.get("type")));
+        verify(secondHost).close(any(CloseStatus.class));
+        verify(firstHost, never()).close(any());
+    }
+
     private WebSocketSession mockSession(
             String id,
             UUID scheduleId,
