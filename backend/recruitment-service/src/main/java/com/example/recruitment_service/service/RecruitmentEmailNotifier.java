@@ -27,6 +27,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.util.StringUtils;
 
+import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.integration.AuthHrClient;
 import com.example.recruitment_service.integration.NotificationClient;
@@ -169,6 +170,7 @@ public class RecruitmentEmailNotifier {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyCandidate(RecruitmentStatusChangedEvent event) {
         sendInAppCandidateNotification(event);
+        sendInAppHrWithdrawnNotification(event);
         if (!StringUtils.hasText(event.candidateEmail())) {
             log.error("No candidate email is recorded for recruitment {}", event.recruitmentId());
             return;
@@ -216,6 +218,34 @@ public class RecruitmentEmailNotifier {
                         "recruitmentId", event.recruitmentId().toString(),
                         "fromStatus", String.valueOf(event.fromStatus()),
                         "toStatus", String.valueOf(event.toStatus())));
+    }
+
+    private void sendInAppHrWithdrawnNotification(RecruitmentStatusChangedEvent event) {
+        if (event.toStatus() != RecruitmentStatus.WITHDRAWN
+                || notificationClient == null
+                || authHrClient == null
+                || event.companyId() == null) {
+            return;
+        }
+        String candidateDisplay = StringUtils.hasText(event.candidateEmail())
+                ? event.candidateEmail().trim()
+                : "Ứng viên";
+        Map<String, String> metadata = Map.of(
+                "kind", "APPLICATION_WITHDRAWN",
+                "recruitmentId", event.recruitmentId().toString(),
+                "fromStatus", String.valueOf(event.fromStatus()),
+                "toStatus", RecruitmentStatus.WITHDRAWN.name());
+        authHrClient.findActiveHrUserIdsByCompany(event.companyId()).stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .forEach(hrUserId -> notificationClient.sendNotification(
+                        hrUserId,
+                        "HR",
+                        "APPLICATION_STATUS_CHANGED",
+                        "Ứng viên đã rút hồ sơ ứng tuyển",
+                        candidateDisplay + " đã rút hồ sơ ứng tuyển.",
+                        "/hr/applications/" + event.recruitmentId(),
+                        metadata));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -327,7 +357,8 @@ public class RecruitmentEmailNotifier {
                     title,
                     body,
                     "/candidate/interviews",
-                    metadata);
+                    metadata,
+                    "interview-reminder:cand:" + event.scheduleId() + ":" + event.milestone());
         }
         if (authHrClient != null && event.companyId() != null) {
             authHrClient.findActiveHrUserIdsByCompany(event.companyId()).stream()
@@ -340,7 +371,8 @@ public class RecruitmentEmailNotifier {
                             title,
                             body,
                             "/hr/interviews",
-                            metadata));
+                            metadata,
+                            "interview-reminder:hr:" + event.scheduleId() + ":" + event.milestone() + ":" + hrUserId));
         }
     }
 
@@ -431,6 +463,7 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void notifyInterviewResult(InterviewResultReportedEvent event) {
+        sendInAppInterviewResultNotification(event);
         if (!StringUtils.hasText(event.candidateEmail())) {
             log.warn("No candidate email is recorded for interview result on round {}", event.roundId());
             return;
@@ -473,5 +506,35 @@ public class RecruitmentEmailNotifier {
         } catch (MailException exception) {
             log.error("Failed to send interview result email for round {}", event.roundId(), exception);
         }
+    }
+
+    private void sendInAppInterviewResultNotification(InterviewResultReportedEvent event) {
+        if (notificationClient == null
+                || event.candidateUserId() == null
+                || event.result() == null
+                || event.result() == InterviewRoundResult.PENDING) {
+            return;
+        }
+        String roundLabel = "Vòng " + (event.roundNo() != null ? event.roundNo() : "")
+                + (StringUtils.hasText(event.roundName()) ? " - " + event.roundName().trim() : "");
+        String scoreSuffix = event.score() != null ? " (Điểm: " + event.score() + "/100)" : "";
+        String title = event.result() == InterviewRoundResult.PASS
+                ? "Bạn đã vượt qua vòng phỏng vấn"
+                : "Cập nhật kết quả vòng phỏng vấn";
+        String body = event.result() == InterviewRoundResult.PASS
+                ? "Chúc mừng! Bạn đã đạt (PASS) " + roundLabel + scoreSuffix + "."
+                : "Kết quả " + roundLabel + " của bạn: Chưa đạt (FAIL)" + scoreSuffix + ".";
+        notificationClient.sendNotification(
+                event.candidateUserId(),
+                "CANDIDATE",
+                "APPLICATION_STATUS_CHANGED",
+                title,
+                body,
+                "/candidate/recruitments",
+                Map.of(
+                        "kind", "INTERVIEW_RESULT_UPDATED",
+                        "recruitmentId", event.recruitmentId().toString(),
+                        "roundId", event.roundId().toString(),
+                        "result", event.result().name()));
     }
 }

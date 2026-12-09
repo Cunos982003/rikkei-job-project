@@ -435,6 +435,19 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
           break;
         }
 
+        case "HOST_ALREADY_IN_ROOM": {
+          intentionalCloseRef.current = true;
+          closeAllPeerConnections();
+          const msg =
+            (data.message as string) ||
+            "Phòng phỏng vấn hiện đã có người phỏng vấn rồi.";
+          setStatusReason(msg);
+          setRoomPhase("rejected");
+          toast.error(msg);
+          ws.close();
+          break;
+        }
+
         case "ROOM_ENDED": {
           intentionalCloseRef.current = true;
           closeAllPeerConnections();

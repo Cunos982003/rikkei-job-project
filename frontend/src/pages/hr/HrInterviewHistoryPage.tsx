@@ -188,7 +188,7 @@ export function HrInterviewHistoryPage() {
   };
 
   return (
-    <div className="space-y-6 pb-12 dark:bg-slate-950 dark:text-slate-100">
+    <div className="space-y-6 pb-12">
       {/* Page Header */}
       <div className="border-b border-border pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>

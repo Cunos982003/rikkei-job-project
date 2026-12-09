@@ -23,5 +23,7 @@ public record CreateNotificationRequest(
 
         String actionUrl,
 
-        String metadata
+        String metadata,
+
+        String idempotencyKey
 ) {}
