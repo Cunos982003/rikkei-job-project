@@ -6,6 +6,7 @@ import com.example.ai_career_service.enums.AiLogStatus;
 import com.example.ai_career_service.exception.AiDisabledException;
 import com.example.ai_career_service.exception.PromptInjectionException;
 import com.example.ai_career_service.exception.QuotaExceededException;
+import com.example.ai_career_service.metrics.AiMetrics;
 import com.example.ai_career_service.model.AiConfig;
 import com.example.ai_career_service.model.AiLog;
 import com.example.ai_career_service.provider.AIProvider;
@@ -37,10 +38,16 @@ public class AiGatewayService {
     private final AIProviderRegistry providerRegistry;
     private final TransactionTemplate requiresNewTx;
     private CandidateContextService candidateContextService;
+    private AiMetrics aiMetrics;
 
     @Autowired(required = false)
     public void setCandidateContextService(CandidateContextService candidateContextService) {
         this.candidateContextService = candidateContextService;
+    }
+
+    @Autowired(required = false)
+    public void setAiMetrics(AiMetrics aiMetrics) {
+        this.aiMetrics = aiMetrics;
     }
 
     @Autowired
@@ -151,10 +158,15 @@ public class AiGatewayService {
                 resolvedMaxTokens,
                 timeoutSeconds);
 
+        String providerName = config.getProvider();
+        long providerStartNanos = System.nanoTime();
         try {
-            AIProvider provider = providerRegistry.get(config.getProvider());
+            AIProvider provider = providerRegistry.get(providerName);
             AiCallResult result = provider.execute(maskedSystem, maskedUser, options);
             long latencyMs = elapsedMs(startNanos);
+            if (aiMetrics != null) {
+                aiMetrics.recordRequestDuration(providerName, System.nanoTime() - providerStartNanos);
+            }
             saveLog(
                     userId,
                     feature,
@@ -171,6 +183,10 @@ public class AiGatewayService {
             return new AiExecutionOutcome(finalResult, quota);
         } catch (RuntimeException ex) {
             long latencyMs = elapsedMs(startNanos);
+            if (aiMetrics != null) {
+                aiMetrics.recordRequestDuration(providerName, System.nanoTime() - providerStartNanos);
+                aiMetrics.recordError(providerName, ex);
+            }
             saveLog(userId, feature, config, promptForLog, ex.getMessage(), 0, 0, latencyMs, AiLogStatus.ERROR);
             throw ex;
         }
