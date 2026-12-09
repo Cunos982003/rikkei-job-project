@@ -56,6 +56,12 @@ sum(rate(ai_sse_stream_total{outcome="aborted"}[5m]))
 / clamp_min(sum(rate(ai_sse_stream_total[5m])), 1)
 ```
 
+### Tỷ lệ ngắt kết nối SSE theo chế độ (`buddy` | `interview_practice`)
+```promql
+sum by (mode) (rate(ai_sse_stream_total{outcome="aborted"}[5m]))
+/ clamp_min(sum by (mode) (rate(ai_sse_stream_total[5m])), 1)
+```
+
 ### Kiểm tra nhanh khi test ngắn hạn (tổng tích lũy)
 ```promql
 sum(ai_sse_stream_total{outcome="aborted"})

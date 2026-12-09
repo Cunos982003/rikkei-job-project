@@ -40,9 +40,9 @@ public class AiMetrics {
         }
         for (String type : CONVERSATION_TYPES) {
             conversationCounterFor(type);
-        }
-        for (String outcome : SSE_OUTCOMES) {
-            sseStreamCounterFor(outcome);
+            for (String outcome : SSE_OUTCOMES) {
+                sseStreamCounterFor(outcome, type);
+            }
         }
         String today = LocalDate.now(DEFAULT_USAGE_ZONE).toString();
         for (String unit : USAGE_UNITS) {
@@ -83,11 +83,16 @@ public class AiMetrics {
     }
 
     public void recordSseStream(String outcome) {
+        recordSseStream(outcome, "buddy");
+    }
+
+    public void recordSseStream(String outcome, String mode) {
         if (meterRegistry == null) {
             return;
         }
         String normalizedOutcome = "aborted".equalsIgnoreCase(outcome) ? "aborted" : "completed";
-        sseStreamCounterFor(normalizedOutcome).increment();
+        String normalizedMode = "interview_practice".equalsIgnoreCase(mode) ? "interview_practice" : "buddy";
+        sseStreamCounterFor(normalizedOutcome, normalizedMode).increment();
     }
 
     public void recordUsage(LocalDate date, int tokensIn, int tokensOut) {
@@ -180,10 +185,11 @@ public class AiMetrics {
                 .register(meterRegistry);
     }
 
-    private Counter sseStreamCounterFor(String outcome) {
+    private Counter sseStreamCounterFor(String outcome, String mode) {
         return Counter.builder("ai.sse.stream")
-                .description("Total AI SSE streams by completion outcome")
+                .description("Total AI SSE streams by completion outcome and conversation mode")
                 .tag("outcome", outcome)
+                .tag("mode", mode)
                 .register(meterRegistry);
     }
 

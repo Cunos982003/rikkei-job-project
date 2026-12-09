@@ -213,16 +213,17 @@ public class ConversationService {
         String displayUserContent = content.isBlank() ? "(Hết thời gian 180s - tự động nộp bài)" : content;
 
         SseEmitter emitter = new SseEmitter(120_000L);
+        String streamMode = conversation.getMode() == ConversationMode.INTERVIEW ? "interview_practice" : "buddy";
         AtomicBoolean streamCompletedNormally = new AtomicBoolean(false);
         AtomicBoolean streamMetricRecorded = new AtomicBoolean(false);
         Runnable recordAborted = () -> {
             if (aiMetrics != null && streamMetricRecorded.compareAndSet(false, true)) {
-                aiMetrics.recordSseStream("aborted");
+                aiMetrics.recordSseStream("aborted", streamMode);
             }
         };
         Runnable recordCompleted = () -> {
             if (aiMetrics != null && streamMetricRecorded.compareAndSet(false, true)) {
-                aiMetrics.recordSseStream("completed");
+                aiMetrics.recordSseStream("completed", streamMode);
             }
         };
         emitter.onCompletion(() -> {
