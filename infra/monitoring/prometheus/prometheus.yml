@@ -100,3 +100,10 @@ scrape_configs:
         labels:
           service: "nginx"
           env: "prod"
+
+  - job_name: "cadvisor"
+    static_configs:
+      - targets: ["cadvisor:8080"]
+        labels:
+          service: "cadvisor"
+          env: "prod"
