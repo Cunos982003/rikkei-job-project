@@ -8,6 +8,7 @@ import com.example.ai_career_service.exception.AiDisabledException;
 import com.example.ai_career_service.integration.RecommendationDataSource;
 import com.example.ai_career_service.integration.RecommendationSnapshot;
 import com.example.ai_career_service.mapper.JobRecommendationMapper;
+import com.example.ai_career_service.metrics.AiMetrics;
 import com.example.ai_career_service.model.JobRecommendation;
 import com.example.ai_career_service.provider.AIProvider;
 import com.example.ai_career_service.repository.JobRecommendationRepository;
@@ -49,9 +50,21 @@ public class CareerService {
     private final JobRecommendationMapper recommendationMapper;
     private final Executor aiExecutor;
     private final AiGatewayService aiGatewayService;
+    private AiMetrics aiMetrics;
+    private AiConfigService aiConfigService;
 
     @Value("${app.ai.recommendation-timeout-seconds:10}")
     private long recommendationTimeoutSeconds = AI_TIMEOUT_SECONDS;
+
+    @Autowired(required = false)
+    public void setAiMetrics(AiMetrics aiMetrics) {
+        this.aiMetrics = aiMetrics;
+    }
+
+    @Autowired(required = false)
+    public void setAiConfigService(AiConfigService aiConfigService) {
+        this.aiConfigService = aiConfigService;
+    }
 
     @Autowired
     public CareerService(
@@ -138,6 +151,12 @@ public class CareerService {
                                     return AiDisabledException.DEFAULT_MESSAGE;
                                 }
                                 if (error != null || text == null || text.isBlank()) {
+                                    if (aiMetrics != null) {
+                                        String activeProvider = aiConfigService != null
+                                                ? aiConfigService.getCurrentConfig().getProvider()
+                                                : "mock";
+                                        aiMetrics.recordFallback(activeProvider);
+                                    }
                                     log.warn(
                                             "AI explanation unavailable for job {}; using data-based fallback",
                                             job.jobId(),
