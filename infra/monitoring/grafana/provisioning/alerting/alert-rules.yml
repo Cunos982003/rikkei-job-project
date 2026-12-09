@@ -1,0 +1,224 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: rikkei-vps-and-services
+    folder: Rikkei Jobs
+    interval: 1m
+    rules:
+      - uid: rikkei-alert-service-down
+        title: Service or Database Down
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: min by (service) (up)
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]
+        for: 1m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: "Service {{ $labels.service }} is DOWN"
+          description: "Prometheus scrape target {{ $labels.service }} has been unreachable for > 1 minute."
+        labels:
+          severity: critical
+
+      - uid: rikkei-alert-pg-redis-down
+        title: Postgres or Redis Unhealthy
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: min(pg_up) * min(redis_up)
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]
+        for: 1m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: "PostgreSQL or Redis health check failed"
+          description: "pg_up or redis_up returned 0 for > 1 minute."
+        labels:
+          severity: critical
+
+      - uid: rikkei-alert-vps-disk-high
+        title: VPS Root Disk Usage > 80%
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: max((1 - (node_filesystem_avail_bytes{mountpoint="/",fstype!="rootfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!="rootfs"})) * 100)
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [80]
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "VPS root disk usage exceeded 80%"
+          description: "Check Docker images, logs, uploads, and Prometheus/Loki storage."
+        labels:
+          severity: warning
+
+      - uid: rikkei-alert-vps-ram-high
+        title: VPS RAM Usage > 85%
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [85]
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "VPS RAM usage exceeded 85%"
+          description: "Available host memory is below 15%; risk of OOM kill."
+        labels:
+          severity: critical
+
+      - uid: rikkei-alert-http-5xx-high
+        title: HTTP 5xx Error Rate > 2%
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: sum by (service) (rate(http_server_requests_seconds_count{status=~"5.."}[5m])) / clamp_min(sum by (service) (rate(http_server_requests_seconds_count[5m])), 1) * 100
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [2]
+        for: 3m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "High 5xx error rate on {{ $labels.service }}"
+          description: "5xx rate has been above 2% for > 3 minutes."
+        labels:
+          severity: critical
+
+      - uid: rikkei-alert-hikari-pending
+        title: HikariCP Connection Pool Saturated
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: sum by (service) (hikaricp_connections_pending)
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 2m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "HikariCP pending connections > 0 on {{ $labels.service }}"
+          description: "Threads are waiting for PostgreSQL connections."
+        labels:
+          severity: warning
+
+      - uid: rikkei-alert-ai-fallback-high
+        title: AI Provider Fallback Rate > 10%
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: sum by (provider) (rate(ai_fallback_total[5m])) / clamp_min(sum by (provider) (rate(ai_request_seconds_count[5m])), 1) * 100
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [10]
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "AI fallback rate > 10% for provider {{ $labels.provider }}"
+          description: "Check AI provider API key, quota, or latency."
+        labels:
+          severity: warning
