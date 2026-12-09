@@ -85,20 +85,21 @@ class AiMetricsTest {
 
         assertThat(registry.find("ai.conversation").tag("type", "buddy").counter()).isNotNull();
         assertThat(registry.find("ai.conversation").tag("type", "interview_practice").counter()).isNotNull();
-        assertThat(registry.find("ai.sse.stream").tag("outcome", "completed").counter()).isNotNull();
-        assertThat(registry.find("ai.sse.stream").tag("outcome", "aborted").counter()).isNotNull();
+        assertThat(registry.find("ai.sse.stream").tag("outcome", "completed").tag("mode", "buddy").counter()).isNotNull();
+        assertThat(registry.find("ai.sse.stream").tag("outcome", "aborted").tag("mode", "interview_practice").counter()).isNotNull();
 
         metrics.recordConversation("buddy");
         metrics.recordConversation("interview_practice");
         metrics.recordConversation("interview_practice");
-        metrics.recordSseStream("completed");
-        metrics.recordSseStream("completed");
-        metrics.recordSseStream("aborted");
+        metrics.recordSseStream("completed", "buddy");
+        metrics.recordSseStream("completed", "interview_practice");
+        metrics.recordSseStream("aborted", "interview_practice");
 
         assertThat(registry.find("ai.conversation").tag("type", "buddy").counter().count()).isEqualTo(1.0);
         assertThat(registry.find("ai.conversation").tag("type", "interview_practice").counter().count()).isEqualTo(2.0);
-        assertThat(registry.find("ai.sse.stream").tag("outcome", "completed").counter().count()).isEqualTo(2.0);
-        assertThat(registry.find("ai.sse.stream").tag("outcome", "aborted").counter().count()).isEqualTo(1.0);
+        assertThat(registry.find("ai.sse.stream").tag("outcome", "completed").tag("mode", "buddy").counter().count()).isEqualTo(1.0);
+        assertThat(registry.find("ai.sse.stream").tag("outcome", "completed").tag("mode", "interview_practice").counter().count()).isEqualTo(1.0);
+        assertThat(registry.find("ai.sse.stream").tag("outcome", "aborted").tag("mode", "interview_practice").counter().count()).isEqualTo(1.0);
     }
 
     @Test
