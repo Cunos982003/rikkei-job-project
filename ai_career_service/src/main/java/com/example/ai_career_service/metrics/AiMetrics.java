@@ -6,6 +6,8 @@ import io.micrometer.core.instrument.Timer;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -21,6 +23,10 @@ public class AiMetrics {
 
     public static final Set<String> SUPPORTED_PROVIDERS = Set.of("openai", "gemini", "claude", "mock");
     private static final List<String> ORDERED_PROVIDERS = List.of("openai", "gemini", "claude", "mock");
+    private static final List<String> CONVERSATION_TYPES = List.of("buddy", "interview_practice");
+    private static final List<String> SSE_OUTCOMES = List.of("completed", "aborted");
+    private static final List<String> USAGE_UNITS = List.of("requests", "tokens_in", "tokens_out");
+    private static final ZoneId DEFAULT_USAGE_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final MeterRegistry meterRegistry;
 
@@ -32,6 +38,17 @@ public class AiMetrics {
             errorCounterFor(provider, "timeout");
             fallbackCounterFor(provider);
         }
+        for (String type : CONVERSATION_TYPES) {
+            conversationCounterFor(type);
+        }
+        for (String outcome : SSE_OUTCOMES) {
+            sseStreamCounterFor(outcome);
+        }
+        String today = LocalDate.now(DEFAULT_USAGE_ZONE).toString();
+        for (String unit : USAGE_UNITS) {
+            usageCounterFor(today, unit);
+        }
+        quotaExceededCounter();
     }
 
     public void recordRequestDuration(String provider, long durationNanos) {
@@ -55,6 +72,43 @@ public class AiMetrics {
             return;
         }
         fallbackCounterFor(normalizeProvider(provider)).increment();
+    }
+
+    public void recordConversation(String type) {
+        if (meterRegistry == null) {
+            return;
+        }
+        String normalizedType = "interview_practice".equalsIgnoreCase(type) ? "interview_practice" : "buddy";
+        conversationCounterFor(normalizedType).increment();
+    }
+
+    public void recordSseStream(String outcome) {
+        if (meterRegistry == null) {
+            return;
+        }
+        String normalizedOutcome = "aborted".equalsIgnoreCase(outcome) ? "aborted" : "completed";
+        sseStreamCounterFor(normalizedOutcome).increment();
+    }
+
+    public void recordUsage(LocalDate date, int tokensIn, int tokensOut) {
+        if (meterRegistry == null) {
+            return;
+        }
+        String day = (date != null ? date : LocalDate.now(DEFAULT_USAGE_ZONE)).toString();
+        usageCounterFor(day, "requests").increment();
+        if (tokensIn > 0) {
+            usageCounterFor(day, "tokens_in").increment(tokensIn);
+        }
+        if (tokensOut > 0) {
+            usageCounterFor(day, "tokens_out").increment(tokensOut);
+        }
+    }
+
+    public void recordQuotaExceeded() {
+        if (meterRegistry == null) {
+            return;
+        }
+        quotaExceededCounter().increment();
     }
 
     public static String normalizeProvider(String provider) {
@@ -116,6 +170,34 @@ public class AiMetrics {
         return Counter.builder("ai.fallback")
                 .description("Total AI requests that fell back to internal data")
                 .tag("provider", provider)
+                .register(meterRegistry);
+    }
+
+    private Counter conversationCounterFor(String type) {
+        return Counter.builder("ai.conversation")
+                .description("Total AI conversations created by type")
+                .tag("type", type)
+                .register(meterRegistry);
+    }
+
+    private Counter sseStreamCounterFor(String outcome) {
+        return Counter.builder("ai.sse.stream")
+                .description("Total AI SSE streams by completion outcome")
+                .tag("outcome", outcome)
+                .register(meterRegistry);
+    }
+
+    private Counter usageCounterFor(String date, String unit) {
+        return Counter.builder("ai.usage")
+                .description("Daily AI usage by unit (requests, tokens_in, tokens_out) without userId")
+                .tag("date", date)
+                .tag("unit", unit)
+                .register(meterRegistry);
+    }
+
+    private Counter quotaExceededCounter() {
+        return Counter.builder("ai.quota.exceeded")
+                .description("Total HTTP 429 responses due to exceeded AI daily quota")
                 .register(meterRegistry);
     }
 }

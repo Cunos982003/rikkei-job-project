@@ -7,6 +7,7 @@ import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
+import java.time.LocalDate;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
@@ -75,5 +76,52 @@ class AiMetricsTest {
         assertThat(AiMetrics.normalizeProvider(null)).isEqualTo("mock");
         assertThat(AiMetrics.normalizeProvider("unknown-llm")).isEqualTo("mock");
         assertThat(AiMetrics.normalizeProvider("  CLAUDE ")).isEqualTo("claude");
+    }
+
+    @Test
+    void recordsConversationTypesAndSseOutcomes() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        AiMetrics metrics = new AiMetrics(registry);
+
+        assertThat(registry.find("ai.conversation").tag("type", "buddy").counter()).isNotNull();
+        assertThat(registry.find("ai.conversation").tag("type", "interview_practice").counter()).isNotNull();
+        assertThat(registry.find("ai.sse.stream").tag("outcome", "completed").counter()).isNotNull();
+        assertThat(registry.find("ai.sse.stream").tag("outcome", "aborted").counter()).isNotNull();
+
+        metrics.recordConversation("buddy");
+        metrics.recordConversation("interview_practice");
+        metrics.recordConversation("interview_practice");
+        metrics.recordSseStream("completed");
+        metrics.recordSseStream("completed");
+        metrics.recordSseStream("aborted");
+
+        assertThat(registry.find("ai.conversation").tag("type", "buddy").counter().count()).isEqualTo(1.0);
+        assertThat(registry.find("ai.conversation").tag("type", "interview_practice").counter().count()).isEqualTo(2.0);
+        assertThat(registry.find("ai.sse.stream").tag("outcome", "completed").counter().count()).isEqualTo(2.0);
+        assertThat(registry.find("ai.sse.stream").tag("outcome", "aborted").counter().count()).isEqualTo(1.0);
+    }
+
+    @Test
+    void recordsDailyUsageWithoutUserIdAndQuotaExceeded() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        AiMetrics metrics = new AiMetrics(registry);
+        LocalDate day = LocalDate.of(2026, 12, 9);
+
+        metrics.recordUsage(day, 120, 340);
+        metrics.recordUsage(day, 30, 60);
+        metrics.recordQuotaExceeded();
+
+        Counter reqCounter = registry.find("ai.usage").tag("date", "2026-12-09").tag("unit", "requests").counter();
+        Counter inCounter = registry.find("ai.usage").tag("date", "2026-12-09").tag("unit", "tokens_in").counter();
+        Counter outCounter = registry.find("ai.usage").tag("date", "2026-12-09").tag("unit", "tokens_out").counter();
+        Counter quotaCounter = registry.find("ai.quota.exceeded").counter();
+
+        assertThat(reqCounter).isNotNull();
+        assertThat(reqCounter.count()).isEqualTo(2.0);
+        assertThat(reqCounter.getId().getTag("userId")).isNull();
+        assertThat(inCounter.count()).isEqualTo(150.0);
+        assertThat(outCounter.count()).isEqualTo(400.0);
+        assertThat(quotaCounter).isNotNull();
+        assertThat(quotaCounter.count()).isEqualTo(1.0);
     }
 }

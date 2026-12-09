@@ -14,6 +14,7 @@ import com.example.ai_career_service.enums.PracticeStatus;
 import com.example.ai_career_service.exception.AiDisabledException;
 import com.example.ai_career_service.exception.PromptInjectionException;
 import com.example.ai_career_service.exception.QuotaExceededException;
+import com.example.ai_career_service.metrics.AiMetrics;
 import com.example.ai_career_service.model.ChatConversation;
 import com.example.ai_career_service.model.ChatMessage;
 import com.example.ai_career_service.repository.ChatConversationRepository;
@@ -26,8 +27,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -96,6 +99,12 @@ public class ConversationService {
     private final CandidateContextService candidateContextService;
     private final InterviewPracticeService interviewPracticeService;
     private final AiGatewayService aiGatewayService;
+    private AiMetrics aiMetrics;
+
+    @Autowired(required = false)
+    public void setAiMetrics(AiMetrics aiMetrics) {
+        this.aiMetrics = aiMetrics;
+    }
     private final Executor aiExecutor;
 
     @Transactional
@@ -121,6 +130,9 @@ public class ConversationService {
 
             String openingContent = buildInterviewOpeningMessage(practice);
             saveMessage(conversation, MessageRole.ASSISTANT, openingContent);
+            if (aiMetrics != null) {
+                aiMetrics.recordConversation("interview_practice");
+            }
             return ConversationResponse.from(conversation);
         }
 
@@ -129,6 +141,9 @@ public class ConversationService {
                 : DEFAULT_CAREER_TITLE;
         conversation.setTitle(title);
         conversation = conversationRepository.save(conversation);
+        if (aiMetrics != null) {
+            aiMetrics.recordConversation("buddy");
+        }
         return ConversationResponse.from(conversation);
     }
 
@@ -198,6 +213,31 @@ public class ConversationService {
         String displayUserContent = content.isBlank() ? "(Hết thời gian 180s - tự động nộp bài)" : content;
 
         SseEmitter emitter = new SseEmitter(120_000L);
+        AtomicBoolean streamCompletedNormally = new AtomicBoolean(false);
+        AtomicBoolean streamMetricRecorded = new AtomicBoolean(false);
+        Runnable recordAborted = () -> {
+            if (aiMetrics != null && streamMetricRecorded.compareAndSet(false, true)) {
+                aiMetrics.recordSseStream("aborted");
+            }
+        };
+        Runnable recordCompleted = () -> {
+            if (aiMetrics != null && streamMetricRecorded.compareAndSet(false, true)) {
+                aiMetrics.recordSseStream("completed");
+            }
+        };
+        emitter.onCompletion(() -> {
+            if (streamCompletedNormally.get()) {
+                recordCompleted.run();
+            } else {
+                recordAborted.run();
+            }
+        });
+        emitter.onTimeout(() -> {
+            recordAborted.run();
+            emitter.complete();
+        });
+        emitter.onError(ex -> recordAborted.run());
+
         aiExecutor.execute(() -> {
             try {
                 String fullReply;
@@ -232,7 +272,9 @@ public class ConversationService {
                                 "assistantMessage", ChatMessageResponse.from(assistantMessage),
                                 "quota", quota
                         ), MediaType.APPLICATION_JSON));
+                streamCompletedNormally.set(true);
                 emitter.complete();
+                recordCompleted.run();
             } catch (QuotaExceededException | PromptInjectionException ex) {
                 log.info("AI request blocked while streaming conversation {}: {}", conversationId, ex.getMessage());
                 try {
@@ -241,12 +283,15 @@ public class ConversationService {
                             .data(Map.of("message", ex.getMessage()), MediaType.APPLICATION_JSON));
                 } catch (IOException ignored) {
                 }
+                recordAborted.run();
                 emitter.complete();
             } catch (IOException ex) {
                 log.debug("SSE client disconnected during streaming for conversation {}: {}", conversationId, ex.getMessage());
+                recordAborted.run();
                 emitter.complete();
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
+                recordAborted.run();
                 emitter.complete();
             } catch (ResponseStatusException ex) {
                 log.info("Interview/chat rejected while streaming conversation {}: {}", conversationId, ex.getReason());
@@ -256,6 +301,7 @@ public class ConversationService {
                             .data(Map.of("message", ex.getReason() != null ? ex.getReason() : "Yêu cầu không hợp lệ."), MediaType.APPLICATION_JSON));
                 } catch (IOException ignored) {
                 }
+                recordAborted.run();
                 emitter.complete();
             } catch (Exception ex) {
                 log.error("Error streaming message for conversation {}", conversationId, ex);
@@ -265,6 +311,7 @@ public class ConversationService {
                             .data(Map.of("message", "Không thể tạo phản hồi lúc này. Vui lòng thử lại."), MediaType.APPLICATION_JSON));
                 } catch (IOException ignored) {
                 }
+                recordAborted.run();
                 emitter.complete();
             }
         });

@@ -16,6 +16,8 @@ import com.example.ai_career_service.provider.AiExecutionOptions;
 import com.example.ai_career_service.repository.AiLogRepository;
 import com.example.ai_career_service.utils.AiPiiMasker;
 import com.example.ai_career_service.utils.PromptInjectionGuard;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -166,6 +168,7 @@ public class AiGatewayService {
             long latencyMs = elapsedMs(startNanos);
             if (aiMetrics != null) {
                 aiMetrics.recordRequestDuration(providerName, System.nanoTime() - providerStartNanos);
+                aiMetrics.recordUsage(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), result.tokensIn(), result.tokensOut());
             }
             saveLog(
                     userId,
