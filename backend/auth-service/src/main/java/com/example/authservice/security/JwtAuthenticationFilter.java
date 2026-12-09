@@ -8,8 +8,16 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -20,10 +28,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserRepository userRepository;
+    private final String internalServiceToken;
 
     public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, UserRepository userRepository) {
+        this(jwtTokenProvider, userRepository, "");
+    }
+
+    @Autowired
+    public JwtAuthenticationFilter(
+            JwtTokenProvider jwtTokenProvider,
+            UserRepository userRepository,
+            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.userRepository = userRepository;
+        this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
     @Override
@@ -72,7 +90,36 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }
 
+        if (SecurityContextHolder.getContext().getAuthentication() == null
+            && isValidInternalServiceCall(request)) {
+            UsernamePasswordAuthenticationToken internalAuth = new UsernamePasswordAuthenticationToken(
+                "internal-service",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_INTERNAL_SERVICE"))
+            );
+            SecurityContextHolder.getContext().setAuthentication(internalAuth);
+        }
+
         filterChain.doFilter(request, response);
+    }
+
+    private boolean isValidInternalServiceCall(HttpServletRequest request) {
+        if (!StringUtils.hasText(internalServiceToken) || !HttpMethod.GET.matches(request.getMethod())) {
+            return false;
+        }
+        String uri = request.getRequestURI();
+        if (!"/api/v1/auth/internal/hr-accounts".equals(uri)
+            && !"/api/v1/auth/internal/hr-accounts/count".equals(uri)) {
+            return false;
+        }
+        String providedToken = request.getHeader("X-Internal-Service-Token");
+        if (!StringUtils.hasText(providedToken)) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+            providedToken.trim().getBytes(StandardCharsets.UTF_8),
+            internalServiceToken.getBytes(StandardCharsets.UTF_8)
+        );
     }
 
     private boolean isPublicAuthPath(String uri) {

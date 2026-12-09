@@ -173,7 +173,13 @@ public class RecruitmentService {
             Recruitment persisted = recruitmentRepository.save(saved);
             recordStatus(persisted, candidate.id(), RecruitmentStatus.SUBMITTED, "Recruitment submitted");
             eventPublisher.publishEvent(new RecruitmentSubmittedEvent(
-                    persisted.getId(), jobId, job.companyId(), candidate.email(), job.hrEmails()));
+                    persisted.getId(),
+                    jobId,
+                    job.companyId(),
+                    candidate.id(),
+                    candidate.email(),
+                    job.companyName(),
+                    job.hrEmails()));
             return RecruitmentSummary.from(persisted);
         } catch (RuntimeException exception) {
             snapshotStorage.delete(saved.getId());
