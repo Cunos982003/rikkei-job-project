@@ -120,7 +120,6 @@ export function HrApplicationsPage() {
             type="button"
             onClick={() => {
               setStatusFilter(opt.value);
-              setPage(0);
             }}
             className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
               statusFilter === opt.value

@@ -234,14 +234,20 @@ function InterviewScheduleCard({
                 type="button"
                 onClick={() => onOpenSlotPeers(peers)}
                 title="Nhấn để xem danh sách ứng viên và trạng thái chấm điểm"
-                className="w-full inline-flex items-center justify-between gap-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 px-2.5 py-1 text-[10px] font-semibold text-amber-500 transition-colors cursor-pointer"
+                className={`w-full inline-flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-semibold transition-colors cursor-pointer ${
+                  scoredCount === sameSlotCount
+                    ? "bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/35 text-emerald-500"
+                    : "bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/35 text-amber-500"
+                }`}
               >
                 <span className="inline-flex items-center gap-1">
                   <Users className="h-3 w-3 shrink-0" />
                   {sameSlotCount} ứng viên cùng giờ
                 </span>
                 <span className="inline-flex items-center gap-1 text-[10px] opacity-90">
-                  {scoredCount}/{sameSlotCount} đã chấm
+                  {scoredCount === sameSlotCount
+                    ? `${scoredCount}/${sameSlotCount} đã chấm`
+                    : `Còn ${sameSlotCount - scoredCount} chưa chấm`}
                   <ChevronDown className="h-3 w-3 shrink-0" />
                 </span>
               </button>
