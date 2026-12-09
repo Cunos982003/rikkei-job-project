@@ -24,6 +24,8 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
 
     Optional<Notification> findByIdAndUserId(UUID id, String userId);
 
+    Optional<Notification> findByUserIdAndIdempotencyKey(String userId, String idempotencyKey);
+
     @Modifying
     @Query("UPDATE Notification n SET n.readAt = :now WHERE n.userId = :userId AND n.readAt IS NULL")
     int markAllAsRead(@Param("userId") String userId, @Param("now") OffsetDateTime now);

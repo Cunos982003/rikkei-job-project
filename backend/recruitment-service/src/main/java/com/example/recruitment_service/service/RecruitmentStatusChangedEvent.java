@@ -6,6 +6,7 @@ import com.example.recruitment_service.enums.RecruitmentStatus;
 
 public record RecruitmentStatusChangedEvent(
         UUID recruitmentId,
+        UUID companyId,
         UUID candidateUserId,
         String candidateEmail,
         RecruitmentStatus fromStatus,
@@ -15,6 +16,15 @@ public record RecruitmentStatusChangedEvent(
             String candidateEmail,
             RecruitmentStatus fromStatus,
             RecruitmentStatus toStatus) {
-        this(recruitmentId, null, candidateEmail, fromStatus, toStatus);
+        this(recruitmentId, null, null, candidateEmail, fromStatus, toStatus);
+    }
+
+    public RecruitmentStatusChangedEvent(
+            UUID recruitmentId,
+            UUID candidateUserId,
+            String candidateEmail,
+            RecruitmentStatus fromStatus,
+            RecruitmentStatus toStatus) {
+        this(recruitmentId, null, candidateUserId, candidateEmail, fromStatus, toStatus);
     }
 }

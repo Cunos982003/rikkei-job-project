@@ -353,6 +353,7 @@ public class OfferService {
 
         record.setConfirmedAt(clock.instant());
         EmploymentRecord saved = employmentRecordRepository.save(record);
+        notifyCandidateOnboardConfirmed(recruitment, offer);
         return EmploymentRecordResponse.from(saved);
     }
 
@@ -451,7 +452,8 @@ public class OfferService {
                     title,
                     body,
                     "/hr/applications/" + recruitment.getId(),
-                    metadata);
+                    metadata,
+                    "offer-status-hr:" + offer.getId() + ":" + status + ":" + hrUserId);
         }
     }
 
@@ -471,6 +473,27 @@ public class OfferService {
                 Map.of(
                         "offerId", offer.getId().toString(),
                         "recruitmentId", recruitment.getId().toString(),
-                        "status", "EXPIRED"));
+                        "status", "EXPIRED"),
+                "offer-status-expired:" + offer.getId());
+    }
+
+    private void notifyCandidateOnboardConfirmed(Recruitment recruitment, Offer offer) {
+        if (notificationClient == null || recruitment.getUser_id() == null) {
+            return;
+        }
+        String company = StringUtils.hasText(offer.getCompanyName()) ? offer.getCompanyName() : "Nhà tuyển dụng";
+        String position = StringUtils.hasText(offer.getPosition()) ? offer.getPosition() : "vị trí đã ứng tuyển";
+        notificationClient.sendNotification(
+                recruitment.getUser_id(),
+                "CANDIDATE",
+                "OFFER_STATUS_CHANGED",
+                "Chúc mừng! Bạn đã được xác nhận nhận việc",
+                company + " đã xác nhận bạn đã nhận việc cho vị trí " + position + ".",
+                "/candidate/offers",
+                Map.of(
+                        "offerId", offer.getId().toString(),
+                        "recruitmentId", recruitment.getId().toString(),
+                        "status", "ONBOARDED"),
+                "offer-onboarded:" + offer.getId());
     }
 }

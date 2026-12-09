@@ -1005,6 +1005,7 @@ public class InterviewScheduleService {
             schedule.setConfirmationStatus(InterviewConfirmationStatus.CONFIRMED);
             schedule.setConfirmedAt(now);
             scheduleRepository.save(schedule);
+            notifyHrAttendanceResponse(round, recruitment, schedule, true, roundLabel);
             return new InterviewConfirmationResponse(
                     schedule.getId(),
                     schedule.getConfirmationStatus(),
@@ -1030,6 +1031,7 @@ public class InterviewScheduleService {
                 "Bạn đã từ chối tham gia buổi phỏng vấn (" + roundLabel
                         + "). Đơn ứng tuyển đã chuyển sang trạng thái Từ chối.",
                 "INTERVIEW_CONFIRMATION_DECLINED");
+        notifyHrAttendanceResponse(round, recruitment, schedule, false, roundLabel);
 
         return new InterviewConfirmationResponse(
                 schedule.getId(),
@@ -1160,6 +1162,21 @@ public class InterviewScheduleService {
                             "kind", notificationKind,
                             "recruitmentId", recruitment.getId().toString(),
                             "scheduleId", schedule.getId().toString()));
+            if (!"INTERVIEW_CONFIRMATION_DECLINED".equals(notificationKind)) {
+                String candidateDisplay = StringUtils.hasText(recruitment.getCandidate_email())
+                        ? recruitment.getCandidate_email()
+                        : "Ứng viên";
+                String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
+                notifyHrAutoRejected(
+                        round,
+                        recruitment,
+                        schedule.getId(),
+                        notificationKind,
+                        "Đơn ứng tuyển tự động đóng do quá hạn xác nhận",
+                        candidateDisplay + " đã quá hạn xác nhận tham gia " + roundLabel
+                                + ". Lịch phỏng vấn và đơn ứng tuyển đã tự động đóng.",
+                        "auto-reject-confirm:" + schedule.getId());
+            }
         }
         return true;
     }
@@ -1309,6 +1326,19 @@ public class InterviewScheduleService {
                                 "recruitmentId", recruitment.getId().toString(),
                                 "roundId", round.getId().toString(),
                                 "expiredCount", String.valueOf(newExpiredCount)));
+                String candidateDisplay = StringUtils.hasText(recruitment.getCandidate_email())
+                        ? recruitment.getCandidate_email()
+                        : "Ứng viên";
+                notifyHrAutoRejected(
+                        round,
+                        recruitment,
+                        null,
+                        "INTERVIEW_INVITATION_AUTO_REJECTED",
+                        "Đơn ứng tuyển tự động đóng do quá hạn chọn lịch",
+                        candidateDisplay + " đã quá hạn chọn khung giờ phỏng vấn " + newExpiredCount + "/"
+                                + MAX_EXPIRATIONS_BEFORE_AUTO_REJECT + " lần (" + roundLabel
+                                + "). Đơn ứng tuyển đã tự động đóng.",
+                        "auto-reject-slot:" + round.getId() + ":" + newExpiredCount);
             }
             return true;
         }
@@ -1421,6 +1451,86 @@ public class InterviewScheduleService {
                     body,
                     "/hr/interviews",
                     metadata);
+        }
+    }
+
+    private void notifyHrAttendanceResponse(
+            InterviewRound round,
+            Recruitment recruitment,
+            InterviewSchedule schedule,
+            boolean confirmed,
+            String roundLabel) {
+        if (notificationClient == null || round == null || recruitment == null || schedule == null) {
+            return;
+        }
+        List<UUID> hrUserIds = resolveHrUserIds(round, recruitment);
+        if (hrUserIds.isEmpty()) {
+            return;
+        }
+        String candidateDisplay = StringUtils.hasText(recruitment.getCandidate_email())
+                ? recruitment.getCandidate_email()
+                : "Ứng viên";
+        String title = confirmed
+                ? "Ứng viên xác nhận tham gia phỏng vấn"
+                : "Ứng viên từ chối tham gia phỏng vấn";
+        String body = confirmed
+                ? candidateDisplay + " đã xác nhận tham gia " + roundLabel + "."
+                : candidateDisplay + " đã từ chối tham gia " + roundLabel + ". Đơn ứng tuyển đã tự động đóng.";
+        String kind = confirmed ? "INTERVIEW_ATTENDANCE_CONFIRMED" : "INTERVIEW_ATTENDANCE_DECLINED";
+        String keyPrefix = "interview-attendance:" + (confirmed ? "CONFIRM:" : "DECLINE:") + schedule.getId() + ":";
+        Map<String, String> metadata = Map.of(
+                "kind", kind,
+                "scheduleId", schedule.getId().toString(),
+                "roundId", round.getId().toString(),
+                "recruitmentId", recruitment.getId().toString());
+        for (UUID hrUserId : hrUserIds) {
+            notificationClient.sendNotification(
+                    hrUserId,
+                    "HR",
+                    "INTERVIEW_SCHEDULED",
+                    title,
+                    body,
+                    "/hr/interviews",
+                    metadata,
+                    keyPrefix + hrUserId);
+        }
+    }
+
+    private void notifyHrAutoRejected(
+            InterviewRound round,
+            Recruitment recruitment,
+            UUID scheduleId,
+            String kind,
+            String title,
+            String body,
+            String idempotencyPrefix) {
+        if (notificationClient == null || round == null || recruitment == null) {
+            return;
+        }
+        List<UUID> hrUserIds = resolveHrUserIds(round, recruitment);
+        if (hrUserIds.isEmpty()) {
+            return;
+        }
+        Map<String, String> metadata = scheduleId != null
+                ? Map.of(
+                        "kind", kind,
+                        "recruitmentId", recruitment.getId().toString(),
+                        "roundId", round.getId().toString(),
+                        "scheduleId", scheduleId.toString())
+                : Map.of(
+                        "kind", kind,
+                        "recruitmentId", recruitment.getId().toString(),
+                        "roundId", round.getId().toString());
+        for (UUID hrUserId : hrUserIds) {
+            notificationClient.sendNotification(
+                    hrUserId,
+                    "HR",
+                    "APPLICATION_STATUS_CHANGED",
+                    title,
+                    body,
+                    "/hr/applications/" + recruitment.getId(),
+                    metadata,
+                    idempotencyPrefix + ":" + hrUserId);
         }
     }
 

@@ -5,8 +5,9 @@ import com.example.notificationservice.dto.CreateNotificationRequest;
 import com.example.notificationservice.dto.NotificationDto;
 import com.example.notificationservice.entity.Notification;
 import com.example.notificationservice.repository.NotificationRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -19,10 +20,22 @@ import java.util.UUID;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class NotificationService {
 
     private final NotificationRepository notificationRepository;
+    private final NotificationSseService notificationSseService;
+
+    public NotificationService(NotificationRepository notificationRepository) {
+        this(notificationRepository, null);
+    }
+
+    @Autowired
+    public NotificationService(
+            NotificationRepository notificationRepository,
+            NotificationSseService notificationSseService) {
+        this.notificationRepository = notificationRepository;
+        this.notificationSseService = notificationSseService;
+    }
 
     @Transactional(readOnly = true)
     public PageResponse<NotificationDto> getMyNotifications(String userId, boolean unreadOnly, int page, int size) {
@@ -73,6 +86,15 @@ public class NotificationService {
 
     @Transactional
     public NotificationDto createNotification(CreateNotificationRequest request) {
+        String normalizedKey = normalizeIdempotencyKey(request.idempotencyKey());
+        if (normalizedKey != null) {
+            var existing = notificationRepository.findByUserIdAndIdempotencyKey(request.userId(), normalizedKey);
+            if (existing.isPresent()) {
+                log.debug("Bỏ qua thông báo trùng idempotencyKey={} cho user={}", normalizedKey, request.userId());
+                return NotificationDto.from(existing.get());
+            }
+        }
+
         Notification notification = Notification.builder()
                 .userId(request.userId())
                 .recipientRole(request.recipientRole())
@@ -81,10 +103,34 @@ public class NotificationService {
                 .body(request.body())
                 .actionUrl(request.actionUrl())
                 .metadata(request.metadata())
+                .idempotencyKey(normalizedKey)
                 .build();
 
-        notification = notificationRepository.save(notification);
+        try {
+            notification = notificationRepository.saveAndFlush(notification);
+        } catch (DataIntegrityViolationException ex) {
+            if (normalizedKey != null) {
+                var existing = notificationRepository.findByUserIdAndIdempotencyKey(request.userId(), normalizedKey);
+                if (existing.isPresent()) {
+                    return NotificationDto.from(existing.get());
+                }
+            }
+            throw ex;
+        }
+
         log.info("Đã tạo thông báo mới [type={}, user={}]", request.type(), request.userId());
-        return NotificationDto.from(notification);
+        NotificationDto dto = NotificationDto.from(notification);
+        if (notificationSseService != null) {
+            notificationSseService.sendNotificationEvent(notification.getUserId(), dto);
+        }
+        return dto;
+    }
+
+    private String normalizeIdempotencyKey(String key) {
+        if (key == null) {
+            return null;
+        }
+        String trimmed = key.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }
