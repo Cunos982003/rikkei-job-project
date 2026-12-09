@@ -76,6 +76,7 @@ public class RecruitmentEmailNotifier {
                 : List.of();
 
         sendInAppHrNotifications(event, activeHrAccounts);
+        sendInAppCandidateSubmittedNotification(event);
 
         Set<String> recipientSet = new LinkedHashSet<>();
         if (event.hrEmails() != null) {
@@ -143,6 +144,26 @@ public class RecruitmentEmailNotifier {
                         body,
                         actionUrl,
                         metadata));
+    }
+
+    private void sendInAppCandidateSubmittedNotification(RecruitmentSubmittedEvent event) {
+        if (notificationClient == null || event.candidateUserId() == null) {
+            return;
+        }
+        String companySuffix = StringUtils.hasText(event.companyName())
+                ? " tới " + event.companyName().trim()
+                : "";
+        notificationClient.sendNotification(
+                event.candidateUserId(),
+                "CANDIDATE",
+                "APPLICATION_SUBMITTED",
+                "Đã nộp hồ sơ ứng tuyển thành công",
+                "Hồ sơ ứng tuyển của bạn" + companySuffix + " đã được ghi nhận và gửi tới nhà tuyển dụng.",
+                "/candidate/recruitments",
+                Map.of(
+                        "kind", "APPLICATION_SUBMITTED",
+                        "recruitmentId", event.recruitmentId().toString(),
+                        "jobId", event.jobId().toString()));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)

@@ -45,7 +45,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.internal-service-token=test-internal-token")
 class HrAccountAdminIntegrationTest {
 
     @Autowired
@@ -540,6 +540,40 @@ class HrAccountAdminIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + newHrJwt))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.email", is("tokenrevoked@company.com")));
+    }
+
+    @Test
+    @DisplayName("GET /internal/hr-accounts accepts X-Internal-Service-Token for service lookup while mutating endpoints still require STAFF/ADMIN")
+    void listHrAccounts_acceptsInternalServiceTokenOnlyForReadEndpoints() throws Exception {
+        UUID companyId = UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/auth/internal/hr-accounts")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        new CreateHrAccountAdminRequest("hrlookup@company.com", "HR Lookup", companyId))))
+            .andExpect(status().isCreated());
+
+        // Valid internal token on GET -> 200 OK
+        mockMvc.perform(get("/api/v1/auth/internal/hr-accounts")
+                .param("companyId", companyId.toString())
+                .header("X-Internal-Service-Token", "test-internal-token"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data", hasSize(1)))
+            .andExpect(jsonPath("$.data[0].email", is("hrlookup@company.com")));
+
+        // Invalid internal token -> rejected
+        mockMvc.perform(get("/api/v1/auth/internal/hr-accounts")
+                .param("companyId", companyId.toString())
+                .header("X-Internal-Service-Token", "wrong-token"))
+            .andExpect(status().isUnauthorized());
+
+        // Valid internal token on POST -> still forbidden/unauthorized
+        mockMvc.perform(post("/api/v1/auth/internal/hr-accounts")
+                .header("X-Internal-Service-Token", "test-internal-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        new CreateHrAccountAdminRequest("blocked@company.com", "Blocked", companyId))))
+            .andExpect(status().isUnauthorized());
     }
 
     private String sha256(String input) throws Exception {
