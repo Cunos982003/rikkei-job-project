@@ -81,7 +81,10 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
                     .accept(MediaType.APPLICATION_JSON);
 
             if (!internalServiceToken.isBlank()) {
-                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+                spec = spec
+                        .header("X-Internal-Service-Token", internalServiceToken)
+                        .header("X-User-Id", candidateUserId.toString())
+                        .header("X-User-Role", "CANDIDATE");
             }
 
             String authHeader = getAuthorizationHeader();
@@ -97,6 +100,7 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
                         if (statusCode == 404) {
                             throw new ResourceNotFoundException("Không tìm thấy hồ sơ ứng viên");
                         }
+                        log.warn("profile-service returned HTTP {} for userId={}", statusCode, candidateUserId);
                         throw new BadGatewayException("Dịch vụ hồ sơ ứng viên tạm thời không khả dụng");
                     })
                     .body(String.class);
@@ -147,7 +151,10 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
                     .accept(MediaType.APPLICATION_JSON);
 
             if (!internalServiceToken.isBlank()) {
-                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+                spec = spec
+                        .header("X-Internal-Service-Token", internalServiceToken)
+                        .header("X-User-Id", "job-service")
+                        .header("X-User-Role", "STAFF");
             }
 
             String authHeader = getAuthorizationHeader();
@@ -184,7 +191,10 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
                     .accept(MediaType.APPLICATION_JSON);
 
             if (!internalServiceToken.isBlank()) {
-                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+                spec = spec
+                        .header("X-Internal-Service-Token", internalServiceToken)
+                        .header("X-User-Id", "job-service")
+                        .header("X-User-Role", "STAFF");
             }
 
             String authHeader = getAuthorizationHeader();
