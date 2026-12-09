@@ -112,7 +112,7 @@ public class CareerService {
             ScoredJob scoredJob = jobs.get(index);
             RecommendationSnapshot.EligibleJob job = scoredJob.job();
             RecommendationPrompt prompt = RecommendationExplanation.createPrompt(snapshot, job);
-            boolean aiExplanation = index < AI_EXPLANATION_LIMIT;
+            boolean aiExplanation = jobs.size() <= AI_EXPLANATION_LIMIT;
             String inputHash = inputHash(snapshot, job, aiExplanation);
             var existingOpt = repository.findByUserIdAndJobId(userId, job.jobId());
             boolean cacheValid = existingOpt

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { BriefcaseBusiness, RefreshCw, Search } from 'lucide-react'
-import { useMemo } from 'react'
+import { BriefcaseBusiness, ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { Badge } from '../../components/common/Badge'
@@ -12,24 +12,47 @@ import { useCareerData } from '../../features/career/careerUtils'
 
 const searchSchema = z.object({ search: z.string() })
 type SearchForm = z.infer<typeof searchSchema>
+const PAGE_SIZE = 10
+const AI_EXPLANATION_LIMIT = 5
 
 export function RecommendationsPage() {
   const { recommendations, isLoading, isSuccess, refetch } = useCareerData()
+  const [page, setPage] = useState(1)
   const { register, control } = useForm<SearchForm>({
     resolver: zodResolver(searchSchema),
     defaultValues: { search: '' },
   })
   const search = useWatch({ control, name: 'search', defaultValue: '' })
+  const showAiExplanation = recommendations.length <= AI_EXPLANATION_LIMIT
+
   const filtered = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase('vi')
     if (!needle) return recommendations
     return recommendations.filter((item) =>
-      [item.jobId, item.jobTitle || '', item.companyName || '', item.explanation, ...item.skillGaps.map((skill) => skill.skillName)]
+      [
+        item.jobTitle || '',
+        item.companyName || '',
+        showAiExplanation ? item.explanation : '',
+        ...item.skillGaps.map((skill) => skill.skillName),
+      ]
         .join(' ')
         .toLocaleLowerCase('vi')
         .includes(needle),
     )
-  }, [recommendations, search])
+  }, [recommendations, search, showAiExplanation])
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, recommendations.length])
+
+  const showPagination = filtered.length >= PAGE_SIZE
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const pagedItems = useMemo(() => {
+    if (!showPagination) return filtered
+    const start = (currentPage - 1) * PAGE_SIZE
+    return filtered.slice(start, start + PAGE_SIZE)
+  }, [filtered, showPagination, currentPage])
 
   return (
     <>
@@ -76,7 +99,49 @@ export function RecommendationsPage() {
           <p className="mb-3 text-xs text-slate-500">
             {search.trim() ? `${filtered.length} kết quả phù hợp` : 'Ưu tiên vị trí có mức độ phù hợp cao'}
           </p>
-          <DataPanel><RecommendationList items={filtered} /></DataPanel>
+          <DataPanel>
+            <RecommendationList items={pagedItems} showAiExplanation={showAiExplanation} />
+          </DataPanel>
+          {showPagination && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-xs">
+              <span className="text-slate-500">
+                Trang <span className="font-semibold text-slate-900">{currentPage}</span> / {totalPages} · {filtered.length} gợi ý
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                  disabled={currentPage <= 1}
+                  leftIcon={<ChevronLeft size={14} />}
+                >
+                  Trước
+                </Button>
+                {Array.from({ length: totalPages }, (_, index) => index + 1).map((pageNumber) => (
+                  <Button
+                    key={pageNumber}
+                    type="button"
+                    variant={pageNumber === currentPage ? 'primary' : 'outline'}
+                    size="sm"
+                    onClick={() => setPage(pageNumber)}
+                  >
+                    {pageNumber}
+                  </Button>
+                ))}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+                  disabled={currentPage >= totalPages}
+                  rightIcon={<ChevronRight size={14} />}
+                >
+                  Sau
+                </Button>
+              </div>
+            </div>
+          )}
         </>
       )}
     </>
