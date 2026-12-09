@@ -404,6 +404,22 @@ services:
       - frontend
     restart: unless-stopped
 
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    privileged: true
+    devices:
+      - /dev/kmsg:/dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    command:
+      - "--housekeeping_interval=15s"
+      - "--docker_only=true"
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v3.2.1
     volumes:
@@ -418,6 +434,7 @@ services:
       - postgres-exporter
       - redis-exporter
       - nginx-exporter
+      - cadvisor
     restart: unless-stopped
 
   loki:
