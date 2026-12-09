@@ -65,9 +65,26 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
                 session,
                 Instant.now());
 
+        boolean hostAlreadyPresent = false;
         boolean autoAdmit;
         synchronized (room) {
-            autoAdmit = ROLE_HOST.equals(roleInRoom);
+            if (ROLE_HOST.equals(roleInRoom)) {
+                hostAlreadyPresent = room.admittedParticipants.values().stream()
+                        .anyMatch(p -> ROLE_HOST.equals(p.roleInRoom));
+            }
+            autoAdmit = ROLE_HOST.equals(roleInRoom) && !hostAlreadyPresent;
+        }
+
+        if (hostAlreadyPresent) {
+            sendToSession(session, Map.of(
+                    "type", "HOST_ALREADY_IN_ROOM",
+                    "message", "Phòng phỏng vấn hiện đã có người phỏng vấn rồi."));
+            try {
+                session.close(new CloseStatus(4009, "Đã có người phỏng vấn trong phòng"));
+            } catch (IOException ignored) {
+                // ignore
+            }
+            return;
         }
 
         if (autoAdmit) {
