@@ -259,13 +259,15 @@ function InterviewScheduleCard({
           onClick={() =>
             sameSlotCount > 1 ? onOpenSlotPeers(peers) : onSelectDetail(item)
           }
-          className="min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-background hover:bg-border-subtle border border-border text-[11px] font-medium text-foreground transition-colors cursor-pointer whitespace-nowrap"
+          className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-background hover:bg-border-subtle border border-border text-[11px] font-medium text-foreground transition-colors cursor-pointer whitespace-nowrap ${
+            scheduledPeer && sameSlotCount === 1 ? "" : "col-span-2"
+          }`}
         >
           <Info className="h-3 w-3 shrink-0 text-muted" />
           <span>{sameSlotCount > 1 ? "DS ứng viên" : "Chi tiết"}</span>
         </button>
 
-        {scheduledPeer && sameSlotCount === 1 ? (
+        {scheduledPeer && sameSlotCount === 1 && (
           <MeetRoomLink
             meetUrl={scheduledPeer.meetUrl}
             scheduleId={scheduledPeer.scheduleId}
@@ -275,43 +277,6 @@ function InterviewScheduleCard({
             <Video className="h-3 w-3 shrink-0" />
             <span>Rikkei Meet</span>
           </MeetRoomLink>
-        ) : peers.some((p) => p.status === "DONE") ? (
-          <button
-            type="button"
-            disabled={pendingScoreCount === 0}
-            onClick={() =>
-              sameSlotCount > 1 ? onOpenSlotPeers(peers) : onEvaluate(item)
-            }
-            title={
-              pendingScoreCount === 0
-                ? "Buổi phỏng vấn đã được chấm điểm"
-                : "Chấm điểm kết quả phỏng vấn"
-            }
-            className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap ${
-              pendingScoreCount > 0
-                ? "bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-500 cursor-pointer"
-                : "bg-emerald-500/10 border-emerald-500/30 text-emerald-500 cursor-not-allowed opacity-80"
-            }`}
-          >
-            <ClipboardCheck className="h-3 w-3 shrink-0" />
-            <span>
-              {pendingScoreCount === 0
-                ? "Đã chấm điểm"
-                : sameSlotCount > 1
-                ? `Chấm (${pendingScoreCount})`
-                : "Chấm điểm"}
-            </span>
-          </button>
-        ) : (
-          <span
-            className={`min-w-0 inline-flex items-center justify-center px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap ${
-              item.status === "SCHEDULED"
-                ? "bg-background border-border text-muted"
-                : statusMeta.actionClass
-            }`}
-          >
-            {item.status === "SCHEDULED" ? "Chờ link Meet" : statusMeta.actionLabel}
-          </span>
         )}
       </div>
     </article>
