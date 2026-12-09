@@ -5,14 +5,17 @@ import com.example.notificationservice.common.PageResponse;
 import com.example.notificationservice.dto.CreateNotificationRequest;
 import com.example.notificationservice.dto.NotificationDto;
 import com.example.notificationservice.service.NotificationService;
+import com.example.notificationservice.service.NotificationSseService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -26,6 +29,7 @@ import java.util.UUID;
 public class NotificationController {
 
     private final NotificationService notificationService;
+    private final NotificationSseService notificationSseService;
 
     @Value("${app.internal-service-token:}")
     private String internalServiceToken;
@@ -56,6 +60,13 @@ public class NotificationController {
         String effectiveUserId = resolveUserId(userId);
         Map<String, Object> countData = notificationService.getUnreadCount(effectiveUserId);
         return ResponseEntity.ok(ApiResponse.success("Lấy số lượng thông báo chưa đọc thành công", countData));
+    }
+
+    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamNotifications(
+            @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        String effectiveUserId = resolveUserId(userId);
+        return notificationSseService.subscribe(effectiveUserId);
     }
 
     @PutMapping("/{id}/read")

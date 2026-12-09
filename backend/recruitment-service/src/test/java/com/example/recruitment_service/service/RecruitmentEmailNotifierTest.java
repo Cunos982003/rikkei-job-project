@@ -21,6 +21,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.integration.AuthHrClient;
 import com.example.recruitment_service.integration.NotificationClient;
@@ -133,5 +134,79 @@ class RecruitmentEmailNotifierTest {
                         "kind", "APPLICATION_SUBMITTED",
                         "recruitmentId", RECRUITMENT_ID.toString(),
                         "jobId", jobId.toString()));
+    }
+
+    @Test
+    void sendsInAppWithdrawnNotificationToHrWithoutNotifyingCandidate() {
+        UUID companyId = UUID.randomUUID();
+        UUID candidateUserId = UUID.randomUUID();
+        UUID hrUserId = UUID.randomUUID();
+        when(authHrClient.findActiveHrUserIdsByCompany(companyId)).thenReturn(List.of(hrUserId));
+
+        RecruitmentEmailNotifier notifier = new RecruitmentEmailNotifier(
+                mailSenderProvider,
+                "recruitment@example.test",
+                "",
+                notificationClient,
+                authHrClient);
+
+        notifier.notifyCandidate(new RecruitmentStatusChangedEvent(
+                RECRUITMENT_ID,
+                companyId,
+                candidateUserId,
+                "candidate@example.test",
+                RecruitmentStatus.SCREENING,
+                RecruitmentStatus.WITHDRAWN));
+
+        verify(notificationClient).sendNotification(
+                hrUserId,
+                "HR",
+                "APPLICATION_STATUS_CHANGED",
+                "Ứng viên đã rút hồ sơ ứng tuyển",
+                "candidate@example.test đã rút hồ sơ ứng tuyển.",
+                "/hr/applications/" + RECRUITMENT_ID,
+                Map.of(
+                        "kind", "APPLICATION_WITHDRAWN",
+                        "recruitmentId", RECRUITMENT_ID.toString(),
+                        "fromStatus", "SCREENING",
+                        "toStatus", "WITHDRAWN"));
+        org.mockito.Mockito.verifyNoMoreInteractions(notificationClient);
+    }
+
+    @Test
+    void sendsInAppInterviewResultNotificationToCandidate() {
+        UUID candidateUserId = UUID.randomUUID();
+        UUID roundId = UUID.randomUUID();
+
+        RecruitmentEmailNotifier notifier = new RecruitmentEmailNotifier(
+                mailSenderProvider,
+                "recruitment@example.test",
+                "",
+                notificationClient,
+                authHrClient);
+
+        notifier.notifyInterviewResult(new InterviewResultReportedEvent(
+                RECRUITMENT_ID,
+                candidateUserId,
+                roundId,
+                1,
+                "Technical Round",
+                "candidate@example.test",
+                InterviewRoundResult.PASS,
+                88,
+                "Good"));
+
+        verify(notificationClient).sendNotification(
+                candidateUserId,
+                "CANDIDATE",
+                "APPLICATION_STATUS_CHANGED",
+                "Bạn đã vượt qua vòng phỏng vấn",
+                "Chúc mừng! Bạn đã đạt (PASS) Vòng 1 - Technical Round (Điểm: 88/100).",
+                "/candidate/recruitments",
+                Map.of(
+                        "kind", "INTERVIEW_RESULT_UPDATED",
+                        "recruitmentId", RECRUITMENT_ID.toString(),
+                        "roundId", roundId.toString(),
+                        "result", "PASS"));
     }
 }

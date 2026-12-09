@@ -86,4 +86,28 @@ class NotificationServiceTest {
 
         assertDoesNotThrow(() -> notificationService.deleteNotification(TEST_USER_ID, item.id()));
     }
+
+    @Test
+    @DisplayName("Chống tạo trùng thông báo khi có cùng idempotencyKey cho cùng user")
+    void testCreateNotificationIdempotency() {
+        String userId = "test-idem-user-001";
+        String idemKey = "offer-received:12345";
+
+        CreateNotificationRequest req = CreateNotificationRequest.builder()
+                .userId(userId)
+                .recipientRole("CANDIDATE")
+                .type(NotificationType.OFFER_RECEIVED)
+                .title("Nhận offer mới")
+                .body("Bạn có offer mới")
+                .actionUrl("/candidate/offers")
+                .idempotencyKey(idemKey)
+                .build();
+
+        NotificationDto first = notificationService.createNotification(req);
+        NotificationDto second = notificationService.createNotification(req);
+
+        assertEquals(first.id(), second.id());
+        PageResponse<NotificationDto> page = notificationService.getMyNotifications(userId, false, 0, 10);
+        assertEquals(1, page.pagination().totalElements());
+    }
 }

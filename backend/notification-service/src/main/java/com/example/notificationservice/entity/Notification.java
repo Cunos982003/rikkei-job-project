@@ -9,7 +9,13 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "notifications")
+@Table(
+        name = "notifications",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uq_notifications_user_idempotency_key",
+                columnNames = {"user_id", "idempotency_key"}
+        )
+)
 @Getter
 @Setter
 @NoArgsConstructor
@@ -43,6 +49,9 @@ public class Notification {
 
     @Column(name = "metadata", columnDefinition = "TEXT")
     private String metadata;
+
+    @Column(name = "idempotency_key", length = 255)
+    private String idempotencyKey;
 
     @Column(name = "read_at")
     private OffsetDateTime readAt;

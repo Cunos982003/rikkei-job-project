@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { Bell } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { notificationApi } from "../../api/endpoints/notification.api";
+import { getAccessToken } from "../../api/client";
 import { notificationKeys } from "../../api/queryKeys";
 import { useAuthStore } from "../../store/useAuthStore";
 import { NotificationDropdown } from "./NotificationDropdown";
@@ -13,12 +14,107 @@ interface NotificationBellProps {
 
 export const NotificationBell: React.FC<NotificationBellProps> = ({ className }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [sseConnected, setSseConnected] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const prevUnreadCountRef = useRef<number | null>(null);
   const queryClient = useQueryClient();
   const { isAuthenticated } = useAuthStore();
 
-  // Kiểm tra thông báo mới mỗi 10 giây và tự động làm mới dữ liệu trang hiện tại khi có thay đổi
+  // Kết nối SSE realtime; fallback polling khi SSE chưa sẵn sàng hoặc mất kết nối
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setSseConnected(false);
+      return;
+    }
+
+    let cancelled = false;
+    let reconnectTimer: number | null = null;
+    let activeController: AbortController | null = null;
+    let retryDelayMs = 2000;
+
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
+    const streamUrl = `${apiBase}/notifications/stream`;
+
+    const connectSse = async () => {
+      if (cancelled) return;
+      const token = getAccessToken();
+      if (!token) {
+        setSseConnected(false);
+        return;
+      }
+
+      const controller = new AbortController();
+      activeController = controller;
+
+      try {
+        const response = await fetch(streamUrl, {
+          method: "GET",
+          headers: {
+            Accept: "text/event-stream",
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+        });
+
+        if (!response.ok || !response.body) {
+          throw new Error(`SSE status ${response.status}`);
+        }
+
+        setSseConnected(true);
+        retryDelayMs = 2000;
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (!cancelled) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() ?? "";
+
+          for (const frame of frames) {
+            if (!frame.trim() || frame.startsWith(":")) continue;
+            let eventName = "message";
+            for (const line of frame.split(/\r?\n/)) {
+              if (line.startsWith("event:")) {
+                eventName = line.slice(6).trim();
+              }
+            }
+            if (eventName === "notification") {
+              void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
+              void queryClient.invalidateQueries({ refetchType: "active" });
+            }
+          }
+        }
+      } catch {
+        // Bỏ qua nếu đã unmount/hủy kết nối chủ động
+      } finally {
+        if (!cancelled) {
+          setSseConnected(false);
+          reconnectTimer = window.setTimeout(() => {
+            retryDelayMs = Math.min(30000, retryDelayMs * 2);
+            void connectSse();
+          }, retryDelayMs);
+        }
+      }
+    };
+
+    void connectSse();
+
+    return () => {
+      cancelled = true;
+      setSseConnected(false);
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+      }
+      activeController?.abort();
+    };
+  }, [isAuthenticated, queryClient]);
+
+  // Kiểm tra thông báo mới định kỳ làm fallback (60s khi SSE đang kết nối, 15s khi fallback)
   const { data: unreadRes } = useQuery({
     queryKey: notificationKeys.unreadCount(),
     queryFn: () =>
@@ -31,7 +127,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
           data: { unreadCount: 0 },
           timestamp: "",
         })),
-    refetchInterval: 10 * 1000,
+    refetchInterval: sseConnected ? 60 * 1000 : 15 * 1000,
     refetchIntervalInBackground: false,
     staleTime: 5 * 1000,
     enabled: isAuthenticated,
