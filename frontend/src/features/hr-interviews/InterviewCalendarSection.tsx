@@ -147,13 +147,11 @@ function InterviewScheduleCard({
   displayCompany,
   job,
   onSelectDetail,
-  onEvaluate,
   onOpenSlotPeers,
 }: InterviewScheduleCardProps) {
   const item = peers[0];
   const sameSlotCount = peers.length;
   const scoredCount = peers.filter(isItemScored).length;
-  const pendingScoreCount = sameSlotCount - scoredCount;
   const statusMeta = getSlotStatusMeta(peers);
   const roundTitle = `Vòng ${item.roundNo} - ${item.roundName}`;
   const mainTitle =
