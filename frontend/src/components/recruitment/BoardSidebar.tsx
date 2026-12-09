@@ -1,7 +1,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { X, User, Calendar, Star, FileText, ArrowRight, CheckCircle, AlertCircle, Copy, Mail, History, Clock, Briefcase, Info, ExternalLink, Gift, Award } from "lucide-react";
+import { X, User, Calendar, Star, FileText, CheckCircle, AlertCircle, Copy, Mail, History, Clock, Briefcase, Info, ExternalLink, Gift, Award } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "../../utils/cn";
 import { Card, CardHeader, CardTitle, CardContent } from "../ui/card";
@@ -11,7 +11,6 @@ import { resolveAssetUrl } from "../../api/client";
 import type { BoardCard, RecruitmentStatus } from "../../api/endpoints/board.api";
 import type { InterviewRoundSummary, RecruitmentReviewDetails } from "../../api/endpoints/recruitment.api";
 import type { CandidateSearchItem } from "../../api/endpoints/candidates.api";
-import type { ContactResponse } from "../../api/endpoints/contact.api";
 import { BOARD_COLUMN_LABELS, BOARD_COLUMN_COLORS } from "../../api/endpoints/board.api";
 
 interface BoardSidebarProps {
@@ -31,7 +30,6 @@ interface BoardSidebarProps {
   roundsLoading?: boolean;
   reviewDetails?: RecruitmentReviewDetails | null;
   candidateProfile?: CandidateSearchItem | null;
-  candidateContact?: ContactResponse | null;
   detailPath?: string;
   onViewCv?: () => void;
   onSelectRoundDetail?: (round: InterviewRoundSummary) => void;
@@ -54,7 +52,6 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
   roundsLoading,
   reviewDetails,
   candidateProfile,
-  candidateContact,
   detailPath,
   onViewCv,
   onSelectRoundDetail,
@@ -99,29 +96,40 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
   // Fix candidate name/email contradiction:
   // - If candidateName is email-like, use it as email and derive name from prefix
   // - Otherwise use candidateName as name, candidateEmail as email
+  const hasRealCardName = Boolean(
+    card.candidateName &&
+    card.candidateName !== "Không có tên" &&
+    !isEmail(card.candidateName)
+  );
+
   let displayName: string;
   let displayEmail: string;
 
-  if (candidateProfile?.fullName && !isEmail(candidateProfile.fullName)) {
+  if (hasRealCardName) {
+    displayName = card.candidateName;
+    displayEmail =
+      reviewDetails?.candidateEmail ||
+      card.candidateEmail ||
+      candidateProfile?.email ||
+      "";
+  } else if (candidateProfile?.fullName && !isEmail(candidateProfile.fullName)) {
     displayName = candidateProfile.fullName;
     displayEmail =
-      candidateContact?.email ||
-      candidateProfile.email ||
       reviewDetails?.candidateEmail ||
+      candidateProfile.email ||
       (card.candidateName && isEmail(card.candidateName) ? card.candidateName : card.candidateEmail) ||
       "";
   } else if (card.candidateName && isEmail(card.candidateName)) {
-    displayEmail = candidateContact?.email || reviewDetails?.candidateEmail || card.candidateName;
+    displayEmail = reviewDetails?.candidateEmail || card.candidateName;
     displayName = card.candidateEmail && !isEmail(card.candidateEmail)
       ? card.candidateEmail
       : deriveNameFromEmail(card.candidateName);
   } else {
     displayName = card.candidateName ?? "Ứng viên";
-    displayEmail = candidateContact?.email || reviewDetails?.candidateEmail || card.candidateEmail || "";
+    displayEmail = reviewDetails?.candidateEmail || card.candidateEmail || "";
   }
 
   const displayPhone =
-    candidateContact?.phone ||
     candidateProfile?.phone ||
     (card as any).phone ||
     "";
@@ -553,16 +561,11 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
       {/* Footer - Fixed action buttons (no duplicate close button) */}
       <div className="p-4 border-t border-border sticky bottom-0 bg-background/95 backdrop-blur-sm flex flex-col sm:flex-row gap-3 justify-end">
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-          {/* Khôi phục hồ sơ - only for REJECTED/WITHDRAWN */}
-          {(status === "REJECTED" || status === "WITHDRAWN") && !isReadOnly && (
-            <Button
-              variant="outline"
-              onClick={() => onTransition("SUBMITTED")}
-              leftIcon={<ArrowRight className="h-4 w-4" />}
-              className="w-full sm:w-auto bg-white text-blue-700 hover:bg-blue-50 border-blue-300"
-            >
-              Khôi phục hồ sơ
-            </Button>
+          {/* Terminal status note - REJECTED/HIRED/WITHDRAWN cannot transition */}
+          {(status === "REJECTED" || status === "WITHDRAWN" || status === "HIRED") && !isReadOnly && (
+            <span className="text-xs text-muted self-center mr-auto">
+              Trạng thái kết thúc ({BOARD_COLUMN_LABELS[status]})
+            </span>
           )}
           {/* Đặt lịch - for SCREENING/INTERVIEW */}
           {((status === "SCREENING" || status === "INTERVIEW") && !isReadOnly) && (

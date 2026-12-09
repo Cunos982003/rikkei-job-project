@@ -88,8 +88,13 @@ export const KanbanCardBody: React.FC<{
     displayName = card.candidateEmail && !isEmail(card.candidateEmail)
       ? card.candidateEmail
       : deriveNameFromEmail(card.candidateName);
+  } else if (!card.candidateName || card.candidateName === "Không có tên") {
+    displayEmail = card.candidateEmail ?? "";
+    displayName = displayEmail
+      ? deriveNameFromEmail(displayEmail)
+      : "Ứng viên";
   } else {
-    displayName = card.candidateName ?? "Không có tên";
+    displayName = card.candidateName;
     displayEmail = card.candidateEmail ?? "";
   }
 
@@ -247,35 +252,33 @@ export const KanbanCardBody: React.FC<{
 
   return (
     <div className={cn(baseClass, "overflow-hidden")}>
-      <div className="p-3 space-y-2">
-        {/* (a) Avatar + tên + điểm AI match */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-xs font-semibold flex items-center justify-center shrink-0 shadow-sm">
-              {initials}
-            </div>
-            <div className="min-w-0 flex-1">
-              <h4 className="font-semibold text-sm text-slate-800 truncate leading-snug group-hover:text-indigo-600 transition-colors">
-                {displayName}
-              </h4>
-              {displayEmail && (
-                <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                  {displayEmail}
-                </p>
-              )}
-            </div>
+      <div className="p-2.5 space-y-2">
+        {/* (a) Avatar + tên + email */}
+        <div className="flex items-start gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-[11px] font-semibold flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+            {initials}
           </div>
+          <div className="min-w-0 flex-1">
+            <h4 className="font-semibold text-xs sm:text-sm text-slate-800 line-clamp-2 leading-snug group-hover:text-indigo-600 transition-colors break-words">
+              {displayName}
+            </h4>
+            {displayEmail && (
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                {displayEmail}
+              </p>
+            )}
+          </div>
+        </div>
 
-          {/* Match Score Badge */}
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <span className={cn("font-semibold px-2 py-0.5 rounded-full text-xs border", getMatchScoreColor(card.matchScore))}>
-              {showMatchScore ? (
-                <span>{card.matchScore}%</span>
-              ) : (
-                <span className="text-slate-500">Chưa đánh giá</span>
-              )}
-            </span>
-          </div>
+        {/* Match Score Badge */}
+        <div className="flex items-center justify-between gap-1.5 flex-wrap">
+          <span className={cn("font-semibold px-2 py-0.5 rounded-full text-[11px] border", getMatchScoreColor(card.matchScore))}>
+            {showMatchScore ? (
+              <span>Phù hợp: {card.matchScore}%</span>
+            ) : (
+              <span className="text-slate-500">Chưa đánh giá</span>
+            )}
+          </span>
         </div>
 
         {/* (b) Meta: kinh nghiệm · công ty hiện tại */}

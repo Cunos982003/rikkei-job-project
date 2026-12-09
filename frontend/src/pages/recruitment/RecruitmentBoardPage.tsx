@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Building2, Briefcase, Users, Download, X, Calendar, Clock, Info, Copy, Search, Gift, CheckCircle } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { Card } from "../../components/ui/card";
@@ -26,7 +26,6 @@ import { jobCandidatesApi } from "../../api/endpoints/jobCandidates.api";
 import { interviewsApi, type InterviewSlotInput } from "../../api/endpoints/interviews.api";
 import { recruitmentApi } from "../../api/endpoints/recruitment.api";
 import { offersApi } from "../../api/endpoints/offers.api";
-import { contactApi } from "../../api/endpoints/contact.api";
 import { api } from "../../api/client";
 import { useAuthStore } from "../../store/useAuthStore";
 import type { BoardCard, BoardResponse, RecruitmentStatus } from "../../api/endpoints/board.api";
@@ -254,7 +253,7 @@ export const RecruitmentBoardPage: React.FC = () => {
     staleTime: 30000,
   });
 
-  // Fetch candidate profile & contact info for the selected card (silent fallback if private/unshared)
+  // Fetch candidate profile info for the selected card (silent fallback if private/not found)
   const { data: candidateProfile } = useQuery({
     queryKey: ["candidate", "profile-detail", selectedCard?.candidateId],
     queryFn: async () => {
@@ -270,22 +269,6 @@ export const RecruitmentBoardPage: React.FC = () => {
       }
     },
     enabled: !!selectedCard?.candidateId,
-    staleTime: 60000,
-    retry: false,
-  });
-
-  const { data: candidateContact } = useQuery({
-    queryKey: ["candidate", "contact-detail", selectedCard?.candidateId],
-    queryFn: async () => {
-      if (!selectedCard?.candidateId) return null;
-      try {
-        const res = await contactApi.getContact(selectedCard.candidateId);
-        return res.data;
-      } catch {
-        return null;
-      }
-    },
-    enabled: !!selectedCard?.candidateId && !isStaff,
     staleTime: 60000,
     retry: false,
   });
@@ -494,17 +477,87 @@ export const RecruitmentBoardPage: React.FC = () => {
   const cardStatus = selectedCard ? getCardStatus(selectedCard) : null;
   const availableTransitions = cardStatus ? validTransitions[cardStatus] ?? [] : [];
 
-  // Filter board data by active status filter
+  // Collect candidate IDs whose board card only has email / missing name, so we can resolve real fullName from profile-service
+  const candidateIdsNeedingName = useMemo(() => {
+    const cols = boardData?.data?.columns;
+    if (!cols) return [];
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const ids = new Set<string>();
+    cols.forEach((col) => {
+      col.items.forEach((item) => {
+        if (
+          item.candidateId &&
+          (!item.candidateName ||
+            item.candidateName === "Không có tên" ||
+            emailRegex.test(item.candidateName))
+        ) {
+          ids.add(item.candidateId);
+        }
+      });
+    });
+    return Array.from(ids);
+  }, [boardData?.data]);
+
+  const candidateProfileQueries = useQueries({
+    queries: candidateIdsNeedingName.map((candidateId) => ({
+      queryKey: ["candidate", "profile-detail", candidateId] as const,
+      queryFn: async () => {
+        try {
+          const res = await api.get<import("../../api/endpoints/candidates.api").CandidateSearchItem>(
+            `/candidates/${candidateId}`,
+            { silentError: true }
+          );
+          return res.data;
+        } catch {
+          return null;
+        }
+      },
+      staleTime: 5 * 60_000,
+      retry: false,
+    })),
+  });
+
+  const candidateNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    candidateIdsNeedingName.forEach((id, idx) => {
+      const profile = candidateProfileQueries[idx]?.data;
+      if (profile?.fullName && !emailRegex.test(profile.fullName)) {
+        map.set(id, profile.fullName);
+      }
+    });
+    return map;
+  }, [candidateIdsNeedingName, candidateProfileQueries]);
+
+  // Enrich board data with real candidate names and filter by active status filter
   const filteredBoardData = useMemo(() => {
     const boardResponse = boardData?.data;
     if (!boardResponse) return undefined;
-    if (activeStatusFilter === "ALL") return boardResponse;
+
+    const enrichedColumns = boardResponse.columns.map((col) => ({
+      ...col,
+      items: col.items.map((item) => {
+        const realName = candidateNameById.get(item.candidateId);
+        if (!realName) return item;
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        const email = item.candidateEmail || (emailRegex.test(item.candidateName) ? item.candidateName : "");
+        return {
+          ...item,
+          candidateName: realName,
+          candidateEmail: email,
+        };
+      }),
+    }));
+
+    if (activeStatusFilter === "ALL") {
+      return { ...boardResponse, columns: enrichedColumns };
+    }
 
     return {
       ...boardResponse,
-      columns: boardResponse.columns.filter((col) => col.status === activeStatusFilter),
+      columns: enrichedColumns.filter((col) => col.status === activeStatusFilter),
     };
-  }, [boardData?.data, activeStatusFilter]);
+  }, [boardData?.data, candidateNameById, activeStatusFilter]);
 
   // Load data on mount
   useEffect(() => {
@@ -880,7 +933,6 @@ export const RecruitmentBoardPage: React.FC = () => {
             roundsLoading={roundsLoading}
             reviewDetails={reviewDetails}
             candidateProfile={candidateProfile}
-            candidateContact={candidateContact}
             detailPath={isStaff ? `/staff/applications/${selectedCard.applicationId}` : `/hr/applications/${selectedCard.applicationId}`}
             onViewCv={() => {
               void handleOpenCvSnapshot(selectedCard.applicationId);
