@@ -938,6 +938,19 @@ export const RecruitmentBoardPage: React.FC = () => {
               void handleOpenCvSnapshot(selectedCard.applicationId);
             }}
             onSelectRoundDetail={handleSelectRoundDetail}
+            onEvaluateRound={(round) => {
+              setRecordResultForm({
+                roundId: round.id,
+                result: round.result ?? "PENDING",
+                score:
+                  round.score !== null && round.score !== undefined
+                    ? String(round.score)
+                    : "",
+                note: round.note ?? "",
+              });
+              setRecordResultDialogOpen(true);
+            }}
+            onWatchRecording={handleSelectRoundDetail}
             onRecordResult={handleRecordResult}
             onSendOffer={handleSendOffer}
           />
