@@ -501,12 +501,11 @@ export function CandidateRecruitmentsPage() {
   const [filterStatus, setFilterStatus] = useState<RecruitmentStatus | "ALL">("ALL");
   const [detailId, setDetailId] = useState<string | null>(null);
   const [withdrawId, setWithdrawId] = useState<string | null>(null);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(true);
 
   const { data: res, isLoading, isError, refetch } = useQuery({
-    queryKey: candidateKeys.recruitments.list(filterStatus),
-    queryFn: () =>
-      recruitmentApi.getMyRecruitments(filterStatus !== "ALL" ? filterStatus : undefined),
+    queryKey: candidateKeys.recruitments.list("ALL"),
+    queryFn: () => recruitmentApi.getMyRecruitments(),
     staleTime: 60_000,
   });
 
@@ -526,11 +525,16 @@ export function CandidateRecruitmentsPage() {
     ? res.data
     : [];
 
-  // Group by status for counts
+  // Group by status for counts across all applications
   const statusCounts = applications.reduce<Record<string, number>>((acc, a) => {
     acc[a.status] = (acc[a.status] ?? 0) + 1;
     return acc;
   }, {});
+
+  const filteredApplications =
+    filterStatus === "ALL"
+      ? applications
+      : applications.filter((a) => a.status === filterStatus);
 
   return (
     <div className="space-y-6 pb-12">
@@ -557,29 +561,6 @@ export function CandidateRecruitmentsPage() {
         </Button>
       </div>
 
-      {/* Stats */}
-      {!isLoading && applications.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {(["SUBMITTED", "INTERVIEW", "OFFER", "REJECTED"] as RecruitmentStatus[]).map((s) => {
-            const meta = STATUS_META[s];
-            const Icon = meta.icon;
-            return (
-              <button
-                key={s}
-                onClick={() => setFilterStatus(s)}
-                className={`p-3 rounded-xl border text-left transition-all hover:shadow-sm ${
-                  filterStatus === s ? meta.bg + " ring-1 ring-primary" : "bg-surface border-border"
-                }`}
-              >
-                <Icon className={`h-5 w-5 mb-1 ${meta.color}`} />
-                <div className={`text-lg font-bold ${meta.color}`}>{statusCounts[s] ?? 0}</div>
-                <div className="text-[11px] text-muted">{meta.label}</div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {/* Filter */}
       <div>
         <button
@@ -591,22 +572,23 @@ export function CandidateRecruitmentsPage() {
         </button>
         {showFilters && (
           <div className="flex flex-wrap gap-2">
-            {STATUS_FILTERS.map((f) => (
-              <button
-                key={f.value}
-                onClick={() => setFilterStatus(f.value)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
-                  filterStatus === f.value
-                    ? "bg-primary text-white border-primary"
-                    : "bg-surface text-foreground border-border hover:border-primary/50"
-                }`}
-              >
-                {f.label}
-                {f.value !== "ALL" && statusCounts[f.value] !== undefined && (
-                  <span className="ml-1 opacity-70">({statusCounts[f.value]})</span>
-                )}
-              </button>
-            ))}
+            {STATUS_FILTERS.map((f) => {
+              const count = f.value === "ALL" ? applications.length : (statusCounts[f.value] ?? 0);
+              return (
+                <button
+                  key={f.value}
+                  onClick={() => setFilterStatus(f.value)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
+                    filterStatus === f.value
+                      ? "bg-primary text-white border-primary"
+                      : "bg-surface text-foreground border-border hover:border-primary/50"
+                  }`}
+                >
+                  {f.label}
+                  {count > 0 && <span className="ml-1 opacity-70">({count})</span>}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -626,7 +608,7 @@ export function CandidateRecruitmentsPage() {
             Thử lại
           </Button>
         </div>
-      ) : applications.length === 0 ? (
+      ) : filteredApplications.length === 0 ? (
         <div className="text-center py-16 text-muted">
           <FileText className="h-12 w-12 mx-auto mb-3 opacity-30" />
           <p className="font-medium text-sm text-foreground">Chưa có đơn ứng tuyển nào</p>
@@ -649,9 +631,9 @@ export function CandidateRecruitmentsPage() {
       ) : (
         <div className="space-y-3">
           <p className="text-xs text-muted">
-            Hiển thị <span className="font-semibold text-foreground">{applications.length}</span> đơn
+            Hiển thị <span className="font-semibold text-foreground">{filteredApplications.length}</span> đơn
           </p>
-          {applications.map((app) => (
+          {filteredApplications.map((app) => (
             <ApplicationCard
               key={app.id}
               app={app}
