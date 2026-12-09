@@ -265,7 +265,7 @@ function InterviewScheduleCard({
           <span>{sameSlotCount > 1 ? "DS ứng viên" : "Chi tiết"}</span>
         </button>
 
-        {scheduledPeer ? (
+        {scheduledPeer && sameSlotCount === 1 ? (
           <MeetRoomLink
             meetUrl={scheduledPeer.meetUrl}
             scheduleId={scheduledPeer.scheduleId}
@@ -589,7 +589,7 @@ export function InterviewCalendarSection({
                     >
                       Chi tiết
                     </Button>
-                    {peer.status !== "CANCELLED" && (
+                    {peer.status === "DONE" && (
                       <Button
                         size="sm"
                         variant={scored ? "outline" : "primary"}
