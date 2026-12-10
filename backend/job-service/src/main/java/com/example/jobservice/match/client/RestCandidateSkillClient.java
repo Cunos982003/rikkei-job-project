@@ -33,10 +33,19 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final String internalServiceToken;
 
     public RestCandidateSkillClient(
+            String baseUrl,
+            ObjectMapper objectMapper) {
+        this(baseUrl, objectMapper, "");
+    }
+
+    @Autowired
+    public RestCandidateSkillClient(
             @Value("${candidate.skills.base-url:${PROFILE_SERVICE_URL:http://localhost:8082}}") String baseUrl,
-            @Autowired(required = false) ObjectMapper objectMapper) {
+            @Autowired(required = false) ObjectMapper objectMapper,
+            @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))
                 .build();
@@ -49,6 +58,7 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
                 .requestFactory(requestFactory)
                 .build();
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
+        this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
     private String getAuthorizationHeader() {
@@ -70,9 +80,18 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
                     .uri("/api/v1/profiles/internal/{userId}/skill-scores", candidateUserId)
                     .accept(MediaType.APPLICATION_JSON);
 
+            if (!internalServiceToken.isBlank()) {
+                spec = spec
+                        .header("X-Internal-Service-Token", internalServiceToken)
+                        .header("X-User-Id", candidateUserId.toString())
+                        .header("X-User-Role", "CANDIDATE");
+            }
+
             String authHeader = getAuthorizationHeader();
             if (authHeader != null) {
                 spec = spec.header(HttpHeaders.AUTHORIZATION, authHeader);
+            } else {
+                spec = spec.header("X-User-Id", candidateUserId.toString());
             }
 
             String responseBody = spec.retrieve()
@@ -81,6 +100,7 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
                         if (statusCode == 404) {
                             throw new ResourceNotFoundException("Không tìm thấy hồ sơ ứng viên");
                         }
+                        log.warn("profile-service returned HTTP {} for userId={}", statusCode, candidateUserId);
                         throw new BadGatewayException("Dịch vụ hồ sơ ứng viên tạm thời không khả dụng");
                     })
                     .body(String.class);
@@ -130,6 +150,13 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
                     .uri("/api/v1/profiles/internal/public-user-ids")
                     .accept(MediaType.APPLICATION_JSON);
 
+            if (!internalServiceToken.isBlank()) {
+                spec = spec
+                        .header("X-Internal-Service-Token", internalServiceToken)
+                        .header("X-User-Id", "job-service")
+                        .header("X-User-Role", "STAFF");
+            }
+
             String authHeader = getAuthorizationHeader();
             if (authHeader != null) {
                 spec = spec.header(HttpHeaders.AUTHORIZATION, authHeader);
@@ -162,6 +189,13 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
                     .uri("/api/v1/profiles/internal/batch-summary")
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON);
+
+            if (!internalServiceToken.isBlank()) {
+                spec = spec
+                        .header("X-Internal-Service-Token", internalServiceToken)
+                        .header("X-User-Id", "job-service")
+                        .header("X-User-Role", "STAFF");
+            }
 
             String authHeader = getAuthorizationHeader();
             if (authHeader != null) {

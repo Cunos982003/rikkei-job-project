@@ -32,10 +32,12 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
     private final RestClient profileClient;
     private final RestClient jobClient;
     private final ObjectMapper objectMapper;
+    private final String internalServiceToken;
 
     public HttpAIDraftDataSource(
             @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
             @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl,
+            @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken,
             ObjectMapper objectMapper) {
         this.profileClient = RestClient.builder()
                 .requestInterceptor(new TracingClientHttpRequestInterceptor())
@@ -46,6 +48,7 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                 .baseUrl(jobServiceUrl)
                 .build();
         this.objectMapper = objectMapper;
+        this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
     @Override
@@ -70,7 +73,7 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
 
     private ObjectNode fetchProfileSnapshot(UUID userId, UUID cvId, UUID projectId) {
         try {
-            String rawBody = profileClient.get()
+            RestClient.RequestHeadersSpec<?> request = profileClient.get()
                     .uri(uriBuilder -> {
                         var builder = uriBuilder
                                 .path("/api/v1/profiles/internal/cvs/{cvId}/snapshot")
@@ -80,8 +83,12 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                         }
                         return builder.build(cvId.toString());
                     })
-                    .header("X-User-Id", userId.toString())
-                    .retrieve()
+                    .header("X-User-Id", userId.toString());
+            if (!internalServiceToken.isBlank()) {
+                request = request.header("X-Internal-Service-Token", internalServiceToken);
+            }
+
+            String rawBody = request.retrieve()
                     .body(String.class);
 
             JsonNode response = rawBody != null ? objectMapper.readTree(rawBody) : null;
