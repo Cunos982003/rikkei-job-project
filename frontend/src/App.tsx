@@ -7,22 +7,24 @@ import { ErrorBoundary } from "./components/common/ErrorBoundary";
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <ErrorBoundary>
-          <AppRoutes />
-        </ErrorBoundary>
-      </BrowserRouter>
-      <Toaster
-        position="top-right"
-        richColors
-        closeButton
-        duration={3500}
-        toastOptions={{
-          className: "text-xs font-sans",
-        }}
-      />
-    </QueryClientProvider>
+    <ErrorBoundary name="app-root">
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <ErrorBoundary name="routes">
+            <AppRoutes />
+          </ErrorBoundary>
+        </BrowserRouter>
+        <Toaster
+          position="top-right"
+          richColors
+          closeButton
+          duration={3500}
+          toastOptions={{
+            className: "text-xs font-sans",
+          }}
+        />
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }
 
