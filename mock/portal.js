@@ -797,7 +797,14 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
 
       // If non-student, redirect directly to login page with prefilled email
       if (!currentStudentId && currentLoggedInUser) {
-        window.location.href = frontendBaseUrl + '/login?email=' + encodeURIComponent(currentLoggedInUser.email);
+        const loginUrl = frontendBaseUrl + '/login?email=' + encodeURIComponent(currentLoggedInUser.email);
+        if (window.opener && !window.opener.closed) {
+          window.opener.location.href = loginUrl;
+          window.opener.focus();
+          window.close();
+          return;
+        }
+        window.location.href = loginUrl;
         return;
       }
 
@@ -816,8 +823,18 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
         // Redirect URL to Rikkei Jobs LoginPage with ticket and auto=true
         const targetUrl = data.redirectUrl || (frontendBaseUrl + '/login?ticket=' + encodeURIComponent(ticket) + '&auto=true');
 
-        // Brief delay for smooth UX transition
+        // Redirect original Rikkei Jobs tab and close this LMS portal tab
         setTimeout(() => {
+          if (window.opener && !window.opener.closed) {
+            try {
+              window.opener.location.href = targetUrl;
+              window.opener.focus();
+              window.close();
+              return;
+            } catch (e) {
+              // Fallback if cross-origin opener access is blocked
+            }
+          }
           window.location.href = targetUrl;
         }, 400);
 

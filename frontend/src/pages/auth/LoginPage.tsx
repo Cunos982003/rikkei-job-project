@@ -282,7 +282,7 @@ export function LoginPage() {
             <a
               href={getLmsPortalUrl()}
               target="_blank"
-              rel="noopener noreferrer"
+              rel="opener"
               className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white transition-all w-full justify-center shadow-xs cursor-pointer"
             >
               <span>Mở Cổng Sinh Viên LMS</span>
