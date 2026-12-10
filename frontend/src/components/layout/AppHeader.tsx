@@ -413,7 +413,7 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             title: "Yêu cầu mở khóa liên hệ",
             description: "Danh sách yêu cầu mở khóa thông tin liên hệ ứng viên",
             path: "/staff/contact-requests",
-            icon: ShieldAlert,
+            icon: KeyRound,
           },
           {
             title: "Nhật ký truy cập liên hệ",
