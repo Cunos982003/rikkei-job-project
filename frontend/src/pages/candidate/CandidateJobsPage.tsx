@@ -234,7 +234,7 @@ export const CandidateJobsPage: React.FC = () => {
   });
 
   const applyMutation = useMutation({
-    mutationFn: ({ coverLetter, cvId }: { coverLetter?: string; cvId?: string }) => {
+    mutationFn: ({ coverLetter, cvId }: { coverLetter?: string; cvId: string }) => {
       if (!applyJob) throw new Error("Missing job");
       return recruitmentApi.applyJob(applyJob.id, {
         cvId,

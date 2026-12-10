@@ -15,7 +15,7 @@ export type RecruitmentStatus =
 // ===== CANDIDATE: Ứng tuyển =====
 
 export interface ApplyRequest {
-  cvId?: string;
+  cvId: string;
   coverLetter?: string;
 }
 
