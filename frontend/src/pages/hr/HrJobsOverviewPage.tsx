@@ -51,7 +51,7 @@ export function HrJobsOverviewPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="w-full space-y-6">
       <div className="border-b border-border pb-4"><h1 className="text-2xl font-bold text-foreground">Tổng quan tin tuyển dụng</h1><p className="mt-1 text-sm text-muted">Theo dõi đơn ứng tuyển, danh sách quan tâm và lời mời theo từng JD.</p></div>
 
       <div className="flex items-center gap-2 overflow-x-auto"><span className="text-xs font-semibold text-muted">Trạng thái:</span>{STATUS_OPTIONS.map(option => <button key={option.value} type="button" onClick={() => setStatus(option.value)} className={status === option.value ? "rounded-lg border border-primary bg-primary px-3 py-1.5 text-xs font-semibold text-white" : "rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-muted hover:text-foreground"}>{option.label}</button>)}</div>
