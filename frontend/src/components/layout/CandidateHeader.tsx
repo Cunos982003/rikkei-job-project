@@ -20,6 +20,7 @@ import {
   FileText,
   Star,
   ClipboardCheck,
+  Bot,
 } from "lucide-react";
 import { useAuthStore } from "../../store/useAuthStore";
 import { candidateJobsApi } from "../../api/endpoints/candidateJobs.api";
@@ -100,6 +101,13 @@ const CANDIDATE_NAV_GROUPS: NavGroup[] = [
         path: "/candidate/learning",
         icon: GraduationCap,
         badge: "LMS",
+      },
+      {
+        title: "Trợ lý AI (Rikkei Buddy)",
+        description: "Chatbot tư vấn lộ trình học tập và phát triển nghề nghiệp",
+        path: "/candidate/career/assistant",
+        icon: Bot,
+        badge: "AI",
       },
     ],
   },
