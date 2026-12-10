@@ -679,6 +679,31 @@ export function AppHeader() {
   };
 
   const isPathActive = (itemPath: string, pathname: string) => {
+    if (itemPath === "/candidate/career") {
+      return (
+        pathname === "/candidate/career" ||
+        pathname === "/candidate/career/recommendations" ||
+        pathname.startsWith("/candidate/career/recommendations/") ||
+        pathname === "/candidate/career/skills" ||
+        pathname.startsWith("/candidate/career/skills/")
+      );
+    }
+    if (itemPath === "/candidate/interview-practice") {
+      return (
+        pathname === "/candidate/interview-practice" ||
+        pathname.startsWith("/candidate/interview-practice/") ||
+        pathname === "/candidate/career/interviews" ||
+        pathname.startsWith("/candidate/career/interviews/")
+      );
+    }
+    if (itemPath === "/candidate/recruitments") {
+      return (
+        pathname === "/candidate/recruitments" ||
+        pathname.startsWith("/candidate/recruitments/") ||
+        pathname === "/candidate/applications" ||
+        pathname.startsWith("/candidate/applications/")
+      );
+    }
     if (itemPath === "/hr/jobs") {
       return pathname === "/hr/jobs" || /^\/hr\/jobs\/[^/]+\/edit$/.test(pathname);
     }
