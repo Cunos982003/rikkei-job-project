@@ -27,7 +27,7 @@ export function MainLayout() {
       {/* 2. Main Workspace (Full-width, thoáng đãng không còn Sidebar bên trái gây chật chội) */}
       <div className="flex-1 flex overflow-hidden min-h-0">
         <main ref={mainRef} className="flex-1 flex flex-col overflow-y-auto min-h-0 min-w-0 bg-slate-50/50">
-          <div className="flex-1 w-full lg:w-fit lg:min-w-[1152px] max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8">
+          <div className="flex-1 w-full max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8">
             <Suspense fallback={<RouteLoadingFallback />}>
               <Outlet />
             </Suspense>
