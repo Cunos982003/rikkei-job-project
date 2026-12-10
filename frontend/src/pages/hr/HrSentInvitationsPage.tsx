@@ -193,14 +193,16 @@ export function HrSentInvitationsPage() {
                 className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`}
               />
             </button>
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="primary"
+              leftIcon={<Plus className="h-3.5 w-3.5" />}
               onClick={() => setIsQuickAddOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#eb684b] hover:bg-[#dc5638] text-white shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              className="whitespace-nowrap"
             >
-              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-              <span>Gửi lịch mới</span>
-            </button>
+              Gửi lịch mới
+            </Button>
           </div>
         </div>
 
@@ -216,7 +218,7 @@ export function HrSentInvitationsPage() {
                 onClick={() => setStatusFilter(tab.value)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                   active
-                    ? "bg-[#eb684b] border-[#eb684b] text-white font-semibold"
+                    ? "bg-primary border-primary text-white font-semibold"
                     : "bg-surface border-border text-muted hover:border-primary/40 hover:text-foreground dark:bg-[#16181d] dark:border-white/10 dark:text-slate-300 dark:hover:border-white/25 dark:hover:text-white"
                 }`}
               >
@@ -270,14 +272,16 @@ export function HrSentInvitationsPage() {
               </p>
             </div>
             {invitations.length === 0 && (
-              <button
+              <Button
                 type="button"
+                size="sm"
+                variant="primary"
+                leftIcon={<Plus className="h-3.5 w-3.5" />}
                 onClick={() => setIsQuickAddOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#eb684b] hover:bg-[#dc5638] text-white transition-colors cursor-pointer"
+                className="whitespace-nowrap"
               >
-                <Plus className="h-3.5 w-3.5" />
                 Gửi lời mời phỏng vấn đầu tiên
-              </button>
+              </Button>
             )}
           </div>
         ) : (

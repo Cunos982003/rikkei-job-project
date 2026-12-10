@@ -228,7 +228,7 @@ export function CandidateJobDetailPage() {
 
   // 6. Nộp đơn ứng tuyển
   const applyMutation = useMutation({
-    mutationFn: ({ coverLetter, cvId }: { coverLetter: string; cvId?: string }) => {
+    mutationFn: ({ coverLetter, cvId }: { coverLetter: string; cvId: string }) => {
       if (!job) throw new Error("Chưa chọn việc làm");
       return recruitmentApi.applyJob(job.id, { cvId, coverLetter: coverLetter || undefined });
     },

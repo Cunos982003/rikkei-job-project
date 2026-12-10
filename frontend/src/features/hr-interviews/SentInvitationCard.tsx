@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { JobListItem } from "@/api/endpoints/hrJobs.api";
+import { Button } from "@/components/common/Button";
 import type {
   CompanyInterviewInvitationItem,
   InterviewInvitationStatus,
@@ -170,7 +171,7 @@ export function SentInvitationCard({
             {statusMeta.label}
           </span>
 
-          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#eb684b]/15 border border-[#eb684b]/35 text-[11px] font-semibold text-[#f38d76] whitespace-nowrap">
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-primary-light border border-primary-border text-[11px] font-semibold text-primary whitespace-nowrap dark:bg-primary/15 dark:border-primary/40 dark:text-primary-300">
             Vòng {item.roundNo} - {item.roundName}
           </span>
 
@@ -216,7 +217,7 @@ export function SentInvitationCard({
         </h3>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted pt-0.5 dark:text-slate-400">
           <span className="inline-flex items-center gap-1.5">
-            <Mail className="h-3.5 w-3.5 text-[#eb684b] shrink-0" />
+            <Mail className="h-3.5 w-3.5 text-primary shrink-0" />
             Ứng viên:{" "}
             <strong className="font-medium text-foreground dark:text-slate-200">
               {item.candidateEmail || `#${item.candidateId.substring(0, 8)}`}
@@ -305,14 +306,16 @@ export function SentInvitationCard({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
+              leftIcon={<Copy className="h-3 w-3" />}
               onClick={() => void copyMeetUrl(buildShareableMeetUrl(item.schedule!.meetUrl, item.schedule!.id))}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-slate-100 border border-border text-[11px] font-medium text-foreground transition-colors cursor-pointer dark:bg-[#242832] dark:hover:bg-[#2d323e] dark:border-white/10 dark:text-slate-200"
+              className="px-2.5 py-1.5 text-[11px] dark:bg-[#242832] dark:hover:bg-[#2d323e] dark:border-white/10 dark:text-slate-200"
             >
-              <Copy className="h-3 w-3" />
               Copy link
-            </button>
+            </Button>
             {item.schedule.status === "SCHEDULED" && (
               <MeetRoomLink
                 meetUrl={item.schedule.meetUrl}
@@ -329,39 +332,45 @@ export function SentInvitationCard({
 
       {/* Footer Actions */}
       <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2 dark:border-white/[0.08]">
-        <button
+        <Button
           type="button"
+          size="sm"
+          variant="outline"
+          rightIcon={<ArrowRight className="h-3.5 w-3.5 text-muted dark:text-slate-400" />}
           onClick={() => onOpenApplication(item.recruitmentId)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-border text-xs font-medium text-foreground transition-colors cursor-pointer dark:bg-[#242832] dark:hover:bg-[#2d323e] dark:border-white/10 dark:text-slate-200"
+          className="dark:bg-[#242832] dark:hover:bg-[#2d323e] dark:border-white/10 dark:text-slate-200"
         >
-          <span>Xem đơn ứng tuyển</span>
-          <ArrowRight className="h-3.5 w-3.5 text-muted dark:text-slate-400" />
-        </button>
+          Xem đơn ứng tuyển
+        </Button>
 
         <div className="flex flex-wrap items-center gap-2">
           {canAddSlots && (
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
+              leftIcon={<CalendarPlus className="h-3.5 w-3.5 text-primary dark:text-primary-300" />}
               onClick={() => onOpenSlotAction(item, "ADD_SLOTS")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-border text-xs font-medium text-foreground transition-colors cursor-pointer dark:bg-white/[0.06] dark:hover:bg-white/[0.12] dark:border-white/15 dark:text-slate-100"
+              className="dark:bg-white/[0.06] dark:hover:bg-white/[0.12] dark:border-white/15 dark:text-slate-100"
             >
-              <CalendarPlus className="h-3.5 w-3.5 text-[#f38d76]" />
               Bổ sung khung giờ
-            </button>
+            </Button>
           )}
 
           {canReschedule && (
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="secondary"
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
               onClick={() => onOpenSlotAction(item, "RESCHEDULE")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#eb684b]/15 hover:bg-[#eb684b]/25 border border-[#eb684b]/40 text-xs font-semibold text-[#f38d76] hover:text-white transition-colors cursor-pointer"
+              className="dark:bg-primary/15 dark:hover:bg-primary/25 dark:border dark:border-primary/40 dark:text-primary-300 dark:hover:text-white"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
               {item.invitationStatus === "EXPIRED" ||
               item.invitationStatus === "CANCELLED"
                 ? "Gửi khung giờ mới"
                 : "Đổi lịch"}
-            </button>
+            </Button>
           )}
         </div>
       </div>
