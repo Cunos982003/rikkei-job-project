@@ -659,7 +659,7 @@ export function AppHeader() {
 
   return (
     <header className="sticky top-0 z-40 h-16 shrink-0 bg-surface/95 backdrop-blur-md border-b border-border shadow-xs">
-      <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+      <div className="max-w-[1600px] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
         {/* 1. Left: Brand Logo & Mobile Trigger */}
         <div className="flex items-center gap-3">
           <button
@@ -687,18 +687,19 @@ export function AppHeader() {
         </div>
 
         {/* 2. Center: Desktop Top Navigation với cửa sổ trượt thả xuống khi hover */}
-        <nav className="hidden lg:flex items-center gap-1 xl:gap-2">
+        <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 min-w-0">
           {roleConfig.groups.map((group) => {
             const active = isGroupActive(group);
             const IconComponent = group.icon;
 
             return (
-              <div key={group.id} className="relative group/menu py-4">
+              <div key={group.id} className="relative group/menu py-4 shrink-0">
                 {/* Menu Trigger Button */}
                 <button
                   type="button"
+                  title={group.label}
                   className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer",
+                    "flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap",
                     active
                       ? "text-primary bg-primary-light/60 font-bold"
                       : "text-slate-700 hover:text-primary hover:bg-slate-100/80"
@@ -706,12 +707,12 @@ export function AppHeader() {
                 >
                   <IconComponent
                     className={cn(
-                      "h-4 w-4",
+                      "h-4 w-4 shrink-0",
                       active ? "text-primary" : "text-slate-500 group-hover/menu:text-primary"
                     )}
                   />
-                  <span>{group.label}</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-slate-400 group-hover/menu:text-primary group-hover/menu:rotate-180 transition-transform duration-200" />
+                  <span className="truncate max-w-[150px] xl:max-w-[200px]">{group.label}</span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover/menu:text-primary group-hover/menu:rotate-180 transition-transform duration-200" />
                 </button>
 
                 {/* Cửa sổ trượt thả xuống khi hover (Sliding Hover Dropdown) */}

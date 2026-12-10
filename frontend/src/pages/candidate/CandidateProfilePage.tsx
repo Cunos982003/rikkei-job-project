@@ -843,7 +843,7 @@ export function CandidateProfilePage() {
           </nav>
         </div>
 
-        <div className="max-w-4xl">
+        <div className="w-full">
           {/* ===== Thông tin ===== */}
           {activeTab === "info" && (
               <form onSubmit={handleProfileSubmit} className="space-y-6">

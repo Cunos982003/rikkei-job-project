@@ -1,11 +1,14 @@
+import { useMemo } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarCheck, ChevronRight, FileText, Mail, RefreshCw } from "lucide-react";
+import { Briefcase, CalendarCheck, ChevronRight, Clock, FileText, Mail, RefreshCw, User } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/common/Card";
 import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { offersApi } from "@/api/endpoints/offers.api";
+import { hrJobsApi } from "@/api/endpoints/hrJobs.api";
+import { candidatesApi } from "@/api/endpoints/candidates.api";
 import type { RecruitmentStatus } from "@/api/endpoints/recruitment.api";
 
 const STATUS_BADGE: Record<
@@ -89,6 +92,36 @@ export function HrApplicationsPage() {
   const pageData = data?.data;
   const items = pageData?.content ?? [];
 
+  const { data: myJobsRes } = useQuery({
+    queryKey: ["hrCompanyJobsLookup"],
+    queryFn: () => hrJobsApi.getMyJobs({ page: 0, size: 200 }),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+
+  const { data: candidatesRes } = useQuery({
+    queryKey: ["hrCandidatesLookup"],
+    queryFn: () => candidatesApi.getCandidates({ size: 200 }),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+
+  const jobTitleById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const job of myJobsRes?.data?.items ?? []) {
+      map.set(job.id, job.title);
+    }
+    return map;
+  }, [myJobsRes?.data?.items]);
+
+  const candidateNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of candidatesRes?.data?.items ?? []) {
+      if (c.id && c.fullName) map.set(c.id, c.fullName);
+    }
+    return map;
+  }, [candidatesRes?.data?.items]);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -120,7 +153,6 @@ export function HrApplicationsPage() {
             type="button"
             onClick={() => {
               setStatusFilter(opt.value);
-              setPage(0);
             }}
             className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
               statusFilter === opt.value
@@ -159,6 +191,12 @@ export function HrApplicationsPage() {
             <div className="divide-y divide-border">
               {items.map((app) => {
                 const badge = STATUS_BADGE[app.status] || { label: app.status, variant: "default" as const };
+                const candidateName =
+                  candidateNameById.get(app.candidateId) ||
+                  app.candidateEmail ||
+                  `Ứng viên #${app.candidateId.substring(0, 8)}`;
+                const jobTitle =
+                  jobTitleById.get(app.jobId) || `Vị trí #${app.jobId.substring(0, 8)}`;
                 return (
                   <div
                     key={app.id}
@@ -167,18 +205,26 @@ export function HrApplicationsPage() {
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-sm text-foreground flex items-center gap-1.5">
-                          <Mail className="h-3.5 w-3.5 text-muted" />
-                          {app.candidateEmail || app.candidateId}
+                          <User className="h-3.5 w-3.5 text-muted" />
+                          {candidateName}
                         </span>
                         <Badge variant={badge.variant} size="sm">
                           {badge.label}
                         </Badge>
                       </div>
-                      <p className="text-xs text-muted font-mono truncate">
-                        Đơn: {app.id} · Job: {app.jobId}
+                      <p className="text-xs text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="inline-flex items-center gap-1">
+                          <Mail className="h-3 w-3 shrink-0" />
+                          {app.candidateEmail || "Chưa có email"}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Briefcase className="h-3 w-3 shrink-0" />
+                          {jobTitle}
+                        </span>
                       </p>
-                      <p className="text-xs text-muted">
-                        Cập nhật: {new Date(app.updatedAt).toLocaleString("vi-VN")}
+                      <p className="text-xs text-muted flex items-center gap-1">
+                        <Clock className="h-3 w-3 shrink-0" />
+                        Ngày nộp: {new Date(app.createdAt).toLocaleString("vi-VN")}
                       </p>
                     </div>
 

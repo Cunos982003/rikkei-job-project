@@ -55,7 +55,7 @@ export function OverviewPage() {
               </CardHeader>
               <CardContent>
                 <Suspense fallback={<ChartLoading />}>
-                  <ScoreChart recommendations={recommendations} />
+                  <ScoreChart recommendations={topJobs.length > 0 ? topJobs : recommendations} />
                 </Suspense>
               </CardContent>
             </Card>
@@ -95,7 +95,13 @@ export function OverviewPage() {
             </Link>
           </div>
           <div className="space-y-3">
-            {highlightedJobs.slice(0, 3).map((item) => <RecommendationCard key={item.jobId} item={item} />)}
+            {highlightedJobs.slice(0, 3).map((item) => (
+              <RecommendationCard
+                key={item.jobId}
+                item={item}
+                showAiExplanation={recommendations.length <= 5}
+              />
+            ))}
           </div>
         </>
       )}
