@@ -147,36 +147,36 @@ export function HrSentInvitationsPage() {
 
         <Link
           to="/hr/interviews"
-          className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3.5 py-2 rounded-xl border border-border bg-surface hover:bg-slate-50 text-xs font-semibold text-foreground transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3.5 py-2 rounded-xl border border-border bg-surface hover:border-primary/40 text-xs font-semibold text-foreground transition-colors whitespace-nowrap"
         >
           <Calendar className="h-3.5 w-3.5 text-primary" />
           <span>Xem lịch phỏng vấn tuần</span>
         </Link>
       </div>
 
-      {/* Main Dark Container */}
+      {/* Main Container */}
       <section
         aria-label="Danh sách lịch phỏng vấn đã gửi"
-        className="rounded-2xl bg-surface border border-border p-3.5 sm:p-5 space-y-4 text-foreground shadow-lg dark:bg-[#0f1115] dark:border-white/10 dark:text-slate-100"
+        className="rounded-2xl bg-surface border border-border p-3.5 sm:p-5 space-y-4 text-foreground shadow-sm"
       >
         {/* Top Toolbar: Stats + Search + CTA */}
-        <div className="rounded-2xl bg-slate-50 border border-border px-3.5 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 dark:bg-[#16181d] dark:border-white/10">
+        <div className="rounded-2xl bg-background border border-border px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="relative flex-1 max-w-md">
-            <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none dark:text-slate-400" />
+            <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Tìm theo email ứng viên, người phỏng vấn hoặc vị trí..."
-              className="w-full rounded-xl bg-surface border border-border pl-9 pr-3 py-2 text-xs sm:text-[13px] text-foreground placeholder:text-muted focus:outline-none focus:border-primary/70 dark:bg-[#0f1115] dark:border-white/15 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="w-full rounded-xl bg-surface border border-border pl-9 pr-3 py-2 text-xs sm:text-[13px] text-foreground placeholder:text-muted focus:outline-none focus:border-primary/60"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 border border-amber-500/40 text-amber-300 whitespace-nowrap">
+            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 border border-amber-500/40 text-amber-600 whitespace-nowrap">
               Chờ chọn: {countsByStatus.PENDING_CANDIDATE}
             </span>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-rose-500/10 border border-rose-500/40 text-rose-300 whitespace-nowrap">
+            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-rose-500/10 border border-rose-500/35 text-rose-600 whitespace-nowrap">
               Quá hạn: {countsByStatus.EXPIRED}
             </span>
             <button
@@ -187,22 +187,20 @@ export function HrSentInvitationsPage() {
               }}
               aria-label="Làm mới danh sách"
               title="Làm mới danh sách"
-              className="p-2 rounded-xl bg-surface border border-border text-muted hover:text-foreground hover:bg-slate-100 transition-colors cursor-pointer dark:bg-[#0f1115] dark:border-white/10 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10"
+              className="p-2 rounded-xl bg-surface border border-border text-muted hover:text-foreground hover:border-primary/40 transition-colors cursor-pointer"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`}
               />
             </button>
-            <Button
+            <button
               type="button"
-              size="sm"
-              variant="primary"
-              leftIcon={<Plus className="h-3.5 w-3.5" />}
               onClick={() => setIsQuickAddOpen(true)}
-              className="whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-primary hover:bg-primary-hover text-white shadow-sm transition-colors cursor-pointer whitespace-nowrap"
             >
+              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
               Gửi lịch mới
-            </Button>
+            </button>
           </div>
         </div>
 
@@ -218,14 +216,14 @@ export function HrSentInvitationsPage() {
                 onClick={() => setStatusFilter(tab.value)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                   active
-                    ? "bg-primary border-primary text-white font-semibold"
-                    : "bg-surface border-border text-muted hover:border-primary/40 hover:text-foreground dark:bg-[#16181d] dark:border-white/10 dark:text-slate-300 dark:hover:border-white/25 dark:hover:text-white"
+                    ? "bg-primary border-primary text-white font-semibold shadow-xs"
+                    : "bg-background border-border text-muted hover:border-primary/40 hover:text-foreground"
                 }`}
               >
                 <span>{tab.label}</span>
                 <span
                   className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${
-                    active ? "bg-black/20 text-white" : "bg-slate-200 text-muted dark:bg-white/[0.07] dark:text-slate-400"
+                    active ? "bg-white/20 text-white" : "bg-surface text-muted border border-border"
                   }`}
                 >
                   {count}
@@ -239,49 +237,46 @@ export function HrSentInvitationsPage() {
         {isLoading ? (
           <div className="space-y-3">
             {Array.from({ length: 3 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-44 rounded-2xl bg-slate-100 dark:bg-[#16181d]" />
+              <Skeleton key={idx} className="h-44 rounded-2xl bg-background" />
             ))}
           </div>
         ) : isError ? (
-          <div className="rounded-2xl bg-slate-50 border border-border py-12 px-4 text-center space-y-3 dark:bg-[#16181d] dark:border-white/10">
-            <p className="text-sm font-medium text-rose-400">
+          <div className="rounded-2xl bg-background border border-border py-12 px-4 text-center space-y-3">
+            <p className="text-sm font-medium text-rose-600">
               Không thể tải danh sách lời mời phỏng vấn đã gửi. Vui lòng kiểm tra kết nối dịch vụ tuyển dụng.
             </p>
             <Button
               size="sm"
               variant="outline"
               onClick={() => void refetch()}
-              className=""
             >
               Thử lại
             </Button>
           </div>
         ) : filteredInvitations.length === 0 ? (
-          <div className="rounded-2xl bg-slate-50 border border-border py-14 px-4 text-center space-y-3 dark:bg-[#16181d] dark:border-white/10">
-            <Send className="h-9 w-9 text-muted mx-auto dark:text-slate-500" />
+          <div className="rounded-2xl bg-background border border-border py-14 px-4 text-center space-y-3">
+            <Send className="h-9 w-9 text-muted mx-auto" />
             <div className="space-y-1">
-              <h2 className="text-sm font-semibold text-foreground dark:text-slate-200">
+              <h2 className="text-sm font-semibold text-foreground">
                 {invitations.length === 0
                   ? "Chưa có lời mời phỏng vấn nào được gửi"
                   : "Không tìm thấy lời mời khớp điều kiện lọc"}
               </h2>
-              <p className="text-xs text-muted max-w-md mx-auto dark:text-slate-400">
+              <p className="text-xs text-muted max-w-md mx-auto">
                 {invitations.length === 0
                   ? "Khi bạn gửi đề xuất khung giờ phỏng vấn tới ứng viên, toàn bộ lịch sử và trạng thái phản hồi sẽ hiển thị tại đây."
                   : "Thử thay đổi bộ lọc trạng thái hoặc từ khóa tìm kiếm để xem các lời mời khác."}
               </p>
             </div>
             {invitations.length === 0 && (
-              <Button
+              <button
                 type="button"
-                size="sm"
-                variant="primary"
-                leftIcon={<Plus className="h-3.5 w-3.5" />}
                 onClick={() => setIsQuickAddOpen(true)}
-                className="whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-primary hover:bg-primary-hover text-white shadow-sm transition-colors cursor-pointer whitespace-nowrap"
               >
+                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                 Gửi lời mời phỏng vấn đầu tiên
-              </Button>
+              </button>
             )}
           </div>
         ) : (

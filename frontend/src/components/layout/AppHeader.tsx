@@ -34,6 +34,7 @@ import {
   Send,
   History,
   BarChart3,
+  Bot,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -155,6 +156,13 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: GraduationCap,
             badge: "LMS",
           },
+          {
+            title: "Trợ lý AI (Rikkei Buddy)",
+            description: "Chatbot tư vấn lộ trình học tập và phát triển nghề nghiệp",
+            path: "/candidate/career/assistant",
+            icon: Bot,
+            badge: "AI",
+          },
         ],
       },
       {
@@ -205,6 +213,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Xem lời mời ứng tuyển và phản hồi đối với từng vị trí",
             path: "/candidate/invitations",
             icon: Mail,
+          },
+          {
+            title: "Lịch sử thực tập IOC",
+            description: "Theo dõi quá trình thực tập và nghiệm thu dự án IOC",
+            path: "/profile/internships",
+            icon: Layers,
           },
         ],
       },
@@ -405,6 +419,18 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: KeyRound,
             badge: "Bảo mật",
           },
+          {
+            title: "Yêu cầu mở khóa liên hệ",
+            description: "Danh sách yêu cầu mở khóa thông tin liên hệ ứng viên",
+            path: "/staff/contact-requests",
+            icon: KeyRound,
+          },
+          {
+            title: "Nhật ký truy cập liên hệ",
+            description: "Tra cứu lịch sử truy cập thông tin liên hệ nhạy cảm",
+            path: "/staff/contact-access-logs",
+            icon: FileText,
+          },
         ],
       },
       {
@@ -436,6 +462,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/staff/sync",
             icon: RefreshCw,
             badge: "HOT",
+          },
+          {
+            title: "Báo cáo tổng hợp tuyển dụng",
+            description: "Thống kê tổng hợp hoạt động tuyển dụng toàn hệ thống",
+            path: "/staff/reports",
+            icon: BarChart3,
           },
         ],
       },
