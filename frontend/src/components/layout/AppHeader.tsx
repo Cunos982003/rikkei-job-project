@@ -659,7 +659,7 @@ export function AppHeader() {
 
   return (
     <header className="sticky top-0 z-40 h-16 shrink-0 bg-surface/95 backdrop-blur-md border-b border-border shadow-xs">
-      <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+      <div className="max-w-[1600px] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
         {/* 1. Left: Brand Logo & Mobile Trigger */}
         <div className="flex items-center gap-3">
           <button
