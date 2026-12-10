@@ -32,7 +32,7 @@ ENV SENTRY_PROJECT=${SENTRY_PROJECT}
 RUN --mount=type=secret,id=sentry_auth_token \
   sh -c 'if [ -s /run/secrets/sentry_auth_token ]; then export SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token)"; fi; npm run build && find /src/dist -name "*.map" -type f -delete'
 
-FROM nginxinc/nginx-unprivileged:1.29-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 COPY infra/docker/frontend.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /src/dist /usr/share/nginx/html
 EXPOSE 8080
