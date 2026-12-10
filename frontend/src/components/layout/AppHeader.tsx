@@ -34,6 +34,7 @@ import {
   Send,
   History,
   BarChart3,
+  Bot,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -156,10 +157,11 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             badge: "LMS",
           },
           {
-            title: "Kết quả đánh giá / Khảo thí",
-            description: "Xem điểm thi, đánh giá chuyên môn và kết quả khảo thí",
-            path: "/candidate/evaluations",
-            icon: Award,
+            title: "Trợ lý AI (Rikkei Buddy)",
+            description: "Chatbot tư vấn lộ trình học tập và phát triển nghề nghiệp",
+            path: "/candidate/career/assistant",
+            icon: Bot,
+            badge: "AI",
           },
         ],
       },
