@@ -101,7 +101,7 @@ export function HrApplicationsPage() {
 
   const { data: candidatesRes } = useQuery({
     queryKey: ["hrCandidatesLookup"],
-    queryFn: () => candidatesApi.search({ size: 200 }),
+    queryFn: () => candidatesApi.getCandidates({ size: 200 }),
     staleTime: 5 * 60 * 1000,
     retry: 1,
   });
@@ -117,9 +117,7 @@ export function HrApplicationsPage() {
   const candidateNameById = useMemo(() => {
     const map = new Map<string, string>();
     for (const c of candidatesRes?.data?.items ?? []) {
-      const name = c.fullName || c.name;
-      if (c.userId && name) map.set(c.userId, name);
-      if (c.id && name) map.set(c.id, name);
+      if (c.id && c.fullName) map.set(c.id, c.fullName);
     }
     return map;
   }, [candidatesRes?.data?.items]);
