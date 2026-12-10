@@ -1,14 +1,17 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { Button } from "./Button";
+import { captureReactBoundaryError } from "../../lib/monitoring";
 
 interface Props {
   children?: ReactNode;
+  name?: string;
 }
 
 interface State {
   hasError: boolean;
   error?: Error;
+  eventId?: string;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -22,6 +25,12 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error in component tree:", error, errorInfo);
+    const eventId = captureReactBoundaryError(error, errorInfo, {
+      boundary: this.props.name ?? "root",
+    });
+    if (eventId) {
+      this.setState({ eventId });
+    }
   }
 
   public render() {
@@ -35,11 +44,16 @@ export class ErrorBoundary extends Component<Props, State> {
           <p className="mt-2 text-sm text-muted max-w-md">
             Giao diện gặp lỗi trong quá trình xử lý dữ liệu. Bạn có thể tải lại trang hoặc thử lại thao tác vừa rồi.
           </p>
+          {this.state.eventId && (
+            <p className="mt-2 text-xs text-muted font-mono">
+              Mã sự cố: {this.state.eventId}
+            </p>
+          )}
           <div className="mt-6 flex items-center gap-3">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => this.setState({ hasError: false })}
+              onClick={() => this.setState({ hasError: false, error: undefined, eventId: undefined })}
             >
               Thử lại
             </Button>
@@ -59,4 +73,3 @@ export class ErrorBoundary extends Component<Props, State> {
     return this.props.children;
   }
 }
-

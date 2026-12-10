@@ -207,8 +207,21 @@ export function CandidateHeader() {
     navigate("/login", { replace: true, state: null });
   };
 
+  const isPathActive = (itemPath: string, pathname: string) => {
+    if (itemPath === "/candidate/career") {
+      return (
+        pathname === "/candidate/career" ||
+        pathname === "/candidate/career/recommendations" ||
+        pathname.startsWith("/candidate/career/recommendations/") ||
+        pathname === "/candidate/career/skills" ||
+        pathname.startsWith("/candidate/career/skills/")
+      );
+    }
+    return pathname === itemPath || (itemPath !== "/" && pathname.startsWith(`${itemPath}/`));
+  };
+
   const isGroupActive = (group: NavGroup) => {
-    return group.items.some((item) => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`));
+    return group.items.some((item) => isPathActive(item.path, location.pathname));
   };
 
   return (
@@ -267,7 +280,7 @@ export function CandidateHeader() {
                 <div className="absolute left-0 top-[calc(100%-8px)] w-80 rounded-2xl bg-surface border border-border shadow-xl p-2 z-50 transition-all duration-200 opacity-0 translate-y-2 invisible pointer-events-none group-hover/menu:opacity-100 group-hover/menu:translate-y-0 group-hover/menu:visible group-hover/menu:pointer-events-auto">
                   <div className="space-y-1">
                     {group.items.map((item) => {
-                      const isItemActive = location.pathname === item.path;
+                      const isItemActive = isPathActive(item.path, location.pathname);
                       const ItemIcon = item.icon;
 
                       return (
