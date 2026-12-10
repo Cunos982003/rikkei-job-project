@@ -130,6 +130,16 @@ jobs:
           context: .
           file: frontend/Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
+          build-args: |
+            VITE_SENTRY_DSN=${{ secrets.VITE_SENTRY_DSN || vars.VITE_SENTRY_DSN }}
+            VITE_SENTRY_ENVIRONMENT=${{ vars.VITE_SENTRY_ENVIRONMENT || 'production' }}
+            VITE_APP_RELEASE=${{ github.sha }}
+            VITE_SENTRY_TRACES_SAMPLE_RATE=${{ vars.VITE_SENTRY_TRACES_SAMPLE_RATE || '0.1' }}
+            VITE_ENABLE_RUM_TEST=${{ vars.VITE_ENABLE_RUM_TEST || 'false' }}
+            SENTRY_ORG=${{ vars.SENTRY_ORG || secrets.SENTRY_ORG }}
+            SENTRY_PROJECT=${{ vars.SENTRY_PROJECT || secrets.SENTRY_PROJECT }}
+          secrets: |
+            sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
           tags: |
             ${{ steps.image.outputs.name }}:${{ github.sha }}
             ${{ steps.image.outputs.name }}:latest

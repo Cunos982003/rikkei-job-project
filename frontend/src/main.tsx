@@ -2,6 +2,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { initMonitoring } from './lib/monitoring'
+
+initMonitoring();
 
 // Fix for Google Translate / Browser extensions mutating DOM nodes
 // which causes React's removeChild / insertBefore to throw NotFoundError
