@@ -90,6 +90,9 @@ const AdminSettingsPage = lazy(() => import("../pages/admin/AdminSettingsPage").
 const AdminAuditLogsPage = lazy(() => import("../pages/admin/AdminAuditLogsPage").then(m => ({ default: m.AdminAuditLogsPage })));
 const AdminOverridesPage = lazy(() => import("../pages/admin/AdminOverridesPage").then(m => ({ default: m.AdminOverridesPage })));
 
+// NT-12: Admin Management
+const AdminManagementPage = lazy(() => import("../pages/admin/AdminManagementPage").then(m => ({ default: m.AdminManagementPage })));
+
 // TT-02: BỔ SUNG IMPORT 2 TRANG MỚI
 const HrInternsPage = lazy(() => import("../pages/hr/HrInternsPage"));
 const StaffPlacementPage = lazy(() => import("../pages/staff/StaffPlacementPage"));
@@ -575,7 +578,13 @@ export function AppRoutes() {
                                 element={<AdminSettingsPage />}
                             />
 
-                            {/* Các chức năng quản trị khác */}
+                            {/* NT-12: Quản trị hệ thống - Kỹ năng, Trọng số, Mẫu phiếu, Báo sai, Nhật ký */}
+                            <Route
+                                path="/admin/management"
+                                element={<AdminManagementPage />}
+                            />
+
+                            {/* NT-12: Hàng chờ báo sai bằng chứng */}
                             <Route
                                 path="/admin/overrides"
                                 element={<AdminOverridesPage />}

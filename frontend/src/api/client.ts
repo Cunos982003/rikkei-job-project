@@ -174,6 +174,10 @@ export const axiosInstance: AxiosInstance = axios.create({
 // -------------------------------------------------------------
 axiosInstance.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    if (config.data instanceof FormData) {
+      config.headers.delete("Content-Type");
+    }
+
     const token = getAccessToken();
     if (token) {
       config.headers.set("Authorization", `Bearer ${token}`);
