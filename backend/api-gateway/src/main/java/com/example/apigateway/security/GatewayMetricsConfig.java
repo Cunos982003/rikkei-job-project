@@ -5,7 +5,7 @@ import io.micrometer.common.KeyValues;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.cloud.gateway.server.webmvc.common.MvcUtils;
+import java.util.Enumeration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.server.observation.DefaultServerRequestObservationConvention;
@@ -44,6 +44,9 @@ public class GatewayMetricsConfig {
 
     static final class GatewayServerRequestObservationConvention extends DefaultServerRequestObservationConvention {
 
+        static final String GATEWAY_ROUTE_ID_ATTR = "org.springframework.cloud.gateway.server.webmvc.MvcUtils.routeId";
+        private static final String LEGACY_ROUTE_ID_ATTR = "org.springframework.cloud.gateway.server.webmvc.routeId";
+
         @Override
         public KeyValues getLowCardinalityKeyValues(ServerRequestObservationContext context) {
             KeyValues base = super.getLowCardinalityKeyValues(context);
@@ -55,7 +58,22 @@ public class GatewayMetricsConfig {
             if (request == null) {
                 return "unknown";
             }
-            Object routeAttr = request.getAttribute(MvcUtils.GATEWAY_ROUTE_ID_ATTR);
+            Object routeAttr = request.getAttribute(GATEWAY_ROUTE_ID_ATTR);
+            if (routeAttr == null) {
+                routeAttr = request.getAttribute(LEGACY_ROUTE_ID_ATTR);
+            }
+            if (routeAttr == null) {
+                Enumeration<String> attrNames = request.getAttributeNames();
+                while (attrNames != null && attrNames.hasMoreElements()) {
+                    String name = attrNames.nextElement();
+                    if (name != null && (name.endsWith(".routeId") || name.endsWith("GATEWAY_ROUTE_ID"))) {
+                        routeAttr = request.getAttribute(name);
+                        if (routeAttr != null) {
+                            break;
+                        }
+                    }
+                }
+            }
             if (routeAttr != null) {
                 String routeId = routeAttr.toString().trim();
                 if (!routeId.isEmpty()) {

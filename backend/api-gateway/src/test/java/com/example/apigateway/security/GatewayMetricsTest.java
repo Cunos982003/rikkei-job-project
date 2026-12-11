@@ -2,14 +2,11 @@ package com.example.apigateway.security;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
-import org.springframework.cloud.gateway.server.webmvc.common.MvcUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -61,7 +58,8 @@ class GatewayMetricsTest {
     @Test
     void resolveRouteId_usesMatchedGatewayRouteIdNotParameterizedPath() {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/jobs/123e4567/board");
-        request.setAttribute(MvcUtils.GATEWAY_ROUTE_ID_ATTR, "recruitment-board");
+        request.setAttribute(GatewayMetricsConfig.GatewayServerRequestObservationConvention.GATEWAY_ROUTE_ID_ATTR,
+                "recruitment-board");
 
         assertEquals("recruitment-board",
                 GatewayMetricsConfig.GatewayServerRequestObservationConvention.resolveRouteId(request));
