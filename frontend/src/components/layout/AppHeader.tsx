@@ -34,6 +34,7 @@ import {
   Send,
   History,
   BarChart3,
+  Activity,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -584,25 +585,11 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             badge: "AI-05",
           },
           {
-            title: "Grafana: System Overview (DASH-01)",
-            description: "Mở bảng giám sát tổng quan hệ thống và dịch vụ trên Grafana",
-            path: "/admin/monitoring?tab=dash-01",
-            icon: BarChart3,
+            title: "Giám sát hệ thống",
+            description: "Theo dõi tài nguyên VPS, dịch vụ, AI Quota, Logs và cảnh báo",
+            path: "/admin/monitoring",
+            icon: Activity,
             badge: "Grafana",
-          },
-          {
-            title: "Grafana: AI & Quota (DASH-04)",
-            description: "Theo dõi chỉ số AI, latency và hạn mức trên Grafana",
-            path: "/admin/monitoring?tab=dash-04",
-            icon: Sparkles,
-            badge: "Grafana",
-          },
-          {
-            title: "Grafana: VPS Operations & Alerts",
-            description: "Giám sát tài nguyên VPS và cảnh báo vận hành",
-            path: "/admin/monitoring?tab=vps-ops",
-            icon: AlertOctagon,
-            badge: "VPS",
           },
         ],
       },

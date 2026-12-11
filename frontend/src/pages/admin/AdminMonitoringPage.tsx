@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  Activity,
   BarChart3,
   Sparkles,
   Server,
@@ -23,13 +24,13 @@ interface MonitoringTab {
 const MONITORING_TABS: MonitoringTab[] = [
   {
     key: "dash-01",
-    label: "System Overview (DASH-01)",
+    label: "System Overview",
     path: "/d/rikkei-system-overview",
     icon: BarChart3,
   },
   {
     key: "dash-04",
-    label: "AI & Quota (DASH-04)",
+    label: "AI & Quota",
     path: "/d/rikkei-ai-quota",
     icon: Sparkles,
   },
@@ -41,7 +42,7 @@ const MONITORING_TABS: MonitoringTab[] = [
   },
   {
     key: "loki",
-    label: "Centralized Logs (Loki)",
+    label: "Centralized Logs",
     path: "/d/rikkei-loki-logs",
     icon: FileText,
   },
@@ -77,8 +78,8 @@ export const AdminMonitoringPage: React.FC = () => {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-            <BarChart3 className="h-6 w-6 text-primary" />
-            Giám sát hệ thống (Grafana)
+            <Activity className="h-6 w-6 text-primary" />
+            Giám sát hệ thống
           </h1>
           <p className="mt-1 text-sm text-muted">
             Theo dõi realtime tài nguyên VPS, JVM, AI Quota, Logs và cảnh báo ngay trong cổng Quản trị.

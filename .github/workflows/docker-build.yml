@@ -2,6 +2,10 @@ name: Docker Build
 
 on:
   workflow_call:
+    outputs:
+      built_services:
+        description: "Space-separated list of services built and pushed"
+        value: ${{ jobs.aggregate-built.outputs.built_services }}
   workflow_dispatch:
 
 env:
@@ -16,6 +20,8 @@ jobs:
     name: Build Backend Service Images
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      built_services: ${{ steps.collect-backend.outputs.built_services }}
 
     steps:
       - name: Checkout repository
@@ -61,6 +67,7 @@ jobs:
           fi
 
       - name: Build backend service images
+        id: build-backend
         env:
           PUSH: ${{ github.event_name != 'pull_request' }}
           BUILD_ALL: ${{ steps.changes.outputs.build_all }}
@@ -75,6 +82,7 @@ jobs:
           fi
 
           built=0
+          built_list=""
 
           for dir in backend/*/; do
             service="$(basename "$dir")"
@@ -90,6 +98,7 @@ jobs:
             fi
 
             built=$((built + 1))
+            built_list="${built_list} ${service}"
             echo "Building $service..."
 
             image="${REGISTRY}/${repo}-${service}"
@@ -112,6 +121,7 @@ jobs:
           done
 
           echo "Total backend services built: $built"
+          echo "built_list=$(echo "$built_list" | xargs)" >> "$GITHUB_OUTPUT"
 
       - name: Compute AI Career image name
         if: steps.changes.outputs.build_all == 'true' || steps.changes.outputs.ai_changed == 'true'
@@ -133,11 +143,22 @@ jobs:
             ${{ steps.ai-image.outputs.name }}:${{ github.sha }}
             ${{ steps.ai-image.outputs.name }}:latest
 
+      - name: Collect backend & AI built services
+        id: collect-backend
+        run: |
+          list="${{ steps.build-backend.outputs.built_list }}"
+          if [ "${{ steps.changes.outputs.build_all }}" = "true" ] || [ "${{ steps.changes.outputs.ai_changed }}" = "true" ]; then
+            list="${list} ai-career-service"
+          fi
+          echo "built_services=$(echo "$list" | xargs)" >> "$GITHUB_OUTPUT"
+
 
   build-frontend-image:
     name: Build Frontend Image
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      built_frontend: ${{ steps.check.outputs.exists == 'true' && 'frontend' || '' }}
 
     steps:
       - name: Checkout repository
@@ -207,4 +228,17 @@ jobs:
           tags: |
             ${{ steps.image.outputs.name }}:${{ github.sha }}
             ${{ steps.image.outputs.name }}:latest
+
+  aggregate-built:
+    name: Collect Built Services
+    runs-on: ubuntu-latest
+    needs: [build-backend-images, build-frontend-image]
+    outputs:
+      built_services: ${{ steps.collect.outputs.built_services }}
+    steps:
+      - id: collect
+        run: |
+          services="$(echo "${{ needs.build-backend-images.outputs.built_services }} ${{ needs.build-frontend-image.outputs.built_frontend }}" | xargs)"
+          echo "built_services=$services" >> "$GITHUB_OUTPUT"
+          echo "Built services: $services"
     
