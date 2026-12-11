@@ -64,12 +64,22 @@ jobs:
               -f docker-compose.prod.yml \
               config -q
 
-            echo "=== Pull images ==="
+            echo "=== Pull images (sequential with retry) ==="
 
-            docker compose \
-              --env-file .env.prod \
-              -f docker-compose.prod.yml \
-              pull
+            SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config --services)
+            for svc in $SERVICES; do
+              echo "Pulling $svc..."
+              attempt=1
+              until docker compose --env-file .env.prod -f docker-compose.prod.yml pull --quiet "$svc"; do
+                if [ "$attempt" -ge 3 ]; then
+                  echo "Failed to pull $svc after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $svc (attempt $attempt/3). Retrying in 5s..."
+                attempt=$((attempt + 1))
+                sleep 5
+              done
+            done
 
             echo "=== Start services ==="
 
