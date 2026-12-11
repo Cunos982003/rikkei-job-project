@@ -54,6 +54,7 @@ jobs:
           command_timeout: 30m
           script: |
             set -e
+            export COMPOSE_ANSI=never
 
             cd /home/ubuntu/rikkei-job-project
 
@@ -86,14 +87,14 @@ jobs:
             docker compose \
               --env-file .env.prod \
               -f docker-compose.prod.yml \
-              up -d --remove-orphans
+              up -d --quiet-pull --remove-orphans
 
             echo "=== Reload config-mounted services ==="
 
             docker compose \
               --env-file .env.prod \
               -f docker-compose.prod.yml \
-              up -d --force-recreate --no-deps frontend prometheus grafana tempo
+              up -d --quiet-pull --force-recreate --no-deps frontend prometheus grafana tempo
 
             echo "=== Restart mock server (PM2) ==="
 
