@@ -586,21 +586,21 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
           {
             title: "Grafana: System Overview (DASH-01)",
             description: "Mở bảng giám sát tổng quan hệ thống và dịch vụ trên Grafana",
-            path: `${(import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org").replace(/\/+$/, "")}/d/dash-01`,
+            path: "/admin/monitoring?tab=dash-01",
             icon: BarChart3,
             badge: "Grafana",
           },
           {
             title: "Grafana: AI & Quota (DASH-04)",
             description: "Theo dõi chỉ số AI, latency và hạn mức trên Grafana",
-            path: `${(import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org").replace(/\/+$/, "")}/d/dash-04`,
+            path: "/admin/monitoring?tab=dash-04",
             icon: Sparkles,
             badge: "Grafana",
           },
           {
             title: "Grafana: VPS Operations & Alerts",
             description: "Giám sát tài nguyên VPS và cảnh báo vận hành",
-            path: `${(import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org").replace(/\/+$/, "")}/alerting/list`,
+            path: "/admin/monitoring?tab=vps-ops",
             icon: AlertOctagon,
             badge: "VPS",
           },
@@ -743,7 +743,13 @@ export function AppHeader() {
     navigate("/login", { replace: true, state: null });
   };
 
-  const isPathActive = (itemPath: string, pathname: string) => {
+  const isPathActive = (itemPath: string, pathname: string, search = "") => {
+    if (itemPath.includes("?")) {
+      const [base, query] = itemPath.split("?");
+      if (pathname !== base) return false;
+      if (!search && query === "tab=dash-01") return true;
+      return search === `?${query}`;
+    }
     if (itemPath === "/hr/jobs") {
       return pathname === "/hr/jobs" || /^\/hr\/jobs\/[^/]+\/edit$/.test(pathname);
     }
@@ -758,7 +764,7 @@ export function AppHeader() {
   };
 
   const isGroupActive = (group: NavGroup) => {
-    return group.items.some((item) => isPathActive(item.path, location.pathname));
+    return group.items.some((item) => isPathActive(item.path, location.pathname, location.search));
   };
 
   const QuickActionIcon = roleConfig.quickAction?.icon;
@@ -825,7 +831,7 @@ export function AppHeader() {
                 <div className="absolute left-0 top-[calc(100%-8px)] w-80 rounded-2xl bg-surface border border-border shadow-xl p-2 z-50 transition-all duration-200 opacity-0 translate-y-2 invisible pointer-events-none group-hover/menu:opacity-100 group-hover/menu:translate-y-0 group-hover/menu:visible group-hover/menu:pointer-events-auto">
                   <div className="space-y-1">
                     {group.items.map((item) => {
-                      const isItemActive = isPathActive(item.path, location.pathname);
+                      const isItemActive = isPathActive(item.path, location.pathname, location.search);
                       const ItemIcon = item.icon;
 
                       return (

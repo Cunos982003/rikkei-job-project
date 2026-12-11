@@ -89,6 +89,7 @@ const AdminUsersPage = lazy(() => import("../pages/admin/AdminUsersPage").then(m
 const AdminSettingsPage = lazy(() => import("../pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
 const AdminAuditLogsPage = lazy(() => import("../pages/admin/AdminAuditLogsPage").then(m => ({ default: m.AdminAuditLogsPage })));
 const AdminOverridesPage = lazy(() => import("../pages/admin/AdminOverridesPage").then(m => ({ default: m.AdminOverridesPage })));
+const AdminMonitoringPage = lazy(() => import("../pages/admin/AdminMonitoringPage").then(m => ({ default: m.AdminMonitoringPage })));
 
 // NT-12: Admin Management
 const AdminManagementPage = lazy(() => import("../pages/admin/AdminManagementPage").then(m => ({ default: m.AdminManagementPage })));
@@ -593,6 +594,11 @@ export function AppRoutes() {
                             <Route
                                 path="/admin/audit-logs"
                                 element={<AdminAuditLogsPage />}
+                            />
+
+                            <Route
+                                path="/admin/monitoring"
+                                element={<AdminMonitoringPage />}
                             />
                         </Route>
                     </Route>
