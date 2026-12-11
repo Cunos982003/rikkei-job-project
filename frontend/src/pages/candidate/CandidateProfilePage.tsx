@@ -40,6 +40,7 @@ import {
   Code2,
 } from "lucide-react";
 import { offersApi } from "../../api/endpoints/offers.api";
+import { resolveAssetUrl } from "../../api/client";
 import {
   profileApi,
   type CandidateProfile,
@@ -50,6 +51,7 @@ import {
   type UpdatePortfolioProjectRequest,
 } from "../../api/endpoints/profile.api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { VisibilitySection } from "../../features/profile/components/VisibilitySection";
 // BỔ SUNG: Import component DG-03
 import { OverallCompetencyBlock } from "../../features/profile/components/OverallCompetencyBlock";
@@ -966,13 +968,76 @@ export function CandidateProfilePage() {
                           onChange={(e) => setProfileForm({ ...profileForm, gender: e.target.value })}
                           placeholder="MALE / FEMALE / OTHER"
                       />
-                      <Input
-                          label="URL Avatar"
-                          type="url"
-                          value={profileForm.avatarUrl}
-                          onChange={(e) => setProfileForm({ ...profileForm, avatarUrl: e.target.value })}
-                          placeholder="https://example.com/avatar.jpg"
-                      />
+                      <div className="space-y-1.5">
+                        <Input
+                            label="URL Avatar"
+                            type="text"
+                            value={profileForm.avatarUrl}
+                            onChange={(e) => setProfileForm({ ...profileForm, avatarUrl: e.target.value })}
+                            placeholder="https://example.com/avatar.jpg hoặc tải ảnh lên"
+                        />
+                        <div className="flex items-center gap-3 pt-1">
+                          {profileForm.avatarUrl && (
+                            <img
+                              src={resolveAssetUrl(profileForm.avatarUrl)}
+                              alt="Avatar preview"
+                              className="w-10 h-10 rounded-full object-cover border border-border shrink-0"
+                            />
+                          )}
+                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-white hover:bg-slate-50 cursor-pointer transition-colors">
+                            <Upload className="h-3.5 w-3.5" />
+                            <span>Tải ảnh avatar lên</span>
+                            <input
+                              type="file"
+                              accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = "";
+                                if (!file) return;
+                                if (file.size > MAX_UPLOAD_BYTES) {
+                                  toast.error("Ảnh đại diện không được vượt quá 5MB.");
+                                  return;
+                                }
+                                try {
+                                  // Normalize any image (including WebP renamed to .jpg/.png) to a valid PNG file
+                                  let uploadTarget: File = file;
+                                  try {
+                                    const bitmap = await createImageBitmap(file);
+                                    const maxSide = 800;
+                                    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+                                    const canvas = document.createElement("canvas");
+                                    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+                                    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+                                    const ctx = canvas.getContext("2d");
+                                    if (ctx) {
+                                      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                                      const blob = await new Promise<Blob | null>((resolve) =>
+                                        canvas.toBlob(resolve, "image/png")
+                                      );
+                                      if (blob) {
+                                        uploadTarget = new File([blob], "avatar.png", { type: "image/png" });
+                                      }
+                                    }
+                                    bitmap.close();
+                                  } catch {
+                                    // Fallback to original file if browser cannot decode via createImageBitmap
+                                  }
+                                  const res = await profileApi.uploadFile(uploadTarget);
+                                  const uploadedUrl = res.data?.url;
+                                  if (uploadedUrl) {
+                                    setProfileForm((prev) => ({ ...prev, avatarUrl: uploadedUrl }));
+                                    toast.success("Đã tải ảnh đại diện lên. Hãy bấm 'Lưu thay đổi' để lưu vào hồ sơ.");
+                                  }
+                                } catch (err: any) {
+                                  const msg = err?.response?.data?.message || "Không thể tải ảnh đại diện lên (chỉ hỗ trợ JPG, PNG).";
+                                  toast.error(msg);
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
                     </div>
                     <Input
                         label="Địa chỉ"
@@ -1582,7 +1647,7 @@ export function CandidateProfilePage() {
                                       {project.media.map((media) => (
                                           <div key={media.id} className="relative group aspect-square rounded-xl overflow-hidden bg-slate-50">
                                             <img
-                                                src={media.url}
+                                                src={resolveAssetUrl(media.url)}
                                                 alt={`Project media ${media.sortOrder + 1}`}
                                                 className="w-full h-full object-cover transition-all duration-300 group-hover:scale-105 group-hover:brightness-110"
                                                 loading="lazy"
@@ -1599,7 +1664,7 @@ export function CandidateProfilePage() {
                                                     className="h-7 w-7 bg-white/90 backdrop-blur"
                                                     onClick={(e) => {
                                                       e.stopPropagation();
-                                                      window.open(media.url, "_blank");
+                                                      window.open(resolveAssetUrl(media.url), "_blank");
                                                     }}
                                                     title="Xem ảnh lớn"
                                                 >

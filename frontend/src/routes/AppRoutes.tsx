@@ -86,6 +86,9 @@ const AdminBadgesPage = lazy(() => import("../pages/admin/AdminBadgesPage"));
 const AdminAiConfigPage = lazy(() => import("../pages/admin/AdminAiConfigPage"));
 const AdminAiLogsPage = lazy(() => import("../pages/admin/AdminAiLogsPage"));
 
+// NT-12: Admin Management
+const AdminManagementPage = lazy(() => import("../pages/admin/AdminManagementPage").then(m => ({ default: m.AdminManagementPage })));
+
 // TT-02: BỔ SUNG IMPORT 2 TRANG MỚI
 const HrInternsPage = lazy(() => import("../pages/hr/HrInternsPage"));
 const StaffPlacementPage = lazy(() => import("../pages/staff/StaffPlacementPage"));
@@ -563,19 +566,16 @@ export function AppRoutes() {
                                 element={<AdminAiLogsPage />}
                             />
 
-                            {/* Các chức năng quản trị khác */}
+                            {/* NT-12: Quản trị hệ thống - Kỹ năng, Trọng số, Mẫu phiếu, Báo sai, Nhật ký */}
+                            <Route
+                                path="/admin/management"
+                                element={<AdminManagementPage />}
+                            />
+
+                            {/* NT-12: Hàng chờ báo sai bằng chứng */}
                             <Route
                                 path="/admin/overrides"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Hàng chờ báo sai bằng chứng"
-                                        description="Tiếp nhận và xử lý các khiếu nại của ứng viên về điểm số và bằng chứng năng lực."
-                                        badge="Chờ kết nối evidence-service"
-                                        moduleName="Quản trị Hệ thống"
-                                        backPath="/admin/skills"
-                                        icon="shield"
-                                    />
-                                }
+                                element={<Navigate to="/admin/management?tab=reports" replace />}
                             />
 
                             <Route

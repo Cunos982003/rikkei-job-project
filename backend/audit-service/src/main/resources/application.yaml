@@ -14,6 +14,17 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
     password: ${SPRING_DATASOURCE_PASSWORD:123}
     driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    show-sql: false
+  flyway:
+    enabled: true
+    validate-on-migrate: false
+    baseline-on-migrate: true
+    baseline-version: 0
+    locations: classpath:db/migration
 
 # management:
 #   endpoints:
