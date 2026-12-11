@@ -295,8 +295,13 @@ axiosInstance.interceptors.response.use(
       }
     }
 
-    // Xử lý riêng mã 401 Unauthorized
-    if (status === 401) {
+    // Xử lý riêng mã 401 Unauthorized (bỏ qua các endpoint xác thực mật khẩu/login để tránh đá đăng xuất nhầm)
+    const requestUrl = error.config?.url || "";
+    const isAuthCredentialEndpoint =
+      /\/auth\/(login|sso|change-password|first-time-password|forgot-password|reset-password)/.test(
+        requestUrl
+      );
+    if (status === 401 && !isAuthCredentialEndpoint) {
       clearAuthSession();
       if (onUnauthorizedCallback) {
         onUnauthorizedCallback();

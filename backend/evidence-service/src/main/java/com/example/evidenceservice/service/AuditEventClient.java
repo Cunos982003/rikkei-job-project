@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -23,7 +24,10 @@ public class AuditEventClient {
             @Value("${app.audit.base-url:http://localhost:8088}") String auditBaseUrl,
             @Value("${app.internal.service-token:rikkei-internal-dev-token}") String serviceToken
     ) {
-        this.restClient = RestClient.builder().baseUrl(auditBaseUrl).build();
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(3000);
+        this.restClient = RestClient.builder().requestFactory(factory).baseUrl(auditBaseUrl).build();
         this.serviceToken = serviceToken;
     }
 

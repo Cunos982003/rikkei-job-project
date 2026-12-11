@@ -84,8 +84,17 @@ public class UserAccountAdminService {
         int safeSize = Math.min(100, Math.max(1, size));
         String trimmedQuery = query != null ? query.trim() : null;
         PageRequest pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
-        return userRepository.searchUsers(role, status, trimmedQuery, pageable)
-                .map(user -> toResponse(user, null, false));
+        Page<User> userPage = userRepository.searchUsers(role, status, trimmedQuery, pageable);
+        List<UUID> userIds = userPage.getContent().stream().map(User::getId).toList();
+        Map<UUID, Instant> lastLoginByUserId = new LinkedHashMap<>();
+        if (!userIds.isEmpty()) {
+            for (Object[] row : loginHistoryRepository.findLastLoginAtByUserIds(userIds)) {
+                if (row[0] instanceof UUID uid && row[1] instanceof Instant ts) {
+                    lastLoginByUserId.put(uid, ts);
+                }
+            }
+        }
+        return userPage.map(user -> toResponse(user, null, false, lastLoginByUserId.get(user.getId())));
     }
 
     @Transactional(readOnly = true)
@@ -156,7 +165,8 @@ public class UserAccountAdminService {
         }
         User user = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
-        if (user.getRole() == UserRole.ADMIN && userRepository.countByRole(UserRole.ADMIN) <= 1) {
+        if (user.getRole() == UserRole.ADMIN
+                && userRepository.countByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE) <= 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Không thể khóa tài khoản Admin cuối cùng");
         }
 
@@ -243,7 +253,7 @@ public class UserAccountAdminService {
         User user = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
         if (user.getRole() == UserRole.ADMIN && newRole != UserRole.ADMIN
-                && userRepository.countByRole(UserRole.ADMIN) <= 1) {
+                && userRepository.countByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE) <= 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Không thể hạ quyền tài khoản Admin cuối cùng");
         }
 
@@ -328,6 +338,10 @@ public class UserAccountAdminService {
         Instant lastLoginAt = loginHistoryRepository.findFirstByUserIdOrderByCreatedAtDesc(user.getId())
                 .map(LoginHistory::getCreatedAt)
                 .orElse(null);
+        return toResponse(user, temporaryPassword, emailSent, lastLoginAt);
+    }
+
+    private AdminUserResponse toResponse(User user, String temporaryPassword, boolean emailSent, Instant lastLoginAt) {
         return new AdminUserResponse(
                 user.getId(),
                 user.getEmail(),

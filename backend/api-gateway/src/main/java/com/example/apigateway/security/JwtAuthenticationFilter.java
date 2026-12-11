@@ -27,10 +27,12 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
     static final String REVOKED_USER_KEY_PREFIX = "auth:revoked-user:";
     static final String REVOKED_BEFORE_KEY_PREFIX = "auth:revoked-before:";
+    private static final long REDIS_FAILURE_COOLDOWN_MS = 30_000L;
 
     private final SecretKey key;
     private final StringRedisTemplate redis;
     private final MeterRegistry meterRegistry;
+    private volatile long redisSkipUntilMs = 0L;
 
     JwtAuthenticationFilter(String secret) {
         this(secret, null, null);
@@ -104,6 +106,10 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (redis == null) {
             return null;
         }
+        long nowMs = System.currentTimeMillis();
+        if (nowMs < redisSkipUntilMs) {
+            return null;
+        }
         try {
             String locked = redis.opsForValue().get(REVOKED_USER_KEY_PREFIX + userId);
             if (locked != null && !locked.isBlank()) {
@@ -113,12 +119,13 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (revokedBeforeRaw != null && !revokedBeforeRaw.isBlank()) {
                 long revokedBeforeEpochSec = Long.parseLong(revokedBeforeRaw.trim());
                 long iatEpochSec = issuedAt != null ? issuedAt.toInstant().getEpochSecond() : 0L;
-                if (iatEpochSec < revokedBeforeEpochSec) {
+                if (iatEpochSec <= revokedBeforeEpochSec) {
                     return "Phiên đăng nhập đã hết hiệu lực, vui lòng đăng nhập lại";
                 }
             }
         } catch (Exception ex) {
-            log.warn("Redis revocation check skipped for userId={}: {}", userId, ex.getMessage());
+            redisSkipUntilMs = nowMs + REDIS_FAILURE_COOLDOWN_MS;
+            log.warn("Redis revocation check skipped for userId={} (cooldown 30s): {}", userId, ex.getMessage());
         }
         return null;
     }

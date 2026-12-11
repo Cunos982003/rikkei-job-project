@@ -96,7 +96,9 @@ const AdminManagementPage = lazy(() => import("../pages/admin/AdminManagementPag
 
 // TT-02: BỔ SUNG IMPORT 2 TRANG MỚI
 const HrInternsPage = lazy(() => import("../pages/hr/HrInternsPage"));
+const HrInternDetailPage = lazy(() => import("../pages/hr/HrInternDetailPage"));
 const StaffPlacementPage = lazy(() => import("../pages/staff/StaffPlacementPage"));
+const StaffUpskillingPage = lazy(() => import("../pages/staff/StaffUpskillingPage").then(m => ({ default: m.StaffUpskillingPage })));
 const HrJobDetailPage = lazy(() => import("../pages/hr/HrJobDetailPage").then(m => ({ default: m.HrJobDetailPage })));
 const StaffJobDetailPage = lazy(() => import("../pages/staff/StaffJobDetailPage").then(m => ({ default: m.StaffJobDetailPage })));
 
@@ -379,6 +381,10 @@ export function AppRoutes() {
                                 path="/hr/interns"
                                 element={<HrInternsPage />}
                             />
+                            <Route
+                                path="/hr/interns/:userId"
+                                element={<HrInternDetailPage />}
+                            />
 
                             {/* UT-05: BÁO CÁO TUYỂN DỤNG CỦA HR */}
                             <Route
@@ -471,6 +477,11 @@ export function AppRoutes() {
                             <Route
                                 path="/staff/recruitments/:id"
                                 element={<RecruitmentDetailPage />}
+                            />
+
+                            <Route
+                                path="/staff/upskilling"
+                                element={<StaffUpskillingPage />}
                             />
 
                             <Route

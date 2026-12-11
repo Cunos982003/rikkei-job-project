@@ -27,7 +27,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -50,11 +50,16 @@ jobs:
             exit 0
           fi
 
-          changed="$(git diff --name-only HEAD~1 HEAD)"
+          BEFORE_SHA="${{ github.event.before }}"
+          if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "$BEFORE_SHA" "${{ github.sha }}")"
+          else
+            changed="$(git diff --name-only HEAD~1 HEAD)"
+          fi
           echo "Changed files:"
           echo "$changed"
 
-          if echo "$changed" | grep -qE '^(backend/common/|docker-compose\.prod\.yml|\.github/workflows/docker-build\.yml)'; then
+          if echo "$changed" | grep -qE '^(backend/common/|backend/common-actuator\.yaml|docker-compose\.prod\.yml|\.github/workflows/docker-build\.yml)'; then
             echo "build_all=true" >> "$GITHUB_OUTPUT"
           else
             echo "build_all=false" >> "$GITHUB_OUTPUT"
@@ -78,7 +83,12 @@ jobs:
           repo="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
           changed=""
           if [ "$BUILD_ALL" != "true" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-            changed="$(git diff --name-only HEAD~1 HEAD)"
+            BEFORE_SHA="${{ github.event.before }}"
+            if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+              changed="$(git diff --name-only "$BEFORE_SHA" "${{ github.sha }}")"
+            else
+              changed="$(git diff --name-only HEAD~1 HEAD)"
+            fi
           fi
 
           built=0
@@ -164,7 +174,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Check Dockerfile & Frontend changes
         id: check
@@ -180,7 +190,14 @@ jobs:
             exit 0
           fi
 
-          if git diff --name-only HEAD~1 HEAD | grep -qE '^(frontend/|\.github/workflows/docker-build\.yml)'; then
+          BEFORE_SHA="${{ github.event.before }}"
+          if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            fe_changed="$(git diff --name-only "$BEFORE_SHA" "${{ github.sha }}")"
+          else
+            fe_changed="$(git diff --name-only HEAD~1 HEAD)"
+          fi
+
+          if echo "$fe_changed" | grep -qE '^(frontend/|\.github/workflows/docker-build\.yml)'; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"

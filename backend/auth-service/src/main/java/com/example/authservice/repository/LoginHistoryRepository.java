@@ -17,4 +17,12 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
     List<LoginHistory> findTop20ByUserIdOrderByCreatedAtDesc(UUID userId);
     java.util.Optional<LoginHistory> findFirstByUserIdOrderByCreatedAtDesc(UUID userId);
     List<LoginHistory> findTop50ByOrderByCreatedAtDesc();
+
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT lh.userId, MAX(lh.createdAt)
+            FROM LoginHistory lh
+            WHERE lh.userId IN :userIds
+            GROUP BY lh.userId
+            """)
+    List<Object[]> findLastLoginAtByUserIds(@org.springframework.data.repository.query.Param("userIds") java.util.Collection<UUID> userIds);
 }
