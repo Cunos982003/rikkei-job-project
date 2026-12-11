@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -42,11 +44,27 @@ jobs:
           repo="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
           found=0
 
+          BUILD_ALL="false"
+          BASE_SHA="${{ github.event.before }}"
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            BASE_SHA="HEAD~1"
+          fi
+          if [ "${{ github.event_name }}" != "push" ] || ! git rev-parse --verify "$BASE_SHA" >/dev/null 2>&1; then
+            BUILD_ALL="true"
+          elif git diff --name-only "$BASE_SHA" HEAD -- ".github/workflows/docker-build.yml" | grep -q .; then
+            BUILD_ALL="true"
+          fi
+
           for dir in backend/*/; do
             service="$(basename "$dir")"
 
             if [ -f "${dir}Dockerfile" ]; then
               found=1
+              if [ "$BUILD_ALL" != "true" ] && ! git diff --name-only "$BASE_SHA" HEAD -- "${dir}" | grep -q .; then
+                echo "Skipping $service (no changes in ${dir})"
+                continue
+              fi
+
               echo "Building $service..."
 
               image="${REGISTRY}/${repo}-${service}"
@@ -73,13 +91,31 @@ jobs:
             exit 1
           fi
 
+      - name: Check AI Career changes
+        id: ai-check
+        run: |
+          BASE_SHA="${{ github.event.before }}"
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            BASE_SHA="HEAD~1"
+          fi
+          if [ "${{ github.event_name }}" != "push" ] || ! git rev-parse --verify "$BASE_SHA" >/dev/null 2>&1; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE_SHA" HEAD -- "ai_career_service/" ".github/workflows/docker-build.yml" | grep -q .; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping ai-career-service (no changes)"
+          fi
+
       - name: Compute AI Career image name
+        if: steps.ai-check.outputs.changed == 'true'
         id: ai-image
         run: |
           repo="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
           echo "name=${REGISTRY}/${repo}-ai-career-service" >> "$GITHUB_OUTPUT"
 
       - name: Build and push AI Career Service Image
+        if: steps.ai-check.outputs.changed == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -98,11 +134,27 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Check Dockerfile
+      - name: Check Dockerfile and changes
         id: check
         run: |
-          if [ -f frontend/Dockerfile ]; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; echo "No frontend Dockerfile, skipping."; fi
+          BASE_SHA="${{ github.event.before }}"
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            BASE_SHA="HEAD~1"
+          fi
+          if [ ! -f frontend/Dockerfile ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No frontend Dockerfile, skipping."
+          elif [ "${{ github.event_name }}" != "push" ] || ! git rev-parse --verify "$BASE_SHA" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE_SHA" HEAD -- "frontend/" "infra/docker/frontend.conf" "infra/docker/frontend.prod.conf" ".github/workflows/docker-build.yml" | grep -q .; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping frontend (no changes)"
+          fi
 
       - name: Compute image name
         if: steps.check.outputs.exists == 'true'
