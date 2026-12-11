@@ -65,22 +65,27 @@ jobs:
               -f docker-compose.prod.yml \
               config -q
 
-            echo "=== Pull images (sequential with retry) ==="
+            echo "=== Pull ghcr.io app images (2 parallel, quiet + timeout + retry) ==="
 
-            SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config --services)
-            for svc in $SERVICES; do
+            GHCR_SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config | awk '
+              /^  [a-zA-Z0-9_-]+:$/ { svc=$1; sub(/:$/, "", svc) }
+              /^    image: ghcr\.io\// { print svc }
+            ')
+
+            echo "$GHCR_SERVICES" | xargs -r -P 2 -I {} sh -c '
+              svc="$1"
               echo "Pulling $svc..."
               attempt=1
-              until docker compose --env-file .env.prod -f docker-compose.prod.yml pull --quiet "$svc"; do
+              until timeout 5m docker compose --env-file .env.prod -f docker-compose.prod.yml pull --quiet "$svc"; do
                 if [ "$attempt" -ge 3 ]; then
                   echo "Failed to pull $svc after 3 attempts"
                   exit 1
                 fi
-                echo "Pull failed for $svc (attempt $attempt/3). Retrying in 5s..."
+                echo "Pull failed/timed out for $svc (attempt $attempt/3). Retrying in 5s..."
                 attempt=$((attempt + 1))
                 sleep 5
               done
-            done
+            ' _ {}
 
             echo "=== Start services ==="
 
