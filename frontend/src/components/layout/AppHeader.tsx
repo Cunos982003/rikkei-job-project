@@ -123,12 +123,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/candidate/jobs/saved",
             icon: Heart,
           },
-          {
-            title: "Lời mời ứng tuyển",
-            description: "Xem các lời mời phỏng vấn & ứng tuyển từ nhà tuyển dụng",
-            path: "/candidate/invitations",
-            icon: Mail,
-          },
         ],
       },
       {

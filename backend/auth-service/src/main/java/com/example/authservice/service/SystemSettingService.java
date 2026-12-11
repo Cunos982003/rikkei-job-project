@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,17 @@ public class SystemSettingService {
         this.redisProvider = redisProvider;
         this.auditLogClient = auditLogClient;
         this.objectMapper = objectMapper;
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void syncSettingsOnStartup() {
+        try {
+            for (SystemSetting setting : settingRepository.findAll()) {
+                syncSettingToRedis(setting.getSettingKey(), parseJsonMap(setting.getSettingValue()), setting.getSettingValue());
+            }
+        } catch (Exception ex) {
+            log.warn("Skipped startup system_settings Redis sync: {}", ex.getMessage());
+        }
     }
 
     @Transactional(readOnly = true)

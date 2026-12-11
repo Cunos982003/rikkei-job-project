@@ -118,8 +118,8 @@ public class SecurityConfig {
                     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                     ApiResponse<Void> error = ApiResponse.error(
                         HttpStatus.FORBIDDEN,
-                        "MUST_CHANGE_PASSWORD",
-                        "Bạn cần đổi mật khẩu lần đầu trước khi tiếp tục truy cập"
+                        "FORBIDDEN",
+                        "Bạn không có quyền thực hiện thao tác này"
                     );
                     objectMapper.writeValue(response.getOutputStream(), error);
                 })
@@ -136,7 +136,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/forgot-password", "/auth/forgot-password").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/reset-password", "/auth/reset-password").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/change-password", "/auth/change-password", "/api/v1/auth/first-time-password", "/auth/first-time-password").authenticated()
-                .requestMatchers(HttpMethod.GET, "/api/v1/auth/internal/hr-accounts", "/api/v1/auth/internal/hr-accounts/count").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
+                .requestMatchers(HttpMethod.GET, "/api/v1/auth/internal/hr-accounts", "/api/v1/auth/internal/hr-accounts/count", "/api/v1/auth/internal/users/**").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
                 .requestMatchers("/api/v1/auth/internal/hr-accounts/**").hasAnyRole("STAFF", "ADMIN")
                 .requestMatchers("/actuator/**").permitAll()
                 .anyRequest().authenticated()

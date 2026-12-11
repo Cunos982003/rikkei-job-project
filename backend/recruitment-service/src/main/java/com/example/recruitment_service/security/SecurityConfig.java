@@ -34,6 +34,7 @@ public class SecurityConfig {
                                 "/ws/interviews/**")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/interviews/*/recording").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/recruitment/applications/check").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/interviews/confirmation").permitAll()
                         .requestMatchers("/error").permitAll()
 
@@ -75,7 +76,7 @@ public class SecurityConfig {
                                 "/api/v1/applications/*",
                                 "/api/v1/jobs/*/board",
                                 "/api/v1/rounds/*/slots")
-                        .hasAnyRole("HR", "STAFF")
+                        .hasAnyRole("HR", "STAFF", "ADMIN")
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/companies/me/interviews",

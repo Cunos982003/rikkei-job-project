@@ -36,6 +36,11 @@ import type { SlotDraft, ResponseDeadlineMode } from "../../features/hr-intervie
 import { BOARD_COLUMNS, BOARD_COLUMN_LABELS } from "../../api/endpoints/board.api";
 import { toast } from "sonner";
 
+function toLocalDateTimeInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 const COLUMN_DOT_COLORS: Record<RecruitmentStatus, string> = {
   SUBMITTED: "bg-blue-500",
   SCREENING: "bg-amber-500",
@@ -933,9 +938,9 @@ export const RecruitmentBoardPage: React.FC = () => {
                 </Button>
               </div>
             </Card>
-          ) : (
+          ) : filteredBoardData ? (
             <KanbanBoard
-              boardData={filteredBoardData!}
+              boardData={filteredBoardData}
               isReadOnly={isStaff}
               onCardClick={handleCardClick}
               onQuickViewCv={(_, applicationId) => {
@@ -944,7 +949,7 @@ export const RecruitmentBoardPage: React.FC = () => {
               onQuickActions={handleQuickAction}
               selectedJobId={selectedJobId}
             />
-          )}
+          ) : null}
         </div>
 
         {/* Right Sidebar */}
@@ -993,7 +998,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             onClose={() => setDetailInterviewItem(null)}
             onOpenApplication={(recId) => {
               setDetailInterviewItem(null);
-              navigate(`/hr/applications/${recId}`);
+              navigate(isStaff ? `/staff/applications/${recId}` : `/hr/applications/${recId}`);
             }}
           />
         )}
@@ -1043,7 +1048,7 @@ export const RecruitmentBoardPage: React.FC = () => {
                   <Button variant="outline" size="sm" onClick={() => setFallbackRoundDetail(null)}>
                     Đóng
                   </Button>
-                  {selectedCard && (
+                  {selectedCard && !isStaff && (
                     <Button
                       variant="primary"
                       size="sm"
@@ -1101,7 +1106,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             </label>
             <SlotDraftListEditor
               slotDrafts={scheduleSlotDrafts}
-              minDateTime={new Date().toISOString().slice(0, 16)}
+              minDateTime={toLocalDateTimeInput(new Date())}
               onChange={setScheduleSlotDrafts}
             />
           </div>
@@ -1110,7 +1115,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             onModeChange={setScheduleDeadlineMode}
             customValue={scheduleCustomDeadline}
             onCustomValueChange={setScheduleCustomDeadline}
-            minDateTime={new Date().toISOString().slice(0, 16)}
+            minDateTime={toLocalDateTimeInput(new Date())}
           />
           <div className="flex justify-end gap-3 pt-4 border-t border-border">
             <Button variant="outline" onClick={() => setScheduleInterviewDialogOpen(false)} className="px-5 bg-white text-red-700 hover:bg-red-50 border-red-300">

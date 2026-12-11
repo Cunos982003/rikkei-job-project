@@ -18,9 +18,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 final class MaintenanceModeFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(MaintenanceModeFilter.class);
+    private static final long REDIS_FAILURE_COOLDOWN_MS = 30_000L;
     static final String MAINTENANCE_KEY = "system:settings:system.maintenance_mode";
 
     private final StringRedisTemplate redis;
+    private volatile long redisSkipUntilMs = 0L;
 
     MaintenanceModeFilter(StringRedisTemplate redis) {
         this.redis = redis;
@@ -29,7 +31,9 @@ final class MaintenanceModeFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (redis == null || isAlwaysAllowedPath(request.getRequestURI()) || isAdminAuthenticated()) {
+        if (redis == null || "OPTIONS".equalsIgnoreCase(request.getMethod())
+                || isAlwaysAllowedPath(request.getRequestURI()) || isAdminAuthenticated()
+                || System.currentTimeMillis() < redisSkipUntilMs) {
             chain.doFilter(request, response);
             return;
         }
@@ -43,7 +47,8 @@ final class MaintenanceModeFilter extends OncePerRequestFilter {
                 return;
             }
         } catch (Exception ex) {
-            log.warn("Maintenance mode Redis check skipped: {}", ex.getMessage());
+            redisSkipUntilMs = System.currentTimeMillis() + REDIS_FAILURE_COOLDOWN_MS;
+            log.warn("Maintenance mode Redis check skipped for 30s: {}", ex.getMessage());
         }
         chain.doFilter(request, response);
     }

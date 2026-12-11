@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -22,15 +23,28 @@ public class RestUserClient implements UserClient {
 
     private final RestClient restClient;
     private final UpstreamResilienceSupport resilience;
+    private final String internalServiceToken;
+
+    public RestUserClient(String authServiceUrl, UpstreamResilienceSupport resilience) {
+        this(authServiceUrl, "", resilience);
+    }
 
     @Autowired
     public RestUserClient(
             @Value("${app.integrations.auth-service-url:${AUTH_SERVICE_URL:http://localhost:8081}}") String authServiceUrl,
+            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken,
             UpstreamResilienceSupport resilience) {
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(3000);
+        factory.setReadTimeout(5000);
         this.restClient = RestClient.builder()
+                .requestFactory(factory)
                 .baseUrl(authServiceUrl)
                 .requestInterceptor((request, body, execution) -> {
-                    // Add default headers if needed
+                    if (!this.internalServiceToken.isBlank()) {
+                        request.getHeaders().set("X-Internal-Service-Token", this.internalServiceToken);
+                    }
                     return execution.execute(request, body);
                 })
                 .build();

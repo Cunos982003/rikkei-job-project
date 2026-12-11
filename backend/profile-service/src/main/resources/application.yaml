@@ -67,7 +67,7 @@ app:
     timeout-seconds: ${LMS_TIMEOUT_SECONDS:5}
     max-retries: ${LMS_MAX_RETRIES:2}
   auth:
-    base-url: ${AUTH_SERVICE_BASE_URL:http://auth-service:8080}
+    base-url: ${AUTH_SERVICE_BASE_URL:http://auth-service:8081}
   mail:
     from: ${MAIL_FROM:noreply@rikkeijobs.local}
   minio:
