@@ -1,4 +1,4 @@
-import { axiosInstance as api } from "../client";
+import { api } from "../client";
 
 // ============================================================================
 // TYPES
@@ -170,20 +170,20 @@ export interface EvidenceUpdateRequest {
 // Skills
 export const adminSkillApi = {
   getAll: async (includeInactive = false): Promise<AdminSkill[]> => {
-    const response = await api.get("/admin/skills", {
+    const response = await api.get<AdminSkill[]>("/admin/skills", {
       params: { includeInactive },
     });
-    return response.data.data;
+    return response.data;
   },
 
   create: async (data: SkillCreateRequest): Promise<AdminSkill> => {
-    const response = await api.post("/admin/skills", data);
-    return response.data.data;
+    const response = await api.post<AdminSkill>("/admin/skills", data);
+    return response.data;
   },
 
   update: async (id: string, data: SkillUpdateRequest): Promise<AdminSkill> => {
-    const response = await api.put(`/admin/skills/${id}`, data);
-    return response.data.data;
+    const response = await api.put<AdminSkill>(`/admin/skills/${id}`, data);
+    return response.data;
   },
 
   deactivate: async (id: string): Promise<void> => {
@@ -194,13 +194,13 @@ export const adminSkillApi = {
 // Score Weights
 export const adminScoreWeightApi = {
   getAll: async (): Promise<ScoreWeight[]> => {
-    const response = await api.get("/admin/score-weights");
-    return response.data.data;
+    const response = await api.get<ScoreWeight[]>("/admin/score-weights");
+    return response.data;
   },
 
   updateAll: async (data: BulkWeightUpdateRequest): Promise<ScoreWeight[]> => {
-    const response = await api.put("/admin/score-weights", data);
-    return response.data.data;
+    const response = await api.put<ScoreWeight[]>("/admin/score-weights", data);
+    return response.data;
   },
 
   initialize: async (): Promise<void> => {
@@ -211,23 +211,23 @@ export const adminScoreWeightApi = {
 // Evaluation Templates
 export const adminEvaluationTemplateApi = {
   getAll: async (): Promise<EvaluationTemplate[]> => {
-    const response = await api.get("/admin/evaluation-templates");
-    return response.data.data;
+    const response = await api.get<EvaluationTemplate[]>("/admin/evaluation-templates");
+    return response.data;
   },
 
   getById: async (id: string): Promise<EvaluationTemplate> => {
-    const response = await api.get(`/admin/evaluation-templates/${id}`);
-    return response.data.data;
+    const response = await api.get<EvaluationTemplate>(`/admin/evaluation-templates/${id}`);
+    return response.data;
   },
 
   create: async (data: { name: string; description?: string }): Promise<EvaluationTemplate> => {
-    const response = await api.post("/admin/evaluation-templates", data);
-    return response.data.data;
+    const response = await api.post<EvaluationTemplate>("/admin/evaluation-templates", data);
+    return response.data;
   },
 
   update: async (id: string, data: { name: string; description?: string }): Promise<EvaluationTemplate> => {
-    const response = await api.put(`/admin/evaluation-templates/${id}`, data);
-    return response.data.data;
+    const response = await api.put<EvaluationTemplate>(`/admin/evaluation-templates/${id}`, data);
+    return response.data;
   },
 
   delete: async (id: string): Promise<void> => {
@@ -235,8 +235,8 @@ export const adminEvaluationTemplateApi = {
   },
 
   addCriteria: async (templateId: string, data: CriteriaCreateRequest): Promise<EvaluationCriteria> => {
-    const response = await api.post(`/admin/evaluation-templates/${templateId}/criteria`, data);
-    return response.data.data;
+    const response = await api.post<EvaluationCriteria>(`/admin/evaluation-templates/${templateId}/criteria`, data);
+    return response.data;
   },
 
   updateCriteria: async (
@@ -244,11 +244,11 @@ export const adminEvaluationTemplateApi = {
     criteriaId: string,
     data: CriteriaUpdateRequest
   ): Promise<EvaluationCriteria> => {
-    const response = await api.put(
+    const response = await api.put<EvaluationCriteria>(
       `/admin/evaluation-templates/${templateId}/criteria/${criteriaId}`,
       data
     );
-    return response.data.data;
+    return response.data;
   },
 
   deleteCriteria: async (templateId: string, criteriaId: string): Promise<void> => {
@@ -268,8 +268,8 @@ export const adminChangeLogApi = {
     page?: number;
     size?: number;
   }): Promise<ChangeLogsResponse> => {
-    const response = await api.get("/admin/change-logs", { params });
-    return response.data.data;
+    const response = await api.get<ChangeLogsResponse>("/admin/change-logs", { params });
+    return response.data;
   },
 };
 
@@ -280,43 +280,43 @@ export const adminDataReportApi = {
     page?: number;
     size?: number;
   }): Promise<DataReportsResponse> => {
-    const response = await api.get("/admin/data-reports", { params });
-    return response.data.data;
+    const response = await api.get<DataReportsResponse>("/admin/data-reports", { params });
+    return response.data;
   },
 
   getByUser: async (userId: string): Promise<DataReport[]> => {
-    const response = await api.get(`/admin/data-reports/user/${userId}`);
-    return response.data.data;
+    const response = await api.get<DataReport[]>(`/admin/data-reports/user/${userId}`);
+    return response.data;
   },
 
   updateStatus: async (reportId: string, data: DataReportUpdateRequest): Promise<DataReport> => {
-    const response = await api.put(`/admin/data-reports/${reportId}`, data);
-    return response.data.data;
+    const response = await api.put<DataReport>(`/admin/data-reports/${reportId}`, data);
+    return response.data;
   },
 };
 
 // Candidate Data Reports
 export const candidateDataReportApi = {
   getMine: async (): Promise<DataReport[]> => {
-    const response = await api.get("/me/data-reports");
-    return response.data.data;
+    const response = await api.get<DataReport[]>("/me/data-reports");
+    return response.data;
   },
 
   create: async (data: DataReportCreateRequest): Promise<DataReport> => {
-    const response = await api.post("/me/data-reports", data);
-    return response.data.data;
+    const response = await api.post<DataReport>("/me/data-reports", data);
+    return response.data;
   },
 };
 
 // Profile & Evidence Admin Updates
 export const adminProfileEvidenceApi = {
   updateProfile: async (userId: string, data: ProfileUpdateRequest): Promise<any> => {
-    const response = await api.put(`/admin/profiles/${userId}`, data);
-    return response.data.data;
+    const response = await api.put<any>(`/admin/profiles/${userId}`, data);
+    return response.data;
   },
 
   updateEvidence: async (evidenceId: string, data: EvidenceUpdateRequest): Promise<AdminSkillEvidence> => {
-    const response = await api.put(`/admin/evidences/${evidenceId}`, data);
-    return response.data.data;
+    const response = await api.put<AdminSkillEvidence>(`/admin/evidences/${evidenceId}`, data);
+    return response.data;
   },
 };
