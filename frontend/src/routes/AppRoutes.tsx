@@ -587,22 +587,12 @@ export function AppRoutes() {
                             {/* NT-12: Hàng chờ báo sai bằng chứng */}
                             <Route
                                 path="/admin/overrides"
-                                element={<Navigate to="/admin/management?tab=reports" replace />}
                                 element={<AdminOverridesPage />}
                             />
 
                             <Route
                                 path="/admin/audit-logs"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Nhật ký thao tác hệ thống (Audit Logs)"
-                                        description="Truy vấn nhật ký kiểm toán bất biến append-only ghi nhận các thao tác nhạy cảm."
-                                        badge="Chờ kết nối audit-service"
-                                        moduleName="Quản trị Hệ thống"
-                                        backPath="/admin/skills"
-                                        icon="shield"
-                                    />
-                                }
+                                element={<AdminAuditLogsPage />}
                             />
                         </Route>
                     </Route>

@@ -40,7 +40,6 @@ import {
   Code2,
   Flag,
 } from "lucide-react";
-import { toast } from "sonner";
 import { evidenceApi } from "../../api/endpoints/evidence.api";
 import { offersApi } from "../../api/endpoints/offers.api";
 import { resolveAssetUrl } from "../../api/client";
