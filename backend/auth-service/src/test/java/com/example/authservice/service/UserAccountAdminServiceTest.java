@@ -1,0 +1,162 @@
+package com.example.authservice.service;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.http.HttpStatus;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.example.authservice.client.AuditLogClient;
+import com.example.authservice.dto.AdminUserResponse;
+import com.example.authservice.dto.CreateInternalUserRequest;
+import com.example.authservice.entity.User;
+import com.example.authservice.entity.UserRole;
+import com.example.authservice.entity.UserStatus;
+import com.example.authservice.repository.LoginHistoryRepository;
+import com.example.authservice.repository.UserRepository;
+
+class UserAccountAdminServiceTest {
+
+    private UserRepository userRepository;
+    private LoginHistoryRepository loginHistoryRepository;
+    private PasswordEncoder passwordEncoder;
+    private ObjectProvider<JavaMailSender> mailSenderProvider;
+    private ObjectProvider<StringRedisTemplate> redisProvider;
+    private StringRedisTemplate redisTemplate;
+    private ValueOperations<String, String> valueOps;
+    private AuditLogClient auditLogClient;
+    private UserAccountAdminService service;
+
+    @SuppressWarnings("unchecked")
+    @BeforeEach
+    void setUp() {
+        userRepository = mock(UserRepository.class);
+        loginHistoryRepository = mock(LoginHistoryRepository.class);
+        passwordEncoder = mock(PasswordEncoder.class);
+        mailSenderProvider = mock(ObjectProvider.class);
+        redisProvider = mock(ObjectProvider.class);
+        redisTemplate = mock(StringRedisTemplate.class);
+        valueOps = mock(ValueOperations.class);
+        auditLogClient = mock(AuditLogClient.class);
+
+        when(redisProvider.getIfAvailable()).thenReturn(redisTemplate);
+        when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        when(passwordEncoder.encode(anyString())).thenReturn("encoded-pw");
+        when(loginHistoryRepository.findFirstByUserIdOrderByCreatedAtDesc(any())).thenReturn(Optional.empty());
+
+        service = new UserAccountAdminService(
+                userRepository,
+                loginHistoryRepository,
+                passwordEncoder,
+                mailSenderProvider,
+                redisProvider,
+                auditLogClient,
+                "no-reply@rikkeijobs.test",
+                28800L);
+    }
+
+    @Test
+    void createInternalUser_createsStaffAndAuditsWithoutPassword() {
+        UUID actorId = UUID.randomUUID();
+        when(userRepository.existsByEmail("staff.new@rikkei.vn")).thenReturn(false);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(UUID.randomUUID());
+            return u;
+        });
+
+        AdminUserResponse res = service.createInternalUser(
+                new CreateInternalUserRequest("staff.new@rikkei.vn", "Nguyen Staff", UserRole.STAFF),
+                actorId);
+
+        assertEquals(UserRole.STAFF, res.role());
+        assertEquals(UserStatus.ACTIVE, res.status());
+        assertTrue(res.mustChangePassword());
+        assertNotNull(res.temporaryPassword());
+        verify(auditLogClient).recordAdminAction(
+                eq(actorId),
+                eq("USER_CREATED"),
+                eq("USER_ACCOUNT"),
+                eq(res.id()),
+                argThat(detail -> !detail.toString().contains(res.temporaryPassword())));
+    }
+
+    @Test
+    void lockUser_blocksSelfLock() {
+        UUID adminId = UUID.randomUUID();
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> service.lockUser(adminId, "test", adminId));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+    }
+
+    @Test
+    void lockAndUnlockUser_updatesRedisAndAudits() {
+        UUID actorId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+        User target = new User();
+        target.setId(targetId);
+        target.setEmail("hr@company.vn");
+        target.setFullName("HR User");
+        target.setRole(UserRole.HR);
+        target.setStatus(UserStatus.ACTIVE);
+        target.setCreatedAt(Instant.now());
+        target.setUpdatedAt(Instant.now());
+
+        when(userRepository.findById(targetId)).thenReturn(Optional.of(target));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AdminUserResponse locked = service.lockUser(targetId, "Vi phạm quy chế", actorId);
+        assertEquals(UserStatus.LOCKED, locked.status());
+        assertEquals("Vi phạm quy chế", locked.lockedReason());
+        verify(valueOps).set(eq("auth:revoked-user:" + targetId), eq("1"), any(java.time.Duration.class));
+        verify(auditLogClient).recordAdminAction(eq(actorId), eq("USER_LOCKED"), eq("USER_ACCOUNT"), eq(targetId), any(Map.class));
+
+        AdminUserResponse unlocked = service.unlockUser(targetId, actorId);
+        assertEquals(UserStatus.ACTIVE, unlocked.status());
+        assertNull(unlocked.lockedReason());
+        verify(redisTemplate).delete("auth:revoked-user:" + targetId);
+        verify(auditLogClient).recordAdminAction(eq(actorId), eq("USER_UNLOCKED"), eq("USER_ACCOUNT"), eq(targetId), any(Map.class));
+    }
+
+    @Test
+    void changeRole_blocksSelfDemotionAndAuditsValidChange() {
+        UUID adminId = UUID.randomUUID();
+        ResponseStatusException selfEx = assertThrows(
+                ResponseStatusException.class,
+                () -> service.changeRole(adminId, UserRole.STAFF, "test", adminId));
+        assertEquals(HttpStatus.BAD_REQUEST, selfEx.getStatusCode());
+
+        UUID targetId = UUID.randomUUID();
+        User target = new User();
+        target.setId(targetId);
+        target.setEmail("mentor@rikkei.vn");
+        target.setFullName("Mentor User");
+        target.setRole(UserRole.MENTOR);
+        target.setStatus(UserStatus.ACTIVE);
+        when(userRepository.findById(targetId)).thenReturn(Optional.of(target));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AdminUserResponse changed = service.changeRole(targetId, UserRole.STAFF, "Chuyển bộ phận", adminId);
+        assertEquals(UserRole.STAFF, changed.role());
+        verify(valueOps).set(eq("auth:revoked-before:" + targetId), anyString(), any(java.time.Duration.class));
+        verify(auditLogClient).recordAdminAction(eq(actorIdOrNull(adminId)), eq("USER_ROLE_CHANGED"), eq("USER_ACCOUNT"), eq(targetId), any(Map.class));
+    }
+
+    private UUID actorIdOrNull(UUID id) {
+        return id;
+    }
+}

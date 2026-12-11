@@ -1,0 +1,93 @@
+package com.example.auditservice;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.util.Map;
+import java.util.UUID;
+
+import static org.hamcrest.Matchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+class AuditLogControllerTest {
+
+    private MockMvc mockMvc;
+
+    @Autowired
+    private WebApplicationContext webApplicationContext;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @BeforeEach
+    void setUp() {
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+    }
+
+    @Test
+    void recordEvent_requiresValidInternalToken_andAdminCanQueryAndExport() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+
+        Map<String, Object> payload = Map.of(
+                "eventId", UUID.randomUUID().toString(),
+                "sourceService", "evidence-service",
+                "actorType", "ADMIN",
+                "actorId", actorId.toString(),
+                "action", "SCORE_OVERRIDE_APPROVED",
+                "targetType", "SKILL_OVERRIDE",
+                "targetId", targetId.toString(),
+                "traceId", "trace-abc-123",
+                "detail", Map.of("reason", "Xác minh lại chứng chỉ gốc")
+        );
+
+        // Missing internal token -> 401
+        mockMvc.perform(post("/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(payload)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false));
+
+        // Valid internal token -> 201
+        mockMvc.perform(post("/events")
+                        .header("X-Internal-Service-Token", "test-internal-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(payload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.action").value("SCORE_OVERRIDE_APPROVED"))
+                .andExpect(jsonPath("$.data.sourceService").value("evidence-service"))
+                .andExpect(jsonPath("$.data.traceId").value("trace-abc-123"));
+
+        // Non-admin role -> 403
+        mockMvc.perform(get("/logs")
+                        .header("X-User-Role", "CANDIDATE"))
+                .andExpect(status().isForbidden());
+
+        // Admin query with traceId filter -> 200
+        mockMvc.perform(get("/logs")
+                        .header("X-User-Role", "ADMIN")
+                        .param("action", "SCORE_OVERRIDE")
+                        .param("traceId", "trace-abc-123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.items", hasSize(greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$.data.items[0].action").value("SCORE_OVERRIDE_APPROVED"));
+
+        // Admin CSV export -> 200
+        mockMvc.perform(get("/logs/export")
+                        .header("X-User-Role", "ADMIN")
+                        .param("format", "csv"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("SCORE_OVERRIDE_APPROVED")));
+    }
+}

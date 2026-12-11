@@ -63,7 +63,7 @@ public class SecurityConfig {
                                 "/api/v1/me/employment-records")
                         .hasRole("CANDIDATE")
                         .requestMatchers(HttpMethod.GET, "/api/v1/staff/recruitments", "/api/v1/staff/applications")
-                        .hasRole("STAFF")
+                        .hasAnyRole("STAFF", "ADMIN")
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/recruitments/*/cv-snapshot",

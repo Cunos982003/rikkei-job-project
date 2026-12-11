@@ -14,5 +14,7 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
     List<LoginHistory> findByEmailOrderByCreatedAtDesc(String email);
     Page<LoginHistory> findByEmailOrderByCreatedAtDesc(String email, Pageable pageable);
     List<LoginHistory> findByUserIdOrderByCreatedAtDesc(UUID userId);
+    List<LoginHistory> findTop20ByUserIdOrderByCreatedAtDesc(UUID userId);
+    java.util.Optional<LoginHistory> findFirstByUserIdOrderByCreatedAtDesc(UUID userId);
     List<LoginHistory> findTop50ByOrderByCreatedAtDesc();
 }
