@@ -26,9 +26,9 @@ const ACTOR_TYPES: Array<{ value: "" | AuditActorType; label: string }> = [
   { value: "SYSTEM", label: "SYSTEM" },
 ];
 
-const ACTOR_BADGE: Record<string, "primary" | "info" | "verified" | "warning" | "default"> = {
+const ACTOR_BADGE: Record<string, "primary" | "self" | "verified" | "warning" | "default"> = {
   ADMIN: "primary",
-  STAFF: "info",
+  STAFF: "self",
   USER: "verified",
   PARTNER: "warning",
   SYSTEM: "default",
