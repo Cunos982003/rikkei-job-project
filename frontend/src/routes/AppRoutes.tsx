@@ -85,6 +85,8 @@ const AdminBadgesPage = lazy(() => import("../pages/admin/AdminBadgesPage"));
 // AI-05: Admin AI Governance
 const AdminAiConfigPage = lazy(() => import("../pages/admin/AdminAiConfigPage"));
 const AdminAiLogsPage = lazy(() => import("../pages/admin/AdminAiLogsPage"));
+const AdminUsersPage = lazy(() => import("../pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
+const AdminSettingsPage = lazy(() => import("../pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
 
 // TT-02: BỔ SUNG IMPORT 2 TRANG MỚI
 const HrInternsPage = lazy(() => import("../pages/hr/HrInternsPage"));
@@ -561,6 +563,14 @@ export function AppRoutes() {
                             <Route
                                 path="/admin/ai-logs"
                                 element={<AdminAiLogsPage />}
+                            />
+                            <Route
+                                path="/admin/users"
+                                element={<AdminUsersPage />}
+                            />
+                            <Route
+                                path="/admin/settings"
+                                element={<AdminSettingsPage />}
                             />
 
                             {/* Các chức năng quản trị khác */}
