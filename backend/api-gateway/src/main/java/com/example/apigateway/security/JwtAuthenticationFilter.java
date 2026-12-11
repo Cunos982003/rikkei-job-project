@@ -10,6 +10,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,14 +30,20 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final SecretKey key;
     private final StringRedisTemplate redis;
+    private final MeterRegistry meterRegistry;
 
     JwtAuthenticationFilter(String secret) {
-        this(secret, null);
+        this(secret, null, null);
     }
 
     JwtAuthenticationFilter(String secret, StringRedisTemplate redis) {
+        this(secret, redis, null);
+    }
+
+    JwtAuthenticationFilter(String secret, StringRedisTemplate redis, MeterRegistry meterRegistry) {
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.redis = redis;
+        this.meterRegistry = meterRegistry;
     }
 
     @Override
@@ -45,6 +52,7 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
         if (header != null) {
             if (!header.startsWith("Bearer ")) {
+                GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
                 GatewayError.write(response, HttpServletResponse.SC_UNAUTHORIZED, "Yêu cầu xác thực");
                 return;
             }
@@ -65,6 +73,7 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String revocationError = checkRedisRevocation(userId, claims.getIssuedAt());
                 if (revocationError != null) {
                     SecurityContextHolder.clearContext();
+                    GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
                     GatewayError.write(response, HttpServletResponse.SC_UNAUTHORIZED, revocationError);
                     return;
                 }
@@ -83,6 +92,7 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                         new UsernamePasswordAuthenticationToken(principal, null, authorities));
             } catch (JwtException | IllegalArgumentException ex) {
                 SecurityContextHolder.clearContext();
+                GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
                 GatewayError.write(response, HttpServletResponse.SC_UNAUTHORIZED, "Token không hợp lệ");
                 return;
             }

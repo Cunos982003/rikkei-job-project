@@ -64,12 +64,26 @@ jobs:
               -f docker-compose.prod.yml \
               config -q
 
-            echo "=== Pull images ==="
+            echo "=== Pull images (sequential per service to avoid concurrent ghcr.io resets) ==="
 
-            docker compose \
-              --env-file .env.prod \
-              -f docker-compose.prod.yml \
-              pull
+            SERVICES="$(docker compose --env-file .env.prod -f docker-compose.prod.yml config --services)"
+            for svc in $SERVICES; do
+              echo "--- Pulling $svc ---"
+              for i in 1 2 3; do
+                if docker compose \
+                  --env-file .env.prod \
+                  -f docker-compose.prod.yml \
+                  pull "$svc"; then
+                  break
+                fi
+                if [ "$i" -eq 3 ]; then
+                  echo "Failed to pull $svc after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $svc (attempt $i/3), retrying in 5s..."
+                sleep 5
+              done
+            done
 
             echo "=== Start services ==="
 
