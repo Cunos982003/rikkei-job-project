@@ -85,6 +85,8 @@ const AdminBadgesPage = lazy(() => import("../pages/admin/AdminBadgesPage"));
 // AI-05: Admin AI Governance
 const AdminAiConfigPage = lazy(() => import("../pages/admin/AdminAiConfigPage"));
 const AdminAiLogsPage = lazy(() => import("../pages/admin/AdminAiLogsPage"));
+const AdminUsersPage = lazy(() => import("../pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
+const AdminSettingsPage = lazy(() => import("../pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
 const AdminAuditLogsPage = lazy(() => import("../pages/admin/AdminAuditLogsPage").then(m => ({ default: m.AdminAuditLogsPage })));
 const AdminOverridesPage = lazy(() => import("../pages/admin/AdminOverridesPage").then(m => ({ default: m.AdminOverridesPage })));
 
@@ -564,7 +566,16 @@ export function AppRoutes() {
                                 path="/admin/ai-logs"
                                 element={<AdminAiLogsPage />}
                             />
+                            <Route
+                                path="/admin/users"
+                                element={<AdminUsersPage />}
+                            />
+                            <Route
+                                path="/admin/settings"
+                                element={<AdminSettingsPage />}
+                            />
 
+                            {/* Các chức năng quản trị khác */}
                             <Route
                                 path="/admin/overrides"
                                 element={<AdminOverridesPage />}

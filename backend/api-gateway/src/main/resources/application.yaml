@@ -91,7 +91,17 @@ spring:
             - id: auth
               uri: ${GATEWAY_AUTH_URL:http://localhost:8081}
               predicates:
-                - Path=/api/v1/auth/**,/auth/**
+                - Path=/api/v1/auth/**,/auth/**,/api/v1/admin/users,/api/v1/admin/users/**,/api/v1/admin/settings,/api/v1/admin/settings/**
+              filters: *cors-response-filters
+            - id: audit-admin-direct
+              uri: ${GATEWAY_AUDIT_URL:http://localhost:8088}
+              predicates:
+                - Path=/api/v1/admin/audit-logs,/api/v1/admin/audit-logs/**
+              filters: *cors-response-filters
+            - id: evidence-admin-direct
+              uri: ${GATEWAY_EVIDENCE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/admin/overrides,/api/v1/admin/overrides/**,/api/v1/evidence-disputes,/api/v1/evidence-disputes/**
               filters: *cors-response-filters
             - id: ai-conversations-direct
               uri: ${GATEWAY_AI_URL:http://localhost:8090}

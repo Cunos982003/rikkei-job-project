@@ -28,7 +28,8 @@ public class SecurityConfig {
             @Value("${app.gateway.rate-limit-per-minute}") int limit,
             @Value("${app.gateway.rate-limit-fail-open:true}") boolean rateLimitFailOpen,
             @Value("${app.gateway.auth-fallback-rate-limit-per-minute:10}") int authFallbackLimit) throws Exception {
-        JwtAuthenticationFilter jwt = new JwtAuthenticationFilter(secret);
+        JwtAuthenticationFilter jwt = new JwtAuthenticationFilter(secret, redis);
+        MaintenanceModeFilter maintenanceMode = new MaintenanceModeFilter(redis);
         RateLimitFilter.IpRateLimitFilter ipRateLimit = new RateLimitFilter.IpRateLimitFilter(
                 redis, limit, rateLimitFailOpen, authFallbackLimit);
         RateLimitFilter.UserRateLimitFilter userRateLimit = new RateLimitFilter.UserRateLimitFilter(
@@ -85,6 +86,7 @@ public class SecurityConfig {
                                 "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwt, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(maintenanceMode, JwtAuthenticationFilter.class)
                 .addFilterBefore(ipRateLimit, JwtAuthenticationFilter.class)
                 .addFilterAfter(userRateLimit, JwtAuthenticationFilter.class)
                 .addFilterAfter(new IdentityHeaderFilter(), RateLimitFilter.UserRateLimitFilter.class)

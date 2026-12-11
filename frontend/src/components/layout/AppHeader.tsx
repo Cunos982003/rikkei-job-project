@@ -34,7 +34,6 @@ import {
   Send,
   History,
   BarChart3,
-  Bot,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -157,11 +156,10 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             badge: "LMS",
           },
           {
-            title: "Trợ lý AI (Rikkei Buddy)",
-            description: "Chatbot tư vấn lộ trình học tập và phát triển nghề nghiệp",
-            path: "/candidate/career/assistant",
-            icon: Bot,
-            badge: "AI",
+            title: "Kết quả đánh giá / Khảo thí",
+            description: "Xem điểm thi, đánh giá chuyên môn và kết quả khảo thí",
+            path: "/candidate/evaluations",
+            icon: Award,
           },
         ],
       },
@@ -340,11 +338,10 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: Briefcase,
           },
           {
-            title: "Báo cáo tuyển dụng",
-            description: "Thống kê hiệu quả tuyển dụng của công ty",
+            title: "Báo cáo & Thống kê tuyển dụng",
+            description: "Phân tích phễu tuyển dụng, hiệu suất phỏng vấn và offer",
             path: "/hr/reports",
             icon: BarChart3,
-            badge: "UT-05",
           },
         ],
       },
@@ -391,13 +388,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Theo dõi toàn bộ đơn ứng tuyển trên hệ thống",
             path: "/staff/recruitments",
             icon: FileText,
-          },
-          {
-            title: "Báo cáo tuyển dụng",
-            description: "Thống kê lượt xem, ứng tuyển, phỏng vấn, offer",
-            path: "/staff/reports",
-            icon: BarChart3,
-            badge: "UT-05",
           },
         ],
       },
@@ -517,6 +507,55 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: Sparkles,
             badge: "AI-05",
           },
+          {
+            title: "Quản lý Tài khoản & Phân quyền",
+            description: "Tạo tài khoản nội bộ, khóa/mở khóa, đổi quyền và xem lịch sử đăng nhập",
+            path: "/admin/users",
+            icon: Users,
+          },
+          {
+            title: "Cấu hình Tham số Vận hành",
+            description: "Điều chỉnh hạn mức hệ thống, Feature Flags và chế độ bảo trì",
+            path: "/admin/settings",
+            icon: Sliders,
+          },
+        ],
+      },
+      {
+        id: "admin_operations",
+        label: "Kiểm duyệt & Vận hành",
+        icon: Building2,
+        items: [
+          {
+            title: "Duyệt tin tuyển dụng",
+            description: "Kiểm duyệt và xử lý leo thang tin tuyển dụng từ doanh nghiệp",
+            path: "/staff/jobs",
+            icon: Briefcase,
+          },
+          {
+            title: "Doanh nghiệp & HR",
+            description: "Quản lý đối tác doanh nghiệp và tài khoản HR",
+            path: "/staff/companies",
+            icon: Building2,
+          },
+          {
+            title: "Duyệt hồ sơ ứng viên",
+            description: "Rà soát và phê duyệt hồ sơ năng lực ứng viên",
+            path: "/staff/candidates",
+            icon: UserCheck,
+          },
+          {
+            title: "Báo cáo tuyển dụng",
+            description: "Thống kê tổng hợp hoạt động tuyển dụng toàn hệ thống",
+            path: "/staff/reports",
+            icon: BarChart3,
+          },
+          {
+            title: "Nhật ký truy cập PII",
+            description: "Tra cứu lịch sử truy cập thông tin liên hệ nhạy cảm",
+            path: "/staff/contact-access-logs",
+            icon: KeyRound,
+          },
         ],
       },
       {
@@ -543,6 +582,27 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/admin/ai-logs",
             icon: BarChart3,
             badge: "AI-05",
+          },
+          {
+            title: "Grafana: System Overview (DASH-01)",
+            description: "Mở bảng giám sát tổng quan hệ thống và dịch vụ trên Grafana",
+            path: `${(import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org").replace(/\/+$/, "")}/d/dash-01`,
+            icon: BarChart3,
+            badge: "Grafana",
+          },
+          {
+            title: "Grafana: AI & Quota (DASH-04)",
+            description: "Theo dõi chỉ số AI, latency và hạn mức trên Grafana",
+            path: `${(import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org").replace(/\/+$/, "")}/d/dash-04`,
+            icon: Sparkles,
+            badge: "Grafana",
+          },
+          {
+            title: "Grafana: VPS Operations & Alerts",
+            description: "Giám sát tài nguyên VPS và cảnh báo vận hành",
+            path: `${(import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org").replace(/\/+$/, "")}/alerting/list`,
+            icon: AlertOctagon,
+            badge: "VPS",
           },
         ],
       },
@@ -615,6 +675,7 @@ export function AppHeader() {
   const [openMobileAccordion, setOpenMobileAccordion] = useState<string | null>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
+  // Xác định cấu hình theo vai trò người dùng (mặc định CANDIDATE)
   const currentRole = (normalizeRole(user?.role) as Role) || "CANDIDATE";
   const roleConfig = useMemo(() => {
     return ROLE_NAV_CONFIGS[currentRole] || ROLE_NAV_CONFIGS.CANDIDATE;
@@ -622,16 +683,18 @@ export function AppHeader() {
 
   const isCandidate = currentRole === "CANDIDATE";
 
+  // Mở accordion đầu tiên trên mobile khi mở drawer
   useEffect(() => {
     if (isMobileMenuOpen && roleConfig.groups.length > 0 && !openMobileAccordion) {
       setOpenMobileAccordion(roleConfig.groups[0].id);
     }
   }, [isMobileMenuOpen, roleConfig, openMobileAccordion]);
 
+  // Đếm số lượng việc làm đã lưu (chỉ bật với ứng viên)
   const { data: savedJobsRes } = useQuery({
     queryKey: candidateKeys.jobs.saved(),
     queryFn: () =>
-        candidateJobsApi.getSavedJobs().catch(() => ({ success: true, statusCode: 200, message: "", data: [] })),
+      candidateJobsApi.getSavedJobs().catch(() => ({ success: true, statusCode: 200, message: "", data: [] })),
     staleTime: 30 * 1000,
     retry: false,
     enabled: isAuthenticated && isCandidate,
@@ -643,12 +706,13 @@ export function AppHeader() {
     return 0;
   }, [savedJobsRes]);
 
+  // Prefetch dữ liệu khi người dùng hover vào menu
   const prefetchSavedJobs = useCallback(() => {
     if (!isCandidate) return;
     queryClient.prefetchQuery({
       queryKey: candidateKeys.jobs.saved(),
       queryFn: () =>
-          candidateJobsApi.getSavedJobs().catch(() => ({ success: true, statusCode: 200, message: "", data: [] })),
+        candidateJobsApi.getSavedJobs().catch(() => ({ success: true, statusCode: 200, message: "", data: [] })),
       staleTime: 30 * 1000,
     });
   }, [queryClient, isCandidate]);
@@ -662,6 +726,7 @@ export function AppHeader() {
     });
   }, [queryClient, isCandidate]);
 
+  // Đóng dropdown tài khoản khi click ra ngoài
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
@@ -679,39 +744,14 @@ export function AppHeader() {
   };
 
   const isPathActive = (itemPath: string, pathname: string) => {
-    if (itemPath === "/candidate/career") {
-      return (
-        pathname === "/candidate/career" ||
-        pathname === "/candidate/career/recommendations" ||
-        pathname.startsWith("/candidate/career/recommendations/") ||
-        pathname === "/candidate/career/skills" ||
-        pathname.startsWith("/candidate/career/skills/")
-      );
-    }
-    if (itemPath === "/candidate/interview-practice") {
-      return (
-        pathname === "/candidate/interview-practice" ||
-        pathname.startsWith("/candidate/interview-practice/") ||
-        pathname === "/candidate/career/interviews" ||
-        pathname.startsWith("/candidate/career/interviews/")
-      );
-    }
-    if (itemPath === "/candidate/recruitments") {
-      return (
-        pathname === "/candidate/recruitments" ||
-        pathname.startsWith("/candidate/recruitments/") ||
-        pathname === "/candidate/applications" ||
-        pathname.startsWith("/candidate/applications/")
-      );
-    }
     if (itemPath === "/hr/jobs") {
       return pathname === "/hr/jobs" || /^\/hr\/jobs\/[^/]+\/edit$/.test(pathname);
     }
     if (itemPath === "/hr/jobs/overview") {
       return (
-          pathname === "/hr/jobs/overview" ||
-          pathname.startsWith("/hr/jobs/overview/") ||
-          /^\/hr\/jobs\/[^/]+\/candidates$/.test(pathname)
+        pathname === "/hr/jobs/overview" ||
+        pathname.startsWith("/hr/jobs/overview/") ||
+        /^\/hr\/jobs\/[^/]+\/candidates$/.test(pathname)
       );
     }
     return pathname === itemPath || (itemPath !== "/" && pathname.startsWith(`${itemPath}/`));
@@ -724,354 +764,367 @@ export function AppHeader() {
   const QuickActionIcon = roleConfig.quickAction?.icon;
 
   return (
-      <header className="sticky top-0 z-40 w-full bg-surface/95 backdrop-blur-md border-b border-border shadow-xs">
-        {/* SỬA LẠI THẺ DIV NÀY: Bỏ h-16 và overflow-hidden, thêm min-h-[4rem] và flex-wrap */}
-        <div className="max-w-[1536px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[4rem] py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+    <header className="sticky top-0 z-40 h-16 shrink-0 bg-surface/95 backdrop-blur-md border-b border-border shadow-xs">
+      <div className="max-w-[1600px] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+        {/* 1. Left: Brand Logo & Mobile Trigger */}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(true)}
+            aria-label="Mở menu"
+            className="p-2 -ml-2 text-muted hover:text-foreground hover:bg-slate-100 rounded-lg lg:hidden transition-colors cursor-pointer"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
 
-          {/* 1. Left: Brand Logo & Mobile Trigger */}
-          <div className="flex items-center gap-3 shrink-0 order-1">
-            <button
-                type="button"
-                onClick={() => setIsMobileMenuOpen(true)}
-                aria-label="Mở menu"
-                className="p-2 -ml-2 text-muted hover:text-foreground hover:bg-slate-100 rounded-lg lg:hidden transition-colors cursor-pointer"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-
-            <Link to={roleConfig.homePath} className="flex items-center gap-2.5 group">
-              <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-white font-extrabold text-base shadow-xs group-hover:bg-primary-hover transition-colors">
-                RJ
-              </div>
-              <div className="flex flex-col">
+          <Link to={roleConfig.homePath} className="flex items-center gap-2.5 group">
+            <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-white font-extrabold text-base shadow-xs group-hover:bg-primary-hover transition-colors">
+              RJ
+            </div>
+            <div className="flex flex-col">
               <span className="font-extrabold text-base text-foreground tracking-tight leading-tight">
                 Rikkei <span className="text-primary">Jobs</span>
               </span>
-                <span className="text-[10px] text-muted font-medium tracking-wider uppercase truncate max-w-[140px] sm:max-w-none">
+              <span className="text-[10px] text-muted font-medium tracking-wider uppercase truncate max-w-[140px] sm:max-w-none">
                 {roleConfig.brandSubtitle}
               </span>
-              </div>
-            </Link>
-          </div>
+            </div>
+          </Link>
+        </div>
 
-          {/* 3. Right: Quick Actions, Notifications & User Profile */}
-          {/* SỬA: Thêm order-2 lg:order-3 để đẩy lên trên cùng bên phải khi màn hình nhỏ */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0 order-2 lg:order-3 ml-auto">
-            {roleConfig.quickAction && QuickActionIcon && (
-                <Link
-                    to={roleConfig.quickAction.path}
-                    className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-primary bg-primary-light/80 hover:bg-primary hover:text-white border border-primary-border transition-colors shadow-2xs"
+        {/* 2. Center: Desktop Top Navigation với cửa sổ trượt thả xuống khi hover */}
+        <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 min-w-0">
+          {roleConfig.groups.map((group) => {
+            const active = isGroupActive(group);
+            const IconComponent = group.icon;
+
+            return (
+              <div key={group.id} className="relative group/menu py-4 shrink-0">
+                {/* Menu Trigger Button */}
+                <button
+                  type="button"
+                  title={group.label}
+                  className={cn(
+                    "flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap",
+                    active
+                      ? "text-primary bg-primary-light/60 font-bold"
+                      : "text-slate-700 hover:text-primary hover:bg-slate-100/80"
+                  )}
                 >
-                  <QuickActionIcon className="h-3.5 w-3.5" />
-                  <span>{roleConfig.quickAction.label}</span>
-                </Link>
-            )}
-
-            {isCandidate && (
-                <Link
-                    to="/candidate/jobs/saved"
-                    aria-label="Việc làm đã lưu"
-                    onMouseEnter={prefetchSavedJobs}
+                  <IconComponent
                     className={cn(
-                        "relative p-2 rounded-lg transition-colors cursor-pointer flex items-center justify-center",
-                        location.pathname === "/candidate/jobs/saved"
-                            ? "bg-primary-light text-primary"
-                            : savedCount > 0
-                                ? "text-primary hover:bg-primary-light/70"
-                                : "text-muted hover:text-foreground hover:bg-slate-100"
+                      "h-4 w-4 shrink-0",
+                      active ? "text-primary" : "text-slate-500 group-hover/menu:text-primary"
                     )}
-                    title={savedCount > 0 ? `Việc làm đã lưu (${savedCount})` : "Việc làm đã lưu"}
-                >
-                  <Heart
-                      className={cn(
-                          "h-5 w-5 transition-colors",
-                          savedCount > 0
-                              ? "fill-primary text-primary"
-                              : ""
-                      )}
                   />
-                </Link>
-            )}
+                  <span className="truncate max-w-[150px] xl:max-w-[200px]">{group.label}</span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover/menu:text-primary group-hover/menu:rotate-180 transition-transform duration-200" />
+                </button>
 
-            <NotificationBell />
+                {/* Cửa sổ trượt thả xuống khi hover (Sliding Hover Dropdown) */}
+                <div className="absolute left-0 top-[calc(100%-8px)] w-80 rounded-2xl bg-surface border border-border shadow-xl p-2 z-50 transition-all duration-200 opacity-0 translate-y-2 invisible pointer-events-none group-hover/menu:opacity-100 group-hover/menu:translate-y-0 group-hover/menu:visible group-hover/menu:pointer-events-auto">
+                  <div className="space-y-1">
+                    {group.items.map((item) => {
+                      const isItemActive = isPathActive(item.path, location.pathname);
+                      const ItemIcon = item.icon;
 
-            {isAuthenticated && user ? (
-                <div className="relative" ref={userMenuRef}>
-                  <button
-                      type="button"
-                      onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                      className="flex items-center gap-2 p-1 pr-2 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer border border-transparent hover:border-border"
-                  >
-                    {user.avatarUrl ? (
-                        <img
-                            src={user.avatarUrl}
-                            alt={user.fullName}
-                            className="w-8 h-8 rounded-full object-cover border border-border"
-                        />
-                    ) : (
-                        <div className="w-8 h-8 rounded-full bg-primary-light text-primary font-bold text-xs flex items-center justify-center border border-primary-border">
-                          {user.fullName ? user.fullName.slice(0, 2).toUpperCase() : "U"}
-                        </div>
-                    )}
+                      return (
+                        <Link
+                          key={item.path}
+                          to={item.path}
+                          onMouseEnter={() => {
+                            if (item.path === "/candidate/jobs/saved") prefetchSavedJobs();
+                            else if (item.path === "/candidate/jobs") prefetchJobs();
+                          }}
+                          className={cn(
+                            "flex items-start gap-3 p-2.5 rounded-xl transition-all group/item",
+                            isItemActive
+                              ? "bg-primary-light text-primary"
+                              : "hover:bg-slate-50 text-slate-800"
+                          )}
+                        >
+                          <div
+                            className={cn(
+                              "p-2 rounded-lg shrink-0 mt-0.5 transition-colors",
+                              isItemActive
+                                ? "bg-primary text-white shadow-xs"
+                                : "bg-slate-100 text-slate-600 group-hover/item:bg-primary-light group-hover/item:text-primary"
+                            )}
+                          >
+                            <ItemIcon className="h-4 w-4" />
+                          </div>
 
-                    <div className="hidden md:flex flex-col text-left">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  "text-xs font-semibold truncate",
+                                  isItemActive ? "text-primary font-bold" : "group-hover/item:text-primary"
+                                )}
+                              >
+                                {item.title}
+                              </span>
+                              {item.badge && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-muted line-clamp-1 mt-0.5 leading-relaxed">
+                              {item.description}
+                            </p>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </nav>
+
+        {/* 3. Right: Quick Actions, Notifications & User Profile */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Quick CTA Button theo vai trò (HR -> Đăng tin, Staff -> Đồng bộ, Mentor -> Tạo đánh giá, Admin -> Audit) */}
+          {roleConfig.quickAction && QuickActionIcon && (
+            <Link
+              to={roleConfig.quickAction.path}
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-primary bg-primary-light/80 hover:bg-primary hover:text-white border border-primary-border transition-colors shadow-2xs"
+            >
+              <QuickActionIcon className="h-3.5 w-3.5" />
+              <span>{roleConfig.quickAction.label}</span>
+            </Link>
+          )}
+
+          {/* Nút Việc làm đã lưu (Dành cho CANDIDATE) */}
+          {isCandidate && (
+            <Link
+              to="/candidate/jobs/saved"
+              aria-label="Việc làm đã lưu"
+              onMouseEnter={prefetchSavedJobs}
+              className={cn(
+                "relative p-2 rounded-lg transition-colors cursor-pointer flex items-center justify-center",
+                location.pathname === "/candidate/jobs/saved"
+                  ? "bg-primary-light text-primary"
+                  : savedCount > 0
+                    ? "text-primary hover:bg-primary-light/70"
+                    : "text-muted hover:text-foreground hover:bg-slate-100"
+              )}
+              title={savedCount > 0 ? `Việc làm đã lưu (${savedCount})` : "Việc làm đã lưu"}
+            >
+              <Heart
+                className={cn(
+                  "h-5 w-5 transition-colors",
+                  savedCount > 0
+                    ? "fill-primary text-primary"
+                    : ""
+                )}
+              />
+            </Link>
+          )}
+
+          {/* Chuông thông báo */}
+          <NotificationBell />
+
+          {/* User Account Dropdown */}
+          {isAuthenticated && user ? (
+            <div className="relative" ref={userMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+                className="flex items-center gap-2 p-1 pr-2 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer border border-transparent hover:border-border"
+              >
+                {user.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.fullName}
+                    className="w-8 h-8 rounded-full object-cover border border-border"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-primary-light text-primary font-bold text-xs flex items-center justify-center border border-primary-border">
+                    {user.fullName ? user.fullName.slice(0, 2).toUpperCase() : "U"}
+                  </div>
+                )}
+
+                <div className="hidden md:flex flex-col text-left">
                   <span className="text-xs font-semibold text-foreground truncate max-w-[120px]">
                     {user.fullName}
                   </span>
-                      <span className="text-[10px] text-muted truncate max-w-[120px]">
+                  <span className="text-[10px] text-muted truncate max-w-[120px]">
                     {roleConfig.roleDisplayName}
                   </span>
-                    </div>
+                </div>
 
-                    <ChevronDown className="h-3.5 w-3.5 text-muted hidden sm:block" />
-                  </button>
+                <ChevronDown className="h-3.5 w-3.5 text-muted hidden sm:block" />
+              </button>
 
-                  {isUserMenuOpen && (
-                      <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-surface border border-border shadow-xl py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                        <div className="px-4 py-3 border-b border-border-subtle">
-                          <p className="text-xs font-bold text-foreground truncate">{user.fullName}</p>
-                          <p className="text-[11px] text-muted truncate mt-0.5">{user.email}</p>
-                          <div className="mt-2 flex items-center gap-1.5">
+              {/* User Dropdown */}
+              {isUserMenuOpen && (
+                <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-surface border border-border shadow-xl py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="px-4 py-3 border-b border-border-subtle">
+                    <p className="text-xs font-bold text-foreground truncate">{user.fullName}</p>
+                    <p className="text-[11px] text-muted truncate mt-0.5">{user.email}</p>
+                    <div className="mt-2 flex items-center gap-1.5">
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary-light text-primary flex items-center gap-1">
                         <CheckCircle2 className="h-3 w-3" />
                         {roleConfig.roleBadgeText}
                       </span>
-                          </div>
-                        </div>
+                    </div>
+                  </div>
 
-                        <div className="py-1">
-                          <Link
-                              to={roleConfig.profileAction.path}
-                              onClick={() => setIsUserMenuOpen(false)}
-                              className="flex items-center gap-2.5 px-4 py-2 text-xs text-foreground hover:bg-slate-50 transition-colors"
-                          >
-                            <roleConfig.profileAction.icon className="h-4 w-4 text-muted" />
-                            <span>{roleConfig.profileAction.label}</span>
-                          </Link>
-
-                          <button
-                              type="button"
-                              onClick={() => {
-                                setIsUserMenuOpen(false);
-                                setIsChangePasswordOpen(true);
-                              }}
-                              className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-foreground hover:bg-slate-50 transition-colors cursor-pointer text-left"
-                          >
-                            <KeyRound className="h-4 w-4 text-muted" />
-                            <span>Thay đổi mật khẩu</span>
-                          </button>
-                        </div>
-
-                        <div className="border-t border-border-subtle pt-1">
-                          <button
-                              type="button"
-                              onClick={handleLogout}
-                              className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-danger hover:bg-rose-50 transition-colors cursor-pointer text-left"
-                          >
-                            <LogOut className="h-4 w-4" />
-                            <span>Đăng xuất</span>
-                          </button>
-                        </div>
-                      </div>
-                  )}
-
-                  <ChangePasswordModal
-                      isOpen={isChangePasswordOpen}
-                      onClose={() => setIsChangePasswordOpen(false)}
-                  />
-                </div>
-            ) : (
-                <Link
-                    to="/login"
-                    className="px-3.5 py-1.5 text-xs font-semibold text-white bg-primary hover:bg-primary-hover rounded-lg transition-colors shadow-xs"
-                >
-                  Đăng nhập
-                </Link>
-            )}
-          </div>
-
-          {/* 2. Center: Desktop Top Navigation */}
-          {/* SỬA: Thêm order-3 lg:order-2, w-full lg:w-auto và flex-wrap để menu tự rớt dòng khi thiếu chỗ */}
-          <nav className="order-3 lg:order-2 w-full lg:w-auto flex-1 flex flex-wrap items-center justify-start lg:justify-center gap-1 xl:gap-2 mt-2 lg:mt-0">
-            {roleConfig.groups.map((group) => {
-              const active = isGroupActive(group);
-              const IconComponent = group.icon;
-
-              return (
-                  <div key={group.id} className="relative group/menu py-1 shrink-0">
-                    <button
-                        type="button"
-                        title={group.label}
-                        className={cn(
-                            "flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap",
-                            active
-                                ? "text-primary bg-primary-light/60 font-bold"
-                                : "text-slate-700 hover:text-primary hover:bg-slate-100/80"
-                        )}
+                  <div className="py-1">
+                    <Link
+                      to={roleConfig.profileAction.path}
+                      onClick={() => setIsUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-2 text-xs text-foreground hover:bg-slate-50 transition-colors"
                     >
-                      <IconComponent
-                          className={cn(
-                              "h-4 w-4 shrink-0",
-                              active ? "text-primary" : "text-slate-500 group-hover/menu:text-primary"
-                          )}
-                      />
-                      <span className="truncate max-w-[150px] xl:max-w-[200px]">{group.label}</span>
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover/menu:text-primary group-hover/menu:rotate-180 transition-transform duration-200" />
-                    </button>
+                      <roleConfig.profileAction.icon className="h-4 w-4 text-muted" />
+                      <span>{roleConfig.profileAction.label}</span>
+                    </Link>
 
-                    <div className="absolute left-0 top-[calc(100%-4px)] w-80 rounded-2xl bg-surface border border-border shadow-xl p-2 z-50 transition-all duration-200 opacity-0 translate-y-2 invisible pointer-events-none group-hover/menu:opacity-100 group-hover/menu:translate-y-0 group-hover/menu:visible group-hover/menu:pointer-events-auto">
-                      <div className="space-y-1">
-                        {group.items.map((item) => {
-                          const isItemActive = isPathActive(item.path, location.pathname);
-                          const ItemIcon = item.icon;
-
-                          return (
-                              <Link
-                                  key={item.path}
-                                  to={item.path}
-                                  onMouseEnter={() => {
-                                    if (item.path === "/candidate/jobs/saved") prefetchSavedJobs();
-                                    else if (item.path === "/candidate/jobs") prefetchJobs();
-                                  }}
-                                  className={cn(
-                                      "flex items-start gap-3 p-2.5 rounded-xl transition-all group/item",
-                                      isItemActive
-                                          ? "bg-primary-light text-primary"
-                                          : "hover:bg-slate-50 text-slate-800"
-                                  )}
-                              >
-                                <div
-                                    className={cn(
-                                        "p-2 rounded-lg shrink-0 mt-0.5 transition-colors",
-                                        isItemActive
-                                            ? "bg-primary text-white shadow-xs"
-                                            : "bg-slate-100 text-slate-600 group-hover/item:bg-primary-light group-hover/item:text-primary"
-                                    )}
-                                >
-                                  <ItemIcon className="h-4 w-4" />
-                                </div>
-
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                              <span
-                                  className={cn(
-                                      "text-xs font-semibold truncate",
-                                      isItemActive ? "text-primary font-bold" : "group-hover/item:text-primary"
-                                  )}
-                              >
-                                {item.title}
-                              </span>
-                                    {item.badge && (
-                                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800">
-                                  {item.badge}
-                                </span>
-                                    )}
-                                  </div>
-                                  <p className="text-[11px] text-muted line-clamp-1 mt-0.5 leading-relaxed">
-                                    {item.description}
-                                  </p>
-                                </div>
-                              </Link>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-              );
-            })}
-          </nav>
-
-        </div>
-
-        {/* 4. Mobile Drawer Overlay (Giữ nguyên) */}
-        {isMobileMenuOpen && (
-            <div className="fixed inset-0 z-50 lg:hidden">
-              <div
-                  className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
-                  onClick={() => setIsMobileMenuOpen(false)}
-              />
-              <div className="fixed inset-y-0 left-0 w-80 max-w-[85vw] bg-surface shadow-2xl flex flex-col z-10 animate-in slide-in-from-left duration-200">
-                <div className="h-16 px-4 border-b border-border flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-primary text-white font-bold flex items-center justify-center text-sm">
-                      RJ
-                    </div>
-                    <div className="flex flex-col">
-                      <span className="font-bold text-sm text-foreground">{roleConfig.drawerTitle}</span>
-                      <span className="text-[10px] text-muted">{roleConfig.brandSubtitle}</span>
-                    </div>
-                  </div>
-                  <button
+                    <button
                       type="button"
-                      onClick={() => setIsMobileMenuOpen(false)}
-                      className="p-1.5 text-muted hover:text-foreground rounded-lg"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        setIsChangePasswordOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-foreground hover:bg-slate-50 transition-colors cursor-pointer text-left"
+                    >
+                      <KeyRound className="h-4 w-4 text-muted" />
+                      <span>Thay đổi mật khẩu</span>
+                    </button>
+                  </div>
+
+                  <div className="border-t border-border-subtle pt-1">
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-danger hover:bg-rose-50 transition-colors cursor-pointer text-left"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      <span>Đăng xuất</span>
+                    </button>
+                  </div>
                 </div>
-                {roleConfig.quickAction && (
-                    <div className="px-4 pt-3">
-                      <Link
-                          to={roleConfig.quickAction.path}
-                          onClick={() => setIsMobileMenuOpen(false)}
-                          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-white bg-primary hover:bg-primary-hover shadow-xs transition-colors"
-                      >
-                        <roleConfig.quickAction.icon className="h-4 w-4" />
-                        <span>{roleConfig.quickAction.label}</span>
-                      </Link>
-                    </div>
-                )}
-                <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                  {roleConfig.groups.map((group) => {
-                    const isOpen = openMobileAccordion === group.id;
-                    const IconComponent = group.icon;
-                    return (
-                        <div key={group.id} className="border border-border rounded-xl overflow-hidden">
-                          <button
-                              type="button"
-                              onClick={() => setOpenMobileAccordion(isOpen ? null : group.id)}
-                              className="w-full flex items-center justify-between p-3 bg-slate-50/70 text-xs font-bold text-foreground hover:bg-slate-100 transition-colors"
-                          >
-                            <div className="flex items-center gap-2">
-                              <IconComponent className="h-4 w-4 text-primary" />
-                              <span>{group.label}</span>
-                            </div>
-                            <ChevronDown
-                                className={cn("h-4 w-4 text-muted transition-transform", isOpen ? "rotate-180" : "")}
-                            />
-                          </button>
-                          {isOpen && (
-                              <div className="p-2 space-y-1 bg-surface">
-                                {group.items.map((item) => (
-                                    <Link
-                                        key={item.path}
-                                        to={item.path}
-                                        onClick={() => setIsMobileMenuOpen(false)}
-                                        className={cn(
-                                            "flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors",
-                                            location.pathname === item.path
-                                                ? "bg-primary-light text-primary font-bold"
-                                                : "text-slate-700 hover:bg-slate-50"
-                                        )}
-                                    >
-                                      <item.icon className="h-3.5 w-3.5 shrink-0" />
-                                      <span className="truncate">{item.title}</span>
-                                      {item.badge && (
-                                          <span className="ml-auto text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800">
-                                {item.badge}
-                              </span>
-                                      )}
-                                    </Link>
-                                ))}
-                              </div>
-                          )}
-                        </div>
-                    );
-                  })}
+              )}
+
+              {/* Change Password Modal */}
+              <ChangePasswordModal
+                isOpen={isChangePasswordOpen}
+                onClose={() => setIsChangePasswordOpen(false)}
+              />
+            </div>
+          ) : (
+            <Link
+              to="/login"
+              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-primary hover:bg-primary-hover rounded-lg transition-colors shadow-xs"
+            >
+              Đăng nhập
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* 4. Mobile Drawer Overlay */}
+      {isMobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
+            onClick={() => setIsMobileMenuOpen(false)}
+          />
+
+          {/* Drawer Content */}
+          <div className="fixed inset-y-0 left-0 w-80 max-w-[85vw] bg-surface shadow-2xl flex flex-col z-10 animate-in slide-in-from-left duration-200">
+            {/* Header */}
+            <div className="h-16 px-4 border-b border-border flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-primary text-white font-bold flex items-center justify-center text-sm">
+                  RJ
+                </div>
+                <div className="flex flex-col">
+                  <span className="font-bold text-sm text-foreground">{roleConfig.drawerTitle}</span>
+                  <span className="text-[10px] text-muted">{roleConfig.brandSubtitle}</span>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="p-1.5 text-muted hover:text-foreground rounded-lg"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
-        )}
-      </header>
+
+            {/* Quick Action Button for Mobile */}
+            {roleConfig.quickAction && (
+              <div className="px-4 pt-3">
+                <Link
+                  to={roleConfig.quickAction.path}
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-white bg-primary hover:bg-primary-hover shadow-xs transition-colors"
+                >
+                  <roleConfig.quickAction.icon className="h-4 w-4" />
+                  <span>{roleConfig.quickAction.label}</span>
+                </Link>
+              </div>
+            )}
+
+            {/* Accordion Menu List */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {roleConfig.groups.map((group) => {
+                const isOpen = openMobileAccordion === group.id;
+                const IconComponent = group.icon;
+
+                return (
+                  <div key={group.id} className="border border-border rounded-xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setOpenMobileAccordion(isOpen ? null : group.id)}
+                      className="w-full flex items-center justify-between p-3 bg-slate-50/70 text-xs font-bold text-foreground hover:bg-slate-100 transition-colors"
+                    >
+                      <div className="flex items-center gap-2">
+                        <IconComponent className="h-4 w-4 text-primary" />
+                        <span>{group.label}</span>
+                      </div>
+                      <ChevronDown
+                        className={cn("h-4 w-4 text-muted transition-transform", isOpen ? "rotate-180" : "")}
+                      />
+                    </button>
+
+                    {isOpen && (
+                      <div className="p-2 space-y-1 bg-surface">
+                        {group.items.map((item) => (
+                          <Link
+                            key={item.path}
+                            to={item.path}
+                            onClick={() => setIsMobileMenuOpen(false)}
+                            className={cn(
+                              "flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors",
+                              location.pathname === item.path
+                                ? "bg-primary-light text-primary font-bold"
+                                : "text-slate-700 hover:bg-slate-50"
+                            )}
+                          >
+                            <item.icon className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{item.title}</span>
+                            {item.badge && (
+                              <span className="ml-auto text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800">
+                                {item.badge}
+                              </span>
+                            )}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </header>
   );
 }
