@@ -34,6 +34,7 @@ import {
   Send,
   History,
   BarChart3,
+  Activity,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -492,14 +493,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Thiết lập danh hiệu và điều kiện cấp huy hiệu năng lực",
             path: "/admin/badges",
             icon: Award,
-            badge: "DG-03",
           },
           {
             title: "Cấu hình AI",
             description: "Quản lý provider, model mặc định và hạn mức sử dụng AI",
             path: "/admin/ai-config",
             icon: Sparkles,
-            badge: "AI-05",
           },
           {
             title: "Quản lý Tài khoản & Phân quyền",
@@ -562,7 +561,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Xử lý khiếu nại và các bản ghi can thiệp điểm số",
             path: "/admin/overrides",
             icon: AlertOctagon,
-            badge: "Khiếu nại",
           },
           {
             title: "Nhật ký Audit Log",
@@ -575,28 +573,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Theo dõi chi phí, độ trễ và lịch sử gọi AI đã ẩn danh PII",
             path: "/admin/ai-logs",
             icon: BarChart3,
-            badge: "AI-05",
           },
           {
-            title: "Grafana: System Overview (DASH-01)",
-            description: "Mở bảng giám sát tổng quan hệ thống và dịch vụ trên Grafana",
-            path: "/admin/monitoring?tab=dash-01",
-            icon: BarChart3,
-            badge: "Grafana",
-          },
-          {
-            title: "Grafana: AI & Quota (DASH-04)",
-            description: "Theo dõi chỉ số AI, latency và hạn mức trên Grafana",
-            path: "/admin/monitoring?tab=dash-04",
-            icon: Sparkles,
-            badge: "Grafana",
-          },
-          {
-            title: "Grafana: VPS Operations & Alerts",
-            description: "Giám sát tài nguyên VPS và cảnh báo vận hành",
-            path: "/admin/monitoring?tab=vps-ops",
-            icon: AlertOctagon,
-            badge: "VPS",
+            title: "Giám sát hệ thống",
+            description: "Theo dõi tài nguyên VPS, dịch vụ, AI Quota, Logs và cảnh báo",
+            path: "/admin/monitoring",
+            icon: Activity,
           },
         ],
       },

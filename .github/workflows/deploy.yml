@@ -3,7 +3,19 @@ name: Deploy to VPS
 
 on:
   workflow_call:
+    inputs:
+      built_services:
+        description: "Space-separated list of services to pull"
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
+    inputs:
+      built_services:
+        description: "Optional space-separated services to pull (empty = all ghcr.io services)"
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: production-deploy
@@ -65,41 +77,49 @@ jobs:
               -f docker-compose.prod.yml \
               config -q
 
-            echo "=== Pull ghcr.io app images (2 parallel, quiet + timeout + retry) ==="
+            echo "=== Pull changed ghcr.io app images (sequential, quiet + 8m timeout + retry) ==="
 
-            GHCR_SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config | awk '
-              /^  [a-zA-Z0-9_-]+:$/ { svc=$1; sub(/:$/, "", svc) }
-              /^    image: ghcr\.io\// { print svc }
-            ')
+            INPUT_SERVICES="${{ inputs.built_services }}"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -z "$INPUT_SERVICES" ]; then
+              TARGET_SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config | awk '
+                /^  [a-zA-Z0-9_-]+:$/ { svc=$1; sub(/:$/, "", svc) }
+                /^    image: ghcr\.io\// { print svc }
+              ')
+            else
+              TARGET_SERVICES="$INPUT_SERVICES"
+            fi
 
-            echo "$GHCR_SERVICES" | xargs -r -P 2 -I {} sh -c '
-              svc="$1"
-              echo "Pulling $svc..."
-              attempt=1
-              until timeout 5m docker compose --env-file .env.prod -f docker-compose.prod.yml pull --quiet "$svc"; do
-                if [ "$attempt" -ge 3 ]; then
-                  echo "Failed to pull $svc after 3 attempts"
-                  exit 1
-                fi
-                echo "Pull failed/timed out for $svc (attempt $attempt/3). Retrying in 5s..."
-                attempt=$((attempt + 1))
-                sleep 5
+            if [ -z "$(echo "$TARGET_SERVICES" | xargs)" ]; then
+              echo "No app images were rebuilt in this run, skipping pull."
+            else
+              for svc in $TARGET_SERVICES; do
+                echo "Pulling $svc..."
+                attempt=1
+                until timeout 8m docker compose --env-file .env.prod -f docker-compose.prod.yml pull --quiet "$svc"; do
+                  if [ "$attempt" -ge 3 ]; then
+                    echo "Failed to pull $svc after 3 attempts"
+                    exit 1
+                  fi
+                  echo "Pull failed/timed out for $svc (attempt $attempt/3). Retrying in 10s..."
+                  attempt=$((attempt + 1))
+                  sleep 10
+                done
               done
-            ' _ {}
+            fi
 
             echo "=== Start services ==="
 
             docker compose \
               --env-file .env.prod \
               -f docker-compose.prod.yml \
-              up -d --quiet-pull --remove-orphans
+              up -d --pull missing --remove-orphans
 
             echo "=== Reload config-mounted services ==="
 
             docker compose \
               --env-file .env.prod \
               -f docker-compose.prod.yml \
-              up -d --quiet-pull --force-recreate --no-deps frontend prometheus grafana tempo
+              up -d --pull missing --force-recreate --no-deps frontend prometheus grafana tempo
 
             echo "=== Restart mock server (PM2) ==="
 
