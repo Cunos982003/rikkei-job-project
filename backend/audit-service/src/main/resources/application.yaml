@@ -16,15 +16,14 @@ spring:
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
-      ddl-auto: none
+      ddl-auto: ${SPRING_JPA_DDL_AUTO:validate}
     open-in-view: false
-    show-sql: false
   flyway:
-    enabled: true
-    validate-on-migrate: false
-    baseline-on-migrate: true
-    baseline-version: 0
-    locations: classpath:db/migration
+    enabled: ${SPRING_FLYWAY_ENABLED:true}
+
+app:
+  internal:
+    service-token: ${INTERNAL_SERVICE_TOKEN:rikkei-internal-dev-token}
 
 # management:
 #   endpoints:

@@ -1,11 +1,15 @@
 package com.example.authservice.repository;
 
 import com.example.authservice.entity.User;
+import com.example.authservice.entity.UserRole;
+import com.example.authservice.entity.UserStatus;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -18,6 +22,22 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByEmail(String email);
 
     boolean existsByEmail(String email);
+
+    long countByRole(UserRole role);
+
+    @Query("""
+            SELECT u FROM User u
+            WHERE (:role IS NULL OR u.role = :role)
+              AND (:status IS NULL OR u.status = :status)
+              AND (:query IS NULL OR :query = ''
+                   OR LOWER(u.email) LIKE LOWER(CONCAT('%', :query, '%'))
+                   OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :query, '%')))
+            """)
+    Page<User> searchUsers(
+            @Param("role") UserRole role,
+            @Param("status") UserStatus status,
+            @Param("query") String query,
+            Pageable pageable);
 
     @Query("SELECT u FROM User u WHERE u.companyId = :companyId AND u.role = com.example.authservice.entity.UserRole.HR ORDER BY u.createdAt DESC")
     List<User> findHrAccountsByCompanyId(@Param("companyId") UUID companyId);

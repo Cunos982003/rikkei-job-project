@@ -85,6 +85,10 @@ const AdminBadgesPage = lazy(() => import("../pages/admin/AdminBadgesPage"));
 // AI-05: Admin AI Governance
 const AdminAiConfigPage = lazy(() => import("../pages/admin/AdminAiConfigPage"));
 const AdminAiLogsPage = lazy(() => import("../pages/admin/AdminAiLogsPage"));
+const AdminUsersPage = lazy(() => import("../pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
+const AdminSettingsPage = lazy(() => import("../pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
+const AdminAuditLogsPage = lazy(() => import("../pages/admin/AdminAuditLogsPage").then(m => ({ default: m.AdminAuditLogsPage })));
+const AdminOverridesPage = lazy(() => import("../pages/admin/AdminOverridesPage").then(m => ({ default: m.AdminOverridesPage })));
 
 // NT-12: Admin Management
 const AdminManagementPage = lazy(() => import("../pages/admin/AdminManagementPage").then(m => ({ default: m.AdminManagementPage })));
@@ -565,6 +569,14 @@ export function AppRoutes() {
                                 path="/admin/ai-logs"
                                 element={<AdminAiLogsPage />}
                             />
+                            <Route
+                                path="/admin/users"
+                                element={<AdminUsersPage />}
+                            />
+                            <Route
+                                path="/admin/settings"
+                                element={<AdminSettingsPage />}
+                            />
 
                             {/* NT-12: Quản trị hệ thống - Kỹ năng, Trọng số, Mẫu phiếu, Báo sai, Nhật ký */}
                             <Route
@@ -575,21 +587,12 @@ export function AppRoutes() {
                             {/* NT-12: Hàng chờ báo sai bằng chứng */}
                             <Route
                                 path="/admin/overrides"
-                                element={<Navigate to="/admin/management?tab=reports" replace />}
+                                element={<AdminOverridesPage />}
                             />
 
                             <Route
                                 path="/admin/audit-logs"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Nhật ký thao tác hệ thống (Audit Logs)"
-                                        description="Truy vấn nhật ký kiểm toán bất biến append-only ghi nhận các thao tác nhạy cảm."
-                                        badge="Chờ kết nối audit-service"
-                                        moduleName="Quản trị Hệ thống"
-                                        backPath="/admin/skills"
-                                        icon="shield"
-                                    />
-                                }
+                                element={<AdminAuditLogsPage />}
                             />
                         </Route>
                     </Route>

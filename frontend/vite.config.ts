@@ -189,7 +189,11 @@ export default defineConfig(({ command, mode }) => {
           target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
-        // 6. Tuyến chung /api/v1 (jobs, recruitment, interviews, learning...) -> API Gateway (:8080)
+        // 6. Tuyến chung /api/v1 và /api/services -> API Gateway (:8080)
+        '/api/services': {
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
+          changeOrigin: true
+        },
         '/api/v1': {
           target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true

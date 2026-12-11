@@ -38,7 +38,10 @@ import {
   Link2,
   Calendar,
   Code2,
+  Flag,
 } from "lucide-react";
+import { toast } from "sonner";
+import { evidenceApi } from "../../api/endpoints/evidence.api";
 import { offersApi } from "../../api/endpoints/offers.api";
 import { resolveAssetUrl } from "../../api/client";
 import {
@@ -218,6 +221,28 @@ export function CandidateProfilePage() {
   const [editingProject, setEditingProject] = useState<PortfolioProject | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState<{ projectId: string; file: File } | null>(null);
   const [deleteMediaConfirm, setDeleteMediaConfirm] = useState<{ projectId: string; mediaId: string } | null>(null);
+  const [evidenceReportTarget, setEvidenceReportTarget] = useState<{ skillId: string; skillName: string } | null>(null);
+  const [evidenceReportReason, setEvidenceReportReason] = useState("");
+  const [isSubmittingEvidenceReport, setIsSubmittingEvidenceReport] = useState(false);
+
+  const handleSubmitEvidenceReport = async () => {
+    if (!evidenceReportTarget || !evidenceReportReason.trim()) return;
+    try {
+      setIsSubmittingEvidenceReport(true);
+      await evidenceApi.createEvidenceReport({
+        evidenceId: evidenceReportTarget.skillId,
+        userId: user?.id,
+        reason: `[${evidenceReportTarget.skillName}] ${evidenceReportReason.trim()}`,
+      });
+      toast.success("Đã gửi yêu cầu báo sai bằng chứng tới Quản trị viên.");
+      setEvidenceReportTarget(null);
+      setEvidenceReportReason("");
+    } catch {
+      toast.error("Không thể gửi báo sai bằng chứng lúc này.");
+    } finally {
+      setIsSubmittingEvidenceReport(false);
+    }
+  };
   const [projectForm, setProjectForm] = useState<CreatePortfolioProjectRequest>({
     name: "",
     role: "",
@@ -1252,8 +1277,20 @@ export function CandidateProfilePage() {
                             {skill.skillName}
                             <Badge variant="verified" size="sm" showIcon>Đã xác thực</Badge>
                           </span>
-                                  <span className="text-primary font-bold">
-                            {skill.verifiedScore}/100 ({skill.level})
+                                  <span className="text-primary font-bold flex items-center gap-2">
+                            <span>{skill.verifiedScore}/100 ({skill.level})</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEvidenceReportTarget({ skillId: skill.skillId, skillName: skill.skillName });
+                                setEvidenceReportReason("");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-muted hover:border-rose-300 hover:text-rose-500 transition-colors cursor-pointer"
+                              title="Báo sai điểm hoặc bằng chứng kỹ năng này"
+                            >
+                              <Flag className="h-3 w-3" />
+                              Báo sai
+                            </button>
                           </span>
                                 </div>
                                 <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
@@ -2059,6 +2096,45 @@ export function CandidateProfilePage() {
               </Button>
             </div>
           </form>
+        </Modal>
+
+        {/* ===== Modal Báo sai bằng chứng kỹ năng ===== */}
+        <Modal
+            isOpen={Boolean(evidenceReportTarget)}
+            onClose={() => setEvidenceReportTarget(null)}
+            title={`Báo sai bằng chứng: ${evidenceReportTarget?.skillName ?? ""}`}
+            size="md"
+        >
+          <div className="space-y-4">
+            <p className="text-xs text-muted">
+              Nếu điểm thi, kết quả LMS hoặc minh chứng năng lực chưa khớp thực tế, hãy mô tả chi tiết để Quản trị viên kiểm tra và điều chỉnh.
+            </p>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                Lý do báo sai <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                rows={4}
+                value={evidenceReportReason}
+                onChange={(e) => setEvidenceReportReason(e.target.value)}
+                placeholder="VD: Điểm thi Khảo thí Java thực tế là 88/100 nhưng hệ thống đang hiển thị 75/100..."
+                className="w-full rounded-lg border border-border bg-background p-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setEvidenceReportTarget(null)}>
+                Hủy
+              </Button>
+              <Button
+                variant="primary"
+                isLoading={isSubmittingEvidenceReport}
+                disabled={!evidenceReportReason.trim()}
+                onClick={() => void handleSubmitEvidenceReport()}
+              >
+                Gửi báo sai
+              </Button>
+            </div>
+          </div>
         </Modal>
 
         {/* ===== Delete Media Confirmation Modal ===== */}

@@ -9,6 +9,14 @@ spring:
       - optional:file:.env[.properties]
   application:
     name: auth-service
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD:}
+      connect-timeout: 2s
+      timeout: 2s
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/auth_db}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
@@ -42,6 +50,8 @@ spring:
 
 app:
   internal-service-token: ${INTERNAL_SERVICE_TOKEN:}
+  audit:
+    base-url: ${AUDIT_SERVICE_URL:http://localhost:8088}
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:28800}
@@ -120,6 +130,8 @@ spring:
 
 app:
   internal-service-token: ${INTERNAL_SERVICE_TOKEN:}
+  audit:
+    base-url: ${AUDIT_SERVICE_URL:http://localhost:8088}
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
 
