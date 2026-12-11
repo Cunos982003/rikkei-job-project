@@ -65,28 +65,22 @@ jobs:
               -f docker-compose.prod.yml \
               config -q
 
-            echo "=== Pull ghcr.io app images (2 parallel, quiet + retry) ==="
+            echo "=== Pull images (sequential with retry) ==="
 
-            GHCR_SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config | awk '
-              /^  [a-zA-Z0-9_-]+:$/ { svc=$1; sub(/:$/, "", svc) }
-              /^    image: ghcr\.io\// { print svc }
-            ')
-
-            echo "$GHCR_SERVICES" | xargs -P 2 -I {} sh -c '
-              svc="$1"
+            SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config --services)
+            for svc in $SERVICES; do
               echo "Pulling $svc..."
-              for attempt in 1 2 3; do
-                if docker compose --env-file .env.prod -f docker-compose.prod.yml pull -q "$svc"; then
-                  exit 0
-                fi
-                if [ "$attempt" -eq 3 ]; then
+              attempt=1
+              until docker compose --env-file .env.prod -f docker-compose.prod.yml pull --quiet "$svc"; do
+                if [ "$attempt" -ge 3 ]; then
                   echo "Failed to pull $svc after 3 attempts"
                   exit 1
                 fi
-                echo "Retry $svc ($attempt/3) in 10s..."
-                sleep 10
+                echo "Pull failed for $svc (attempt $attempt/3). Retrying in 5s..."
+                attempt=$((attempt + 1))
+                sleep 5
               done
-            ' _ {}
+            done
 
             echo "=== Start services ==="
 

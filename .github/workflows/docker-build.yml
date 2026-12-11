@@ -21,7 +21,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 2
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -34,93 +34,101 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Detect changed services
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            echo "build_all=true" >> "$GITHUB_OUTPUT"
+            echo "ai_changed=true" >> "$GITHUB_OUTPUT"
+            echo "changed_files=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed="$(git diff --name-only HEAD~1 HEAD)"
+          echo "Changed files:"
+          echo "$changed"
+
+          if echo "$changed" | grep -qE '^(backend/common/|docker-compose\.prod\.yml|\.github/workflows/docker-build\.yml)'; then
+            echo "build_all=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_all=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if echo "$changed" | grep -qE '^ai_career_service/'; then
+            echo "ai_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ai_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build backend service images
         env:
           PUSH: ${{ github.event_name != 'pull_request' }}
+          BUILD_ALL: ${{ steps.changes.outputs.build_all }}
         run: |
 
           set -Eeuo pipefail
 
           repo="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
-          found=0
+          changed=""
+          if [ "$BUILD_ALL" != "true" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            changed="$(git diff --name-only HEAD~1 HEAD)"
+          fi
 
-          BUILD_ALL="false"
-          BASE_SHA="${{ github.event.before }}"
-          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            BASE_SHA="HEAD~1"
-          fi
-          if [ "${{ github.event_name }}" != "push" ] || ! git rev-parse --verify "$BASE_SHA" >/dev/null 2>&1; then
-            BUILD_ALL="true"
-          elif git diff --name-only "$BASE_SHA" HEAD -- ".github/workflows/docker-build.yml" | grep -q .; then
-            BUILD_ALL="true"
-          fi
+          built=0
 
           for dir in backend/*/; do
             service="$(basename "$dir")"
 
-            if [ -f "${dir}Dockerfile" ]; then
-              found=1
-              if [ "$BUILD_ALL" != "true" ] && ! git diff --name-only "$BASE_SHA" HEAD -- "${dir}" | grep -q .; then
-                echo "Skipping $service (no changes in ${dir})"
-                continue
-              fi
-
-              echo "Building $service..."
-
-              image="${REGISTRY}/${repo}-${service}"
-
-              if [ "$PUSH" = "true" ]; then
-                docker buildx build --push \
-                  --tag "${image}:${{ github.sha }}" \
-                  --tag "${image}:latest" \
-                  --file "${dir}Dockerfile" \
-                  .
-              else
-                docker buildx build --load \
-                  --tag "${image}:${{ github.sha }}" \
-                  --file "${dir}Dockerfile" \
-                  .
-              fi
-            else
+            if [ ! -f "${dir}Dockerfile" ]; then
               echo "No Dockerfile for $service, skipping..."
+              continue
+            fi
+
+            if [ "$BUILD_ALL" != "true" ] && ! echo "$changed" | grep -qE "^backend/${service}/"; then
+              echo "No changes in backend/${service}/, skipping build."
+              continue
+            fi
+
+            built=$((built + 1))
+            echo "Building $service..."
+
+            image="${REGISTRY}/${repo}-${service}"
+
+            if [ "$PUSH" = "true" ]; then
+              docker buildx build --push \
+                --cache-from "type=gha,scope=backend-${service}" \
+                --cache-to "type=gha,mode=max,scope=backend-${service}" \
+                --tag "${image}:${{ github.sha }}" \
+                --tag "${image}:latest" \
+                --file "${dir}Dockerfile" \
+                .
+            else
+              docker buildx build --load \
+                --cache-from "type=gha,scope=backend-${service}" \
+                --tag "${image}:${{ github.sha }}" \
+                --file "${dir}Dockerfile" \
+                .
             fi
           done
 
-          if [ "$found" = "0" ]; then
-            echo "::error::No backend Dockerfiles found."
-            exit 1
-          fi
-
-      - name: Check AI Career changes
-        id: ai-check
-        run: |
-          BASE_SHA="${{ github.event.before }}"
-          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            BASE_SHA="HEAD~1"
-          fi
-          if [ "${{ github.event_name }}" != "push" ] || ! git rev-parse --verify "$BASE_SHA" >/dev/null 2>&1; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$BASE_SHA" HEAD -- "ai_career_service/" ".github/workflows/docker-build.yml" | grep -q .; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping ai-career-service (no changes)"
-          fi
+          echo "Total backend services built: $built"
 
       - name: Compute AI Career image name
-        if: steps.ai-check.outputs.changed == 'true'
+        if: steps.changes.outputs.build_all == 'true' || steps.changes.outputs.ai_changed == 'true'
         id: ai-image
         run: |
           repo="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
           echo "name=${REGISTRY}/${repo}-ai-career-service" >> "$GITHUB_OUTPUT"
 
       - name: Build and push AI Career Service Image
-        if: steps.ai-check.outputs.changed == 'true'
+        if: steps.changes.outputs.build_all == 'true' || steps.changes.outputs.ai_changed == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ai_career_service/Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
+          cache-from: type=gha,scope=ai-career
+          cache-to: type=gha,mode=max,scope=ai-career
           tags: |
             ${{ steps.ai-image.outputs.name }}:${{ github.sha }}
             ${{ steps.ai-image.outputs.name }}:latest
@@ -135,25 +143,27 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 2
 
-      - name: Check Dockerfile and changes
+      - name: Check Dockerfile & Frontend changes
         id: check
         run: |
-          BASE_SHA="${{ github.event.before }}"
-          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            BASE_SHA="HEAD~1"
-          fi
           if [ ! -f frontend/Dockerfile ]; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
             echo "No frontend Dockerfile, skipping."
-          elif [ "${{ github.event_name }}" != "push" ] || ! git rev-parse --verify "$BASE_SHA" >/dev/null 2>&1; then
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$BASE_SHA" HEAD -- "frontend/" "infra/docker/frontend.conf" "infra/docker/frontend.prod.conf" ".github/workflows/docker-build.yml" | grep -q .; then
+            exit 0
+          fi
+
+          if git diff --name-only HEAD~1 HEAD | grep -qE '^(frontend/|\.github/workflows/docker-build\.yml)'; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping frontend (no changes)"
+            echo "No changes in frontend/, skipping frontend Docker build."
           fi
 
       - name: Compute image name
@@ -182,6 +192,8 @@ jobs:
           context: .
           file: frontend/Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
           build-args: |
             VITE_SENTRY_DSN=${{ secrets.VITE_SENTRY_DSN || vars.VITE_SENTRY_DSN }}
             VITE_SENTRY_ENVIRONMENT=${{ vars.VITE_SENTRY_ENVIRONMENT || 'production' }}

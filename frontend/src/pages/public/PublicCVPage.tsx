@@ -91,20 +91,49 @@ export function PublicCVPage() {
         baseUrl: window.location.origin,
       });
       const blob = response.data;
-      if (blob) {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = sanitizePdfFilename(data.data.title);
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-        toast.success("Đã tải file PDF");
+      if (blob && blob instanceof Blob) {
+        // Validate that the blob is a PDF by checking magic bytes
+        if (blob.size > 0) {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const uint8Array = new Uint8Array(reader.result as ArrayBuffer);
+            const isPdf = uint8Array.length >= 4 &&
+              uint8Array[0] === 0x25 && // %
+              uint8Array[1] === 0x50 && // P
+              uint8Array[2] === 0x44 && // D
+              uint8Array[3] === 0x46;   // F
+
+            if (!isPdf) {
+              console.error("Downloaded file is not a valid PDF. First bytes:",
+                Array.from(uint8Array.slice(0, 8)).map(b => b.toString(16).padStart(2, '0')).join(' '));
+              toast.error("File tải về không phải PDF hợp lệ. Vui lòng thử lại.");
+              setDownloading(false);
+              return;
+            }
+
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = sanitizePdfFilename(data.data.title);
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+            toast.success("Đã tải file PDF");
+            setDownloading(false);
+          };
+          reader.readAsArrayBuffer(blob.slice(0, 8));
+        } else {
+          toast.error("File PDF rỗng. Vui lòng thử lại.");
+          setDownloading(false);
+        }
+      } else {
+        console.error("Unexpected response format:", response);
+        toast.error("Phản hồi từ máy chủ không đúng định dạng. Vui lòng thử lại.");
+        setDownloading(false);
       }
     } catch {
       toast.error("Không thể tải file PDF");
-    } finally {
       setDownloading(false);
     }
   };

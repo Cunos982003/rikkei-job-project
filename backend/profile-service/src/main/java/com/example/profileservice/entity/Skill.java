@@ -28,6 +28,10 @@ public class Skill {
     @Column(name = "\"group\"", nullable = false, length = 50)
     private String group;
 
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean active = true;
+
     public SkillId getSkillId() {
         return SkillId.of(id);
     }

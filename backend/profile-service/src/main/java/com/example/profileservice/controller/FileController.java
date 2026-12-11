@@ -3,6 +3,7 @@ package com.example.profileservice.controller;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.service.CVService;
 import com.example.profileservice.service.FileUploadService;
+import com.example.profileservice.service.MagicBytesValidator;
 import com.example.profileservice.service.MinioFileUploadService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.FileSystemResource;
@@ -32,11 +33,22 @@ public class FileController {
     @PostMapping
     public ResponseEntity<ApiResponse<FileUploadResponse>> upload(
             @RequestParam(value = "file", required = false) MultipartFile file) {
-        if (file == null) {
+        if (file == null || file.isEmpty()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Thiếu tệp tải lên"));
         }
-        String url = fileUploadService.store(file);
+        String url;
+        try {
+            byte[] bytes = file.getBytes();
+            MagicBytesValidator.FileType detected = MagicBytesValidator.detect(bytes).orElse(null);
+            if (detected == MagicBytesValidator.FileType.JPG || detected == MagicBytesValidator.FileType.PNG) {
+                url = minioFileUploadService.store(file);
+            } else {
+                url = fileUploadService.store(file);
+            }
+        } catch (java.io.IOException e) {
+            url = fileUploadService.store(file);
+        }
         return ResponseEntity.ok(ApiResponse.success("Tải tệp lên thành công", new FileUploadResponse(url)));
     }
 
