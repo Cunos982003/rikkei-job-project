@@ -97,12 +97,38 @@ spring:
               uri: ${GATEWAY_AUDIT_URL:http://localhost:8088}
               predicates:
                 - Path=/api/v1/admin/audit-logs,/api/v1/admin/audit-logs/**
-              filters: *cors-response-filters
+              filters:
+                - RewritePath=/api/v1/admin/audit-logs(?<segment>/?.*), /logs${segment}
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
             - id: evidence-admin-direct
               uri: ${GATEWAY_EVIDENCE_URL:http://localhost:8083}
               predicates:
-                - Path=/api/v1/admin/overrides,/api/v1/admin/overrides/**,/api/v1/evidence-disputes,/api/v1/evidence-disputes/**
-              filters: *cors-response-filters
+                - Path=/api/v1/evidence-disputes,/api/v1/evidence-disputes/**
+              filters:
+                - RewritePath=/api/v1/evidence-disputes(?<segment>/?.*), /reports${segment}
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
+            - id: evidence-violations-direct
+              uri: ${GATEWAY_EVIDENCE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/admin/overrides,/api/v1/admin/overrides/**
+              filters:
+                - RewritePath=/api/v1/admin/overrides(?<segment>/?.*), /violations${segment}
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
             - id: ai-conversations-direct
               uri: ${GATEWAY_AI_URL:http://localhost:8090}
               predicates:

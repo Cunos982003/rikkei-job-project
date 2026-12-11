@@ -7,13 +7,13 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -62,8 +62,8 @@ public class UserAccountAdminController {
     @PostMapping
     public ResponseEntity<ApiResponse<AdminUserResponse>> createInternalUser(
             @Valid @RequestBody CreateInternalUserRequest request,
-            @RequestHeader(value = "X-User-Id", required = false) String actorHeader) {
-        AdminUserResponse result = userAccountAdminService.createInternalUser(request, parseUuidOrNull(actorHeader));
+            Authentication authentication) {
+        AdminUserResponse result = userAccountAdminService.createInternalUser(request, resolveActorId(authentication));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created("Tạo tài khoản nội bộ thành công", result));
     }
@@ -72,24 +72,24 @@ public class UserAccountAdminController {
     public ResponseEntity<ApiResponse<AdminUserResponse>> lockUser(
             @PathVariable UUID id,
             @Valid @RequestBody LockUserRequest request,
-            @RequestHeader(value = "X-User-Id", required = false) String actorHeader) {
-        AdminUserResponse result = userAccountAdminService.lockUser(id, request.reason(), parseUuidOrNull(actorHeader));
+            Authentication authentication) {
+        AdminUserResponse result = userAccountAdminService.lockUser(id, request.reason(), resolveActorId(authentication));
         return ResponseEntity.ok(ApiResponse.ok("Khóa tài khoản thành công", result));
     }
 
     @PatchMapping("/{id}/unlock")
     public ResponseEntity<ApiResponse<AdminUserResponse>> unlockUser(
             @PathVariable UUID id,
-            @RequestHeader(value = "X-User-Id", required = false) String actorHeader) {
-        AdminUserResponse result = userAccountAdminService.unlockUser(id, parseUuidOrNull(actorHeader));
+            Authentication authentication) {
+        AdminUserResponse result = userAccountAdminService.unlockUser(id, resolveActorId(authentication));
         return ResponseEntity.ok(ApiResponse.ok("Mở khóa tài khoản thành công", result));
     }
 
     @PostMapping("/{id}/reset-password")
     public ResponseEntity<ApiResponse<AdminUserResponse>> resetPassword(
             @PathVariable UUID id,
-            @RequestHeader(value = "X-User-Id", required = false) String actorHeader) {
-        AdminUserResponse result = userAccountAdminService.resetPassword(id, parseUuidOrNull(actorHeader));
+            Authentication authentication) {
+        AdminUserResponse result = userAccountAdminService.resetPassword(id, resolveActorId(authentication));
         return ResponseEntity.ok(ApiResponse.ok("Cấp lại mật khẩu thành công", result));
     }
 
@@ -97,9 +97,9 @@ public class UserAccountAdminController {
     public ResponseEntity<ApiResponse<AdminUserResponse>> changeRole(
             @PathVariable UUID id,
             @Valid @RequestBody ChangeUserRoleRequest request,
-            @RequestHeader(value = "X-User-Id", required = false) String actorHeader) {
+            Authentication authentication) {
         AdminUserResponse result = userAccountAdminService.changeRole(
-                id, request.role(), request.reason(), parseUuidOrNull(actorHeader));
+                id, request.role(), request.reason(), resolveActorId(authentication));
         return ResponseEntity.ok(ApiResponse.ok("Cập nhật vai trò thành công", result));
     }
 
@@ -113,10 +113,12 @@ public class UserAccountAdminController {
         return ResponseEntity.status(ex.getStatusCode()).body(err);
     }
 
-    private UUID parseUuidOrNull(String raw) {
-        if (raw == null || raw.isBlank()) return null;
+    private UUID resolveActorId(Authentication authentication) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return null;
+        }
         try {
-            return UUID.fromString(raw.trim());
+            return UUID.fromString(authentication.getName().trim());
         } catch (IllegalArgumentException ex) {
             return null;
         }

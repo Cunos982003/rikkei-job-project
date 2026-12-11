@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -32,7 +33,14 @@ public class RestNotificationClient implements NotificationClient {
             String notificationServiceUrl,
             @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}")
             String internalServiceToken) {
-        this(RestClient.builder().baseUrl(notificationServiceUrl).build(), internalServiceToken);
+        this(createRestClient(notificationServiceUrl), internalServiceToken);
+    }
+
+    private static RestClient createRestClient(String notificationServiceUrl) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(4000);
+        return RestClient.builder().requestFactory(factory).baseUrl(notificationServiceUrl).build();
     }
 
     RestNotificationClient(RestClient restClient) {
