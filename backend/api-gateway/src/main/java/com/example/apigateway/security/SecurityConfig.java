@@ -3,7 +3,9 @@ package com.example.apigateway.security;
 import java.util.Arrays;
 import java.util.List;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.DispatcherType;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,25 +26,33 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
     @Bean
     SecurityFilterChain gatewaySecurity(HttpSecurity http, StringRedisTemplate redis,
+            ObjectProvider<MeterRegistry> meterRegistryProvider,
             @Value("${app.jwt.secret}") String secret,
             @Value("${app.gateway.rate-limit-per-minute}") int limit,
             @Value("${app.gateway.rate-limit-fail-open:true}") boolean rateLimitFailOpen,
             @Value("${app.gateway.auth-fallback-rate-limit-per-minute:10}") int authFallbackLimit) throws Exception {
-        JwtAuthenticationFilter jwt = new JwtAuthenticationFilter(secret, redis);
+        MeterRegistry meterRegistry = meterRegistryProvider.getIfAvailable();
+        JwtAuthenticationFilter jwt = new JwtAuthenticationFilter(secret, redis, meterRegistry);
         MaintenanceModeFilter maintenanceMode = new MaintenanceModeFilter(redis);
         RateLimitFilter.IpRateLimitFilter ipRateLimit = new RateLimitFilter.IpRateLimitFilter(
-                redis, limit, rateLimitFailOpen, authFallbackLimit);
+                redis, limit, rateLimitFailOpen, authFallbackLimit, meterRegistry);
         RateLimitFilter.UserRateLimitFilter userRateLimit = new RateLimitFilter.UserRateLimitFilter(
-                redis, limit, rateLimitFailOpen, authFallbackLimit);
+                redis, limit, rateLimitFailOpen, authFallbackLimit, meterRegistry);
         return http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint(
-                                (request, response, ex) -> GatewayError.write(response, 401, "Yêu cầu xác thực tài khoản"))
+                                (request, response, ex) -> {
+                                    GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
+                                    GatewayError.write(response, 401, "Yêu cầu xác thực tài khoản");
+                                })
                         .accessDeniedHandler(
-                                (request, response, ex) -> GatewayError.write(response, 403, "Bạn không có quyền truy cập tài nguyên này")))
+                                (request, response, ex) -> {
+                                    GatewayMetricsConfig.recordAuthFailure(meterRegistry, "403");
+                                    GatewayError.write(response, 403, "Bạn không có quyền truy cập tài nguyên này");
+                                }))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(

@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -45,19 +46,20 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
     private final boolean failOpen;
     private final int authFallbackLimit;
     private final Clock clock;
+    private final MeterRegistry meterRegistry;
     private final AtomicLong nextRedisRetryAtMs = new AtomicLong(0L);
     private final Map<String, WindowCounter> localAuthCounters = new ConcurrentHashMap<>();
 
     RateLimitFilter(StringRedisTemplate redis, int limit) {
-        this(redis, limit, false, Math.min(limit, 10), Clock.systemUTC());
+        this(redis, limit, false, Math.min(limit, 10), Clock.systemUTC(), null);
     }
 
     RateLimitFilter(StringRedisTemplate redis, int limit, boolean failOpen) {
-        this(redis, limit, failOpen, Math.min(limit, 10), Clock.systemUTC());
+        this(redis, limit, failOpen, Math.min(limit, 10), Clock.systemUTC(), null);
     }
 
     RateLimitFilter(StringRedisTemplate redis, int limit, boolean failOpen, int authFallbackLimit) {
-        this(redis, limit, failOpen, authFallbackLimit, Clock.systemUTC());
+        this(redis, limit, failOpen, authFallbackLimit, Clock.systemUTC(), null);
     }
 
     RateLimitFilter(
@@ -66,6 +68,16 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             boolean failOpen,
             int authFallbackLimit,
             Clock clock) {
+        this(redis, limit, failOpen, authFallbackLimit, clock, null);
+    }
+
+    RateLimitFilter(
+            StringRedisTemplate redis,
+            int limit,
+            boolean failOpen,
+            int authFallbackLimit,
+            Clock clock,
+            MeterRegistry meterRegistry) {
         if (limit < 1) {
             throw new IllegalArgumentException("Rate limit must be at least one request per minute");
         }
@@ -77,6 +89,7 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
         this.failOpen = failOpen;
         this.authFallbackLimit = authFallbackLimit;
         this.clock = clock;
+        this.meterRegistry = meterRegistry;
     }
 
     @Override
@@ -96,6 +109,7 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
         long now = clock.millis();
         if (failOpen && now < nextRedisRetryAtMs.get()) {
             if (isSensitiveAuthRequest(request) && !allowLocalAuthFallback(identity, now)) {
+                GatewayMetricsConfig.recordRateLimited(meterRegistry, limiterType());
                 GatewayError.write(response, 429, "Bạn đã gửi quá nhiều yêu cầu đăng nhập, vui lòng thử lại sau");
                 return;
             }
@@ -114,6 +128,7 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             }
             nextRedisRetryAtMs.set(0L);
             if (allowed != 1L) {
+                GatewayMetricsConfig.recordRateLimited(meterRegistry, limiterType());
                 GatewayError.write(response, 429, "Bạn đã gửi quá nhiều yêu cầu, vui lòng thử lại sau");
                 return;
             }
@@ -145,6 +160,7 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             if (!allowLocalAuthFallback(identity, now)) {
                 log.warn("{}; local auth fallback limit ({}/min) exceeded for {}",
                         reason, authFallbackLimit, identity);
+                GatewayMetricsConfig.recordRateLimited(meterRegistry, limiterType());
                 GatewayError.write(response, 429, "Bạn đã gửi quá nhiều yêu cầu đăng nhập, vui lòng thử lại sau");
                 return false;
             }
@@ -191,6 +207,8 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
 
     protected abstract String identity(HttpServletRequest request);
 
+    protected abstract String limiterType();
+
     protected static String digest(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
@@ -222,9 +240,23 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             super(redis, limit, failOpen, authFallbackLimit, clock);
         }
 
+        IpRateLimitFilter(
+                StringRedisTemplate redis,
+                int limit,
+                boolean failOpen,
+                int authFallbackLimit,
+                MeterRegistry meterRegistry) {
+            super(redis, limit, failOpen, authFallbackLimit, Clock.systemUTC(), meterRegistry);
+        }
+
         @Override
         protected String identity(HttpServletRequest request) {
             return "ip:" + digest(request.getRemoteAddr());
+        }
+
+        @Override
+        protected String limiterType() {
+            return "ip";
         }
     }
 
@@ -241,11 +273,25 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             super(redis, limit, failOpen, authFallbackLimit);
         }
 
+        UserRateLimitFilter(
+                StringRedisTemplate redis,
+                int limit,
+                boolean failOpen,
+                int authFallbackLimit,
+                MeterRegistry meterRegistry) {
+            super(redis, limit, failOpen, authFallbackLimit, Clock.systemUTC(), meterRegistry);
+        }
+
         @Override
         protected String identity(HttpServletRequest request) {
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
             return authentication != null && authentication.isAuthenticated()
                     ? "user:" + digest(authentication.getName()) : null;
+        }
+
+        @Override
+        protected String limiterType() {
+            return "user";
         }
     }
 }
