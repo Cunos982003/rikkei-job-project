@@ -54,7 +54,9 @@ public class SecurityConfig {
                                 "/api/services/profile/api/v1/profiles/me/internships").denyAll()
                         .requestMatchers(
                                 "/api/v1/*/internal/**",
-                                "/api/services/*/api/v1/*/internal/**").denyAll()
+                                "/api/services/*/api/v1/*/internal/**",
+                                "/api/services/audit/events",
+                                "/api/services/audit/internal/**").denyAll()
                         // Public Auth APIs
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/sso", "/api/v1/auth/login",
                                 "/api/v1/auth/hr/login", "/api/v1/auth/forgot-password",

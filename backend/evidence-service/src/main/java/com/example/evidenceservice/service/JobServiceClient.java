@@ -1,0 +1,42 @@
+package com.example.evidenceservice.service;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+import java.util.Map;
+import java.util.UUID;
+
+@Slf4j
+@Component
+public class JobServiceClient {
+
+    private final RestClient restClient;
+    private final String serviceToken;
+
+    public JobServiceClient(
+            @Value("${app.job.base-url:http://localhost:8085}") String jobBaseUrl,
+            @Value("${app.internal.service-token:rikkei-internal-dev-token}") String serviceToken
+    ) {
+        this.restClient = RestClient.builder().baseUrl(jobBaseUrl).build();
+        this.serviceToken = serviceToken;
+    }
+
+    public boolean closeViolatingJob(UUID jobId, String reason) {
+        try {
+            restClient.post()
+                    .uri("/api/v1/jobs/internal/{id}/close", jobId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("X-Internal-Service-Token", serviceToken)
+                    .body(Map.of("reason", reason != null ? reason : "Đóng do vi phạm"))
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (Exception ex) {
+            log.warn("Không thể tự động đóng tin tuyển dụng jobId={}: {}", jobId, ex.getMessage());
+            return false;
+        }
+    }
+}

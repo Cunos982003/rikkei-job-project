@@ -87,6 +87,8 @@ const AdminAiConfigPage = lazy(() => import("../pages/admin/AdminAiConfigPage"))
 const AdminAiLogsPage = lazy(() => import("../pages/admin/AdminAiLogsPage"));
 const AdminUsersPage = lazy(() => import("../pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
 const AdminSettingsPage = lazy(() => import("../pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
+const AdminAuditLogsPage = lazy(() => import("../pages/admin/AdminAuditLogsPage").then(m => ({ default: m.AdminAuditLogsPage })));
+const AdminOverridesPage = lazy(() => import("../pages/admin/AdminOverridesPage").then(m => ({ default: m.AdminOverridesPage })));
 
 // TT-02: BỔ SUNG IMPORT 2 TRANG MỚI
 const HrInternsPage = lazy(() => import("../pages/hr/HrInternsPage"));
@@ -576,30 +578,12 @@ export function AppRoutes() {
                             {/* Các chức năng quản trị khác */}
                             <Route
                                 path="/admin/overrides"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Hàng chờ báo sai bằng chứng"
-                                        description="Tiếp nhận và xử lý các khiếu nại của ứng viên về điểm số và bằng chứng năng lực."
-                                        badge="Chờ kết nối evidence-service"
-                                        moduleName="Quản trị Hệ thống"
-                                        backPath="/admin/skills"
-                                        icon="shield"
-                                    />
-                                }
+                                element={<AdminOverridesPage />}
                             />
 
                             <Route
                                 path="/admin/audit-logs"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Nhật ký thao tác hệ thống (Audit Logs)"
-                                        description="Truy vấn nhật ký kiểm toán bất biến append-only ghi nhận các thao tác nhạy cảm."
-                                        badge="Chờ kết nối audit-service"
-                                        moduleName="Quản trị Hệ thống"
-                                        backPath="/admin/skills"
-                                        icon="shield"
-                                    />
-                                }
+                                element={<AdminAuditLogsPage />}
                             />
                         </Route>
                     </Route>

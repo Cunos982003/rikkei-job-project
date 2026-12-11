@@ -313,6 +313,33 @@ public class JobService {
     }
 
     @Transactional
+    public JobResponse forceCloseJobByViolation(UUID id, String reason) {
+        Job job = jobRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+
+        if (job.getStatus() != JobStatus.CLOSED) {
+            job.setStatus(JobStatus.CLOSED);
+            job = jobRepository.save(job);
+        }
+
+        Company company = companyRepository.findById(job.getCompanyId())
+                .orElse(null);
+        String companyName = company != null ? company.getName() : "";
+
+        List<JobSkill> jobSkills = jobSkillRepository.findByJobId(job.getId());
+        List<JobSkillResponse> skillResponses = jobSkills.stream()
+                .map(s -> new JobSkillResponse(
+                        s.getSkillId(),
+                        s.getSkillCode(),
+                        s.getSkillName(),
+                        s.isRequired(),
+                        s.getMinScore()))
+                .toList();
+
+        return mapToJobResponse(job, companyName, skillResponses, Collections.emptyList());
+    }
+
+    @Transactional
     public JobResponse closeJob(UUID id, UserPrincipal principal) {
         UUID companyId = getRequiredCompanyId(principal);
         checkCompanyNotLocked(companyId);
