@@ -92,7 +92,12 @@ jobs:
             if [ -z "$(echo "$TARGET_SERVICES" | xargs)" ]; then
               echo "No app images were rebuilt in this run, skipping pull."
             else
+              COMPOSE_SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config --services)
               for svc in $TARGET_SERVICES; do
+                if ! echo "$COMPOSE_SERVICES" | grep -qx "$svc"; then
+                  echo "Skipping $svc (not defined in docker-compose.prod.yml)"
+                  continue
+                fi
                 echo "Pulling $svc..."
                 attempt=1
                 until timeout 8m docker compose --env-file .env.prod -f docker-compose.prod.yml pull --quiet "$svc"; do
