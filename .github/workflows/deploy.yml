@@ -54,6 +54,7 @@ jobs:
           command_timeout: 30m
           script: |
             set -e
+            export COMPOSE_ANSI=never
 
             cd /home/ubuntu/rikkei-job-project
 
@@ -64,23 +65,19 @@ jobs:
               -f docker-compose.prod.yml \
               config -q
 
-            echo "=== Pull images (sequential per service to avoid concurrent ghcr.io resets) ==="
+            echo "=== Pull images (sequential with retry) ==="
 
-            SERVICES="$(docker compose --env-file .env.prod -f docker-compose.prod.yml config --services)"
+            SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config --services)
             for svc in $SERVICES; do
-              echo "--- Pulling $svc ---"
-              for i in 1 2 3; do
-                if docker compose \
-                  --env-file .env.prod \
-                  -f docker-compose.prod.yml \
-                  pull "$svc"; then
-                  break
-                fi
-                if [ "$i" -eq 3 ]; then
+              echo "Pulling $svc..."
+              attempt=1
+              until docker compose --env-file .env.prod -f docker-compose.prod.yml pull --quiet "$svc"; do
+                if [ "$attempt" -ge 3 ]; then
                   echo "Failed to pull $svc after 3 attempts"
                   exit 1
                 fi
-                echo "Pull failed for $svc (attempt $i/3), retrying in 5s..."
+                echo "Pull failed for $svc (attempt $attempt/3). Retrying in 5s..."
+                attempt=$((attempt + 1))
                 sleep 5
               done
             done
@@ -90,14 +87,14 @@ jobs:
             docker compose \
               --env-file .env.prod \
               -f docker-compose.prod.yml \
-              up -d --remove-orphans
+              up -d --quiet-pull --remove-orphans
 
             echo "=== Reload config-mounted services ==="
 
             docker compose \
               --env-file .env.prod \
               -f docker-compose.prod.yml \
-              up -d --force-recreate --no-deps frontend prometheus grafana tempo
+              up -d --quiet-pull --force-recreate --no-deps frontend prometheus grafana tempo
 
             echo "=== Restart mock server (PM2) ==="
 
