@@ -28,17 +28,6 @@ app:
     base-url: ${JOB_SERVICE_URL:http://localhost:8085}
   internal:
     service-token: ${INTERNAL_SERVICE_TOKEN:rikkei-internal-dev-token}
-  jpa:
-    hibernate:
-      ddl-auto: none
-    open-in-view: false
-    show-sql: false
-  flyway:
-    enabled: true
-    validate-on-migrate: false
-    baseline-on-migrate: true
-    baseline-version: 0
-    locations: classpath:db/migration
 
 # management:
 #   endpoints:
