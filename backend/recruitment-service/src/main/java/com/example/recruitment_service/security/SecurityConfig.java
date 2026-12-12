@@ -44,6 +44,18 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/evaluate/**").permitAll()
                         // --- KẾT THÚC PHẦN THÊM MỚI CHO TT-04 ---
 
+                        // --- BẮT ĐẦU PHẦN THÊM MỚI CHO DG-01 ---
+                        // Evaluation templates - public read
+                        .requestMatchers(HttpMethod.GET, "/evaluation-templates", "/evaluation-templates/**").permitAll()
+                        // Evaluation APIs - authenticated
+                        .requestMatchers(HttpMethod.POST, "/evaluations").hasAnyRole("HR", "MENTOR")
+                        .requestMatchers(HttpMethod.PUT, "/evaluations/*").hasAnyRole("HR", "MENTOR")
+                        .requestMatchers(HttpMethod.POST, "/evaluations/*/submit").hasAnyRole("HR", "MENTOR")
+                        .requestMatchers(HttpMethod.GET, "/evaluations").hasAnyRole("HR", "MENTOR", "CANDIDATE")
+                        .requestMatchers(HttpMethod.GET, "/evaluations/*").hasAnyRole("HR", "MENTOR", "CANDIDATE")
+                        .requestMatchers(HttpMethod.GET, "/evaluation-templates/profiles/*/evaluations").hasAnyRole("HR", "MENTOR", "CANDIDATE")
+                        // --- KẾT THÚC PHẦN THÊM MỚI CHO DG-01 ---
+
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/v1/jobs/*/recruit",

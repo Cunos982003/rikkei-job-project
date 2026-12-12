@@ -36,6 +36,7 @@ const SkillComparisonPage = lazy(() => import("../features/profile/SkillComparis
 // DG-04: Mentor Evaluation Pages
 const MentorTaskListPage = lazy(() => import("../features/profile/MentorTaskListPage"));
 const MentorEvaluationFormPage = lazy(() => import("../features/profile/MentorEvaluationFormPage"));
+const CreateEvaluationPage = lazy(() => import("../pages/mentor/CreateEvaluationPage"));
 
 // Role Dashboard Pages
 const CandidateProfilePage = lazy(() => import("../pages/candidate/CandidateProfilePage").then(m => ({ default: m.CandidateProfilePage })));
@@ -418,6 +419,11 @@ export function AppRoutes() {
                             <Route
                                 path="/mentor/evaluations"
                                 element={<MentorTaskListPage />}
+                            />
+
+                            <Route
+                                path="/mentor/evaluations/create"
+                                element={<CreateEvaluationPage />}
                             />
 
                             <Route
