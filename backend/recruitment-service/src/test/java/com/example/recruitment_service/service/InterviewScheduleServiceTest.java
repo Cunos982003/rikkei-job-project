@@ -1076,6 +1076,9 @@ class InterviewScheduleServiceTest {
 
         when(scheduleRepository.findDueFor24hReminder(any(), any())).thenReturn(List.of(schedule));
         when(scheduleRepository.findDueFor1hReminder(any(), any())).thenReturn(List.of());
+        when(confirmationEmailService.sendConfirmationEmail(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(true);
 
         var result = service.sendDueReminders();
 
@@ -1094,6 +1097,32 @@ class InterviewScheduleServiceTest {
                 anyString(),
                 org.mockito.ArgumentMatchers.contains("action=CONFIRM"),
                 org.mockito.ArgumentMatchers.contains("action=DECLINE"));
+    }
+
+    @Test
+    void sendDueReminders_doesNotMarkPendingWhenConfirmationEmailFails() {
+        InterviewRound round = sampleRound();
+        InterviewSlot slot = sampleSlot(round, FIXED_NOW.plus(23, ChronoUnit.HOURS), InterviewSlotStatus.PICKED);
+        InterviewSchedule schedule = new InterviewSchedule();
+        schedule.setId(UUID.randomUUID());
+        schedule.setRound(round);
+        schedule.setSlot(slot);
+        schedule.setStatus(InterviewScheduleStatus.SCHEDULED);
+        schedule.setConfirmationStatus(InterviewConfirmationStatus.NOT_REQUIRED);
+
+        when(scheduleRepository.findDueFor24hReminder(any(), any())).thenReturn(List.of(schedule));
+        when(scheduleRepository.findDueFor1hReminder(any(), any())).thenReturn(List.of());
+        when(confirmationEmailService.sendConfirmationEmail(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(false);
+
+        var result = service.sendDueReminders();
+
+        assertEquals(0, result.sent24hCount());
+        assertEquals(InterviewConfirmationStatus.NOT_REQUIRED, schedule.getConfirmationStatus());
+        assertNull(schedule.getConfirmationTokenHash());
+        assertNull(schedule.getConfirmationSentAt());
+        assertNull(schedule.getReminded24hAt());
     }
 
     @Test

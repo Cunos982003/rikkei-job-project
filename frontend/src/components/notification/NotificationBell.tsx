@@ -20,6 +20,15 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
   const queryClient = useQueryClient();
   const { isAuthenticated } = useAuthStore();
 
+  const invalidateNotificationRelatedQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
+    void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+    void queryClient.invalidateQueries({ queryKey: ["me", "interviews"] });
+    void queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
+    void queryClient.invalidateQueries({ queryKey: ["candidateRecruitments"] });
+    void queryClient.invalidateQueries({ queryKey: ["candidateOffers"] });
+  };
+
   // Kết nối SSE realtime; fallback polling khi SSE chưa sẵn sàng hoặc mất kết nối
   useEffect(() => {
     if (!isAuthenticated) {
@@ -28,6 +37,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
     }
 
     let cancelled = false;
+    let stopReconnect = false;
     let reconnectTimer: number | null = null;
     let activeController: AbortController | null = null;
     let retryDelayMs = 2000;
@@ -36,7 +46,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
     const streamUrl = `${apiBase}/notifications/stream`;
 
     const connectSse = async () => {
-      if (cancelled) return;
+      if (cancelled || stopReconnect) return;
       const token = getAccessToken();
       if (!token) {
         setSseConnected(false);
@@ -55,6 +65,12 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
           },
           signal: controller.signal,
         });
+
+        if (response.status === 401 || response.status === 403) {
+          stopReconnect = true;
+          setSseConnected(false);
+          return;
+        }
 
         if (!response.ok || !response.body) {
           throw new Error(`SSE status ${response.status}`);
@@ -84,15 +100,14 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
               }
             }
             if (eventName === "notification") {
-              void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
-              void queryClient.invalidateQueries({ refetchType: "active" });
+              invalidateNotificationRelatedQueries();
             }
           }
         }
       } catch {
         // Bỏ qua nếu đã unmount/hủy kết nối chủ động
       } finally {
-        if (!cancelled) {
+        if (!cancelled && !stopReconnect) {
           setSseConnected(false);
           reconnectTimer = window.setTimeout(() => {
             retryDelayMs = Math.min(30000, retryDelayMs * 2);
@@ -142,8 +157,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
       return;
     }
     if (prevUnreadCountRef.current !== null && unreadCount > prevUnreadCountRef.current) {
-      void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
-      void queryClient.invalidateQueries({ refetchType: "active" });
+      invalidateNotificationRelatedQueries();
     }
     prevUnreadCountRef.current = unreadCount;
   }, [isAuthenticated, unreadCount, queryClient]);

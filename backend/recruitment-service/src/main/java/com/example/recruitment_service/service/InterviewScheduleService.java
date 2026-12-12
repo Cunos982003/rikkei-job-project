@@ -312,8 +312,8 @@ public class InterviewScheduleService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
         if ("HR".equals(actor.role())) {
             verifyHrOwnsRecruitment(round.getRecruitment(), actor, authorization, userId, userRole);
-        } else if (!"STAFF".equals(actor.role())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR or STAFF can view round slots");
+        } else if (!"STAFF".equals(actor.role()) && !"ADMIN".equals(actor.role())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view round slots");
         }
         return slotRepository.findByRound_IdOrderByStartAtAsc(roundId).stream()
                 .map(InterviewSlotResponse::from)
@@ -706,8 +706,10 @@ public class InterviewScheduleService {
         int sent24h = 0;
         List<InterviewSchedule> due24h = scheduleRepository.findDueFor24hReminder(oneHourLater, twentyFourHoursLater);
         for (InterviewSchedule schedule : due24h) {
+            if (!dispatch24hConfirmationEmailIfEligible(schedule, now)) {
+                continue;
+            }
             schedule.setReminded24hAt(now);
-            dispatch24hConfirmationEmailIfEligible(schedule, now);
             scheduleRepository.save(schedule);
             publishReminder(schedule, "24 giờ");
             sent24h++;
@@ -1044,46 +1046,49 @@ public class InterviewScheduleService {
                 "Bạn đã xác nhận không thể tham gia buổi phỏng vấn. Đơn ứng tuyển đã được cập nhật.");
     }
 
-    private void dispatch24hConfirmationEmailIfEligible(InterviewSchedule schedule, Instant now) {
+    private boolean dispatch24hConfirmationEmailIfEligible(InterviewSchedule schedule, Instant now) {
         if (schedule.getConfirmationSentAt() != null
                 || schedule.getConfirmationStatus() != InterviewConfirmationStatus.NOT_REQUIRED) {
-            return;
+            return true;
         }
         InterviewSlot slot = schedule.getSlot();
         Instant deadline = slot.getStartAt().minus(Duration.ofHours(CONFIRMATION_DEADLINE_HOURS));
         if (!deadline.isAfter(now)) {
-            return;
+            return true;
         }
 
         String rawToken = generateConfirmationToken();
+        if (confirmationEmailService != null) {
+            InterviewRound round = schedule.getRound();
+            Recruitment recruitment = round.getRecruitment();
+            String baseUrl = resolveFrontendBaseUrl();
+            String confirmUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=CONFIRM";
+            String declineUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=DECLINE";
+            String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
+            String jobTitle = "Vị trí ứng tuyển";
+            String candidateEmail = recruitment != null ? recruitment.getCandidate_email() : null;
+            String candidateName = candidateEmail;
+
+            boolean sent = confirmationEmailService.sendConfirmationEmail(
+                    candidateEmail,
+                    candidateName,
+                    round.getInterviewerEmail(),
+                    roundLabel,
+                    jobTitle,
+                    VIETNAM_DATE_TIME_FORMAT.format(slot.getStartAt()),
+                    VIETNAM_DATE_TIME_FORMAT.format(slot.getEndAt()),
+                    VIETNAM_DATE_TIME_FORMAT.format(deadline),
+                    confirmUrl,
+                    declineUrl);
+            if (!sent) {
+                return false;
+            }
+        }
+
         schedule.setConfirmationTokenHash(hashConfirmationToken(rawToken));
         schedule.setConfirmationStatus(InterviewConfirmationStatus.PENDING);
         schedule.setConfirmationSentAt(now);
-
-        if (confirmationEmailService == null) {
-            return;
-        }
-        InterviewRound round = schedule.getRound();
-        Recruitment recruitment = round.getRecruitment();
-        String baseUrl = resolveFrontendBaseUrl();
-        String confirmUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=CONFIRM";
-        String declineUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=DECLINE";
-        String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
-        String jobTitle = "Vị trí ứng tuyển";
-        String candidateEmail = recruitment != null ? recruitment.getCandidate_email() : null;
-        String candidateName = candidateEmail;
-
-        confirmationEmailService.sendConfirmationEmail(
-                candidateEmail,
-                candidateName,
-                round.getInterviewerEmail(),
-                roundLabel,
-                jobTitle,
-                VIETNAM_DATE_TIME_FORMAT.format(slot.getStartAt()),
-                VIETNAM_DATE_TIME_FORMAT.format(slot.getEndAt()),
-                VIETNAM_DATE_TIME_FORMAT.format(deadline),
-                confirmUrl,
-                declineUrl);
+        return true;
     }
 
     private int expireUnconfirmedAttendanceSchedules() {

@@ -3,6 +3,7 @@ package com.example.evidenceservice.service;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -20,7 +21,10 @@ public class JobServiceClient {
             @Value("${app.job.base-url:http://localhost:8085}") String jobBaseUrl,
             @Value("${app.internal.service-token:rikkei-internal-dev-token}") String serviceToken
     ) {
-        this.restClient = RestClient.builder().baseUrl(jobBaseUrl).build();
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(3000);
+        factory.setReadTimeout(5000);
+        this.restClient = RestClient.builder().requestFactory(factory).baseUrl(jobBaseUrl).build();
         this.serviceToken = serviceToken;
     }
 

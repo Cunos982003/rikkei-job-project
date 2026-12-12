@@ -34,6 +34,11 @@ export function AdminSettingsPage() {
     }) => adminSettingsApi.updateSetting(key, value, reason),
     onSuccess: (_, vars) => {
       toast.success(`Đã cập nhật cấu hình ${vars.key}`);
+      setDraftValues((prev) => {
+        const next = { ...prev };
+        delete next[vars.key];
+        return next;
+      });
       queryClient.invalidateQueries({ queryKey: ["adminSystemSettings"] });
       setReasons((prev) => ({ ...prev, [vars.key]: "" }));
     },
@@ -70,7 +75,10 @@ export function AdminSettingsPage() {
           variant="outline"
           size="sm"
           leftIcon={<RefreshCw className="h-4 w-4" />}
-          onClick={() => refetch()}
+          onClick={() => {
+            setDraftValues({});
+            refetch();
+          }}
         >
           Làm mới
         </Button>
@@ -157,7 +165,13 @@ export function AdminSettingsPage() {
                         label="Giá trị số"
                         type="number"
                         value={String(val.value ?? "")}
-                        onChange={(e) => setField(item, "value", Number(e.target.value))}
+                        onChange={(e) =>
+                          setField(
+                            item,
+                            "value",
+                            e.target.value === "" ? "" : Number(e.target.value)
+                          )
+                        }
                       />
                     </div>
                   )}
@@ -177,14 +191,18 @@ export function AdminSettingsPage() {
                       variant="primary"
                       size="sm"
                       leftIcon={<Save className="h-3.5 w-3.5" />}
-                      isLoading={updateMutation.isPending}
-                      onClick={() =>
+                      isLoading={updateMutation.isPending && updateMutation.variables?.key === item.key}
+                      onClick={() => {
+                        if (!isMaintenance && !isFeatureFlags && (val.value === "" || Number.isNaN(Number(val.value)))) {
+                          toast.error("Vui lòng nhập giá trị số hợp lệ");
+                          return;
+                        }
                         updateMutation.mutate({
                           key: item.key,
                           value: val,
                           reason: reasons[item.key],
-                        })
-                      }
+                        });
+                      }}
                     >
                       Lưu cấu hình
                     </Button>

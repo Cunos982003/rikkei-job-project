@@ -3,7 +3,19 @@ name: Deploy to VPS
 
 on:
   workflow_call:
+    inputs:
+      built_services:
+        description: "Space-separated list of services to pull"
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
+    inputs:
+      built_services:
+        description: "Optional space-separated services to pull (empty = all ghcr.io services)"
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: production-deploy
@@ -12,6 +24,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
 
     steps:
       - name: Checkout repository
@@ -51,9 +64,10 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT }}
-          command_timeout: 30m
+          command_timeout: 120m
           script: |
             set -e
+            export COMPOSE_ANSI=never
 
             cd /home/ubuntu/rikkei-job-project
 
@@ -64,26 +78,54 @@ jobs:
               -f docker-compose.prod.yml \
               config -q
 
-            echo "=== Pull images ==="
+            echo "=== Pull changed ghcr.io app images (sequential, quiet + 8m timeout + retry) ==="
 
-            docker compose \
-              --env-file .env.prod \
-              -f docker-compose.prod.yml \
-              pull
+            INPUT_SERVICES="${{ inputs.built_services }}"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -z "$INPUT_SERVICES" ]; then
+              TARGET_SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config | awk '
+                /^  [a-zA-Z0-9_-]+:$/ { svc=$1; sub(/:$/, "", svc) }
+                /^    image: ghcr\.io\// { print svc }
+              ')
+            else
+              TARGET_SERVICES="$INPUT_SERVICES"
+            fi
+
+            if [ -z "$(echo "$TARGET_SERVICES" | xargs)" ]; then
+              echo "No app images were rebuilt in this run, skipping pull."
+            else
+              COMPOSE_SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config --services)
+              for svc in $TARGET_SERVICES; do
+                if ! echo "$COMPOSE_SERVICES" | grep -qx "$svc"; then
+                  echo "Skipping $svc (not defined in docker-compose.prod.yml)"
+                  continue
+                fi
+                echo "Pulling $svc..."
+                attempt=1
+                until timeout 8m docker compose --env-file .env.prod -f docker-compose.prod.yml pull --quiet "$svc"; do
+                  if [ "$attempt" -ge 3 ]; then
+                    echo "Failed to pull $svc after 3 attempts"
+                    exit 1
+                  fi
+                  echo "Pull failed/timed out for $svc (attempt $attempt/3). Retrying in 10s..."
+                  attempt=$((attempt + 1))
+                  sleep 10
+                done
+              done
+            fi
 
             echo "=== Start services ==="
 
             docker compose \
               --env-file .env.prod \
               -f docker-compose.prod.yml \
-              up -d --remove-orphans
+              up -d --pull missing --remove-orphans
 
             echo "=== Reload config-mounted services ==="
 
             docker compose \
               --env-file .env.prod \
               -f docker-compose.prod.yml \
-              up -d --force-recreate --no-deps frontend prometheus grafana tempo
+              up -d --pull missing --force-recreate --no-deps frontend prometheus grafana tempo
 
             echo "=== Restart mock server (PM2) ==="
 

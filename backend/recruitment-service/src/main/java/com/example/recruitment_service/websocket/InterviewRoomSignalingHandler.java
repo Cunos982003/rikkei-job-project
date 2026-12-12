@@ -67,12 +67,31 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
 
         boolean hostAlreadyPresent = false;
         boolean autoAdmit;
+        List<Map<String, Object>> existingPeers = List.of();
+        List<Map<String, Object>> waitingPeers = List.of();
+        boolean recordingActive = false;
+
         synchronized (room) {
+            room.admittedParticipants.entrySet().removeIf(
+                    entry -> entry.getValue().session == null || !entry.getValue().session.isOpen());
             if (ROLE_HOST.equals(roleInRoom)) {
                 hostAlreadyPresent = room.admittedParticipants.values().stream()
                         .anyMatch(p -> ROLE_HOST.equals(p.roleInRoom));
             }
             autoAdmit = ROLE_HOST.equals(roleInRoom) && !hostAlreadyPresent;
+            if (!hostAlreadyPresent) {
+                if (autoAdmit) {
+                    existingPeers = room.admittedSnapshotExcluding(participant.peerId);
+                    room.admittedParticipants.put(participant.peerId, participant);
+                    if (userId != null) {
+                        room.admittedUserIds.add(userId);
+                    }
+                    waitingPeers = room.waitingSnapshot();
+                    recordingActive = room.recordingActive;
+                } else {
+                    room.waitingParticipants.put(participant.peerId, participant);
+                }
+            }
         }
 
         if (hostAlreadyPresent) {
@@ -88,18 +107,6 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
         }
 
         if (autoAdmit) {
-            List<Map<String, Object>> existingPeers;
-            List<Map<String, Object>> waitingPeers;
-            boolean recordingActive;
-            synchronized (room) {
-                existingPeers = room.admittedSnapshotExcluding(participant.peerId);
-                room.admittedParticipants.put(participant.peerId, participant);
-                if (userId != null) {
-                    room.admittedUserIds.add(userId);
-                }
-                waitingPeers = ROLE_HOST.equals(roleInRoom) ? room.waitingSnapshot() : List.of();
-                recordingActive = room.recordingActive;
-            }
             sendToSession(session, Map.of(
                     "type", "ROOM_STATE",
                     "status", "ADMITTED",
@@ -111,9 +118,6 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
                     "type", "PEER_JOINED",
                     "peer", participant.toSummary()));
         } else {
-            synchronized (room) {
-                room.waitingParticipants.put(participant.peerId, participant);
-            }
             sendToSession(session, Map.of(
                     "type", "ROOM_STATE",
                     "status", "WAITING",
@@ -513,6 +517,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
             room.recordingActive = false;
             rooms.remove(scheduleId, room);
         }
+        persistRoomState(scheduleId, room);
 
         Map<String, Object> endedEvent = Map.of(
                 "type", "ROOM_ENDED",

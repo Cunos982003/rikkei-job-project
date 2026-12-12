@@ -34,6 +34,7 @@ import {
   Send,
   History,
   BarChart3,
+  Activity,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -122,12 +123,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Danh sách công việc bạn đã thả tim theo dõi",
             path: "/candidate/jobs/saved",
             icon: Heart,
-          },
-          {
-            title: "Lời mời ứng tuyển",
-            description: "Xem các lời mời phỏng vấn & ứng tuyển từ nhà tuyển dụng",
-            path: "/candidate/invitations",
-            icon: Mail,
           },
         ],
       },
@@ -498,14 +493,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Thiết lập danh hiệu và điều kiện cấp huy hiệu năng lực",
             path: "/admin/badges",
             icon: Award,
-            badge: "DG-03",
           },
           {
             title: "Cấu hình AI",
             description: "Quản lý provider, model mặc định và hạn mức sử dụng AI",
             path: "/admin/ai-config",
             icon: Sparkles,
-            badge: "AI-05",
           },
           {
             title: "Quản lý Tài khoản & Phân quyền",
@@ -568,7 +561,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Xử lý khiếu nại và các bản ghi can thiệp điểm số",
             path: "/admin/overrides",
             icon: AlertOctagon,
-            badge: "Khiếu nại",
           },
           {
             title: "Nhật ký Audit Log",
@@ -581,28 +573,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Theo dõi chi phí, độ trễ và lịch sử gọi AI đã ẩn danh PII",
             path: "/admin/ai-logs",
             icon: BarChart3,
-            badge: "AI-05",
           },
           {
-            title: "Grafana: System Overview (DASH-01)",
-            description: "Mở bảng giám sát tổng quan hệ thống và dịch vụ trên Grafana",
-            path: `${(import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org").replace(/\/+$/, "")}/d/dash-01`,
-            icon: BarChart3,
-            badge: "Grafana",
-          },
-          {
-            title: "Grafana: AI & Quota (DASH-04)",
-            description: "Theo dõi chỉ số AI, latency và hạn mức trên Grafana",
-            path: `${(import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org").replace(/\/+$/, "")}/d/dash-04`,
-            icon: Sparkles,
-            badge: "Grafana",
-          },
-          {
-            title: "Grafana: VPS Operations & Alerts",
-            description: "Giám sát tài nguyên VPS và cảnh báo vận hành",
-            path: `${(import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org").replace(/\/+$/, "")}/alerting/list`,
-            icon: AlertOctagon,
-            badge: "VPS",
+            title: "Giám sát hệ thống",
+            description: "Theo dõi tài nguyên VPS, dịch vụ, AI Quota, Logs và cảnh báo",
+            path: "/admin/monitoring",
+            icon: Activity,
           },
         ],
       },
@@ -743,7 +719,13 @@ export function AppHeader() {
     navigate("/login", { replace: true, state: null });
   };
 
-  const isPathActive = (itemPath: string, pathname: string) => {
+  const isPathActive = (itemPath: string, pathname: string, search = "") => {
+    if (itemPath.includes("?")) {
+      const [base, query] = itemPath.split("?");
+      if (pathname !== base) return false;
+      if (!search && query === "tab=dash-01") return true;
+      return search === `?${query}`;
+    }
     if (itemPath === "/hr/jobs") {
       return pathname === "/hr/jobs" || /^\/hr\/jobs\/[^/]+\/edit$/.test(pathname);
     }
@@ -758,7 +740,7 @@ export function AppHeader() {
   };
 
   const isGroupActive = (group: NavGroup) => {
-    return group.items.some((item) => isPathActive(item.path, location.pathname));
+    return group.items.some((item) => isPathActive(item.path, location.pathname, location.search));
   };
 
   const QuickActionIcon = roleConfig.quickAction?.icon;
@@ -825,7 +807,7 @@ export function AppHeader() {
                 <div className="absolute left-0 top-[calc(100%-8px)] w-80 rounded-2xl bg-surface border border-border shadow-xl p-2 z-50 transition-all duration-200 opacity-0 translate-y-2 invisible pointer-events-none group-hover/menu:opacity-100 group-hover/menu:translate-y-0 group-hover/menu:visible group-hover/menu:pointer-events-auto">
                   <div className="space-y-1">
                     {group.items.map((item) => {
-                      const isItemActive = isPathActive(item.path, location.pathname);
+                      const isItemActive = isPathActive(item.path, location.pathname, location.search);
                       const ItemIcon = item.icon;
 
                       return (

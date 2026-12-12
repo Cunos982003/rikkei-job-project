@@ -65,7 +65,7 @@ const jobFormSchema = z
       .min(1, "Hạn nộp hồ sơ không được để trống")
       .refine((val) => {
         if (!val) return false;
-        const today = new Date().toISOString().split("T")[0];
+        const today = toLocalDateInput(new Date());
         return val >= today;
       }, "Hạn nộp hồ sơ phải từ hôm nay trở đi"),
     description: z.string().optional(),
@@ -94,10 +94,15 @@ const jobFormSchema = z
 
 type JobFormValues = z.infer<typeof jobFormSchema>;
 
+function toLocalDateInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 function getDefaultDeadline(): string {
   const d = new Date();
   d.setDate(d.getDate() + 30);
-  return d.toISOString().split("T")[0];
+  return toLocalDateInput(d);
 }
 
 export function HrJobFormPage() {
@@ -117,7 +122,7 @@ export function HrJobFormPage() {
     reset,
     getValues,
     trigger,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<JobFormValues>({
     resolver: zodResolver(jobFormSchema),
     defaultValues: {
@@ -155,9 +160,9 @@ export function HrJobFormPage() {
 
   const job: JobResponse | null = jobData ?? null;
 
-  // Điền dữ liệu vào form khi đã tải xong
+  // Điền dữ liệu vào form khi đã tải xong (không ghi đè khi người dùng đang sửa)
   useEffect(() => {
-    if (job) {
+    if (job && !isDirty) {
       reset({
         title: job.title || "",
         position: job.position || "",
@@ -187,7 +192,7 @@ export function HrJobFormPage() {
         );
       }
     }
-  }, [job, reset]);
+  }, [job, isDirty, reset]);
 
   // Kiểm tra trạng thái chỉ đọc
   const isReadOnly = job?.status === "PENDING" || job?.status === "CLOSED";

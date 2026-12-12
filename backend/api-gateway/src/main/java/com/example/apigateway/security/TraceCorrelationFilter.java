@@ -57,23 +57,27 @@ public class TraceCorrelationFilter extends OncePerRequestFilter {
         String traceparent = request.getHeader(TRACEPARENT_HEADER);
         String spanId = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         String cleanTraceId;
-        if (traceparent != null && traceparent.startsWith("00-") && traceparent.length() >= 35) {
-            cleanTraceId = traceparent.substring(3, 35);
+        if (traceparent != null && traceparent.matches("00-[0-9a-fA-F]{32}-[0-9a-fA-F]{16}-[0-9a-fA-F]{2}")) {
+            traceparent = traceparent.trim();
+            cleanTraceId = traceparent.substring(3, 35).toLowerCase();
+            spanId = traceparent.substring(36, 52).toLowerCase();
         } else {
-            cleanTraceId = correlationId.replace("-", "");
-            if (cleanTraceId.length() < 32) {
-                cleanTraceId = String.format("%-32s", cleanTraceId).replace(' ', '0');
-            } else if (cleanTraceId.length() > 32) {
-                cleanTraceId = cleanTraceId.substring(0, 32);
+            String candidate = correlationId.replace("-", "").toLowerCase();
+            if (candidate.matches("[0-9a-f]{32}")) {
+                cleanTraceId = candidate;
+            } else {
+                cleanTraceId = UUID.randomUUID().toString().replace("-", "");
             }
             traceparent = "00-" + cleanTraceId + "-" + spanId + "-01";
         }
 
-        // 3. Set Response Header for client traceability
+        // 3. Set Response Headers for client traceability
         response.setHeader(CORRELATION_ID_HEADER, correlationId);
+        response.setHeader(TRACEPARENT_HEADER, traceparent);
 
         // 4. Populate MDC for structured logging (32-hex traceId matching OpenTelemetry/Tempo)
         long startTime = System.currentTimeMillis();
+        MDC.put("correlationId", correlationId);
         MDC.put("traceId", cleanTraceId);
         MDC.put("spanId", spanId);
         MDC.put("service", "api-gateway");

@@ -6,12 +6,12 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -44,12 +44,12 @@ public class SystemSettingAdminController {
     public ResponseEntity<ApiResponse<SystemSettingDto>> updateSetting(
             @PathVariable String key,
             @Valid @RequestBody UpdateSystemSettingRequest request,
-            @RequestHeader(value = "X-User-Id", required = false) String actorHeader) {
+            Authentication authentication) {
         SystemSettingDto updated = systemSettingService.updateSetting(
                 key,
                 request.value(),
                 request.reason(),
-                parseUuidOrNull(actorHeader));
+                resolveActorId(authentication));
         return ResponseEntity.ok(ApiResponse.ok("Cập nhật cấu hình thành công", updated));
     }
 
@@ -63,10 +63,12 @@ public class SystemSettingAdminController {
         return ResponseEntity.status(ex.getStatusCode()).body(err);
     }
 
-    private UUID parseUuidOrNull(String raw) {
-        if (raw == null || raw.isBlank()) return null;
+    private UUID resolveActorId(Authentication authentication) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return null;
+        }
         try {
-            return UUID.fromString(raw.trim());
+            return UUID.fromString(authentication.getName().trim());
         } catch (IllegalArgumentException ex) {
             return null;
         }

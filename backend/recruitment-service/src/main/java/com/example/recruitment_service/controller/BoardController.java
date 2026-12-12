@@ -27,7 +27,7 @@ public class BoardController {
         this.boardService = boardService;
     }
 
-    @PreAuthorize("hasAnyRole('HR', 'STAFF')")
+    @PreAuthorize("hasAnyRole('HR', 'STAFF', 'ADMIN')")
     @GetMapping("/jobs/{id}/board")
     public ResponseEntity<ApiResponse<BoardDto.BoardResponseDto>> getBoard(
             @PathVariable UUID id,

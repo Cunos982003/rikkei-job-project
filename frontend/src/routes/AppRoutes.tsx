@@ -90,13 +90,16 @@ const AdminUsersPage = lazy(() => import("../pages/admin/AdminUsersPage").then(m
 const AdminSettingsPage = lazy(() => import("../pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
 const AdminAuditLogsPage = lazy(() => import("../pages/admin/AdminAuditLogsPage").then(m => ({ default: m.AdminAuditLogsPage })));
 const AdminOverridesPage = lazy(() => import("../pages/admin/AdminOverridesPage").then(m => ({ default: m.AdminOverridesPage })));
+const AdminMonitoringPage = lazy(() => import("../pages/admin/AdminMonitoringPage").then(m => ({ default: m.AdminMonitoringPage })));
 
 // NT-12: Admin Management
 const AdminManagementPage = lazy(() => import("../pages/admin/AdminManagementPage").then(m => ({ default: m.AdminManagementPage })));
 
 // TT-02: BỔ SUNG IMPORT 2 TRANG MỚI
 const HrInternsPage = lazy(() => import("../pages/hr/HrInternsPage"));
+const HrInternDetailPage = lazy(() => import("../pages/hr/HrInternDetailPage"));
 const StaffPlacementPage = lazy(() => import("../pages/staff/StaffPlacementPage"));
+const StaffUpskillingPage = lazy(() => import("../pages/staff/StaffUpskillingPage").then(m => ({ default: m.StaffUpskillingPage })));
 const HrJobDetailPage = lazy(() => import("../pages/hr/HrJobDetailPage").then(m => ({ default: m.HrJobDetailPage })));
 const StaffJobDetailPage = lazy(() => import("../pages/staff/StaffJobDetailPage").then(m => ({ default: m.StaffJobDetailPage })));
 
@@ -379,6 +382,10 @@ export function AppRoutes() {
                                 path="/hr/interns"
                                 element={<HrInternsPage />}
                             />
+                            <Route
+                                path="/hr/interns/:userId"
+                                element={<HrInternDetailPage />}
+                            />
 
                             {/* UT-05: BÁO CÁO TUYỂN DỤNG CỦA HR */}
                             <Route
@@ -476,6 +483,11 @@ export function AppRoutes() {
                             <Route
                                 path="/staff/recruitments/:id"
                                 element={<RecruitmentDetailPage />}
+                            />
+
+                            <Route
+                                path="/staff/upskilling"
+                                element={<StaffUpskillingPage />}
                             />
 
                             <Route
@@ -599,6 +611,11 @@ export function AppRoutes() {
                             <Route
                                 path="/admin/audit-logs"
                                 element={<AdminAuditLogsPage />}
+                            />
+
+                            <Route
+                                path="/admin/monitoring"
+                                element={<AdminMonitoringPage />}
                             />
                         </Route>
                     </Route>

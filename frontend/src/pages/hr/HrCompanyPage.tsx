@@ -117,8 +117,8 @@ export function HrCompanyPage() {
   });
 
   useEffect(() => {
-    if (companyQuery.data) reset(toFormValues(companyQuery.data));
-  }, [companyQuery.data, reset]);
+    if (companyQuery.data && !isDirty) reset(toFormValues(companyQuery.data));
+  }, [companyQuery.data, isDirty, reset]);
 
   const updateMutation = useMutation({
     mutationFn: (values: UpdateCompanyProfileRequest) => companiesApi.updateMyCompany(values),
