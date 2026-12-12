@@ -88,6 +88,18 @@ spring:
               predicates:
                 - Path=/api/services/ai/**
               filters: *scoped-filters
+            - id: mock-lms
+              uri: ${LMS_BASE_URL:http://localhost:9000}
+              predicates:
+                - Path=/lms/**,/meet/**,/exam/**,/pm/**
+              filters:
+                - StripPrefix=0
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
             - id: auth
               uri: ${GATEWAY_AUTH_URL:http://localhost:8081}
               predicates:
@@ -179,8 +191,15 @@ spring:
             - id: recruitment
               uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
               predicates:
-                - Path=/api/v1/jobs/*/recruit,/api/v1/jobs/*/apply,/api/v1/jobs/*/board,/api/v1/me/recruitments,/api/v1/me/recruitments/**,/api/v1/recruitments/**,/api/v1/staff/recruitments/**,/api/v1/staff/applications/**,/api/v1/applications,/api/v1/applications/**,/api/v1/rounds/**,/api/v1/interviews/**,/api/v1/me/interviews,/api/v1/me/interviews/**,/api/v1/companies/me/interviews,/api/v1/companies/me/interview-invitations,/api/v1/companies/me/interview-history,/api/v1/hr/applications,/api/v1/hr/applications/**,/api/v1/me/offers,/api/v1/me/offers/**,/api/v1/me/employment-records
-              filters: *cors-response-filters
+                - Path=/api/v1/jobs/*/recruit,/api/v1/jobs/*/apply,/api/v1/jobs/*/board,/api/v1/me/recruitments,/api/v1/me/recruitments/**,/api/v1/recruitments/**,/api/v1/staff/recruitments/**,/api/v1/staff/applications/**,/api/v1/applications,/api/v1/applications/**,/api/v1/rounds/**,/api/v1/interviews/**,/api/v1/me/interviews,/api/v1/me/interviews/**,/api/v1/companies/me/interviews,/api/v1/companies/me/interview-invitations,/api/v1/companies/me/interview-history,/api/v1/hr/applications,/api/v1/hr/applications/**,/api/v1/me/offers,/api/v1/me/offers/**,/api/v1/me/employment-records,/api/v1/evaluations/**,/api/v1/evaluation-templates/**
+              filters:
+                - StripPrefix=2
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
             - id: profile-skills
               uri: ${GATEWAY_PROFILE_URL:http://localhost:8082}
               predicates:
@@ -210,12 +229,24 @@ spring:
                 - RemoveResponseHeader=Access-Control-Allow-Methods
                 - RemoveResponseHeader=Access-Control-Allow-Headers
                 - RemoveResponseHeader=Access-Control-Max-Age
+            - id: ai-career-me-job-recommendations
+              uri: ${GATEWAY_AI_URL:http://localhost:8090}
+              predicates:
+                - Path=/ai-career/me/job-recommendations,/ai-career/me/job-recommendations/**
+              filters:
+                - StripPrefix=1
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
             - id: ai-career
               uri: ${GATEWAY_AI_URL:http://localhost:8090}
               predicates:
                 - Path=/ai-career/**
               filters:
-                - StripPrefix=1
+                - StripPrefix=2
                 - RemoveResponseHeader=Access-Control-Allow-Origin
                 - RemoveResponseHeader=Access-Control-Allow-Credentials
                 - RemoveResponseHeader=Access-Control-Expose-Headers

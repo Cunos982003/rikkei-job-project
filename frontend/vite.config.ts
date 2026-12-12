@@ -90,8 +90,9 @@ export default defineConfig(({ command, mode }) => {
           target: env.VITE_PROFILE_SERVICE_URL || 'http://localhost:8082',
           changeOrigin: true
         },
+        // 2.2 Danh sách ứng viên cho Mentor tạo đánh giá -> Mock Server (:9000)
         '/api/v1/candidates': {
-          target: env.VITE_PROFILE_SERVICE_URL || 'http://localhost:8082',
+          target: env.VITE_MOCK_API_URL || 'http://localhost:9000',
           changeOrigin: true
         },
         '/api/v1/skills': {

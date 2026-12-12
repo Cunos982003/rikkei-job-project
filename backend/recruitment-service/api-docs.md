@@ -47,6 +47,13 @@
 | 21 | `POST` | `/api/v1/me/offers/{id}/accept` | `CANDIDATE` | Ứng viên đồng ý chấp nhận offer |
 | 22 | `POST` | `/api/v1/me/offers/{id}/decline` | `CANDIDATE` | Ứng viên từ chối offer kèm lý do |
 | 23 | `POST` | `/api/v1/applications/{id}/offer/confirm-onboard` | `HR` | Doanh nghiệp xác nhận ứng viên đã chính thức đi làm |
+| 24 | `GET` | `/api/v1/evaluation-templates` | `PUBLIC` | Lấy danh sách mẫu phiếu đánh giá (lọc theo position, context) |
+| 25 | `GET` | `/api/v1/evaluation-templates/{id}` | `PUBLIC` | Lấy chi tiết mẫu phiếu đánh giá kèm tiêu chí |
+| 26 | `POST` | `/api/v1/evaluations` | `HR`, `MENTOR` | Tạo phiếu đánh giá mới (nháp DRAFT) |
+| 27 | `PUT` | `/api/v1/evaluations/{id}` | `HR`, `MENTOR` | Cập nhật phiếu đánh giá (chỉ khi DRAFT, chỉ mentor tạo) |
+| 28 | `POST` | `/api/v1/evaluations/{id}/submit` | `HR`, `MENTOR` | Gửi phiếu đánh giá (bắt buộc có điểm tất cả tiêu chí) |
+| 29 | `GET` | `/api/v1/evaluations/{id}` | `HR`, `MENTOR`, `CANDIDATE` | Xem chi tiết phiếu đánh giá |
+| 30 | `GET` | `/api/v1/evaluation-templates/profiles/{userId}/evaluations` | `HR`, `MENTOR`, `CANDIDATE` | Lấy danh sách phiếu đã gửi của ứng viên |
 
 ---
 
@@ -132,7 +139,89 @@
 
 ---
 
-## 4. Đánh Giá Đối Chiếu Quy Chuẩn Response (`quy-chuan-api-response.md`)
+## 5. Chi Tiết API Hệ Thống Đánh Giá Mentor (DG-01)
+
+### 5.1. Lấy Danh Sách Mẫu Phiếu (`GET /evaluation-templates`)
+- **Headers**: Không yêu cầu xác thực (public)
+- **Query Params**: `position` (optional), `context` (optional: `INTERNSHIP` | `INTERVIEW`)
+- **Response**:
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Lấy danh sách mẫu phiếu thành công",
+  "data": [
+    {
+      "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+      "name": "Java Backend – Thực tập",
+      "position": "Java Backend Developer",
+      "context": "INTERNSHIP",
+      "active": true,
+      "criteria": [
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1",
+          "skillId": "37bf8910-6d44-485b-b927-82a753d27477",
+          "description": "Java Core",
+          "weight": 1.00
+        }
+      ]
+    }
+  ],
+  "timestamp": "2026-12-10T10:00:00.1234567"
+}
+```
+
+### 5.2. Tạo Phiếu Đánh Giá Mới (`POST /evaluations`)
+- **Headers**: `Authorization: Bearer <TOKEN>` (Role: HR, MENTOR)
+- **Request Body**:
+```json
+{
+  "templateId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+  "userId": "11111111-1111-1111-1111-111111111101",
+  "context": "INTERNSHIP",
+  "batchId": "22222222-2222-2222-2222-222222222222",
+  "interviewRoundId": null,
+  "overallComment": "Ứng viên có thái độ tốt",
+  "scores": [
+    {
+      "criterionId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1",
+      "score": 85,
+      "comment": "Nắm vững Java Core"
+    }
+  ]
+}
+```
+- **Response**: HTTP 201 Created - Trả về `EvaluationDetailResponse` kèm ID phiếu vừa tạo
+
+### 5.3. Cập Nhật Phiếu Đánh Giá (`PUT /evaluations/{id}`)
+- **Headers**: `Authorization: Bearer <TOKEN>` (Role: HR, MENTOR)
+- **Chỉ cập nhật được khi status = DRAFT và là mentor tạo phiếu**
+- **Request Body**: Tương tự tạo mới nhưng các trường optional
+- **Error 409**: Nếu phiếu đã SUBMITTED
+- **Error 404**: Nếu mentor khác cố gắng sửa phiếu của mentor 1
+
+### 5.4. Gửi Phiếu Đánh Giá (`POST /evaluations/{id}/submit`)
+- **Headers**: `Authorization: Bearer <TOKEN>` (Role: HR, MENTOR)
+- **Validation**: Mọi tiêu chí trong mẫu phiếu BẮT BUỘC phải có điểm
+- **Error 400**: Thiếu điểm cho tiêu chí nào
+- **Hành động khi thành công**:
+  - Chuyển status = SUBMITTED, ghi submittedAt
+  - Tạo `skill_evidences` source = MENTOR, verified = true, score = điểm tiêu chí
+  - Gọi `recomputeSkills` (HS-01) để cập nhật chỉ số kỹ năng ứng viên
+
+### 5.5. Xem Chi Tiết Phiếu (`GET /evaluations/{id}`)
+- **Headers**: `Authorization: Bearer <TOKEN>` (Role: HR, MENTOR, CANDIDATE)
+- **Response**: `EvaluationDetailResponse` kèm điểm từng tiêu chí
+
+### 5.6. Xem Phiếu Của Ứng Viên (`GET /evaluation-templates/profiles/{userId}/evaluations`)
+- **Headers**: `Authorization: Bearer <TOKEN>` (Role: HR, MENTOR, CANDIDATE)
+- **Ứng viên**: Xem phiếu của chính mình
+- **HR**: Xem khi hồ sơ PUBLIC
+- **Response**: Danh sách `EvaluationSummaryResponse` (chỉ phiếu SUBMITTED)
+
+---
+
+## 6. Đánh Giá Đối Chiếu Quy Chuẩn Response
 
 | Tiêu Chí Đánh Giá | Hiện Trạng Của `recruitment-service` | Mức Độ Tuân Thủ | Ghi Chú |
 | :---------------- | :----------------------------------- | :-------------: | :------ |
