@@ -28,6 +28,8 @@ jobs:
   deploy:
     if: github.event_name == 'push'
     uses: ./.github/workflows/deploy.yml
+    with:
+      built_services: ${{ needs.docker.outputs.built_services }}
     secrets: inherit
     needs: [backend, frontend, docker]
 

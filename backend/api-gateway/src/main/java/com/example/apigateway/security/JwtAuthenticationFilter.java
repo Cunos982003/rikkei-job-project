@@ -10,6 +10,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,17 +27,25 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
     static final String REVOKED_USER_KEY_PREFIX = "auth:revoked-user:";
     static final String REVOKED_BEFORE_KEY_PREFIX = "auth:revoked-before:";
+    private static final long REDIS_FAILURE_COOLDOWN_MS = 30_000L;
 
     private final SecretKey key;
     private final StringRedisTemplate redis;
+    private final MeterRegistry meterRegistry;
+    private volatile long redisSkipUntilMs = 0L;
 
     JwtAuthenticationFilter(String secret) {
-        this(secret, null);
+        this(secret, null, null);
     }
 
     JwtAuthenticationFilter(String secret, StringRedisTemplate redis) {
+        this(secret, redis, null);
+    }
+
+    JwtAuthenticationFilter(String secret, StringRedisTemplate redis, MeterRegistry meterRegistry) {
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.redis = redis;
+        this.meterRegistry = meterRegistry;
     }
 
     @Override
@@ -45,6 +54,7 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
         if (header != null) {
             if (!header.startsWith("Bearer ")) {
+                GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
                 GatewayError.write(response, HttpServletResponse.SC_UNAUTHORIZED, "Yêu cầu xác thực");
                 return;
             }
@@ -65,6 +75,7 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String revocationError = checkRedisRevocation(userId, claims.getIssuedAt());
                 if (revocationError != null) {
                     SecurityContextHolder.clearContext();
+                    GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
                     GatewayError.write(response, HttpServletResponse.SC_UNAUTHORIZED, revocationError);
                     return;
                 }
@@ -83,6 +94,7 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                         new UsernamePasswordAuthenticationToken(principal, null, authorities));
             } catch (JwtException | IllegalArgumentException ex) {
                 SecurityContextHolder.clearContext();
+                GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
                 GatewayError.write(response, HttpServletResponse.SC_UNAUTHORIZED, "Token không hợp lệ");
                 return;
             }
@@ -94,6 +106,10 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (redis == null) {
             return null;
         }
+        long nowMs = System.currentTimeMillis();
+        if (nowMs < redisSkipUntilMs) {
+            return null;
+        }
         try {
             String locked = redis.opsForValue().get(REVOKED_USER_KEY_PREFIX + userId);
             if (locked != null && !locked.isBlank()) {
@@ -103,12 +119,13 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (revokedBeforeRaw != null && !revokedBeforeRaw.isBlank()) {
                 long revokedBeforeEpochSec = Long.parseLong(revokedBeforeRaw.trim());
                 long iatEpochSec = issuedAt != null ? issuedAt.toInstant().getEpochSecond() : 0L;
-                if (iatEpochSec < revokedBeforeEpochSec) {
+                if (iatEpochSec <= revokedBeforeEpochSec) {
                     return "Phiên đăng nhập đã hết hiệu lực, vui lòng đăng nhập lại";
                 }
             }
         } catch (Exception ex) {
-            log.warn("Redis revocation check skipped for userId={}: {}", userId, ex.getMessage());
+            redisSkipUntilMs = nowMs + REDIS_FAILURE_COOLDOWN_MS;
+            log.warn("Redis revocation check skipped for userId={} (cooldown 30s): {}", userId, ex.getMessage());
         }
         return null;
     }

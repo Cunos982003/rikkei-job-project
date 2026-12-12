@@ -109,7 +109,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
         String uri = request.getRequestURI();
         if (!"/api/v1/auth/internal/hr-accounts".equals(uri)
-            && !"/api/v1/auth/internal/hr-accounts/count".equals(uri)) {
+            && !"/api/v1/auth/internal/hr-accounts/count".equals(uri)
+            && !uri.startsWith("/api/v1/auth/internal/users/")) {
             return false;
         }
         String providedToken = request.getHeader("X-Internal-Service-Token");

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   History,
@@ -64,7 +64,15 @@ export function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState<"" | AdminUserRole>("");
   const [statusFilter, setStatusFilter] = useState<"" | AdminUserStatus>("");
   const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   // Modals
   const [createOpen, setCreateOpen] = useState(false);
@@ -82,6 +90,7 @@ export function AdminUsersPage() {
   const [roleReason, setRoleReason] = useState("");
 
   const [historyTarget, setHistoryTarget] = useState<AdminUserItem | null>(null);
+  const [resetPwTarget, setResetPwTarget] = useState<AdminUserItem | null>(null);
   const [tempPasswordInfo, setTempPasswordInfo] = useState<{
     email: string;
     password: string;
@@ -89,12 +98,12 @@ export function AdminUsersPage() {
   } | null>(null);
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["adminUsers", roleFilter, statusFilter, searchInput, page],
+    queryKey: ["adminUsers", roleFilter, statusFilter, debouncedSearch, page],
     queryFn: () =>
       adminUsersApi.listUsers({
         role: roleFilter,
         status: statusFilter,
-        q: searchInput,
+        q: debouncedSearch,
         page,
         size: 20,
       }),
@@ -363,8 +372,9 @@ export function AdminUsersPage() {
                               size="sm"
                               variant="outline"
                               leftIcon={<KeyRound className="h-3.5 w-3.5" />}
-                              isLoading={resetPwMutation.isPending}
-                              onClick={() => resetPwMutation.mutate(u.id)}
+                              disabled={isSelf}
+                              isLoading={resetPwMutation.isPending && resetPwMutation.variables === u.id}
+                              onClick={() => setResetPwTarget(u)}
                             >
                               Cấp lại MK
                             </Button>
@@ -386,7 +396,7 @@ export function AdminUsersPage() {
                                 size="sm"
                                 variant="primary"
                                 leftIcon={<Unlock className="h-3.5 w-3.5" />}
-                                isLoading={unlockMutation.isPending}
+                                isLoading={unlockMutation.isPending && unlockMutation.variables === u.id}
                                 onClick={() => unlockMutation.mutate(u.id)}
                               >
                                 Mở khóa
@@ -615,6 +625,38 @@ export function AdminUsersPage() {
             </table>
           </div>
         )}
+      </Modal>
+
+      {/* Modal Xác nhận cấp lại mật khẩu */}
+      <Modal
+        isOpen={Boolean(resetPwTarget)}
+        onClose={() => setResetPwTarget(null)}
+        title="Xác nhận cấp lại mật khẩu"
+        footer={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setResetPwTarget(null)}>
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={resetPwMutation.isPending}
+              onClick={() => {
+                if (!resetPwTarget) return;
+                const targetId = resetPwTarget.id;
+                setResetPwTarget(null);
+                resetPwMutation.mutate(targetId);
+              }}
+            >
+              Xác nhận cấp lại
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-muted">
+          Bạn có chắc muốn cấp lại mật khẩu tạm thời cho tài khoản{" "}
+          <strong className="text-foreground">{resetPwTarget?.email}</strong>? Phiên đăng nhập hiện tại của người dùng sẽ bị thu hồi.
+        </p>
       </Modal>
 
       {/* Modal Hiển thị mật khẩu tạm */}

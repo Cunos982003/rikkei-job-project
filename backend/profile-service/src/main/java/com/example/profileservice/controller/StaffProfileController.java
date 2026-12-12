@@ -83,14 +83,8 @@ public class StaffProfileController {
      * TODO: Integrate with company-service or user-service to resolve company from staffId.
      */
     private UUID getCompanyIdForStaff(UUID staffId) {
-        try {
-            // Call user-service or company-service to get companyId for staff
-            String url = "http://company-service:8084/api/v1/companies/staff/" + staffId + "/company-id";
-            return restTemplate.getForObject(url, UUID.class);
-        } catch (Exception e) {
-            // Fallback: return null (contact will be masked)
-            return null;
-        }
+        // STAFF is a platform-wide role without a single company; avoid calling dead company-service host.
+        return null;
     }
 
     @PutMapping("/profiles/{userId}/self-declared")

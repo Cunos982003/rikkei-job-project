@@ -42,6 +42,13 @@ public interface RecruitmentRepository
             @Param("userId") UUID userId,
             @Param("withdrawn") RecruitmentStatus withdrawn);
 
+    @Query("select case when count(r) > 0 then true else false end from Recruitment r "
+            + "where r.company_id = :companyId and r.user_id = :userId and r.status <> :withdrawn")
+    boolean existsActiveByCompanyAndUser(
+            @Param("companyId") UUID companyId,
+            @Param("userId") UUID userId,
+            @Param("withdrawn") RecruitmentStatus withdrawn);
+
     default Page<Recruitment> findForStaff(
             UUID companyId,
             UUID jobId,

@@ -90,8 +90,8 @@ export const evaluationApi = {
 
     // API tạo phiếu mới (Nháp)
     createEvaluation: async (data: CreateEvaluationRequest) => {
-        const res = await api.post<{ data: EvaluationDetailResponse }>('/evaluations', data);
-        return res.data.data;
+        const res = await api.post<EvaluationDetailResponse>('/evaluations', data);
+        return res.data;
     },
 
     // API tạo phiếu mới và gửi thông báo cho ứng viên
@@ -102,8 +102,8 @@ export const evaluationApi = {
 
     // API cập nhật phiếu (chỉ khi DRAFT)
     updateEvaluation: async (id: string, data: UpdateEvaluationRequest) => {
-        const res = await api.put<{ data: EvaluationDetailResponse }>(`/evaluations/${id}`, data);
-        return res.data.data;
+        const res = await api.put<EvaluationDetailResponse>(`/evaluations/${id}`, data);
+        return res.data;
     },
 
     // API gửi phiếu
@@ -113,7 +113,7 @@ export const evaluationApi = {
 
     // API lấy danh sách phiếu đánh giá của ứng viên (hiển thị trong hồ sơ)
     getProfileEvaluations: async (userId: string) => {
-        const res = await api.get<{ data: EvaluationDetailResponse[] }>(`/profiles/${userId}/evaluations`);
-        return res.data.data;
+        const res = await api.get<EvaluationDetailResponse[]>(`/profiles/${userId}/evaluations`);
+        return res.data ?? [];
     }
 };

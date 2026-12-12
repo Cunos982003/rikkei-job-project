@@ -296,7 +296,7 @@ async function requestHandler(req, res) {
       matchedStudent = lmsData.students[studentKey];
     }
     if (!matchedStudent) {
-      matchedStudent = lmsData.students['std-001'];
+      return sendError(res, 401, 'Vé SSO không hợp lệ hoặc đã hết hạn');
     }
 
     return sendJson(res, 200, {
@@ -346,7 +346,7 @@ async function requestHandler(req, res) {
     const body = await parseBody(req);
     // Hỗ trợ mô phỏng lỗi LMS cho AC4
     if (req.headers['x-mock-fail'] === 'true' ||
-        parsedUrl.query?.fail === 'true' ||
+        query.fail === 'true' ||
         body.mockError === true ||
         body.courseId === 'CRS-ERROR' ||
         body.lmsCourseId === 'CRS-ERROR') {
@@ -542,10 +542,6 @@ async function requestHandler(req, res) {
       matchedStudent = lmsData.students[studentKey];
     }
     if (!matchedStudent) {
-      matchedStudent = lmsData.students['std-001'];
-    }
-
-    if (!matchedStudent) {
       return sendError(res, 404, 'Vé SSO không hợp lệ hoặc đã hết hạn');
     }
 
@@ -578,11 +574,15 @@ async function requestHandler(req, res) {
   // 1.1 GET /api/v1/auth/me (Lấy thông tin tài khoản hiện tại)
   if (method === 'GET' && (pathname === '/api/v1/auth/me' || pathname === '/auth/me')) {
     const authHeader = req.headers['authorization'] || '';
-    let matchedUser = users[0]; // Mặc định candidate1
-    if (authHeader.includes('hr')) matchedUser = users[3]; // hr1
-    else if (authHeader.includes('mentor')) matchedUser = users[5]; // mentor1
-    else if (authHeader.includes('staff')) matchedUser = users[6]; // staff1
-    else if (authHeader.includes('admin')) matchedUser = users[7]; // admin1
+    const userIdHeader = req.headers['x-user-id'] || '';
+    let matchedUser = userIdHeader ? users.find(u => u.id === userIdHeader || u.lmsUserId === userIdHeader) : null;
+    if (!matchedUser) {
+      matchedUser = users[0]; // Mặc định candidate1
+      if (authHeader.includes('hr')) matchedUser = users[3]; // hr1
+      else if (authHeader.includes('mentor')) matchedUser = users[5]; // mentor1
+      else if (authHeader.includes('staff')) matchedUser = users[6]; // staff1
+      else if (authHeader.includes('admin')) matchedUser = users[7]; // admin1
+    }
     return sendJson(res, 200, publicUser(matchedUser));
   }
 
@@ -603,11 +603,14 @@ async function requestHandler(req, res) {
     const roleHeader = (req.headers['x-user-role'] || '').toUpperCase();
     const userIdHeader = req.headers['x-user-id'] || '';
 
-    let matchedUser = users.find(u => u.id === userIdHeader) || users[0];
-    if (roleHeader === 'HR' || authHeader.includes('hr')) matchedUser = users[3];
-    else if (roleHeader === 'MENTOR' || authHeader.includes('mentor')) matchedUser = users[5];
-    else if (roleHeader === 'STAFF' || authHeader.includes('staff')) matchedUser = users[6];
-    else if (roleHeader === 'ADMIN' || authHeader.includes('admin')) matchedUser = users[7];
+    let matchedUser = userIdHeader ? users.find(u => u.id === userIdHeader) : null;
+    if (!matchedUser) {
+      matchedUser = users[0];
+      if (roleHeader === 'HR' || authHeader.includes('hr')) matchedUser = users[3];
+      else if (roleHeader === 'MENTOR' || authHeader.includes('mentor')) matchedUser = users[5];
+      else if (roleHeader === 'STAFF' || authHeader.includes('staff')) matchedUser = users[6];
+      else if (roleHeader === 'ADMIN' || authHeader.includes('admin')) matchedUser = users[7];
+    }
 
     if (matchedUser.password && currentPassword !== matchedUser.password && currentPassword !== 'Test@123') {
       return sendError(res, 401, 'Mật khẩu hiện tại không chính xác');
@@ -635,11 +638,14 @@ async function requestHandler(req, res) {
     const roleHeader = (req.headers['x-user-role'] || '').toUpperCase();
     const userIdHeader = req.headers['x-user-id'] || '';
 
-    let matchedUser = users.find(u => u.id === userIdHeader) || users[0];
-    if (roleHeader === 'HR' || authHeader.includes('hr')) matchedUser = users[3];
-    else if (roleHeader === 'MENTOR' || authHeader.includes('mentor')) matchedUser = users[5];
-    else if (roleHeader === 'STAFF' || authHeader.includes('staff')) matchedUser = users[6];
-    else if (roleHeader === 'ADMIN' || authHeader.includes('admin')) matchedUser = users[7];
+    let matchedUser = userIdHeader ? users.find(u => u.id === userIdHeader) : null;
+    if (!matchedUser) {
+      matchedUser = users[0];
+      if (roleHeader === 'HR' || authHeader.includes('hr')) matchedUser = users[3];
+      else if (roleHeader === 'MENTOR' || authHeader.includes('mentor')) matchedUser = users[5];
+      else if (roleHeader === 'STAFF' || authHeader.includes('staff')) matchedUser = users[6];
+      else if (roleHeader === 'ADMIN' || authHeader.includes('admin')) matchedUser = users[7];
+    }
 
     matchedUser.password = newPassword;
     matchedUser.mustChangePassword = false;
