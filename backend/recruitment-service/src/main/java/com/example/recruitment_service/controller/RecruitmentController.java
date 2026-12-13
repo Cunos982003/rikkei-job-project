@@ -62,6 +62,13 @@ public class RecruitmentController {
         return ResponseEntity.status(201).body(ApiResponse.created("Nộp đơn ứng tuyển thành công", summary));
     }
 
+    @GetMapping("/jobs/{id}/recruit")
+    public ResponseEntity<ApiResponse<RecruitmentSummary>> getRecruit(
+            @PathVariable UUID id) {
+        RecruitmentSummary summary = recruitmentService.getRecruitForView(id);
+        return ResponseEntity.ok(ApiResponse.success("Lấy thông tin tuyển dụng thành công", summary));
+    }
+
     @GetMapping("/me/recruitments")
     public ResponseEntity<ApiResponse<List<RecruitmentSummary>>> list(
             @AuthenticationPrincipal UserPrincipal candidate,

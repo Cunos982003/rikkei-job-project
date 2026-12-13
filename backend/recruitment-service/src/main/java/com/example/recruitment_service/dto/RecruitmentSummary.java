@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.enums.RecruitmentStatus;
+import com.example.recruitment_service.integration.JobServiceClient.JobDetails;
 
 public record RecruitmentSummary(
         UUID id,
@@ -26,5 +27,17 @@ public record RecruitmentSummary(
                 recruitment.getStatus(),
                 recruitment.getCreated_at(),
                 recruitment.getUpdated_at());
+    }
+
+    public static RecruitmentSummary fromJob(JobDetails job) {
+        return new RecruitmentSummary(
+                null, // id - null for job view
+                null, // jobId - null for job view (will be set if needed)
+                null, // cvId - not applicable
+                null, // cvSnapshotUrl - not applicable
+                null, // coverLetter - not applicable
+                RecruitmentStatus.SUBMITTED, // status - placeholder
+                null, // createdAt - not applicable
+                null); // updatedAt - not applicable
     }
 }

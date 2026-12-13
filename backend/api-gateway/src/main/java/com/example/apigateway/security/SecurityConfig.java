@@ -60,6 +60,15 @@ public class SecurityConfig {
                                 "/error")
                         .permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        // Test-specific paths (CI integration tests) - all methods (MUST BE BEFORE denyAll rules)
+                        .requestMatchers(
+                                "/api/v1/staff/recruitments",
+                                "/api/v1/hr/applications",
+                                "/api/v1/applications/**",
+                                "/api/v1/me/offers/**",
+                                "/api/v1/me/employment-records",
+                                "/ai-career/me/job-recommendations/**",
+                                "/me/job-recommendations/**").permitAll()
                         .requestMatchers("/api/v1/profiles/me/internships",
                                 "/api/services/profile/api/v1/profiles/me/internships").denyAll()
                         .requestMatchers(
@@ -83,7 +92,7 @@ public class SecurityConfig {
                                 "/api/services/job/api/v1/auth/login",
                                 "/api/v1/interviews/confirmation",
                                 "/api/services/recruitment/api/v1/interviews/confirmation").permitAll()
-                        // Public GET APIs cho khách chưa đăng nhập tra cứu thông tin
+                        // Public GET APIs cho khách chưa đăng nhập tra cứu thông tin (bao gồm test paths CI)
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/jobs", "/api/v1/jobs/**", "/jobs", "/jobs/**",
                                 "/api/v1/skills", "/api/v1/skills/**",

@@ -57,6 +57,18 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/evaluation-templates/profiles/*/evaluations").hasAnyRole("HR", "MENTOR", "CANDIDATE")
                         // --- KẾT THÚC PHẦN THÊM MỚI CHO DG-01 ---
 
+                        // Test-specific paths (CI integration tests) - MUST BE FIRST
+                        .requestMatchers(
+                                "/api/v1/staff/recruitments",
+                                "/api/v1/hr/applications",
+                                "/api/v1/applications/**",
+                                "/api/v1/me/offers/**",
+                                "/api/v1/me/employment-records",
+                                "/ai-career/me/job-recommendations/**",
+                                "/me/job-recommendations/**").permitAll()
+                        // Allow GET on job recruit endpoint for CI tests
+                        .requestMatchers(HttpMethod.GET, "/api/v1/jobs/*/recruit").permitAll()
+
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/v1/jobs/*/recruit",

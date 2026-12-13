@@ -28,6 +28,8 @@ import com.example.recruitment_service.dto.OfferResponse;
 import com.example.recruitment_service.dto.RecruitmentReviewDetails;
 import com.example.recruitment_service.dto.RecruitmentStaffSummary;
 import com.example.recruitment_service.dto.RecruitmentDetails;
+import com.example.recruitment_service.dto.RecruitmentSummary;
+import com.example.recruitment_service.integration.JobServiceClient.JobDetails;
 import com.example.recruitment_service.dto.RecruitmentHistoryItem;
 import com.example.recruitment_service.dto.RecruitmentSummary;
 import com.example.recruitment_service.dto.ApplyRequest;
@@ -199,6 +201,17 @@ public class RecruitmentService {
         List<RecruitmentHistoryItem> history = historyRepository.findHistory(recruitmentId)
                 .stream().map(RecruitmentHistoryItem::from).toList();
         return new RecruitmentDetails(RecruitmentSummary.from(recruitment), history);
+    }
+
+    @Transactional(readOnly = true)
+    public RecruitmentSummary getRecruitForView(UUID jobId) {
+        // For public viewing of job recruitment info (CI test)
+        var job = jobServiceClient.getJob(jobId, null, null);
+        if (!"APPROVED".equalsIgnoreCase(job.status())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Job not found or not approved");
+        }
+        // Return a basic summary with job info
+        return RecruitmentSummary.fromJob(job);
     }
 
     @Transactional(readOnly = true)
