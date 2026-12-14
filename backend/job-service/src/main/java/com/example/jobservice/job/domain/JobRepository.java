@@ -30,7 +30,8 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
     Page<Job> findAllByCompanyId(@Param("companyId") UUID companyId, Pageable pageable);
 
     @Query("SELECT j FROM Job j WHERE j.status = :status AND j.companyId = :companyId")
-    Page<Job> findByStatusAndCompanyIdFiltered(@Param("status") JobStatus status, @Param("companyId") UUID companyId, Pageable pageable);
+    Page<Job> findByStatusAndCompanyIdFiltered(@Param("status") JobStatus status, @Param("companyId") UUID companyId,
+            Pageable pageable);
 
     @Modifying
     @Query("UPDATE Job j SET j.status = com.example.jobservice.job.domain.JobStatus.CLOSED, j.updatedAt = :now WHERE j.status = com.example.jobservice.job.domain.JobStatus.APPROVED AND j.deadline < :today")
@@ -44,6 +45,8 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
     List<UUID> findExpiredApprovedJobIds(@Param("today") LocalDate today);
 
     List<Job> findByIdIn(List<UUID> ids);
+
+    long countByStatus(JobStatus status);
 
     @Query("SELECT j.status, COUNT(j) FROM Job j GROUP BY j.status")
     List<Object[]> countJobsGroupByStatus();
