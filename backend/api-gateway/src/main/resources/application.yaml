@@ -234,6 +234,17 @@ spring:
                 - RemoveResponseHeader=Access-Control-Allow-Methods
                 - RemoveResponseHeader=Access-Control-Allow-Headers
                 - RemoveResponseHeader=Access-Control-Max-Age
+            - id: recruitment-no-strip
+              uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/v1/jobs/*/recruit,/api/v1/jobs/*/apply,/api/v1/jobs/*/board,/api/v1/me/recruitments,/api/v1/me/recruitments/**,/api/v1/recruitments/**,/api/v1/staff/recruitments/**,/api/v1/staff/applications/**,/api/v1/applications/**,/api/v1/hr/applications/**,/api/v1/me/offers/**,/api/v1/me/employment-records,/api/v1/evaluations/**,/api/v1/evaluation-templates/**
+              filters:
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
             - id: job
               uri: ${GATEWAY_JOB_URL:http://localhost:8085}
               predicates:

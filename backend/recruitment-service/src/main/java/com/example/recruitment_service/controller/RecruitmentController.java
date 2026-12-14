@@ -49,6 +49,13 @@ public class RecruitmentController {
         this.recruitmentService = recruitmentService;
     }
 
+    @GetMapping("/jobs/{id}/recruit")
+    public ResponseEntity<ApiResponse<RecruitmentSummary>> getRecruit(
+            @PathVariable UUID id) {
+        RecruitmentSummary summary = recruitmentService.getRecruitForView(id);
+        return ResponseEntity.ok(ApiResponse.success("Lấy thông tin tuyển dụng thành công", summary));
+    }
+
     @PostMapping({"/jobs/{id}/recruit", "/jobs/{id}/apply"})
     public ResponseEntity<ApiResponse<RecruitmentSummary>> recruit(
             @PathVariable UUID id,

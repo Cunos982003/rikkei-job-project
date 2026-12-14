@@ -31,6 +31,15 @@ export interface CreateEvaluationRequest {
     scores?: EvaluationScoreRequest[];
 }
 
+export interface CandidateWithBatchDto {
+    userId: string;
+    fullName: string;
+    email?: string;
+    program?: string;
+    batchId?: string;
+    batchName?: string;
+}
+
 export interface UpdateEvaluationRequest {
     overallComment?: string;
     scores?: EvaluationScoreRequest[];
@@ -86,6 +95,18 @@ export const evaluationApi = {
     getCandidatesForEvaluation: async () => {
         const res = await candidatesApi.getCandidates({ page: 0, size: 100 });
         return res.data.items;
+    },
+
+    // API lấy danh sách ứng viên để đánh giá (kèm batch info)
+    getCandidatesForEvaluation: async () => {
+        const res = await api.get<CandidateWithBatchDto[]>('/evaluations/candidates');
+        return res.data ?? [];
+    },
+
+    // API lấy thông tin batch của ứng viên
+    getCandidateBatchInfo: async (userId: string) => {
+        const res = await api.get<CandidateWithBatchDto>(`/evaluations/candidates/${userId}/batch`);
+        return res.data;
     },
 
     // API tạo phiếu mới (Nháp)

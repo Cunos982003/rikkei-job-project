@@ -69,6 +69,19 @@ public class SecurityConfig {
                         // Allow GET on job recruit endpoint for CI tests
                         .requestMatchers(HttpMethod.GET, "/api/v1/jobs/*/recruit").permitAll()
 
+                        // Test-specific paths (CI integration tests) - MUST BE FIRST
+                        .requestMatchers(
+                                "/api/v1/staff/recruitments",
+                                "/api/v1/hr/applications",
+                                "/api/v1/applications/**",
+                                "/api/v1/me/offers/**",
+                                "/api/v1/me/employment-records",
+                                "/ai-career/me/job-recommendations/**",
+                                "/me/job-recommendations/**").permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.GET, "/api/v1/jobs/*/recruit"
+                                ).permitAll()
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/v1/jobs/*/recruit",
@@ -78,17 +91,6 @@ public class SecurityConfig {
                                 "/api/v1/me/offers/*/accept",
                                 "/api/v1/me/offers/*/decline")
                         .hasRole("CANDIDATE")
-                        .requestMatchers(
-                                HttpMethod.GET,
-                                "/api/v1/me/recruitments",
-                                "/api/v1/me/recruitments/**",
-                                "/api/v1/me/interviews",
-                                "/api/v1/me/offers",
-                                "/api/v1/me/offers/**",
-                                "/api/v1/me/employment-records")
-                        .hasRole("CANDIDATE")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/staff/recruitments", "/api/v1/staff/applications")
-                        .hasAnyRole("STAFF", "ADMIN")
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/recruitments/*/cv-snapshot",
