@@ -9,7 +9,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -48,7 +47,6 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
     private final Clock clock;
     private final MeterRegistry meterRegistry;
     private final GatewayMetricsConfig.RateLimitFailOpenMonitor failOpenMonitor;
-    private final AtomicLong nextRedisRetryAtMs = new AtomicLong(0L);
     private final Map<String, WindowCounter> localAuthCounters = new ConcurrentHashMap<>();
 
     RateLimitFilter(StringRedisTemplate redis, int limit) {
@@ -122,7 +120,7 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
         }
 
         long now = clock.millis();
-        if (failOpen && now < nextRedisRetryAtMs.get()) {
+        if (failOpen && failOpenMonitor.isCooldownActive()) {
             if (isSensitiveAuthRequest(request) && !allowLocalAuthFallback(identity, now)) {
                 GatewayMetricsConfig.recordRateLimited(meterRegistry, limiterType());
                 GatewayError.write(response, 429, "Bạn đã gửi quá nhiều yêu cầu đăng nhập, vui lòng thử lại sau");
@@ -141,7 +139,6 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
                 }
                 return;
             }
-            nextRedisRetryAtMs.set(0L);
             failOpenMonitor.markFailOpen(false);
             if (allowed != 1L) {
                 GatewayMetricsConfig.recordRateLimited(meterRegistry, limiterType());
@@ -171,8 +168,7 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             return false;
         }
 
-        nextRedisRetryAtMs.set(now + FAIL_OPEN_RETRY_COOLDOWN_MS);
-        failOpenMonitor.markFailOpen(true);
+        failOpenMonitor.activateFailOpen(FAIL_OPEN_RETRY_COOLDOWN_MS);
         if (isSensitiveAuthRequest(request)) {
             if (!allowLocalAuthFallback(identity, now)) {
                 if (failOpenMonitor.shouldLogWarn()) {
