@@ -25,6 +25,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
 
     steps:
       - name: Checkout repository
@@ -62,6 +65,8 @@ jobs:
         env:
           INPUT_SERVICES: ${{ inputs.built_services }}
           DEPLOY_EVENT_NAME: ${{ github.event_name }}
+          GHCR_USER: ${{ secrets.GHCR_USERNAME || github.actor }}
+          GHCR_TOKEN: ${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
@@ -69,11 +74,21 @@ jobs:
           port: ${{ secrets.VPS_PORT }}
           envs: INPUT_SERVICES,DEPLOY_EVENT_NAME
           command_timeout: 120m
+          envs: GHCR_USER,GHCR_TOKEN
           script: |
             set -e
             export COMPOSE_ANSI=never
 
             cd /home/ubuntu/rikkei-job-project
+
+            echo "=== Login to ghcr.io ==="
+            if [ -z "$GHCR_TOKEN" ]; then
+              echo "GHCR_TOKEN is empty - cannot authenticate to ghcr.io"
+              exit 1
+            fi
+            docker logout ghcr.io >/dev/null 2>&1 || true
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
 
             echo "=== Validate configuration ==="
 
