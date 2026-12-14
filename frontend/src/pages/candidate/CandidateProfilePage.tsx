@@ -363,7 +363,11 @@ export function CandidateProfilePage() {
 
   const updateProfileMutation = useMutation({
     mutationFn: (data: Partial<CandidateProfile>) => profileApi.updateMyProfile(data),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res && res.success === false) {
+        toast.error(res.message || "Lưu thay đổi thất bại. Vui lòng thử lại.");
+        return;
+      }
       queryClient.invalidateQueries({ queryKey: ["myProfile"] });
       queryClient.invalidateQueries({ queryKey: candidateKeys.profile.detail(user?.id) });
       queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.all() });
@@ -897,7 +901,7 @@ export function CandidateProfilePage() {
         <div className="w-full">
           {/* ===== Thông tin ===== */}
           {activeTab === "info" && (
-              <form onSubmit={handleProfileSubmit} className="space-y-6">
+              <form onSubmit={handleProfileSubmit} noValidate className="space-y-6">
                 <Card>
                   <CardHeader>
                     <div className="flex items-center justify-between">
@@ -1076,7 +1080,6 @@ export function CandidateProfilePage() {
                                   const uploadedUrl = res.data?.url;
                                   if (uploadedUrl) {
                                     setProfileForm((prev) => ({ ...prev, avatarUrl: uploadedUrl }));
-                                    toast.success("Đã tải ảnh đại diện lên. Hãy bấm 'Lưu thay đổi' để lưu vào hồ sơ.");
                                   }
                                 } catch (err: any) {
                                   const msg = err?.response?.data?.message || "Không thể tải ảnh đại diện lên (chỉ hỗ trợ JPG, PNG).";
