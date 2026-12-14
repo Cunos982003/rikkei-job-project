@@ -39,11 +39,8 @@ public class RestNotificationClient implements NotificationClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(4000);
-        return RestClient.builder()
-                .requestFactory(factory)
-                .baseUrl(notificationServiceUrl)
-                .requestInterceptor(new TracingClientHttpRequestInterceptor())
-                .build();
+        return RestClient.builder().requestFactory(factory).baseUrl(notificationServiceUrl)
+                .requestInterceptor(new TracingClientHttpRequestInterceptor()).build();
     }
 
     RestNotificationClient(RestClient restClient) {
