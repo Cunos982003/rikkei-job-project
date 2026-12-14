@@ -1,11 +1,14 @@
 {
-  "title": "Rikkei Jobs - System Overview",
   "uid": "rikkei-system-overview",
-  "schemaVersion": 39,
-  "version": 1,
-  "refresh": "10s",
+  "title": "Rikkei Jobs - Database & JVM Monitoring",
+  "tags": [
+    "rikkei",
+    "database",
+    "jvm"
+  ],
   "timezone": "browser",
-  "editable": true,
+  "schemaVersion": 39,
+  "refresh": "30s",
   "time": {
     "from": "now-1h",
     "to": "now"
@@ -16,25 +19,37 @@
         "name": "env",
         "label": "Environment",
         "type": "query",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "query": "label_values(up, env)",
         "includeAll": true,
         "allValue": ".*",
         "multi": false,
         "refresh": 2,
-        "current": { "text": "All", "value": "$__all" }
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
       },
       {
         "name": "service",
         "label": "Service",
         "type": "query",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "query": "label_values(up{env=~\"$env\"}, service)",
         "includeAll": true,
         "allValue": ".+",
         "multi": true,
         "refresh": 2,
-        "current": { "text": "All", "value": "$__all" }
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
       }
     ]
   },
@@ -42,230 +57,498 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "PostgreSQL Health",
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "title": "PostgreSQL / Redis Health",
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "max(pg_up{env=~\"$env\"})",
-          "legendFormat": "PostgreSQL"
+          "expr": "max(pg_up{env=~\"$env\"}) or vector(0)",
+          "legendFormat": "PostgreSQL",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "max(redis_up{env=~\"$env\"}) or vector(0)",
+          "legendFormat": "Redis",
+          "instant": true
+        },
+        {
+          "refId": "C",
+          "expr": "max(nginx_up{env=~\"$env\"}) or vector(0)",
+          "legendFormat": "Nginx",
+          "instant": true
         }
       ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "colorMode": "value"
+      },
       "fieldConfig": {
         "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
           "mappings": [
-            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
-          ],
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green"
+                }
+              }
+            }
+          ]
         }
       }
     },
     {
       "id": 2,
-      "type": "stat",
-      "title": "Redis Health",
-      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "type": "gauge",
+      "title": "Hikari Pool Utilization (%)",
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 8,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "max(redis_up{env=~\"$env\"})",
-          "legendFormat": "Redis"
+          "expr": "max(sum by (service, pool) (hikaricp_connections_active{env=~\"$env\", service=~\"$service\"}) / clamp_min(sum by (service, pool) (hikaricp_connections_max{env=~\"$env\", service=~\"$service\"}), 1)) * 100 or vector(0)",
+          "legendFormat": "Hikari Max Pool %",
+          "instant": true
         }
       ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true
+      },
       "fieldConfig": {
         "defaults": {
-          "mappings": [
-            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
-          ],
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          }
         }
       }
     },
     {
       "id": 3,
-      "type": "stat",
-      "title": "Nginx Health",
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "type": "gauge",
+      "title": "JVM Heap Utilization (%)",
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "max(nginx_up{env=~\"$env\"})",
-          "legendFormat": "Nginx"
+          "expr": "max(sum by (service) (jvm_memory_used_bytes{env=~\"$env\", service=~\"$service\", area=\"heap\"}) / clamp_min(sum by (service) (jvm_memory_max_bytes{env=~\"$env\", service=~\"$service\", area=\"heap\"}), 1)) * 100 or vector(0)",
+          "legendFormat": "JVM Max Heap %",
+          "instant": true
         }
       ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true
+      },
       "fieldConfig": {
         "defaults": {
-          "mappings": [
-            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
-          ],
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          }
         }
       }
     },
     {
       "id": 4,
-      "type": "stat",
-      "title": "Services Up Status",
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "type": "timeseries",
+      "title": "Hikari Active Connections",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "up{env=~\"$env\", service=~\"$service\"}",
-          "legendFormat": "{{service}}"
+          "expr": "sum by (service, pool) (hikaricp_connections_active{env=~\"$env\", service=~\"$service\"})",
+          "legendFormat": "{{service}} ({{pool}})"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "mappings": [
-            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
-          ],
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
         }
       }
     },
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Container CPU Usage (%) - cAdvisor",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "title": "Hikari Idle Connections",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (container_label_com_docker_compose_service) (rate(container_cpu_usage_seconds_total{env=~\"$env\", container_label_com_docker_compose_service=~\"$service\"}[1m])) * 100",
-          "legendFormat": "{{container_label_com_docker_compose_service}}"
+          "expr": "sum by (service, pool) (hikaricp_connections_idle{env=~\"$env\", service=~\"$service\"})",
+          "legendFormat": "{{service}} idle"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (service, pool) (hikaricp_connections_max{env=~\"$env\", service=~\"$service\"})",
+          "legendFormat": "{{service}} max"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
-          "custom": { "drawStyle": "line", "fillOpacity": 15 }
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
         }
       }
     },
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Container Memory Working Set (RAM) - cAdvisor",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "title": "Hikari Pending Threads",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{env=~\"$env\", container_label_com_docker_compose_service=~\"$service\"})",
-          "legendFormat": "{{container_label_com_docker_compose_service}}"
+          "expr": "sum by (service, pool) (hikaricp_connections_pending{env=~\"$env\", service=~\"$service\"})",
+          "legendFormat": "{{service}} pending"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes",
-          "custom": { "drawStyle": "line", "fillOpacity": 15 }
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
         }
       }
     },
     {
       "id": 7,
       "type": "timeseries",
-      "title": "JVM Heap Memory (Used vs Max)",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "title": "JVM Heap Used vs Max",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 12
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
           "expr": "sum by (service) (jvm_memory_used_bytes{env=~\"$env\", service=~\"$service\", area=\"heap\"})",
-          "legendFormat": "{{service}} - used"
+          "legendFormat": "{{service}} used"
         },
         {
           "refId": "B",
           "expr": "sum by (service) (jvm_memory_max_bytes{env=~\"$env\", service=~\"$service\", area=\"heap\"})",
-          "legendFormat": "{{service}} - max"
+          "legendFormat": "{{service}} max"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "bytes",
-          "custom": { "drawStyle": "line", "fillOpacity": 10 }
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
         }
       }
     },
     {
       "id": 8,
       "type": "timeseries",
-      "title": "JVM GC Pause Time & Rate",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "title": "GC Pause Duration (s/s)",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 12
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
           "expr": "sum by (service) (rate(jvm_gc_pause_seconds_sum{env=~\"$env\", service=~\"$service\"}[1m]))",
-          "legendFormat": "{{service}} - pause s/s"
-        },
-        {
-          "refId": "B",
-          "expr": "sum by (service) (rate(jvm_gc_pause_seconds_count{env=~\"$env\", service=~\"$service\"}[1m]))",
-          "legendFormat": "{{service}} - gc/s"
+          "legendFormat": "{{service}} pause s/s"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "custom": { "drawStyle": "line", "fillOpacity": 10 }
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
         }
       }
     },
     {
       "id": 9,
       "type": "timeseries",
-      "title": "HikariCP Connections (Active / Idle / Pending)",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "title": "GC Frequency (ops/s)",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 12
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (service, pool) (hikaricp_connections_active{env=~\"$env\", service=~\"$service\"})",
-          "legendFormat": "{{service}} ({{pool}}) - active"
-        },
-        {
-          "refId": "B",
-          "expr": "sum by (service, pool) (hikaricp_connections_idle{env=~\"$env\", service=~\"$service\"})",
-          "legendFormat": "{{service}} ({{pool}}) - idle"
-        },
-        {
-          "refId": "C",
-          "expr": "sum by (service, pool) (hikaricp_connections_pending{env=~\"$env\", service=~\"$service\"})",
-          "legendFormat": "{{service}} ({{pool}}) - pending"
+          "expr": "sum by (service) (rate(jvm_gc_pause_seconds_count{env=~\"$env\", service=~\"$service\"}[1m]))",
+          "legendFormat": "{{service}} GC/s"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "custom": { "drawStyle": "line", "fillOpacity": 10 }
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
         }
       }
     },
     {
       "id": 10,
       "type": "timeseries",
-      "title": "HikariCP Pool Utilization (%)",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "title": "PostgreSQL Connections",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (service, pool) (hikaricp_connections_active{env=~\"$env\", service=~\"$service\"}) / clamp_min(sum by (service, pool) (hikaricp_connections_max{env=~\"$env\", service=~\"$service\"}), 1) * 100",
-          "legendFormat": "{{service}} ({{pool}})"
+          "expr": "sum by (datname) (pg_stat_database_numbackends{env=~\"$env\"})",
+          "legendFormat": "{{datname}} backends"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(pg_stat_database_numbackends{env=~\"$env\"})",
+          "legendFormat": "Total backends"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "max": 100,
-          "custom": { "drawStyle": "line", "fillOpacity": 15 }
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "PostgreSQL Transactions (/s)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (datname) (rate(pg_stat_database_xact_commit{env=~\"$env\"}[1m]))",
+          "legendFormat": "{{datname}} commit/s"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (datname) (rate(pg_stat_database_xact_rollback{env=~\"$env\"}[1m]))",
+          "legendFormat": "{{datname}} rollback/s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
         }
       }
     }
