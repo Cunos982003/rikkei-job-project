@@ -44,6 +44,12 @@ public class HrAccountAdminService {
     private final ObjectProvider<StringRedisTemplate> redisProvider;
     private final String fromEmail;
     private final long jwtExpirationSeconds;
+    private com.example.authservice.metrics.EmailMetrics emailMetrics;
+
+    @Autowired(required = false)
+    public void setEmailMetrics(com.example.authservice.metrics.EmailMetrics emailMetrics) {
+        this.emailMetrics = emailMetrics;
+    }
 
     public HrAccountAdminService(
             UserRepository userRepository,
@@ -231,7 +237,11 @@ public class HrAccountAdminService {
     private boolean sendTemporaryPasswordEmail(String toEmail, String fullName, String temporaryPassword) {
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (mailSender == null) {
-            log.warn("⚠️ JavaMailSender chưa được cấu hình hoặc chưa khởi tạo bean. Bỏ qua gửi email tới {}", toEmail);
+            if (emailMetrics != null) {
+                emailMetrics.recordSkipped(com.example.authservice.metrics.EmailMetrics.EmailTemplate.HR_ACCOUNT_CREATED);
+            }
+            log.warn("⚠️ JavaMailSender chưa được cấu hình hoặc chưa khởi tạo bean. Bỏ qua gửi email tới {}",
+                    com.example.authservice.metrics.EmailMetrics.maskEmail(toEmail));
             return false;
         }
         try {
@@ -246,11 +256,21 @@ public class HrAccountAdminService {
                     + "- Mật khẩu tạm thời: " + temporaryPassword + "\n\n"
                     + "Vui lòng đổi mật khẩu trong lần đăng nhập đầu tiên.\n\n"
                     + "Trân trọng,\nĐội ngũ Rikkei Jobs");
-            mailSender.send(message);
-            log.info("✅ Đã gửi email thông tin tài khoản HR thành công tới {}", toEmail);
+            if (emailMetrics != null) {
+                emailMetrics.execute(
+                        com.example.authservice.metrics.EmailMetrics.EmailTemplate.HR_ACCOUNT_CREATED,
+                        () -> mailSender.send(message));
+            } else {
+                mailSender.send(message);
+            }
+            log.info("✅ Đã gửi email thông tin tài khoản HR thành công tới {}",
+                    com.example.authservice.metrics.EmailMetrics.maskEmail(toEmail));
             return true;
         } catch (Exception ex) {
-            log.error("❌ Gửi email tới {} thất bại: [{}] {}", toEmail, ex.getClass().getSimpleName(), ex.getMessage(), ex);
+            log.error("❌ Gửi email tới {} thất bại: [{}] {}",
+                    com.example.authservice.metrics.EmailMetrics.maskEmail(toEmail),
+                    ex.getClass().getSimpleName(),
+                    com.example.authservice.metrics.EmailMetrics.sanitizeMessage(ex.getMessage()));
             return false;
         }
     }
