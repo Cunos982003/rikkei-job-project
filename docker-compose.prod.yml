@@ -565,6 +565,7 @@ services:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
       - "--storage.tsdb.retention.time=15d"
+      - "--storage.tsdb.retention.size=3GB"
       - "--web.enable-lifecycle"
     depends_on:
       - postgres-exporter
@@ -573,6 +574,10 @@ services:
       - cadvisor
       - node-exporter
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1G
 
   loki:
     image: grafana/loki:3.0.0
