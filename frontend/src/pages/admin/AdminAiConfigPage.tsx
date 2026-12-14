@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Cpu, Power, Save, RefreshCw, ShieldAlert } from "lucide-react";
 import {
   adminAiApi,
+  type AiConfigDto,
   type AiProviderType,
   type UpdateAiConfigPayload,
 } from "../../api/endpoints/adminAi.api";
@@ -26,33 +27,68 @@ const PROVIDER_MODELS: Record<AiProviderType, string[]> = {
 };
 
 export const AdminAiConfigPage: React.FC = () => {
-  const queryClient = useQueryClient();
-
-  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+  const { data, dataUpdatedAt, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["admin-ai-config"],
     queryFn: () => adminAiApi.getConfig(),
   });
 
-  const config = data?.data;
+  if (isLoading) {
+    return (
+      <div className="space-y-4 animate-pulse">
+        <div className="h-16 bg-slate-200/70 rounded-xl" />
+        <div className="h-72 bg-slate-200/70 rounded-xl" />
+      </div>
+    );
+  }
 
-  const [provider, setProvider] = useState<AiProviderType>("mock");
-  const [model, setModel] = useState<string>("mock-default");
-  const [temperature, setTemperature] = useState<number>(0.7);
-  const [maxTokens, setMaxTokens] = useState<number>(1024);
-  const [dailyLimitPerUser, setDailyLimitPerUser] = useState<number>(30);
-  const [enabled, setEnabled] = useState<boolean>(true);
+  if (isError) {
+    return (
+      <Card className="border-rose-200 bg-rose-50/50 max-w-xl">
+        <CardContent className="p-6 space-y-3">
+          <div className="text-base font-semibold text-rose-800">Không thể tải cấu hình AI</div>
+          <p className="text-sm text-rose-700">Đã xảy ra lỗi khi kết nối tới ai-career-service.</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            isLoading={isFetching}
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+          >
+            Thử lại
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
-  useEffect(() => {
-    if (config) {
-      const normalizedProvider = (config.provider || "mock").toLowerCase() as AiProviderType;
-      setProvider(PROVIDER_MODELS[normalizedProvider] ? normalizedProvider : "mock");
-      setModel(config.model || "mock-default");
-      setTemperature(config.temperature ?? 0.7);
-      setMaxTokens(config.maxTokens ?? 1024);
-      setDailyLimitPerUser(config.dailyLimitPerUser ?? 30);
-      setEnabled(Boolean(config.enabled));
-    }
-  }, [config]);
+  return (
+    <AdminAiConfigForm
+      key={dataUpdatedAt}
+      config={data?.data}
+      refetch={refetch}
+      isFetching={isFetching}
+    />
+  );
+};
+
+interface AdminAiConfigFormProps {
+  config: AiConfigDto | undefined;
+  refetch: () => Promise<unknown>;
+  isFetching: boolean;
+}
+
+const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, isFetching }) => {
+  const queryClient = useQueryClient();
+  const rawProvider = (config?.provider || "mock").toLowerCase() as AiProviderType;
+  const initialProvider: AiProviderType = PROVIDER_MODELS[rawProvider] ? rawProvider : "mock";
+
+  const [provider, setProvider] = useState<AiProviderType>(initialProvider);
+  const [model, setModel] = useState<string>(config?.model || "mock-default");
+  const [temperature, setTemperature] = useState<number>(config?.temperature ?? 0.7);
+  const [maxTokens, setMaxTokens] = useState<number>(config?.maxTokens ?? 1024);
+  const [dailyLimitPerUser, setDailyLimitPerUser] = useState<number>(config?.dailyLimitPerUser ?? 30);
+  const [enabled, setEnabled] = useState<boolean>(config ? Boolean(config.enabled) : true);
 
   const updateMutation = useMutation({
     mutationFn: (payload: UpdateAiConfigPayload) => adminAiApi.updateConfig(payload),
@@ -84,36 +120,6 @@ export const AdminAiConfigPage: React.FC = () => {
       enabled,
     });
   };
-
-  if (isLoading) {
-    return (
-      <div className="space-y-4 animate-pulse">
-        <div className="h-16 bg-slate-200/70 rounded-xl" />
-        <div className="h-72 bg-slate-200/70 rounded-xl" />
-      </div>
-    );
-  }
-
-  if (isError) {
-    return (
-      <Card className="border-rose-200 bg-rose-50/50 max-w-xl">
-        <CardContent className="p-6 space-y-3">
-          <div className="text-base font-semibold text-rose-800">Không thể tải cấu hình AI</div>
-          <p className="text-sm text-rose-700">Đã xảy ra lỗi khi kết nối tới ai-career-service.</p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void refetch()}
-            isLoading={isFetching}
-            leftIcon={<RefreshCw className="h-4 w-4" />}
-          >
-            Thử lại
-          </Button>
-        </CardContent>
-      </Card>
-    );
-  }
 
   return (
     <div className="space-y-6 pb-12 max-w-4xl">

@@ -1,5 +1,4 @@
-import axios from "axios";
-import { getAccessToken, getCurrentUserId, handleUnauthorizedSession } from "../client";
+import { api } from "../client";
 import type { ApiResponse } from "../types/api";
 
 export interface PracticeQuestion {
@@ -36,68 +35,55 @@ export interface SubmitAnswerPayload {
   autoSubmitted?: boolean;
 }
 
-const AI_CAREER_BASE = import.meta.env.VITE_AI_CAREER_BASE_URL || "/ai-career";
+const AI_INTERVIEW_PRACTICE_BASE = `${import.meta.env.VITE_AI_CAREER_BASE_URL || "/ai-career"}/me/interview-practices`;
 
-const interviewAxios = axios.create({
-  baseURL: `${AI_CAREER_BASE}/me/interview-practices`,
+const PRACTICE_REQUEST_CONFIG = {
+  baseURL: AI_INTERVIEW_PRACTICE_BASE,
   timeout: 45000,
-  headers: {
-    "Content-Type": "application/json",
-  },
-});
-
-interviewAxios.interceptors.request.use((config) => {
-  const token = getAccessToken();
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  const userId = getCurrentUserId();
-  if (userId) {
-    config.headers["X-User-Id"] = userId;
-  }
-  return config;
-});
-
-interviewAxios.interceptors.response.use(
-  (response) => response.data,
-  (error) => {
-    if (error?.response?.status === 401) {
-      handleUnauthorizedSession();
-    }
-    return Promise.reject(error);
-  }
-);
+  silentError: true,
+} as const;
 
 export const interviewPracticeApi = {
   getQuota: async (): Promise<ApiResponse<{ used: number; limit: number; remaining: number; resetAt: string }>> => {
-    return interviewAxios.get("/quota");
+    return api.get<{ used: number; limit: number; remaining: number; resetAt: string }>(
+      "/quota",
+      PRACTICE_REQUEST_CONFIG
+    );
   },
 
   listPractices: async (): Promise<ApiResponse<InterviewPracticeItem[]>> => {
-    return interviewAxios.get("");
+    return api.get<InterviewPracticeItem[]>("", PRACTICE_REQUEST_CONFIG);
   },
 
   getPractice: async (id: string): Promise<ApiResponse<InterviewPracticeItem>> => {
-    return interviewAxios.get(`/${id}`);
+    return api.get<InterviewPracticeItem>(`/${id}`, PRACTICE_REQUEST_CONFIG);
   },
 
   createPractice: async (payload: CreatePracticePayload): Promise<ApiResponse<InterviewPracticeItem>> => {
-    return interviewAxios.post("", payload);
+    return api.post<InterviewPracticeItem>("", payload, PRACTICE_REQUEST_CONFIG);
   },
 
   startQuestion: async (practiceId: string, questionId: string): Promise<ApiResponse<PracticeQuestion>> => {
-    return interviewAxios.post(`/${practiceId}/questions/${questionId}/start`);
+    return api.post<PracticeQuestion>(
+      `/${practiceId}/questions/${questionId}/start`,
+      undefined,
+      PRACTICE_REQUEST_CONFIG
+    );
   },
 
   submitAnswer: async (practiceId: string, questionId: string, payload: SubmitAnswerPayload): Promise<ApiResponse<PracticeQuestion>> => {
-    return interviewAxios.post(`/${practiceId}/questions/${questionId}/answer`, payload);
+    return api.post<PracticeQuestion>(
+      `/${practiceId}/questions/${questionId}/answer`,
+      payload,
+      PRACTICE_REQUEST_CONFIG
+    );
   },
 
   finishPractice: async (practiceId: string): Promise<ApiResponse<InterviewPracticeItem>> => {
-    return interviewAxios.post(`/${practiceId}/finish`);
+    return api.post<InterviewPracticeItem>(`/${practiceId}/finish`, undefined, PRACTICE_REQUEST_CONFIG);
   },
 
   deletePractice: async (practiceId: string): Promise<ApiResponse<void>> => {
-    return interviewAxios.delete(`/${practiceId}`);
+    return api.delete<void>(`/${practiceId}`, PRACTICE_REQUEST_CONFIG);
   },
 };

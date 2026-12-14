@@ -45,12 +45,18 @@ export const KanbanCardBody: React.FC<{
     }
   };
 
-  const formatRelativeTime = (dateString: string | null | undefined): { text: string; color: string } => {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const formatRelativeTime = (dateString: string | null | undefined, currentTimeMs: number): { text: string; color: string } => {
     if (!dateString) return { text: "—", color: "text-slate-400" };
     try {
       const date = new Date(dateString);
-      const now = new Date();
-      const diffMs = now.getTime() - date.getTime();
+      const diffMs = currentTimeMs - date.getTime();
       const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
       const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
 
@@ -116,7 +122,7 @@ export const KanbanCardBody: React.FC<{
   const isTerminalStatus = Boolean(currentColumnStatus && ["REJECTED", "HIRED", "WITHDRAWN"].includes(currentColumnStatus));
 
   const showMatchScore = card.matchScore !== null && card.matchScore !== undefined;
-  const relativeTime = formatRelativeTime(card.appliedAt);
+  const relativeTime = formatRelativeTime(card.appliedAt, nowMs);
 
   // Build priority chips: max 2, priority order
   const buildPriorityChips = () => {
@@ -470,7 +476,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       }
       setActiveCard(null);
     },
-    [boardData.columns, isReadOnly, handleDragEnd]
+    [isReadOnly, handleDragEnd]
   );
 
   const handleDragCancel = useCallback(() => setActiveCard(null), []);

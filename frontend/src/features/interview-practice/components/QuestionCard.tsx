@@ -49,7 +49,6 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
   useEffect(() => {
     if (isAnswered || question.timedOut || !question.deadlineAt) {
-      setRemainingSeconds(question.deadlineAt ? computeRemainingSeconds(question.deadlineAt) : null);
       return;
     }
 
@@ -62,12 +61,17 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       }
     };
 
-    tick();
+    const initId = window.setTimeout(tick, 0);
     const timerId = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timerId);
+    return () => {
+      window.clearTimeout(initId);
+      window.clearInterval(timerId);
+    };
   }, [question.id, question.deadlineAt, question.timedOut, isAnswered, isSubmitting, onSubmit]);
 
-  const isExpired = remainingSeconds === 0;
+  const displayRemainingSeconds =
+    isAnswered || question.timedOut || !question.deadlineAt ? null : remainingSeconds;
+  const isExpired = displayRemainingSeconds === 0;
   const isLocked = Boolean(question.timedOut) || (isExpired && !isAnswered);
   const isReadOnly = isAnswered || isLocked;
 
@@ -96,18 +100,18 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             </Badge>
           </div>
           <div className="flex items-center gap-2">
-            {!isAnswered && remainingSeconds !== null && (
+            {!isAnswered && displayRemainingSeconds !== null && (
               <div
                 className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1.5 ${
-                  remainingSeconds <= 30
+                  displayRemainingSeconds <= 30
                     ? "bg-rose-50 text-rose-700 border-rose-300 animate-pulse"
-                    : remainingSeconds <= 60
+                    : displayRemainingSeconds <= 60
                     ? "bg-amber-50 text-amber-700 border-amber-300"
                     : "bg-slate-50 text-slate-700 border-border"
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
-                <span>{isExpired ? "Hết giờ (00:00)" : formatCountdown(remainingSeconds)}</span>
+                <span>{isExpired ? "Hết giờ (00:00)" : formatCountdown(displayRemainingSeconds)}</span>
               </div>
             )}
             {question.timedOut && (

@@ -80,6 +80,8 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   const screenStreamRef = useRef<MediaStream | null>(null);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const pendingNegotiationRef = useRef<Set<string>>(new Set());
+  const peerNamesRef = useRef<Map<string, string>>(new Map());
   const micOnRef = useRef(true);
   const camOnRef = useRef(true);
   const screenSharingRef = useRef(false);
@@ -88,6 +90,16 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   const epochRef = useRef(0);
   const initPromiseRef = useRef<Promise<void> | null>(null);
   const intentionalCloseRef = useRef(false);
+  const wsReconnectAttemptsRef = useRef(0);
+  const wsReconnectTimerRef = useRef<number | null>(null);
+  const connectSocketRef = useRef<(isRetry: boolean) => void>(() => {});
+
+  const clearReconnectTimer = useCallback(() => {
+    if (wsReconnectTimerRef.current !== null) {
+      window.clearTimeout(wsReconnectTimerRef.current);
+      wsReconnectTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     accessRef.current = access;
@@ -135,10 +147,13 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       pc.onicecandidate = null;
       pc.ontrack = null;
       pc.onconnectionstatechange = null;
+      pc.onsignalingstatechange = null;
       pc.close();
       peerConnectionsRef.current.delete(peerId);
     }
     pendingIceRef.current.delete(peerId);
+    pendingNegotiationRef.current.delete(peerId);
+    peerNamesRef.current.delete(peerId);
     setRemotePeers((prev) => {
       if (!(peerId in prev)) return prev;
       const next = { ...prev };
@@ -161,13 +176,19 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       screenStreamRef.current = null;
       setScreenStream(null);
     }
-    const cameraTrack = localStreamRef.current?.getVideoTracks()[0] ?? null;
-    for (const pc of peerConnectionsRef.current.values()) {
+    const cameraTrack =
+      localStreamRef.current?.getVideoTracks().find((t) => t.readyState === "live") ?? null;
+    for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
+      if (pc.signalingState === "closed") continue;
       const videoSender =
         pc.getSenders().find((s) => s.track?.kind === "video") ??
         pc.getTransceivers().find((t) => t.receiver.track?.kind === "video")?.sender;
       if (videoSender) {
-        await videoSender.replaceTrack(cameraTrack);
+        try {
+          await videoSender.replaceTrack(cameraTrack);
+        } catch (err) {
+          console.warn(`Failed to restore camera track for peer ${peerId}`, err);
+        }
       }
     }
     screenSharingRef.current = false;
@@ -183,13 +204,105 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     return localStreamRef.current?.getVideoTracks()[0] ?? null;
   }, []);
 
+  const sendOfferForPeer = useCallback(
+    async (peerId: string, pc: RTCPeerConnection) => {
+      if (pc.signalingState !== "stable") return;
+      try {
+        const offer = await pc.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: true,
+        });
+        await pc.setLocalDescription(offer);
+        sendSignal({
+          type: "OFFER",
+          targetPeerId: peerId,
+          sdp: offer,
+        });
+      } catch (err) {
+        console.error("Failed to create WebRTC offer", err);
+      }
+    },
+    [sendSignal]
+  );
+
+  const requestPeerRenegotiation = useCallback(
+    async (peerId: string, pc: RTCPeerConnection) => {
+      if (pc.signalingState === "closed") return;
+      if (pc.signalingState === "stable") {
+        pendingNegotiationRef.current.delete(peerId);
+        await sendOfferForPeer(peerId, pc);
+      } else {
+        pendingNegotiationRef.current.add(peerId);
+      }
+    },
+    [sendOfferForPeer]
+  );
+
+  const attachTrackToPeerAndRenegotiate = useCallback(
+    async (
+      peerId: string,
+      pc: RTCPeerConnection,
+      kind: "audio" | "video",
+      newTrack: MediaStreamTrack,
+      ownerStream: MediaStream
+    ) => {
+      if (pc.signalingState === "closed") return;
+      const existingSender = pc.getSenders().find((s) => s.track?.kind === kind);
+      const transceiver = pc.getTransceivers().find((t) => t.receiver.track?.kind === kind);
+      const sender = existingSender ?? transceiver?.sender;
+      let needsRenegotiation = false;
+
+      try {
+        if (sender) {
+          const hadTrack = Boolean(sender.track);
+          if (
+            transceiver &&
+            (transceiver.direction === "recvonly" || transceiver.direction === "inactive")
+          ) {
+            transceiver.direction = "sendrecv";
+            needsRenegotiation = true;
+          } else if (!hadTrack) {
+            needsRenegotiation = true;
+          }
+          await sender.replaceTrack(newTrack);
+        } else {
+          pc.addTrack(newTrack, ownerStream);
+          needsRenegotiation = true;
+        }
+      } catch (err) {
+        console.warn(`Failed to update ${kind} track for peer ${peerId}`, err);
+        return;
+      }
+
+      if (needsRenegotiation) {
+        await requestPeerRenegotiation(peerId, pc);
+      }
+    },
+    [requestPeerRenegotiation]
+  );
+
   const createPeerConnection = useCallback(
-    (peerInfo: RoomPeerInfo): RTCPeerConnection => {
+    (peerInfo: RoomPeerInfo, isFallback = false): RTCPeerConnection => {
       const existing = peerConnectionsRef.current.get(peerInfo.peerId);
       if (existing) {
+        if (!isFallback) {
+          peerNamesRef.current.set(peerInfo.peerId, peerInfo.displayName);
+          setRemotePeers((prev) => {
+            const current = prev[peerInfo.peerId];
+            if (!current) return prev;
+            return {
+              ...prev,
+              [peerInfo.peerId]: {
+                ...current,
+                info: peerInfo,
+              },
+            };
+          });
+        }
         return existing;
       }
 
+      peerNamesRef.current.set(peerInfo.peerId, peerInfo.displayName);
       const pc = new RTCPeerConnection({
         iceServers: toRtcIceServers(accessRef.current),
       });
@@ -236,7 +349,18 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
 
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === "failed") {
-          toast.error(`Kết nối tới ${peerInfo.displayName} bị gián đoạn`);
+          const name = peerNamesRef.current.get(peerInfo.peerId) || peerInfo.displayName;
+          toast.error(`Kết nối tới ${name} bị gián đoạn`);
+        }
+      };
+
+      pc.onsignalingstatechange = () => {
+        if (
+          pc.signalingState === "stable" &&
+          pendingNegotiationRef.current.has(peerInfo.peerId)
+        ) {
+          pendingNegotiationRef.current.delete(peerInfo.peerId);
+          void sendOfferForPeer(peerInfo.peerId, pc);
         }
       };
 
@@ -250,7 +374,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       }));
       return pc;
     },
-    [getActiveVideoTrack, sendSignal]
+    [getActiveVideoTrack, sendOfferForPeer, sendSignal]
   );
 
   const flushPendingIce = useCallback(async (peerId: string, pc: RTCPeerConnection) => {
@@ -269,22 +393,9 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   const initiateOfferToPeer = useCallback(
     async (peerInfo: RoomPeerInfo) => {
       const pc = createPeerConnection(peerInfo);
-      try {
-        const offer = await pc.createOffer({
-          offerToReceiveAudio: true,
-          offerToReceiveVideo: true,
-        });
-        await pc.setLocalDescription(offer);
-        sendSignal({
-          type: "OFFER",
-          targetPeerId: peerInfo.peerId,
-          sdp: offer,
-        });
-      } catch (err) {
-        console.error("Failed to create WebRTC offer", err);
-      }
+      await sendOfferForPeer(peerInfo.peerId, pc);
     },
-    [createPeerConnection, sendSignal]
+    [createPeerConnection, sendOfferForPeer]
   );
 
   const initPreviewDevices = useCallback(async () => {
@@ -356,20 +467,34 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     }
   }, []);
 
-  const joinRoom = useCallback(() => {
-    if (!accessRef.current) return;
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
+  const connectSocket = useCallback(
+    (isRetry: boolean) => {
+      if (!accessRef.current) return;
+      if (
+        wsRef.current &&
+        (wsRef.current.readyState === WebSocket.OPEN ||
+          wsRef.current.readyState === WebSocket.CONNECTING)
+      ) {
+        return;
+      }
 
-    setStatusReason(null);
-    setRoomPhase("connecting");
-    intentionalCloseRef.current = false;
+      if (!isRetry) {
+        setStatusReason(null);
+      }
+      setRoomPhase("connecting");
+      intentionalCloseRef.current = false;
 
-    const ws = new WebSocket(buildWebSocketUrl(accessRef.current));
-    wsRef.current = ws;
+      const ws = new WebSocket(buildWebSocketUrl(accessRef.current));
+      wsRef.current = ws;
 
-    ws.onopen = () => {
-      syncMediaState(micOnRef.current, camOnRef.current, screenSharingRef.current);
-    };
+      ws.onopen = () => {
+        if (isRetry) {
+          toast.success("Đã kết nối lại phòng phỏng vấn");
+        }
+        wsReconnectAttemptsRef.current = 0;
+        clearReconnectTimer();
+        syncMediaState(micOnRef.current, camOnRef.current, screenSharingRef.current);
+      };
 
     ws.onmessage = async (event) => {
       let data: Record<string, unknown>;
@@ -427,6 +552,8 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         }
 
         case "REJECTED": {
+          clearReconnectTimer();
+          wsReconnectAttemptsRef.current = 0;
           intentionalCloseRef.current = true;
           closeAllPeerConnections();
           setStatusReason((data.reason as string) || "Yêu cầu tham gia phòng đã bị từ chối");
@@ -436,6 +563,8 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         }
 
         case "HOST_ALREADY_IN_ROOM": {
+          clearReconnectTimer();
+          wsReconnectAttemptsRef.current = 0;
           intentionalCloseRef.current = true;
           closeAllPeerConnections();
           const msg =
@@ -449,6 +578,8 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         }
 
         case "ROOM_ENDED": {
+          clearReconnectTimer();
+          wsReconnectAttemptsRef.current = 0;
           intentionalCloseRef.current = true;
           closeAllPeerConnections();
           if (screenSharingRef.current) {
@@ -510,7 +641,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
           const sdp = data.sdp as RTCSessionDescriptionInit;
           if (!fromPeerId || !sdp) break;
           const existingPeer = remotePeersRefFallback(fromPeerId);
-          const pc = createPeerConnection(existingPeer);
+          const pc = createPeerConnection(existingPeer, true);
           try {
             if (pc.signalingState === "have-local-offer") {
               const polite = (selfPeerIdRef.current ?? "") < fromPeerId;
@@ -587,6 +718,8 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         }
 
         case "ROOM_CLOSED": {
+          clearReconnectTimer();
+          wsReconnectAttemptsRef.current = 0;
           intentionalCloseRef.current = true;
           closeAllPeerConnections();
           setRoomPhase("ended");
@@ -603,7 +736,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     };
 
     ws.onerror = () => {
-      toast.error("Không thể kết nối máy chủ phòng họp WebSocket");
+      // Lỗi sẽ được xử lý tập trung tại ws.onclose (kèm retry có backoff nếu mất mạng tạm thời)
     };
 
     ws.onclose = (event) => {
@@ -611,16 +744,41 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         wsRef.current = null;
       }
       if (event.code === 4000) {
+        clearReconnectTimer();
+        wsReconnectAttemptsRef.current = 0;
         intentionalCloseRef.current = true;
         closeAllPeerConnections();
         setRoomPhase("ended");
         return;
       }
-      if (!intentionalCloseRef.current) {
-        closeAllPeerConnections();
-        setRoomPhase("lobby");
-        toast.error("Mất kết nối máy chủ phòng họp. Vui lòng bấm tham gia lại.");
+      if (intentionalCloseRef.current) {
+        return;
       }
+
+      closeAllPeerConnections();
+
+      if (wsReconnectAttemptsRef.current < 3 && accessRef.current) {
+        const attempt = wsReconnectAttemptsRef.current + 1;
+        wsReconnectAttemptsRef.current = attempt;
+        const delayMs = 1000 * Math.pow(2, attempt - 1);
+        if (attempt === 1) {
+          toast.info("Mất kết nối tạm thời, đang thử kết nối lại phòng phỏng vấn...");
+        }
+        setRoomPhase("connecting");
+        clearReconnectTimer();
+        wsReconnectTimerRef.current = window.setTimeout(() => {
+          wsReconnectTimerRef.current = null;
+          if (!intentionalCloseRef.current) {
+            connectSocketRef.current(true);
+          }
+        }, delayMs);
+        return;
+      }
+
+      clearReconnectTimer();
+      wsReconnectAttemptsRef.current = 0;
+      setRoomPhase("lobby");
+      toast.error("Mất kết nối máy chủ phòng họp. Vui lòng bấm tham gia lại.");
     };
 
     function remotePeersRefFallback(peerId: string): RoomPeerInfo {
@@ -635,6 +793,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       };
     }
   }, [
+    clearReconnectTimer,
     closeAllPeerConnections,
     closePeerConnection,
     createPeerConnection,
@@ -645,6 +804,16 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     stopScreenTrackOnly,
     syncMediaState,
   ]);
+
+  useEffect(() => {
+    connectSocketRef.current = connectSocket;
+  }, [connectSocket]);
+
+  const joinRoom = useCallback(() => {
+    clearReconnectTimer();
+    wsReconnectAttemptsRef.current = 0;
+    connectSocket(false);
+  }, [clearReconnectTimer, connectSocket]);
 
   const acquireAndAttachTrack = useCallback(
     async (kind: "audio" | "video"): Promise<boolean> => {
@@ -697,60 +866,13 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       const shouldUpdatePeers = !(kind === "video" && screenSharingRef.current);
       if (shouldUpdatePeers) {
         for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
-          const existingSender = pc.getSenders().find((s) => s.track?.kind === kind);
-          const transceiver = pc.getTransceivers().find((t) => t.receiver.track?.kind === kind);
-          const sender = existingSender ?? transceiver?.sender;
-          let needsRenegotiation = false;
-
-          if (sender) {
-            const hadTrack = Boolean(sender.track);
-            if (transceiver && (transceiver.direction === "recvonly" || transceiver.direction === "inactive")) {
-              transceiver.direction = "sendrecv";
-              needsRenegotiation = true;
-            } else if (!hadTrack) {
-              needsRenegotiation = true;
-            }
-            await sender.replaceTrack(newTrack);
-          } else {
-            pc.addTrack(newTrack, nextStream);
-            needsRenegotiation = true;
-          }
-
-          if (needsRenegotiation) {
-            const sendOfferNow = async () => {
-              try {
-                const offer = await pc.createOffer({
-                  offerToReceiveAudio: true,
-                  offerToReceiveVideo: true,
-                });
-                await pc.setLocalDescription(offer);
-                sendSignal({
-                  type: "OFFER",
-                  targetPeerId: peerId,
-                  sdp: offer,
-                });
-              } catch (err) {
-                console.error(`Failed to renegotiate ${kind} track offer`, err);
-              }
-            };
-            if (pc.signalingState === "stable") {
-              await sendOfferNow();
-            } else {
-              const handleStable = () => {
-                if (pc.signalingState === "stable") {
-                  pc.removeEventListener("signalingstatechange", handleStable);
-                  void sendOfferNow();
-                }
-              };
-              pc.addEventListener("signalingstatechange", handleStable);
-            }
-          }
+          await attachTrackToPeerAndRenegotiate(peerId, pc, kind, newTrack, nextStream);
         }
       }
 
       return true;
     },
-    [sendSignal]
+    [attachTrackToPeerAndRenegotiate]
   );
 
   const toggleMediaTrack = useCallback(
@@ -821,41 +943,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       setScreenSharing(true);
 
       for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
-        const existingSender = pc.getSenders().find((s) => s.track?.kind === "video");
-        const transceiver = pc.getTransceivers().find((t) => t.receiver.track?.kind === "video");
-        const videoSender = existingSender ?? transceiver?.sender;
-        let needsRenegotiation = false;
-
-        if (videoSender) {
-          const hadVideoTrack = Boolean(videoSender.track);
-          if (transceiver && (transceiver.direction === "recvonly" || transceiver.direction === "inactive")) {
-            transceiver.direction = "sendrecv";
-            needsRenegotiation = true;
-          } else if (!hadVideoTrack) {
-            needsRenegotiation = true;
-          }
-          await videoSender.replaceTrack(screenTrack);
-        } else {
-          pc.addTrack(screenTrack, displayStream);
-          needsRenegotiation = true;
-        }
-
-        if (needsRenegotiation && pc.signalingState === "stable") {
-          try {
-            const offer = await pc.createOffer({
-              offerToReceiveAudio: true,
-              offerToReceiveVideo: true,
-            });
-            await pc.setLocalDescription(offer);
-            sendSignal({
-              type: "OFFER",
-              targetPeerId: peerId,
-              sdp: offer,
-            });
-          } catch (err) {
-            console.error("Failed to renegotiate screen share offer", err);
-          }
-        }
+        await attachTrackToPeerAndRenegotiate(peerId, pc, "video", screenTrack, displayStream);
       }
 
       screenTrack.onended = () => {
@@ -865,7 +953,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     } catch {
       // User cancelled screen picker
     }
-  }, [sendSignal, stopScreenTrackOnly, syncMediaState]);
+  }, [attachTrackToPeerAndRenegotiate, stopScreenTrackOnly, syncMediaState]);
 
   const admitParticipant = useCallback(
     (targetPeerId: string) => {
@@ -911,6 +999,8 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
 
   const leaveRoom = useCallback(() => {
     intentionalCloseRef.current = true;
+    clearReconnectTimer();
+    wsReconnectAttemptsRef.current = 0;
     epochRef.current += 1;
     initPromiseRef.current = null;
     closeAllPeerConnections();
@@ -930,7 +1020,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     }
     screenSharingRef.current = false;
     setScreenSharing(false);
-  }, [closeAllPeerConnections]);
+  }, [clearReconnectTimer, closeAllPeerConnections]);
 
   const endRoomForAll = useCallback(() => {
     sendSignal({ type: "END_ROOM" });

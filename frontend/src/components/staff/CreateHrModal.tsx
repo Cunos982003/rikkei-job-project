@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { UserPlus, Building2, CheckCircle2, Copy, Check, Key, Mail } from "lucide-react";
 import { toast } from "sonner";
@@ -18,7 +18,12 @@ interface CreateHrModalProps {
   onSuccess?: () => void;
 }
 
-export function CreateHrModal({
+export function CreateHrModal(props: CreateHrModalProps) {
+  if (!props.isOpen) return null;
+  return <CreateHrModalContent {...props} />;
+}
+
+function CreateHrModalContent({
   isOpen,
   onClose,
   companyId: initialCompanyId,
@@ -49,16 +54,6 @@ export function CreateHrModal({
   });
 
   const companies = companiesResponse ?? [];
-
-  useEffect(() => {
-    if (isOpen) {
-      setSelectedCompanyId(initialCompanyId || "");
-      setForm({ fullName: "", email: "" });
-      setErrors({});
-      setCreatedResult(null);
-      setIsCopied(false);
-    }
-  }, [isOpen, initialCompanyId]);
 
   const createHrMutation = useMutation({
     mutationFn: (targetCompanyId: string) =>

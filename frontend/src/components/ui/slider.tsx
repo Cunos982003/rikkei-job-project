@@ -1,4 +1,4 @@
-import { forwardRef, useRef, useState, useCallback, useEffect } from "react";
+import { forwardRef, useRef, useState, useCallback, useEffect, useMemo } from "react";
 import { cn } from "../../utils/cn";
 
 export interface SliderProps {
@@ -14,7 +14,10 @@ export interface SliderProps {
 export const Slider = forwardRef<HTMLDivElement, SliderProps>(
   ({ className, min = 0, max = 100, step = 1, value = 0, onValueChange, disabled = false }, ref) => {
     const isRange = Array.isArray(value);
-    const values = isRange ? [value[0] ?? min, value[1] ?? max] : [value];
+    const values = useMemo(
+      () => (isRange ? [value[0] ?? min, value[1] ?? max] : [value]),
+      [isRange, value, min, max]
+    );
     const trackRef = useRef<HTMLDivElement>(null);
     const [activeThumb, setActiveThumb] = useState<0 | 1 | null>(null);
 

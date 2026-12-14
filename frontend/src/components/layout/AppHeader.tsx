@@ -35,6 +35,7 @@ import {
   BarChart3,
   Activity,
   LayoutDashboard,
+  Settings,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -478,9 +479,15 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
           },
           {
             title: "Danh mục & Trọng số",
-            description: "Cấu hình chuẩn năng lực, kỹ năng và trọng số đánh giá",
+            description: "Tổng quan chuẩn năng lực, kỹ năng và trọng số đánh giá",
             path: "/admin/skills",
             icon: Sliders,
+          },
+          {
+            title: "Quản trị Kỹ năng & Mẫu phiếu",
+            description: "CRUD danh mục kỹ năng, trọng số tính điểm, mẫu phiếu và báo sai",
+            path: "/admin/management",
+            icon: Settings,
           },
           {
             title: "Quản lý Huy hiệu",
@@ -653,13 +660,6 @@ export function AppHeader() {
 
   const isCandidate = currentRole === "CANDIDATE";
 
-  // Mở accordion đầu tiên trên mobile khi mở drawer
-  useEffect(() => {
-    if (isMobileMenuOpen && roleConfig.groups.length > 0 && !openMobileAccordion) {
-      setOpenMobileAccordion(roleConfig.groups[0].id);
-    }
-  }, [isMobileMenuOpen, roleConfig, openMobileAccordion]);
-
   // Đếm số lượng việc làm đã lưu (chỉ bật với ứng viên)
   const { data: savedJobsRes } = useQuery({
     queryKey: candidateKeys.jobs.saved(),
@@ -761,7 +761,12 @@ export function AppHeader() {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => setIsMobileMenuOpen(true)}
+            onClick={() => {
+              if (!openMobileAccordion && roleConfig.groups.length > 0) {
+                setOpenMobileAccordion(roleConfig.groups[0].id);
+              }
+              setIsMobileMenuOpen(true);
+            }}
             aria-label="Mở menu"
             className="p-2 -ml-2 text-muted hover:text-foreground hover:bg-slate-100 rounded-lg lg:hidden transition-colors cursor-pointer"
           >

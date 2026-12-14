@@ -39,6 +39,11 @@ jobs:
           cd frontend
           npx tsc -b --noEmit
 
+      - name: Run unit tests
+        run: |
+          cd frontend
+          npm test
+
       - name: Build production bundle
         run: |
           cd frontend
