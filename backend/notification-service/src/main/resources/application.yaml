@@ -30,6 +30,8 @@ spring:
     date-format: yyyy-MM-dd'T'HH:mm:ss.SSSXXX
 
 app:
+  audit:
+    base-url: ${AUDIT_SERVICE_URL:http://localhost:8088}
   internal-service-token: ${INTERNAL_SERVICE_TOKEN:}
 
 management:

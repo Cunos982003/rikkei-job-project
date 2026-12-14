@@ -37,6 +37,7 @@ public class AuditMetricsService {
         // Pre-register known audit producers so Prometheus scrape always has series at 0
         persistedCounter("auth-service");
         persistedCounter("evidence-service");
+        persistedCounter("notification-service");
     }
 
     private Counter persistedCounter(String sourceService) {

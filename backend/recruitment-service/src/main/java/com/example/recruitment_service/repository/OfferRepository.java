@@ -28,4 +28,10 @@ public interface OfferRepository extends JpaRepository<Offer, UUID> {
     List<Offer> findOverdueOffers(@Param("status") OfferStatus status, @Param("cutoff") Instant cutoff);
 
     long countByStatus(OfferStatus status);
+
+    @Query("select o.status, count(o) from Offer o group by o.status")
+    List<Object[]> countGroupByStatus();
+
+    @Query("select count(o) from Offer o where o.status = com.example.recruitment_service.enums.OfferStatus.SENT and o.responseDeadline <= :cutoff")
+    long countOverdueSentOffers(@Param("cutoff") Instant cutoff);
 }

@@ -176,6 +176,11 @@ spring:
                 - RemoveResponseHeader=Access-Control-Allow-Methods
                 - RemoveResponseHeader=Access-Control-Allow-Headers
                 - RemoveResponseHeader=Access-Control-Max-Age
+            - id: recruitment-admin-dashboard
+              uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/v1/admin/dashboard,/api/v1/admin/dashboard/**,/admin/dashboard,/admin/dashboard/**
+              filters: *cors-response-filters
             - id: recruitment
               uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
               predicates:

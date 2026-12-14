@@ -25,10 +25,12 @@ public class AdminEvaluationTemplateService {
     private final SkillRepository skillRepository;
     private final AdminChangeLogService changeLogService;
 
+    @Transactional(readOnly = true)
     public List<EvaluationTemplate> getAllTemplates() {
-        return templateRepository.findAllByOrderByNameAsc();
+        return templateRepository.findAllWithCriteriaOrderByNameAsc();
     }
 
+    @Transactional(readOnly = true)
     public EvaluationTemplate getTemplateWithCriteria(UUID id) {
         return templateRepository.findWithCriteriaById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy mẫu phiếu"));

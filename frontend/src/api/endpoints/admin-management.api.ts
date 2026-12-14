@@ -102,11 +102,23 @@ export interface ChangeLog {
   createdAt: string;
 }
 
-export interface ChangeLogsResponse {
-  items: ChangeLog[];
-  total: number;
+export interface PaginationMeta {
   page: number;
   size: number;
+  totalElements: number;
+  totalPages: number;
+  isFirst?: boolean;
+  isLast?: boolean;
+  hasNext?: boolean;
+  hasPrevious?: boolean;
+}
+
+export interface ChangeLogsResponse {
+  items: ChangeLog[];
+  pagination?: PaginationMeta;
+  total?: number;
+  page?: number;
+  size?: number;
 }
 
 export interface DataReport {
@@ -131,9 +143,10 @@ export interface DataReport {
 
 export interface DataReportsResponse {
   items: DataReport[];
-  total: number;
-  page: number;
-  size: number;
+  pagination?: PaginationMeta;
+  total?: number;
+  page?: number;
+  size?: number;
 }
 
 export interface DataReportCreateRequest {
@@ -169,23 +182,62 @@ export interface EvidenceUpdateRequest {
 // API FUNCTIONS
 // ============================================================================
 
+function unwrapApiData<T>(response: unknown, fallback: T): T {
+  if (response && typeof response === "object" && "data" in response) {
+    const inner = (response as { data?: T | null }).data;
+    return inner ?? fallback;
+  }
+  if (response !== undefined && response !== null) {
+    return response as T;
+  }
+  return fallback;
+}
+
+function unwrapArray<T>(response: unknown): T[] {
+  const data = unwrapApiData<unknown>(response, []);
+  return Array.isArray(data) ? (data as T[]) : [];
+}
+
+function unwrapPage<T>(response: unknown, page = 1, size = 20): {
+  items: T[];
+  pagination?: PaginationMeta;
+  total?: number;
+  page?: number;
+  size?: number;
+} {
+  const data = unwrapApiData<{
+    items?: T[];
+    pagination?: PaginationMeta;
+    total?: number;
+    page?: number;
+    size?: number;
+  }>(response, { items: [], total: 0, page, size });
+  return {
+    items: Array.isArray(data?.items) ? data.items : [],
+    pagination: data?.pagination,
+    total: data?.total,
+    page: data?.page,
+    size: data?.size,
+  };
+}
+
 // Skills
 export const adminSkillApi = {
   getAll: async (includeInactive = false): Promise<AdminSkill[]> => {
     const response = await api.get<AdminSkill[]>("/admin/skills", {
       params: { includeInactive },
     });
-    return response.data;
+    return unwrapArray<AdminSkill>(response);
   },
 
   create: async (data: SkillCreateRequest): Promise<AdminSkill> => {
     const response = await api.post<AdminSkill>("/admin/skills", data);
-    return response.data;
+    return unwrapApiData(response, {} as AdminSkill);
   },
 
   update: async (id: string, data: SkillUpdateRequest): Promise<AdminSkill> => {
     const response = await api.put<AdminSkill>(`/admin/skills/${id}`, data);
-    return response.data;
+    return unwrapApiData(response, {} as AdminSkill);
   },
 
   deactivate: async (id: string): Promise<void> => {
@@ -197,12 +249,12 @@ export const adminSkillApi = {
 export const adminScoreWeightApi = {
   getAll: async (): Promise<ScoreWeight[]> => {
     const response = await api.get<ScoreWeight[]>("/admin/score-weights");
-    return response.data;
+    return unwrapArray<ScoreWeight>(response);
   },
 
   updateAll: async (data: BulkWeightUpdateRequest): Promise<ScoreWeight[]> => {
     const response = await api.put<ScoreWeight[]>("/admin/score-weights", data);
-    return response.data;
+    return unwrapArray<ScoreWeight>(response);
   },
 
   initialize: async (): Promise<void> => {
@@ -214,22 +266,22 @@ export const adminScoreWeightApi = {
 export const adminEvaluationTemplateApi = {
   getAll: async (): Promise<EvaluationTemplate[]> => {
     const response = await api.get<EvaluationTemplate[]>("/admin/evaluation-templates");
-    return response.data;
+    return unwrapArray<EvaluationTemplate>(response);
   },
 
   getById: async (id: string): Promise<EvaluationTemplate> => {
     const response = await api.get<EvaluationTemplate>(`/admin/evaluation-templates/${id}`);
-    return response.data;
+    return unwrapApiData(response, {} as EvaluationTemplate);
   },
 
   create: async (data: { name: string; description?: string }): Promise<EvaluationTemplate> => {
     const response = await api.post<EvaluationTemplate>("/admin/evaluation-templates", data);
-    return response.data;
+    return unwrapApiData(response, {} as EvaluationTemplate);
   },
 
   update: async (id: string, data: { name: string; description?: string }): Promise<EvaluationTemplate> => {
     const response = await api.put<EvaluationTemplate>(`/admin/evaluation-templates/${id}`, data);
-    return response.data;
+    return unwrapApiData(response, {} as EvaluationTemplate);
   },
 
   delete: async (id: string): Promise<void> => {
@@ -238,7 +290,7 @@ export const adminEvaluationTemplateApi = {
 
   addCriteria: async (templateId: string, data: CriteriaCreateRequest): Promise<EvaluationCriteria> => {
     const response = await api.post<EvaluationCriteria>(`/admin/evaluation-templates/${templateId}/criteria`, data);
-    return response.data;
+    return unwrapApiData(response, {} as EvaluationCriteria);
   },
 
   updateCriteria: async (
@@ -250,7 +302,7 @@ export const adminEvaluationTemplateApi = {
       `/admin/evaluation-templates/${templateId}/criteria/${criteriaId}`,
       data
     );
-    return response.data;
+    return unwrapApiData(response, {} as EvaluationCriteria);
   },
 
   deleteCriteria: async (templateId: string, criteriaId: string): Promise<void> => {
@@ -265,13 +317,14 @@ export const adminChangeLogApi = {
     entityId?: string;
     adminId?: string;
     adminName?: string;
+    adminNameFilter?: string;
     from?: string;
     to?: string;
     page?: number;
     size?: number;
   }): Promise<ChangeLogsResponse> => {
     const response = await api.get<ChangeLogsResponse>("/admin/change-logs", { params });
-    return response.data;
+    return unwrapPage<ChangeLog>(response, params.page ?? 1, params.size ?? 20);
   },
 };
 
@@ -283,17 +336,17 @@ export const adminDataReportApi = {
     size?: number;
   }): Promise<DataReportsResponse> => {
     const response = await api.get<DataReportsResponse>("/admin/data-reports", { params });
-    return response.data;
+    return unwrapPage<DataReport>(response, params.page ?? 1, params.size ?? 20);
   },
 
   getByUser: async (userId: string): Promise<DataReport[]> => {
     const response = await api.get<DataReport[]>(`/admin/data-reports/user/${userId}`);
-    return response.data;
+    return unwrapArray<DataReport>(response);
   },
 
   updateStatus: async (reportId: string, data: DataReportUpdateRequest): Promise<DataReport> => {
     const response = await api.put<DataReport>(`/admin/data-reports/${reportId}`, data);
-    return response.data;
+    return unwrapApiData(response, {} as DataReport);
   },
 };
 
@@ -301,12 +354,12 @@ export const adminDataReportApi = {
 export const candidateDataReportApi = {
   getMine: async (): Promise<DataReport[]> => {
     const response = await api.get<DataReport[]>("/me/data-reports");
-    return response.data;
+    return unwrapArray<DataReport>(response);
   },
 
   create: async (data: DataReportCreateRequest): Promise<DataReport> => {
     const response = await api.post<DataReport>("/me/data-reports", data);
-    return response.data;
+    return unwrapApiData(response, {} as DataReport);
   },
 };
 
@@ -314,11 +367,11 @@ export const candidateDataReportApi = {
 export const adminProfileEvidenceApi = {
   updateProfile: async (userId: string, data: ProfileUpdateRequest): Promise<any> => {
     const response = await api.put<any>(`/admin/profiles/${userId}`, data);
-    return response.data;
+    return unwrapApiData(response, null);
   },
 
   updateEvidence: async (evidenceId: string, data: EvidenceUpdateRequest): Promise<AdminSkillEvidence> => {
     const response = await api.put<AdminSkillEvidence>(`/admin/evidences/${evidenceId}`, data);
-    return response.data;
+    return unwrapApiData(response, {} as AdminSkillEvidence);
   },
 };

@@ -11,6 +11,9 @@ import java.util.UUID;
 public interface EvaluationTemplateRepository extends JpaRepository<EvaluationTemplate, UUID> {
     List<EvaluationTemplate> findAllByOrderByNameAsc();
 
-    @Query("SELECT t FROM EvaluationTemplate t LEFT JOIN FETCH t.criteria WHERE t.id = :id")
+    @Query("SELECT DISTINCT t FROM EvaluationTemplate t LEFT JOIN FETCH t.criteria c LEFT JOIN FETCH c.skill ORDER BY t.name ASC")
+    List<EvaluationTemplate> findAllWithCriteriaOrderByNameAsc();
+
+    @Query("SELECT t FROM EvaluationTemplate t LEFT JOIN FETCH t.criteria c LEFT JOIN FETCH c.skill WHERE t.id = :id")
     Optional<EvaluationTemplate> findWithCriteriaById(@Param("id") UUID id);
 }

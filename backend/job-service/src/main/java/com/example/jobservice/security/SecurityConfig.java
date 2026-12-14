@@ -56,7 +56,8 @@ public class SecurityConfig {
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
                                                                 "/api/v1/jobs/internal/*/match/*",
-                                                                "/jobs/internal/*/match/*")
+                                                                "/jobs/internal/*/match/*",
+                                                                "/api/v1/jobs/internal/admin-stats")
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
                                                                 "/api/v1/companies/me/jobs/summary")
