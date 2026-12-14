@@ -14,6 +14,7 @@ export type NotificationType =
   | "JOB_REVIEWED"
   | "CONTACT_UNLOCKED"
   | "SYSTEM_ANNOUNCEMENT"
+  | "EVALUATION_SUBMITTED"
   | string;
 
 export interface NotificationItem {

@@ -49,6 +49,13 @@ public class RecruitmentController {
         this.recruitmentService = recruitmentService;
     }
 
+    @GetMapping("/jobs/{id}/recruit")
+    public ResponseEntity<ApiResponse<RecruitmentSummary>> getRecruit(
+            @PathVariable UUID id) {
+        RecruitmentSummary summary = recruitmentService.getRecruitForView(id);
+        return ResponseEntity.ok(ApiResponse.success("Lấy thông tin tuyển dụng thành công", summary));
+    }
+
     @PostMapping({"/jobs/{id}/recruit", "/jobs/{id}/apply"})
     public ResponseEntity<ApiResponse<RecruitmentSummary>> recruit(
             @PathVariable UUID id,
@@ -60,6 +67,13 @@ public class RecruitmentController {
         ApplyRequest safeRequest = request != null ? request : new ApplyRequest(null, null);
         RecruitmentSummary summary = recruitmentService.recruit(id, safeRequest, candidate, authorization, userId, userRole);
         return ResponseEntity.status(201).body(ApiResponse.created("Nộp đơn ứng tuyển thành công", summary));
+    }
+
+    @GetMapping("/jobs/{id}/recruit")
+    public ResponseEntity<ApiResponse<RecruitmentSummary>> getRecruit(
+            @PathVariable UUID id) {
+        RecruitmentSummary summary = recruitmentService.getRecruitForView(id);
+        return ResponseEntity.ok(ApiResponse.success("Lấy thông tin tuyển dụng thành công", summary));
     }
 
     @GetMapping("/me/recruitments")

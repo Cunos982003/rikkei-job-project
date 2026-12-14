@@ -6,6 +6,7 @@ import {
   Gift,
   GraduationCap,
   UserCheck,
+  Star,
 } from "lucide-react";
 
 export function formatRelativeTime(dateString: string): string {
@@ -89,6 +90,13 @@ export function getNotificationVisual(type: string) {
       icon: GraduationCap,
       iconClass:
         "text-cyan-600 bg-cyan-50 dark:bg-cyan-950/50 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-800/60",
+    };
+  }
+  if (upper.startsWith("EVALUATION")) {
+    return {
+      icon: Star,
+      iconClass:
+        "text-amber-600 bg-amber-50 dark:bg-amber-950/50 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60",
     };
   }
 

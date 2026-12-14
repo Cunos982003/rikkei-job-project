@@ -3,7 +3,7 @@ import { useAuthStore } from "../../store/useAuthStore";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/common/Card";
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
-import { Users, ClipboardCheck, ArrowRight } from "lucide-react";
+import { Users, ClipboardCheck, ArrowRight, PlusCircle } from "lucide-react";
 
 export function MentorStudentsPage() {
   const navigate = useNavigate();
@@ -11,11 +11,21 @@ export function MentorStudentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="pb-4 border-b border-border">
-        <h1 className="text-2xl font-bold text-foreground">Thực tập sinh IOC & Đánh giá năng lực</h1>
-        <p className="text-xs text-muted mt-1">
-          Mentor: <strong className="text-foreground">{user?.fullName}</strong> • Quản lý học viên thực tập và điền phiếu đánh giá năng lực
-        </p>
+      <div className="pb-4 border-b border-border flex justify-between items-start">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Thực tập sinh IOC & Đánh giá năng lực</h1>
+          <p className="text-xs text-muted mt-1">
+            Mentor: <strong className="text-foreground">{user?.fullName}</strong> • Quản lý học viên thực tập và điền phiếu đánh giá năng lực
+          </p>
+        </div>
+        <Button
+          variant="primary"
+          size="sm"
+          leftIcon={<PlusCircle className="h-4 w-4" />}
+          onClick={() => navigate("/mentor/evaluations/create")}
+        >
+          Tạo đánh giá mới
+        </Button>
       </div>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -43,9 +53,9 @@ export function MentorStudentsPage() {
               size="sm"
               className="w-full"
               leftIcon={<ClipboardCheck className="h-4 w-4" />}
-              onClick={() => navigate("/mentor/evaluations")}
+              onClick={() => navigate("/mentor/evaluations/create")}
             >
-              Điền phiếu đánh giá Mentor
+              Tạo đánh giá cho học viên này
             </Button>
           </CardContent>
         </Card>
