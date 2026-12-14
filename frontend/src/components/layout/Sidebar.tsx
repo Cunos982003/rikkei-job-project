@@ -25,6 +25,7 @@ import {
   BarChart3, // <-- BỔ SUNG ICON BÁO CÁO
   Kanban, // <-- ICON BẢNG KANBAN
   History,
+  LayoutDashboard,
 } from "lucide-react";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useUiStore } from "../../store/useUiStore";
@@ -109,6 +110,7 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
   ADMIN: {
     groupTitle: "Quản Trị Hệ Thống",
     items: [
+      { title: "Tổng quan", path: "/admin/dashboard", icon: LayoutDashboard },
       { title: "Quản lý Admin", path: "/admin/management", icon: Sliders },
       { title: "Danh mục & Trọng số", path: "/admin/skills", icon: Sliders },
       { title: "Quản lý Huy hiệu", path: "/admin/badges", icon: Award },

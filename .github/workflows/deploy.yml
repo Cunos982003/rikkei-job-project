@@ -72,9 +72,8 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT }}
-          envs: INPUT_SERVICES,DEPLOY_EVENT_NAME
           command_timeout: 120m
-          envs: GHCR_USER,GHCR_TOKEN
+          envs: INPUT_SERVICES,DEPLOY_EVENT_NAME,GHCR_USER,GHCR_TOKEN
           script: |
             set -e
             export COMPOSE_ANSI=never
