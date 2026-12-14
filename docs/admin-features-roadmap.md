@@ -13,12 +13,13 @@ Tài liệu này tổng hợp toàn bộ chức năng **Admin (`ADMIN`)** nên c
 | Cấu hình AI (`/admin/ai-config`) | **Đã có** | `AdminAiConfigPage`, `AdminAiController` |
 | Nhật ký AI (`/admin/ai-logs`) | **Đã có** | `AdminAiLogsPage`, `AdminAiController` |
 | Đồng bộ dữ liệu LMS (`/staff/sync`) | **Đã có (dùng chung Staff)** | `StaffSyncPage` |
-| Giám sát VPS / Metrics / Logs / Alerting | **Đã có (ngoài App)** | Grafana (`monitoring-rikkei-job.duckdns.org`) |
-| Báo sai bằng chứng (`/admin/overrides`) | **Đang là Placeholder** | `AppRoutes.tsx` |
-| Nhật ký Audit Log (`/admin/audit-logs`) | **Đang là Placeholder** | `AppRoutes.tsx` (`audit-service` đã có backend) |
-| Quản lý người dùng & phân quyền (`/admin/users`) | **Chưa có** | `auth-service` mới có quản lý tài khoản HR |
+| Giám sát VPS / Metrics / Logs / Alerting | **Đã có (trong App + Grafana)** | `AdminMonitoringPage` (`/admin/monitoring`) + Grafana (`monitoring-rikkei-job.duckdns.org`) |
+| Báo sai bằng chứng (`/admin/overrides`) | **Đã có** | `AdminOverridesPage` (`evidence-service` + `ViolationReportModal` ở `CandidateJobDetailPage`) |
+| Nhật ký Audit Log (`/admin/audit-logs`) | **Đã có** | `AdminAuditLogsPage` (`audit-service`) |
+| Quản lý người dùng & phân quyền (`/admin/users`) | **Đã có** | `AdminUsersPage` (`auth-service`) |
+| Tham số vận hành (`/admin/settings`) | **Đã có** | `AdminSettingsPage` (`auth-service` / `ai-career-service`) |
 | Dashboard tổng quan Admin (`/admin/dashboard`) | **Chưa có** | — |
-| Gửi thông báo toàn hệ thống (`SYSTEM_ANNOUNCEMENT`) | **Chưa có UI/API Admin** | `NotificationType.SYSTEM_ANNOUNCEMENT` đã có sẵn |
+| Gửi thông báo toàn hệ thống (`SYSTEM_ANNOUNCEMENT`) | **Chưa có UI/API Admin** | `NotificationType.SYSTEM_ANNOUNCEMENT` đã có sẵn (+ Audit Log `SYSTEM_ANNOUNCEMENT_SENT`) |
 
 ---
 

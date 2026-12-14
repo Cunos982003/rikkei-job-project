@@ -90,6 +90,7 @@ const AdminSettingsPage = lazy(() => import("../pages/admin/AdminSettingsPage").
 const AdminAuditLogsPage = lazy(() => import("../pages/admin/AdminAuditLogsPage").then(m => ({ default: m.AdminAuditLogsPage })));
 const AdminOverridesPage = lazy(() => import("../pages/admin/AdminOverridesPage").then(m => ({ default: m.AdminOverridesPage })));
 const AdminMonitoringPage = lazy(() => import("../pages/admin/AdminMonitoringPage").then(m => ({ default: m.AdminMonitoringPage })));
+const AdminDashboardPage = lazy(() => import("../pages/admin/AdminDashboardPage").then(m => ({ default: m.AdminDashboardPage })));
 
 // NT-12: Admin Management
 const AdminManagementPage = lazy(() => import("../pages/admin/AdminManagementPage").then(m => ({ default: m.AdminManagementPage })));
@@ -131,7 +132,7 @@ function RootRedirect() {
             return <Navigate to="/staff/companies" replace />;
 
         case "ADMIN":
-            return <Navigate to="/admin/skills" replace />;
+            return <Navigate to="/admin/dashboard" replace />;
 
         case "CANDIDATE":
         default:
@@ -560,6 +561,12 @@ export function AppRoutes() {
                                 <RoleGuard allowedRoles={["ADMIN"]} />
                             }
                         >
+                            {/* AD-01: Dashboard tổng quan quản trị */}
+                            <Route
+                                path="/admin/dashboard"
+                                element={<AdminDashboardPage />}
+                            />
+
                             {/* DG-01: Quản lý kỹ năng */}
                             <Route
                                 path="/admin/skills"

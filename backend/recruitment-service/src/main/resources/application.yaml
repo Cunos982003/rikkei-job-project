@@ -82,6 +82,17 @@ app:
   pm:
     service-key: ${PM_SERVICE_KEY:pm-service-key}
   # --- KẾT THÚC PHẦN THÊM MỚI CHO TT-04 ---
+  admin-dashboard:
+    cache-ttl-seconds: ${ADMIN_DASHBOARD_CACHE_TTL_SECONDS:45}
+    upstream-timeout-ms: ${ADMIN_DASHBOARD_UPSTREAM_TIMEOUT_MS:3000}
+    timezone: ${ADMIN_DASHBOARD_TIMEZONE:Asia/Ho_Chi_Minh}
+    alerts:
+      stale-pending-jobs-hours: ${ADMIN_ALERT_STALE_JOBS_HOURS:48}
+      stale-applications-hours: ${ADMIN_ALERT_STALE_APPLICATIONS_HOURS:72}
+      ai-window-hours: ${ADMIN_ALERT_AI_WINDOW_HOURS:24}
+      ai-fallback-rate-threshold-percent: ${ADMIN_ALERT_AI_FALLBACK_THRESHOLD:15.0}
+      ai-min-samples: ${ADMIN_ALERT_AI_MIN_SAMPLES:5}
+      locked-accounts-threshold: ${ADMIN_ALERT_LOCKED_ACCOUNTS_THRESHOLD:1}
   resilience:
     sliding-window-size: ${RESILIENCE_SLIDING_WINDOW_SIZE:10}
     minimum-number-of-calls: ${RESILIENCE_MINIMUM_NUMBER_OF_CALLS:5}

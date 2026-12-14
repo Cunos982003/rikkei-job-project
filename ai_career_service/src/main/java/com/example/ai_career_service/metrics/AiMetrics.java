@@ -74,6 +74,15 @@ public class AiMetrics {
         fallbackCounterFor(normalizeProvider(provider)).increment();
     }
 
+    public long getTotalFallbacks() {
+        if (meterRegistry == null) {
+            return 0L;
+        }
+        return meterRegistry.find("ai.fallback").counters().stream()
+                .mapToLong(counter -> (long) counter.count())
+                .sum();
+    }
+
     public void recordConversation(String type) {
         if (meterRegistry == null) {
             return;
