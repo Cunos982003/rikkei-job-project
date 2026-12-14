@@ -233,6 +233,7 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
           build-args: |
+            VITE_GRAFANA_URL=${{ vars.VITE_GRAFANA_URL || '' }}
             VITE_SENTRY_DSN=${{ secrets.VITE_SENTRY_DSN || vars.VITE_SENTRY_DSN }}
             VITE_SENTRY_ENVIRONMENT=${{ vars.VITE_SENTRY_ENVIRONMENT || 'production' }}
             VITE_APP_RELEASE=${{ github.sha }}

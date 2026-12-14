@@ -18,7 +18,6 @@ import {
   Search,
   CheckCircle2,
   FileText,
-  Star,
   ClipboardCheck,
   Building2,
   CheckSquare,
@@ -131,12 +130,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
         label: "Năng lực & Học tập",
         icon: GraduationCap,
         items: [
-          {
-            title: "Đánh giá năng lực",
-            description: "Xem phiếu đánh giá kết quả từ Mentor & Giảng viên",
-            path: "/profile/evaluations",
-            icon: Star,
-          },
           {
             title: "Tự đánh giá năng lực",
             description: "Đo lường kỹ năng và đối chiếu với tiêu chuẩn nghề",
@@ -398,17 +391,11 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: Building2,
           },
           {
-            title: "Mở khóa liên hệ PII",
-            description: "Phê duyệt quyền mở khóa thông tin liên hệ nhạy cảm",
-            path: "/staff/unlock-contacts",
-            icon: KeyRound,
-            badge: "Bảo mật",
-          },
-          {
             title: "Yêu cầu mở khóa liên hệ",
             description: "Danh sách yêu cầu mở khóa thông tin liên hệ ứng viên",
             path: "/staff/contact-requests",
             icon: KeyRound,
+            badge: "Bảo mật",
           },
           {
             title: "Nhật ký truy cập liên hệ",
@@ -726,6 +713,21 @@ export function AppHeader() {
       if (!search && query === "tab=dash-01") return true;
       return search === `?${query}`;
     }
+    if (itemPath === "/candidate/career") {
+      return (
+        pathname === "/candidate/career" ||
+        (pathname.startsWith("/candidate/career/") &&
+          !pathname.startsWith("/candidate/career/interviews"))
+      );
+    }
+    if (itemPath === "/candidate/interview-practice") {
+      return (
+        pathname === "/candidate/interview-practice" ||
+        pathname.startsWith("/candidate/interview-practice/") ||
+        pathname === "/candidate/career/interviews" ||
+        pathname.startsWith("/candidate/career/interviews/")
+      );
+    }
     if (itemPath === "/hr/jobs") {
       return pathname === "/hr/jobs" || /^\/hr\/jobs\/[^/]+\/edit$/.test(pathname);
     }
@@ -776,9 +778,11 @@ export function AppHeader() {
 
         {/* 2. Center: Desktop Top Navigation với cửa sổ trượt thả xuống khi hover */}
         <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 min-w-0">
-          {roleConfig.groups.map((group) => {
+          {roleConfig.groups.map((group, groupIndex) => {
             const active = isGroupActive(group);
             const IconComponent = group.icon;
+            const alignRight =
+              roleConfig.groups.length >= 4 && groupIndex === roleConfig.groups.length - 1;
 
             return (
               <div key={group.id} className="relative group/menu py-4 shrink-0">
@@ -804,7 +808,12 @@ export function AppHeader() {
                 </button>
 
                 {/* Cửa sổ trượt thả xuống khi hover (Sliding Hover Dropdown) */}
-                <div className="absolute left-0 top-[calc(100%-8px)] w-80 rounded-2xl bg-surface border border-border shadow-xl p-2 z-50 transition-all duration-200 opacity-0 translate-y-2 invisible pointer-events-none group-hover/menu:opacity-100 group-hover/menu:translate-y-0 group-hover/menu:visible group-hover/menu:pointer-events-auto">
+                <div
+                  className={cn(
+                    "absolute top-[calc(100%-8px)] w-80 rounded-2xl bg-surface border border-border shadow-xl p-2 z-50 transition-all duration-200 opacity-0 translate-y-2 invisible pointer-events-none group-hover/menu:opacity-100 group-hover/menu:translate-y-0 group-hover/menu:visible group-hover/menu:pointer-events-auto",
+                    alignRight ? "right-0" : "left-0"
+                  )}
+                >
                   <div className="space-y-1">
                     {group.items.map((item) => {
                       const isItemActive = isPathActive(item.path, location.pathname, location.search);
