@@ -65,17 +65,23 @@ export function AdminManagementPage() {
         initialTabParam && ["skills", "weights", "templates", "reports", "logs"].includes(initialTabParam)
             ? initialTabParam
             : "skills";
-    const [activeTab, setActiveTab] = useState<TabType>(validTab);
+    const [tabState, setTabState] = useState<{ param: TabType | null; tab: TabType }>({
+        param: validTab,
+        tab: validTab,
+    });
+    const normalizedParamTab: TabType | null =
+        initialTabParam && ["skills", "weights", "templates", "reports", "logs"].includes(initialTabParam)
+            ? initialTabParam
+            : null;
+    const activeTab =
+        tabState.param === normalizedParamTab ? tabState.tab : normalizedParamTab ?? "skills";
 
-    useEffect(() => {
-        if (initialTabParam && ["skills", "weights", "templates", "reports", "logs"].includes(initialTabParam)) {
-            setActiveTab(initialTabParam);
-        }
-    }, [initialTabParam]);
-
-    const handleTabChange = useCallback((tab: TabType) => {
-        setActiveTab(tab);
-    }, []);
+    const handleTabChange = useCallback(
+        (tab: TabType) => {
+            setTabState({ param: normalizedParamTab, tab });
+        },
+        [normalizedParamTab]
+    );
     const [loading, setLoading] = useState(false);
     const pageError = "";
 
@@ -83,7 +89,7 @@ export function AdminManagementPage() {
     // SKILLS STATE
     // =====================================
     const [skills, setSkills] = useState<AdminSkill[]>([]);
-    const [skillsLoading, setSkillsLoading] = useState(false);
+    const [skillsLoading, setSkillsLoading] = useState(true);
     const [showSkillModal, setShowSkillModal] = useState(false);
     const [editingSkill, setEditingSkill] = useState<AdminSkill | null>(null);
     const [skillForm, setSkillForm] = useState({ code: "", name: "", group: "" });
@@ -96,7 +102,7 @@ export function AdminManagementPage() {
     // WEIGHTS STATE
     // =====================================
     const [weights, setWeights] = useState<ScoreWeight[]>([]);
-    const [weightsLoading, setWeightsLoading] = useState(false);
+    const [weightsLoading, setWeightsLoading] = useState(true);
     const [weightInputs, setWeightInputs] = useState<Record<string, number>>({});
     const [weightErrors, setWeightErrors] = useState<Record<string, string>>({});
     const [weightsSaving, setWeightsSaving] = useState(false);
@@ -106,7 +112,7 @@ export function AdminManagementPage() {
     // TEMPLATES STATE
     // =====================================
     const [templates, setTemplates] = useState<EvaluationTemplate[]>([]);
-    const [templatesLoading, setTemplatesLoading] = useState(false);
+    const [templatesLoading, setTemplatesLoading] = useState(true);
     const [selectedTemplate, setSelectedTemplate] = useState<EvaluationTemplate | null>(null);
     const [showTemplateModal, setShowTemplateModal] = useState(false);
     const [editingTemplate, setEditingTemplate] = useState<EvaluationTemplate | null>(null);
@@ -128,7 +134,7 @@ export function AdminManagementPage() {
     // REPORTS STATE
     // =====================================
     const [reports, setReports] = useState<DataReport[]>([]);
-    const [reportsLoading, setReportsLoading] = useState(false);
+    const [reportsLoading, setReportsLoading] = useState(true);
     const [reportStatusFilter, setReportStatusFilter] = useState<string>("ALL");
     const [reportsPage, setReportsPage] = useState(1);
     const [reportsTotal, setReportsTotal] = useState(0);
@@ -246,27 +252,30 @@ export function AdminManagementPage() {
     // =====================================
     // WEIGHTS FUNCTIONS
     // =====================================
+    const applyWeightsData = useCallback((data: ScoreWeight[]) => {
+        const safeWeights = Array.isArray(data) ? data : [];
+        setWeights(safeWeights);
+        const inputs: Record<string, number> = {};
+        safeWeights.forEach(w => {
+            inputs[w.source] = Number(w.weight) || 0;
+        });
+        setWeightInputs(inputs);
+        const sum = Object.values(inputs).reduce((a, b) => a + b, 0);
+        setWeightSum(sum);
+    }, []);
+
     const loadWeights = useCallback(async () => {
         setWeightsLoading(true);
         try {
             const data = await adminScoreWeightApi.getAll();
-            const safeWeights = Array.isArray(data) ? data : [];
-            setWeights(safeWeights);
-            const inputs: Record<string, number> = {};
-            safeWeights.forEach(w => {
-                inputs[w.source] = Number(w.weight) || 0;
-            });
-            setWeightInputs(inputs);
-            // Tính sum inline
-            const sum = Object.values(inputs).reduce((a, b) => a + b, 0);
-            setWeightSum(sum);
+            applyWeightsData(data);
         } catch (error) {
             console.error("Load weights error:", error);
             toast.error("Không thể tải trọng số");
         } finally {
             setWeightsLoading(false);
         }
-    }, []);
+    }, [applyWeightsData]);
 
     const handleWeightChange = (source: string, value: number) => {
         const clamped = Math.max(0, Math.min(100, value));
@@ -527,25 +536,29 @@ export function AdminManagementPage() {
     // =====================================
     // REPORTS FUNCTIONS
     // =====================================
+    const applyReportsData = useCallback((data: DataReportsResponse, fallbackPage: number) => {
+        const items = Array.isArray(data?.items) ? data.items : [];
+        const total = data?.pagination?.totalElements ?? data?.total ?? items.length;
+        const currentPage = data?.pagination ? data.pagination.page + 1 : (data?.page ?? fallbackPage);
+        setReports(items);
+        setReportsTotal(total);
+        setReportsPage(currentPage);
+    }, []);
+
     const loadReports = useCallback(async (page = 1) => {
         setReportsLoading(true);
         try {
             const params: Record<string, unknown> = { page, size: 20 };
             if (reportStatusFilter !== "ALL") params.status = reportStatusFilter;
             const data: DataReportsResponse = await adminDataReportApi.getAll(params);
-            const items = Array.isArray(data?.items) ? data.items : [];
-            const total = data?.pagination?.totalElements ?? data?.total ?? items.length;
-            const currentPage = data?.pagination ? data.pagination.page + 1 : (data?.page ?? page);
-            setReports(items);
-            setReportsTotal(total);
-            setReportsPage(currentPage);
+            applyReportsData(data, page);
         } catch (error) {
             console.error("Load reports error:", error);
             toast.error("Không thể tải báo cáo");
         } finally {
             setReportsLoading(false);
         }
-    }, [reportStatusFilter]);
+    }, [reportStatusFilter, applyReportsData]);
 
     const handleResolveReport = async (report: DataReport) => {
         setShowReportDetail(report);
@@ -616,10 +629,79 @@ export function AdminManagementPage() {
     // =====================================
     // INITIAL LOAD
     // =====================================
-    useEffect(() => { loadSkills(true); }, [loadSkills]);
-    useEffect(() => { loadWeights(); }, [loadWeights]);
-    useEffect(() => { loadTemplates(); loadAvailableSkills(); }, [loadTemplates, loadAvailableSkills]);
-    useEffect(() => { loadReports(1); }, [loadReports]);
+    useEffect(() => {
+        let active = true;
+        adminSkillApi
+            .getAll(true)
+            .then((data) => {
+                if (!active) return;
+                const safeSkills = Array.isArray(data) ? data : [];
+                setSkills(safeSkills);
+                setAvailableSkills(safeSkills.filter((s) => s.active));
+            })
+            .catch((error) => {
+                if (!active) return;
+                console.error("Load skills error:", error);
+                toast.error("Không thể tải danh sách kỹ năng");
+            })
+            .finally(() => {
+                if (active) setSkillsLoading(false);
+            });
+
+        adminScoreWeightApi
+            .getAll()
+            .then((data) => {
+                if (active) applyWeightsData(data);
+            })
+            .catch((error) => {
+                if (!active) return;
+                console.error("Load weights error:", error);
+                toast.error("Không thể tải trọng số");
+            })
+            .finally(() => {
+                if (active) setWeightsLoading(false);
+            });
+
+        adminEvaluationTemplateApi
+            .getAll()
+            .then((data) => {
+                if (active) setTemplates(Array.isArray(data) ? data : []);
+            })
+            .catch((error) => {
+                if (!active) return;
+                console.error("Load templates error:", error);
+                toast.error("Không thể tải mẫu phiếu");
+            })
+            .finally(() => {
+                if (active) setTemplatesLoading(false);
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [applyWeightsData]);
+
+    useEffect(() => {
+        let active = true;
+        const params: Record<string, unknown> = { page: 1, size: 20 };
+        if (reportStatusFilter !== "ALL") params.status = reportStatusFilter;
+        adminDataReportApi
+            .getAll(params)
+            .then((data) => {
+                if (active) applyReportsData(data, 1);
+            })
+            .catch((error) => {
+                if (!active) return;
+                console.error("Load reports error:", error);
+                toast.error("Không thể tải báo cáo");
+            })
+            .finally(() => {
+                if (active) setReportsLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [reportStatusFilter, applyReportsData]);
     useEffect(() => {
         const timer = setTimeout(() => {
             loadLogs(1);

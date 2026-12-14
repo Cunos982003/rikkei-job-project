@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Lock, Eye, EyeOff, KeyRound, CheckCircle2 } from "lucide-react";
@@ -39,7 +39,7 @@ export function ForceChangePasswordModal({ isOpen }: ForceChangePasswordModalPro
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     formState: { errors },
   } = useForm<FirstTimePasswordFormValues>({
     resolver: zodResolver(firstTimePasswordSchema),
@@ -49,7 +49,7 @@ export function ForceChangePasswordModal({ isOpen }: ForceChangePasswordModalPro
     },
   });
 
-  const newPasswordValue = watch("newPassword", "");
+  const newPasswordValue = useWatch({ control, name: "newPassword", defaultValue: "" });
   const hasMinLength = newPasswordValue.length >= 8;
   const hasLetters = /[A-Za-z]/.test(newPasswordValue);
   const hasNumbers = /[0-9]/.test(newPasswordValue);

@@ -63,12 +63,15 @@ export const CandidateJobsPage: React.FC = () => {
   const isCandidate = normalizeRole(user?.role) === "CANDIDATE";
 
   const parsed = useMemo(() => parseFiltersFromParams(searchParams, isCandidate), [searchParams, isCandidate]);
-  const [draftFilters, setDraftFilters] = useState<JobFilters>(parsed.filters);
+  const parsedKey = `${searchParams.toString()}|${isCandidate}`;
+  const [draftOverride, setDraftOverride] = useState<{ key: string; filters: JobFilters } | null>(null);
+  const draftFilters =
+    draftOverride && draftOverride.key === parsedKey ? draftOverride.filters : parsed.filters;
+  const setDraftFilters = useCallback(
+    (next: JobFilters) => setDraftOverride({ key: parsedKey, filters: next }),
+    [parsedKey]
+  );
   const [applyJob, setApplyJob] = useState<JobPostingItem | null>(null);
-
-  useEffect(() => {
-    setDraftFilters(parsed.filters);
-  }, [parsed.filters]);
 
   const updateUrlParams = useCallback(
     (nextFilters: JobFilters, nextPage: number) => {
@@ -113,14 +116,14 @@ export const CandidateJobsPage: React.FC = () => {
         updateUrlParams(next, 0);
       }
     },
-    [draftFilters, updateUrlParams]
+    [draftFilters, setDraftFilters, updateUrlParams]
   );
 
   const handleResetFilters = useCallback(() => {
     const reset: JobFilters = { q: "", position: "", city: "", type: "", level: "", skillIds: [], sort: "newest" };
     setDraftFilters(reset);
     updateUrlParams(reset, 0);
-  }, [updateUrlParams]);
+  }, [setDraftFilters, updateUrlParams]);
 
   const handleDropOneFilter = useCallback(() => {
     const next = { ...parsed.filters };
@@ -132,7 +135,7 @@ export const CandidateJobsPage: React.FC = () => {
     else if (next.q) next.q = "";
     setDraftFilters(next);
     updateUrlParams(next, 0);
-  }, [parsed.filters, updateUrlParams]);
+  }, [parsed.filters, setDraftFilters, updateUrlParams]);
 
   const {
     data: aiRecommendations = [],

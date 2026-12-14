@@ -1,4 +1,4 @@
-import { api, getAccessToken } from "../client";
+import { api, getAccessToken, handleUnauthorizedSession } from "../client";
 import type { ApiResponse } from "../types/api";
 import type { InterviewRoundResult, RecruitmentStatus } from "./recruitment.api";
 
@@ -305,6 +305,10 @@ export const interviewsApi = {
     const response = await fetch(url, {
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     });
+    if (response.status === 401) {
+      handleUnauthorizedSession();
+      throw new Error("Phiên đăng nhập đã hết hạn hoặc bạn chưa được xác thực");
+    }
     if (!response.ok) {
       throw new Error("Không thể tải video buổi phỏng vấn");
     }

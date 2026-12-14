@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Phone, Calendar, Mail, Globe, MapPin, FileText } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { resolveAssetUrl } from "../../api/client";
@@ -58,7 +58,7 @@ export function TopCVTemplate({
   onSectionClick,
   showEmptyPlaceholder = true,
 }: TopCVTemplateProps) {
-  const [avatarError, setAvatarError] = useState(false);
+  const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
 
   const sortedIncluded = [...sections]
     .filter((s) => s.included && hasSectionContent(s))
@@ -70,10 +70,7 @@ export function TopCVTemplate({
   const displayName = header?.fullName?.trim() || title || "Ứng viên Rikkei Jobs";
   const displayRole = targetPosition?.trim() || header?.headline?.trim() || "";
   const avatarSrc = header?.avatarUrl ? resolveAssetUrl(header.avatarUrl) : "";
-
-  useEffect(() => {
-    setAvatarError(false);
-  }, [avatarSrc]);
+  const avatarError = Boolean(avatarSrc && failedAvatarSrc === avatarSrc);
   const websiteLink = header?.githubUrl || header?.portfolioUrl || header?.linkedinUrl;
   const publicUrl = publicToken ? `${publicBaseUrl}/p/${publicToken}` : "";
 
@@ -97,7 +94,7 @@ export function TopCVTemplate({
                 src={avatarSrc}
                 alt={displayName}
                 className="w-full h-full object-cover"
-                onError={() => setAvatarError(true)}
+                onError={() => setFailedAvatarSrc(avatarSrc)}
               />
             ) : (
               <span className="text-2xl font-bold text-white tracking-wider">

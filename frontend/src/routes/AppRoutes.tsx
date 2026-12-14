@@ -501,16 +501,7 @@ export function AppRoutes() {
 
                             <Route
                                 path="/staff/unlock-contacts"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Mở khóa thông tin liên hệ PII"
-                                        description="Quy trình cán bộ phê duyệt mở khóa Email và Số điện thoại của ứng viên cho doanh nghiệp đối tác."
-                                        badge="Bảo vệ dữ liệu cá nhân"
-                                        moduleName="Cán bộ Tuyển sinh & Hướng nghiệp"
-                                        backPath="/staff/candidates"
-                                        icon="key"
-                                    />
-                                }
+                                element={<Navigate to="/staff/contact-requests" replace />}
                             />
 
                             <Route

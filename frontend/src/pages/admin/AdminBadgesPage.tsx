@@ -32,6 +32,36 @@ import {
     type BadgeRule,
 } from "../../api/endpoints/admin-badge.api";
 
+function getApiErrorMessage(error: unknown, fallback: string): string {
+    if (error && typeof error === "object" && "response" in error) {
+        const response = (
+            error as { response?: { data?: { message?: string } } }
+        ).response;
+        if (response?.data?.message) {
+            return response.data.message;
+        }
+    }
+    return error instanceof Error && error.message ? error.message : fallback;
+}
+
+async function fetchBadgeRules(): Promise<BadgeRule[]> {
+    const response = await adminBadgeApi.getRules();
+    if (!response.success) {
+        throw new Error(
+            response.message || "Không thể tải quy tắc huy hiệu."
+        );
+    }
+    return response.data ?? [];
+}
+
+async function fetchBadgeCandidates(keyword: string): Promise<BadgeCandidate[]> {
+    const response = await adminBadgeApi.searchCandidates(keyword.trim());
+    if (!response.success) {
+        throw new Error(response.message || "Không thể tìm kiếm ứng viên.");
+    }
+    return response.data ?? [];
+}
+
 export function AdminBadgesPage() {
     // =====================================
     // STATE
@@ -46,8 +76,8 @@ export function AdminBadgesPage() {
     const [selectedCandidate, setSelectedCandidate] =
         useState<BadgeCandidate | null>(null);
 
-    const [loading, setLoading] = useState(false);
-    const [rulesLoading, setRulesLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [rulesLoading, setRulesLoading] = useState(true);
     const [historyLoading, setHistoryLoading] = useState(false);
     const [submitting, setSubmitting] = useState(false);
 
@@ -72,14 +102,19 @@ export function AdminBadgesPage() {
     // COMPUTED DATA
     // =====================================
 
+    const displayedHistory = useMemo(
+        () => (selectedCandidate ? history : []),
+        [selectedCandidate, history]
+    );
+
     const activeBadges = useMemo(
-        () => history.filter((item) => item.active),
-        [history]
+        () => displayedHistory.filter((item) => item.active),
+        [displayedHistory]
     );
 
     const inactiveBadges = useMemo(
-        () => history.filter((item) => !item.active),
-        [history]
+        () => displayedHistory.filter((item) => !item.active),
+        [displayedHistory]
     );
 
     const selectedRule = useMemo(
@@ -103,101 +138,85 @@ export function AdminBadgesPage() {
     );
 
     // =====================================
-    // LOAD BADGE RULES - MOCK
+    // LOAD BADGE RULES
     // =====================================
+
+    const applyCandidateResults = useCallback((result: BadgeCandidate[]) => {
+        setCandidates(result);
+        setSelectedCandidate((current) => {
+            if (!current) return null;
+            return result.find((item) => item.userId === current.userId) ?? null;
+        });
+        if (result.length === 0) {
+            historyRequestId.current++;
+            setHistory([]);
+        }
+    }, []);
+
+    const resetCandidateSelectionOnError = useCallback((error: unknown) => {
+        console.error("Search candidates error:", error);
+        setCandidates([]);
+        setSelectedCandidate(null);
+        setHistory([]);
+        const message = getApiErrorMessage(
+            error,
+            "Không thể tải danh sách ứng viên."
+        );
+        setPageError(message);
+        toast.error(message);
+    }, []);
 
     const loadRules = useCallback(async () => {
         setRulesLoading(true);
 
         try {
-            const response = await adminBadgeApi.getRules();
-
-            if (!response.success) {
-                throw new Error(
-                    response.message || "Không thể tải quy tắc huy hiệu."
-                );
-            }
-
-            setRules(response.data ?? []);
+            const data = await fetchBadgeRules();
+            setRules(data);
+            return true;
         } catch (error) {
             console.error("Load badge rules error:", error);
-
             toast.error(
-                error instanceof Error
-                    ? error.message
-                    : "Không thể tải danh sách quy tắc huy hiệu."
+                getApiErrorMessage(
+                    error,
+                    "Không thể tải danh sách quy tắc huy hiệu."
+                )
             );
+            return false;
         } finally {
             setRulesLoading(false);
         }
     }, []);
 
     // =====================================
-    // SEARCH CANDIDATES - MOCK
+    // SEARCH CANDIDATES
     // =====================================
 
-    const searchCandidates = useCallback(async (value: string) => {
-        const requestId = ++searchRequestId.current;
+    const searchCandidates = useCallback(
+        async (value: string) => {
+            const requestId = ++searchRequestId.current;
+            setLoading(true);
+            setPageError("");
 
-        setLoading(true);
-        setPageError("");
-
-        try {
-            const response = await adminBadgeApi.searchCandidates(
-                value.trim()
-            );
-
-            if (requestId !== searchRequestId.current) return;
-
-            if (!response.success) {
-                throw new Error(
-                    response.message || "Không thể tìm kiếm ứng viên."
-                );
+            try {
+                const data = await fetchBadgeCandidates(value);
+                if (requestId !== searchRequestId.current) return false;
+                applyCandidateResults(data);
+                return true;
+            } catch (error) {
+                if (requestId !== searchRequestId.current) return false;
+                resetCandidateSelectionOnError(error);
+                return false;
+            } finally {
+                if (requestId === searchRequestId.current) {
+                    setLoading(false);
+                }
             }
-
-            const result = response.data ?? [];
-
-            setCandidates(result);
-
-            setSelectedCandidate((current) => {
-                if (!current) return null;
-
-                const stillExists = result.some(
-                    (item) => item.userId === current.userId
-                );
-
-                return stillExists ? current : null;
-            });
-
-            if (result.length === 0) {
-                historyRequestId.current++;
-                setHistory([]);
-            }
-        } catch (error) {
-            if (requestId !== searchRequestId.current) return;
-
-            console.error("Search candidates error:", error);
-
-            setCandidates([]);
-            setSelectedCandidate(null);
-            setHistory([]);
-
-            setPageError(
-                error instanceof Error
-                    ? error.message
-                    : "Không thể tải danh sách ứng viên mẫu."
-            );
-
-            toast.error("Không thể tìm kiếm ứng viên.");
-        } finally {
-            if (requestId === searchRequestId.current) {
-                setLoading(false);
-            }
-        }
-    }, []);
+        },
+        [applyCandidateResults, resetCandidateSelectionOnError]
+    );
 
     // =====================================
-    // LOAD CANDIDATE HISTORY - MOCK
+    // LOAD CANDIDATE HISTORY
     // =====================================
 
     const loadHistory = useCallback(async (userId: string) => {
@@ -226,9 +245,7 @@ export function AdminBadgesPage() {
             setHistory([]);
 
             toast.error(
-                error instanceof Error
-                    ? error.message
-                    : "Không thể tải lịch sử huy hiệu."
+                getApiErrorMessage(error, "Không thể tải lịch sử huy hiệu.")
             );
         } finally {
             if (requestId === historyRequestId.current) {
@@ -242,24 +259,50 @@ export function AdminBadgesPage() {
     // =====================================
 
     useEffect(() => {
-        void loadRules();
-        void searchCandidates("");
-    }, [loadRules, searchCandidates]);
+        let active = true;
+        const candidateRequestId = ++searchRequestId.current;
 
-    // =====================================
-    // LOAD HISTORY WHEN SELECT CANDIDATE
-    // =====================================
+        fetchBadgeRules()
+            .then((data) => {
+                if (active) setRules(data);
+            })
+            .catch((error) => {
+                if (!active) return;
+                console.error("Load badge rules error:", error);
+                toast.error(
+                    getApiErrorMessage(
+                        error,
+                        "Không thể tải danh sách quy tắc huy hiệu."
+                    )
+                );
+            })
+            .finally(() => {
+                if (active) setRulesLoading(false);
+            });
 
-    useEffect(() => {
-        if (!selectedCandidate) {
-            historyRequestId.current++;
-            setHistory([]);
-            setHistoryLoading(false);
-            return;
-        }
+        fetchBadgeCandidates("")
+            .then((data) => {
+                if (!active || candidateRequestId !== searchRequestId.current) {
+                    return;
+                }
+                applyCandidateResults(data);
+            })
+            .catch((error) => {
+                if (!active || candidateRequestId !== searchRequestId.current) {
+                    return;
+                }
+                resetCandidateSelectionOnError(error);
+            })
+            .finally(() => {
+                if (active && candidateRequestId === searchRequestId.current) {
+                    setLoading(false);
+                }
+            });
 
-        void loadHistory(selectedCandidate.userId);
-    }, [selectedCandidate, loadHistory]);
+        return () => {
+            active = false;
+        };
+    }, [applyCandidateResults, resetCandidateSelectionOnError]);
 
     // =====================================
     // SELECT CANDIDATE
@@ -271,7 +314,7 @@ export function AdminBadgesPage() {
         }
 
         setSelectedCandidate(candidate);
-        setHistory([]);
+        void loadHistory(candidate.userId);
     };
 
     // =====================================
@@ -279,12 +322,17 @@ export function AdminBadgesPage() {
     // =====================================
 
     const handleRefresh = async () => {
-        await Promise.all([
+        const [candidatesOk, rulesOk] = await Promise.all([
             searchCandidates(keyword),
             loadRules(),
+            selectedCandidate
+                ? loadHistory(selectedCandidate.userId)
+                : Promise.resolve(),
         ]);
 
-        toast.success("Đã làm mới dữ liệu Mock.");
+        if (candidatesOk && rulesOk) {
+            toast.success("Đã làm mới dữ liệu huy hiệu.");
+        }
     };
 
     // =====================================
@@ -347,9 +395,7 @@ export function AdminBadgesPage() {
             console.error("Grant badge error:", error);
 
             toast.error(
-                error instanceof Error
-                    ? error.message
-                    : "Không thể trao huy hiệu."
+                getApiErrorMessage(error, "Không thể trao huy hiệu.")
             );
         } finally {
             setSubmitting(false);
@@ -395,9 +441,7 @@ export function AdminBadgesPage() {
             console.error("Revoke badge error:", error);
 
             toast.error(
-                error instanceof Error
-                    ? error.message
-                    : "Không thể thu hồi huy hiệu."
+                getApiErrorMessage(error, "Không thể thu hồi huy hiệu.")
             );
         } finally {
             setSubmitting(false);
@@ -524,7 +568,7 @@ export function AdminBadgesPage() {
                     </h2>
 
                     <p className="mt-1 text-xs text-muted">
-                        Tìm theo họ tên, email hoặc mã lớp trong danh sách Candidate Mock.
+                        Tìm theo họ tên hoặc email trong danh sách ứng viên.
                     </p>
                 </div>
 
@@ -541,7 +585,7 @@ export function AdminBadgesPage() {
                             onChange={(event) =>
                                 setKeyword(event.target.value)
                             }
-                            placeholder="Nhập tên, email hoặc mã lớp..."
+                            placeholder="Nhập tên hoặc email ứng viên..."
                             leftIcon={<Search className="h-4 w-4" />}
                         />
                     </div>
@@ -621,7 +665,7 @@ export function AdminBadgesPage() {
                                     className="px-3 py-8 text-center text-muted"
                                 >
                                     {pageError
-                                        ? "Không thể tải danh sách ứng viên mẫu."
+                                        ? "Không thể tải danh sách ứng viên."
                                         : "Không tìm thấy ứng viên."}
                                 </td>
                             </tr>
@@ -654,9 +698,9 @@ export function AdminBadgesPage() {
                             </h2>
 
                             <p className="mt-1 text-xs text-muted">
-                                {selectedCandidate.fullName}
+                                {selectedCandidate.fullName || "Chưa cập nhật"}
                                 {" • "}
-                                {selectedCandidate.email}
+                                {selectedCandidate.email || "—"}
                             </p>
                         </div>
 
@@ -774,7 +818,7 @@ export function AdminBadgesPage() {
                                         </thead>
 
                                         <tbody>
-                                        {history.map((badge) => (
+                                        {displayedHistory.map((badge) => (
                                             <tr
                                                 key={badge.id}
                                                 className="border-b border-border-subtle"
@@ -819,7 +863,7 @@ export function AdminBadgesPage() {
                                             </tr>
                                         ))}
 
-                                        {history.length === 0 && (
+                                        {displayedHistory.length === 0 && (
                                             <tr>
                                                 <td
                                                     colSpan={7}
@@ -936,7 +980,8 @@ export function AdminBadgesPage() {
                             </p>
 
                             <p>
-                                Điểm tối thiểu: {selectedRule.minScore}
+                                Điểm tối thiểu:{" "}
+                                {selectedRule.minScore ?? "Không yêu cầu"}
                             </p>
 
                             <p>

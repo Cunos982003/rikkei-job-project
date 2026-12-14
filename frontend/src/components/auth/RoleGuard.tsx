@@ -1,4 +1,4 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import type { Role } from "../../api/endpoints/auth.api";
 
@@ -9,10 +9,22 @@ interface RoleGuardProps {
 
 export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
   const { user, isAuthenticated } = useAuthStore();
+  const location = useLocation();
 
-  // Nếu chưa xác thực hoặc chưa có user, đợi (ProtectedRoute nên bắt case này trước)
-  if (!isAuthenticated || !user) {
-    return <Navigate to="/unauthorized" replace />;
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  // Đợi ProtectedRoute hoàn tất fetchMe()/logout() nếu phiên có token nhưng chưa có user
+  if (!user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+          <p className="text-xs text-muted font-medium">Đang tải thông tin người dùng...</p>
+        </div>
+      </div>
+    );
   }
 
   const userRole = normalizeRole(user.role);

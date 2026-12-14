@@ -1,6 +1,7 @@
 const DB_NAME = "rikkei_meet_recordings";
 const STORE_NAME = "segments";
 const LIVE_STORE_NAME = "live_chunks";
+const SCHEDULE_INDEX = "by_schedule";
 const DB_VERSION = 2;
 
 export interface StoredRecordingSegment {
@@ -19,163 +20,193 @@ export interface StoredLiveChunk {
   createdAt: number;
 }
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+let dbPromise: Promise<IDBDatabase> | null = null;
+const scheduleQueues = new Map<string, Promise<unknown>>();
+
+function getDb(): Promise<IDBDatabase> {
+  if (dbPromise) {
+    return dbPromise;
+  }
+
+  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
+      dbPromise = null;
       reject(new Error("IndexedDB is not supported"));
       return;
     }
+
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         const store = db.createObjectStore(STORE_NAME, { keyPath: "key" });
-        store.createIndex("by_schedule", "scheduleId", { unique: false });
+        store.createIndex(SCHEDULE_INDEX, "scheduleId", { unique: false });
       }
       if (!db.objectStoreNames.contains(LIVE_STORE_NAME)) {
         const liveStore = db.createObjectStore(LIVE_STORE_NAME, { keyPath: "key" });
-        liveStore.createIndex("by_schedule", "scheduleId", { unique: false });
+        liveStore.createIndex(SCHEDULE_INDEX, "scheduleId", { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error);
+    };
+    req.onblocked = () => {
+      dbPromise = null;
+      reject(new Error("IndexedDB connection is blocked"));
+    };
+  });
+
+  return dbPromise;
+}
+
+async function runWithDb<T>(operation: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  const db = await getDb();
+  try {
+    return await operation(db);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "InvalidStateError") {
+      dbPromise = null;
+      const freshDb = await getDb();
+      return operation(freshDb);
+    }
+    throw err;
+  }
+}
+
+function enqueueForSchedule<T>(scheduleId: string, task: () => Promise<T>): Promise<T> {
+  const previous = scheduleQueues.get(scheduleId) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+  scheduleQueues.set(scheduleId, next);
+  void next.finally(() => {
+    if (scheduleQueues.get(scheduleId) === next) {
+      scheduleQueues.delete(scheduleId);
+    }
+  });
+  return next;
+}
+
+function putBySchedule(
+  storeName: string,
+  item: StoredRecordingSegment | StoredLiveChunk
+): Promise<void> {
+  return enqueueForSchedule(item.scheduleId, async () => {
+    try {
+      await runWithDb(
+        (db) =>
+          new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(storeName, "readwrite");
+            tx.objectStore(storeName).put(item);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          })
+      );
+    } catch {
+      // Fallback gracefully if IndexedDB is unavailable
+    }
   });
 }
 
-export async function saveRecordingSegment(
+function listBySchedule<T>(storeName: string, scheduleId: string): Promise<T[]> {
+  return enqueueForSchedule(scheduleId, async () => {
+    try {
+      return await runWithDb(
+        (db) =>
+          new Promise<T[]>((resolve, reject) => {
+            const tx = db.transaction(storeName, "readonly");
+            const index = tx.objectStore(storeName).index(SCHEDULE_INDEX);
+            const req = index.getAll(scheduleId);
+            req.onsuccess = () => resolve((req.result as T[]) || []);
+            req.onerror = () => reject(req.error);
+          })
+      );
+    } catch {
+      return [];
+    }
+  });
+}
+
+function clearBySchedule(storeName: string, scheduleId: string): Promise<void> {
+  return enqueueForSchedule(scheduleId, async () => {
+    try {
+      await runWithDb(
+        (db) =>
+          new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(storeName, "readwrite");
+            const store = tx.objectStore(storeName);
+            const req = store.index(SCHEDULE_INDEX).getAllKeys(scheduleId);
+            req.onsuccess = () => {
+              for (const key of req.result) {
+                store.delete(key);
+              }
+            };
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          })
+      );
+    } catch {
+      // Ignore cleanup errors
+    }
+  });
+}
+
+export function saveRecordingSegment(
   scheduleId: string,
   segmentIndex: number,
   blob: Blob
 ): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      const store = tx.objectStore(STORE_NAME);
-      const item: StoredRecordingSegment = {
-        key: `${scheduleId}:${segmentIndex}`,
-        scheduleId,
-        segmentIndex,
-        blob,
-        createdAt: Date.now(),
-      };
-      store.put(item);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  } catch {
-    // Fallback gracefully if IndexedDB is unavailable
-  }
+  return putBySchedule(STORE_NAME, {
+    key: `${scheduleId}:${segmentIndex}`,
+    scheduleId,
+    segmentIndex,
+    blob,
+    createdAt: Date.now(),
+  });
 }
 
 export async function listRecordingSegments(
   scheduleId: string
 ): Promise<StoredRecordingSegment[]> {
-  try {
-    const db = await openDb();
-    const items = await new Promise<StoredRecordingSegment[]>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const store = tx.objectStore(STORE_NAME);
-      const index = store.index("by_schedule");
-      const req = index.getAll(scheduleId);
-      req.onsuccess = () => resolve((req.result as StoredRecordingSegment[]) || []);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
-    return items.sort((a, b) => a.segmentIndex - b.segmentIndex);
-  } catch {
-    return [];
-  }
+  const items = await listBySchedule<StoredRecordingSegment>(STORE_NAME, scheduleId);
+  return items.sort((a, b) => a.segmentIndex - b.segmentIndex);
 }
 
-export async function clearRecordingSegments(scheduleId: string): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      const store = tx.objectStore(STORE_NAME);
-      const index = store.index("by_schedule");
-      const req = index.getAllKeys(scheduleId);
-      req.onsuccess = () => {
-        for (const key of req.result) {
-          store.delete(key);
-        }
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  } catch {
-    // Ignore cleanup errors
-  }
+export function clearRecordingSegments(scheduleId: string): Promise<void> {
+  return clearBySchedule(STORE_NAME, scheduleId);
 }
 
-export async function appendLiveChunk(
+export function appendLiveChunk(
   scheduleId: string,
   chunkIndex: number,
   blob: Blob
 ): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(LIVE_STORE_NAME, "readwrite");
-      const store = tx.objectStore(LIVE_STORE_NAME);
-      const item: StoredLiveChunk = {
-        key: `${scheduleId}:${chunkIndex}`,
-        scheduleId,
-        chunkIndex,
-        blob,
-        createdAt: Date.now(),
-      };
-      store.put(item);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  } catch {
-    // Ignore IndexedDB errors during live chunk backup
-  }
+  return putBySchedule(LIVE_STORE_NAME, {
+    key: `${scheduleId}:${chunkIndex}`,
+    scheduleId,
+    chunkIndex,
+    blob,
+    createdAt: Date.now(),
+  });
 }
 
 export async function listLiveChunks(scheduleId: string): Promise<Blob[]> {
-  try {
-    const db = await openDb();
-    const items = await new Promise<StoredLiveChunk[]>((resolve, reject) => {
-      const tx = db.transaction(LIVE_STORE_NAME, "readonly");
-      const store = tx.objectStore(LIVE_STORE_NAME);
-      const index = store.index("by_schedule");
-      const req = index.getAll(scheduleId);
-      req.onsuccess = () => resolve((req.result as StoredLiveChunk[]) || []);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
-    return items
-      .sort((a, b) => a.chunkIndex - b.chunkIndex)
-      .map((item) => item.blob);
-  } catch {
-    return [];
-  }
+  const items = await listBySchedule<StoredLiveChunk>(LIVE_STORE_NAME, scheduleId);
+  return items
+    .sort((a, b) => a.chunkIndex - b.chunkIndex)
+    .map((item) => item.blob);
 }
 
-export async function clearLiveChunks(scheduleId: string): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(LIVE_STORE_NAME, "readwrite");
-      const store = tx.objectStore(LIVE_STORE_NAME);
-      const index = store.index("by_schedule");
-      const req = index.getAllKeys(scheduleId);
-      req.onsuccess = () => {
-        for (const key of req.result) {
-          store.delete(key);
-        }
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  } catch {
-    // Ignore cleanup errors
-  }
+export function clearLiveChunks(scheduleId: string): Promise<void> {
+  return clearBySchedule(LIVE_STORE_NAME, scheduleId);
 }
