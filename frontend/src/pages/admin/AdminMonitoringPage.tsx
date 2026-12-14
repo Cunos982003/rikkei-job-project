@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Activity,
@@ -6,6 +6,7 @@ import {
   Sparkles,
   Server,
   FileText,
+  GitBranch,
   BellRing,
   ExternalLink,
   RefreshCw,
@@ -13,7 +14,7 @@ import {
 import { Button } from "../../components/common/Button";
 import apiClient from "../../api/client";
 
-type MonitoringTabKey = "vps-ops" | "app-api" | "dash-01" | "dash-04" | "loki" | "alerts";
+type MonitoringTabKey = "vps-ops" | "app-api" | "dash-01" | "dash-04" | "loki" | "tempo" | "alerts";
 
 interface MonitoringTab {
   key: MonitoringTabKey;
@@ -21,6 +22,9 @@ interface MonitoringTab {
   path: string;
   icon: React.ComponentType<{ className?: string }>;
 }
+
+const DEFAULT_TEMPO_PATH =
+  "/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22queryType%22%3A%22traceqlSearch%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D";
 
 const MONITORING_TABS: MonitoringTab[] = [
   {
@@ -54,6 +58,12 @@ const MONITORING_TABS: MonitoringTab[] = [
     icon: FileText,
   },
   {
+    key: "tempo",
+    label: "Tempo Traces",
+    path: DEFAULT_TEMPO_PATH,
+    icon: GitBranch,
+  },
+  {
     key: "alerts",
     label: "Alert Rules",
     path: "/alerting/list",
@@ -66,7 +76,9 @@ const GRAFANA_BASE_URL = "/grafana";
 
 export const AdminMonitoringPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [tempoSubPath, setTempoSubPath] = useState<string>(DEFAULT_TEMPO_PATH);
   const [sessionState, setSessionState] = useState<"loading" | "ready" | "error">("loading");
 
   const retryGrafanaSession = useCallback(async () => {
@@ -98,11 +110,40 @@ export const AdminMonitoringPage: React.FC = () => {
   const activeTab =
     MONITORING_TABS.find((t) => t.key === paramTab) ?? MONITORING_TABS[0];
 
-  const embedUrl = `${GRAFANA_BASE_URL}${activeTab.path}?kiosk`;
-  const externalUrl = `${GRAFANA_BASE_URL}${activeTab.path}`;
+  const activeSubPath = activeTab.key === "tempo" ? tempoSubPath : activeTab.path;
+  const separator = activeSubPath.includes("?") ? "&" : "?";
+  const embedUrl = `${GRAFANA_BASE_URL}${activeSubPath}${separator}kiosk`;
+  const externalUrl = `${GRAFANA_BASE_URL}${activeSubPath}`;
+
+  useEffect(() => {
+    if (sessionState !== "ready") return;
+    const timer = window.setInterval(() => {
+      try {
+        const loc = iframeRef.current?.contentWindow?.location;
+        if (!loc) return;
+        const { pathname, search } = loc;
+        if (pathname.startsWith(`${GRAFANA_BASE_URL}/explore`)) {
+          const hasKiosk = /(?:^|[?&])kiosk(?:=|&|$)/.test(search);
+          if (activeTab.key !== "tempo" || !hasKiosk) {
+            const subPath = pathname.slice(GRAFANA_BASE_URL.length) + search;
+            const cleaned = subPath.replace(/([?&])kiosk(=[^&]*)?(&|$)/, (_, prefix, _val, suffix) =>
+              suffix === "&" ? prefix : "",
+            );
+            setTempoSubPath(cleaned || DEFAULT_TEMPO_PATH);
+            setSearchParams({ tab: "tempo" });
+            setReloadNonce((n) => n + 1);
+          }
+        }
+      } catch {
+        // Bỏ qua nếu iframe chưa sẵn sàng
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [activeTab.key, sessionState, setSearchParams]);
 
   const handleSelectTab = (key: MonitoringTabKey) => {
     setSearchParams({ tab: key });
+    setReloadNonce((n) => n + 1);
   };
 
   return (
@@ -179,6 +220,7 @@ export const AdminMonitoringPage: React.FC = () => {
         )}
         {sessionState === "ready" && (
           <iframe
+            ref={iframeRef}
             key={`${activeTab.key}-${reloadNonce}`}
             src={embedUrl}
             title={activeTab.label}
