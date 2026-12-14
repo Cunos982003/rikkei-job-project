@@ -1,6 +1,7 @@
 package com.example.recruitment_service.repository;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -118,4 +119,14 @@ public interface RecruitmentRepository
             ORDER BY r.created_at DESC
             """, nativeQuery = true)
     List<BoardDto.ApplicationBoardProjection> findBoardDataByJobId(@Param("jobId") UUID jobId);
+
+    @Query("select r from Recruitment r where (:companyId is null or r.company_id = :companyId) "
+            + "and (:jobId is null or r.job_id = :jobId) "
+            + "and r.created_at >= :from and r.created_at <= :to "
+            + "order by r.created_at asc")
+    List<Recruitment> findByFilters(
+            @Param("companyId") UUID companyId,
+            @Param("jobId") UUID jobId,
+            @Param("from") OffsetDateTime from,
+            @Param("to") OffsetDateTime to);
 }

@@ -81,4 +81,45 @@ public class InterviewRound {
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
+
+    // Explicit getters for Lombok compatibility
+    public UUID getId() { return id; }
+    public void setId(UUID id) { this.id = id; }
+
+    public Recruitment getRecruitment() { return recruitment; }
+    public void setRecruitment(Recruitment recruitment) { this.recruitment = recruitment; }
+
+    public Integer getRoundNo() { return roundNo; }
+    public void setRoundNo(Integer roundNo) { this.roundNo = roundNo; }
+
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+
+    public String getInterviewerEmail() { return interviewerEmail; }
+    public void setInterviewerEmail(String interviewerEmail) { this.interviewerEmail = interviewerEmail; }
+
+    public LocalDateTime getScheduledAt() { return scheduledAt; }
+    public void setScheduledAt(LocalDateTime scheduledAt) { this.scheduledAt = scheduledAt; }
+
+    public InterviewRoundResult getResult() { return result; }
+    public void setResult(InterviewRoundResult result) { this.result = result; }
+
+    public Integer getScore() { return score; }
+    public void setScore(Integer score) { this.score = score; }
+
+    public String getNote() { return note; }
+    public void setNote(String note) { this.note = note; }
+
+    public Instant getSlotsResponseDeadline() { return slotsResponseDeadline; }
+    public void setSlotsResponseDeadline(Instant slotsResponseDeadline) { this.slotsResponseDeadline = slotsResponseDeadline; }
+
+    public Boolean getPendingInvitation() { return pendingInvitation; }
+    public void setPendingInvitation(Boolean pendingInvitation) { this.pendingInvitation = pendingInvitation; }
+    public boolean isPendingInvitation() { return pendingInvitation; }
+
+    public UUID getInvitedByUserId() { return invitedByUserId; }
+    public void setInvitedByUserId(UUID invitedByUserId) { this.invitedByUserId = invitedByUserId; }
+
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }
