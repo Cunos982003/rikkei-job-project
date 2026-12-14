@@ -29,6 +29,7 @@ import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AuthHrClient;
 import com.example.recruitment_service.integration.JobServiceClient;
 import com.example.recruitment_service.integration.NotificationClient;
+import com.example.recruitment_service.metrics.OfferMetricsService;
 import com.example.recruitment_service.repository.EmploymentRecordRepository;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
 import com.example.recruitment_service.repository.OfferRepository;
@@ -49,6 +50,7 @@ public class OfferService {
     private final Clock clock;
     private NotificationClient notificationClient;
     private AuthHrClient authHrClient;
+    private OfferMetricsService offerMetricsService;
 
     @Autowired(required = false)
     public void setNotificationClient(NotificationClient notificationClient) {
@@ -58,6 +60,11 @@ public class OfferService {
     @Autowired(required = false)
     public void setAuthHrClient(AuthHrClient authHrClient) {
         this.authHrClient = authHrClient;
+    }
+
+    @Autowired(required = false)
+    public void setOfferMetricsService(OfferMetricsService offerMetricsService) {
+        this.offerMetricsService = offerMetricsService;
     }
 
     @Autowired
@@ -170,6 +177,10 @@ public class OfferService {
         offer.setStatus(OfferStatus.SENT);
 
         Offer savedOffer = offerRepository.save(offer);
+        if (offerMetricsService != null) {
+            offerMetricsService.recordStatusTransition(
+                    savedOffer.getId(), savedRecruitment.getId(), null, OfferStatus.SENT);
+        }
 
         eventPublisher.publishEvent(new OfferSentEvent(
                 savedOffer.getId(),
@@ -237,9 +248,14 @@ public class OfferService {
                     "INVALID_APPLICATION_STATUS");
         }
 
+        OfferStatus previousOfferStatus = offer.getStatus();
         offer.setStatus(OfferStatus.ACCEPTED);
         offer.setRespondedAt(now);
         Offer savedOffer = offerRepository.save(offer);
+        if (offerMetricsService != null) {
+            offerMetricsService.recordStatusTransition(
+                    savedOffer.getId(), recruitment.getId(), previousOfferStatus, OfferStatus.ACCEPTED);
+        }
 
         RecruitmentStatus previousStatus = recruitment.getStatus();
         recruitment.setStatus(RecruitmentStatus.HIRED);
@@ -296,10 +312,18 @@ public class OfferService {
         }
 
         String trimmedReason = request.reason().trim();
+        OfferStatus previousOfferStatus = offer.getStatus();
         offer.setStatus(OfferStatus.DECLINED);
         offer.setRespondedAt(now);
         offer.setDeclineReason(trimmedReason);
         Offer savedOffer = offerRepository.save(offer);
+        if (offerMetricsService != null) {
+            offerMetricsService.recordStatusTransition(
+                    savedOffer.getId(),
+                    offer.getRecruitment() != null ? offer.getRecruitment().getId() : null,
+                    previousOfferStatus,
+                    OfferStatus.DECLINED);
+        }
 
         Recruitment recruitment = offer.getRecruitment();
         RecruitmentStatus previousStatus = recruitment.getStatus();
@@ -370,8 +394,16 @@ public class OfferService {
         Instant now = clock.instant();
         List<Offer> overdueOffers = offerRepository.findOverdueOffers(OfferStatus.SENT, now);
         for (Offer offer : overdueOffers) {
+            OfferStatus previousOfferStatus = offer.getStatus();
             offer.setStatus(OfferStatus.EXPIRED);
             offerRepository.save(offer);
+            if (offerMetricsService != null) {
+                offerMetricsService.recordStatusTransition(
+                        offer.getId(),
+                        offer.getRecruitment() != null ? offer.getRecruitment().getId() : null,
+                        previousOfferStatus,
+                        OfferStatus.EXPIRED);
+            }
 
             Recruitment recruitment = offer.getRecruitment();
             if (recruitment != null && recruitment.getStatus() == RecruitmentStatus.OFFER) {

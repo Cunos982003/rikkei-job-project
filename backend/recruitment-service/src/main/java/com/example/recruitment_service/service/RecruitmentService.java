@@ -45,6 +45,7 @@ import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AiCareerServiceClient;
 import com.example.recruitment_service.integration.CvServiceClient;
 import com.example.recruitment_service.integration.JobServiceClient;
+import com.example.recruitment_service.metrics.InterviewMetricsService;
 import com.example.recruitment_service.repository.EmploymentRecordRepository;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
@@ -70,6 +71,12 @@ public class RecruitmentService {
     private final CvServiceClient cvServiceClient;
     private final CvSnapshotStorage snapshotStorage;
     private final ApplicationEventPublisher eventPublisher;
+    private InterviewMetricsService interviewMetricsService;
+
+    @Autowired(required = false)
+    public void setInterviewMetricsService(InterviewMetricsService interviewMetricsService) {
+        this.interviewMetricsService = interviewMetricsService;
+    }
 
     public RecruitmentService(
             RecruitmentRepository recruitmentRepository,
@@ -377,7 +384,11 @@ public class RecruitmentService {
                     "INVALID_SCHEDULE_TIME");
         }
         round.setScheduledAt(request.scheduledAt());
-        return interviewRoundRepository.save(round);
+        InterviewRound savedRound = interviewRoundRepository.save(round);
+        if (interviewMetricsService != null) {
+            interviewMetricsService.recordRoundCreated();
+        }
+        return savedRound;
     }
 
     @Transactional
