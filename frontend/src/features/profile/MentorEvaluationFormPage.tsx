@@ -53,7 +53,7 @@ export default function MentorEvaluationFormPage() {
     });
 
     const submitMutation = useMutation({
-        mutationFn: () => evaluationApi.submitEvaluation(evaluationId!),
+        mutationFn: (targetId: string) => evaluationApi.submitEvaluation(targetId),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['profile-evaluations'] });
             alert("Gửi phiếu đánh giá thành công!");
@@ -119,9 +119,13 @@ export default function MentorEvaluationFormPage() {
             };
 
             saveDraftMutation.mutate(payload, {
-                onSuccess: () => {
-                    if (evaluationId && evaluationId !== 'create') {
-                        submitMutation.mutate();
+                onSuccess: (savedData) => {
+                    const targetId =
+                        evaluationId && evaluationId !== 'create'
+                            ? evaluationId
+                            : savedData?.id;
+                    if (targetId) {
+                        submitMutation.mutate(targetId);
                     } else {
                         alert("Vui lòng đợi hệ thống tạo phiếu xong (lưu nháp thành công) rồi bấm Gửi lại.");
                     }

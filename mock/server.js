@@ -20,9 +20,12 @@ const CONFIGURED_FRONTEND_URL = (process.env.FRONTEND_URL || process.env.APP_FRO
 function resolveFrontendBaseUrl(req) {
   const forwardedHost = req.headers['x-forwarded-host'];
   const rawHost = (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host || 'localhost';
-  const hostname = String(rawHost).split(',')[0].trim().split(':')[0] || 'localhost';
+  const candidateHost = String(rawHost).split(',')[0].trim().split(':')[0] || 'localhost';
+  const hostname = /^[a-zA-Z0-9.-]+$/.test(candidateHost) ? candidateHost : 'localhost';
   const forwardedProto = req.headers['x-forwarded-proto'];
-  const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) || 'http';
+  const rawProto = String((Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) || 'http')
+    .split(',')[0].trim().toLowerCase();
+  const proto = rawProto === 'https' ? 'https' : 'http';
   const isLocalRequest = hostname === 'localhost' || hostname === '127.0.0.1';
 
   if (CONFIGURED_FRONTEND_URL) {
@@ -187,14 +190,31 @@ function sendHtml(res, statusCode, html) {
   res.end(html);
 }
 
-// Helper parse body cho request POST/PUT/PATCH
+// Helper parse body cho request POST/PUT/PATCH (giới hạn 1MB)
+const MAX_BODY_BYTES = 1024 * 1024;
 function parseBody(req) {
   return new Promise((resolve) => {
     let body = '';
+    let size = 0;
+    let aborted = false;
+    req.on('error', () => {
+      if (!aborted) {
+        aborted = true;
+        resolve({});
+      }
+    });
     req.on('data', chunk => {
+      if (aborted) return;
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        aborted = true;
+        resolve({});
+        return;
+      }
       body += chunk.toString();
     });
     req.on('end', () => {
+      if (aborted) return;
       if (!body) {
         resolve({});
         return;
@@ -210,7 +230,12 @@ function parseBody(req) {
 
 // Handler xử lý toàn bộ request
 async function requestHandler(req, res) {
-  const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost:' + PORT}`);
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost:' + PORT}`);
+  } catch {
+    parsedUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
+  }
   const pathname = parsedUrl.pathname;
   const method = req.method.toUpperCase();
   const query = Object.fromEntries(parsedUrl.searchParams.entries());
@@ -3000,7 +3025,16 @@ ${sheetRows}  </sheetData>
   return sendError(res, 404, `Endpoint ${method} ${pathname} không tồn tại trên Mock Server`);
 };
 
-const server = http.createServer(requestHandler);
+const server = http.createServer((req, res) => {
+  Promise.resolve(requestHandler(req, res)).catch((err) => {
+    console.error('[Mock Server Error]', err);
+    if (!res.headersSent) {
+      sendError(res, 500, 'Lỗi nội bộ trên Mock Server');
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  });
+});
 
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {

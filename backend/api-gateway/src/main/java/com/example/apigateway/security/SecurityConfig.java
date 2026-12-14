@@ -66,6 +66,9 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/v1/*/internal/**",
                                 "/api/services/*/api/v1/*/internal/**",
+                                "/jobs/internal/**",
+                                "/api/services/job/jobs/internal/**",
+                                "/api/services/recruitment/integrations/**",
                                 "/api/services/audit/events",
                                 "/api/services/audit/internal/**").denyAll()
                         // Public Auth APIs

@@ -4,8 +4,13 @@
  */
 
 function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
-  const resolvedFrontendBaseUrl = (frontendBaseUrl || 'http://localhost:5173').replace(/\/+$/, '');
-  const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '');
+  const rawFrontendBaseUrl = (frontendBaseUrl || 'http://localhost:5173').replace(/\/+$/, '');
+  const resolvedFrontendBaseUrl = rawFrontendBaseUrl
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '').replace(/</g, '\\u003c');
   const students = lmsData.students || {};
   const studentsJson = JSON.stringify(students).replace(/</g, '\\u003c');
   
