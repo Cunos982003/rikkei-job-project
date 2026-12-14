@@ -53,6 +53,12 @@ public class UserAccountAdminService {
     private final AuditLogClient auditLogClient;
     private final String fromEmail;
     private final long jwtExpirationSeconds;
+    private com.example.authservice.metrics.EmailMetrics emailMetrics;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEmailMetrics(com.example.authservice.metrics.EmailMetrics emailMetrics) {
+        this.emailMetrics = emailMetrics;
+    }
 
     public UserAccountAdminService(
             UserRepository userRepository,
@@ -313,7 +319,12 @@ public class UserAccountAdminService {
 
     private void sendAccountEmail(String toEmail, String fullName, String role, String tempPassword, boolean isReset) {
         JavaMailSender sender = mailSenderProvider.getIfAvailable();
-        if (sender == null) return;
+        if (sender == null) {
+            if (emailMetrics != null) {
+                emailMetrics.recordSkipped(com.example.authservice.metrics.EmailMetrics.EmailTemplate.ADMIN_ACCOUNT);
+            }
+            return;
+        }
         try {
             SimpleMailMessage msg = new SimpleMailMessage();
             msg.setFrom(fromEmail);
@@ -328,9 +339,18 @@ public class UserAccountAdminService {
                     + "Email đăng nhập: " + toEmail + "\n"
                     + "Mật khẩu tạm thời: " + tempPassword + "\n\n"
                     + "Vui lòng đăng nhập và đổi mật khẩu ngay trong lần sử dụng tiếp theo.");
-            sender.send(msg);
+            if (emailMetrics != null) {
+                emailMetrics.execute(
+                        com.example.authservice.metrics.EmailMetrics.EmailTemplate.ADMIN_ACCOUNT,
+                        () -> sender.send(msg));
+            } else {
+                sender.send(msg);
+            }
         } catch (Exception ex) {
-            log.warn("Failed to send account email to {}: {}", toEmail, ex.getMessage());
+            log.warn("Failed to send account email to {}: [{}] {}",
+                    com.example.authservice.metrics.EmailMetrics.maskEmail(toEmail),
+                    ex.getClass().getSimpleName(),
+                    com.example.authservice.metrics.EmailMetrics.sanitizeMessage(ex.getMessage()));
         }
     }
 
