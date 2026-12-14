@@ -331,7 +331,16 @@ export const AdminOverridesPage: React.FC = () => {
                       <td className="px-4 py-3 text-xs text-muted max-w-xs">{item.resolutionNote || "—"}</td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         {item.status === "OPEN" ? (
-                          <div className="inline-flex gap-2">
+                          <div className="inline-flex items-center gap-2">
+                            {(item.targetType === "COMPANY" || item.targetType === "USER") && (
+                              <Link
+                                to={item.targetType === "USER" ? "/admin/users" : "/staff/companies"}
+                                className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-foreground hover:border-primary/40 hover:text-primary"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                {item.targetType === "USER" ? "Quản lý User" : "Quản lý DN"}
+                              </Link>
+                            )}
                             <Button
                               variant="primary"
                               size="sm"
