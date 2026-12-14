@@ -20,12 +20,24 @@ public class JobExpiryScheduler {
 
     @Scheduled(cron = "${job.expiry.cron:0 5 0 * * *}", zone = "Asia/Ho_Chi_Minh")
     public void closeExpiredJobs() {
-        log.info("Bắt đầu kiểm tra và đóng tin tuyển dụng quá hạn...");
-        try {
+        io.opentelemetry.api.trace.Span span = io.opentelemetry.api.GlobalOpenTelemetry.getTracer("job-service")
+                .spanBuilder("scheduler.closeExpiredJobs")
+                .startSpan();
+        String prevTraceId = org.slf4j.MDC.get("traceId");
+        String prevSpanId = org.slf4j.MDC.get("spanId");
+        org.slf4j.MDC.put("traceId", span.getSpanContext().getTraceId());
+        org.slf4j.MDC.put("spanId", span.getSpanContext().getSpanId());
+        try (io.opentelemetry.context.Scope scope = span.makeCurrent()) {
+            log.info("Bắt đầu kiểm tra và đóng tin tuyển dụng quá hạn...");
             int count = jobService.closeExpiredJobs();
             log.info("Hoàn tất: đã đóng {} tin tuyển dụng quá hạn", count);
         } catch (Exception e) {
+            span.recordException(e);
             log.error("Lỗi khi đóng tin tuyển dụng quá hạn: {}", e.getMessage(), e);
+        } finally {
+            if (prevTraceId != null) org.slf4j.MDC.put("traceId", prevTraceId); else org.slf4j.MDC.remove("traceId");
+            if (prevSpanId != null) org.slf4j.MDC.put("spanId", prevSpanId); else org.slf4j.MDC.remove("spanId");
+            span.end();
         }
     }
 }
