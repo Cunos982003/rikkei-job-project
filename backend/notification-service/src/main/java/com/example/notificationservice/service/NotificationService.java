@@ -4,6 +4,8 @@ import com.example.notificationservice.common.PageResponse;
 import com.example.notificationservice.dto.CreateNotificationRequest;
 import com.example.notificationservice.dto.NotificationDto;
 import com.example.notificationservice.entity.Notification;
+import com.example.notificationservice.client.AuditLogClient;
+import com.example.notificationservice.enums.NotificationType;
 import com.example.notificationservice.repository.NotificationRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,17 +26,20 @@ public class NotificationService {
 
     private final NotificationRepository notificationRepository;
     private final NotificationSseService notificationSseService;
+    private final AuditLogClient auditLogClient;
 
     public NotificationService(NotificationRepository notificationRepository) {
-        this(notificationRepository, null);
+        this(notificationRepository, null, null);
     }
 
     @Autowired
     public NotificationService(
             NotificationRepository notificationRepository,
-            NotificationSseService notificationSseService) {
+            NotificationSseService notificationSseService,
+            @Autowired(required = false) AuditLogClient auditLogClient) {
         this.notificationRepository = notificationRepository;
         this.notificationSseService = notificationSseService;
+        this.auditLogClient = auditLogClient;
     }
 
     @Transactional(readOnly = true)
@@ -118,6 +123,13 @@ public class NotificationService {
         }
 
         log.info("Đã tạo thông báo mới [type={}, user={}]", request.type(), request.userId());
+        if (auditLogClient != null && request.type() == NotificationType.SYSTEM_ANNOUNCEMENT) {
+            auditLogClient.recordSystemAnnouncementSent(
+                    notification.getId(),
+                    notification.getUserId(),
+                    notification.getTitle(),
+                    notification.getRecipientRole());
+        }
         NotificationDto dto = NotificationDto.from(notification);
         if (notificationSseService != null) {
             notificationSseService.sendNotificationEvent(notification.getUserId(), dto);

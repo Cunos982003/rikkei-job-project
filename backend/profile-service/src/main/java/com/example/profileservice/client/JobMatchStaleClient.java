@@ -31,6 +31,7 @@ public class JobMatchStaleClient {
         this.restClient = RestClient.builder()
                 .baseUrl(jobServiceUrl)
                 .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
         this.serviceKey = serviceKey;
     }

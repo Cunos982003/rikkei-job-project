@@ -40,16 +40,6 @@ export function StaffCandidatesPage() {
     return () => clearTimeout(handler);
   }, [searchInput]);
 
-  // Sync state to URL params cleanly
-  useEffect(() => {
-    const params = new URLSearchParams();
-    if (debouncedSearch) params.set("q", debouncedSearch);
-    if (classCode) params.set("classCode", classCode);
-    if (status && status !== "PENDING") params.set("status", status);
-    if (currentPage > 0) params.set("page", currentPage.toString());
-    setSearchParams(params, { replace: true });
-  }, [debouncedSearch, classCode, status, currentPage, setSearchParams]);
-
   // Build params for API
   const apiParams: StaffProfileReviewsParams = useMemo(() => ({
     q: debouncedSearch || undefined,
@@ -104,7 +94,7 @@ export function StaffCandidatesPage() {
     if (newStr !== curStr) {
       setSearchParams(params, { replace: true });
     }
-  }, [debouncedSearch, classCode, status, currentPage]);
+  }, [debouncedSearch, classCode, status, currentPage, searchParams, setSearchParams]);
   const handleClearFilters = () => {
     setSearchInput("");
     setDebouncedSearch("");

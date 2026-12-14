@@ -38,7 +38,7 @@ export function StaffContactRequestsPage() {
     staleTime: 30_000,
   });
 
-  const requests: ContactRequest[] = data?.data || [];
+  const requests: ContactRequest[] = useMemo(() => data?.data || [], [data?.data]);
 
   // Client-side filtering for search query
   const filteredRequests = useMemo(() => {

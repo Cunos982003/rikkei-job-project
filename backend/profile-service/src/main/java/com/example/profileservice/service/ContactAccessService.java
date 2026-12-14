@@ -8,8 +8,10 @@ import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.ContactAccessLogRepository;
 import com.example.profileservice.repository.ContactRequestRepository;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -26,7 +28,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class ContactAccessService {
 
@@ -34,6 +35,29 @@ public class ContactAccessService {
     private final ContactAccessLogRepository logRepo;
     private final CandidateProfileRepository profileRepo;
     private final RestTemplate restTemplate;
+    private final MeterRegistry meterRegistry;
+
+    public ContactAccessService(
+            ContactRequestRepository requestRepo,
+            ContactAccessLogRepository logRepo,
+            CandidateProfileRepository profileRepo,
+            RestTemplate restTemplate) {
+        this(requestRepo, logRepo, profileRepo, restTemplate, null);
+    }
+
+    @Autowired
+    public ContactAccessService(
+            ContactRequestRepository requestRepo,
+            ContactAccessLogRepository logRepo,
+            CandidateProfileRepository profileRepo,
+            RestTemplate restTemplate,
+            @Autowired(required = false) MeterRegistry meterRegistry) {
+        this.requestRepo = requestRepo;
+        this.logRepo = logRepo;
+        this.profileRepo = profileRepo;
+        this.restTemplate = restTemplate;
+        this.meterRegistry = meterRegistry;
+    }
 
     @Value("${app.internal.service-token:}")
     private String internalServiceToken;
@@ -156,13 +180,20 @@ public class ContactAccessService {
 
     @Transactional
     public void logAccess(UUID companyId, UUID hrId, UUID userId, ContactAccessLog.ViaType via) {
-        ContactAccessLog log = ContactAccessLog.builder()
+        ContactAccessLog accessLog = ContactAccessLog.builder()
                 .companyId(companyId)
                 .hrId(hrId)
                 .userId(userId)
                 .via(via)
                 .build();
-        logRepo.save(log);
+        logRepo.save(accessLog);
+        if (meterRegistry != null) {
+            Counter.builder("pii_unlock_total")
+                    .description("Tổng số lần mở xem thông tin liên hệ (PII) của ứng viên")
+                    .register(meterRegistry)
+                    .increment();
+        }
+        log.info("PII contact unlocked [actorId={}, profileId={}, via={}]", hrId, userId, via);
     }
 
     @Transactional(readOnly = true)

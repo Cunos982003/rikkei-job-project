@@ -34,9 +34,13 @@ let inMemoryAccessToken: string | null =
 let inMemoryUserId: string | null =
   typeof window !== "undefined" ? localStorage.getItem(USER_ID_STORAGE_KEY) : null;
 let onUnauthorizedCallback: (() => void) | null = null;
+let isHandlingUnauthorized = false;
 
 export const setAccessToken = (token: string | null) => {
   inMemoryAccessToken = token;
+  if (token) {
+    isHandlingUnauthorized = false;
+  }
   if (typeof window !== "undefined") {
     if (token) {
       try {
@@ -83,11 +87,31 @@ export const setCurrentUserId = (userId: string | null) => {
       } catch {}
     }
   }
-  if (userId) {
+  if (import.meta.env.DEV && userId) {
     axiosInstance.defaults.headers.common["X-User-Id"] = userId;
   } else {
     delete axiosInstance.defaults.headers.common["X-User-Id"];
   }
+};
+
+/**
+ * Chỉ đính kèm header X-User-Id / X-User-Role ở môi trường DEV để tương thích Mock Server (:9000).
+ * Ở production, api-gateway tự xác minh JWT và gắn header định danh tin cậy.
+ */
+export const buildDevIdentityHeaders = (): Record<string, string> => {
+  if (!import.meta.env.DEV) {
+    return {};
+  }
+  const headers: Record<string, string> = {};
+  const userId = getCurrentUserId();
+  if (userId) {
+    headers["X-User-Id"] = userId;
+  }
+  const userRole = getCurrentUserRole();
+  if (userRole) {
+    headers["X-User-Role"] = userRole;
+  }
+  return headers;
 };
 
 /**
@@ -102,7 +126,6 @@ export const clearAuthSession = () => {
       localStorage.removeItem(TOKEN_STORAGE_KEY);
       localStorage.removeItem(USER_ID_STORAGE_KEY);
       localStorage.removeItem(AUTH_STORAGE_KEY);
-      sessionStorage.clear();
     } catch {}
   }
   delete axiosInstance.defaults.headers.common["Authorization"];
@@ -123,6 +146,29 @@ export const getCurrentUserId = (): string | null => {
 
 export const registerUnauthorizedHandler = (handler: () => void) => {
   onUnauthorizedCallback = handler;
+};
+
+export const handleUnauthorizedSession = () => {
+  if (isHandlingUnauthorized) return;
+
+  const hadSession = Boolean(
+    inMemoryAccessToken ||
+      inMemoryUserId ||
+      (typeof window !== "undefined" &&
+        (localStorage.getItem(TOKEN_STORAGE_KEY) || localStorage.getItem(AUTH_STORAGE_KEY)))
+  );
+
+  isHandlingUnauthorized = true;
+  try {
+    clearAuthSession();
+    if (hadSession && onUnauthorizedCallback) {
+      onUnauthorizedCallback();
+    }
+  } finally {
+    setTimeout(() => {
+      isHandlingUnauthorized = false;
+    }, 500);
+  }
 };
 
 /**
@@ -174,7 +220,8 @@ export const axiosInstance: AxiosInstance = axios.create({
 // -------------------------------------------------------------
 axiosInstance.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    if (config.data instanceof FormData) {
+    // Để trình duyệt tự sinh boundary cho multipart/form-data
+    if (typeof FormData !== "undefined" && config.data instanceof FormData) {
       config.headers.delete("Content-Type");
     }
 
@@ -183,19 +230,9 @@ axiosInstance.interceptors.request.use(
       config.headers.set("Authorization", `Bearer ${token}`);
     }
 
-    const userId = getCurrentUserId();
-    if (userId) {
-      config.headers.set("X-User-Id", userId);
-    }
-
-    const userRole = getCurrentUserRole();
-    if (userRole) {
-      config.headers.set("X-User-Role", userRole);
-    }
-
-    // Để trình duyệt tự sinh boundary cho multipart/form-data
-    if (typeof FormData !== "undefined" && config.data instanceof FormData) {
-      config.headers.delete("Content-Type");
+    const devHeaders = buildDevIdentityHeaders();
+    for (const [key, value] of Object.entries(devHeaders)) {
+      config.headers.set(key, value);
     }
 
     return config;
@@ -302,10 +339,7 @@ axiosInstance.interceptors.response.use(
         requestUrl
       );
     if (status === 401 && !isAuthCredentialEndpoint) {
-      clearAuthSession();
-      if (onUnauthorizedCallback) {
-        onUnauthorizedCallback();
-      }
+      handleUnauthorizedSession();
     }
 
     // Hiển thị Toast tiếng Việt nếu không cấu hình silentError

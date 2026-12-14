@@ -37,6 +37,44 @@ export default defineConfig(({ command, mode }) => {
     ],
     build: {
       sourcemap: 'hidden',
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-sentry',
+                test: /[\\/]node_modules[\\/]@sentry[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-charts',
+                test: /[\\/]node_modules[\\/](recharts|d3-.*|victory-vendor|react-is)[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-query-state',
+                test: /[\\/]node_modules[\\/](@tanstack|axios|zustand|zod|react-hook-form|@hookform)[\\/]/,
+                priority: 15,
+              },
+              {
+                name: 'vendor-dnd',
+                test: /[\\/]node_modules[\\/]@dnd-kit[\\/]/,
+                priority: 15,
+              },
+              {
+                name: 'vendor-ui',
+                test: /[\\/]node_modules[\\/](lucide-react|sonner|clsx|tailwind-merge|qrcode\.react)[\\/]/,
+                priority: 10,
+              },
+            ],
+          },
+        },
+      },
     },
     resolve: {
       alias: {

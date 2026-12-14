@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Building2, Briefcase, Users, Download, X, Calendar, Clock, Info, Copy, Search, Gift, CheckCircle } from "lucide-react";
@@ -83,35 +83,19 @@ export const RecruitmentBoardPage: React.FC = () => {
   const isHR = user?.role === "HR";
 
   // State
-  const [selectedJobId, setSelectedJobId] = useState<string>(jobIdFromUrl || "");
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("");
+  const [jobSelection, setJobSelection] = useState<{ urlId?: string; jobId: string }>({
+    urlId: jobIdFromUrl,
+    jobId: jobIdFromUrl || "",
+  });
+  const [selectedCompanyOverride, setSelectedCompanyOverride] = useState<string>("");
   const [selectedCard, setSelectedCard] = useState<BoardCard | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [jobs, setJobs] = useState<JobSummary[]>([]);
-  const [companies, setCompanies] = useState<Array<{ id: string; name: string }>>([]);
   const [activeStatusFilter, setActiveStatusFilter] = useState<RecruitmentStatus | "ALL">("ALL");
 
   // Interview scheduling state
   const [scheduleSlotDrafts, setScheduleSlotDrafts] = useState<SlotDraft[]>([]);
   const [scheduleDeadlineMode, setScheduleDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
   const [scheduleCustomDeadline, setScheduleCustomDeadline] = useState<string>("");
-
-  // Sync selectedJobId with URL param
-  useEffect(() => {
-    if (jobIdFromUrl && jobIdFromUrl !== selectedJobId) {
-      setSelectedJobId(jobIdFromUrl);
-      setSelectedCard(null);
-      setSidebarOpen(false);
-    }
-  }, [jobIdFromUrl, selectedJobId]);
-
-  // Fetch board data
-  const { data: boardData, isLoading: isLoadingBoard, error: boardError, refetch: refetchBoard } = useQuery({
-    queryKey: boardKeys.detail(selectedJobId),
-    queryFn: () => boardApi.getBoard(selectedJobId),
-    enabled: !!selectedJobId,
-    staleTime: 30000,
-  });
 
   // Fetch companies for STAFF
   const { data: companiesData } = useQuery<{ data: { items: Array<{ id: string; companyId: string; companyName: string }> } } | undefined>({
@@ -127,6 +111,20 @@ export const RecruitmentBoardPage: React.FC = () => {
     enabled: isStaff,
     staleTime: 60000,
   });
+
+  const companies = useMemo(() => {
+    const items = companiesData?.data?.items;
+    if (!items) return [];
+    const companyMap = new Map<string, string>();
+    items.forEach((job: any) => {
+      if (job.companyName && job.companyId) {
+        companyMap.set(job.companyId, job.companyName);
+      }
+    });
+    return Array.from(companyMap.entries()).map(([id, name]) => ({ id, name }));
+  }, [companiesData]);
+
+  const selectedCompanyId = selectedCompanyOverride || companies[0]?.id || "";
 
   // Fetch jobs for selected company (STAFF) or HR's jobs
   const { data: jobsData } = useQuery<{ data: JobSummaryItem[] } | { data: { items: Array<{ id: string; title: string; status: string }> } } | undefined>({
@@ -148,9 +146,44 @@ export const RecruitmentBoardPage: React.FC = () => {
     staleTime: 60000,
   });
 
+  const jobs: JobSummary[] = useMemo(() => {
+    if (!jobsData?.data) return [];
+    if (isHR && Array.isArray(jobsData.data)) {
+      return jobsData.data.map((j: any) => ({
+        id: j.id,
+        title: j.title || "Unknown",
+        status: j.status,
+        shortlistCount: j.shortlistCount,
+        invitationCount: j.invitationCount,
+      }));
+    }
+    if (isStaff && "items" in jobsData.data) {
+      return jobsData.data.items.map((j: any) => ({
+        id: j.id,
+        title: j.title || "Unknown",
+        status: j.status,
+        shortlistCount: 0,
+        invitationCount: 0,
+      }));
+    }
+    return [];
+  }, [jobsData, isHR, isStaff]);
+
+  const explicitJobId =
+    jobSelection.urlId === jobIdFromUrl ? jobSelection.jobId : jobIdFromUrl || "";
+  const selectedJobId = explicitJobId || jobs[0]?.id || "";
+
+  // Fetch board data
+  const { data: boardData, isLoading: isLoadingBoard, error: boardError, refetch: refetchBoard } = useQuery({
+    queryKey: boardKeys.detail(selectedJobId),
+    queryFn: () => boardApi.getBoard(selectedJobId),
+    enabled: !!selectedJobId,
+    staleTime: 30000,
+  });
+
   // Handle job selection
   const handleJobSelect = useCallback((jobId: string) => {
-    setSelectedJobId(jobId);
+    setJobSelection({ urlId: jobId, jobId });
     setSelectedCard(null);
     setSidebarOpen(false);
     if (jobId) {
@@ -170,6 +203,7 @@ export const RecruitmentBoardPage: React.FC = () => {
 
   // Dialog state
   const [scheduleInterviewDialogOpen, setScheduleInterviewDialogOpen] = useState(false);
+  const [scheduleMinDateTime, setScheduleMinDateTime] = useState(() => toLocalDateTimeInput(new Date()));
   const [recordResultDialogOpen, setRecordResultDialogOpen] = useState(false);
   const [sendOfferDialogOpen, setSendOfferDialogOpen] = useState(false);
 
@@ -210,6 +244,7 @@ export const RecruitmentBoardPage: React.FC = () => {
   // Schedule interview - open dialog
   const handleScheduleInterview = useCallback(() => {
     if (!selectedCard) return;
+    setScheduleMinDateTime(toLocalDateTimeInput(new Date()));
     setScheduleInterviewDialogOpen(true);
     setScheduleForm({
       roundName: "Vòng phỏng vấn 1",
@@ -239,13 +274,14 @@ export const RecruitmentBoardPage: React.FC = () => {
   });
 
   // Find card's status from board data
+  const boardColumns = boardData?.data?.columns;
   const getCardStatus = useCallback((card: BoardCard): RecruitmentStatus | null => {
-    if (!boardData?.data) return null;
-    const column = boardData.data.columns.find((col) =>
+    if (!boardColumns) return null;
+    const column = boardColumns.find((col) =>
       col.items.some((item) => item.applicationId === card.applicationId)
     );
     return (column?.status as RecruitmentStatus) ?? null;
-  }, [boardData?.data]);
+  }, [boardColumns]);
 
   // Fetch interview rounds and review details for the selected card
   const { data: reviewDetails, isLoading: roundsLoading } = useQuery({
@@ -291,6 +327,7 @@ export const RecruitmentBoardPage: React.FC = () => {
       case 'interview':
         setSelectedCard(card);
         setSidebarOpen(true);
+        setScheduleMinDateTime(toLocalDateTimeInput(new Date()));
         setScheduleInterviewDialogOpen(true);
         setScheduleForm({
           roundName: "Vòng phỏng vấn 1",
@@ -595,64 +632,13 @@ export const RecruitmentBoardPage: React.FC = () => {
     };
   }, [boardData?.data, candidateNameById, activeStatusFilter]);
 
-  // Load data on mount
-  useEffect(() => {
-    if (!jobsData?.data) return;
-
-    if (isHR && Array.isArray(jobsData.data)) {
-      // HR path: jobsData.data is JobSummaryItem[]
-      const hrJobs = jobsData.data.map((j: any) => ({
-        id: j.id,
-        title: j.title || "Unknown",
-        status: j.status,
-        shortlistCount: j.shortlistCount,
-        invitationCount: j.invitationCount,
-      }));
-      setJobs(hrJobs);
-      if (hrJobs.length > 0 && !selectedJobId) {
-        setSelectedJobId(hrJobs[0].id);
-      }
-    } else if (isStaff && 'items' in jobsData.data) {
-      // STAFF path: jobsData.data has items property
-      const staffJobs = jobsData.data.items.map((j: any) => ({
-        id: j.id,
-        title: j.title || "Unknown",
-        status: j.status,
-        shortlistCount: 0,
-        invitationCount: 0,
-      }));
-      setJobs(staffJobs);
-      if (staffJobs.length > 0 && !selectedJobId) {
-        setSelectedJobId(staffJobs[0].id);
-      }
-    }
-  }, [jobsData, isHR, isStaff, selectedJobId]);
-
-  useEffect(() => {
-    if (!companiesData?.data?.items) return;
-
-    // Extract unique companies from job list
-    const companyMap = new Map<string, string>();
-    companiesData.data.items.forEach((job: any) => {
-      if (job.companyName && job.companyId) {
-        companyMap.set(job.companyId, job.companyName);
-      }
-    });
-    const companyList = Array.from(companyMap.entries()).map(([id, name]) => ({ id, name }));
-    setCompanies(companyList);
-    if (companyList.length > 0 && !selectedCompanyId) {
-      setSelectedCompanyId(companyList[0].id);
-    }
-  }, [companiesData, selectedCompanyId]);
-
   // Handle company selection for STAFF
   const handleCompanySelect = useCallback((companyId: string) => {
-    setSelectedCompanyId(companyId);
-    setSelectedJobId("");
-    setJobs([]);
+    setSelectedCompanyOverride(companyId);
+    setJobSelection({ urlId: jobIdFromUrl, jobId: "" });
     setSelectedCard(null);
     setSidebarOpen(false);
-  }, []);
+  }, [jobIdFromUrl]);
 
   // Export board CSV
   const handleExportCsv = useCallback(() => {
@@ -1106,7 +1092,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             </label>
             <SlotDraftListEditor
               slotDrafts={scheduleSlotDrafts}
-              minDateTime={toLocalDateTimeInput(new Date())}
+              minDateTime={scheduleMinDateTime}
               onChange={setScheduleSlotDrafts}
             />
           </div>
@@ -1115,7 +1101,7 @@ export const RecruitmentBoardPage: React.FC = () => {
             onModeChange={setScheduleDeadlineMode}
             customValue={scheduleCustomDeadline}
             onCustomValueChange={setScheduleCustomDeadline}
-            minDateTime={toLocalDateTimeInput(new Date())}
+            minDateTime={scheduleMinDateTime}
           />
           <div className="flex justify-end gap-3 pt-4 border-t border-border">
             <Button variant="outline" onClick={() => setScheduleInterviewDialogOpen(false)} className="px-5 bg-white text-red-700 hover:bg-red-50 border-red-300">
@@ -1351,6 +1337,7 @@ interface PipelineStatsDashboardProps {
 }
 
 const PipelineStatsDashboard: React.FC<PipelineStatsDashboardProps> = ({ boardData, onSelectStatus }) => {
+  const [mountedAt] = useState(() => Date.now());
   if (!boardData) return null;
 
   const columns = boardData.columns;
@@ -1371,8 +1358,8 @@ const PipelineStatsDashboard: React.FC<PipelineStatsDashboardProps> = ({ boardDa
   const avgTimeToHire = hiredCards.length > 0
     ? hiredCards.reduce((sum: number, card: BoardCard) => {
         const applied = new Date(card.appliedAt).getTime();
-        // We don't have hiredAt, so use current date as approximation
-        return sum + (Date.now() - applied);
+        // We don't have hiredAt, so use mounted timestamp as approximation
+        return sum + (mountedAt - applied);
       }, 0) / hiredCards.length / (1000 * 60 * 60 * 24)
     : 0;
 

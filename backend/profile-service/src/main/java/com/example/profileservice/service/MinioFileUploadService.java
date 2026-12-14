@@ -1,6 +1,7 @@
 package com.example.profileservice.service;
 
 import com.example.profileservice.exception.InvalidFileException;
+import io.micrometer.core.instrument.Timer;
 import io.minio.GetObjectArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
@@ -28,20 +29,29 @@ public class MinioFileUploadService {
     private final MinioClient minioClient;
     private final String bucket;
     private final Path fallbackUploadDir;
+    private final FileUploadMetrics fileUploadMetrics;
 
     public MinioFileUploadService(MinioClient minioClient,
                                   @Value("${app.minio.bucket}") String bucket) {
-        this(minioClient, bucket, "uploads");
+        this(minioClient, bucket, "uploads", null);
+    }
+
+    public MinioFileUploadService(MinioClient minioClient,
+                                  @Value("${app.minio.bucket}") String bucket,
+                                  @Value("${app.upload.dir:uploads}") String uploadDir) {
+        this(minioClient, bucket, uploadDir, null);
     }
 
     @Autowired
     public MinioFileUploadService(MinioClient minioClient,
                                   @Value("${app.minio.bucket}") String bucket,
-                                  @Value("${app.upload.dir:uploads}") String uploadDir) {
+                                  @Value("${app.upload.dir:uploads}") String uploadDir,
+                                  @Autowired(required = false) FileUploadMetrics fileUploadMetrics) {
         this.minioClient = minioClient;
         this.bucket = bucket;
         this.fallbackUploadDir = Paths.get(uploadDir != null && !uploadDir.isBlank() ? uploadDir : "uploads")
                 .toAbsolutePath().normalize();
+        this.fileUploadMetrics = fileUploadMetrics;
     }
 
     /**
@@ -50,33 +60,50 @@ public class MinioFileUploadService {
      * @return the URL the stored file is reachable at
      */
     public String store(MultipartFile file) {
-        if (file == null || file.isEmpty()) {
-            throw new InvalidFileException("Tệp tải lên rỗng");
-        }
-        if (file.getSize() > MAX_SIZE_BYTES) {
-            throw new InvalidFileException("Tệp vượt quá dung lượng cho phép (tối đa 5MB)");
-        }
-
-        byte[] content;
+        Timer.Sample sample = fileUploadMetrics != null ? fileUploadMetrics.startTimer() : null;
         try {
-            content = file.getBytes();
-        } catch (Exception e) {
-            throw new InvalidFileException("Không thể đọc nội dung tệp tải lên");
+            if (file == null || file.isEmpty()) {
+                recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
+                throw new InvalidFileException("Tệp tải lên rỗng");
+            }
+            if (file.getSize() > MAX_SIZE_BYTES) {
+                recordUploadError(FileUploadMetrics.REASON_SIZE_EXCEEDED);
+                throw new InvalidFileException("Tệp vượt quá dung lượng cho phép (tối đa 5MB)");
+            }
+
+            byte[] content;
+            try {
+                content = file.getBytes();
+            } catch (Exception e) {
+                recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
+                throw new InvalidFileException("Không thể đọc nội dung tệp tải lên");
+            }
+
+            MagicBytesValidator.FileType type = MagicBytesValidator.detect(content)
+                    .orElseThrow(() -> {
+                        recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
+                        return new InvalidFileException(
+                                "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận JPG, PNG");
+                    });
+
+            // Only allow images for portfolio media
+            if (type != MagicBytesValidator.FileType.JPG && type != MagicBytesValidator.FileType.PNG) {
+                recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
+                throw new InvalidFileException("Chỉ chấp nhận JPG, PNG cho ảnh portfolio");
+            }
+
+            String fileId = UUID.randomUUID().toString();
+            String storedName = fileId + "." + type.extension();
+            writeObjectWithFallback(storedName, content, type.contentType());
+            log.info("File uploaded [fileId={}, sizeBytes={}, fileType={}]",
+                    fileId, content.length, type.extension());
+
+            return "/api/v1/files/minio/" + storedName;
+        } finally {
+            if (fileUploadMetrics != null) {
+                fileUploadMetrics.stopTimer(sample);
+            }
         }
-
-        MagicBytesValidator.FileType type = MagicBytesValidator.detect(content)
-                .orElseThrow(() -> new InvalidFileException(
-                        "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận JPG, PNG"));
-
-        // Only allow images for portfolio media
-        if (type != MagicBytesValidator.FileType.JPG && type != MagicBytesValidator.FileType.PNG) {
-            throw new InvalidFileException("Chỉ chấp nhận JPG, PNG cho ảnh portfolio");
-        }
-
-        String storedName = UUID.randomUUID() + "." + type.extension();
-        writeObjectWithFallback(storedName, content, type.contentType());
-
-        return "/api/v1/files/minio/" + storedName;
     }
 
     public void delete(String storedName) {
@@ -126,23 +153,35 @@ public class MinioFileUploadService {
      * @return the URL the stored file is reachable at
      */
     public String store(String objectName, java.io.InputStream inputStream, String contentType) {
-        if (objectName == null || objectName.isBlank()) {
-            throw new InvalidFileException("Tên tệp không hợp lệ");
-        }
-        if (inputStream == null) {
-            throw new InvalidFileException("Nội dung tệp rỗng");
-        }
-
-        byte[] content;
+        Timer.Sample sample = fileUploadMetrics != null ? fileUploadMetrics.startTimer() : null;
         try {
-            content = inputStream.readAllBytes();
-        } catch (Exception e) {
-            throw new InvalidFileException("Không thể đọc nội dung tệp: " + e.getMessage());
+            if (objectName == null || objectName.isBlank()) {
+                recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
+                throw new InvalidFileException("Tên tệp không hợp lệ");
+            }
+            if (inputStream == null) {
+                recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
+                throw new InvalidFileException("Nội dung tệp rỗng");
+            }
+
+            byte[] content;
+            try {
+                content = inputStream.readAllBytes();
+            } catch (Exception e) {
+                recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
+                throw new InvalidFileException("Không thể đọc nội dung tệp: " + e.getMessage());
+            }
+
+            writeObjectWithFallback(objectName, content, contentType);
+            log.info("File uploaded [fileId={}, sizeBytes={}, fileType={}]",
+                    extractFileId(objectName), content.length, contentType);
+
+            return "/api/v1/files/minio/" + objectName;
+        } finally {
+            if (fileUploadMetrics != null) {
+                fileUploadMetrics.stopTimer(sample);
+            }
         }
-
-        writeObjectWithFallback(objectName, content, contentType);
-
-        return "/api/v1/files/minio/" + objectName;
     }
 
     /**
@@ -202,6 +241,7 @@ public class MinioFileUploadService {
                             .build());
             return;
         } catch (Exception minioEx) {
+            recordUploadError(FileUploadMetrics.REASON_MINIO_ERROR);
             log.warn("MinIO putObject unavailable for '{}' ({}), falling back to local dir '{}'",
                     objectName, minioEx.getMessage(), fallbackUploadDir);
         }
@@ -214,6 +254,19 @@ public class MinioFileUploadService {
         } catch (Exception localEx) {
             throw new InvalidFileException("Không thể lưu tệp tải lên: " + localEx.getMessage());
         }
+    }
+
+    private void recordUploadError(String reason) {
+        if (fileUploadMetrics != null) {
+            fileUploadMetrics.incrementError(reason);
+        }
+    }
+
+    private String extractFileId(String objectName) {
+        int slash = objectName.lastIndexOf('/');
+        String name = slash >= 0 ? objectName.substring(slash + 1) : objectName;
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) : name;
     }
 
     private Path resolveLocalPath(String objectName) {

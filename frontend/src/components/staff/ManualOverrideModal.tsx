@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Modal } from "@/components/common/Modal";
 import { Button } from "@/components/common/Button";
 import { syncApi, type ExternalRecordDetail } from "@/api/endpoints/sync.api";
@@ -26,57 +26,70 @@ interface ManualOverrideModalProps {
   onSuccess: () => void;
 }
 
+function getInitialOverrideForm(record: ExternalRecordDetail) {
+  const payload = record.payload || {};
+  const latestOverride =
+    record.overrides && record.overrides.length > 0
+      ? record.overrides[record.overrides.length - 1]
+      : null;
+
+  let defaultScore = 8.8;
+  for (const [key, meta] of Object.entries(KNOWN_SUBJECTS)) {
+    if (record.sourceKey.includes(key)) {
+      defaultScore = meta.score;
+      break;
+    }
+  }
+
+  if (record.source === "PM") {
+    const val =
+      latestOverride?.value ??
+      (payload.finalScore && typeof payload.finalScore !== "boolean" ? payload.finalScore : defaultScore);
+    return {
+      field: "finalScore",
+      value: String(val),
+      reason: latestOverride?.reason || "",
+    };
+  }
+
+  const val =
+    latestOverride?.value ??
+    (payload.score && typeof payload.score !== "boolean" ? payload.score : defaultScore);
+  return {
+    field: "score",
+    value: String(val),
+    reason: latestOverride?.reason || "",
+  };
+}
+
 export const ManualOverrideModal: React.FC<ManualOverrideModalProps> = ({
   isOpen,
   onClose,
   record,
   onSuccess,
 }) => {
-  const [field, setField] = useState("score");
+  if (!isOpen || !record) return null;
+  return (
+    <ManualOverrideModalContent
+      key={record.id}
+      isOpen={isOpen}
+      onClose={onClose}
+      record={record}
+      onSuccess={onSuccess}
+    />
+  );
+};
+
+const ManualOverrideModalContent: React.FC<
+  Omit<ManualOverrideModalProps, "record"> & { record: ExternalRecordDetail }
+> = ({ isOpen, onClose, record, onSuccess }) => {
+  const [initialForm] = useState(() => getInitialOverrideForm(record));
+  const [field, setField] = useState(initialForm.field);
   const [customFieldName, setCustomFieldName] = useState("");
-  const [value, setValue] = useState("");
-  const [reason, setReason] = useState("");
+  const [value, setValue] = useState(initialForm.value);
+  const [reason, setReason] = useState(initialForm.reason);
   const [loading, setLoading] = useState(false);
   const [showRawJson, setShowRawJson] = useState(false);
-
-  useEffect(() => {
-    if (record) {
-      const payload = record.payload || {};
-      const latestOverride =
-        record.overrides && record.overrides.length > 0
-          ? record.overrides[record.overrides.length - 1]
-          : null;
-
-      // Find known meta
-      let defaultScore = 8.8;
-      for (const [key, meta] of Object.entries(KNOWN_SUBJECTS)) {
-        if (record.sourceKey.includes(key)) {
-          defaultScore = meta.score;
-          break;
-        }
-      }
-
-      if (record.source === "PM") {
-        setField("finalScore");
-        const val =
-          latestOverride?.value ??
-          (payload.finalScore && typeof payload.finalScore !== "boolean" ? payload.finalScore : defaultScore);
-        setValue(String(val));
-      } else {
-        setField("score");
-        const val =
-          latestOverride?.value ??
-          (payload.score && typeof payload.score !== "boolean" ? payload.score : defaultScore);
-        setValue(String(val));
-      }
-
-      setCustomFieldName("");
-      setReason(latestOverride?.reason || "");
-      setShowRawJson(false);
-    }
-  }, [record]);
-
-  if (!record) return null;
 
   const payload = record.payload || {};
   const effectiveField = field === "custom" ? customFieldName.trim() : field;

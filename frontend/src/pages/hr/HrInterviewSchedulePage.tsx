@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect } from "react";
 import { Link, useNavigate, useSearchParams, useLocation } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   Briefcase,
@@ -32,6 +32,7 @@ import {
   getMonday,
   toDayKey,
 } from "@/features/hr-interviews/interviewCalendarUtils";
+import { MEET_ROOM_RETURN_MESSAGE } from "@/features/interview-room/meetLinkUtils";
 
 const APP_STATUS_META: Record<
   RecruitmentStatus,
@@ -58,7 +59,22 @@ const FILTER_TABS: { value: RecruitmentStatus | "ALL"; label: string }[] = [
 export function HrInterviewSchedulePage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    const handleMeetReturn = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === MEET_ROOM_RETURN_MESSAGE) {
+        void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+        void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
+        void queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
+        void queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
+      }
+    };
+    window.addEventListener("message", handleMeetReturn);
+    return () => window.removeEventListener("message", handleMeetReturn);
+  }, [queryClient]);
 
   const [weekStart, setWeekStart] = useState<Date>(() => getMonday(new Date()));
   const [detailItem, setDetailItem] = useState<CompanyInterviewItem | null>(null);

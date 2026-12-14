@@ -48,6 +48,56 @@ public class RecruitmentEmailNotifier {
     private final String smtpHost;
     private final NotificationClient notificationClient;
     private final AuthHrClient authHrClient;
+    private com.example.recruitment_service.metrics.EmailMetrics emailMetrics;
+
+    @Autowired(required = false)
+    public void setEmailMetrics(com.example.recruitment_service.metrics.EmailMetrics emailMetrics) {
+        this.emailMetrics = emailMetrics;
+    }
+
+    private void recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate template) {
+        if (emailMetrics != null) {
+            emailMetrics.recordSkipped(template);
+        }
+    }
+
+    private void sendWithMetrics(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate template, Runnable sendAction) {
+        if (emailMetrics != null) {
+            emailMetrics.execute(template, sendAction);
+        } else {
+            sendAction.run();
+        }
+    }
+
+    private void handleAfterCommitFailure(
+            com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate template,
+            Object contextId,
+            Exception ex) {
+        if (emailMetrics != null) {
+            emailMetrics.handleAfterCommitFailure(template, contextId, ex);
+        } else {
+            String mdcTraceId = org.slf4j.MDC.get("traceId");
+            String traceId = (mdcTraceId != null && !mdcTraceId.isBlank()) ? mdcTraceId : "n/a";
+            log.error("Email {} thất bại sau commit: [{}] {} ref={} traceId={}",
+                    template,
+                    ex.getClass().getSimpleName(),
+                    com.example.recruitment_service.metrics.EmailMetrics.sanitizeMessage(ex.getMessage()),
+                    contextId,
+                    traceId);
+        }
+    }
+
+    private void runInAppSafely(String actionName, Object contextId, Runnable action) {
+        try {
+            action.run();
+        } catch (Exception ex) {
+            log.warn("In-app notification {} failed for ref={}: [{}] {}",
+                    actionName,
+                    contextId,
+                    ex.getClass().getSimpleName(),
+                    com.example.recruitment_service.metrics.EmailMetrics.sanitizeMessage(ex.getMessage()));
+        }
+    }
 
     public RecruitmentEmailNotifier(
             ObjectProvider<JavaMailSender> mailSenderProvider,
@@ -72,48 +122,84 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyHr(RecruitmentSubmittedEvent event) {
-        List<AuthHrClient.HrAccount> activeHrAccounts = (authHrClient != null && event.companyId() != null)
-                ? authHrClient.findActiveHrAccountsByCompany(event.companyId())
-                : List.of();
-
-        sendInAppHrNotifications(event, activeHrAccounts);
-        sendInAppCandidateSubmittedNotification(event);
-
-        Set<String> recipientSet = new LinkedHashSet<>();
-        if (event.hrEmails() != null) {
-            event.hrEmails().stream().filter(StringUtils::hasText).forEach(recipientSet::add);
-        }
-        activeHrAccounts.stream()
-                .map(AuthHrClient.HrAccount::email)
-                .filter(StringUtils::hasText)
-                .forEach(recipientSet::add);
-        List<String> recipients = List.copyOf(recipientSet);
-        if (recipients.isEmpty()) {
-            log.error("No HR email recipients were returned for job {}", event.jobId());
-            return;
-        }
-        if (!StringUtils.hasText(smtpHost)) {
-            log.error("SMTP is not configured; cannot notify HR for recruitment {}", event.recruitmentId());
-            return;
-        }
-
-        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
-        if (mailSender == null) {
-            log.error("JavaMailSender is unavailable; cannot notify HR for recruitment {}", event.recruitmentId());
-            return;
-        }
-        SimpleMailMessage message = new SimpleMailMessage();
-        if (StringUtils.hasText(senderAddress)) {
-            message.setFrom(senderAddress);
-        }
-        message.setTo(recipients.toArray(String[]::new));
-        message.setSubject("New recruitment received");
-        message.setText("A candidate has applied for job " + event.jobId()
-                + ". Recruitment ID: " + event.recruitmentId() + ".");
         try {
-            mailSender.send(message);
-        } catch (MailException exception) {
-            log.error("Failed to notify HR for recruitment {}", event.recruitmentId(), exception);
+            List<AuthHrClient.HrAccount> activeHrAccounts = (authHrClient != null && event.companyId() != null)
+                    ? authHrClient.findActiveHrAccountsByCompany(event.companyId())
+                    : List.of();
+
+            runInAppSafely("notifyHr", event.recruitmentId(), () -> sendInAppHrNotifications(event, activeHrAccounts));
+            runInAppSafely("notifyCandidateSubmitted", event.recruitmentId(), () -> sendInAppCandidateSubmittedNotification(event));
+
+            Set<String> recipientSet = new LinkedHashSet<>();
+            if (event.hrEmails() != null) {
+                event.hrEmails().stream().filter(StringUtils::hasText).forEach(recipientSet::add);
+            }
+            activeHrAccounts.stream()
+                    .map(AuthHrClient.HrAccount::email)
+                    .filter(StringUtils::hasText)
+                    .forEach(recipientSet::add);
+            List<String> recipients = List.copyOf(recipientSet);
+            if (recipients.isEmpty()) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_SUBMITTED_HR);
+                log.error("No HR email recipients were returned for job {}", event.jobId());
+                return;
+            }
+            if (!StringUtils.hasText(smtpHost)) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_SUBMITTED_HR);
+                log.error("SMTP is not configured; cannot notify HR for recruitment {}", event.recruitmentId());
+                return;
+            }
+
+            JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+            if (mailSender == null) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_SUBMITTED_HR);
+                log.error("JavaMailSender is unavailable; cannot notify HR for recruitment {}", event.recruitmentId());
+                return;
+            }
+            SimpleMailMessage message = new SimpleMailMessage();
+            if (StringUtils.hasText(senderAddress)) {
+                message.setFrom(senderAddress);
+            }
+            message.setTo(recipients.toArray(String[]::new));
+            message.setSubject("New recruitment received");
+            message.setText("A candidate has applied for job " + event.jobId()
+                    + ". Recruitment ID: " + event.recruitmentId() + ".");
+            io.opentelemetry.api.trace.Span emailSpan = io.opentelemetry.api.GlobalOpenTelemetry.getTracer("recruitment-service")
+                    .spanBuilder("email.send")
+                    .setAttribute("email.type", "hr_notification")
+                    .setAttribute("recruitment.id", String.valueOf(event.recruitmentId()))
+                    .startSpan();
+            String prevTraceId = org.slf4j.MDC.get("traceId");
+            String prevSpanId = org.slf4j.MDC.get("spanId");
+            boolean validSpan = emailSpan.getSpanContext().isValid();
+            if (validSpan) {
+                org.slf4j.MDC.put("traceId", emailSpan.getSpanContext().getTraceId());
+                org.slf4j.MDC.put("spanId", emailSpan.getSpanContext().getSpanId());
+            }
+            try (io.opentelemetry.context.Scope scope = validSpan ? emailSpan.makeCurrent() : io.opentelemetry.context.Scope.noop()) {
+                sendWithMetrics(
+                        com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_SUBMITTED_HR,
+                        () -> mailSender.send(message));
+                log.info("Sent HR notification email for recruitment {} traceId={}",
+                        event.recruitmentId(), validSpan ? emailSpan.getSpanContext().getTraceId() : prevTraceId);
+            } catch (Exception exception) {
+                emailSpan.recordException(exception);
+                handleAfterCommitFailure(
+                        com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_SUBMITTED_HR,
+                        event.recruitmentId(),
+                        exception);
+            } finally {
+                if (validSpan) {
+                    if (prevTraceId != null) org.slf4j.MDC.put("traceId", prevTraceId); else org.slf4j.MDC.remove("traceId");
+                    if (prevSpanId != null) org.slf4j.MDC.put("spanId", prevSpanId); else org.slf4j.MDC.remove("spanId");
+                }
+                emailSpan.end();
+            }
+        } catch (Exception exception) {
+            handleAfterCommitFailure(
+                    com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_SUBMITTED_HR,
+                    event != null ? event.recruitmentId() : null,
+                    exception);
         }
     }
 
@@ -169,34 +255,42 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyCandidate(RecruitmentStatusChangedEvent event) {
-        sendInAppCandidateNotification(event);
-        sendInAppHrWithdrawnNotification(event);
-        if (!StringUtils.hasText(event.candidateEmail())) {
-            log.error("No candidate email is recorded for recruitment {}", event.recruitmentId());
-            return;
-        }
-        if (!StringUtils.hasText(smtpHost)) {
-            log.error("SMTP is not configured; cannot notify candidate for recruitment {}", event.recruitmentId());
-            return;
-        }
-
-        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
-        if (mailSender == null) {
-            log.error("JavaMailSender is unavailable; cannot notify candidate for recruitment {}", event.recruitmentId());
-            return;
-        }
-        SimpleMailMessage message = new SimpleMailMessage();
-        if (StringUtils.hasText(senderAddress)) {
-            message.setFrom(senderAddress);
-        }
-        message.setTo(event.candidateEmail());
-        message.setSubject("Recruitment status updated");
-        message.setText("The status of your recruitment " + event.recruitmentId()
-                + " changed from " + event.fromStatus() + " to " + event.toStatus() + ".");
         try {
-            mailSender.send(message);
-        } catch (MailException exception) {
-            log.error("Failed to notify candidate for recruitment {}", event.recruitmentId(), exception);
+            runInAppSafely("notifyCandidateStatus", event.recruitmentId(), () -> sendInAppCandidateNotification(event));
+            runInAppSafely("notifyHrWithdrawn", event.recruitmentId(), () -> sendInAppHrWithdrawnNotification(event));
+            if (!StringUtils.hasText(event.candidateEmail())) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_STATUS_CANDIDATE);
+                log.error("No candidate email is recorded for recruitment {}", event.recruitmentId());
+                return;
+            }
+            if (!StringUtils.hasText(smtpHost)) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_STATUS_CANDIDATE);
+                log.error("SMTP is not configured; cannot notify candidate for recruitment {}", event.recruitmentId());
+                return;
+            }
+
+            JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+            if (mailSender == null) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_STATUS_CANDIDATE);
+                log.error("JavaMailSender is unavailable; cannot notify candidate for recruitment {}", event.recruitmentId());
+                return;
+            }
+            SimpleMailMessage message = new SimpleMailMessage();
+            if (StringUtils.hasText(senderAddress)) {
+                message.setFrom(senderAddress);
+            }
+            message.setTo(event.candidateEmail());
+            message.setSubject("Recruitment status updated");
+            message.setText("The status of your recruitment " + event.recruitmentId()
+                    + " changed from " + event.fromStatus() + " to " + event.toStatus() + ".");
+            sendWithMetrics(
+                    com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_STATUS_CANDIDATE,
+                    () -> mailSender.send(message));
+        } catch (Exception exception) {
+            handleAfterCommitFailure(
+                    com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_STATUS_CANDIDATE,
+                    event != null ? event.recruitmentId() : null,
+                    exception);
         }
     }
 
@@ -250,89 +344,117 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void notifyInterviewScheduled(InterviewScheduledEvent event) {
-        List<String> recipients = collectRecipients(event.candidateEmail(), event.hrRecipients());
-        if (recipients.isEmpty()) {
-            log.warn("No email recipients recorded for interview schedule {}", event.scheduleId());
-            return;
-        }
-        if (!StringUtils.hasText(smtpHost)) {
-            log.info("SMTP is not configured; skipping interview scheduled email with .ics for schedule {} to {}",
-                    event.scheduleId(), recipients);
-            return;
-        }
-        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
-        if (mailSender == null) {
-            log.warn("JavaMailSender is unavailable; cannot send interview invite for schedule {}", event.scheduleId());
-            return;
-        }
-        String subject = "[Rikkei Jobs] Xác nhận lịch phỏng vấn: " + event.roundName();
-        String body = "Lịch phỏng vấn vòng \"" + event.roundName() + "\" đã được xác nhận.\n"
-                + "Thời gian: " + formatVietnamTimeRange(event.startAt(), event.endAt()) + "\n"
-                + "Phòng họp Rikkei Meet: " + event.meetUrl() + "\n"
-                + "Đính kèm file lịch (.ics) để bạn thêm vào Google Calendar / Outlook.";
-        byte[] icsBytes = event.icsContent() != null
-                ? event.icsContent().getBytes(StandardCharsets.UTF_8)
-                : new byte[0];
-
-        for (String recipient : recipients) {
-            try {
-                MimeMessage mimeMessage = mailSender.createMimeMessage();
-                MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
-                if (StringUtils.hasText(senderAddress)) {
-                    helper.setFrom(senderAddress);
-                }
-                helper.setTo(recipient);
-                helper.setSubject(subject);
-                helper.setText(body, false);
-                if (icsBytes.length > 0) {
-                    helper.addAttachment("interview-" + event.scheduleId() + ".ics",
-                            new ByteArrayResource(icsBytes), "text/calendar; charset=UTF-8");
-                }
-                mailSender.send(mimeMessage);
-            } catch (MailException | MessagingException exception) {
-                log.error("Failed to send interview confirmation email to {} for schedule {}",
-                        recipient, event.scheduleId(), exception);
+        try {
+            List<String> recipients = collectRecipients(event.candidateEmail(), event.hrRecipients());
+            if (recipients.isEmpty()) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED);
+                log.warn("No email recipients recorded for interview schedule {}", event.scheduleId());
+                return;
             }
+            if (!StringUtils.hasText(smtpHost)) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED);
+                log.info("SMTP is not configured; skipping interview scheduled email with .ics for schedule {} (recipients={})",
+                        event.scheduleId(), recipients.size());
+                return;
+            }
+            JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+            if (mailSender == null) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED);
+                log.warn("JavaMailSender is unavailable; cannot send interview invite for schedule {}", event.scheduleId());
+                return;
+            }
+            String subject = "[Rikkei Jobs] Xác nhận lịch phỏng vấn: " + event.roundName();
+            String body = "Lịch phỏng vấn vòng \"" + event.roundName() + "\" đã được xác nhận.\n"
+                    + "Thời gian: " + formatVietnamTimeRange(event.startAt(), event.endAt()) + "\n"
+                    + "Phòng họp Rikkei Meet: " + event.meetUrl() + "\n"
+                    + "Đính kèm file lịch (.ics) để bạn thêm vào Google Calendar / Outlook.";
+            byte[] icsBytes = event.icsContent() != null
+                    ? event.icsContent().getBytes(StandardCharsets.UTF_8)
+                    : new byte[0];
+
+            for (String recipient : recipients) {
+                try {
+                    MimeMessage mimeMessage = mailSender.createMimeMessage();
+                    MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
+                    if (StringUtils.hasText(senderAddress)) {
+                        helper.setFrom(senderAddress);
+                    }
+                    helper.setTo(recipient);
+                    helper.setSubject(subject);
+                    helper.setText(body, false);
+                    if (icsBytes.length > 0) {
+                        helper.addAttachment("interview-" + event.scheduleId() + ".ics",
+                                new ByteArrayResource(icsBytes), "text/calendar; charset=UTF-8");
+                    }
+                    sendWithMetrics(
+                            com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED,
+                            () -> mailSender.send(mimeMessage));
+                } catch (Exception exception) {
+                    handleAfterCommitFailure(
+                            com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED,
+                            event.scheduleId(),
+                            exception);
+                }
+            }
+        } catch (Exception exception) {
+            handleAfterCommitFailure(
+                    com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED,
+                    event != null ? event.scheduleId() : null,
+                    exception);
         }
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void notifyInterviewReminder(InterviewReminderEvent event) {
-        sendInAppInterviewReminder(event);
-        List<String> recipients = collectRecipients(event.candidateEmail(), event.hrRecipients());
-        if (recipients.isEmpty()) {
-            log.warn("No email recipients recorded for interview reminder {}", event.scheduleId());
-            return;
-        }
-        if (!StringUtils.hasText(smtpHost)) {
-            log.info("SMTP is not configured; skipping {} interview reminder for schedule {} to {}",
-                    event.milestone(), event.scheduleId(), recipients);
-            return;
-        }
-        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
-        if (mailSender == null) {
-            log.warn("JavaMailSender is unavailable; cannot send interview reminder for schedule {}", event.scheduleId());
-            return;
-        }
-        String subject = "[Rikkei Jobs] Nhắc lịch phỏng vấn (" + event.milestone() + "): " + event.roundName();
-        String body = "Nhắc lịch phỏng vấn sắp diễn ra trong " + event.milestone() + ".\n"
-                + "Vòng phỏng vấn: " + event.roundName() + "\n"
-                + "Thời gian: " + formatVietnamTimeRange(event.startAt(), event.endAt()) + "\n"
-                + "Link phòng họp Rikkei Meet: " + event.meetUrl();
-        for (String recipient : recipients) {
-            SimpleMailMessage message = new SimpleMailMessage();
-            if (StringUtils.hasText(senderAddress)) {
-                message.setFrom(senderAddress);
+        try {
+            runInAppSafely("notifyInterviewReminder", event.scheduleId(), () -> sendInAppInterviewReminder(event));
+            List<String> recipients = collectRecipients(event.candidateEmail(), event.hrRecipients());
+            if (recipients.isEmpty()) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER);
+                log.warn("No email recipients recorded for interview reminder {}", event.scheduleId());
+                return;
             }
-            message.setTo(recipient);
-            message.setSubject(subject);
-            message.setText(body);
-            try {
-                mailSender.send(message);
-            } catch (MailException exception) {
-                log.error("Failed to send {} interview reminder to {} for schedule {}",
-                        event.milestone(), recipient, event.scheduleId(), exception);
+            if (!StringUtils.hasText(smtpHost)) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER);
+                log.info("SMTP is not configured; skipping {} interview reminder for schedule {} (recipients={})",
+                        event.milestone(), event.scheduleId(), recipients.size());
+                return;
             }
+            JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+            if (mailSender == null) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER);
+                log.warn("JavaMailSender is unavailable; cannot send interview reminder for schedule {}", event.scheduleId());
+                return;
+            }
+            String subject = "[Rikkei Jobs] Nhắc lịch phỏng vấn (" + event.milestone() + "): " + event.roundName();
+            String body = "Nhắc lịch phỏng vấn sắp diễn ra trong " + event.milestone() + ".\n"
+                    + "Vòng phỏng vấn: " + event.roundName() + "\n"
+                    + "Thời gian: " + formatVietnamTimeRange(event.startAt(), event.endAt()) + "\n"
+                    + "Link phòng họp Rikkei Meet: " + event.meetUrl();
+            for (String recipient : recipients) {
+                SimpleMailMessage message = new SimpleMailMessage();
+                if (StringUtils.hasText(senderAddress)) {
+                    message.setFrom(senderAddress);
+                }
+                message.setTo(recipient);
+                message.setSubject(subject);
+                message.setText(body);
+                try {
+                    sendWithMetrics(
+                            com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER,
+                            () -> mailSender.send(message));
+                } catch (Exception exception) {
+                    handleAfterCommitFailure(
+                            com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER,
+                            event.scheduleId(),
+                            exception);
+                }
+            }
+        } catch (Exception exception) {
+            handleAfterCommitFailure(
+                    com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER,
+                    event != null ? event.scheduleId() : null,
+                    exception);
         }
     }
 
@@ -425,86 +547,103 @@ public class RecruitmentEmailNotifier {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyOfferSent(OfferSentEvent event) {
-        sendInAppOfferReceived(event);
-        if (!StringUtils.hasText(event.candidateEmail())) {
-            log.error("No candidate email is recorded for offer {}", event.offerId());
-            return;
-        }
-        if (!StringUtils.hasText(smtpHost)) {
-            log.info("SMTP is not configured; skipping offer email for offer {} to {}",
-                    event.offerId(), event.candidateEmail());
-            return;
-        }
-
-        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
-        if (mailSender == null) {
-            log.error("JavaMailSender is unavailable; cannot send offer email for offer {}", event.offerId());
-            return;
-        }
-        SimpleMailMessage message = new SimpleMailMessage();
-        if (StringUtils.hasText(senderAddress)) {
-            message.setFrom(senderAddress);
-        }
-        message.setTo(event.candidateEmail());
-        message.setSubject("Thư mời nhận việc (Offer): " + event.position());
-        message.setText("Chúc mừng bạn đã nhận được đề nghị tuyển dụng cho vị trí " + event.position()
-                + " tại " + event.companyName()
-                + ".\nMức lương đề nghị: " + event.salary() + " VND"
-                + "\nNgày bắt đầu dự kiến: " + event.startDate()
-                + "\nĐịa điểm làm việc: " + event.workLocation()
-                + "\nHạn phản hồi: " + event.responseDeadline()
-                + "\nVui lòng đăng nhập Rikkei Jobs để Chấp nhận hoặc Từ chối offer trước thời hạn.");
         try {
-            mailSender.send(message);
-        } catch (MailException exception) {
-            log.error("Failed to send offer email for offer {}", event.offerId(), exception);
+            runInAppSafely("notifyOfferReceived", event.offerId(), () -> sendInAppOfferReceived(event));
+            if (!StringUtils.hasText(event.candidateEmail())) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT);
+                log.error("No candidate email is recorded for offer {}", event.offerId());
+                return;
+            }
+            if (!StringUtils.hasText(smtpHost)) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT);
+                log.info("SMTP is not configured; skipping offer email for offer {} to {}",
+                        event.offerId(), com.example.recruitment_service.metrics.EmailMetrics.maskEmail(event.candidateEmail()));
+                return;
+            }
+
+            JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+            if (mailSender == null) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT);
+                log.error("JavaMailSender is unavailable; cannot send offer email for offer {}", event.offerId());
+                return;
+            }
+            SimpleMailMessage message = new SimpleMailMessage();
+            if (StringUtils.hasText(senderAddress)) {
+                message.setFrom(senderAddress);
+            }
+            message.setTo(event.candidateEmail());
+            message.setSubject("Thư mời nhận việc (Offer): " + event.position());
+            message.setText("Chúc mừng bạn đã nhận được đề nghị tuyển dụng cho vị trí " + event.position()
+                    + " tại " + event.companyName()
+                    + ".\nMức lương đề nghị: " + event.salary() + " VND"
+                    + "\nNgày bắt đầu dự kiến: " + event.startDate()
+                    + "\nĐịa điểm làm việc: " + event.workLocation()
+                    + "\nHạn phản hồi: " + event.responseDeadline()
+                    + "\nVui lòng đăng nhập Rikkei Jobs để Chấp nhận hoặc Từ chối offer trước thời hạn.");
+            sendWithMetrics(
+                    com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT,
+                    () -> mailSender.send(message));
+        } catch (Exception exception) {
+            handleAfterCommitFailure(
+                    com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT,
+                    event != null ? event.offerId() : null,
+                    exception);
         }
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void notifyInterviewResult(InterviewResultReportedEvent event) {
-        sendInAppInterviewResultNotification(event);
-        if (!StringUtils.hasText(event.candidateEmail())) {
-            log.warn("No candidate email is recorded for interview result on round {}", event.roundId());
-            return;
-        }
-        if (!StringUtils.hasText(smtpHost)) {
-            log.info("SMTP is not configured; skipping interview result email for round {} (result={}, score={}) to {}",
-                    event.roundId(), event.result(), event.score(), event.candidateEmail());
-            return;
-        }
-        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
-        if (mailSender == null) {
-            log.warn("JavaMailSender is unavailable; cannot send interview result for round {}", event.roundId());
-            return;
-        }
-        String resultLabel = switch (event.result()) {
-            case PASS -> "ĐẠT (PASS)";
-            case FAIL -> "KHÔNG ĐẠT (FAIL)";
-            case PENDING -> "ĐANG CHỜ KẾT QUẢ";
-        };
-        SimpleMailMessage message = new SimpleMailMessage();
-        if (StringUtils.hasText(senderAddress)) {
-            message.setFrom(senderAddress);
-        }
-        message.setTo(event.candidateEmail());
-        message.setSubject("[Rikkei Jobs] Báo cáo kết quả phỏng vấn Vòng " + event.roundNo() + ": " + event.roundName());
-        StringBuilder body = new StringBuilder();
-        body.append("Nhà tuyển dụng đã cập nhật kết quả phỏng vấn của bạn.\n");
-        body.append("Vòng phỏng vấn: Vòng ").append(event.roundNo()).append(" - ").append(event.roundName()).append("\n");
-        body.append("Kết quả: ").append(resultLabel).append("\n");
-        if (event.score() != null) {
-            body.append("Điểm đánh giá: ").append(event.score()).append("/100\n");
-        }
-        if (StringUtils.hasText(event.note())) {
-            body.append("Nhận xét từ nhà tuyển dụng: ").append(event.note()).append("\n");
-        }
-        body.append("Vui lòng đăng nhập Rikkei Jobs (mục Lịch phỏng vấn) để xem chi tiết báo cáo.");
-        message.setText(body.toString());
         try {
-            mailSender.send(message);
-        } catch (MailException exception) {
-            log.error("Failed to send interview result email for round {}", event.roundId(), exception);
+            runInAppSafely("notifyInterviewResult", event.roundId(), () -> sendInAppInterviewResultNotification(event));
+            if (!StringUtils.hasText(event.candidateEmail())) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_RESULT);
+                log.warn("No candidate email is recorded for interview result on round {}", event.roundId());
+                return;
+            }
+            if (!StringUtils.hasText(smtpHost)) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_RESULT);
+                log.info("SMTP is not configured; skipping interview result email for round {} (result={}, score={}) to {}",
+                        event.roundId(), event.result(), event.score(),
+                        com.example.recruitment_service.metrics.EmailMetrics.maskEmail(event.candidateEmail()));
+                return;
+            }
+            JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+            if (mailSender == null) {
+                recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_RESULT);
+                log.warn("JavaMailSender is unavailable; cannot send interview result for round {}", event.roundId());
+                return;
+            }
+            String resultLabel = switch (event.result()) {
+                case PASS -> "ĐẠT (PASS)";
+                case FAIL -> "KHÔNG ĐẠT (FAIL)";
+                case PENDING -> "ĐANG CHỜ KẾT QUẢ";
+            };
+            SimpleMailMessage message = new SimpleMailMessage();
+            if (StringUtils.hasText(senderAddress)) {
+                message.setFrom(senderAddress);
+            }
+            message.setTo(event.candidateEmail());
+            message.setSubject("[Rikkei Jobs] Báo cáo kết quả phỏng vấn Vòng " + event.roundNo() + ": " + event.roundName());
+            StringBuilder body = new StringBuilder();
+            body.append("Nhà tuyển dụng đã cập nhật kết quả phỏng vấn của bạn.\n");
+            body.append("Vòng phỏng vấn: Vòng ").append(event.roundNo()).append(" - ").append(event.roundName()).append("\n");
+            body.append("Kết quả: ").append(resultLabel).append("\n");
+            if (event.score() != null) {
+                body.append("Điểm đánh giá: ").append(event.score()).append("/100\n");
+            }
+            if (StringUtils.hasText(event.note())) {
+                body.append("Nhận xét từ nhà tuyển dụng: ").append(event.note()).append("\n");
+            }
+            body.append("Vui lòng đăng nhập Rikkei Jobs (mục Lịch phỏng vấn) để xem chi tiết báo cáo.");
+            message.setText(body.toString());
+            sendWithMetrics(
+                    com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_RESULT,
+                    () -> mailSender.send(message));
+        } catch (Exception exception) {
+            handleAfterCommitFailure(
+                    com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_RESULT,
+                    event != null ? event.roundId() : null,
+                    exception);
         }
     }
 

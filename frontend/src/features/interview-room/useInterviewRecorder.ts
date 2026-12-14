@@ -57,6 +57,30 @@ interface MixerParticipant {
 const CANVAS_WIDTH = 1280;
 const CANVAS_HEIGHT = 720;
 
+function collectMediaRecorderBlob(rec: MediaRecorder, chunks: Blob[]): Promise<Blob> {
+  const mime = rec.mimeType || "video/webm";
+  if (rec.state === "inactive") {
+    return Promise.resolve(new Blob(chunks, { type: mime }));
+  }
+  return new Promise<Blob>((resolve) => {
+    const finish = () => resolve(new Blob(chunks, { type: mime }));
+    rec.onstop = finish;
+    rec.onerror = finish;
+    if (rec.state === "recording") {
+      try {
+        rec.requestData();
+      } catch {
+        // Ignore requestData errors on browsers that flush on stop
+      }
+    }
+    try {
+      rec.stop();
+    } catch {
+      finish();
+    }
+  });
+}
+
 function pickSupportedMimeType(): string {
   const candidates = [
     "video/webm;codecs=vp8,opus",
@@ -133,6 +157,9 @@ export function useInterviewRecorder({
   const recoveredScheduleRef = useRef<string | null>(null);
   const nextSegmentIndexRef = useRef(0);
   const inFlightStopPromiseRef = useRef<Promise<boolean> | null>(null);
+  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const failedSegmentIndicesRef = useRef<Set<number>>(new Set());
+  const inFlightRotatePromiseRef = useRef<Promise<void> | null>(null);
   const elapsedRef = useRef(0);
   const participantsRef = useRef<MixerParticipant[]>([]);
   const audioStreamsRef = useRef<Array<{ key: string; stream: MediaStream | null }>>([]);
@@ -365,83 +392,106 @@ export function useInterviewRecorder({
     videoElsRef.current.clear();
   }, []);
 
-  const startRecording = useCallback(async () => {
-    if (!enabled || !scheduleId) return;
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      return;
-    }
-    setErrorMessage(null);
-
-    try {
-      let canvas = canvasRef.current;
-      if (!canvas) {
-        canvas = document.createElement("canvas");
-        canvas.width = CANVAS_WIDTH;
-        canvas.height = CANVAS_HEIGHT;
-        canvasRef.current = canvas;
+  const startRecording = useCallback(
+    async (options?: { silent?: boolean; reuseMixer?: boolean }) => {
+      if (!enabled || !scheduleId) return;
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        return;
       }
+      setErrorMessage(null);
 
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const audioCtx = new AudioCtx();
-      if (audioCtx.state === "suspended") {
-        await audioCtx.resume();
-      }
-      const audioDest = audioCtx.createMediaStreamDestination();
+      try {
+        const canReuseMixer =
+          Boolean(options?.reuseMixer) &&
+          Boolean(canvasRef.current) &&
+          Boolean(audioCtxRef.current && audioCtxRef.current.state !== "closed") &&
+          Boolean(audioDestRef.current) &&
+          Boolean(canvasStreamRef.current?.getVideoTracks().some((t) => t.readyState === "live"));
 
-      // Keep a silent anchor so audio track stays live even when all mics are muted
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      gain.gain.value = 0;
-      osc.connect(gain);
-      gain.connect(audioDest);
-      osc.start();
+        let canvasStream = canReuseMixer ? canvasStreamRef.current : null;
+        let audioDest = canReuseMixer ? audioDestRef.current : null;
 
-      audioCtxRef.current = audioCtx;
-      audioDestRef.current = audioDest;
-      syncAudioSources();
+        if (!canReuseMixer || !canvasStream || !audioDest) {
+          let canvas = canvasRef.current;
+          if (!canvas) {
+            canvas = document.createElement("canvas");
+            canvas.width = CANVAS_WIDTH;
+            canvas.height = CANVAS_HEIGHT;
+            canvasRef.current = canvas;
+          }
 
-      drawMixerFrame();
-      drawTimerRef.current = window.setInterval(drawMixerFrame, 40);
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          const audioCtx = new AudioCtx();
+          if (audioCtx.state === "suspended") {
+            await audioCtx.resume();
+          }
+          audioDest = audioCtx.createMediaStreamDestination();
 
-      const canvasStream = canvas.captureStream(25);
-      canvasStreamRef.current = canvasStream;
-      const mixedStream = new MediaStream([
-        ...canvasStream.getVideoTracks(),
-        ...audioDest.stream.getAudioTracks(),
-      ]);
+          // Keep a silent anchor so audio track stays live even when all mics are muted
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          gain.gain.value = 0;
+          osc.connect(gain);
+          gain.connect(audioDest);
+          osc.start();
 
-      const mimeType = pickSupportedMimeType();
-      const recorder = mimeType
-        ? new MediaRecorder(mixedStream, { mimeType, videoBitsPerSecond: 1_500_000 })
-        : new MediaRecorder(mixedStream);
+          audioCtxRef.current = audioCtx;
+          audioDestRef.current = audioDest;
+          syncAudioSources();
 
-      chunksRef.current = [];
-      liveChunkIndexRef.current = 0;
-      await clearLiveChunks(scheduleId);
-      localStorage.setItem(`rikkei_meet_rec_active_${scheduleId}`, String(Date.now()));
+          drawMixerFrame();
+          if (drawTimerRef.current !== null) {
+            window.clearInterval(drawTimerRef.current);
+          }
+          drawTimerRef.current = window.setInterval(drawMixerFrame, 40);
 
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          chunksRef.current.push(event.data);
-          const chunkIdx = liveChunkIndexRef.current;
-          liveChunkIndexRef.current += 1;
-          void appendLiveChunk(scheduleId, chunkIdx, event.data);
+          canvasStream = canvas.captureStream(25);
+          canvasStreamRef.current = canvasStream;
         }
-      };
 
-      recorder.start(2000);
-      mediaRecorderRef.current = recorder;
-      setRecorderState("recording");
-      onRecordingStateChange?.(true);
-      toast.success("Đã bắt đầu ghi hình buổi phỏng vấn");
-    } catch (err) {
-      cleanupMixer();
-      const msg = err instanceof Error ? err.message : "Không thể khởi động trình ghi hình";
-      setErrorMessage(msg);
-      setRecorderState("error");
-      toast.error(msg);
-    }
-  }, [cleanupMixer, drawMixerFrame, enabled, onRecordingStateChange, scheduleId, syncAudioSources]);
+        const mixedStream = new MediaStream([
+          ...canvasStream.getVideoTracks(),
+          ...audioDest.stream.getAudioTracks(),
+        ]);
+
+        const mimeType = pickSupportedMimeType();
+        const recorder = mimeType
+          ? new MediaRecorder(mixedStream, { mimeType, videoBitsPerSecond: 1_500_000 })
+          : new MediaRecorder(mixedStream);
+
+        chunksRef.current = [];
+        liveChunkIndexRef.current = 0;
+        await clearLiveChunks(scheduleId);
+        localStorage.setItem(`rikkei_meet_rec_active_${scheduleId}`, String(Date.now()));
+
+        recorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) {
+            chunksRef.current.push(event.data);
+            const chunkIdx = liveChunkIndexRef.current;
+            liveChunkIndexRef.current += 1;
+            void appendLiveChunk(scheduleId, chunkIdx, event.data);
+          }
+        };
+
+        recorder.start(2000);
+        mediaRecorderRef.current = recorder;
+        setRecorderState("recording");
+        if (!options?.silent) {
+          onRecordingStateChange?.(true);
+          toast.success("Đã bắt đầu ghi hình buổi phỏng vấn");
+        }
+      } catch (err) {
+        cleanupMixer();
+        const msg = err instanceof Error ? err.message : "Không thể khởi động trình ghi hình";
+        setErrorMessage(msg);
+        setRecorderState("error");
+        toast.error(msg);
+      }
+    },
+    [cleanupMixer, drawMixerFrame, enabled, onRecordingStateChange, scheduleId, syncAudioSources]
+  );
 
   const pauseRecording = useCallback(() => {
     const rec = mediaRecorderRef.current;
@@ -459,7 +509,95 @@ export function useInterviewRecorder({
     }
   }, []);
 
+  const enqueueSegmentUpload = useCallback(
+    (
+      targetScheduleId: string,
+      segmentIndex: number,
+      blob: Blob,
+      notifyOnSuccess: boolean
+    ): Promise<boolean> => {
+      const nextUpload = uploadQueueRef.current
+        .catch(() => undefined)
+        .then(async (): Promise<boolean> => {
+          try {
+            await interviewsApi.uploadRecordingSegment(targetScheduleId, segmentIndex, blob);
+            failedSegmentIndicesRef.current.delete(segmentIndex);
+            if (notifyOnSuccess) {
+              toast.success(`Đã lưu đoạn ghi hình #${segmentIndex + 1}`);
+            }
+            return true;
+          } catch {
+            failedSegmentIndicesRef.current.add(segmentIndex);
+            return false;
+          }
+        });
+      uploadQueueRef.current = nextUpload.then(() => undefined);
+      return nextUpload;
+    },
+    []
+  );
+
+  const captureCurrentSegment = useCallback(
+    async (options: { keepMixer: boolean }): Promise<{ segmentIndex: number; blob: Blob } | null> => {
+      const rec = mediaRecorderRef.current;
+      if (!rec || rec.state === "inactive" || !scheduleId) {
+        return null;
+      }
+
+      const blob = await collectMediaRecorderBlob(rec, chunksRef.current);
+      mediaRecorderRef.current = null;
+      chunksRef.current = [];
+      if (!options.keepMixer) {
+        cleanupMixer();
+        localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
+      }
+
+      if (blob.size === 0) {
+        await clearLiveChunks(scheduleId);
+        return null;
+      }
+
+      const segmentIndex = nextSegmentIndexRef.current;
+      nextSegmentIndexRef.current += 1;
+      await saveRecordingSegment(scheduleId, segmentIndex, blob);
+      await clearLiveChunks(scheduleId);
+      setSegmentCount((c) => c + 1);
+      return { segmentIndex, blob };
+    },
+    [cleanupMixer, scheduleId]
+  );
+
+  const rotateCurrentSegment = useCallback(async () => {
+    if (!enabled || !scheduleId || inFlightRotatePromiseRef.current || inFlightStopPromiseRef.current) {
+      return inFlightRotatePromiseRef.current ?? undefined;
+    }
+    const rec = mediaRecorderRef.current;
+    if (!rec || rec.state !== "recording") {
+      return;
+    }
+
+    const task = (async () => {
+      const captured = await captureCurrentSegment({ keepMixer: true });
+      await startRecording({ silent: true, reuseMixer: true });
+      if (captured) {
+        void enqueueSegmentUpload(scheduleId, captured.segmentIndex, captured.blob, true);
+      }
+    })();
+
+    inFlightRotatePromiseRef.current = task;
+    try {
+      await task;
+    } finally {
+      if (inFlightRotatePromiseRef.current === task) {
+        inFlightRotatePromiseRef.current = null;
+      }
+    }
+  }, [captureCurrentSegment, enabled, enqueueSegmentUpload, scheduleId, startRecording]);
+
   const stopCurrentSegment = useCallback(async (): Promise<boolean> => {
+    if (inFlightRotatePromiseRef.current) {
+      await inFlightRotatePromiseRef.current;
+    }
     if (inFlightStopPromiseRef.current) {
       return inFlightStopPromiseRef.current;
     }
@@ -472,52 +610,30 @@ export function useInterviewRecorder({
       setRecorderState("uploading");
       onRecordingStateChange?.(false);
 
-      const blob = await new Promise<Blob>((resolve) => {
-        rec.onstop = () => {
-          const mime = rec.mimeType || "video/webm";
-          resolve(new Blob(chunksRef.current, { type: mime }));
-        };
-        rec.onerror = () => {
-          const mime = rec.mimeType || "video/webm";
-          resolve(new Blob(chunksRef.current, { type: mime }));
-        };
-        if (rec.state === "recording") {
-          try {
-            rec.requestData();
-          } catch {
-            // Ignore requestData errors on browsers that flush on stop
-          }
-        }
-        rec.stop();
-      });
-
-      mediaRecorderRef.current = null;
-      chunksRef.current = [];
-      cleanupMixer();
-      localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
-      await clearLiveChunks(scheduleId);
-
-      if (blob.size === 0) {
+      const captured = await captureCurrentSegment({ keepMixer: false });
+      if (!captured) {
+        await uploadQueueRef.current;
         setRecorderState("idle");
         return false;
       }
 
-      const segmentIndex = nextSegmentIndexRef.current;
-      nextSegmentIndexRef.current += 1;
-      await saveRecordingSegment(scheduleId, segmentIndex, blob);
-      setSegmentCount((c) => c + 1);
+      const uploadSuccess = await enqueueSegmentUpload(
+        scheduleId,
+        captured.segmentIndex,
+        captured.blob,
+        true
+      );
+      await uploadQueueRef.current;
 
-      try {
-        await interviewsApi.uploadRecordingSegment(scheduleId, segmentIndex, blob);
+      if (uploadSuccess) {
         setRecorderState("idle");
-        toast.success(`Đã lưu đoạn ghi hình #${segmentIndex + 1}`);
         return true;
-      } catch {
-        setRecorderState("error");
-        setErrorMessage("Lưu đoạn ghi hình lên máy chủ thất bại (đã giữ bản sao cục bộ).");
-        toast.error("Tải đoạn ghi hình lên máy chủ thất bại");
-        return false;
       }
+
+      setRecorderState("error");
+      setErrorMessage("Lưu đoạn ghi hình lên máy chủ thất bại (đã giữ bản sao cục bộ).");
+      toast.error("Tải đoạn ghi hình lên máy chủ thất bại");
+      return false;
     })();
 
     inFlightStopPromiseRef.current = task;
@@ -528,19 +644,23 @@ export function useInterviewRecorder({
         inFlightStopPromiseRef.current = null;
       }
     }
-  }, [cleanupMixer, onRecordingStateChange, scheduleId]);
+  }, [captureCurrentSegment, enqueueSegmentUpload, onRecordingStateChange, scheduleId]);
 
   const finalizeAndMerge = useCallback(
     async (options?: { waitForProcessing?: boolean }): Promise<InterviewRecordingResult | null> => {
       if (!scheduleId) return null;
       const waitForProcessing = options?.waitForProcessing ?? true;
 
+      if (inFlightRotatePromiseRef.current) {
+        await inFlightRotatePromiseRef.current;
+      }
       if (inFlightStopPromiseRef.current) {
         await inFlightStopPromiseRef.current;
       }
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
         await stopCurrentSegment();
       }
+      await uploadQueueRef.current;
 
       let serverCount = 0;
       try {
@@ -550,12 +670,16 @@ export function useInterviewRecorder({
         serverCount = nextSegmentIndexRef.current;
       }
 
-      // Re-upload any locally cached segments that did not reach the server
+      // Re-upload any locally cached segments that failed or did not reach the server
       const localSegments = await listRecordingSegments(scheduleId);
       for (const seg of localSegments) {
-        if (seg.segmentIndex >= serverCount && seg.blob.size > 0) {
+        const needsUpload =
+          (seg.segmentIndex >= serverCount || failedSegmentIndicesRef.current.has(seg.segmentIndex)) &&
+          seg.blob.size > 0;
+        if (needsUpload) {
           try {
             await interviewsApi.uploadRecordingSegment(scheduleId, seg.segmentIndex, seg.blob);
+            failedSegmentIndicesRef.current.delete(seg.segmentIndex);
             serverCount = Math.max(serverCount, seg.segmentIndex + 1);
           } catch (err) {
             const msg =
@@ -692,21 +816,14 @@ export function useInterviewRecorder({
     }
   }, [scheduleId]);
 
-  // Auto-rotate segment every 1 minute to minimize unsaved data on tab close and free RAM
+  // Auto-rotate segment every 1 minute without waiting on network upload
   useEffect(() => {
     if (!enabled || !scheduleId || recorderState !== "recording") return;
     const rotateTimer = window.setInterval(() => {
-      const rec = mediaRecorderRef.current;
-      if (!rec || rec.state !== "recording") return;
-      void (async () => {
-        await stopCurrentSegment();
-        if (!mediaRecorderRef.current) {
-          await startRecording();
-        }
-      })();
+      void rotateCurrentSegment();
     }, 60_000);
     return () => window.clearInterval(rotateTimer);
-  }, [enabled, recorderState, scheduleId, startRecording, stopCurrentSegment]);
+  }, [enabled, recorderState, rotateCurrentSegment, scheduleId]);
 
   useEffect(() => {
     if (!scheduleId || recorderState !== "recording") return;

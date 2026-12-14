@@ -1,12 +1,15 @@
 package com.example.jobservice.match.controller;
 
 import com.example.jobservice.common.ApiResponse;
+import com.example.jobservice.job.metrics.JobLatencyMetrics;
 import com.example.jobservice.match.domain.MatchScoreRepository;
 import com.example.jobservice.match.dto.MatchResultResponse;
 import com.example.jobservice.match.service.MatchService;
 import com.example.jobservice.security.UserPrincipal;
+import io.micrometer.core.instrument.Timer;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,6 +34,12 @@ public class MatchController {
     private final MatchScoreRepository matchScoreRepository;
     private final String internalServiceKey;
     private final String internalServiceToken;
+    private JobLatencyMetrics jobLatencyMetrics;
+
+    @Autowired(required = false)
+    public void setJobLatencyMetrics(JobLatencyMetrics jobLatencyMetrics) {
+        this.jobLatencyMetrics = jobLatencyMetrics;
+    }
 
     public MatchController(
             MatchService matchService,
@@ -75,8 +84,24 @@ public class MatchController {
     public ResponseEntity<ApiResponse<MatchResultResponse>> matchMe(
             @PathVariable("id") UUID id,
             @AuthenticationPrincipal UserPrincipal principal) {
-        MatchResultResponse response = matchService.computeMatch(id, principal.getId(), principal);
-        return ResponseEntity.ok(ApiResponse.success("Lấy điểm khớp kỹ năng thành công", response));
+        Timer.Sample sample = jobLatencyMetrics != null ? jobLatencyMetrics.start() : null;
+        String metricResult = JobLatencyMetrics.RESULT_ERROR;
+        String source = "unknown";
+        try {
+            MatchResultResponse response = matchService.computeMatch(id, principal.getId(), principal);
+            metricResult = JobLatencyMetrics.RESULT_SUCCESS;
+            source = MatchService.consumeLastComputeSource();
+            return ResponseEntity.ok(ApiResponse.success("Lấy điểm khớp kỹ năng thành công", response));
+        } catch (Throwable ex) {
+            metricResult = jobLatencyMetrics != null ? jobLatencyMetrics.classifyResult(ex) : JobLatencyMetrics.RESULT_ERROR;
+            throw ex;
+        } finally {
+            MatchService.clearLastComputeSource();
+            if (jobLatencyMetrics != null) {
+                jobLatencyMetrics.stop(sample, JobLatencyMetrics.API_MATCH_ME, metricResult,
+                        "source", source);
+            }
+        }
     }
 
     @Operation(summary = "Xem điểm khớp của ứng viên với tin tuyển dụng (HR/STAFF/ADMIN)",
@@ -97,15 +122,29 @@ public class MatchController {
     @Transactional
     public ResponseEntity<ApiResponse<Map<String, Object>>> markUserScoresStale(
             @PathVariable("userId") UUID userId,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken,
             @RequestHeader(value = "X-Service-Key", required = false) String serviceKey) {
 
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean hasAuth = auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal());
+        boolean hasValidToken = !internalServiceToken.isBlank()
+                && requestToken != null
+                && MessageDigest.isEqual(
+                        internalServiceToken.getBytes(StandardCharsets.UTF_8),
+                        requestToken.getBytes(StandardCharsets.UTF_8));
         boolean hasValidKey = serviceKey != null && MessageDigest.isEqual(
                 serviceKey.getBytes(StandardCharsets.UTF_8),
                 internalServiceKey.getBytes(StandardCharsets.UTF_8));
 
-        if (!hasAuth && !hasValidKey) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean hasPrivilegedOrSelfAuth = false;
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+            boolean isPrivilegedRole = auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_STAFF".equals(a.getAuthority()) || "ROLE_ADMIN".equals(a.getAuthority()));
+            boolean isSelf = auth.getPrincipal() instanceof UserPrincipal principal
+                    && userId.equals(principal.getId());
+            hasPrivilegedOrSelfAuth = isPrivilegedRole || isSelf;
+        }
+
+        if (!hasValidToken && !hasValidKey && !hasPrivilegedOrSelfAuth) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ", null));
         }

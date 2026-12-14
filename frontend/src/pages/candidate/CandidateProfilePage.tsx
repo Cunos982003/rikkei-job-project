@@ -40,7 +40,7 @@ import {
   Code2,
   Flag,
 } from "lucide-react";
-import { evidenceApi } from "../../api/endpoints/evidence.api";
+import { candidateDataReportApi, type DataReport } from "../../api/endpoints/admin-management.api";
 import { offersApi } from "../../api/endpoints/offers.api";
 import { resolveAssetUrl } from "../../api/client";
 import {
@@ -51,8 +51,10 @@ import {
   type PortfolioProject,
   type CreatePortfolioProjectRequest,
   type UpdatePortfolioProjectRequest,
+  type SkillEvidenceItem,
 } from "../../api/endpoints/profile.api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { candidateKeys } from "../../api/queryKeys";
 import { toast } from "sonner";
 import { VisibilitySection } from "../../features/profile/components/VisibilitySection";
 // BỔ SUNG: Import component DG-03
@@ -199,15 +201,18 @@ export function CandidateProfilePage() {
   const [isSkillModalOpen, setIsSkillModalOpen] = useState(false);
   const [editingSkill, setEditingSkill] = useState<{ skillId: string; skillName: string; selfScore: number | null } | null>(null);
 
-  const [profileForm, setProfileForm] = useState({
-    phone: "",
-    dob: "",
-    gender: "",
-    address: "",
-    avatarUrl: "",
-    headline: "",
-    summary: "",
-  });
+  const [profileFormOverride, setProfileFormOverride] = useState<{
+    version: number;
+    data: {
+      phone: string;
+      dob: string;
+      gender: string;
+      address: string;
+      avatarUrl: string;
+      headline: string;
+      summary: string;
+    };
+  } | null>(null);
   const [educationForm, setEducationForm] = useState<EducationItem>(emptyEducation);
   const [certificateForm, setCertificateForm] = useState<CertificateItem>(emptyCertificate);
   const [skillScore, setSkillScore] = useState(0);
@@ -220,24 +225,45 @@ export function CandidateProfilePage() {
   const [editingProject, setEditingProject] = useState<PortfolioProject | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState<{ projectId: string; file: File } | null>(null);
   const [deleteMediaConfirm, setDeleteMediaConfirm] = useState<{ projectId: string; mediaId: string } | null>(null);
-  const [evidenceReportTarget, setEvidenceReportTarget] = useState<{ skillId: string; skillName: string } | null>(null);
+  const [evidenceReportTarget, setEvidenceReportTarget] = useState<{
+    skillId: string;
+    skillName: string;
+    evidences: SkillEvidenceItem[];
+    selectedEvidenceId: string;
+  } | null>(null);
   const [evidenceReportReason, setEvidenceReportReason] = useState("");
   const [isSubmittingEvidenceReport, setIsSubmittingEvidenceReport] = useState(false);
 
+  const { data: myDataReports = [] } = useQuery<DataReport[]>({
+    queryKey: ["myDataReports", user?.id],
+    queryFn: () => candidateDataReportApi.getMine(),
+    enabled: Boolean(user?.id),
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+
+  const openReportByEvidenceId = myDataReports.reduce<Record<string, DataReport>>((acc, r) => {
+    if (r.evidenceId && r.status === "OPEN") {
+      acc[r.evidenceId] = r;
+    }
+    return acc;
+  }, {});
+
   const handleSubmitEvidenceReport = async () => {
-    if (!evidenceReportTarget || !evidenceReportReason.trim()) return;
+    if (!evidenceReportTarget || !evidenceReportTarget.selectedEvidenceId || !evidenceReportReason.trim()) return;
     try {
       setIsSubmittingEvidenceReport(true);
-      await evidenceApi.createEvidenceReport({
-        evidenceId: evidenceReportTarget.skillId,
-        userId: user?.id,
-        reason: `[${evidenceReportTarget.skillName}] ${evidenceReportReason.trim()}`,
+      await candidateDataReportApi.create({
+        evidenceId: evidenceReportTarget.selectedEvidenceId,
+        content: evidenceReportReason.trim(),
       });
-      toast.success("Đã gửi yêu cầu báo sai bằng chứng tới Quản trị viên.");
+      toast.success("Đã gửi báo cáo dữ liệu sai tới Quản trị viên.");
+      await queryClient.invalidateQueries({ queryKey: ["myDataReports", user?.id] });
       setEvidenceReportTarget(null);
       setEvidenceReportReason("");
-    } catch {
-      toast.error("Không thể gửi báo sai bằng chứng lúc này.");
+    } catch (error: any) {
+      const msg = error?.response?.data?.message || "Không thể gửi báo sai bằng chứng lúc này.";
+      toast.error(msg);
     } finally {
       setIsSubmittingEvidenceReport(false);
     }
@@ -257,6 +283,7 @@ export function CandidateProfilePage() {
 
   const {
     data: profileData,
+    dataUpdatedAt: profileUpdatedAt,
     isLoading: profileLoading,
     error: profileError,
     refetch: refetchProfile,
@@ -308,40 +335,66 @@ export function CandidateProfilePage() {
   });
   const employmentRecords = employmentRecordsData?.data ?? [];
 
-  useEffect(() => {
-    const p = profileData?.data;
-    if (p) {
-      setProfileForm((prev) => {
-        if (
-            prev.phone === (p.phone ?? "") &&
-            prev.dob === (p.dob ?? "") &&
-            prev.gender === (p.gender ?? "") &&
-            prev.address === (p.address ?? "") &&
-            prev.avatarUrl === (p.avatarUrl ?? "") &&
-            prev.headline === (p.headline ?? "") &&
-            prev.summary === (p.summary ?? "")
-        ) {
-          return prev;
-        }
-        return {
-          phone: p.phone ?? "",
-          dob: p.dob ?? "",
-          gender: p.gender ?? "",
-          address: p.address ?? "",
-          avatarUrl: p.avatarUrl ?? "",
-          headline: p.headline ?? "",
-          summary: p.summary ?? "",
-        };
-      });
-    }
-  }, [profileData]);
+  const serverProfileForm = {
+    phone: profileData?.data?.phone ?? "",
+    dob: profileData?.data?.dob ?? "",
+    gender: profileData?.data?.gender ?? "",
+    address: profileData?.data?.address ?? "",
+    avatarUrl: profileData?.data?.avatarUrl ?? "",
+    headline: profileData?.data?.headline ?? "",
+    summary: profileData?.data?.summary ?? "",
+  };
+
+  const profileForm =
+    profileFormOverride && profileFormOverride.version === profileUpdatedAt
+      ? profileFormOverride.data
+      : serverProfileForm;
+
+  const setProfileForm = (
+    next:
+      | typeof serverProfileForm
+      | ((prev: typeof serverProfileForm) => typeof serverProfileForm)
+  ) => {
+    setProfileFormOverride((prevOverride) => {
+      const current =
+        prevOverride && prevOverride.version === profileUpdatedAt
+          ? prevOverride.data
+          : serverProfileForm;
+      return {
+        version: profileUpdatedAt,
+        data: typeof next === "function" ? next(current) : next,
+      };
+    });
+  };
 
   // ========== Mutations ==========
 
   const updateProfileMutation = useMutation({
     mutationFn: (data: Partial<CandidateProfile>) => profileApi.updateMyProfile(data),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res && res.success === false) {
+        toast.error(res.message || "Lưu thay đổi thất bại. Vui lòng thử lại.");
+        return;
+      }
       queryClient.invalidateQueries({ queryKey: ["myProfile"] });
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.detail(user?.id) });
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.all() });
+      toast.success("Lưu thay đổi thông tin cá nhân thành công");
+    },
+    onError: (error: unknown) => {
+      const apiErr = error as {
+        response?: { data?: { message?: string; error?: string; errors?: Record<string, string> } };
+        message?: string;
+      };
+      const fieldErrors = apiErr?.response?.data?.errors;
+      const firstFieldErr = fieldErrors ? Object.values(fieldErrors)[0] : undefined;
+      const msg =
+        apiErr?.response?.data?.message ||
+        firstFieldErr ||
+        apiErr?.response?.data?.error ||
+        apiErr?.message ||
+        "Lưu thay đổi thất bại. Vui lòng thử lại.";
+      toast.error(msg);
     },
   });
 
@@ -470,7 +523,10 @@ export function CandidateProfilePage() {
       nextErrors.phone = "Số điện thoại không hợp lệ (VD: 0987654321)";
     }
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      toast.error(Object.values(nextErrors)[0] || "Thông tin không hợp lệ. Vui lòng kiểm tra lại.");
+      return;
+    }
 
     updateProfileMutation.mutate({
       phone: profileForm.phone,
@@ -542,7 +598,10 @@ export function CandidateProfilePage() {
     if (!educationForm.major.trim()) nextErrors.major = "Chuyên ngành không được để trống";
     if (!educationForm.fromDate) nextErrors.fromDate = "Ngày bắt đầu không được để trống";
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      toast.error(Object.values(nextErrors)[0] || "Thông tin không hợp lệ. Vui lòng kiểm tra lại.");
+      return;
+    }
 
     const payload: EducationItem = {
       ...educationForm,
@@ -564,7 +623,10 @@ export function CandidateProfilePage() {
     if (!certificateForm.issuer.trim()) nextErrors.issuer = "Tổ chức cấp không được để trống";
     if (!certificateForm.issuedAt) nextErrors.issuedAt = "Ngày cấp không được để trống";
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      toast.error(Object.values(nextErrors)[0] || "Thông tin không hợp lệ. Vui lòng kiểm tra lại.");
+      return;
+    }
 
     const payload: CertificateItem = {
       ...certificateForm,
@@ -872,7 +934,7 @@ export function CandidateProfilePage() {
         <div className="w-full">
           {/* ===== Thông tin ===== */}
           {activeTab === "info" && (
-              <form onSubmit={handleProfileSubmit} className="space-y-6">
+              <form onSubmit={handleProfileSubmit} noValidate className="space-y-6">
                 <Card>
                   <CardHeader>
                     <div className="flex items-center justify-between">
@@ -1051,7 +1113,6 @@ export function CandidateProfilePage() {
                                   const uploadedUrl = res.data?.url;
                                   if (uploadedUrl) {
                                     setProfileForm((prev) => ({ ...prev, avatarUrl: uploadedUrl }));
-                                    toast.success("Đã tải ảnh đại diện lên. Hãy bấm 'Lưu thay đổi' để lưu vào hồ sơ.");
                                   }
                                 } catch (err: any) {
                                   const msg = err?.response?.data?.message || "Không thể tải ảnh đại diện lên (chỉ hỗ trợ JPG, PNG).";
@@ -1281,7 +1342,18 @@ export function CandidateProfilePage() {
                             <button
                               type="button"
                               onClick={() => {
-                                setEvidenceReportTarget({ skillId: skill.skillId, skillName: skill.skillName });
+                                const candidates = (skill.evidences ?? []).filter((e) => Boolean(e.id));
+                                const defaultEvidence = candidates.find((e) => e.verified) ?? candidates[0];
+                                if (!defaultEvidence) {
+                                  toast.error("Kỹ năng này chưa có bằng chứng để báo sai.");
+                                  return;
+                                }
+                                setEvidenceReportTarget({
+                                  skillId: skill.skillId,
+                                  skillName: skill.skillName,
+                                  evidences: candidates,
+                                  selectedEvidenceId: defaultEvidence.id,
+                                });
                                 setEvidenceReportReason("");
                               }}
                               className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-muted hover:border-rose-300 hover:text-rose-500 transition-colors cursor-pointer"
@@ -1356,6 +1428,67 @@ export function CandidateProfilePage() {
                           ))}
                         </CardContent>
                       </Card>
+
+                      {myDataReports.length > 0 && (
+                        <Card>
+                          <CardHeader>
+                            <CardTitle className="flex items-center gap-2 text-base">
+                              <Flag className="h-4 w-4 text-primary" />
+                              <span>Báo cáo dữ liệu sai của tôi ({myDataReports.length})</span>
+                            </CardTitle>
+                            <CardDescription>
+                              Theo dõi trạng thái và kết quả xử lý từ Quản trị viên
+                            </CardDescription>
+                          </CardHeader>
+                          <CardContent className="space-y-3">
+                            {myDataReports.map((report) => (
+                              <div
+                                key={report.id}
+                                className="rounded-lg border border-border bg-surface/60 p-3 space-y-1.5"
+                              >
+                                <div className="flex items-start justify-between gap-2 flex-wrap">
+                                  <div>
+                                    <p className="text-sm font-medium text-foreground">
+                                      {report.evidenceTitle || "Bằng chứng kỹ năng"}
+                                      {report.skillName ? ` — ${report.skillName}` : ""}
+                                      {report.evidenceSource ? ` (${report.evidenceSource})` : ""}
+                                    </p>
+                                    <p className="text-xs text-muted">
+                                      Gửi lúc: {new Date(report.createdAt).toLocaleString("vi-VN")}
+                                    </p>
+                                  </div>
+                                  <Badge
+                                    variant={
+                                      report.status === "RESOLVED"
+                                        ? "verified"
+                                        : report.status === "REJECTED"
+                                        ? "danger"
+                                        : "warning"
+                                    }
+                                    size="sm"
+                                  >
+                                    {report.status === "RESOLVED"
+                                      ? "Đã xử lý"
+                                      : report.status === "REJECTED"
+                                      ? "Từ chối"
+                                      : "Đang chờ xử lý"}
+                                  </Badge>
+                                </div>
+                                <p className="text-xs text-foreground">
+                                  <span className="text-muted">Nội dung: </span>
+                                  {report.content}
+                                </p>
+                                {report.resolution && (
+                                  <div className="rounded border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700">
+                                    <span className="font-semibold">Kết quả xử lý từ Admin: </span>
+                                    {report.resolution}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </CardContent>
+                        </Card>
+                      )}
                     </>
                 )}
               </div>
@@ -2108,12 +2241,41 @@ export function CandidateProfilePage() {
             <p className="text-xs text-muted">
               Nếu điểm thi, kết quả LMS hoặc minh chứng năng lực chưa khớp thực tế, hãy mô tả chi tiết để Quản trị viên kiểm tra và điều chỉnh.
             </p>
+            {evidenceReportTarget && evidenceReportTarget.evidences.length > 0 && (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                  Bằng chứng cần báo sai <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={evidenceReportTarget.selectedEvidenceId}
+                  onChange={(e) =>
+                    setEvidenceReportTarget((prev) =>
+                      prev ? { ...prev, selectedEvidenceId: e.target.value } : null
+                    )
+                  }
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                >
+                  {evidenceReportTarget.evidences.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      [{ev.source}] {ev.title} — {ev.score}/100
+                      {openReportByEvidenceId[ev.id] ? " (Đang có báo cáo mở)" : ""}
+                    </option>
+                  ))}
+                </select>
+                {openReportByEvidenceId[evidenceReportTarget.selectedEvidenceId] && (
+                  <p className="mt-1.5 text-xs text-amber-600">
+                    Bằng chứng này đang có một báo cáo ở trạng thái chờ xử lý.
+                  </p>
+                )}
+              </div>
+            )}
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-foreground">
                 Lý do báo sai <span className="text-rose-500">*</span>
               </label>
               <textarea
                 rows={4}
+                maxLength={2000}
                 value={evidenceReportReason}
                 onChange={(e) => setEvidenceReportReason(e.target.value)}
                 placeholder="VD: Điểm thi Khảo thí Java thực tế là 88/100 nhưng hệ thống đang hiển thị 75/100..."
@@ -2127,7 +2289,14 @@ export function CandidateProfilePage() {
               <Button
                 variant="primary"
                 isLoading={isSubmittingEvidenceReport}
-                disabled={!evidenceReportReason.trim()}
+                disabled={
+                  !evidenceReportReason.trim() ||
+                  !evidenceReportTarget?.selectedEvidenceId ||
+                  Boolean(
+                    evidenceReportTarget?.selectedEvidenceId &&
+                      openReportByEvidenceId[evidenceReportTarget.selectedEvidenceId]
+                  )
+                }
                 onClick={() => void handleSubmitEvidenceReport()}
               >
                 Gửi báo sai

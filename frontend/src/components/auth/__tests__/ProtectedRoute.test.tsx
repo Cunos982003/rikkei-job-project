@@ -1,0 +1,115 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
+import { useAuthStore } from "@/store/useAuthStore";
+import type { UserProfile } from "@/api/endpoints/auth.api";
+
+const sampleUser: UserProfile = {
+  id: "user-1",
+  email: "admin@rikkei.vn",
+  fullName: "Admin User",
+  role: "ADMIN",
+};
+
+function renderWithRouter(initialEntry = "/admin/skills") {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/login" element={<div>Login Page</div>} />
+        <Route
+          path="/admin/skills"
+          element={
+            <ProtectedRoute>
+              <div>Protected Content</div>
+            </ProtectedRoute>
+          }
+        />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+describe("ProtectedRoute", () => {
+  const originalFetchMe = useAuthStore.getState().fetchMe;
+  const originalLogout = useAuthStore.getState().logout;
+
+  beforeEach(() => {
+    localStorage.clear();
+    useAuthStore.setState({
+      user: null,
+      accessToken: null,
+      isAuthenticated: false,
+      isLoading: false,
+      fetchMe: originalFetchMe,
+      logout: originalLogout,
+    });
+  });
+
+  it("redirects unauthenticated users to /login", () => {
+    renderWithRouter();
+    expect(screen.getByText("Login Page")).toBeInTheDocument();
+  });
+
+  it("renders loading indicator while auth store is loading", () => {
+    useAuthStore.setState({ isLoading: true });
+    renderWithRouter();
+    expect(screen.getByText("Đang kiểm tra quyền truy cập...")).toBeInTheDocument();
+  });
+
+  it("calls logout immediately when authenticated flag is set without any token", async () => {
+    const fetchMeMock = vi.fn().mockResolvedValue(undefined);
+    const logoutMock = vi.fn(() => {
+      useAuthStore.setState({ isAuthenticated: false, user: null, accessToken: null });
+    });
+    useAuthStore.setState({
+      isAuthenticated: true,
+      user: null,
+      accessToken: null,
+      fetchMe: fetchMeMock,
+      logout: logoutMock,
+    });
+
+    renderWithRouter();
+
+    await waitFor(() => {
+      expect(logoutMock).toHaveBeenCalledTimes(1);
+    });
+    expect(fetchMeMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Login Page")).toBeInTheDocument();
+  });
+
+  it("calls fetchMe when token exists without user and logs out if fetchMe leaves user empty", async () => {
+    const fetchMeMock = vi.fn().mockResolvedValue(undefined);
+    const logoutMock = vi.fn(() => {
+      useAuthStore.setState({ isAuthenticated: false, user: null, accessToken: null });
+    });
+    useAuthStore.setState({
+      isAuthenticated: true,
+      user: null,
+      accessToken: "jwt-token-123",
+      fetchMe: fetchMeMock,
+      logout: logoutMock,
+    });
+
+    renderWithRouter();
+
+    await waitFor(() => {
+      expect(fetchMeMock).toHaveBeenCalledTimes(1);
+      expect(logoutMock).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByText("Login Page")).toBeInTheDocument();
+  });
+
+  it("renders protected children when authenticated and user is present", () => {
+    useAuthStore.setState({
+      isAuthenticated: true,
+      accessToken: "jwt-token-123",
+      user: sampleUser,
+    });
+
+    renderWithRouter();
+
+    expect(screen.getByText("Protected Content")).toBeInTheDocument();
+  });
+});

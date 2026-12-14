@@ -1,6 +1,10 @@
 package com.example.profileservice.service;
 
 import com.example.profileservice.exception.InvalidFileException;
+import io.micrometer.core.instrument.Timer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -17,10 +21,21 @@ public class FileUploadService {
     public static final long MAX_SIZE_BYTES = 5L * 1024 * 1024;
     public static final String URL_PREFIX = "/files/";
 
+    private static final Logger log = LoggerFactory.getLogger(FileUploadService.class);
+
     private final Path uploadDir;
+    private final FileUploadMetrics fileUploadMetrics;
 
     public FileUploadService(@Value("${app.upload.dir:uploads}") String uploadDir) {
+        this(uploadDir, null);
+    }
+
+    @Autowired
+    public FileUploadService(
+            @Value("${app.upload.dir:uploads}") String uploadDir,
+            @Autowired(required = false) FileUploadMetrics fileUploadMetrics) {
         this.uploadDir = Paths.get(uploadDir).toAbsolutePath().normalize();
+        this.fileUploadMetrics = fileUploadMetrics;
     }
 
     /**
@@ -29,33 +44,55 @@ public class FileUploadService {
      * @return the URL the stored file is reachable at
      */
     public String store(MultipartFile file) {
-        if (file == null || file.isEmpty()) {
-            throw new InvalidFileException("Tệp tải lên rỗng");
-        }
-        if (file.getSize() > MAX_SIZE_BYTES) {
-            throw new InvalidFileException("Tệp vượt quá dung lượng cho phép (tối đa 5MB)");
-        }
-
-        byte[] content;
+        Timer.Sample sample = fileUploadMetrics != null ? fileUploadMetrics.startTimer() : null;
         try {
-            content = file.getBytes();
-        } catch (IOException e) {
-            throw new InvalidFileException("Không thể đọc nội dung tệp tải lên");
+            if (file == null || file.isEmpty()) {
+                recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
+                throw new InvalidFileException("Tệp tải lên rỗng");
+            }
+            if (file.getSize() > MAX_SIZE_BYTES) {
+                recordUploadError(FileUploadMetrics.REASON_SIZE_EXCEEDED);
+                throw new InvalidFileException("Tệp vượt quá dung lượng cho phép (tối đa 5MB)");
+            }
+
+            byte[] content;
+            try {
+                content = file.getBytes();
+            } catch (IOException e) {
+                recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
+                throw new InvalidFileException("Không thể đọc nội dung tệp tải lên");
+            }
+
+            com.example.profileservice.service.MagicBytesValidator.FileType type = com.example.profileservice.service.MagicBytesValidator.detect(content)
+                    .orElseThrow(() -> {
+                        recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
+                        return new InvalidFileException(
+                                "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận PDF, JPG, PNG");
+                    });
+
+            String fileId = UUID.randomUUID().toString();
+            String storedName = fileId + "." + type.extension();
+            try {
+                Files.createDirectories(uploadDir);
+                Files.write(uploadDir.resolve(storedName), content);
+            } catch (IOException e) {
+                throw new InvalidFileException("Không thể lưu tệp tải lên");
+            }
+
+            log.info("File uploaded [fileId={}, sizeBytes={}, fileType={}]",
+                    fileId, content.length, type.extension());
+            return URL_PREFIX + storedName;
+        } finally {
+            if (fileUploadMetrics != null) {
+                fileUploadMetrics.stopTimer(sample);
+            }
         }
+    }
 
-        com.example.profileservice.service.MagicBytesValidator.FileType type = com.example.profileservice.service.MagicBytesValidator.detect(content)
-                .orElseThrow(() -> new InvalidFileException(
-                        "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận PDF, JPG, PNG"));
-
-        String storedName = UUID.randomUUID() + "." + type.extension();
-        try {
-            Files.createDirectories(uploadDir);
-            Files.write(uploadDir.resolve(storedName), content);
-        } catch (IOException e) {
-            throw new InvalidFileException("Không thể lưu tệp tải lên");
+    private void recordUploadError(String reason) {
+        if (fileUploadMetrics != null) {
+            fileUploadMetrics.incrementError(reason);
         }
-
-        return URL_PREFIX + storedName;
     }
 
     public Path resolve(String storedName) {

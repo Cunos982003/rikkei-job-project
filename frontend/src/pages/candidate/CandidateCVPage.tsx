@@ -40,6 +40,7 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import { AIDraftCompareModal } from "../../components/cv/AIDraftCompareModal";
 import { TopCVTemplate } from "../../components/cv/TopCVTemplate";
+import { CVAvatarEditor } from "../../components/cv/CVAvatarEditor";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { Modal } from "../../components/common/Modal";
 import { fetchRecommendations } from "../../api/endpoints/career.api";
@@ -63,6 +64,7 @@ import {
   type UpdateCVRequest,
   type UpdateCVSectionRequest,
   type GeneratePDFResponse,
+  type CVPreviewResponse,
   type SectionPreviewData,
   type ProfileHeader,
   type ReorderCVSectionsRequest,
@@ -1109,6 +1111,41 @@ export function CandidateCVPage() {
     setActiveTab("list");
   };
 
+  const handleAvatarChange = (newAvatarUrl: string, mode: "profile" | "custom" | "remove") => {
+    const cvId = editingCV?.id || selectedCVForPreview?.id;
+    if (editingCV) {
+      setEditingCV((prev) =>
+        prev
+          ? {
+              ...prev,
+              headerOverride: mode === "profile" ? null : { ...(prev.headerOverride || {}), avatarUrl: newAvatarUrl },
+            }
+          : prev
+      );
+    }
+    if (cvId) {
+      queryClient.setQueryData(
+        candidateKeys.profile.cvs.preview(cvId),
+        (old: ApiResponse<CVPreviewResponse> | undefined) => {
+          if (!old?.data) return old;
+          return {
+            ...old,
+            data: {
+              ...old.data,
+              header: {
+                ...(old.data.header || {}),
+                avatarUrl: newAvatarUrl,
+              },
+            },
+          };
+        }
+      );
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.preview(cvId) });
+    }
+    queryClient.invalidateQueries({ queryKey: candidateKeys.profile.detail(user?.id) });
+    queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.list(user?.id) });
+  };
+
   const closeSectionModal = () => {
     setEditingSection(null);
     setSectionForm({
@@ -2151,27 +2188,46 @@ export function CandidateCVPage() {
                       </div>
                     ) : (
                       <>
-                        {/* Fixed TopCV Profile / Contact block */}
-                        <div className="p-3 rounded-lg bg-[#463532]/5 border border-[#463532]/20 flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="p-2 rounded-full bg-[#463532] text-white shrink-0">
-                              <User className="h-4 w-4" />
+                        {/* Fixed TopCV Profile / Contact block with Avatar Editor */}
+                        <div className="space-y-3">
+                          <div className="p-3 rounded-lg bg-[#463532]/5 border border-[#463532]/20 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="p-2 rounded-full bg-[#463532] text-white shrink-0">
+                                <User className="h-4 w-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-foreground truncate">
+                                  Ảnh đại diện &amp; Thông tin cá nhân
+                                </p>
+                                <p className="text-[11px] text-muted truncate">
+                                  {fallbackHeader.fullName || "Chưa có họ tên"} • {fallbackHeader.email || "Chưa có email"}
+                                </p>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold text-foreground truncate">
-                                Ảnh đại diện &amp; Thông tin cá nhân
-                              </p>
-                              <p className="text-[11px] text-muted truncate">
-                                {fallbackHeader.fullName || "Chưa có họ tên"} • {fallbackHeader.email || "Chưa có email"}
-                              </p>
-                            </div>
+                            <Link
+                              to="/candidate/profile"
+                              className="text-xs text-primary hover:underline font-medium shrink-0"
+                            >
+                              Sửa hồ sơ
+                            </Link>
                           </div>
-                          <Link
-                            to="/candidate/profile"
-                            className="text-xs text-primary hover:underline font-medium shrink-0"
-                          >
-                            Sửa hồ sơ
-                          </Link>
+
+                          {/* Avatar Editor */}
+                          <CVAvatarEditor
+                            cvId={editingCV.id}
+                            currentAvatarUrl={
+                              previewQueryData?.data?.header?.avatarUrl ??
+                              editingCV.headerOverride?.avatarUrl ??
+                              fallbackHeader.avatarUrl
+                            }
+                            isUsingCustomAvatar={
+                              editingCV.headerOverride?.avatarUrl !== undefined &&
+                              editingCV.headerOverride?.avatarUrl !== null
+                            }
+                            fullName={fallbackHeader.fullName}
+                            onAvatarChange={handleAvatarChange}
+                          />
+
                         </div>
 
                         {/* TopCV 2-Column Layout Blocks */}

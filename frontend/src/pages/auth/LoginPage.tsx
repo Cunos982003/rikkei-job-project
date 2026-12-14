@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Lock, Mail, Eye, EyeOff, LogIn, KeyRound, Ticket, CheckCircle2, ExternalLink, Sparkles } from "lucide-react";
@@ -66,16 +66,23 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
-  const [ssoTicket, setSsoTicket] = useState("");
+  const [ssoTicket, setSsoTicket] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get("ticket")?.trim() || "";
+  });
   const [ssoError, setSsoError] = useState("");
-  const [isSsoSubmitting, setIsSsoSubmitting] = useState(false);
+  const [isSsoSubmitting, setIsSsoSubmitting] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    const ticket = params.get("ticket")?.trim();
+    return Boolean(ticket && params.get("auto") === "true" && !processedTickets.has(ticket));
+  });
   const [isFetchingMockTicket, setIsFetchingMockTicket] = useState(false);
   const processingRef = useRef(false);
 
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     formState: { errors },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -85,7 +92,7 @@ export function LoginPage() {
     },
   });
 
-  const emailValue = watch("email");
+  const emailValue = useWatch({ control, name: "email", defaultValue: "" });
 
   const handleRedirectAfterLogin = useCallback((role: string) => {
     // Đợi microtask để auth store cập nhật xong (token, userId, user role)
@@ -107,42 +114,36 @@ export function LoginPage() {
     const ticketParam = searchParams.get("ticket")?.trim();
     const autoParam = searchParams.get("auto");
 
-    if (ticketParam) {
-      setLoginMode("sso");
-      setSsoTicket(ticketParam);
-
-      if (autoParam === "true") {
-        // Ngăn chặn gọi trùng lặp (kể cả khi React StrictMode remount trong môi trường dev)
-        if (processedTickets.has(ticketParam) || processingRef.current) {
-          return;
-        }
-
-        processedTickets.add(ticketParam);
-        processingRef.current = true;
-        setIsSsoSubmitting(true);
-
-        // Xóa vé khỏi thanh địa chỉ URL ngay lập tức để tránh F5/Back gửi lại vé đã dùng
-        searchParams.delete("ticket");
-        searchParams.delete("auto");
-        const cleanSearch = searchParams.toString();
-        const cleanUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : "");
-        window.history.replaceState({}, "", cleanUrl);
-
-        toast.info("Đang tự động xác thực vé SSO từ Cổng Rikkei LMS...");
-
-        ssoLogin(ticketParam)
-          .then((data) => {
-            toast.success(`Xác thực SSO thành công! Chào mừng ${data.user.fullName}`);
-            handleRedirectAfterLogin(data.user.role);
-          })
-          .catch(() => {
-            // Lỗi đã được Axios toast hiển thị, giữ nguyên vé để người dùng có thể bấm thử lại
-          })
-          .finally(() => {
-            setIsSsoSubmitting(false);
-            processingRef.current = false;
-          });
+    if (ticketParam && autoParam === "true") {
+      // Ngăn chặn gọi trùng lặp (kể cả khi React StrictMode remount trong môi trường dev)
+      if (processedTickets.has(ticketParam) || processingRef.current) {
+        return;
       }
+
+      processedTickets.add(ticketParam);
+      processingRef.current = true;
+
+      // Xóa vé khỏi thanh địa chỉ URL ngay lập tức để tránh F5/Back gửi lại vé đã dùng
+      searchParams.delete("ticket");
+      searchParams.delete("auto");
+      const cleanSearch = searchParams.toString();
+      const cleanUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : "");
+      window.history.replaceState({}, "", cleanUrl);
+
+      toast.info("Đang tự động xác thực vé SSO từ Cổng Rikkei LMS...");
+
+      ssoLogin(ticketParam)
+        .then((data) => {
+          toast.success(`Xác thực SSO thành công! Chào mừng ${data.user.fullName}`);
+          handleRedirectAfterLogin(data.user.role);
+        })
+        .catch(() => {
+          // Lỗi đã được Axios toast hiển thị, giữ nguyên vé để người dùng có thể bấm thử lại
+        })
+        .finally(() => {
+          setIsSsoSubmitting(false);
+          processingRef.current = false;
+        });
     }
   }, [location.search, handleRedirectAfterLogin, ssoLogin]);
 

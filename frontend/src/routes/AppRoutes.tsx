@@ -91,6 +91,7 @@ const AdminSettingsPage = lazy(() => import("../pages/admin/AdminSettingsPage").
 const AdminAuditLogsPage = lazy(() => import("../pages/admin/AdminAuditLogsPage").then(m => ({ default: m.AdminAuditLogsPage })));
 const AdminOverridesPage = lazy(() => import("../pages/admin/AdminOverridesPage").then(m => ({ default: m.AdminOverridesPage })));
 const AdminMonitoringPage = lazy(() => import("../pages/admin/AdminMonitoringPage").then(m => ({ default: m.AdminMonitoringPage })));
+const AdminDashboardPage = lazy(() => import("../pages/admin/AdminDashboardPage").then(m => ({ default: m.AdminDashboardPage })));
 
 // NT-12: Admin Management
 const AdminManagementPage = lazy(() => import("../pages/admin/AdminManagementPage").then(m => ({ default: m.AdminManagementPage })));
@@ -132,7 +133,7 @@ function RootRedirect() {
             return <Navigate to="/staff/companies" replace />;
 
         case "ADMIN":
-            return <Navigate to="/admin/skills" replace />;
+            return <Navigate to="/admin/dashboard" replace />;
 
         case "CANDIDATE":
         default:
@@ -506,16 +507,7 @@ export function AppRoutes() {
 
                             <Route
                                 path="/staff/unlock-contacts"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Mở khóa thông tin liên hệ PII"
-                                        description="Quy trình cán bộ phê duyệt mở khóa Email và Số điện thoại của ứng viên cho doanh nghiệp đối tác."
-                                        badge="Bảo vệ dữ liệu cá nhân"
-                                        moduleName="Cán bộ Tuyển sinh & Hướng nghiệp"
-                                        backPath="/staff/candidates"
-                                        icon="key"
-                                    />
-                                }
+                                element={<Navigate to="/staff/contact-requests" replace />}
                             />
 
                             <Route
@@ -566,6 +558,12 @@ export function AppRoutes() {
                                 <RoleGuard allowedRoles={["ADMIN"]} />
                             }
                         >
+                            {/* AD-01: Dashboard tổng quan quản trị */}
+                            <Route
+                                path="/admin/dashboard"
+                                element={<AdminDashboardPage />}
+                            />
+
                             {/* DG-01: Quản lý kỹ năng */}
                             <Route
                                 path="/admin/skills"

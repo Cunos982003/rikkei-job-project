@@ -31,7 +31,12 @@ const initialFormValues: CreateCompanyRequest = {
   description: "",
 };
 
-export function CreateCompanyModal({ isOpen, onClose, onSuccess }: CreateCompanyModalProps) {
+export function CreateCompanyModal(props: CreateCompanyModalProps) {
+  if (!props.isOpen) return null;
+  return <CreateCompanyModalContent {...props} />;
+}
+
+function CreateCompanyModalContent({ isOpen, onClose, onSuccess }: CreateCompanyModalProps) {
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState<CreateCompanyRequest>(initialFormValues);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -49,16 +54,6 @@ export function CreateCompanyModal({ isOpen, onClose, onSuccess }: CreateCompany
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [previewUrl]);
-
-  // Reset khi mở lại modal
-  useEffect(() => {
-    if (isOpen) {
-      setFormData(initialFormValues);
-      setErrors({});
-      setSelectedLogo(null);
-      setLogoError(null);
-    }
-  }, [isOpen]);
 
   const onLogoSelected = (file: File | undefined) => {
     if (!file) return;

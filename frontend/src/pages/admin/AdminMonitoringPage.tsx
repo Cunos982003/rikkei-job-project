@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/common/Button";
 
-type MonitoringTabKey = "dash-01" | "dash-04" | "vps-ops" | "loki" | "alerts";
+type MonitoringTabKey = "vps-ops" | "app-api" | "dash-01" | "dash-04" | "loki" | "alerts";
 
 interface MonitoringTab {
   key: MonitoringTabKey;
@@ -23,8 +23,20 @@ interface MonitoringTab {
 
 const MONITORING_TABS: MonitoringTab[] = [
   {
+    key: "vps-ops",
+    label: "VPS Overview",
+    path: "/d/rikkei-vps-ops",
+    icon: Server,
+  },
+  {
+    key: "app-api",
+    label: "Application & API",
+    path: "/d/rikkei-app-api",
+    icon: Activity,
+  },
+  {
     key: "dash-01",
-    label: "System Overview",
+    label: "Database & JVM",
     path: "/d/rikkei-system-overview",
     icon: BarChart3,
   },
@@ -33,12 +45,6 @@ const MONITORING_TABS: MonitoringTab[] = [
     label: "AI & Quota",
     path: "/d/rikkei-ai-quota",
     icon: Sparkles,
-  },
-  {
-    key: "vps-ops",
-    label: "VPS Operations & Alerts",
-    path: "/d/rikkei-vps-ops",
-    icon: Server,
   },
   {
     key: "loki",

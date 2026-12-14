@@ -14,7 +14,11 @@ import com.example.profileservice.repository.ProfileReviewRepository;
 import com.example.profileservice.service.ContactAccessService;
 import com.example.profileservice.service.ProfileQueryService;
 import com.example.profileservice.service.SkillProfileService;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -26,8 +30,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
-@RequiredArgsConstructor
 public class VisibilityService {
 
     private final CandidateProfileRepository profileRepo;
@@ -36,6 +40,35 @@ public class VisibilityService {
     private final SkillProfileService skillProfileService;
     private final ProfileQueryService profileQueryService;
     private final ContactAccessService contactAccessService;
+    private final MeterRegistry meterRegistry;
+
+    public VisibilityService(
+            CandidateProfileRepository profileRepo,
+            ProfileReviewRepository reviewRepo,
+            ProfileEditRepository profileEditRepo,
+            SkillProfileService skillProfileService,
+            ProfileQueryService profileQueryService,
+            ContactAccessService contactAccessService) {
+        this(profileRepo, reviewRepo, profileEditRepo, skillProfileService, profileQueryService, contactAccessService, null);
+    }
+
+    @Autowired
+    public VisibilityService(
+            CandidateProfileRepository profileRepo,
+            ProfileReviewRepository reviewRepo,
+            ProfileEditRepository profileEditRepo,
+            SkillProfileService skillProfileService,
+            ProfileQueryService profileQueryService,
+            ContactAccessService contactAccessService,
+            @Autowired(required = false) MeterRegistry meterRegistry) {
+        this.profileRepo = profileRepo;
+        this.reviewRepo = reviewRepo;
+        this.profileEditRepo = profileEditRepo;
+        this.skillProfileService = skillProfileService;
+        this.profileQueryService = profileQueryService;
+        this.contactAccessService = contactAccessService;
+        this.meterRegistry = meterRegistry;
+    }
 
     @Transactional
     public void submitForReview(UUID userId, boolean consent) {
@@ -46,16 +79,44 @@ public class VisibilityService {
 
     @Transactional
     public void approve(UUID userId, UUID actorId) {
-        CandidateProfile profile = requireProfileForUpdate(userId);
-        profile.approve(actorId);
-        profileRepo.save(profile);
+        recordReview("approved", userId, actorId, () -> {
+            CandidateProfile profile = requireProfileForUpdate(userId);
+            profile.approve(actorId);
+            profileRepo.save(profile);
+        });
     }
 
     @Transactional
     public void reject(UUID userId, UUID actorId, String reason) {
-        CandidateProfile profile = requireProfileForUpdate(userId);
-        profile.reject(actorId, reason);
-        profileRepo.save(profile);
+        recordReview("rejected", userId, actorId, () -> {
+            CandidateProfile profile = requireProfileForUpdate(userId);
+            profile.reject(actorId, reason);
+            profileRepo.save(profile);
+        });
+    }
+
+    private void recordReview(String result, UUID profileId, UUID staffUserId, Runnable action) {
+        Timer.Sample sample = meterRegistry != null ? Timer.start(meterRegistry) : null;
+        try {
+            action.run();
+            if (meterRegistry != null) {
+                Counter.builder("profile_review_total")
+                        .description("Tổng số lượt duyệt hồ sơ ứng viên")
+                        .tag("result", result)
+                        .register(meterRegistry)
+                        .increment();
+            }
+            log.info("Profile reviewed [result={}, staffUserId={}, profileId={}]",
+                    result, staffUserId, profileId);
+        } finally {
+            if (sample != null && meterRegistry != null) {
+                sample.stop(Timer.builder("profile_review_seconds")
+                        .description("Thời gian xử lý duyệt hồ sơ ứng viên")
+                        .tag("result", result)
+                        .publishPercentileHistogram(true)
+                        .register(meterRegistry));
+            }
+        }
     }
 
     @Transactional

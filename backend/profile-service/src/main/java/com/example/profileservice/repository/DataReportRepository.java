@@ -23,10 +23,11 @@ public interface DataReportRepository extends JpaRepository<DataReport, UUID> {
     Page<DataReport> findWithStatusFilter(@Param("status") String status, Pageable pageable);
 
     @Query("SELECT new com.example.profileservice.dto.DataReportAdminResponse(" +
-           "d.id, d.userId, e.id, e.title, e.source, " +
+           "d.id, d.userId, p.fullName, p.email, e.id, e.title, e.source, " +
            "s.code, s.name, s.group, " +
            "d.content, d.status, d.resolution, d.resolvedBy, d.resolvedAt, d.createdAt) " +
            "FROM DataReport d JOIN d.evidence e JOIN e.skill s " +
+           "LEFT JOIN CandidateProfile p ON p.userId = d.userId " +
            "WHERE (:status IS NULL OR d.status = :status) " +
            "ORDER BY d.createdAt DESC")
     Page<DataReportAdminResponse> findWithStatusFilterDto(@Param("status") String status, Pageable pageable);

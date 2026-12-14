@@ -1,6 +1,8 @@
 package com.example.recruitment_service.repository;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +36,17 @@ public interface RecruitmentRepository
 
     @Query("select r from Recruitment r where r.id = :id and r.user_id = :userId")
     Optional<Recruitment> findForUserById(@Param("id") UUID id, @Param("userId") UUID userId);
+
+    @Query("select r.status, count(r) from Recruitment r group by r.status")
+    List<Object[]> countGroupByStatus();
+
+    @Query("select count(r) from Recruitment r where r.status in :statuses and r.created_at <= :cutoff")
+    long countStaleByStatuses(
+            @Param("statuses") Collection<RecruitmentStatus> statuses,
+            @Param("cutoff") LocalDateTime cutoff);
+
+    @Query("select r from Recruitment r where r.created_at >= :since order by r.created_at asc")
+    List<Recruitment> findAllCreatedSince(@Param("since") LocalDateTime since);
 
     @Query("select case when count(r) > 0 then true else false end from Recruitment r "
             + "where r.job_id = :jobId and r.user_id = :userId and r.status <> :withdrawn")

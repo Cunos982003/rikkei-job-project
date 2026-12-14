@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, Suspense } from "react";
+import { useState, useCallback, Suspense } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader } from "@/components/common/Card";
@@ -26,21 +27,16 @@ function SkillProfileContent() {
   const isOwnProfile = !userId;
   const effectiveUserId = userId || user?.id;
   const { data, isLoading, error, refetch } = useSkillProfile(userId);
-  const [myReports, setMyReports] = useState<DataReport[]>([]);
+  const { data: myReports = [], refetch: refetchMyReports } = useQuery({
+    queryKey: ["candidate", "data-reports", "mine"],
+    queryFn: () => candidateDataReportApi.getMine().catch(() => [] as DataReport[]),
+    enabled: isOwnProfile,
+    staleTime: 30 * 1000,
+  });
 
   const loadMyReports = useCallback(async () => {
-    if (!isOwnProfile) return;
-    try {
-      const list = await candidateDataReportApi.getMine();
-      setMyReports(list || []);
-    } catch {
-      // Ignore silent load errors
-    }
-  }, [isOwnProfile]);
-
-  useEffect(() => {
-    void loadMyReports();
-  }, [loadMyReports]);
+    await refetchMyReports();
+  }, [refetchMyReports]);
 
   const reportsByEvidenceId = myReports.reduce<Record<string, DataReport>>((acc, report) => {
     if (report.evidenceId && !acc[report.evidenceId]) {

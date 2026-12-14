@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -152,13 +152,17 @@ export function StaffSyncPage() {
   const [selectedCandidateId, setSelectedCandidateId] = useState<string>(
     SAMPLE_CANDIDATES[0].id
   );
-  const [customUserId, setCustomUserId] = useState<string>(queryUserId);
-
-  useEffect(() => {
-    if (queryUserId) {
-      setCustomUserId(queryUserId);
-    }
-  }, [queryUserId]);
+  const [customUserIdOverride, setCustomUserIdOverride] = useState<{
+    base: string;
+    value: string;
+  } | null>(null);
+  const customUserId =
+    customUserIdOverride && customUserIdOverride.base === queryUserId
+      ? customUserIdOverride.value
+      : queryUserId;
+  const setCustomUserId = (value: string) => {
+    setCustomUserIdOverride({ base: queryUserId, value });
+  };
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [sourceFilter, setSourceFilter] = useState<string>("ALL");
   const [overrideModalRecord, setOverrideModalRecord] =

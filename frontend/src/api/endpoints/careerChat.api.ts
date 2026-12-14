@@ -1,5 +1,4 @@
-import axios from "axios";
-import { getAccessToken, getCurrentUserId, getCurrentUserRole } from "../client";
+import { api, buildDevIdentityHeaders, getAccessToken, handleUnauthorizedSession } from "../client";
 import type { ApiResponse } from "../types/api";
 
 export type ConversationMode = "CAREER" | "INTERVIEW";
@@ -41,62 +40,39 @@ export interface SendMessageResponse {
   quota: AiQuota;
 }
 
-const AI_CAREER_BASE = import.meta.env.VITE_AI_CAREER_BASE_URL || "/ai-career";
+const AI_CAREER_CONVERSATIONS_BASE = `${import.meta.env.VITE_AI_CAREER_BASE_URL || "/ai-career"}/me/conversations`;
 
-const chatAxios = axios.create({
-  baseURL: `${AI_CAREER_BASE}/me/conversations`,
+const CHAT_REQUEST_CONFIG = {
+  baseURL: AI_CAREER_CONVERSATIONS_BASE,
   timeout: 45000,
-  headers: {
-    "Content-Type": "application/json",
-  },
-});
-
-chatAxios.interceptors.request.use((config) => {
-  const token = getAccessToken();
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  const userId = getCurrentUserId();
-  if (userId) {
-    config.headers["X-User-Id"] = userId;
-  }
-  const role = getCurrentUserRole();
-  if (role) {
-    config.headers["X-User-Role"] = role;
-  }
-  return config;
-});
-
-chatAxios.interceptors.response.use(
-  (response) => response.data,
-  (error) => Promise.reject(error)
-);
+  silentError: true,
+} as const;
 
 export const careerChatApi = {
   listConversations: async (): Promise<ApiResponse<ConversationItem[]>> => {
-    return chatAxios.get("");
+    return api.get<ConversationItem[]>("", CHAT_REQUEST_CONFIG);
   },
 
   createConversation: async (
     payload: CreateConversationPayload
   ): Promise<ApiResponse<ConversationItem>> => {
-    return chatAxios.post("", payload);
+    return api.post<ConversationItem>("", payload, CHAT_REQUEST_CONFIG);
   },
 
   getMessages: async (
     conversationId: string
   ): Promise<ApiResponse<ChatMessageItem[]>> => {
-    return chatAxios.get(`/${conversationId}/messages`);
+    return api.get<ChatMessageItem[]>(`/${conversationId}/messages`, CHAT_REQUEST_CONFIG);
   },
 
   getQuota: async (): Promise<ApiResponse<AiQuota>> => {
-    return chatAxios.get("/quota");
+    return api.get<AiQuota>("/quota", CHAT_REQUEST_CONFIG);
   },
 
   deleteConversation: async (
     conversationId: string
   ): Promise<ApiResponse<void>> => {
-    return chatAxios.delete(`/${conversationId}`);
+    return api.delete<void>(`/${conversationId}`, CHAT_REQUEST_CONFIG);
   },
 
   streamMessage: async (
@@ -115,16 +91,13 @@ export const careerChatApi = {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
+      ...buildDevIdentityHeaders(),
     };
     const token = getAccessToken();
     if (token) headers.Authorization = `Bearer ${token}`;
-    const userId = getCurrentUserId();
-    if (userId) headers["X-User-Id"] = userId;
-    const role = getCurrentUserRole();
-    if (role) headers["X-User-Role"] = role;
 
     const response = await fetch(
-      `${AI_CAREER_BASE}/me/conversations/${conversationId}/messages`,
+      `${AI_CAREER_CONVERSATIONS_BASE}/${conversationId}/messages`,
       {
         method: "POST",
         headers,
@@ -135,6 +108,12 @@ export const careerChatApi = {
         signal,
       }
     );
+
+    if (response.status === 401) {
+      handleUnauthorizedSession();
+      handlers.onError("Phiên đăng nhập đã hết hạn hoặc chưa được xác thực.");
+      return;
+    }
 
     if (response.status === 429) {
       let msg = "Bạn đã hết lượt sử dụng AI hôm nay.";

@@ -65,17 +65,23 @@ export function AdminManagementPage() {
         initialTabParam && ["skills", "weights", "templates", "reports", "logs"].includes(initialTabParam)
             ? initialTabParam
             : "skills";
-    const [activeTab, setActiveTab] = useState<TabType>(validTab);
+    const [tabState, setTabState] = useState<{ param: TabType | null; tab: TabType }>({
+        param: validTab,
+        tab: validTab,
+    });
+    const normalizedParamTab: TabType | null =
+        initialTabParam && ["skills", "weights", "templates", "reports", "logs"].includes(initialTabParam)
+            ? initialTabParam
+            : null;
+    const activeTab =
+        tabState.param === normalizedParamTab ? tabState.tab : normalizedParamTab ?? "skills";
 
-    useEffect(() => {
-        if (initialTabParam && ["skills", "weights", "templates", "reports", "logs"].includes(initialTabParam)) {
-            setActiveTab(initialTabParam);
-        }
-    }, [initialTabParam]);
-
-    const handleTabChange = useCallback((tab: TabType) => {
-        setActiveTab(tab);
-    }, []);
+    const handleTabChange = useCallback(
+        (tab: TabType) => {
+            setTabState({ param: normalizedParamTab, tab });
+        },
+        [normalizedParamTab]
+    );
     const [loading, setLoading] = useState(false);
     const pageError = "";
 
@@ -83,7 +89,7 @@ export function AdminManagementPage() {
     // SKILLS STATE
     // =====================================
     const [skills, setSkills] = useState<AdminSkill[]>([]);
-    const [skillsLoading, setSkillsLoading] = useState(false);
+    const [skillsLoading, setSkillsLoading] = useState(true);
     const [showSkillModal, setShowSkillModal] = useState(false);
     const [editingSkill, setEditingSkill] = useState<AdminSkill | null>(null);
     const [skillForm, setSkillForm] = useState({ code: "", name: "", group: "" });
@@ -96,7 +102,7 @@ export function AdminManagementPage() {
     // WEIGHTS STATE
     // =====================================
     const [weights, setWeights] = useState<ScoreWeight[]>([]);
-    const [weightsLoading, setWeightsLoading] = useState(false);
+    const [weightsLoading, setWeightsLoading] = useState(true);
     const [weightInputs, setWeightInputs] = useState<Record<string, number>>({});
     const [weightErrors, setWeightErrors] = useState<Record<string, string>>({});
     const [weightsSaving, setWeightsSaving] = useState(false);
@@ -106,7 +112,7 @@ export function AdminManagementPage() {
     // TEMPLATES STATE
     // =====================================
     const [templates, setTemplates] = useState<EvaluationTemplate[]>([]);
-    const [templatesLoading, setTemplatesLoading] = useState(false);
+    const [templatesLoading, setTemplatesLoading] = useState(true);
     const [selectedTemplate, setSelectedTemplate] = useState<EvaluationTemplate | null>(null);
     const [showTemplateModal, setShowTemplateModal] = useState(false);
     const [editingTemplate, setEditingTemplate] = useState<EvaluationTemplate | null>(null);
@@ -128,7 +134,7 @@ export function AdminManagementPage() {
     // REPORTS STATE
     // =====================================
     const [reports, setReports] = useState<DataReport[]>([]);
-    const [reportsLoading, setReportsLoading] = useState(false);
+    const [reportsLoading, setReportsLoading] = useState(true);
     const [reportStatusFilter, setReportStatusFilter] = useState<string>("ALL");
     const [reportsPage, setReportsPage] = useState(1);
     const [reportsTotal, setReportsTotal] = useState(0);
@@ -175,7 +181,7 @@ export function AdminManagementPage() {
         setSkillsLoading(true);
         try {
             const data = await adminSkillApi.getAll(includeInactive);
-            setSkills(data);
+            setSkills(Array.isArray(data) ? data : []);
         } catch (error) {
             console.error("Load skills error:", error);
             toast.error("Không thể tải danh sách kỹ năng");
@@ -246,24 +252,30 @@ export function AdminManagementPage() {
     // =====================================
     // WEIGHTS FUNCTIONS
     // =====================================
+    const applyWeightsData = useCallback((data: ScoreWeight[]) => {
+        const safeWeights = Array.isArray(data) ? data : [];
+        setWeights(safeWeights);
+        const inputs: Record<string, number> = {};
+        safeWeights.forEach(w => {
+            inputs[w.source] = Number(w.weight) || 0;
+        });
+        setWeightInputs(inputs);
+        const sum = Object.values(inputs).reduce((a, b) => a + b, 0);
+        setWeightSum(sum);
+    }, []);
+
     const loadWeights = useCallback(async () => {
         setWeightsLoading(true);
         try {
             const data = await adminScoreWeightApi.getAll();
-            setWeights(data);
-            const inputs: Record<string, number> = {};
-            data.forEach(w => inputs[w.source] = w.weight);
-            setWeightInputs(inputs);
-            // Tính sum inline
-            const sum = Object.values(inputs).reduce((a, b) => a + b, 0);
-            setWeightSum(sum);
+            applyWeightsData(data);
         } catch (error) {
             console.error("Load weights error:", error);
             toast.error("Không thể tải trọng số");
         } finally {
             setWeightsLoading(false);
         }
-    }, []);
+    }, [applyWeightsData]);
 
     const handleWeightChange = (source: string, value: number) => {
         const clamped = Math.max(0, Math.min(100, value));
@@ -354,7 +366,7 @@ export function AdminManagementPage() {
         setTemplatesLoading(true);
         try {
             const data = await adminEvaluationTemplateApi.getAll();
-            setTemplates(data);
+            setTemplates(Array.isArray(data) ? data : []);
         } catch (error) {
             console.error("Load templates error:", error);
             toast.error("Không thể tải mẫu phiếu");
@@ -366,7 +378,9 @@ export function AdminManagementPage() {
     const loadTemplateDetail = useCallback(async (id: string) => {
         try {
             const data = await adminEvaluationTemplateApi.getById(id);
-            setSelectedTemplate(data);
+            if (data && data.id) {
+                setSelectedTemplate(data);
+            }
         } catch (error) {
             console.error("Load template detail error:", error);
             toast.error("Không thể tải chi tiết mẫu phiếu");
@@ -376,7 +390,7 @@ export function AdminManagementPage() {
     const loadAvailableSkills = useCallback(async () => {
         try {
             const data = await adminSkillApi.getAll(true);
-            setAvailableSkills(data.filter(s => s.active));
+            setAvailableSkills((Array.isArray(data) ? data : []).filter(s => s.active));
         } catch (error) {
             console.error("Load skills error:", error);
         }
@@ -522,22 +536,29 @@ export function AdminManagementPage() {
     // =====================================
     // REPORTS FUNCTIONS
     // =====================================
+    const applyReportsData = useCallback((data: DataReportsResponse, fallbackPage: number) => {
+        const items = Array.isArray(data?.items) ? data.items : [];
+        const total = data?.pagination?.totalElements ?? data?.total ?? items.length;
+        const currentPage = data?.pagination ? data.pagination.page + 1 : (data?.page ?? fallbackPage);
+        setReports(items);
+        setReportsTotal(total);
+        setReportsPage(currentPage);
+    }, []);
+
     const loadReports = useCallback(async (page = 1) => {
         setReportsLoading(true);
         try {
-            const params: any = { page, size: 20 };
+            const params: Record<string, unknown> = { page, size: 20 };
             if (reportStatusFilter !== "ALL") params.status = reportStatusFilter;
             const data: DataReportsResponse = await adminDataReportApi.getAll(params);
-            setReports(data.items);
-            setReportsTotal(data.total);
-            setReportsPage(data.page);
+            applyReportsData(data, page);
         } catch (error) {
             console.error("Load reports error:", error);
             toast.error("Không thể tải báo cáo");
         } finally {
             setReportsLoading(false);
         }
-    }, [reportStatusFilter]);
+    }, [reportStatusFilter, applyReportsData]);
 
     const handleResolveReport = async (report: DataReport) => {
         setShowReportDetail(report);
@@ -584,12 +605,19 @@ export function AdminManagementPage() {
     const loadLogs = useCallback(async (page = 1) => {
         setLogsLoading(true);
         try {
-            const params: any = { page, size: 20 };
-            Object.entries(logFilters).forEach(([k, v]) => { if (v) params[k] = v; });
+            const params: Record<string, unknown> = { page, size: 20 };
+            if (logFilters.entity.trim()) params.entity = logFilters.entity.trim();
+            if (logFilters.entityId.trim()) params.entityId = logFilters.entityId.trim();
+            if (logFilters.adminName.trim()) params.adminNameFilter = logFilters.adminName.trim();
+            if (logFilters.from) params.from = `${logFilters.from}T00:00:00Z`;
+            if (logFilters.to) params.to = `${logFilters.to}T23:59:59.999Z`;
             const data: ChangeLogsResponse = await adminChangeLogApi.getAll(params);
-            setLogs(data.items);
-            setLogsTotal(data.total);
-            setLogsPage(data.page);
+            const items = Array.isArray(data?.items) ? data.items : [];
+            const total = data?.pagination?.totalElements ?? data?.total ?? items.length;
+            const currentPage = data?.pagination ? data.pagination.page + 1 : (data?.page ?? page);
+            setLogs(items);
+            setLogsTotal(total);
+            setLogsPage(currentPage);
         } catch (error) {
             console.error("Load logs error:", error);
             toast.error("Không thể tải nhật ký");
@@ -601,12 +629,85 @@ export function AdminManagementPage() {
     // =====================================
     // INITIAL LOAD
     // =====================================
-    // Dùng [] deps để chỉ chạy 1 lần mount, tránh loop do useCallback recreate
-    useEffect(() => { loadSkills(true); }, []);
-    useEffect(() => { loadWeights(); }, []);
-    useEffect(() => { loadTemplates(); loadAvailableSkills(); }, []);
-    useEffect(() => { loadReports(1); }, []);
-    useEffect(() => { loadLogs(1); }, []);
+    useEffect(() => {
+        let active = true;
+        adminSkillApi
+            .getAll(true)
+            .then((data) => {
+                if (!active) return;
+                const safeSkills = Array.isArray(data) ? data : [];
+                setSkills(safeSkills);
+                setAvailableSkills(safeSkills.filter((s) => s.active));
+            })
+            .catch((error) => {
+                if (!active) return;
+                console.error("Load skills error:", error);
+                toast.error("Không thể tải danh sách kỹ năng");
+            })
+            .finally(() => {
+                if (active) setSkillsLoading(false);
+            });
+
+        adminScoreWeightApi
+            .getAll()
+            .then((data) => {
+                if (active) applyWeightsData(data);
+            })
+            .catch((error) => {
+                if (!active) return;
+                console.error("Load weights error:", error);
+                toast.error("Không thể tải trọng số");
+            })
+            .finally(() => {
+                if (active) setWeightsLoading(false);
+            });
+
+        adminEvaluationTemplateApi
+            .getAll()
+            .then((data) => {
+                if (active) setTemplates(Array.isArray(data) ? data : []);
+            })
+            .catch((error) => {
+                if (!active) return;
+                console.error("Load templates error:", error);
+                toast.error("Không thể tải mẫu phiếu");
+            })
+            .finally(() => {
+                if (active) setTemplatesLoading(false);
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [applyWeightsData]);
+
+    useEffect(() => {
+        let active = true;
+        const params: Record<string, unknown> = { page: 1, size: 20 };
+        if (reportStatusFilter !== "ALL") params.status = reportStatusFilter;
+        adminDataReportApi
+            .getAll(params)
+            .then((data) => {
+                if (active) applyReportsData(data, 1);
+            })
+            .catch((error) => {
+                if (!active) return;
+                console.error("Load reports error:", error);
+                toast.error("Không thể tải báo cáo");
+            })
+            .finally(() => {
+                if (active) setReportsLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [reportStatusFilter, applyReportsData]);
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            loadLogs(1);
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [loadLogs]);
 
     // =====================================
     // RENDER
@@ -698,7 +799,7 @@ export function AdminManagementPage() {
                                     className="w-40 rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
                                 >
                                     <option value="">Tất cả nhóm</option>
-                                    {Array.from(new Set(skills.map(s => s.group))).map(g => (
+                                    {Array.from(new Set((skills || []).map(s => s.group).filter(Boolean))).map(g => (
                                         <option key={g} value={g}>{g}</option>
                                     ))}
                                 </select>
@@ -731,13 +832,13 @@ export function AdminManagementPage() {
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {skills
+                                            {(skills || [])
                                                 .filter(s => {
                                                     const search = skillSearch.toLowerCase();
                                                     const matchesSearch = !search ||
-                                                        s.code.toLowerCase().includes(search) ||
-                                                        s.name.toLowerCase().includes(search) ||
-                                                        s.group.toLowerCase().includes(search);
+                                                        (s.code || "").toLowerCase().includes(search) ||
+                                                        (s.name || "").toLowerCase().includes(search) ||
+                                                        (s.group || "").toLowerCase().includes(search);
                                                     const matchesGroup = !skillGroupFilter || s.group === skillGroupFilter;
                                                     const matchesActive = !skillActiveFilter || String(s.active) === skillActiveFilter;
                                                     return matchesSearch && matchesGroup && matchesActive;
@@ -794,7 +895,7 @@ export function AdminManagementPage() {
                                 <CardContent>
                                     <div className="space-y-3">
                                         {VALID_SOURCES.map(source => {
-                                            const weight = weights.find(w => w.source === source);
+                                            const weight = (weights || []).find(w => w.source === source);
                                             const currentValue = weightInputs[source] ?? weight?.weight ?? 0;
                                             const error = weightErrors[source];
                                             return (
@@ -988,25 +1089,46 @@ export function AdminManagementPage() {
                                             {reports.map(report => (
                                                 <tr key={report.id} className="border-b border-border-subtle hover:bg-slate-50">
                                                     <td className="px-3 py-3">
-                                                        <div className="font-medium">{report.userId.slice(0, 8)}...</div>
+                                                        <div className="font-medium">
+                                                            {report.candidateName || `${report.userId.slice(0, 8)}...`}
+                                                        </div>
+                                                        {report.candidateEmail ? (
+                                                            <div className="text-xs text-muted">{report.candidateEmail}</div>
+                                                        ) : (
+                                                            <div className="text-xs text-muted">{report.userId.slice(0, 8)}...</div>
+                                                        )}
                                                     </td>
-                                                    <td className="px-3 py-3 text-muted">
-                                                        {report.evidence?.title || report.evidenceId.slice(0, 8)}...
+                                                    <td className="px-3 py-3">
+                                                        <div className="font-medium text-foreground">
+                                                            {report.evidenceTitle || report.evidence?.title || `${report.evidenceId.slice(0, 8)}...`}
+                                                        </div>
+                                                        {(report.skillName || report.evidenceSource) && (
+                                                            <div className="text-xs text-muted">
+                                                                {[report.skillName, report.evidenceSource].filter(Boolean).join(" • ")}
+                                                            </div>
+                                                        )}
                                                     </td>
-                                                    <td className="px-3 py-3 max-w-[250px] truncate">{report.content}</td>
+                                                    <td className="px-3 py-3 max-w-[280px]">
+                                                        <p className="line-clamp-2 text-sm">{report.content}</p>
+                                                    </td>
                                                     <td className="px-3 py-3">{getStatusBadge(report.status)}</td>
                                                     <td className="px-3 py-3 text-xs text-muted">{formatDateShort(report.createdAt)}</td>
                                                     <td className="px-3 py-3">
-                                                        {report.status === "OPEN" && (
+                                                        {report.status === "OPEN" ? (
                                                             <Button size="sm" variant="outline" onClick={() => handleResolveReport(report)} disabled={loading}>
                                                                 Xử lý
                                                             </Button>
-                                                        )}
-                                                        {report.status !== "OPEN" && (
-                                                            <span className="text-xs text-muted">
-                                                                {report.resolvedBy ? ` bởi ${report.resolvedBy.slice(0, 8)}` : ""}
-                                                                {report.resolvedAt && ` lúc ${formatDateShort(report.resolvedAt)}`}
-                                                            </span>
+                                                        ) : (
+                                                            <div className="space-y-1">
+                                                                <Button size="sm" variant="ghost" onClick={() => handleResolveReport(report)} disabled={loading}>
+                                                                    Chi tiết
+                                                                </Button>
+                                                                {report.resolvedAt && (
+                                                                    <div className="text-xs text-muted">
+                                                                        {formatDateShort(report.resolvedAt)}
+                                                                    </div>
+                                                                )}
+                                                            </div>
                                                         )}
                                                     </td>
                                                 </tr>
@@ -1327,63 +1449,114 @@ export function AdminManagementPage() {
             <Modal
                 isOpen={showReportDetail !== null}
                 onClose={() => setShowReportDetail(null)}
-                title="Xử lý báo cáo"
-                description={showReportDetail ? `${showReportDetail.content.slice(0, 100)}...` : ""}
+                title={showReportDetail?.status === "OPEN" ? "Xử lý báo cáo dữ liệu sai" : "Chi tiết báo cáo dữ liệu sai"}
                 closeOnOverlayClick={!loading}
                 footer={
-                    <>
-                        <Button variant="outline" onClick={() => setShowReportDetail(null)} disabled={loading}>
-                            Hủy
+                    showReportDetail?.status === "OPEN" ? (
+                        <>
+                            <Button variant="outline" onClick={() => setShowReportDetail(null)} disabled={loading}>
+                                Hủy
+                            </Button>
+                            <Button variant={resolveStatus === "REJECTED" ? "danger" : "primary"} onClick={handleConfirmResolve} isLoading={loading} disabled={loading}>
+                                {resolveStatus === "RESOLVED" ? "Đánh dấu đã giải quyết" : "Đánh dấu đã từ chối"}
+                            </Button>
+                        </>
+                    ) : (
+                        <Button variant="outline" onClick={() => setShowReportDetail(null)}>
+                            Đóng
                         </Button>
-                        <Button variant={resolveStatus === "REJECTED" ? "danger" : "primary"} onClick={handleConfirmResolve} isLoading={loading} disabled={loading}>
-                            {resolveStatus === "RESOLVED" ? "Đánh dấu đã giải quyết" : "Đánh dấu đã từ chối"}
-                        </Button>
-                    </>
+                    )
                 }
             >
-                <div className="space-y-4">
-                    <div>
-                        <label className="mb-2 block text-sm font-medium">Trạng thái</label>
-                        <div className="flex gap-3">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                    type="radio"
-                                    name="resolve-status"
-                                    value="RESOLVED"
-                                    checked={resolveStatus === "RESOLVED"}
-                                    onChange={() => setResolveStatus("RESOLVED")}
-                                    className="h-4 w-4 border-border text-primary focus:ring-primary"
-                                />
-                                <span>Đã giải quyết</span>
-                            </label>
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                    type="radio"
-                                    name="resolve-status"
-                                    value="REJECTED"
-                                    checked={resolveStatus === "REJECTED"}
-                                    onChange={() => setResolveStatus("REJECTED")}
-                                    className="h-4 w-4 border-border text-primary focus:ring-primary"
-                                />
-                                <span>Đã từ chối</span>
-                            </label>
+                {showReportDetail && (
+                    <div className="space-y-4">
+                        <div className="rounded-lg border border-border bg-slate-50 p-3 space-y-1.5 text-sm">
+                            <div>
+                                <span className="text-muted">Ứng viên: </span>
+                                <span className="font-medium">
+                                    {showReportDetail.candidateName || showReportDetail.userId}
+                                </span>
+                                {showReportDetail.candidateEmail && (
+                                    <span className="text-xs text-muted"> ({showReportDetail.candidateEmail})</span>
+                                )}
+                            </div>
+                            <div>
+                                <span className="text-muted">Bằng chứng: </span>
+                                <span className="font-medium">
+                                    {showReportDetail.evidenceTitle || showReportDetail.evidenceId}
+                                </span>
+                                {(showReportDetail.skillName || showReportDetail.evidenceSource) && (
+                                    <span className="text-xs text-muted">
+                                        {" "}— {[showReportDetail.skillName, showReportDetail.evidenceSource].filter(Boolean).join(" • ")}
+                                    </span>
+                                )}
+                            </div>
+                            <div>
+                                <span className="text-muted">Nội dung báo sai: </span>
+                                <p className="mt-1 whitespace-pre-wrap text-foreground">{showReportDetail.content}</p>
+                            </div>
                         </div>
+
+                        {showReportDetail.status === "OPEN" ? (
+                            <>
+                                <div>
+                                    <label className="mb-2 block text-sm font-medium">Trạng thái</label>
+                                    <div className="flex gap-3">
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="radio"
+                                                name="resolve-status"
+                                                value="RESOLVED"
+                                                checked={resolveStatus === "RESOLVED"}
+                                                onChange={() => setResolveStatus("RESOLVED")}
+                                                className="h-4 w-4 border-border text-primary focus:ring-primary"
+                                            />
+                                            <span>Đã giải quyết</span>
+                                        </label>
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="radio"
+                                                name="resolve-status"
+                                                value="REJECTED"
+                                                checked={resolveStatus === "REJECTED"}
+                                                onChange={() => setResolveStatus("REJECTED")}
+                                                className="h-4 w-4 border-border text-primary focus:ring-primary"
+                                            />
+                                            <span>Đã từ chối</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="mb-2 block text-sm font-medium">
+                                        Lý do {resolveStatus === "RESOLVED" ? "(bắt buộc)" : "(tùy chọn)"}
+                                    </label>
+                                    <textarea
+                                        value={resolveReason}
+                                        onChange={e => setResolveReason(e.target.value)}
+                                        rows={4}
+                                        maxLength={2000}
+                                        placeholder={resolveStatus === "RESOLVED" ? "Nhập lý do giải quyết..." : "Nhập lý do từ chối (tùy chọn)..."}
+                                        className="w-full rounded-lg border border-border bg-surface p-3 text-sm outline-none focus:border-primary"
+                                    />
+                                    <p className="mt-1 text-right text-xs text-muted">{resolveReason.length}/2000</p>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="rounded-lg border border-border p-3 space-y-1.5 text-sm">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-muted">Trạng thái:</span>
+                                    {getStatusBadge(showReportDetail.status)}
+                                </div>
+                                {showReportDetail.resolution && (
+                                    <div>
+                                        <span className="text-muted">Kết quả xử lý: </span>
+                                        <p className="mt-1 whitespace-pre-wrap text-foreground">{showReportDetail.resolution}</p>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
-                    <div>
-                        <label className="mb-2 block text-sm font-medium">
-                            Lý do {resolveStatus === "RESOLVED" ? "(bắt buộc)" : "(tùy chọn)"}
-                        </label>
-                        <textarea
-                            value={resolveReason}
-                            onChange={e => setResolveReason(e.target.value)}
-                            rows={4}
-                            maxLength={2000}
-                            placeholder={resolveStatus === "RESOLVED" ? "Nhập lý do giải quyết..." : "Nhập lý do từ chối (tùy chọn)..."}
-                            className="w-full rounded-lg border border-border bg-surface p-3 text-sm outline-none focus:border-primary"
-                        />
-                        <p className="mt-1 text-right text-xs text-muted">{resolveReason.length}/2000</p>
-                    </div>
-                </div>
+                )}
             </Modal>
         </div>
     );

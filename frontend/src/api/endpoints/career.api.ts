@@ -1,4 +1,5 @@
 import axios from "axios";
+import { api } from "../client";
 
 export interface SkillGap {
   skillName: string;
@@ -25,14 +26,15 @@ export async function fetchRecommendations(
   signal?: AbortSignal,
   diverse = true
 ) {
-  const response = await axios.get<JobRecommendation[] | { data?: JobRecommendation[] }>("/me/job-recommendations", {
+  const res = await api.get<JobRecommendation[] | { data?: JobRecommendation[] }>("/me/job-recommendations", {
     baseURL: import.meta.env.VITE_AI_CAREER_BASE_URL || "/ai-career",
     params: { limit, diverse },
     timeout: 15000,
-    headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+    headers: token ? { Accept: "application/json", Authorization: `Bearer ${token}` } : { Accept: "application/json" },
     signal,
+    silentError: true,
   });
-  const payload = response.data;
+  const payload = res.data;
   if (Array.isArray(payload)) {
     return payload;
   }
