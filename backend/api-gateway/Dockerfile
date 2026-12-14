@@ -5,7 +5,7 @@ RUN --mount=type=cache,target=/root/.gradle \
     set -eux; \
     sed -i 's/\r$//' gradlew; \
     chmod +x gradlew; \
-    ./gradlew --no-daemon clean bootJar -x test; \
+    (./gradlew --no-daemon clean bootJar -x test || (sleep 5 && ./gradlew --no-daemon --refresh-dependencies --info clean bootJar -x test)); \
     jar="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' | head -n 1)"; \
     test -n "$jar"; \
     cp "$jar" /workspace/app.jar; \
