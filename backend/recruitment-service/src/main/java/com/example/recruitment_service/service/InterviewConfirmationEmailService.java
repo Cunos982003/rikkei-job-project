@@ -19,13 +19,20 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
 /**
- * Sends 24h-prior interview attendance confirmation emails to candidates with HR Reply-To.
+ * Sends 24h-prior interview attendance confirmation emails to candidates with
+ * HR Reply-To.
  */
 @Service
 public class InterviewConfirmationEmailService {
     private static final Logger log = LoggerFactory.getLogger(InterviewConfirmationEmailService.class);
 
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
+    private com.example.recruitment_service.metrics.EmailMetrics emailMetrics;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEmailMetrics(com.example.recruitment_service.metrics.EmailMetrics emailMetrics) {
+        this.emailMetrics = emailMetrics;
+    }
 
     @Value("${app.mail.enabled:true}")
     private boolean emailEnabled = true;
@@ -52,15 +59,23 @@ public class InterviewConfirmationEmailService {
             String confirmUrl,
             String declineUrl) {
         if (!StringUtils.hasText(candidateEmail)) {
+            if (emailMetrics != null) {
+                emailMetrics.recordSkipped(
+                        com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_CONFIRMATION);
+            }
             log.warn("Skip interview confirmation email: missing candidate email");
             return false;
         }
 
         if (!emailEnabled || simulateLocal) {
+            if (emailMetrics != null) {
+                emailMetrics.recordSkipped(
+                        com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_CONFIRMATION);
+            }
             log.info(
                     "Simulated interview confirmation email to={} replyTo={} round={} confirmUrl={} declineUrl={}",
-                    candidateEmail,
-                    hrEmail,
+                    com.example.recruitment_service.metrics.EmailMetrics.maskEmail(candidateEmail),
+                    com.example.recruitment_service.metrics.EmailMetrics.maskEmail(hrEmail),
                     roundLabel,
                     confirmUrl,
                     declineUrl);
@@ -69,7 +84,12 @@ public class InterviewConfirmationEmailService {
 
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (mailSender == null) {
-            log.warn("JavaMailSender bean unavailable; skipping confirmation email to={}", candidateEmail);
+            if (emailMetrics != null) {
+                emailMetrics.recordSkipped(
+                        com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_CONFIRMATION);
+            }
+            log.warn("JavaMailSender bean unavailable; skipping confirmation email to={}",
+                    com.example.recruitment_service.metrics.EmailMetrics.maskEmail(candidateEmail));
             return false;
         }
 
@@ -104,11 +124,23 @@ public class InterviewConfirmationEmailService {
                     confirmUrl,
                     declineUrl), true);
 
-            mailSender.send(message);
-            log.info("Sent interview confirmation email to={} replyTo={} round={}", candidateEmail, hrEmail, roundLabel);
+            if (emailMetrics != null) {
+                emailMetrics.execute(
+                        com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_CONFIRMATION,
+                        () -> mailSender.send(message));
+            } else {
+                mailSender.send(message);
+            }
+            log.info("Sent interview confirmation email to={} replyTo={} round={}",
+                    com.example.recruitment_service.metrics.EmailMetrics.maskEmail(candidateEmail),
+                    com.example.recruitment_service.metrics.EmailMetrics.maskEmail(hrEmail),
+                    roundLabel);
             return true;
         } catch (MessagingException | MailException ex) {
-            log.error("Failed to send interview confirmation email to={}: {}", candidateEmail, ex.getMessage(), ex);
+            log.error("Failed to send interview confirmation email to={}: [{}] {}",
+                    com.example.recruitment_service.metrics.EmailMetrics.maskEmail(candidateEmail),
+                    ex.getClass().getSimpleName(),
+                    com.example.recruitment_service.metrics.EmailMetrics.sanitizeMessage(ex.getMessage()));
             return false;
         }
     }
@@ -155,17 +187,18 @@ public class InterviewConfirmationEmailService {
                     Email này được gửi thay mặt HR (%s). Nếu bạn cần trao đổi thêm, vui lòng nhấn Reply để phản hồi trực tiếp tới HR.
                   </p>
                 </div>
-                """.formatted(
-                safeName,
-                safeJob,
-                safeRound,
-                safeStart,
-                safeEnd,
-                safeHr,
-                safeDeadline,
-                safeConfirmUrl,
-                safeDeclineUrl,
-                safeDeadline,
-                safeHr);
+                """
+                .formatted(
+                        safeName,
+                        safeJob,
+                        safeRound,
+                        safeStart,
+                        safeEnd,
+                        safeHr,
+                        safeDeadline,
+                        safeConfirmUrl,
+                        safeDeclineUrl,
+                        safeDeadline,
+                        safeHr);
     }
 }

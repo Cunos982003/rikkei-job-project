@@ -2,10 +2,12 @@ package com.example.authservice.service;
 
 import com.example.authservice.exception.ErrorCode;
 import com.example.authservice.exception.SsoException;
+import com.example.authservice.metrics.EmailMetrics;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -22,6 +24,12 @@ public class SmtpEmailService implements EmailService {
     private final String resetUrl;
     private final boolean simulateLocal;
     private final boolean emailEnabled;
+    private EmailMetrics emailMetrics;
+
+    @Autowired(required = false)
+    public void setEmailMetrics(EmailMetrics emailMetrics) {
+        this.emailMetrics = emailMetrics;
+    }
 
     public SmtpEmailService(
         ObjectProvider<JavaMailSender> mailSenderProvider,
@@ -44,6 +52,9 @@ public class SmtpEmailService implements EmailService {
         log.info("[PASSWORD RESET] Yêu cầu đặt lại mật khẩu đã được khởi tạo cho tài khoản email.");
 
         if (simulateLocal || !emailEnabled) {
+            if (emailMetrics != null) {
+                emailMetrics.recordSkipped(EmailMetrics.EmailTemplate.PASSWORD_RESET);
+            }
             log.info("[DEV MOCK] Bypassing SMTP mail delivery (simulate-local={}, email-enabled={}).", simulateLocal, emailEnabled);
             return;
         }
@@ -68,7 +79,11 @@ public class SmtpEmailService implements EmailService {
 
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (mailSender == null) {
-            log.error("JavaMailSender is not configured. Cannot send password reset email to recipient {}", toEmail);
+            if (emailMetrics != null) {
+                emailMetrics.recordSkipped(EmailMetrics.EmailTemplate.PASSWORD_RESET);
+            }
+            log.error("JavaMailSender is not configured. Cannot send password reset email to recipient {}",
+                    EmailMetrics.maskEmail(toEmail));
             throw new SsoException(
                 ErrorCode.MAIL_DELIVERY_FAILED,
                 "Mail service is not configured. Please contact system administrator."
@@ -83,18 +98,27 @@ public class SmtpEmailService implements EmailService {
                 helper.setTo(toEmail);
                 helper.setSubject("Rikkei Jobs - Yêu cầu đặt lại mật khẩu");
                 helper.setText(textContent, htmlContent);
-                mailSender.send(mimeMessage);
+                if (emailMetrics != null) {
+                    emailMetrics.execute(EmailMetrics.EmailTemplate.PASSWORD_RESET, () -> mailSender.send(mimeMessage));
+                } else {
+                    mailSender.send(mimeMessage);
+                }
             } else {
                 SimpleMailMessage message = new SimpleMailMessage();
                 message.setFrom(fromEmail);
                 message.setTo(toEmail);
                 message.setSubject("Rikkei Jobs - Yêu cầu đặt lại mật khẩu");
                 message.setText(textContent);
-                mailSender.send(message);
+                if (emailMetrics != null) {
+                    emailMetrics.execute(EmailMetrics.EmailTemplate.PASSWORD_RESET, () -> mailSender.send(message));
+                } else {
+                    mailSender.send(message);
+                }
             }
-            log.info("Password reset email successfully sent to {}", toEmail);
+            log.info("Password reset email successfully sent to {}", EmailMetrics.maskEmail(toEmail));
         } catch (Exception ex) {
-            log.error("Failed to deliver password reset email via SMTP to {}: {}", toEmail, ex.getMessage());
+            log.error("Failed to deliver password reset email via SMTP to {}: [{}] {}",
+                    EmailMetrics.maskEmail(toEmail), ex.getClass().getSimpleName(), EmailMetrics.sanitizeMessage(ex.getMessage()));
             throw new SsoException(
                 ErrorCode.MAIL_DELIVERY_FAILED,
                 "Unable to deliver password reset email due to mail service error. Please try again later.",
