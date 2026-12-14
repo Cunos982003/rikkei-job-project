@@ -68,6 +68,9 @@ public class DN07IntegrationTest {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private io.micrometer.core.instrument.MeterRegistry meterRegistry;
+
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
@@ -401,5 +404,42 @@ public class DN07IntegrationTest {
 
         Job updatedExpiredDraft = jobRepository.findById(expiredDraft.getId()).orElseThrow();
         assertThat(updatedExpiredDraft.getStatus()).isEqualTo(JobStatus.DRAFT);
+    }
+
+    @Test
+    @DisplayName("i) Metrics vòng đời JD: gauge jd_pending_count khớp DB sau submit/approve/reject")
+    void i_lifecycleMetrics_gaugeMatchesPendingCountInDb() {
+        UserPrincipal hrPrincipal = UserPrincipal.of(UUID.randomUUID(), "hr@test.com", "HR Test", "ROLE_HR", companyAId);
+        UserPrincipal staffPrincipal = UserPrincipal.of(staffId, "staff@test.com", "Staff Officer", "ROLE_STAFF", null);
+
+        Job job1 = createJobWithStatus(companyAId, "Metric Submit Approve Job", JobStatus.DRAFT, LocalDate.now(clock).plusDays(5));
+        JobSkill skill1 = new JobSkill();
+        skill1.setJobId(job1.getId());
+        skill1.setSkillId(UUID.randomUUID().toString());
+        skill1.setSkillCode("JAVA");
+        skill1.setSkillName("Java");
+        skill1.setRequired(true);
+        skill1.setMinScore(70);
+        jobSkillRepository.save(skill1);
+
+        Job job2 = createJobWithStatus(companyAId, "Metric Submit Reject Job", JobStatus.DRAFT, LocalDate.now(clock).plusDays(5));
+        JobSkill skill2 = new JobSkill();
+        skill2.setJobId(job2.getId());
+        skill2.setSkillId(UUID.randomUUID().toString());
+        skill2.setSkillCode("SPRING");
+        skill2.setSkillName("Spring");
+        skill2.setRequired(true);
+        skill2.setMinScore(70);
+        jobSkillRepository.save(skill2);
+
+        jobService.submitJob(job1.getId(), hrPrincipal);
+        jobService.submitJob(job2.getId(), hrPrincipal);
+        assertThat(meterRegistry.get("jd_pending_count").gauge().value())
+                .isEqualTo((double) jobRepository.countByStatus(JobStatus.PENDING));
+
+        jobService.approveJob(job1.getId(), staffPrincipal);
+        jobService.rejectJob(job2.getId(), "Thiếu thông tin chi tiết", staffPrincipal);
+        assertThat(meterRegistry.get("jd_pending_count").gauge().value())
+                .isEqualTo((double) jobRepository.countByStatus(JobStatus.PENDING));
     }
 }

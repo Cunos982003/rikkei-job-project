@@ -44,4 +44,6 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
     List<UUID> findExpiredApprovedJobIds(@Param("today") LocalDate today);
 
     List<Job> findByIdIn(List<UUID> ids);
+
+    long countByStatus(JobStatus status);
 }
