@@ -666,6 +666,7 @@ export interface CV {
   publicToken: string;
   isPublic: boolean;
   pdfUrl?: string;
+  headerOverride?: ProfileHeader | null;
   createdAt: string;
   updatedAt: string;
   sections: CVSectionDto[];
@@ -683,6 +684,8 @@ export interface UpdateCVRequest {
   targetPosition?: string;
   template?: string;
   isPublic?: boolean;
+  headerOverride?: ProfileHeader;
+  clearHeaderOverride?: boolean;
 }
 
 export interface UpdateCVSectionRequest {
