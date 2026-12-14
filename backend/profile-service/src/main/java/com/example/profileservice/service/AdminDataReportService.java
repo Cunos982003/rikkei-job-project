@@ -1,8 +1,10 @@
 package com.example.profileservice.service;
 
 import com.example.profileservice.dto.DataReportAdminResponse;
+import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.DataReport;
 import com.example.profileservice.entity.SkillEvidence;
+import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.DataReportRepository;
 import com.example.profileservice.repository.SkillEvidenceRepository;
 import lombok.RequiredArgsConstructor;
@@ -23,35 +25,26 @@ public class AdminDataReportService {
 
     private final DataReportRepository dataReportRepository;
     private final SkillEvidenceRepository skillEvidenceRepository;
+    private final CandidateProfileRepository candidateProfileRepository;
     private final AdminChangeLogService changeLogService;
 
     public Page<DataReportAdminResponse> getReports(String status, Pageable pageable) {
         return dataReportRepository.findWithStatusFilterDto(status, pageable);
     }
 
-    public List<DataReport> getReportsByUser(UUID userId) {
-        return dataReportRepository.findByUserIdWithEvidence(userId);
+    @Transactional(readOnly = true)
+    public List<DataReportAdminResponse> getReportsByUser(UUID userId) {
+        CandidateProfile profile = candidateProfileRepository.findById(userId).orElse(null);
+        return dataReportRepository.findByUserIdWithEvidence(userId).stream()
+                .map(r -> toAdminResponse(r, profile))
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public List<DataReportAdminResponse> getMyReports(UUID userId) {
+        CandidateProfile profile = candidateProfileRepository.findById(userId).orElse(null);
         return dataReportRepository.findByUserIdWithEvidence(userId).stream()
-                .map(r -> new DataReportAdminResponse(
-                        r.getId(),
-                        r.getUserId(),
-                        r.getEvidence() != null ? r.getEvidence().getId() : null,
-                        r.getEvidence() != null ? r.getEvidence().getTitle() : null,
-                        r.getEvidence() != null ? r.getEvidence().getSource() : null,
-                        r.getEvidence() != null && r.getEvidence().getSkill() != null ? r.getEvidence().getSkill().getCode() : null,
-                        r.getEvidence() != null && r.getEvidence().getSkill() != null ? r.getEvidence().getSkill().getName() : null,
-                        r.getEvidence() != null && r.getEvidence().getSkill() != null ? r.getEvidence().getSkill().getGroup() : null,
-                        r.getContent(),
-                        r.getStatus(),
-                        r.getResolution(),
-                        r.getResolvedBy(),
-                        r.getResolvedAt(),
-                        r.getCreatedAt()
-                ))
+                .map(r -> toAdminResponse(r, profile))
                 .toList();
     }
 
@@ -60,7 +53,7 @@ public class AdminDataReportService {
     }
 
     @Transactional
-    public DataReport createReport(UUID userId, UUID evidenceId, String content) {
+    public DataReportAdminResponse createReport(UUID userId, UUID evidenceId, String content) {
         // Validate evidence exists
         SkillEvidence evidence = skillEvidenceRepository.findById(evidenceId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy bằng chứng"));
@@ -91,11 +84,13 @@ public class AdminDataReportService {
                 .createdAt(OffsetDateTime.now())
                 .build();
 
-        return dataReportRepository.save(report);
+        DataReport saved = dataReportRepository.save(report);
+        CandidateProfile profile = candidateProfileRepository.findById(userId).orElse(null);
+        return toAdminResponse(saved, profile);
     }
 
     @Transactional
-    public DataReport updateReportStatus(UUID reportId, String status, String resolution, UUID adminId) {
+    public DataReportAdminResponse updateReportStatus(UUID reportId, String status, String resolution, UUID adminId) {
         DataReport report = dataReportRepository.findByIdWithEvidence(reportId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy báo cáo"));
 
@@ -127,6 +122,28 @@ public class AdminDataReportService {
                 oldStatus, status,
                 String.format("Report %s: %s", reportId, resolution != null ? resolution : ""), adminId);
 
-        return saved;
+        CandidateProfile profile = candidateProfileRepository.findById(saved.getUserId()).orElse(null);
+        return toAdminResponse(saved, profile);
+    }
+
+    private DataReportAdminResponse toAdminResponse(DataReport r, CandidateProfile profile) {
+        return new DataReportAdminResponse(
+                r.getId(),
+                r.getUserId(),
+                profile != null ? profile.getFullName() : null,
+                profile != null ? profile.getEmail() : null,
+                r.getEvidence() != null ? r.getEvidence().getId() : null,
+                r.getEvidence() != null ? r.getEvidence().getTitle() : null,
+                r.getEvidence() != null ? r.getEvidence().getSource() : null,
+                r.getEvidence() != null && r.getEvidence().getSkill() != null ? r.getEvidence().getSkill().getCode() : null,
+                r.getEvidence() != null && r.getEvidence().getSkill() != null ? r.getEvidence().getSkill().getName() : null,
+                r.getEvidence() != null && r.getEvidence().getSkill() != null ? r.getEvidence().getSkill().getGroup() : null,
+                r.getContent(),
+                r.getStatus(),
+                r.getResolution(),
+                r.getResolvedBy(),
+                r.getResolvedAt(),
+                r.getCreatedAt()
+        );
     }
 }

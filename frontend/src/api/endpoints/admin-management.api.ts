@@ -112,6 +112,8 @@ export interface ChangeLogsResponse {
 export interface DataReport {
   id: string;
   userId: string;
+  candidateName?: string | null;
+  candidateEmail?: string | null;
   evidenceId: string;
   evidenceTitle?: string;
   evidenceSource?: string;
