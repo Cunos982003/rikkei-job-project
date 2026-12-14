@@ -103,6 +103,38 @@ public class EmailMetrics {
         }
     }
 
+    public void handleAfterCommitFailure(EmailTemplate template, Object contextId, Exception ex) {
+        if (template != null && registry != null) {
+            try {
+                Counter.builder("email_send_failed_total")
+                        .description("Tổng số lần gửi email thất bại sau commit theo template")
+                        .tag("template", template.name())
+                        .register(registry)
+                        .increment();
+            } catch (Exception metricEx) {
+                log.warn("Lỗi khi ghi nhận metric email_send_failed_total ({}): {}", template, metricEx.getMessage());
+            }
+        }
+        String traceId = resolveTraceId();
+        String exName = ex != null ? ex.getClass().getSimpleName() : "Exception";
+        String sanitized = ex != null ? sanitizeMessage(ex.getMessage()) : "";
+        log.error("Email {} thất bại sau commit: [{}] {} ref={} traceId={}",
+                template, exName, sanitized, contextId, traceId);
+    }
+
+    private String resolveTraceId() {
+        try {
+            io.opentelemetry.api.trace.SpanContext ctx = io.opentelemetry.api.trace.Span.current().getSpanContext();
+            if (ctx != null && ctx.isValid()) {
+                return ctx.getTraceId();
+            }
+        } catch (Exception ignored) {
+            // fallback to MDC
+        }
+        String mdcTraceId = org.slf4j.MDC.get("traceId");
+        return (mdcTraceId != null && !mdcTraceId.isBlank()) ? mdcTraceId : "n/a";
+    }
+
     private Timer.Sample startSample() {
         if (registry == null) {
             return null;

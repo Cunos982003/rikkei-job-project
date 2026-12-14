@@ -287,6 +287,38 @@ groups:
           severity: warning
           service: job-service
 
+      - uid: rikkei-alert-scheduler-stale
+        title: Scheduler không thành công quá 2 chu kỳ
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: max by (scheduler) (time() - scheduler_last_success_timestamp_seconds) > max by (scheduler) (2 * scheduler_expected_interval_seconds)
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "Scheduler {{ $labels.scheduler }} không thành công quá 2 chu kỳ"
+          description: "Scheduler {{ $labels.scheduler }} chưa cập nhật scheduler_last_success_timestamp_seconds quá 2 lần chu kỳ danh định."
+        labels:
+          severity: warning
+          service: recruitment-service
+
       - uid: rikkei-alert-audit-event-loss
         title: Audit Event Loss Detected (Published vs Persisted Mismatch)
         condition: C
