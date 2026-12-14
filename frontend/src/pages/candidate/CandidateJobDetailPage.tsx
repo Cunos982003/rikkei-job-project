@@ -16,14 +16,13 @@ import {
   Flag,
 } from "lucide-react";
 import { toast } from "sonner";
-import { evidenceApi } from "../../api/endpoints/evidence.api";
-import { Modal } from "../../components/common/Modal";
 import { jobsApi, type JobPostingItem } from "../../api/endpoints/jobs.api";
 import { candidateJobsApi } from "../../api/endpoints/candidateJobs.api";
 import { recruitmentApi } from "../../api/endpoints/recruitment.api";
 import { candidateKeys } from "../../api/queryKeys";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
+import { ViolationReportModal } from "../../components/common/ViolationReportModal";
 import { QuickCompetenceDrawer } from "./components/QuickCompetenceDrawer";
 import { ApplyJobModal } from "./components/ApplyJobModal";
 import { cn } from "../../utils/cn";
@@ -139,35 +138,11 @@ export function CandidateJobDetailPage() {
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(() => searchParams.get("analyze") === "true");
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
-  const [reportCategory, setReportCategory] = useState("MISLEADING_INFO");
-  const [reportReason, setReportReason] = useState("");
-  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
-
-  const handleSubmitViolationReport = async () => {
-    if (!job?.id || !reportReason.trim()) return;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(job.id)) {
-      toast.error("Chỉ hỗ trợ báo cáo tin tuyển dụng thực từ hệ thống.");
-      return;
-    }
-    try {
-      setIsSubmittingReport(true);
-      await evidenceApi.createViolationReport({
-        targetType: "JOB_POSTING",
-        targetId: job.id,
-        targetLabel: job.title,
-        category: reportCategory,
-        reason: reportReason.trim(),
-      });
-      toast.success("Đã gửi báo cáo vi phạm tới quản trị viên. Cảm ơn phản hồi của bạn!");
-      setIsReportModalOpen(false);
-      setReportReason("");
-    } catch {
-      toast.error("Không thể gửi báo cáo vi phạm lúc này.");
-    } finally {
-      setIsSubmittingReport(false);
-    }
-  };
+  const [reportTarget, setReportTarget] = useState<{
+    targetType: "JOB_POSTING" | "COMPANY";
+    targetId: string;
+    targetLabel: string;
+  } | null>(null);
 
   // 1. Lấy chi tiết công việc
   const { data: jobRes, isLoading, isError } = useQuery({
@@ -448,14 +423,38 @@ export function CandidateJobDetailPage() {
               <span>{isSaved ? "Đã lưu việc làm" : "Lưu việc làm"}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setIsReportModalOpen(true)}
-              className="p-2.5 rounded-xl border border-border bg-surface text-muted hover:text-rose-500 hover:border-rose-300 transition-all cursor-pointer flex items-center justify-center md:w-48 gap-2 text-xs font-semibold"
-            >
-              <Flag className="h-4 w-4" />
-              <span>Báo cáo vi phạm</span>
-            </button>
+            <div className="flex items-center md:w-48 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setReportTarget({
+                    targetType: "JOB_POSTING",
+                    targetId: job.id,
+                    targetLabel: job.title,
+                  })
+                }
+                className="flex-1 p-2.5 rounded-xl border border-border bg-surface text-muted hover:text-rose-500 hover:border-rose-300 transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs font-semibold"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                <span>Báo cáo tin</span>
+              </button>
+              {job.companyId && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReportTarget({
+                      targetType: "COMPANY",
+                      targetId: job.companyId,
+                      targetLabel: job.companyName,
+                    })
+                  }
+                  className="p-2.5 rounded-xl border border-border bg-surface text-muted hover:text-rose-500 hover:border-rose-300 transition-all cursor-pointer flex items-center justify-center text-xs font-semibold"
+                  title="Báo cáo doanh nghiệp vi phạm"
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -677,57 +676,16 @@ export function CandidateJobDetailPage() {
         onSubmit={(_jobId, coverLetter, cvId) => applyMutation.mutate({ coverLetter, cvId })}
       />
 
-      {/* 6. Modal Báo cáo vi phạm tin tuyển dụng */}
-      <Modal
-        isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
-        title="Báo cáo tin tuyển dụng vi phạm"
-        size="md"
-      >
-        <div className="space-y-4">
-          <p className="text-xs text-muted">
-            Phản ánh nếu tin tuyển dụng có dấu hiệu lừa đảo, sai sự thật hoặc vi phạm quy chế.
-          </p>
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-foreground">Phân loại vi phạm</label>
-            <select
-              value={reportCategory}
-              onChange={(e) => setReportCategory(e.target.value)}
-              className="w-full h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-            >
-              <option value="MISLEADING_INFO">Thông tin lương / mô tả sai sự thật</option>
-              <option value="SCAM">Có dấu hiệu lừa đảo / thu phí</option>
-              <option value="SPAM">Tin rác / đăng trùng lặp</option>
-              <option value="OTHER">Vi phạm khác</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-foreground">
-              Chi tiết vi phạm <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              rows={4}
-              value={reportReason}
-              onChange={(e) => setReportReason(e.target.value)}
-              placeholder="Mô tả cụ thể nội dung vi phạm..."
-              className="w-full rounded-lg border border-border bg-background p-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setIsReportModalOpen(false)}>
-              Hủy
-            </Button>
-            <Button
-              variant="danger"
-              isLoading={isSubmittingReport}
-              disabled={!reportReason.trim()}
-              onClick={() => void handleSubmitViolationReport()}
-            >
-              Gửi báo cáo
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      {/* 6. Modal Báo cáo vi phạm (Tin tuyển dụng / Doanh nghiệp) */}
+      {reportTarget && (
+        <ViolationReportModal
+          isOpen={Boolean(reportTarget)}
+          onClose={() => setReportTarget(null)}
+          targetType={reportTarget.targetType}
+          targetId={reportTarget.targetId}
+          targetLabel={reportTarget.targetLabel}
+        />
+      )}
     </div>
   );
 }
