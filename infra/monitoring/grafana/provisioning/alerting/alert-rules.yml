@@ -381,7 +381,7 @@ groups:
         labels:
           severity: critical
 
-      - uid: rikkei-alert-gateway-rate-limit-fail-open
+      - uid: rikkei-alert-gw-rate-fail-open
         title: Gateway Rate-Limit Fail-Open Active
         condition: C
         data:
