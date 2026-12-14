@@ -47,22 +47,23 @@ export interface RecruitmentReport {
 }
 
 // API functions
-import { api } from "../client";
+import { api, axiosInstance } from "../client";
+import type { ApiResponse } from "../types/api";
 
 export const reportApi = {
     // Lấy báo cáo tuyển dụng
     getRecruitmentReport: async (
         _params: RecruitmentReportParams
-    ): Promise<{ data: RecruitmentReport }> => {
-        const response = await api.get("/reports/recruitment", { params: _params });
+    ): Promise<ApiResponse<RecruitmentReport>> => {
+        const response = await api.get<RecruitmentReport>("/reports/recruitment", { params: _params });
         return response;
     },
 
-    // Xuất báo cáo Excel
+    // Xuất báo cáo Excel - use axiosInstance directly to avoid response interceptor wrapping blob
     exportRecruitmentReport: async (
         _params: RecruitmentReportParams
     ): Promise<Blob> => {
-        const response = await api.get("/reports/recruitment/export", {
+        const response = await axiosInstance.get("/reports/recruitment/export", {
             params: _params,
             responseType: "blob",
         });
