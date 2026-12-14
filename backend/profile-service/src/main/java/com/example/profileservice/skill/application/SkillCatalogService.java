@@ -18,7 +18,7 @@ public class SkillCatalogService {
     private final SkillRepository skillRepository;
 
     public List<SkillCatalogResponse> getSkills(String group, String q) {
-        List<Skill> skills = skillRepository.findAll();
+        List<Skill> skills = skillRepository.findByActiveTrue();
         return skills.stream()
                 .filter(s -> group == null || group.isBlank() || 
                         (s.getGroup() != null && s.getGroup().equalsIgnoreCase(group.trim())))

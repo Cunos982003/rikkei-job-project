@@ -139,7 +139,7 @@ export function CandidateSavedJobsPage() {
 
   // 4. Mutation Nộp đơn ứng tuyển nhanh từ danh sách đã lưu
   const applyMutation = useMutation({
-    mutationFn: ({ coverLetter, cvId }: { coverLetter: string; cvId?: string }) => {
+    mutationFn: ({ coverLetter, cvId }: { coverLetter: string; cvId: string }) => {
       if (!applyingJob) throw new Error("Chưa chọn việc làm");
       return recruitmentApi.applyJob(applyingJob.id, { cvId, coverLetter: coverLetter || undefined });
     },

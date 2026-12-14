@@ -192,7 +192,13 @@ export function RecommendationLimitForm() {
   )
 }
 
-export function RecommendationCard({ item }: { item: JobRecommendation }) {
+export function RecommendationCard({
+  item,
+  showAiExplanation = true,
+}: {
+  item: JobRecommendation
+  showAiExplanation?: boolean
+}) {
   const missing = item.missingRequiredSkills.length
   const jobTitle = item.jobTitle || 'Cơ hội việc làm'
 
@@ -215,16 +221,19 @@ export function RecommendationCard({ item }: { item: JobRecommendation }) {
                 <Badge variant="warning"><AlertCircle size={12} /> Thiếu {missing} kỹ năng bắt buộc</Badge>
               )}
             </div>
-            <p className="mt-1 text-xs text-slate-400">
-              {item.companyName && <span className="font-medium text-slate-600">{item.companyName} • </span>}
-              Mã vị trí: {item.jobId}
-            </p>
-            <div className="mt-3 max-w-3xl space-y-1.5">
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-medium text-primary">
-                <Sparkles size={11} /> Do AI tạo
-              </span>
-              <p className="text-sm leading-6 text-slate-600">{item.explanation}</p>
-            </div>
+            {item.companyName && (
+              <p className="mt-1 text-xs font-medium text-slate-600">
+                {item.companyName}
+              </p>
+            )}
+            {showAiExplanation && item.explanation && (
+              <div className="mt-3 max-w-3xl space-y-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-medium text-primary">
+                  <Sparkles size={11} /> Do AI tạo
+                </span>
+                <p className="text-sm leading-6 text-slate-600">{item.explanation}</p>
+              </div>
+            )}
             <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-400">
               <span className="inline-flex items-center gap-1.5"><Clock3 size={13} /> Cập nhật {formatDate(item.createdAt)}</span>
               {item.skillGaps.length > 0 && (
@@ -257,18 +266,30 @@ export function RecommendationCard({ item }: { item: JobRecommendation }) {
   )
 }
 
-export function RecommendationList({ items }: { items: JobRecommendation[] }) {
+export function RecommendationList({
+  items,
+  showAiExplanation = true,
+}: {
+  items: JobRecommendation[]
+  showAiExplanation?: boolean
+}) {
   if (!items.length) {
     return (
       <Card>
         <CardContent className="py-12 text-center">
           <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-slate-100 text-slate-400"><Search size={20} /></div>
           <p className="mt-4 text-sm font-semibold text-slate-800">Không tìm thấy kết quả</p>
-          <p className="mt-1 text-xs text-slate-500">Thử một từ khóa khác để tìm trong mã vị trí, kỹ năng hoặc giải thích.</p>
+          <p className="mt-1 text-xs text-slate-500">Thử một từ khóa khác để tìm theo tên vị trí, công ty, kỹ năng hoặc giải thích.</p>
         </CardContent>
       </Card>
     )
   }
 
-  return <div className="space-y-3">{items.map((item) => <RecommendationCard key={item.jobId} item={item} />)}</div>
+  return (
+    <div className="space-y-3">
+      {items.map((item) => (
+        <RecommendationCard key={item.jobId} item={item} showAiExplanation={showAiExplanation} />
+      ))}
+    </div>
+  )
 }

@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   FileCheck,
   Compass,
+  Flag,
 } from "lucide-react";
 import { toast } from "sonner";
 import { jobsApi, type JobPostingItem } from "../../api/endpoints/jobs.api";
@@ -21,6 +22,7 @@ import { recruitmentApi } from "../../api/endpoints/recruitment.api";
 import { candidateKeys } from "../../api/queryKeys";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
+import { ViolationReportModal } from "../../components/common/ViolationReportModal";
 import { QuickCompetenceDrawer } from "./components/QuickCompetenceDrawer";
 import { ApplyJobModal } from "./components/ApplyJobModal";
 import { cn } from "../../utils/cn";
@@ -136,6 +138,11 @@ export function CandidateJobDetailPage() {
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(() => searchParams.get("analyze") === "true");
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<{
+    targetType: "JOB_POSTING" | "COMPANY";
+    targetId: string;
+    targetLabel: string;
+  } | null>(null);
 
   // 1. Lấy chi tiết công việc
   const { data: jobRes, isLoading, isError } = useQuery({
@@ -228,7 +235,7 @@ export function CandidateJobDetailPage() {
 
   // 6. Nộp đơn ứng tuyển
   const applyMutation = useMutation({
-    mutationFn: ({ coverLetter, cvId }: { coverLetter: string; cvId?: string }) => {
+    mutationFn: ({ coverLetter, cvId }: { coverLetter: string; cvId: string }) => {
       if (!job) throw new Error("Chưa chọn việc làm");
       return recruitmentApi.applyJob(job.id, { cvId, coverLetter: coverLetter || undefined });
     },
@@ -415,6 +422,39 @@ export function CandidateJobDetailPage() {
               <Heart className={cn("h-4 w-4", isSaved ? "fill-rose-600" : "")} />
               <span>{isSaved ? "Đã lưu việc làm" : "Lưu việc làm"}</span>
             </button>
+
+            <div className="flex items-center md:w-48 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setReportTarget({
+                    targetType: "JOB_POSTING",
+                    targetId: job.id,
+                    targetLabel: job.title,
+                  })
+                }
+                className="flex-1 p-2.5 rounded-xl border border-border bg-surface text-muted hover:text-rose-500 hover:border-rose-300 transition-all cursor-pointer flex items-center justify-center gap-1.5 text-xs font-semibold"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                <span>Báo cáo tin</span>
+              </button>
+              {job.companyId && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReportTarget({
+                      targetType: "COMPANY",
+                      targetId: job.companyId,
+                      targetLabel: job.companyName,
+                    })
+                  }
+                  className="p-2.5 rounded-xl border border-border bg-surface text-muted hover:text-rose-500 hover:border-rose-300 transition-all cursor-pointer flex items-center justify-center text-xs font-semibold"
+                  title="Báo cáo doanh nghiệp vi phạm"
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -635,6 +675,17 @@ export function CandidateJobDetailPage() {
         onClose={() => setIsApplyModalOpen(false)}
         onSubmit={(_jobId, coverLetter, cvId) => applyMutation.mutate({ coverLetter, cvId })}
       />
+
+      {/* 6. Modal Báo cáo vi phạm (Tin tuyển dụng / Doanh nghiệp) */}
+      {reportTarget && (
+        <ViolationReportModal
+          isOpen={Boolean(reportTarget)}
+          onClose={() => setReportTarget(null)}
+          targetType={reportTarget.targetType}
+          targetId={reportTarget.targetId}
+          targetLabel={reportTarget.targetLabel}
+        />
+      )}
     </div>
   );
 }

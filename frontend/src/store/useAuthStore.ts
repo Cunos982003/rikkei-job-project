@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { setAccessToken, setCurrentUserId, clearAuthSession, registerUnauthorizedHandler } from "../api/client";
+import { syncMonitoringUserContext } from "../lib/monitoring";
 import { authApi, type Role, type UserProfile, type AuthResponseData } from "../api/endpoints/auth.api";
 import { queryClient } from "../lib/queryClient";
 
@@ -65,6 +66,7 @@ export const useAuthStore = create<AuthState>()(
 
           setAccessToken(token);
           setCurrentUserId(user.id);
+          syncMonitoringUserContext(user);
           set({
             user,
             accessToken: token,
@@ -92,6 +94,7 @@ export const useAuthStore = create<AuthState>()(
 
           setAccessToken(token);
           setCurrentUserId(user.id);
+          syncMonitoringUserContext(user);
           set({
             user,
             accessToken: token,
@@ -111,6 +114,7 @@ export const useAuthStore = create<AuthState>()(
           const res = await authApi.getMe();
           const user = normalizeUser(res.data);
           setCurrentUserId(user.id);
+          syncMonitoringUserContext(user);
           set({ user, isAuthenticated: true });
         } catch {
           // Lỗi 401 được interceptor xử lý tự động
@@ -120,6 +124,7 @@ export const useAuthStore = create<AuthState>()(
       logout: () => {
         // Xóa sạch toàn bộ token, session, user ID, cached headers và TanStack Query cache
         clearAuthSession();
+        syncMonitoringUserContext(null);
         queryClient.clear();
         set({
           user: null,
@@ -165,6 +170,9 @@ export const useAuthStore = create<AuthState>()(
         }
         if (state?.user?.id) {
           setCurrentUserId(state.user.id);
+        }
+        if (state?.user) {
+          syncMonitoringUserContext(state.user);
         }
       },
     }

@@ -91,8 +91,44 @@ spring:
             - id: auth
               uri: ${GATEWAY_AUTH_URL:http://localhost:8081}
               predicates:
-                - Path=/api/v1/auth/**,/auth/**
+                - Path=/api/v1/auth/**,/auth/**,/api/v1/admin/users,/api/v1/admin/users/**,/api/v1/admin/settings,/api/v1/admin/settings/**
               filters: *cors-response-filters
+            - id: audit-admin-direct
+              uri: ${GATEWAY_AUDIT_URL:http://localhost:8088}
+              predicates:
+                - Path=/api/v1/admin/audit-logs,/api/v1/admin/audit-logs/**
+              filters:
+                - RewritePath=/api/v1/admin/audit-logs(?<segment>/?.*), /logs${segment}
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
+            - id: evidence-admin-direct
+              uri: ${GATEWAY_EVIDENCE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/evidence-disputes,/api/v1/evidence-disputes/**
+              filters:
+                - RewritePath=/api/v1/evidence-disputes(?<segment>/?.*), /reports${segment}
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
+            - id: evidence-violations-direct
+              uri: ${GATEWAY_EVIDENCE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/admin/overrides,/api/v1/admin/overrides/**
+              filters:
+                - RewritePath=/api/v1/admin/overrides(?<segment>/?.*), /violations${segment}
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
             - id: ai-conversations-direct
               uri: ${GATEWAY_AI_URL:http://localhost:8090}
               predicates:
@@ -122,6 +158,28 @@ spring:
               uri: ${GATEWAY_PROFILE_URL:http://localhost:8082}
               predicates:
                 - Path=/api/v1/profiles/**,/api/v1/files/**,/api/v1/candidates,/api/v1/candidates/**,/api/v1/candidate-directory/**,/api/v1/staff/profile-reviews,/api/v1/staff/profiles/**,/api/v1/staff/contact-requests,/api/v1/staff/contact-requests/**,/api/v1/staff/contact-access-logs,/api/v1/me/contact-access-logs,/api/v1/staff/sync/**,/api/v1/staff/sync-runs,/api/v1/staff/external-records/**,/staff/sync/**,/staff/sync-runs,/staff/external-records/**,/me/**
+              filters: *cors-response-filters
+            - id: profile-admin
+              uri: ${GATEWAY_PROFILE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/admin/skills/**,/api/v1/admin/score-weights/**,/api/v1/admin/evaluation-templates/**,/api/v1/admin/change-logs/**,/api/v1/admin/data-reports/**,/api/v1/admin/profiles/**,/api/v1/admin/evidences/**,/api/v1/me/data-reports/**
+              filters: *cors-response-filters
+            - id: profile-admin-short
+              uri: ${GATEWAY_PROFILE_URL:http://localhost:8082}
+              predicates:
+                - Path=/admin/skills/**,/admin/score-weights/**,/admin/evaluation-templates/**,/admin/change-logs/**,/admin/data-reports/**,/admin/profiles/**,/admin/evidences/**,/me/data-reports/**
+              filters:
+                - PrefixPath=/api/v1
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Expose-Headers
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
+            - id: recruitment-admin-dashboard
+              uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/v1/admin/dashboard,/api/v1/admin/dashboard/**,/admin/dashboard,/admin/dashboard/**
               filters: *cors-response-filters
             - id: recruitment
               uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
@@ -186,7 +244,7 @@ app:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
   gateway:
     allowed-origins: ${GATEWAY_ALLOWED_ORIGINS:http://localhost:5173}
-    rate-limit-per-minute: ${GATEWAY_RATE_LIMIT_PER_MINUTE:60}
+    rate-limit-per-minute: ${GATEWAY_RATE_LIMIT_PER_MINUTE:300}
     rate-limit-fail-open: ${GATEWAY_RATE_LIMIT_FAIL_OPEN:true}
     auth-fallback-rate-limit-per-minute: ${GATEWAY_AUTH_FALLBACK_RATE_LIMIT_PER_MINUTE:10}
 

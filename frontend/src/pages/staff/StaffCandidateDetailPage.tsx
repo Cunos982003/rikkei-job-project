@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -83,6 +83,15 @@ export function StaffCandidateDetailPage() {
 
   const profile: StaffPreviewProfile | undefined = previewResponse;
 
+  const navTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current !== null) {
+        window.clearTimeout(navTimerRef.current);
+      }
+    };
+  }, []);
+
   // Mutations
   const approveMutation = useMutation({
     mutationFn: (userId: string) => profileApi.approveProfile(userId),
@@ -92,10 +101,11 @@ export function StaffCandidateDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["staff", "profile-reviews"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "preview-profile", userId] });
       // Auto-advance to next candidate
+      if (navTimerRef.current !== null) window.clearTimeout(navTimerRef.current);
       if (nextCandidate) {
-        setTimeout(() => navigate(`/staff/candidates/${nextCandidate.userId}`), 500);
+        navTimerRef.current = window.setTimeout(() => navigate(`/staff/candidates/${nextCandidate.userId}`), 500);
       } else {
-        setTimeout(() => navigate("/staff/candidates"), 500);
+        navTimerRef.current = window.setTimeout(() => navigate("/staff/candidates"), 500);
       }
     },
     onError: (err) => {
@@ -113,10 +123,11 @@ export function StaffCandidateDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["staff", "profile-reviews"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "preview-profile", userId] });
       // Auto-advance to next candidate
+      if (navTimerRef.current !== null) window.clearTimeout(navTimerRef.current);
       if (nextCandidate) {
-        setTimeout(() => navigate(`/staff/candidates/${nextCandidate.userId}`), 500);
+        navTimerRef.current = window.setTimeout(() => navigate(`/staff/candidates/${nextCandidate.userId}`), 500);
       } else {
-        setTimeout(() => navigate("/staff/candidates"), 500);
+        navTimerRef.current = window.setTimeout(() => navigate("/staff/candidates"), 500);
       }
     },
     onError: (err) => {

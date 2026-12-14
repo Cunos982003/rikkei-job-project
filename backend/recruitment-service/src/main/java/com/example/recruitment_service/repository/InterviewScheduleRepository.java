@@ -146,6 +146,9 @@ public interface InterviewScheduleRepository extends JpaRepository<InterviewSche
 
     Optional<InterviewSchedule> findByConfirmationTokenHash(String confirmationTokenHash);
 
+    @Query("SELECT s.status, COUNT(s) FROM InterviewSchedule s GROUP BY s.status")
+    List<Object[]> countGroupByStatus();
+
     @Query("""
             SELECT s FROM InterviewSchedule s
             JOIN FETCH s.slot sl

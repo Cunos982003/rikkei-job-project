@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useState, useEffect } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   RefreshCw,
@@ -147,10 +147,18 @@ function resolveRunCounts(run: SyncRun) {
 
 export function StaffSyncPage() {
   const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const queryUserId = searchParams.get("userId")?.trim() || "";
   const [selectedCandidateId, setSelectedCandidateId] = useState<string>(
     SAMPLE_CANDIDATES[0].id
   );
-  const [customUserId, setCustomUserId] = useState<string>("");
+  const [customUserId, setCustomUserId] = useState<string>(queryUserId);
+
+  useEffect(() => {
+    if (queryUserId) {
+      setCustomUserId(queryUserId);
+    }
+  }, [queryUserId]);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [sourceFilter, setSourceFilter] = useState<string>("ALL");
   const [overrideModalRecord, setOverrideModalRecord] =

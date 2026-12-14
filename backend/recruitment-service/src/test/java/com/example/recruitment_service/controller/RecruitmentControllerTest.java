@@ -109,18 +109,8 @@ class RecruitmentControllerTest {
     }
 
     @Test
-    void allowsCandidateApplyAliasWithoutCvId() throws Exception {
+    void rejectsCandidateApplyAliasWithoutCvId() throws Exception {
         UUID jobId = UUID.randomUUID();
-        when(recruitmentService.recruit(eq(jobId), any(), any(), anyString(), anyString(), anyString()))
-                .thenReturn(new RecruitmentSummary(
-                        RECRUITMENT_ID,
-                        jobId,
-                        null,
-                        "/recruitments/" + RECRUITMENT_ID + "/cv-snapshot",
-                        null,
-                        RecruitmentStatus.SUBMITTED,
-                        LocalDateTime.now(),
-                        LocalDateTime.now()));
 
         mockMvc.perform(post("/api/v1/jobs/{id}/apply", jobId)
                         .header(HttpHeaders.AUTHORIZATION, bearer(USER_ID, "CANDIDATE", null, "candidate@example.test"))
@@ -128,9 +118,9 @@ class RecruitmentControllerTest {
                         .header("X-User-Role", "CANDIDATE")
                         .contentType("application/json")
                         .content("{}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.status").value("SUBMITTED"));
+                .andExpect(status().isBadRequest());
+
+        verify(recruitmentService, never()).recruit(eq(jobId), any(), any(), anyString(), anyString(), anyString());
     }
 
     private RecruitmentReviewDetails reviewDetails() {

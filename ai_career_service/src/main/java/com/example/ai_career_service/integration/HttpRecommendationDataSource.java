@@ -14,6 +14,7 @@ import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.ParameterizedTypeReference;
@@ -46,8 +47,11 @@ public class HttpRecommendationDataSource implements RecommendationDataSource {
             @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
             @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl,
             @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
-        this.profileClient = RestClient.builder().requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(profileServiceUrl).build();
-        this.jobClient = RestClient.builder().requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(jobServiceUrl).build();
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(3000);
+        factory.setReadTimeout(8000);
+        this.profileClient = RestClient.builder().requestFactory(factory).requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(profileServiceUrl).build();
+        this.jobClient = RestClient.builder().requestFactory(factory).requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(jobServiceUrl).build();
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 

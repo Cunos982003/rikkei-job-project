@@ -1,5 +1,5 @@
 import axios from "axios";
-import { getAccessToken, getCurrentUserId, getCurrentUserRole } from "../client";
+import { getAccessToken, getCurrentUserId, getCurrentUserRole, handleUnauthorizedSession } from "../client";
 import type { ApiResponse } from "../types/api";
 
 export type AiProviderType = "mock" | "openai" | "gemini" | "claude";
@@ -113,7 +113,12 @@ adminAiAxios.interceptors.request.use((config) => {
 
 adminAiAxios.interceptors.response.use(
   (response) => response.data,
-  (error) => Promise.reject(error)
+  (error) => {
+    if (error?.response?.status === 401) {
+      handleUnauthorizedSession();
+    }
+    return Promise.reject(error);
+  }
 );
 
 export const adminAiApi = {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Send, Briefcase, Building2, FileText, CheckCircle2, User, AlertCircle } from "lucide-react";
@@ -13,7 +13,7 @@ interface ApplyJobModalProps {
   job: JobPostingItem | null;
   isSubmitting: boolean;
   onClose: () => void;
-  onSubmit: (jobId: string, coverLetter: string, cvId?: string) => void;
+  onSubmit: (jobId: string, coverLetter: string, cvId: string) => void;
 }
 
 interface ApplyJobModalContentProps {
@@ -21,7 +21,7 @@ interface ApplyJobModalContentProps {
   job: JobPostingItem;
   isSubmitting: boolean;
   onClose: () => void;
-  onSubmit: (jobId: string, coverLetter: string, cvId?: string) => void;
+  onSubmit: (jobId: string, coverLetter: string, cvId: string) => void;
 }
 
 const ApplyJobModalContent: React.FC<ApplyJobModalContentProps> = ({
@@ -46,17 +46,12 @@ const ApplyJobModalContent: React.FC<ApplyJobModalContentProps> = ({
     return Array.isArray(raw) ? raw : [];
   }, [cvsRes]);
 
-  const readyCvs = useMemo(() => cvs.filter((cv) => Boolean(cv.pdfUrl)), [cvs]);
-
-  useEffect(() => {
-    if (!selectedCvId && readyCvs.length > 0) {
-      setSelectedCvId(readyCvs[0].id);
-    }
-  }, [readyCvs, selectedCvId]);
+  const activeCvId = cvs.some((cv) => cv.id === selectedCvId) ? selectedCvId : (cvs[0]?.id ?? "");
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSubmit(job.id, coverLetter.trim(), selectedCvId || undefined);
+    if (!activeCvId) return;
+    onSubmit(job.id, coverLetter.trim(), activeCvId);
   };
 
   return (
@@ -81,6 +76,7 @@ const ApplyJobModalContent: React.FC<ApplyJobModalContentProps> = ({
             variant="primary"
             size="sm"
             isLoading={isSubmitting}
+            disabled={isSubmitting || !activeCvId}
             onClick={handleSubmit}
             leftIcon={<Send className="h-4 w-4" />}
             type="button"
@@ -151,14 +147,15 @@ const ApplyJobModalContent: React.FC<ApplyJobModalContentProps> = ({
           </div>
           {isLoadingCvs ? (
             <div className="text-xs text-muted py-2">Đang tải danh sách CV...</div>
-          ) : readyCvs.length > 0 ? (
+          ) : cvs.length > 0 ? (
             <select
               id="apply-cv-select"
-              value={selectedCvId}
+              value={activeCvId}
+              disabled={isSubmitting}
               onChange={(e) => setSelectedCvId(e.target.value)}
               className="w-full border border-border rounded-xl px-3 py-2 text-xs text-foreground bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
             >
-              {readyCvs.map((cv) => (
+              {cvs.map((cv) => (
                 <option key={cv.id} value={cv.id}>
                   {cv.title}
                   {cv.targetPosition ? ` — ${cv.targetPosition}` : ""}
@@ -169,11 +166,11 @@ const ApplyJobModalContent: React.FC<ApplyJobModalContentProps> = ({
             <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-start gap-2">
               <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600" />
               <span>
-                Bạn chưa có CV nào đã xuất PDF. Hệ thống sẽ dùng bản tóm tắt hồ sơ mặc định, hoặc bạn có thể vào{" "}
+                Bạn chưa có CV nào. Hãy tạo CV trong mục{" "}
                 <Link to="/candidate/cv" onClick={onClose} className="font-semibold underline">
                   CV của tôi
                 </Link>{" "}
-                để tạo &amp; xuất PDF trước khi nộp.
+                trước khi ứng tuyển.
               </span>
             </div>
           )}

@@ -55,20 +55,20 @@ export interface EvaluationDetailResponse {
 export const evaluationApi = {
     // API lấy danh sách khung tiêu chí (dùng cho Mentor nhập phiếu DG-04)
     getTemplates: async (position?: string, context?: string) => {
-        const res = await api.get<{ data: EvaluationTemplateResponse[] }>('/evaluation-templates', { params: { position, context } });
-        return res.data.data;
+        const res = await api.get<EvaluationTemplateResponse[]>('/evaluation-templates', { params: { position, context } });
+        return res.data ?? [];
     },
 
     // API tạo phiếu mới (Nháp)
     createEvaluation: async (data: CreateEvaluationRequest) => {
-        const res = await api.post<{ data: EvaluationDetailResponse }>('/evaluations', data);
-        return res.data.data;
+        const res = await api.post<EvaluationDetailResponse>('/evaluations', data);
+        return res.data;
     },
 
     // API cập nhật phiếu (chỉ khi DRAFT)
     updateEvaluation: async (id: string, data: UpdateEvaluationRequest) => {
-        const res = await api.put<{ data: EvaluationDetailResponse }>(`/evaluations/${id}`, data);
-        return res.data.data;
+        const res = await api.put<EvaluationDetailResponse>(`/evaluations/${id}`, data);
+        return res.data;
     },
 
     // API gửi phiếu
@@ -78,7 +78,7 @@ export const evaluationApi = {
 
     // API lấy danh sách phiếu đánh giá của ứng viên (hiển thị trong hồ sơ)
     getProfileEvaluations: async (userId: string) => {
-        const res = await api.get<{ data: EvaluationDetailResponse[] }>(`/profiles/${userId}/evaluations`);
-        return res.data.data;
+        const res = await api.get<EvaluationDetailResponse[]>(`/profiles/${userId}/evaluations`);
+        return res.data ?? [];
     }
 };

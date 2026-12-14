@@ -22,7 +22,10 @@ import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
-import { buildShareableMeetUrl } from "@/features/interview-room/meetLinkUtils";
+import {
+  buildShareableMeetUrl,
+  MEET_ROOM_RETURN_MESSAGE,
+} from "@/features/interview-room/meetLinkUtils";
 import {
   interviewsApi,
   type CandidateInterviewItem,
@@ -69,6 +72,18 @@ export function CandidateInterviewsPage() {
     }, 60000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    const handleMeetReturn = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === MEET_ROOM_RETURN_MESSAGE) {
+        void queryClient.invalidateQueries({ queryKey: candidateKeys.interviews.all() });
+        void queryClient.invalidateQueries({ queryKey: ["me", "interviews"] });
+      }
+    };
+    window.addEventListener("message", handleMeetReturn);
+    return () => window.removeEventListener("message", handleMeetReturn);
+  }, [queryClient]);
 
   const { data: res, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: candidateKeys.interviews.list(user?.id),

@@ -3,6 +3,7 @@ package com.example.recruitment_service.security;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -12,6 +13,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
@@ -34,6 +36,7 @@ public class SecurityConfig {
                                 "/ws/interviews/**")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/interviews/*/recording").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/recruitment/applications/check").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/interviews/confirmation").permitAll()
                         .requestMatchers("/error").permitAll()
 
@@ -63,7 +66,12 @@ public class SecurityConfig {
                                 "/api/v1/me/employment-records")
                         .hasRole("CANDIDATE")
                         .requestMatchers(HttpMethod.GET, "/api/v1/staff/recruitments", "/api/v1/staff/applications")
-                        .hasRole("STAFF")
+                        .hasAnyRole("STAFF", "ADMIN")
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/admin/dashboard/**",
+                                "/admin/dashboard/**")
+                        .hasRole("ADMIN")
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/recruitments/*/cv-snapshot",
@@ -75,7 +83,7 @@ public class SecurityConfig {
                                 "/api/v1/applications/*",
                                 "/api/v1/jobs/*/board",
                                 "/api/v1/rounds/*/slots")
-                        .hasAnyRole("HR", "STAFF")
+                        .hasAnyRole("HR", "STAFF", "ADMIN")
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/companies/me/interviews",

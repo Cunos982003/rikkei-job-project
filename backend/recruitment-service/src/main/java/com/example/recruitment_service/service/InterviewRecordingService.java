@@ -73,11 +73,12 @@ public class InterviewRecordingService {
     private final String ffmpegPath;
     private final Clock clock;
     private final boolean asyncFinalize;
-    private final ExecutorService mergeExecutor = Executors.newFixedThreadPool(2, runnable -> {
-        Thread t = new Thread(runnable, "interview-recording-merge");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService mergeExecutor = io.opentelemetry.context.Context.taskWrapping(
+            Executors.newFixedThreadPool(2, runnable -> {
+                Thread t = new Thread(runnable, "interview-recording-merge");
+                t.setDaemon(true);
+                return t;
+            }));
 
     @Autowired
     public InterviewRecordingService(

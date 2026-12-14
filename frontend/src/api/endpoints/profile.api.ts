@@ -66,6 +66,7 @@ export interface UploadPortfolioMediaResponse {
 }
 
 export interface SkillEvidenceItem {
+  id: string;
   source: string;
   sourceRef?: string;
   title: string;

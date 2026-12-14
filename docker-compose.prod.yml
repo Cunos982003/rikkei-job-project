@@ -21,7 +21,9 @@ services:
     image: redis:7-alpine
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.prod}
-    command: [ "sh", "-c", "exec redis-server --requirepass \"$${REDIS_PASSWORD}\"" ]
+    command: [ "sh", "-c", "exec redis-server --requirepass \"$${REDIS_PASSWORD}\" --appendonly yes" ]
+    volumes:
+      - redis-data:/data
     healthcheck:
       test: [ "CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_PASSWORD}\" redis-cli ping | grep -q PONG" ]
       interval: 5s
@@ -34,6 +36,7 @@ services:
     pull_policy: always
     environment:
       PORT: ${GATEWAY_PORT:-8080}
+      JAVA_TOOL_OPTIONS: ${GATEWAY_JAVA_OPTS:--Xms64m -Xmx256m}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
@@ -49,6 +52,8 @@ services:
       GATEWAY_LEARNING_URL: ${GATEWAY_LEARNING_URL:-http://learning-service:8089}
       GATEWAY_AI_URL: ${GATEWAY_AI_URL:-http://ai-career-service:8090}
       GATEWAY_NOTIFICATION_URL: ${GATEWAY_NOTIFICATION_URL:-http://notification-service:8087}
+      GATEWAY_AUDIT_URL: ${GATEWAY_AUDIT_URL:-http://audit-service:8088}
+      GATEWAY_EVIDENCE_URL: ${GATEWAY_EVIDENCE_URL:-http://evidence-service:8083}
     depends_on:
       redis:
         condition: service_healthy
@@ -66,6 +71,10 @@ services:
         condition: service_healthy
       notification-service:
         condition: service_healthy
+      audit-service:
+        condition: service_healthy
+      evidence-service:
+        condition: service_healthy
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1" ]
       start_period: 60s
@@ -73,12 +82,17 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
   auth-service:
     image: ghcr.io/cunos982003/rikkei-job-project-auth-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
       SERVER_PORT: ${AUTH_PORT:-8081}
+      JAVA_TOOL_OPTIONS: ${AUTH_JAVA_OPTS:--Xms64m -Xmx256m}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
@@ -87,6 +101,10 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.prod}
       JWT_EXPIRATION_SECONDS: ${JWT_EXPIRATION_SECONDS:-28800}
       LMS_BASE_URL: ${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
@@ -106,6 +124,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       mailpit:
         condition: service_started
     healthcheck:
@@ -115,11 +135,16 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
   profile-service:
     image: ghcr.io/cunos982003/rikkei-job-project-profile-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
+      JAVA_TOOL_OPTIONS: ${PROFILE_JAVA_OPTS:--Xms64m -Xmx256m}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
@@ -132,6 +157,7 @@ services:
       APP_LMS_BASE_URL: ${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}
       APP_LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
       INTEGRATIONS_PM_BASE_URL: ${INTEGRATIONS_PM_BASE_URL:?Set INTEGRATIONS_PM_BASE_URL in .env.prod}
+      APP_SYNC_NIGHTLY_ENABLED: ${APP_SYNC_NIGHTLY_ENABLED:-false}
       SPRING_MAIL_HOST: ${SMTP_HOST:-mailpit}
       SPRING_MAIL_PORT: ${SMTP_PORT:-1025}
       SPRING_MAIL_USERNAME: ${SMTP_USERNAME:-}
@@ -140,7 +166,10 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: ${SMTP_STARTTLS:-false}
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS:-false}
       MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM in .env.prod}
-      APP_PUBLIC_BASE_URL: ${FRONTEND_BASE_URL:-https://app.example.test}
+      AUTH_SERVICE_BASE_URL: ${AUTH_SERVICE_BASE_URL:-http://auth-service:8081}
+      JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
+      RECRUITMENT_SERVICE_URL: ${RECRUITMENT_SERVICE_URL:-http://recruitment-service:8086}
+      APP_PUBLIC_BASE_URL: ${FRONTEND_BASE_URL:-${PUBLIC_BASE_URL:-https://app.example.test}}
       APP_UPLOAD_DIR: ${APP_UPLOAD_DIR:-/app/uploads}
       MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
       SPRING_FLYWAY_ENABLED: "true"
@@ -156,11 +185,16 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
   job-service:
     image: ghcr.io/cunos982003/rikkei-job-project-job-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
+      JAVA_TOOL_OPTIONS: ${JOB_JAVA_OPTS:--Xms64m -Xmx256m}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
@@ -169,6 +203,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       APP_JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
+      APP_INTERNAL_SERVICE_KEY: ${APP_INTERNAL_SERVICE_KEY:-${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}}
       MAIL_HOST: ${SMTP_HOST:-mailpit}
       MAIL_PORT: ${SMTP_PORT:-1025}
       MAIL_USERNAME: ${SMTP_USERNAME:-}
@@ -178,10 +214,12 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: ${SMTP_AUTH:-true}
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: ${SMTP_STARTTLS:-true}
       MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
-      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
+      SPRING_FLYWAY_ENABLED: "true"
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:?Set APP_CORS_ALLOWED_ORIGINS in .env.prod}
       AUTH_BASE_URL: ${AUTH_BASE_URL:-http://auth-service:8081}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
+      RECRUITMENT_SERVICE_URL: ${RECRUITMENT_SERVICE_URL:-http://recruitment-service:8086}
     volumes:
       - job-uploads:/app/uploads/logos
     depends_on:
@@ -198,12 +236,17 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
   recruitment-service:
     image: ghcr.io/cunos982003/rikkei-job-project-recruitment-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
       SERVER_PORT: ${RECRUITMENT_PORT:-8086}
+      JAVA_TOOL_OPTIONS: ${RECRUITMENT_JAVA_OPTS:--Xms128m -Xmx512m}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
@@ -212,18 +255,19 @@ services:
       RECRUITMENT_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
-      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
+      SPRING_FLYWAY_ENABLED: "true"
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
       AI_CAREER_SERVICE_URL: ${AI_CAREER_SERVICE_URL:-http://ai-career-service:8090}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
-      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-https://app.example.test}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-${PUBLIC_BASE_URL:-https://app.example.test}}
       MEET_MODE: ${MEET_MODE:-internal}
       INTERVIEW_STUN_URLS: ${INTERVIEW_STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
       INTERVIEW_TURN_URLS: ${INTERVIEW_TURN_URLS:-}
       INTERVIEW_TURN_USERNAME: ${INTERVIEW_TURN_USERNAME:-}
       INTERVIEW_TURN_CREDENTIAL: ${INTERVIEW_TURN_CREDENTIAL:-}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      PM_SERVICE_KEY: ${PM_SERVICE_KEY:-${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -268,6 +312,7 @@ services:
     pull_policy: always
     environment:
       SERVER_PORT: "8087"
+      JAVA_TOOL_OPTIONS: ${NOTIFICATION_JAVA_OPTS:--Xms64m -Xmx192m}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
@@ -276,6 +321,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
       SPRING_FLYWAY_ENABLED: "true"
     depends_on:
       postgres:
@@ -287,12 +333,17 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 384M
 
   learning-service:
     image: ghcr.io/cunos982003/rikkei-job-project-learning-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
       SERVER_PORT: ${LEARNING_PORT:-8089}
+      JAVA_TOOL_OPTIONS: ${LEARNING_JAVA_OPTS:--Xms64m -Xmx256m}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
@@ -300,9 +351,12 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
       JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
-      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
+      MOCK_SERVER_URL: ${MOCK_SERVER_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}
+      LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
+      SPRING_FLYWAY_ENABLED: "true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -317,11 +371,76 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  audit-service:
+    image: ghcr.io/cunos982003/rikkei-job-project-audit-service:${IMAGE_TAG:-latest}
+    pull_policy: always
+    environment:
+      JAVA_TOOL_OPTIONS: ${AUDIT_JAVA_OPTS:--Xms64m -Xmx192m}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+      AUDIT_DATABASE_URL: ${AUDIT_DATABASE_URL:-jdbc:postgresql://postgres:5432/audit_db}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      SPRING_FLYWAY_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:8088/actuator/health || exit 1" ]
+      start_period: 60s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  evidence-service:
+    image: ghcr.io/cunos982003/rikkei-job-project-evidence-service:${IMAGE_TAG:-latest}
+    pull_policy: always
+    environment:
+      JAVA_TOOL_OPTIONS: ${EVIDENCE_JAVA_OPTS:--Xms64m -Xmx192m}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+      EVIDENCE_DATABASE_URL: ${EVIDENCE_DATABASE_URL:-jdbc:postgresql://postgres:5432/evidence_db}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+      AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
+      JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      SPRING_FLYWAY_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      audit-service:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:8083/actuator/health || exit 1" ]
+      start_period: 60s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 384M
 
   ai-career-service:
     image: ghcr.io/cunos982003/rikkei-job-project-ai-career-service:${IMAGE_TAG:-latest}
     pull_policy: always
     environment:
+      JAVA_TOOL_OPTIONS: ${AI_CAREER_JAVA_OPTS:--Xms64m -Xmx256m}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT:-http://tempo:4318/v1/traces}
       AI_DATABASE_URL: ${AI_DATABASE_URL:-jdbc:postgresql://postgres:5432/ai_db}
@@ -346,7 +465,7 @@ services:
       AI_CLAUDE_MODEL: ${AI_CLAUDE_MODEL:-claude-3-5-haiku-latest}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
       JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
-      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
+      SPRING_FLYWAY_ENABLED: "true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -357,6 +476,10 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
   frontend:
     image: ghcr.io/cunos982003/rikkei-job-project-frontend:${IMAGE_TAG:-latest}
@@ -373,8 +496,8 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
     restart: unless-stopped
 
   postgres-exporter:
@@ -486,6 +609,9 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_SECURITY_COOKIE_SAMESITE: "none"
+      GF_SECURITY_COOKIE_SECURE: "true"
     volumes:
       - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana-data:/var/lib/grafana
@@ -507,11 +633,16 @@ services:
       - --listening-port=${TURN_PORT:-3478}
       - --min-port=${TURN_MIN_PORT:-49152}
       - --max-port=${TURN_MAX_PORT:-49252}
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
       - --no-cli
     restart: unless-stopped
 
 volumes:
   pgdata:
+  redis-data:
   profile-uploads:
   job-uploads:
   recruitment-uploads:

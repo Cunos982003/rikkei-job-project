@@ -40,6 +40,7 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import { AIDraftCompareModal } from "../../components/cv/AIDraftCompareModal";
 import { TopCVTemplate } from "../../components/cv/TopCVTemplate";
+import { CVAvatarEditor } from "../../components/cv/CVAvatarEditor";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { Modal } from "../../components/common/Modal";
 import { fetchRecommendations } from "../../api/endpoints/career.api";
@@ -561,7 +562,7 @@ export function CandidateCVPage() {
     queryKey: candidateKeys.profile.detail(user?.id),
     queryFn: () => profileApi.getMyProfile(),
     enabled: Boolean(user?.id && (activeTab === "editor" || activeTab === "preview")),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
   });
 
   const accessToken = useAuthStore((state) => state.accessToken);
@@ -1002,17 +1003,46 @@ export function CandidateCVPage() {
     mutationFn: ({ cvId }: { cvId: string; filename: string }) =>
       downloadPrivatePdf(cvId, { baseUrl: window.location.origin }),
     onSuccess: (response, variables) => {
+      // The response is ApiResponse<Blob> where data is the actual blob
+      // due to axios interceptor wrapping the blob response
       const blob = response.data;
-      if (blob) {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = variables.filename;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-        toast.success("Đã tải file PDF!");
+      if (blob && blob instanceof Blob) {
+        // Validate that the blob is a PDF by checking magic bytes
+        if (blob.size > 0) {
+          // Check first few bytes for PDF signature (%PDF)
+          const reader = new FileReader();
+          reader.onload = () => {
+            const uint8Array = new Uint8Array(reader.result as ArrayBuffer);
+            const isPdf = uint8Array.length >= 4 &&
+              uint8Array[0] === 0x25 && // %
+              uint8Array[1] === 0x50 && // P
+              uint8Array[2] === 0x44 && // D
+              uint8Array[3] === 0x46;   // F
+
+            if (!isPdf) {
+              console.error("Downloaded file is not a valid PDF. First bytes:",
+                Array.from(uint8Array.slice(0, 8)).map(b => b.toString(16).padStart(2, '0')).join(' '));
+              toast.error("File tải về không phải PDF hợp lệ. Vui lòng thử lại.");
+              return;
+            }
+
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = variables.filename;
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+            toast.success("Đã tải file PDF!");
+          };
+          reader.readAsArrayBuffer(blob.slice(0, 8));
+        } else {
+          toast.error("File PDF rỗng. Vui lòng thử lại.");
+        }
+      } else {
+        console.error("Unexpected response format:", response);
+        toast.error("Phản hồi từ máy chủ không đúng định dạng. Vui lòng thử lại.");
       }
     },
     onError: (error: { response?: { data?: { message?: string } } }) => {
@@ -1078,6 +1108,15 @@ export function CandidateCVPage() {
     setCvForm({ title: "", targetPosition: "", template: "RIKKEI_STANDARD", isPublic: false });
     setErrors({});
     setActiveTab("list");
+  };
+
+  const handleAvatarChange = () => {
+    // Invalidate queries to refresh avatar from profile
+    queryClient.invalidateQueries({ queryKey: candidateKeys.profile.detail(user?.id) });
+    const cvId = editingCV?.id || selectedCVForPreview?.id;
+    if (cvId) {
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.preview(cvId) });
+    }
   };
 
   const closeSectionModal = () => {
@@ -2122,27 +2161,37 @@ export function CandidateCVPage() {
                       </div>
                     ) : (
                       <>
-                        {/* Fixed TopCV Profile / Contact block */}
-                        <div className="p-3 rounded-lg bg-[#463532]/5 border border-[#463532]/20 flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="p-2 rounded-full bg-[#463532] text-white shrink-0">
-                              <User className="h-4 w-4" />
+                        {/* Fixed TopCV Profile / Contact block with Avatar Editor */}
+                        <div className="space-y-3">
+                          <div className="p-3 rounded-lg bg-[#463532]/5 border border-[#463532]/20 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="p-2 rounded-full bg-[#463532] text-white shrink-0">
+                                <User className="h-4 w-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-foreground truncate">
+                                  Ảnh đại diện &amp; Thông tin cá nhân
+                                </p>
+                                <p className="text-[11px] text-muted truncate">
+                                  {fallbackHeader.fullName || "Chưa có họ tên"} • {fallbackHeader.email || "Chưa có email"}
+                                </p>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold text-foreground truncate">
-                                Ảnh đại diện &amp; Thông tin cá nhân
-                              </p>
-                              <p className="text-[11px] text-muted truncate">
-                                {fallbackHeader.fullName || "Chưa có họ tên"} • {fallbackHeader.email || "Chưa có email"}
-                              </p>
-                            </div>
+                            <Link
+                              to="/candidate/profile"
+                              className="text-xs text-primary hover:underline font-medium shrink-0"
+                            >
+                              Sửa hồ sơ
+                            </Link>
                           </div>
-                          <Link
-                            to="/candidate/profile"
-                            className="text-xs text-primary hover:underline font-medium shrink-0"
-                          >
-                            Sửa hồ sơ
-                          </Link>
+
+                          {/* Avatar Editor */}
+                          <CVAvatarEditor
+                            currentAvatarUrl={fallbackHeader.avatarUrl}
+                            fullName={fallbackHeader.fullName}
+                            onAvatarChange={handleAvatarChange}
+                          />
+
                         </div>
 
                         {/* TopCV 2-Column Layout Blocks */}

@@ -36,6 +36,17 @@ import java.util.stream.Collectors;
 public class MatchService {
 
     private static final Logger log = LoggerFactory.getLogger(MatchService.class);
+    private static final ThreadLocal<String> LAST_COMPUTE_SOURCE = new ThreadLocal<>();
+
+    public static String consumeLastComputeSource() {
+        String source = LAST_COMPUTE_SOURCE.get();
+        LAST_COMPUTE_SOURCE.remove();
+        return source != null ? source : "unknown";
+    }
+
+    public static void clearLastComputeSource() {
+        LAST_COMPUTE_SOURCE.remove();
+    }
 
     private final JobRepository jobRepository;
     private final JobSkillRepository jobSkillRepository;
@@ -93,6 +104,7 @@ public class MatchService {
         MatchScoreId scoreId = new MatchScoreId(jobId, candidateUserId);
         MatchScore cachedEntity = matchScoreRepository.findById(scoreId).orElse(null);
         if (cachedEntity != null && !cachedEntity.isStale()) {
+            LAST_COMPUTE_SOURCE.set("cache");
             log.info("Lấy điểm khớp từ cache match_scores cho jobId={}, candidateUserId={}", jobId, candidateUserId);
             MatchDetailCodec.ParsedDetail detail = MatchDetailCodec.parse(objectMapper, cachedEntity.getDetail());
             return new MatchResultResponse(
@@ -137,6 +149,7 @@ public class MatchService {
             entity.setComputedAt(now);
         }
         matchScoreRepository.save(entity);
+        LAST_COMPUTE_SOURCE.set("computed");
 
         return new MatchResultResponse(
                 jobId,

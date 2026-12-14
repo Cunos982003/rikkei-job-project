@@ -50,10 +50,15 @@ const MOCK_DATA = {
     byCompany: [],
 };
 
+function toLocalDateString(date: Date): string {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export default function RecruitmentReportPage() {
     const [filters, setFilters] = useState<RecruitmentReportParams>(() => ({
-        from: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
-        to: new Date().toISOString().split("T")[0],
+        from: toLocalDateString(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)),
+        to: toLocalDateString(new Date()),
     }));
     const [dateError, setDateError] = useState("");
     const [isExporting, setIsExporting] = useState(false);

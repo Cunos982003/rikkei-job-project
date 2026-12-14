@@ -23,13 +23,16 @@ import org.springframework.web.server.ResponseStatusException;
 public class HttpAIDraftCvWriter implements AIDraftCvWriter {
 
     private final RestClient profileClient;
+    private final String internalServiceToken;
 
     public HttpAIDraftCvWriter(
-            @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl) {
+            @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
+            @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.profileClient = RestClient.builder()
                 .requestInterceptor(new TracingClientHttpRequestInterceptor())
                 .baseUrl(profileServiceUrl)
                 .build();
+        this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
     @Override
@@ -42,11 +45,15 @@ public class HttpAIDraftCvWriter implements AIDraftCvWriter {
         body.put("content", draft.getOutput());
 
         try {
-            profileClient.post()
+            RestClient.RequestBodySpec request = profileClient.post()
                     .uri("/api/v1/profiles/internal/cvs/{cvId}/apply-draft", draft.getCvId().toString())
                     .header("X-User-Id", draft.getUserId().toString())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (!internalServiceToken.isBlank()) {
+                request = request.header("X-Internal-Service-Token", internalServiceToken);
+            }
+
+            request.body(body)
                     .retrieve()
                     .toBodilessEntity();
         } catch (RestClientResponseException ex) {

@@ -4,8 +4,13 @@
  */
 
 function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
-  const resolvedFrontendBaseUrl = (frontendBaseUrl || 'http://localhost:5173').replace(/\/+$/, '');
-  const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '');
+  const rawFrontendBaseUrl = (frontendBaseUrl || 'http://localhost:5173').replace(/\/+$/, '');
+  const resolvedFrontendBaseUrl = rawFrontendBaseUrl
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '').replace(/</g, '\\u003c');
   const students = lmsData.students || {};
   const studentsJson = JSON.stringify(students).replace(/</g, '\\u003c');
   
@@ -797,7 +802,18 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
 
       // If non-student, redirect directly to login page with prefilled email
       if (!currentStudentId && currentLoggedInUser) {
-        window.location.href = frontendBaseUrl + '/login?email=' + encodeURIComponent(currentLoggedInUser.email);
+        const loginUrl = frontendBaseUrl + '/login?email=' + encodeURIComponent(currentLoggedInUser.email);
+        try {
+          if (window.opener && !window.opener.closed) {
+            window.opener.location.href = loginUrl;
+            window.opener.focus();
+            window.close();
+            return;
+          }
+        } catch (_) {
+          // Cross-origin opener cannot be navigated; fall back to redirecting current tab.
+        }
+        window.location.href = loginUrl;
         return;
       }
 
@@ -816,8 +832,18 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
         // Redirect URL to Rikkei Jobs LoginPage with ticket and auto=true
         const targetUrl = data.redirectUrl || (frontendBaseUrl + '/login?ticket=' + encodeURIComponent(ticket) + '&auto=true');
 
-        // Brief delay for smooth UX transition
+        // Redirect original Rikkei Jobs tab and close this LMS portal tab
         setTimeout(() => {
+          if (window.opener && !window.opener.closed) {
+            try {
+              window.opener.location.href = targetUrl;
+              window.opener.focus();
+              window.close();
+              return;
+            } catch (e) {
+              // Fallback if cross-origin opener access is blocked
+            }
+          }
           window.location.href = targetUrl;
         }, 400);
 
@@ -869,6 +895,7 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
       const bar = document.getElementById('ticketProgressBar');
 
       display.textContent = remaining + 's';
+      display.className = 'text-rose-600 code-font';
       bar.style.width = '100%';
 
       countdownTimer = setInterval(() => {

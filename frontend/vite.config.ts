@@ -2,15 +2,42 @@ import { fileURLToPath, URL } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
+import { sentryVitePlugin } from '@sentry/vite-plugin'
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const env = {
     ...loadEnv(mode, fileURLToPath(new URL('..', import.meta.url)), ''),
     ...loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), ''),
+    ...process.env,
   }
 
+  const sentryAuthToken = env.SENTRY_AUTH_TOKEN?.trim()
+  const sentryOrg = env.SENTRY_ORG?.trim()
+  const sentryProject = env.SENTRY_PROJECT?.trim()
+  const sentryRelease = env.VITE_APP_RELEASE?.trim() || undefined
+  const shouldUploadSourcemaps =
+    command === 'build' && Boolean(sentryAuthToken && sentryOrg && sentryProject)
+
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      ...(shouldUploadSourcemaps
+        ? sentryVitePlugin({
+            org: sentryOrg,
+            project: sentryProject,
+            authToken: sentryAuthToken,
+            telemetry: false,
+            release: sentryRelease ? { name: sentryRelease } : undefined,
+            sourcemaps: {
+              delete: true,
+            },
+          })
+        : []),
+    ],
+    build: {
+      sourcemap: 'hidden',
+    },
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url))
@@ -162,7 +189,11 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
-        // 6. Tuyến chung /api/v1 (jobs, recruitment, interviews, learning...) -> API Gateway (:8080)
+        // 6. Tuyến chung /api/v1 và /api/services -> API Gateway (:8080)
+        '/api/services': {
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
+          changeOrigin: true
+        },
         '/api/v1': {
           target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true

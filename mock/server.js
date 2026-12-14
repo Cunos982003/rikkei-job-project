@@ -20,9 +20,12 @@ const CONFIGURED_FRONTEND_URL = (process.env.FRONTEND_URL || process.env.APP_FRO
 function resolveFrontendBaseUrl(req) {
   const forwardedHost = req.headers['x-forwarded-host'];
   const rawHost = (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host || 'localhost';
-  const hostname = String(rawHost).split(',')[0].trim().split(':')[0] || 'localhost';
+  const candidateHost = String(rawHost).split(',')[0].trim().split(':')[0] || 'localhost';
+  const hostname = /^[a-zA-Z0-9.-]+$/.test(candidateHost) ? candidateHost : 'localhost';
   const forwardedProto = req.headers['x-forwarded-proto'];
-  const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) || 'http';
+  const rawProto = String((Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) || 'http')
+    .split(',')[0].trim().toLowerCase();
+  const proto = rawProto === 'https' ? 'https' : 'http';
   const isLocalRequest = hostname === 'localhost' || hostname === '127.0.0.1';
 
   if (CONFIGURED_FRONTEND_URL) {
@@ -187,14 +190,31 @@ function sendHtml(res, statusCode, html) {
   res.end(html);
 }
 
-// Helper parse body cho request POST/PUT/PATCH
+// Helper parse body cho request POST/PUT/PATCH (giới hạn 1MB)
+const MAX_BODY_BYTES = 1024 * 1024;
 function parseBody(req) {
   return new Promise((resolve) => {
     let body = '';
+    let size = 0;
+    let aborted = false;
+    req.on('error', () => {
+      if (!aborted) {
+        aborted = true;
+        resolve({});
+      }
+    });
     req.on('data', chunk => {
+      if (aborted) return;
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        aborted = true;
+        resolve({});
+        return;
+      }
       body += chunk.toString();
     });
     req.on('end', () => {
+      if (aborted) return;
       if (!body) {
         resolve({});
         return;
@@ -210,7 +230,12 @@ function parseBody(req) {
 
 // Handler xử lý toàn bộ request
 async function requestHandler(req, res) {
-  const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost:' + PORT}`);
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost:' + PORT}`);
+  } catch {
+    parsedUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
+  }
   const pathname = parsedUrl.pathname;
   const method = req.method.toUpperCase();
   const query = Object.fromEntries(parsedUrl.searchParams.entries());
@@ -296,7 +321,7 @@ async function requestHandler(req, res) {
       matchedStudent = lmsData.students[studentKey];
     }
     if (!matchedStudent) {
-      matchedStudent = lmsData.students['std-001'];
+      return sendError(res, 401, 'Vé SSO không hợp lệ hoặc đã hết hạn');
     }
 
     return sendJson(res, 200, {
@@ -346,7 +371,7 @@ async function requestHandler(req, res) {
     const body = await parseBody(req);
     // Hỗ trợ mô phỏng lỗi LMS cho AC4
     if (req.headers['x-mock-fail'] === 'true' ||
-        parsedUrl.query?.fail === 'true' ||
+        query.fail === 'true' ||
         body.mockError === true ||
         body.courseId === 'CRS-ERROR' ||
         body.lmsCourseId === 'CRS-ERROR') {
@@ -542,10 +567,6 @@ async function requestHandler(req, res) {
       matchedStudent = lmsData.students[studentKey];
     }
     if (!matchedStudent) {
-      matchedStudent = lmsData.students['std-001'];
-    }
-
-    if (!matchedStudent) {
       return sendError(res, 404, 'Vé SSO không hợp lệ hoặc đã hết hạn');
     }
 
@@ -578,11 +599,15 @@ async function requestHandler(req, res) {
   // 1.1 GET /api/v1/auth/me (Lấy thông tin tài khoản hiện tại)
   if (method === 'GET' && (pathname === '/api/v1/auth/me' || pathname === '/auth/me')) {
     const authHeader = req.headers['authorization'] || '';
-    let matchedUser = users[0]; // Mặc định candidate1
-    if (authHeader.includes('hr')) matchedUser = users[3]; // hr1
-    else if (authHeader.includes('mentor')) matchedUser = users[5]; // mentor1
-    else if (authHeader.includes('staff')) matchedUser = users[6]; // staff1
-    else if (authHeader.includes('admin')) matchedUser = users[7]; // admin1
+    const userIdHeader = req.headers['x-user-id'] || '';
+    let matchedUser = userIdHeader ? users.find(u => u.id === userIdHeader || u.lmsUserId === userIdHeader) : null;
+    if (!matchedUser) {
+      matchedUser = users[0]; // Mặc định candidate1
+      if (authHeader.includes('hr')) matchedUser = users[3]; // hr1
+      else if (authHeader.includes('mentor')) matchedUser = users[5]; // mentor1
+      else if (authHeader.includes('staff')) matchedUser = users[6]; // staff1
+      else if (authHeader.includes('admin')) matchedUser = users[7]; // admin1
+    }
     return sendJson(res, 200, publicUser(matchedUser));
   }
 
@@ -603,11 +628,14 @@ async function requestHandler(req, res) {
     const roleHeader = (req.headers['x-user-role'] || '').toUpperCase();
     const userIdHeader = req.headers['x-user-id'] || '';
 
-    let matchedUser = users.find(u => u.id === userIdHeader) || users[0];
-    if (roleHeader === 'HR' || authHeader.includes('hr')) matchedUser = users[3];
-    else if (roleHeader === 'MENTOR' || authHeader.includes('mentor')) matchedUser = users[5];
-    else if (roleHeader === 'STAFF' || authHeader.includes('staff')) matchedUser = users[6];
-    else if (roleHeader === 'ADMIN' || authHeader.includes('admin')) matchedUser = users[7];
+    let matchedUser = userIdHeader ? users.find(u => u.id === userIdHeader) : null;
+    if (!matchedUser) {
+      matchedUser = users[0];
+      if (roleHeader === 'HR' || authHeader.includes('hr')) matchedUser = users[3];
+      else if (roleHeader === 'MENTOR' || authHeader.includes('mentor')) matchedUser = users[5];
+      else if (roleHeader === 'STAFF' || authHeader.includes('staff')) matchedUser = users[6];
+      else if (roleHeader === 'ADMIN' || authHeader.includes('admin')) matchedUser = users[7];
+    }
 
     if (matchedUser.password && currentPassword !== matchedUser.password && currentPassword !== 'Test@123') {
       return sendError(res, 401, 'Mật khẩu hiện tại không chính xác');
@@ -635,11 +663,14 @@ async function requestHandler(req, res) {
     const roleHeader = (req.headers['x-user-role'] || '').toUpperCase();
     const userIdHeader = req.headers['x-user-id'] || '';
 
-    let matchedUser = users.find(u => u.id === userIdHeader) || users[0];
-    if (roleHeader === 'HR' || authHeader.includes('hr')) matchedUser = users[3];
-    else if (roleHeader === 'MENTOR' || authHeader.includes('mentor')) matchedUser = users[5];
-    else if (roleHeader === 'STAFF' || authHeader.includes('staff')) matchedUser = users[6];
-    else if (roleHeader === 'ADMIN' || authHeader.includes('admin')) matchedUser = users[7];
+    let matchedUser = userIdHeader ? users.find(u => u.id === userIdHeader) : null;
+    if (!matchedUser) {
+      matchedUser = users[0];
+      if (roleHeader === 'HR' || authHeader.includes('hr')) matchedUser = users[3];
+      else if (roleHeader === 'MENTOR' || authHeader.includes('mentor')) matchedUser = users[5];
+      else if (roleHeader === 'STAFF' || authHeader.includes('staff')) matchedUser = users[6];
+      else if (roleHeader === 'ADMIN' || authHeader.includes('admin')) matchedUser = users[7];
+    }
 
     matchedUser.password = newPassword;
     matchedUser.mustChangePassword = false;
@@ -2994,7 +3025,16 @@ ${sheetRows}  </sheetData>
   return sendError(res, 404, `Endpoint ${method} ${pathname} không tồn tại trên Mock Server`);
 };
 
-const server = http.createServer(requestHandler);
+const server = http.createServer((req, res) => {
+  Promise.resolve(requestHandler(req, res)).catch((err) => {
+    console.error('[Mock Server Error]', err);
+    if (!res.headersSent) {
+      sendError(res, 500, 'Lỗi nội bộ trên Mock Server');
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  });
+});
 
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {

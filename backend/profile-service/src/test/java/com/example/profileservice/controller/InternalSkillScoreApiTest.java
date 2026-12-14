@@ -140,7 +140,13 @@ class InternalSkillScoreApiTest {
                 .build();
 
         UUID skillId = UUID.randomUUID();
-        Skill skill = new Skill(skillId, "JAVA_CORE", "Java Core", "Programming");
+        Skill skill = Skill.builder()
+                .id(skillId)
+                .code("JAVA_CORE")
+                .name("Java Core")
+                .group("Programming")
+                .active(true)
+                .build();
         SkillScore score = SkillScore.builder()
                 .userId(uid)
                 .skillId(skillId)

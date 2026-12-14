@@ -18,7 +18,6 @@ import {
   Search,
   CheckCircle2,
   FileText,
-  Star,
   ClipboardCheck,
   Building2,
   CheckSquare,
@@ -34,6 +33,8 @@ import {
   Send,
   History,
   BarChart3,
+  Activity,
+  LayoutDashboard,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -123,12 +124,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/candidate/jobs/saved",
             icon: Heart,
           },
-          {
-            title: "Lời mời ứng tuyển",
-            description: "Xem các lời mời phỏng vấn & ứng tuyển từ nhà tuyển dụng",
-            path: "/candidate/invitations",
-            icon: Mail,
-          },
         ],
       },
       {
@@ -136,12 +131,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
         label: "Năng lực & Học tập",
         icon: GraduationCap,
         items: [
-          {
-            title: "Đánh giá năng lực",
-            description: "Xem phiếu đánh giá kết quả từ Mentor & Giảng viên",
-            path: "/profile/evaluations",
-            icon: Star,
-          },
           {
             title: "Tự đánh giá năng lực",
             description: "Đo lường kỹ năng và đối chiếu với tiêu chuẩn nghề",
@@ -154,6 +143,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/candidate/learning",
             icon: GraduationCap,
             badge: "LMS",
+          },
+          {
+            title: "Kết quả đánh giá / Khảo thí",
+            description: "Xem điểm thi, đánh giá chuyên môn và kết quả khảo thí",
+            path: "/candidate/evaluations",
+            icon: Award,
           },
         ],
       },
@@ -205,6 +200,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Xem lời mời ứng tuyển và phản hồi đối với từng vị trí",
             path: "/candidate/invitations",
             icon: Mail,
+          },
+          {
+            title: "Lịch sử thực tập IOC",
+            description: "Theo dõi quá trình thực tập và nghiệm thu dự án IOC",
+            path: "/profile/internships",
+            icon: Layers,
           },
         ],
       },
@@ -325,6 +326,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/hr/jobs/overview",
             icon: Briefcase,
           },
+          {
+            title: "Báo cáo & Thống kê tuyển dụng",
+            description: "Phân tích phễu tuyển dụng, hiệu suất phỏng vấn và offer",
+            path: "/hr/reports",
+            icon: BarChart3,
+          },
         ],
       },
     ],
@@ -385,11 +392,17 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: Building2,
           },
           {
-            title: "Mở khóa liên hệ PII",
-            description: "Phê duyệt quyền mở khóa thông tin liên hệ nhạy cảm",
-            path: "/staff/unlock-contacts",
+            title: "Yêu cầu mở khóa liên hệ",
+            description: "Danh sách yêu cầu mở khóa thông tin liên hệ ứng viên",
+            path: "/staff/contact-requests",
             icon: KeyRound,
             badge: "Bảo mật",
+          },
+          {
+            title: "Nhật ký truy cập liên hệ",
+            description: "Tra cứu lịch sử truy cập thông tin liên hệ nhạy cảm",
+            path: "/staff/contact-access-logs",
+            icon: FileText,
           },
         ],
       },
@@ -423,6 +436,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: RefreshCw,
             badge: "HOT",
           },
+          {
+            title: "Báo cáo tổng hợp tuyển dụng",
+            description: "Thống kê tổng hợp hoạt động tuyển dụng toàn hệ thống",
+            path: "/staff/reports",
+            icon: BarChart3,
+          },
         ],
       },
     ],
@@ -431,14 +450,14 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
   ADMIN: {
     brandTitle: "Rikkei Jobs",
     brandSubtitle: "Cổng Quản Trị Hệ Thống",
-    homePath: "/admin/skills",
+    homePath: "/admin/dashboard",
     roleDisplayName: "Quản Trị Viên",
     roleBadgeText: "Toàn quyền quản trị hệ thống",
     drawerTitle: "Menu Quản Trị Viên",
     profileAction: {
-      label: "Cấu hình hệ thống",
-      path: "/admin/skills",
-      icon: Sliders,
+      label: "Dashboard Tổng quan",
+      path: "/admin/dashboard",
+      icon: LayoutDashboard,
     },
     quickAction: {
       label: "Nhật ký Audit",
@@ -452,6 +471,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
         icon: Sliders,
         items: [
           {
+            title: "Tổng quan Dashboard",
+            description: "KPI toàn nền tảng, xu hướng ứng tuyển và cảnh báo vận hành",
+            path: "/admin/dashboard",
+            icon: LayoutDashboard,
+          },
+          {
             title: "Danh mục & Trọng số",
             description: "Cấu hình chuẩn năng lực, kỹ năng và trọng số đánh giá",
             path: "/admin/skills",
@@ -462,14 +487,61 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Thiết lập danh hiệu và điều kiện cấp huy hiệu năng lực",
             path: "/admin/badges",
             icon: Award,
-            badge: "DG-03",
           },
           {
             title: "Cấu hình AI",
             description: "Quản lý provider, model mặc định và hạn mức sử dụng AI",
             path: "/admin/ai-config",
             icon: Sparkles,
-            badge: "AI-05",
+          },
+          {
+            title: "Quản lý Tài khoản & Phân quyền",
+            description: "Tạo tài khoản nội bộ, khóa/mở khóa, đổi quyền và xem lịch sử đăng nhập",
+            path: "/admin/users",
+            icon: Users,
+          },
+          {
+            title: "Cấu hình Tham số Vận hành",
+            description: "Điều chỉnh hạn mức hệ thống, Feature Flags và chế độ bảo trì",
+            path: "/admin/settings",
+            icon: Sliders,
+          },
+        ],
+      },
+      {
+        id: "admin_operations",
+        label: "Kiểm duyệt & Vận hành",
+        icon: Building2,
+        items: [
+          {
+            title: "Duyệt tin tuyển dụng",
+            description: "Kiểm duyệt và xử lý leo thang tin tuyển dụng từ doanh nghiệp",
+            path: "/staff/jobs",
+            icon: Briefcase,
+          },
+          {
+            title: "Doanh nghiệp & HR",
+            description: "Quản lý đối tác doanh nghiệp và tài khoản HR",
+            path: "/staff/companies",
+            icon: Building2,
+          },
+          {
+            title: "Duyệt hồ sơ ứng viên",
+            description: "Rà soát và phê duyệt hồ sơ năng lực ứng viên",
+            path: "/staff/candidates",
+            icon: UserCheck,
+          },
+          {
+            title: "Báo cáo tuyển dụng",
+            description: "Thống kê tổng hợp hoạt động tuyển dụng toàn hệ thống",
+            path: "/staff/reports",
+            icon: BarChart3,
+          },
+          {
+            title: "Nhật ký truy cập PII",
+            description: "Tra cứu lịch sử truy cập thông tin liên hệ nhạy cảm",
+            path: "/staff/contact-access-logs",
+            icon: KeyRound,
           },
         ],
       },
@@ -483,7 +555,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Xử lý khiếu nại và các bản ghi can thiệp điểm số",
             path: "/admin/overrides",
             icon: AlertOctagon,
-            badge: "Khiếu nại",
           },
           {
             title: "Nhật ký Audit Log",
@@ -496,7 +567,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Theo dõi chi phí, độ trễ và lịch sử gọi AI đã ẩn danh PII",
             path: "/admin/ai-logs",
             icon: BarChart3,
-            badge: "AI-05",
+          },
+          {
+            title: "Giám sát hệ thống",
+            description: "Theo dõi tài nguyên VPS, dịch vụ, AI Quota, Logs và cảnh báo",
+            path: "/admin/monitoring",
+            icon: Activity,
           },
         ],
       },
@@ -637,7 +713,28 @@ export function AppHeader() {
     navigate("/login", { replace: true, state: null });
   };
 
-  const isPathActive = (itemPath: string, pathname: string) => {
+  const isPathActive = (itemPath: string, pathname: string, search = "") => {
+    if (itemPath.includes("?")) {
+      const [base, query] = itemPath.split("?");
+      if (pathname !== base) return false;
+      if (!search && query === "tab=dash-01") return true;
+      return search === `?${query}`;
+    }
+    if (itemPath === "/candidate/career") {
+      return (
+        pathname === "/candidate/career" ||
+        (pathname.startsWith("/candidate/career/") &&
+          !pathname.startsWith("/candidate/career/interviews"))
+      );
+    }
+    if (itemPath === "/candidate/interview-practice") {
+      return (
+        pathname === "/candidate/interview-practice" ||
+        pathname.startsWith("/candidate/interview-practice/") ||
+        pathname === "/candidate/career/interviews" ||
+        pathname.startsWith("/candidate/career/interviews/")
+      );
+    }
     if (itemPath === "/hr/jobs") {
       return pathname === "/hr/jobs" || /^\/hr\/jobs\/[^/]+\/edit$/.test(pathname);
     }
@@ -652,14 +749,14 @@ export function AppHeader() {
   };
 
   const isGroupActive = (group: NavGroup) => {
-    return group.items.some((item) => isPathActive(item.path, location.pathname));
+    return group.items.some((item) => isPathActive(item.path, location.pathname, location.search));
   };
 
   const QuickActionIcon = roleConfig.quickAction?.icon;
 
   return (
     <header className="sticky top-0 z-40 h-16 shrink-0 bg-surface/95 backdrop-blur-md border-b border-border shadow-xs">
-      <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+      <div className="max-w-[1600px] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
         {/* 1. Left: Brand Logo & Mobile Trigger */}
         <div className="flex items-center gap-3">
           <button
@@ -687,18 +784,21 @@ export function AppHeader() {
         </div>
 
         {/* 2. Center: Desktop Top Navigation với cửa sổ trượt thả xuống khi hover */}
-        <nav className="hidden lg:flex items-center gap-1 xl:gap-2">
-          {roleConfig.groups.map((group) => {
+        <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 min-w-0">
+          {roleConfig.groups.map((group, groupIndex) => {
             const active = isGroupActive(group);
             const IconComponent = group.icon;
+            const alignRight =
+              roleConfig.groups.length >= 4 && groupIndex === roleConfig.groups.length - 1;
 
             return (
-              <div key={group.id} className="relative group/menu py-4">
+              <div key={group.id} className="relative group/menu py-4 shrink-0">
                 {/* Menu Trigger Button */}
                 <button
                   type="button"
+                  title={group.label}
                   className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer",
+                    "flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap",
                     active
                       ? "text-primary bg-primary-light/60 font-bold"
                       : "text-slate-700 hover:text-primary hover:bg-slate-100/80"
@@ -706,19 +806,24 @@ export function AppHeader() {
                 >
                   <IconComponent
                     className={cn(
-                      "h-4 w-4",
+                      "h-4 w-4 shrink-0",
                       active ? "text-primary" : "text-slate-500 group-hover/menu:text-primary"
                     )}
                   />
-                  <span>{group.label}</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-slate-400 group-hover/menu:text-primary group-hover/menu:rotate-180 transition-transform duration-200" />
+                  <span className="truncate max-w-[150px] xl:max-w-[200px]">{group.label}</span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover/menu:text-primary group-hover/menu:rotate-180 transition-transform duration-200" />
                 </button>
 
                 {/* Cửa sổ trượt thả xuống khi hover (Sliding Hover Dropdown) */}
-                <div className="absolute left-0 top-[calc(100%-8px)] w-80 rounded-2xl bg-surface border border-border shadow-xl p-2 z-50 transition-all duration-200 opacity-0 translate-y-2 invisible pointer-events-none group-hover/menu:opacity-100 group-hover/menu:translate-y-0 group-hover/menu:visible group-hover/menu:pointer-events-auto">
+                <div
+                  className={cn(
+                    "absolute top-[calc(100%-8px)] w-80 rounded-2xl bg-surface border border-border shadow-xl p-2 z-50 transition-all duration-200 opacity-0 translate-y-2 invisible pointer-events-none group-hover/menu:opacity-100 group-hover/menu:translate-y-0 group-hover/menu:visible group-hover/menu:pointer-events-auto",
+                    alignRight ? "right-0" : "left-0"
+                  )}
+                >
                   <div className="space-y-1">
                     {group.items.map((item) => {
-                      const isItemActive = isPathActive(item.path, location.pathname);
+                      const isItemActive = isPathActive(item.path, location.pathname, location.search);
                       const ItemIcon = item.icon;
 
                       return (

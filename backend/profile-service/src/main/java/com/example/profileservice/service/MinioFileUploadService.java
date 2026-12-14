@@ -7,11 +7,15 @@ import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.UUID;
 
 @Service
@@ -23,11 +27,21 @@ public class MinioFileUploadService {
 
     private final MinioClient minioClient;
     private final String bucket;
+    private final Path fallbackUploadDir;
 
     public MinioFileUploadService(MinioClient minioClient,
                                   @Value("${app.minio.bucket}") String bucket) {
+        this(minioClient, bucket, "uploads");
+    }
+
+    @Autowired
+    public MinioFileUploadService(MinioClient minioClient,
+                                  @Value("${app.minio.bucket}") String bucket,
+                                  @Value("${app.upload.dir:uploads}") String uploadDir) {
         this.minioClient = minioClient;
         this.bucket = bucket;
+        this.fallbackUploadDir = Paths.get(uploadDir != null && !uploadDir.isBlank() ? uploadDir : "uploads")
+                .toAbsolutePath().normalize();
     }
 
     /**
@@ -60,17 +74,7 @@ public class MinioFileUploadService {
         }
 
         String storedName = UUID.randomUUID() + "." + type.extension();
-        try {
-            minioClient.putObject(
-                    PutObjectArgs.builder()
-                            .bucket(bucket)
-                            .object(storedName)
-                            .stream(new ByteArrayInputStream(content), content.length, -1)
-                            .contentType(type.contentType())
-                            .build());
-        } catch (Exception e) {
-            throw new InvalidFileException("Không thể lưu tệp tải lên: " + e.getMessage());
-        }
+        writeObjectWithFallback(storedName, content, type.contentType());
 
         return "/api/v1/files/minio/" + storedName;
     }
@@ -104,8 +108,13 @@ public class MinioFileUploadService {
                             .object(objectName)
                             .build());
         } catch (Exception e) {
-            log.error("Failed to delete file from MinIO: {}", objectName, e);
-            throw new InvalidFileException("Không thể xóa tệp: " + e.getMessage());
+            log.warn("MinIO removeObject failed for '{}' ({}), attempting local fallback delete", objectName, e.getMessage());
+        }
+        try {
+            Path localPath = resolveLocalPath(objectName);
+            Files.deleteIfExists(localPath);
+        } catch (Exception e) {
+            log.warn("Local fallback delete failed for '{}': {}", objectName, e.getMessage());
         }
     }
 
@@ -131,17 +140,7 @@ public class MinioFileUploadService {
             throw new InvalidFileException("Không thể đọc nội dung tệp: " + e.getMessage());
         }
 
-        try {
-            minioClient.putObject(
-                    PutObjectArgs.builder()
-                            .bucket(bucket)
-                            .object(objectName)
-                            .stream(new ByteArrayInputStream(content), content.length, -1)
-                            .contentType(contentType)
-                            .build());
-        } catch (Exception e) {
-            throw new InvalidFileException("Không thể lưu tệp: " + e.getMessage());
-        }
+        writeObjectWithFallback(objectName, content, contentType);
 
         return "/api/v1/files/minio/" + objectName;
     }
@@ -178,9 +177,50 @@ public class MinioFileUploadService {
                             .bucket(bucket)
                             .object(objectName)
                             .build());
-        } catch (Exception e) {
-            log.error("Failed to get file from MinIO: {}", objectName, e);
-            throw new InvalidFileException("Không thể đọc tệp: " + e.getMessage());
+        } catch (Exception minioEx) {
+            try {
+                Path localPath = resolveLocalPath(objectName);
+                if (Files.exists(localPath)) {
+                    return Files.newInputStream(localPath);
+                }
+            } catch (Exception localEx) {
+                log.warn("Local fallback read failed for '{}': {}", objectName, localEx.getMessage());
+            }
+            log.error("Failed to get file from MinIO and local fallback: {}", objectName, minioEx);
+            throw new InvalidFileException("Không thể đọc tệp: " + minioEx.getMessage());
         }
+    }
+
+    private void writeObjectWithFallback(String objectName, byte[] content, String contentType) {
+        try {
+            minioClient.putObject(
+                    PutObjectArgs.builder()
+                            .bucket(bucket)
+                            .object(objectName)
+                            .stream(new ByteArrayInputStream(content), content.length, -1)
+                            .contentType(contentType)
+                            .build());
+            return;
+        } catch (Exception minioEx) {
+            log.warn("MinIO putObject unavailable for '{}' ({}), falling back to local dir '{}'",
+                    objectName, minioEx.getMessage(), fallbackUploadDir);
+        }
+        try {
+            Path localPath = resolveLocalPath(objectName);
+            if (localPath.getParent() != null) {
+                Files.createDirectories(localPath.getParent());
+            }
+            Files.write(localPath, content);
+        } catch (Exception localEx) {
+            throw new InvalidFileException("Không thể lưu tệp tải lên: " + localEx.getMessage());
+        }
+    }
+
+    private Path resolveLocalPath(String objectName) {
+        Path resolved = fallbackUploadDir.resolve(objectName).normalize();
+        if (!resolved.startsWith(fallbackUploadDir)) {
+            throw new InvalidFileException("Đường dẫn tệp không hợp lệ");
+        }
+        return resolved;
     }
 }

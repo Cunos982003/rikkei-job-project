@@ -86,7 +86,7 @@ export function HrJobsPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="w-full space-y-6">
       {/* Tiêu đề trang */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
         <div>
@@ -184,14 +184,14 @@ export function HrJobsPage() {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-border bg-slate-50 text-xs font-semibold text-muted uppercase">
                 <tr>
-                  <th className="px-5 py-3.5">Tiêu đề tin</th>
-                  <th className="px-4 py-3.5">Vị trí</th>
-                  <th className="px-4 py-3.5">Cấp bậc</th>
-                  <th className="px-4 py-3.5">Hình thức</th>
-                  <th className="px-4 py-3.5">Hạn nộp</th>
-                  <th className="px-4 py-3.5">Trạng thái</th>
-                  <th className="px-4 py-3.5">Cập nhật</th>
-                  <th className="px-5 py-3.5 text-right">Thao tác</th>
+                  <th className="px-3 py-3">Tiêu đề tin</th>
+                  <th className="px-3 py-3">Vị trí</th>
+                  <th className="px-3 py-3">Cấp bậc</th>
+                  <th className="px-3 py-3">Hình thức</th>
+                  <th className="px-3 py-3">Hạn nộp</th>
+                  <th className="px-3 py-3">Trạng thái</th>
+                  <th className="px-3 py-3">Cập nhật</th>
+                  <th className="px-3 py-3 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -201,9 +201,15 @@ export function HrJobsPage() {
                       className="px-5 py-4 font-semibold text-foreground max-w-xs truncate cursor-pointer hover:text-primary transition-colors"
                       onClick={() => navigate(`/hr/jobs/${job.id}`)}
                     >
-                      {job.title}
+                      <span className="block max-w-[220px] truncate" title={job.title}>
+                        {job.title}
+                      </span>
                     </td>
-                    <td className="px-4 py-4 text-muted">{job.position}</td>
+                    <td className="px-3 py-3 text-muted">
+                      <span className="block max-w-[150px] truncate" title={job.position}>
+                        {job.position}
+                      </span>
+                    </td>
                     <td className="px-4 py-4 text-muted">
                       {LEVEL_LABELS[job.level] || job.level}
                     </td>

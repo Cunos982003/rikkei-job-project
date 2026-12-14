@@ -130,3 +130,33 @@ body {
 .hr-dark-scrollbar::-webkit-scrollbar-thumb:hover {
   background: #475569;
 }
+
+/* Global Single-Line & Ellipsis Standardization */
+.single-line-ellipsis {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inline-ellipsis {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table-cell-ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@layer base {
+  table th,
+  table td {
+    white-space: nowrap;
+  }
+}

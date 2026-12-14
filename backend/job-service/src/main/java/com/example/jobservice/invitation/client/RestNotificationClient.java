@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import java.util.*;
@@ -20,7 +21,10 @@ public class RestNotificationClient implements NotificationClient {
    @Value("${notification.base-url:${NOTIFICATION_SERVICE_URL:http://localhost:8087}}") String baseUrl,
    ObjectMapper mapper,
    @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
-  this.rest = RestClient.builder().baseUrl(baseUrl).build();
+  SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+  factory.setConnectTimeout(2000);
+  factory.setReadTimeout(4000);
+  this.rest = RestClient.builder().requestFactory(factory).baseUrl(baseUrl).build();
   this.mapper = mapper;
   this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
  }

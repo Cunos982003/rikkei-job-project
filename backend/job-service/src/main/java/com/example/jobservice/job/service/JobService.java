@@ -50,6 +50,18 @@ public class JobService {
     private final CompanyActionRepository companyActionRepository;
     private MatchScoreRepository matchScoreRepository;
     private JobViewService jobViewService;
+    private com.example.jobservice.job.metrics.JobLifecycleMetrics jobLifecycleMetrics;
+
+    @Autowired(required = false)
+    public void setJobLifecycleMetrics(com.example.jobservice.job.metrics.JobLifecycleMetrics jobLifecycleMetrics) {
+        this.jobLifecycleMetrics = jobLifecycleMetrics;
+    }
+
+    private void recordStatusTransition(JobStatus from, JobStatus to, int count) {
+        if (jobLifecycleMetrics != null) {
+            jobLifecycleMetrics.recordTransition(from, to, count);
+        }
+    }
 
     @Autowired(required = false)
     public void setJobViewService(JobViewService jobViewService) {
@@ -191,12 +203,16 @@ public class JobService {
         job.setDeadline(request.deadline());
 
         // Nếu JD đang APPROVED mà chỉnh sửa thì chuyển lại PENDING
-        if (job.getStatus() == JobStatus.APPROVED) {
+        JobStatus previousStatus = job.getStatus();
+        if (previousStatus == JobStatus.APPROVED) {
             job.setStatus(JobStatus.PENDING);
             job.setRejectedReason(null);
         }
 
         Job saved = jobRepository.save(job);
+        if (previousStatus != saved.getStatus()) {
+            recordStatusTransition(previousStatus, saved.getStatus(), 1);
+        }
 
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
@@ -253,9 +269,11 @@ public class JobService {
 
         // Sửa kỹ năng yêu cầu của JD đang APPROVED -> quay về PENDING để duyệt lại (DN-02)
         if (job.getStatus() == JobStatus.APPROVED) {
+            JobStatus previousStatus = job.getStatus();
             job.setStatus(JobStatus.PENDING);
             job.setRejectedReason(null);
             job = jobRepository.save(job);
+            recordStatusTransition(previousStatus, JobStatus.PENDING, 1);
         }
 
         if (matchScoreRepository != null) {
@@ -293,9 +311,11 @@ public class JobService {
             throw new BadRequestException("Cần ít nhất 1 kỹ năng bắt buộc để gửi duyệt");
         }
 
+        JobStatus previousStatus = job.getStatus();
         job.setStatus(JobStatus.PENDING);
         job.setRejectedReason(null);
         Job saved = jobRepository.save(job);
+        recordStatusTransition(previousStatus, JobStatus.PENDING, 1);
 
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
@@ -313,6 +333,35 @@ public class JobService {
     }
 
     @Transactional
+    public JobResponse forceCloseJobByViolation(UUID id, String reason) {
+        Job job = jobRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+
+        if (job.getStatus() != JobStatus.CLOSED) {
+            JobStatus previousStatus = job.getStatus();
+            job.setStatus(JobStatus.CLOSED);
+            job = jobRepository.save(job);
+            recordStatusTransition(previousStatus, JobStatus.CLOSED, 1);
+        }
+
+        Company company = companyRepository.findById(job.getCompanyId())
+                .orElse(null);
+        String companyName = company != null ? company.getName() : "";
+
+        List<JobSkill> jobSkills = jobSkillRepository.findByJobId(job.getId());
+        List<JobSkillResponse> skillResponses = jobSkills.stream()
+                .map(s -> new JobSkillResponse(
+                        s.getSkillId(),
+                        s.getSkillCode(),
+                        s.getSkillName(),
+                        s.isRequired(),
+                        s.getMinScore()))
+                .toList();
+
+        return mapToJobResponse(job, companyName, skillResponses, Collections.emptyList());
+    }
+
+    @Transactional
     public JobResponse closeJob(UUID id, UserPrincipal principal) {
         UUID companyId = getRequiredCompanyId(principal);
         checkCompanyNotLocked(companyId);
@@ -324,8 +373,10 @@ public class JobService {
             throw new ConflictException("Tin đã được đóng");
         }
 
+        JobStatus previousStatus = job.getStatus();
         job.setStatus(JobStatus.CLOSED);
         Job saved = jobRepository.save(job);
+        recordStatusTransition(previousStatus, JobStatus.CLOSED, 1);
 
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
@@ -572,6 +623,7 @@ public class JobService {
         if (job.getStatus() != JobStatus.PENDING) {
             throw new ConflictException("Chỉ có thể phê duyệt tin đang chờ duyệt");
         }
+        JobStatus previousStatus = job.getStatus();
         job.setStatus(JobStatus.APPROVED);
         job.setRejectedReason(null);
         String staffName = resolveStaffDisplayName(staff);
@@ -579,6 +631,7 @@ public class JobService {
         job.setReviewedAt(OffsetDateTime.now(clock));
 
         Job saved = jobRepository.save(job);
+        recordStatusTransition(previousStatus, JobStatus.APPROVED, 1);
 
         // Record company action
         if (companyActionRepository != null) {
@@ -625,6 +678,7 @@ public class JobService {
         if (job.getStatus() != JobStatus.PENDING) {
             throw new ConflictException("Chỉ có thể từ chối tin đang chờ duyệt");
         }
+        JobStatus previousStatus = job.getStatus();
         job.setStatus(JobStatus.REJECTED);
         job.setRejectedReason(reason.trim());
         String staffName = resolveStaffDisplayName(staff);
@@ -632,6 +686,7 @@ public class JobService {
         job.setReviewedAt(OffsetDateTime.now(clock));
 
         Job saved = jobRepository.save(job);
+        recordStatusTransition(previousStatus, JobStatus.REJECTED, 1);
 
         // Record company action
         if (companyActionRepository != null) {
@@ -719,6 +774,7 @@ public class JobService {
             return 0;
         }
         int count = jobRepository.closeExpiredJobs(today);
+        recordStatusTransition(JobStatus.APPROVED, JobStatus.CLOSED, count);
         log.info("Đã tự động đóng {} tin tuyển dụng quá hạn", count);
 
         if (matchScoreRepository != null) {

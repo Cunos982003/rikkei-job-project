@@ -33,6 +33,7 @@ import {
 import { toast } from "sonner";
 import { interviewsApi } from "@/api/endpoints/interviews.api";
 import { recruitmentApi, type InterviewRoundResult } from "@/api/endpoints/recruitment.api";
+import { closeMeetRoomOrNavigate } from "@/features/interview-room/meetLinkUtils";
 import { VideoTile } from "@/features/interview-room/VideoTile";
 import { useInterviewRecorder } from "@/features/interview-room/useInterviewRecorder";
 import { useInterviewWebRtcRoom } from "@/features/interview-room/useInterviewWebRtcRoom";
@@ -217,7 +218,7 @@ export function InterviewRoomPage() {
       localStorage.removeItem(`rikkei_meet_joined_${scheduleId}`);
     }
     room.leaveRoom();
-    navigate(backPath);
+    closeMeetRoomOrNavigate(backPath, navigate);
   };
 
   const handleEndInterviewForAll = async () => {
@@ -247,7 +248,10 @@ export function InterviewRoomPage() {
     }
   };
 
-  const handleSaveEvaluation = async (e: React.FormEvent) => {
+  const handleSaveEvaluation = async (
+    e: React.FormEvent,
+    options?: { closeAfterSave?: boolean }
+  ) => {
     e.preventDefault();
     if (!access || !isHost) return;
     const parsedScore = evalScore.trim() === "" ? null : Number(evalScore);
@@ -267,6 +271,9 @@ export function InterviewRoomPage() {
       void queryClient.invalidateQueries({ queryKey: ["interview-room-recruitment", access.recruitmentId] });
       void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
       toast.success("Đã lưu kết quả đánh giá vòng phỏng vấn");
+      if (options?.closeAfterSave) {
+        closeMeetRoomOrNavigate(backPath, navigate);
+      }
     } catch {
       toast.error("Không thể lưu đánh giá vòng phỏng vấn");
     } finally {
@@ -519,7 +526,7 @@ export function InterviewRoomPage() {
                 </a>
                 <button
                   type="button"
-                  onClick={() => navigate(backPath)}
+                  onClick={() => closeMeetRoomOrNavigate(backPath, navigate)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#f05123] px-4 py-2 text-xs font-semibold text-white hover:bg-[#d9451b]"
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -589,7 +596,7 @@ export function InterviewRoomPage() {
               </div>
 
               <form
-                onSubmit={(e) => void handleSaveEvaluation(e)}
+                onSubmit={(e) => void handleSaveEvaluation(e, { closeAfterSave: true })}
                 className="border-t border-white/10 bg-black/20 p-6 space-y-4"
               >
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -665,7 +672,7 @@ export function InterviewRoomPage() {
           </p>
           <button
             type="button"
-            onClick={() => navigate(backPath)}
+            onClick={() => closeMeetRoomOrNavigate(backPath, navigate)}
             className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#f05123] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#d9451b]"
           >
             <ArrowLeft className="h-4 w-4" />

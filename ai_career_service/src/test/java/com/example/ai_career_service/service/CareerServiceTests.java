@@ -58,8 +58,37 @@ class CareerServiceTests {
     }
 
     @Test
-    void ranksResultsAndUsesAiOnlyForTopFive() {
+    void ranksResultsAndSkipsAiWhenMoreThanFiveRecommendations() {
         List<RecommendationSnapshot.EligibleJob> jobs = java.util.stream.IntStream.rangeClosed(1, 7)
+                .mapToObj(index -> new RecommendationSnapshot.EligibleJob(
+                        jobId(index),
+                        "revision-" + index,
+                        List.of(new RecommendationSnapshot.SkillRequirement(
+                                "Java", 100 - index * 5, RecommendationSnapshot.RequirementType.REQUIRED))))
+                .toList();
+        when(dataSource.loadSnapshot(USER_ID))
+                .thenReturn(new RecommendationSnapshot(
+                        "profile-v1",
+                        List.of(new RecommendationSnapshot.VerifiedSkill("Java", 50)),
+                        jobs));
+        when(repository.findByUserIdAndJobId(any(), any())).thenReturn(Optional.empty());
+        when(repository.save(any(JobRecommendation.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        CareerService service = createService();
+        var recommendations = service.getRecommendations(USER_ID, 10);
+
+        assertThat(recommendations).extracting("jobId")
+                .containsExactly(jobId(7), jobId(6), jobId(5), jobId(4), jobId(3), jobId(2), jobId(1));
+        assertThat(recommendations).extracting("explanation")
+                .filteredOn("AI explanation"::equals)
+                .isEmpty();
+        verify(aiProvider, times(0)).generateExplanation(any());
+        verify(repository, times(7)).save(any(JobRecommendation.class));
+    }
+
+    @Test
+    void usesAiExplanationWhenFiveOrFewerRecommendations() {
+        List<RecommendationSnapshot.EligibleJob> jobs = java.util.stream.IntStream.rangeClosed(1, 5)
                 .mapToObj(index -> new RecommendationSnapshot.EligibleJob(
                         jobId(index),
                         "revision-" + index,
@@ -76,15 +105,13 @@ class CareerServiceTests {
         when(aiProvider.generateExplanation(any())).thenReturn("AI explanation");
 
         CareerService service = createService();
-        var recommendations = service.getRecommendations(USER_ID, 10);
+        var recommendations = service.getRecommendations(USER_ID, 5);
 
-        assertThat(recommendations).extracting("jobId")
-                .containsExactly(jobId(7), jobId(6), jobId(5), jobId(4), jobId(3), jobId(2), jobId(1));
         assertThat(recommendations).extracting("explanation")
                 .filteredOn("AI explanation"::equals)
                 .hasSize(5);
         verify(aiProvider, times(5)).generateExplanation(any());
-        verify(repository, times(7)).save(any(JobRecommendation.class));
+        verify(repository, times(5)).save(any(JobRecommendation.class));
     }
 
     @Test

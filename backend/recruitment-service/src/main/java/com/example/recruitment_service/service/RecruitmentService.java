@@ -45,6 +45,7 @@ import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AiCareerServiceClient;
 import com.example.recruitment_service.integration.CvServiceClient;
 import com.example.recruitment_service.integration.JobServiceClient;
+import com.example.recruitment_service.metrics.InterviewMetricsService;
 import com.example.recruitment_service.repository.EmploymentRecordRepository;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
@@ -70,6 +71,12 @@ public class RecruitmentService {
     private final CvServiceClient cvServiceClient;
     private final CvSnapshotStorage snapshotStorage;
     private final ApplicationEventPublisher eventPublisher;
+    private InterviewMetricsService interviewMetricsService;
+
+    @Autowired(required = false)
+    public void setInterviewMetricsService(InterviewMetricsService interviewMetricsService) {
+        this.interviewMetricsService = interviewMetricsService;
+    }
 
     public RecruitmentService(
             RecruitmentRepository recruitmentRepository,
@@ -224,8 +231,8 @@ public class RecruitmentService {
             if (!actor.companyId().equals(companyId)) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
-        } else if (!"STAFF".equals(actor.role())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR or STAFF can view this recruitment");
+        } else if (!"STAFF".equals(actor.role()) && !"ADMIN".equals(actor.role())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view this recruitment");
         }
 
         var matchScore = aiCareerServiceClient.getMatchScore(recruitment.getUser_id(), recruitment.getJob_id());
@@ -242,7 +249,8 @@ public class RecruitmentService {
         OfferResponse offer = offerRepository == null
                 ? null
                 : offerRepository.findByRecruitment_Id(recruitmentId)
-                        .map(o -> OfferResponse.from(o, employmentRecord != null ? employmentRecord.confirmedAt() : null))
+                        .map(o -> OfferResponse.from(o,
+                                employmentRecord != null ? employmentRecord.confirmedAt() : null))
                         .orElse(null);
         return new RecruitmentReviewDetails(
                 RecruitmentSummary.from(recruitment),
@@ -368,14 +376,19 @@ public class RecruitmentService {
         round.setResult(InterviewRoundResult.PENDING);
         round.setName(request.name());
         round.setInterviewerEmail(request.interviewerEmail());
-        if (request.scheduledAt() != null && request.scheduledAt().isBefore(java.time.LocalDateTime.now().minusMinutes(2))) {
+        if (request.scheduledAt() != null
+                && request.scheduledAt().isBefore(java.time.LocalDateTime.now().minusMinutes(2))) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     "Thời gian phỏng vấn không được ở trong quá khứ",
                     "INVALID_SCHEDULE_TIME");
         }
         round.setScheduledAt(request.scheduledAt());
-        return interviewRoundRepository.save(round);
+        InterviewRound savedRound = interviewRoundRepository.save(round);
+        if (interviewMetricsService != null) {
+            interviewMetricsService.recordRoundCreated();
+        }
+        return savedRound;
     }
 
     @Transactional
@@ -600,7 +613,7 @@ public class RecruitmentService {
             UUID rId = schedule.getRound().getId();
             if (!scheduleByRound.containsKey(rId)
                     || (schedule.getStatus() == InterviewScheduleStatus.SCHEDULED
-                    && scheduleByRound.get(rId).status() != InterviewScheduleStatus.SCHEDULED)) {
+                            && scheduleByRound.get(rId).status() != InterviewScheduleStatus.SCHEDULED)) {
                 scheduleByRound.put(rId, InterviewScheduleResponse.from(schedule));
             }
         }
@@ -630,7 +643,8 @@ public class RecruitmentService {
         int obj2 = pdf.length();
         pdf.append("2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n");
         int obj3 = pdf.length();
-        pdf.append("3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n");
+        pdf.append(
+                "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n");
         int obj4 = pdf.length();
         pdf.append("4 0 obj << /Length ").append(streamBytes.length).append(" >> stream\n")
                 .append(stream).append("\nendstream endobj\n");
