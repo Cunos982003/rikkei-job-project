@@ -88,7 +88,6 @@ export const AdminMonitoringPage: React.FC = () => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [tempoSubPath, setTempoSubPath] = useState<string>(DEFAULT_TEMPO_PATH);
-  const [hasTempoTrace, setHasTempoTrace] = useState(false);
   const [iframeLoading, setIframeLoading] = useState(true);
   const [firingAlertCount, setFiringAlertCount] = useState(0);
   const [sessionState, setSessionState] = useState<"loading" | "ready" | "error">("loading");
@@ -189,7 +188,6 @@ export const AdminMonitoringPage: React.FC = () => {
               suffix === "&" ? prefix : "",
             );
             setTempoSubPath(cleaned || DEFAULT_TEMPO_PATH);
-            setHasTempoTrace(true);
             setIframeLoading(true);
             setSearchParams({ tab: "tempo" });
             setReloadNonce((n) => n + 1);
@@ -214,7 +212,7 @@ export const AdminMonitoringPage: React.FC = () => {
   };
 
   const visibleTabs = MONITORING_TABS.filter(
-    (tab) => tab.key !== "tempo" || hasTempoTrace || activeTab.key === "tempo",
+    (tab) => tab.key !== "tempo" || activeTab.key === "tempo",
   );
   const dashboardTabs = visibleTabs.filter((t) => t.group === "dashboard");
   const investigateTabs = visibleTabs.filter((t) => t.group === "investigate");
