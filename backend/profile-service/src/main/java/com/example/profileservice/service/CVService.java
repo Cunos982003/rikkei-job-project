@@ -175,7 +175,7 @@ public class CVService {
         response.setTemplate(cv.getTemplate());
         response.setPublicToken(cv.getPublicToken());
         response.setPublic(cv.isPublic());
-        response.setHeader(buildProfileHeader(cv.getUserId()));
+        response.setHeader(resolveProfileHeader(cv));
         response.setSections(previewSections);
         return response;
     }
@@ -276,6 +276,11 @@ public class CVService {
         if (request.getTargetPosition() != null) cv.setTargetPosition(request.getTargetPosition());
         if (request.getTemplate() != null) cv.setTemplate(request.getTemplate());
         if (request.getIsPublic() != null) cv.setPublic(request.getIsPublic());
+        if (Boolean.TRUE.equals(request.getClearHeaderOverride())) {
+            cv.setHeaderOverride(null);
+        } else if (request.getHeaderOverride() != null) {
+            cv.setHeaderOverride(request.getHeaderOverride());
+        }
         cv.setPdfUrl(null);
         cv = cvRepository.save(cv);
         return toDto(cv);
@@ -367,6 +372,7 @@ public class CVService {
         dto.setPublicToken(cv.getPublicToken());
         dto.setPublic(cv.isPublic());
         dto.setPdfUrl(cv.getPdfUrl());
+        dto.setHeaderOverride(cv.getHeaderOverride());
         dto.setCreatedAt(cv.getCreatedAt());
         dto.setUpdatedAt(cv.getUpdatedAt());
         List<CVSection> sections = cv.getSections() != null ? cv.getSections() : List.of();
@@ -400,7 +406,7 @@ public class CVService {
                 .map(this::buildSectionPreview)
                 .collect(Collectors.toList());
 
-        CVDto.ProfileHeader header = buildProfileHeader(cv.getUserId());
+        CVDto.ProfileHeader header = resolveProfileHeader(cv);
 
         CVDto.CVPreviewResponse response = new CVDto.CVPreviewResponse();
         response.setId(cv.getId());
@@ -412,6 +418,14 @@ public class CVService {
         response.setSections(previewSections);
         response.setHeader(header);
         return response;
+    }
+
+    private CVDto.ProfileHeader resolveProfileHeader(CV cv) {
+        CVDto.ProfileHeader header = buildProfileHeader(cv.getUserId());
+        if (cv.getHeaderOverride() != null && cv.getHeaderOverride().getAvatarUrl() != null) {
+            header.setAvatarUrl(cv.getHeaderOverride().getAvatarUrl());
+        }
+        return header;
     }
 
     private CVDto.ProfileHeader buildProfileHeader(UUID userId) {
@@ -594,7 +608,7 @@ public class CVService {
         PdfFont boldFont = loadFont("fonts/DejaVuSans-Bold.ttf", "fonts/NotoSans-Vietnamese.ttf");
         document.setFont(regularFont);
 
-        CVDto.ProfileHeader header = buildProfileHeader(cv.getUserId());
+        CVDto.ProfileHeader header = resolveProfileHeader(cv);
         List<CVSection> includedSections = (cv.getSections() != null ? cv.getSections() : List.<CVSection>of())
                 .stream()
                 .filter(CVSection::isIncluded)

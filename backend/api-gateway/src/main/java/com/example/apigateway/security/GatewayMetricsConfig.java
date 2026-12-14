@@ -75,6 +75,7 @@ public class GatewayMetricsConfig {
 
         private final AtomicInteger failOpenState = new AtomicInteger(0);
         private final AtomicLong lastWarnLogAtMs = new AtomicLong(-1L);
+        private final AtomicLong nextRetryAtMs = new AtomicLong(0L);
         private final Clock clock;
 
         RateLimitFailOpenMonitor(MeterRegistry meterRegistry, Clock clock) {
@@ -86,8 +87,20 @@ public class GatewayMetricsConfig {
             }
         }
 
+        void activateFailOpen(long cooldownMs) {
+            failOpenState.set(1);
+            nextRetryAtMs.set(clock.millis() + Math.max(0L, cooldownMs));
+        }
+
         void markFailOpen(boolean active) {
             failOpenState.set(active ? 1 : 0);
+            if (!active) {
+                nextRetryAtMs.set(0L);
+            }
+        }
+
+        boolean isCooldownActive() {
+            return clock.millis() < nextRetryAtMs.get();
         }
 
         int getFailOpenState() {
