@@ -6,7 +6,7 @@ import {
   Sparkles,
   Server,
   FileText,
-  GitBranch,
+  Compass,
   BellRing,
   ExternalLink,
   RefreshCw,
@@ -14,7 +14,7 @@ import {
 import { Button } from "../../components/common/Button";
 import apiClient from "../../api/client";
 
-type MonitoringTabKey = "vps-ops" | "app-api" | "dash-01" | "dash-04" | "loki" | "tempo" | "alerts";
+type MonitoringTabKey = "vps-ops" | "app-api" | "dash-01" | "dash-04" | "loki" | "explore" | "alerts";
 
 interface MonitoringTab {
   key: MonitoringTabKey;
@@ -64,11 +64,11 @@ const MONITORING_TABS: MonitoringTab[] = [
     icon: FileText,
   },
   {
-    key: "tempo",
-    label: "Tempo Traces",
+    key: "explore",
+    label: "Explore",
     path: DEFAULT_TEMPO_PATH,
     group: "investigate",
-    icon: GitBranch,
+    icon: Compass,
   },
   {
     key: "alerts",
@@ -168,7 +168,7 @@ export const AdminMonitoringPage: React.FC = () => {
   const activeTab =
     MONITORING_TABS.find((t) => t.key === paramTab) ?? MONITORING_TABS[0];
 
-  const activeSubPath = activeTab.key === "tempo" ? tempoSubPath : activeTab.path;
+  const activeSubPath = activeTab.key === "explore" ? tempoSubPath : activeTab.path;
   const separator = activeSubPath.includes("?") ? "&" : "?";
   const embedUrl = `${GRAFANA_BASE_URL}${activeSubPath}${separator}kiosk`;
   const externalUrl = `${GRAFANA_BASE_URL}${activeSubPath}`;
@@ -182,14 +182,14 @@ export const AdminMonitoringPage: React.FC = () => {
         const { pathname, search } = loc;
         if (pathname.startsWith(`${GRAFANA_BASE_URL}/explore`)) {
           const hasKiosk = /(?:^|[?&])kiosk(?:=|&|$)/.test(search);
-          if (activeTab.key !== "tempo" || !hasKiosk) {
+          if (activeTab.key !== "explore" || !hasKiosk) {
             const subPath = pathname.slice(GRAFANA_BASE_URL.length) + search;
             const cleaned = subPath.replace(/([?&])kiosk(=[^&]*)?(&|$)/, (_, prefix, _val, suffix) =>
               suffix === "&" ? prefix : "",
             );
             setTempoSubPath(cleaned || DEFAULT_TEMPO_PATH);
             setIframeLoading(true);
-            setSearchParams({ tab: "tempo" });
+            setSearchParams({ tab: "explore" });
             setReloadNonce((n) => n + 1);
           }
         }
@@ -201,6 +201,9 @@ export const AdminMonitoringPage: React.FC = () => {
   }, [activeTab.key, sessionState, setSearchParams]);
 
   const handleSelectTab = (key: MonitoringTabKey) => {
+    if (key === "explore" && activeTab.key === "explore") {
+      setTempoSubPath(DEFAULT_TEMPO_PATH);
+    }
     setIframeLoading(true);
     setSearchParams({ tab: key });
     setReloadNonce((n) => n + 1);
@@ -211,11 +214,8 @@ export const AdminMonitoringPage: React.FC = () => {
     setReloadNonce((n) => n + 1);
   };
 
-  const visibleTabs = MONITORING_TABS.filter(
-    (tab) => tab.key !== "tempo" || activeTab.key === "tempo",
-  );
-  const dashboardTabs = visibleTabs.filter((t) => t.group === "dashboard");
-  const investigateTabs = visibleTabs.filter((t) => t.group === "investigate");
+  const dashboardTabs = MONITORING_TABS.filter((t) => t.group === "dashboard");
+  const investigateTabs = MONITORING_TABS.filter((t) => t.group === "investigate");
 
   const renderTabButton = (tab: MonitoringTab) => {
     const Icon = tab.icon;
