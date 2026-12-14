@@ -988,25 +988,46 @@ export function AdminManagementPage() {
                                             {reports.map(report => (
                                                 <tr key={report.id} className="border-b border-border-subtle hover:bg-slate-50">
                                                     <td className="px-3 py-3">
-                                                        <div className="font-medium">{report.userId.slice(0, 8)}...</div>
+                                                        <div className="font-medium">
+                                                            {report.candidateName || `${report.userId.slice(0, 8)}...`}
+                                                        </div>
+                                                        {report.candidateEmail ? (
+                                                            <div className="text-xs text-muted">{report.candidateEmail}</div>
+                                                        ) : (
+                                                            <div className="text-xs text-muted">{report.userId.slice(0, 8)}...</div>
+                                                        )}
                                                     </td>
-                                                    <td className="px-3 py-3 text-muted">
-                                                        {report.evidence?.title || report.evidenceId.slice(0, 8)}...
+                                                    <td className="px-3 py-3">
+                                                        <div className="font-medium text-foreground">
+                                                            {report.evidenceTitle || report.evidence?.title || `${report.evidenceId.slice(0, 8)}...`}
+                                                        </div>
+                                                        {(report.skillName || report.evidenceSource) && (
+                                                            <div className="text-xs text-muted">
+                                                                {[report.skillName, report.evidenceSource].filter(Boolean).join(" • ")}
+                                                            </div>
+                                                        )}
                                                     </td>
-                                                    <td className="px-3 py-3 max-w-[250px] truncate">{report.content}</td>
+                                                    <td className="px-3 py-3 max-w-[280px]">
+                                                        <p className="line-clamp-2 text-sm">{report.content}</p>
+                                                    </td>
                                                     <td className="px-3 py-3">{getStatusBadge(report.status)}</td>
                                                     <td className="px-3 py-3 text-xs text-muted">{formatDateShort(report.createdAt)}</td>
                                                     <td className="px-3 py-3">
-                                                        {report.status === "OPEN" && (
+                                                        {report.status === "OPEN" ? (
                                                             <Button size="sm" variant="outline" onClick={() => handleResolveReport(report)} disabled={loading}>
                                                                 Xử lý
                                                             </Button>
-                                                        )}
-                                                        {report.status !== "OPEN" && (
-                                                            <span className="text-xs text-muted">
-                                                                {report.resolvedBy ? ` bởi ${report.resolvedBy.slice(0, 8)}` : ""}
-                                                                {report.resolvedAt && ` lúc ${formatDateShort(report.resolvedAt)}`}
-                                                            </span>
+                                                        ) : (
+                                                            <div className="space-y-1">
+                                                                <Button size="sm" variant="ghost" onClick={() => handleResolveReport(report)} disabled={loading}>
+                                                                    Chi tiết
+                                                                </Button>
+                                                                {report.resolvedAt && (
+                                                                    <div className="text-xs text-muted">
+                                                                        {formatDateShort(report.resolvedAt)}
+                                                                    </div>
+                                                                )}
+                                                            </div>
                                                         )}
                                                     </td>
                                                 </tr>
@@ -1327,63 +1348,114 @@ export function AdminManagementPage() {
             <Modal
                 isOpen={showReportDetail !== null}
                 onClose={() => setShowReportDetail(null)}
-                title="Xử lý báo cáo"
-                description={showReportDetail ? `${showReportDetail.content.slice(0, 100)}...` : ""}
+                title={showReportDetail?.status === "OPEN" ? "Xử lý báo cáo dữ liệu sai" : "Chi tiết báo cáo dữ liệu sai"}
                 closeOnOverlayClick={!loading}
                 footer={
-                    <>
-                        <Button variant="outline" onClick={() => setShowReportDetail(null)} disabled={loading}>
-                            Hủy
+                    showReportDetail?.status === "OPEN" ? (
+                        <>
+                            <Button variant="outline" onClick={() => setShowReportDetail(null)} disabled={loading}>
+                                Hủy
+                            </Button>
+                            <Button variant={resolveStatus === "REJECTED" ? "danger" : "primary"} onClick={handleConfirmResolve} isLoading={loading} disabled={loading}>
+                                {resolveStatus === "RESOLVED" ? "Đánh dấu đã giải quyết" : "Đánh dấu đã từ chối"}
+                            </Button>
+                        </>
+                    ) : (
+                        <Button variant="outline" onClick={() => setShowReportDetail(null)}>
+                            Đóng
                         </Button>
-                        <Button variant={resolveStatus === "REJECTED" ? "danger" : "primary"} onClick={handleConfirmResolve} isLoading={loading} disabled={loading}>
-                            {resolveStatus === "RESOLVED" ? "Đánh dấu đã giải quyết" : "Đánh dấu đã từ chối"}
-                        </Button>
-                    </>
+                    )
                 }
             >
-                <div className="space-y-4">
-                    <div>
-                        <label className="mb-2 block text-sm font-medium">Trạng thái</label>
-                        <div className="flex gap-3">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                    type="radio"
-                                    name="resolve-status"
-                                    value="RESOLVED"
-                                    checked={resolveStatus === "RESOLVED"}
-                                    onChange={() => setResolveStatus("RESOLVED")}
-                                    className="h-4 w-4 border-border text-primary focus:ring-primary"
-                                />
-                                <span>Đã giải quyết</span>
-                            </label>
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                    type="radio"
-                                    name="resolve-status"
-                                    value="REJECTED"
-                                    checked={resolveStatus === "REJECTED"}
-                                    onChange={() => setResolveStatus("REJECTED")}
-                                    className="h-4 w-4 border-border text-primary focus:ring-primary"
-                                />
-                                <span>Đã từ chối</span>
-                            </label>
+                {showReportDetail && (
+                    <div className="space-y-4">
+                        <div className="rounded-lg border border-border bg-slate-50 p-3 space-y-1.5 text-sm">
+                            <div>
+                                <span className="text-muted">Ứng viên: </span>
+                                <span className="font-medium">
+                                    {showReportDetail.candidateName || showReportDetail.userId}
+                                </span>
+                                {showReportDetail.candidateEmail && (
+                                    <span className="text-xs text-muted"> ({showReportDetail.candidateEmail})</span>
+                                )}
+                            </div>
+                            <div>
+                                <span className="text-muted">Bằng chứng: </span>
+                                <span className="font-medium">
+                                    {showReportDetail.evidenceTitle || showReportDetail.evidenceId}
+                                </span>
+                                {(showReportDetail.skillName || showReportDetail.evidenceSource) && (
+                                    <span className="text-xs text-muted">
+                                        {" "}— {[showReportDetail.skillName, showReportDetail.evidenceSource].filter(Boolean).join(" • ")}
+                                    </span>
+                                )}
+                            </div>
+                            <div>
+                                <span className="text-muted">Nội dung báo sai: </span>
+                                <p className="mt-1 whitespace-pre-wrap text-foreground">{showReportDetail.content}</p>
+                            </div>
                         </div>
+
+                        {showReportDetail.status === "OPEN" ? (
+                            <>
+                                <div>
+                                    <label className="mb-2 block text-sm font-medium">Trạng thái</label>
+                                    <div className="flex gap-3">
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="radio"
+                                                name="resolve-status"
+                                                value="RESOLVED"
+                                                checked={resolveStatus === "RESOLVED"}
+                                                onChange={() => setResolveStatus("RESOLVED")}
+                                                className="h-4 w-4 border-border text-primary focus:ring-primary"
+                                            />
+                                            <span>Đã giải quyết</span>
+                                        </label>
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="radio"
+                                                name="resolve-status"
+                                                value="REJECTED"
+                                                checked={resolveStatus === "REJECTED"}
+                                                onChange={() => setResolveStatus("REJECTED")}
+                                                className="h-4 w-4 border-border text-primary focus:ring-primary"
+                                            />
+                                            <span>Đã từ chối</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="mb-2 block text-sm font-medium">
+                                        Lý do {resolveStatus === "RESOLVED" ? "(bắt buộc)" : "(tùy chọn)"}
+                                    </label>
+                                    <textarea
+                                        value={resolveReason}
+                                        onChange={e => setResolveReason(e.target.value)}
+                                        rows={4}
+                                        maxLength={2000}
+                                        placeholder={resolveStatus === "RESOLVED" ? "Nhập lý do giải quyết..." : "Nhập lý do từ chối (tùy chọn)..."}
+                                        className="w-full rounded-lg border border-border bg-surface p-3 text-sm outline-none focus:border-primary"
+                                    />
+                                    <p className="mt-1 text-right text-xs text-muted">{resolveReason.length}/2000</p>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="rounded-lg border border-border p-3 space-y-1.5 text-sm">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-muted">Trạng thái:</span>
+                                    {getStatusBadge(showReportDetail.status)}
+                                </div>
+                                {showReportDetail.resolution && (
+                                    <div>
+                                        <span className="text-muted">Kết quả xử lý: </span>
+                                        <p className="mt-1 whitespace-pre-wrap text-foreground">{showReportDetail.resolution}</p>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
-                    <div>
-                        <label className="mb-2 block text-sm font-medium">
-                            Lý do {resolveStatus === "RESOLVED" ? "(bắt buộc)" : "(tùy chọn)"}
-                        </label>
-                        <textarea
-                            value={resolveReason}
-                            onChange={e => setResolveReason(e.target.value)}
-                            rows={4}
-                            maxLength={2000}
-                            placeholder={resolveStatus === "RESOLVED" ? "Nhập lý do giải quyết..." : "Nhập lý do từ chối (tùy chọn)..."}
-                            className="w-full rounded-lg border border-border bg-surface p-3 text-sm outline-none focus:border-primary"
-                        />
-                        <p className="mt-1 text-right text-xs text-muted">{resolveReason.length}/2000</p>
-                    </div>
-                </div>
+                )}
             </Modal>
         </div>
     );

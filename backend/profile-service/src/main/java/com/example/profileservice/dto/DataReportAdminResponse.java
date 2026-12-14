@@ -6,6 +6,8 @@ import java.util.UUID;
 public record DataReportAdminResponse(
         UUID id,
         UUID userId,
+        String candidateName,
+        String candidateEmail,
         UUID evidenceId,
         String evidenceTitle,
         String evidenceSource,
