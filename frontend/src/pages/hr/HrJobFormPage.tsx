@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useCallback, type SetStateAction } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -112,7 +112,10 @@ export function HrJobFormPage() {
 
   const [activeStep, setActiveStep] = useState<1 | 2>(1);
   const [createdJobId, setCreatedJobId] = useState<string | null>(null);
-  const [selectedSkills, setSelectedSkills] = useState<SelectedSkillItem[]>([]);
+  const [skillsOverride, setSkillsOverride] = useState<{
+    version: number;
+    items: SelectedSkillItem[];
+  } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isApprovedConfirmOpen, setIsApprovedConfirmOpen] = useState(false);
 
@@ -146,6 +149,7 @@ export function HrJobFormPage() {
   // Tải thông tin JD khi sửa
   const {
     data: jobData,
+    dataUpdatedAt: jobDataUpdatedAt,
     isLoading: isJobLoading,
     refetch,
   } = useQuery({
@@ -159,6 +163,39 @@ export function HrJobFormPage() {
   });
 
   const job: JobResponse | null = jobData ?? null;
+
+  const defaultJobSkills = useMemo<SelectedSkillItem[]>(
+    () =>
+      job?.skills
+        ? job.skills.map((s) => ({
+            skillId: s.skillId,
+            skillCode: s.skillCode,
+            skillName: s.skillName,
+            required: s.required,
+            minScore: s.minScore,
+          }))
+        : [],
+    [job]
+  );
+
+  const selectedSkills =
+    skillsOverride && skillsOverride.version === jobDataUpdatedAt
+      ? skillsOverride.items
+      : defaultJobSkills;
+
+  const setSelectedSkills = useCallback(
+    (next: SetStateAction<SelectedSkillItem[]>) => {
+      setSkillsOverride((prev) => {
+        const current =
+          prev && prev.version === jobDataUpdatedAt ? prev.items : defaultJobSkills;
+        return {
+          version: jobDataUpdatedAt,
+          items: typeof next === "function" ? next(current) : next,
+        };
+      });
+    },
+    [jobDataUpdatedAt, defaultJobSkills]
+  );
 
   // Điền dữ liệu vào form khi đã tải xong (không ghi đè khi người dùng đang sửa)
   useEffect(() => {
@@ -179,18 +216,6 @@ export function HrJobFormPage() {
         requirements: job.requirements || "",
         benefits: job.benefits || "",
       });
-
-      if (job.skills) {
-        setSelectedSkills(
-          job.skills.map((s) => ({
-            skillId: s.skillId,
-            skillCode: s.skillCode,
-            skillName: s.skillName,
-            required: s.required,
-            minScore: s.minScore,
-          }))
-        );
-      }
     }
   }, [job, isDirty, reset]);
 

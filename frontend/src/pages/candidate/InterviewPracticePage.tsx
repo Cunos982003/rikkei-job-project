@@ -15,29 +15,20 @@ import { Button } from "../../components/common/Button";
 export const InterviewPracticePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
+  const [selectedQuestionIndex, setSelectedQuestionIndex] = useState<number | null>(null);
 
   const { data: practice, isLoading } = useInterviewPractice(id);
   const startQuestionMutation = useStartQuestion(id || "");
   const submitAnswerMutation = useSubmitAnswer(id || "");
   const finishMutation = useFinishPractice(id || "");
-  const initializedPracticeRef = useRef<string | null>(null);
   const startedQuestionsRef = useRef<Set<string>>(new Set());
 
   const questions = practice?.questions || [];
+  const firstUnansweredIdx = questions.findIndex((q) => !q.answer || !q.answer.trim());
+  const defaultQuestionIndex = firstUnansweredIdx >= 0 ? firstUnansweredIdx : 0;
+  const activeQuestionIndex = selectedQuestionIndex ?? defaultQuestionIndex;
   const currentQuestion = questions[activeQuestionIndex];
   const isFinished = practice?.status === "DONE";
-
-  useEffect(() => {
-    if (!practice || initializedPracticeRef.current === practice.id) return;
-    initializedPracticeRef.current = practice.id;
-    const firstUnansweredIdx = (practice.questions || []).findIndex(
-      (q) => !q.answer || !q.answer.trim()
-    );
-    if (firstUnansweredIdx >= 0) {
-      setActiveQuestionIndex(firstUnansweredIdx);
-    }
-  }, [practice]);
 
   useEffect(() => {
     if (!currentQuestion || isFinished) return;
@@ -93,7 +84,7 @@ export const InterviewPracticePage: React.FC = () => {
       currentQuestion && currentQuestion.score !== null && currentQuestion.score !== undefined;
     if (!currentAnswered) return;
     if (activeQuestionIndex < questions.length - 1) {
-      setActiveQuestionIndex((prev) => prev + 1);
+      setSelectedQuestionIndex(activeQuestionIndex + 1);
     } else {
       // Đã tới câu cuối
       handleFinish();
@@ -156,7 +147,7 @@ export const InterviewPracticePage: React.FC = () => {
                   type="button"
                   disabled={isLockedStep}
                   onClick={() => {
-                    if (!isLockedStep) setActiveQuestionIndex(idx);
+                    if (!isLockedStep) setSelectedQuestionIndex(idx);
                   }}
                   title={
                     isLockedStep

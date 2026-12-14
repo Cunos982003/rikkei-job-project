@@ -200,15 +200,18 @@ export function CandidateProfilePage() {
   const [isSkillModalOpen, setIsSkillModalOpen] = useState(false);
   const [editingSkill, setEditingSkill] = useState<{ skillId: string; skillName: string; selfScore: number | null } | null>(null);
 
-  const [profileForm, setProfileForm] = useState({
-    phone: "",
-    dob: "",
-    gender: "",
-    address: "",
-    avatarUrl: "",
-    headline: "",
-    summary: "",
-  });
+  const [profileFormOverride, setProfileFormOverride] = useState<{
+    version: number;
+    data: {
+      phone: string;
+      dob: string;
+      gender: string;
+      address: string;
+      avatarUrl: string;
+      headline: string;
+      summary: string;
+    };
+  } | null>(null);
   const [educationForm, setEducationForm] = useState<EducationItem>(emptyEducation);
   const [certificateForm, setCertificateForm] = useState<CertificateItem>(emptyCertificate);
   const [skillScore, setSkillScore] = useState(0);
@@ -279,6 +282,7 @@ export function CandidateProfilePage() {
 
   const {
     data: profileData,
+    dataUpdatedAt: profileUpdatedAt,
     isLoading: profileLoading,
     error: profileError,
     refetch: refetchProfile,
@@ -330,33 +334,37 @@ export function CandidateProfilePage() {
   });
   const employmentRecords = employmentRecordsData?.data ?? [];
 
-  useEffect(() => {
-    const p = profileData?.data;
-    if (p) {
-      setProfileForm((prev) => {
-        if (
-            prev.phone === (p.phone ?? "") &&
-            prev.dob === (p.dob ?? "") &&
-            prev.gender === (p.gender ?? "") &&
-            prev.address === (p.address ?? "") &&
-            prev.avatarUrl === (p.avatarUrl ?? "") &&
-            prev.headline === (p.headline ?? "") &&
-            prev.summary === (p.summary ?? "")
-        ) {
-          return prev;
-        }
-        return {
-          phone: p.phone ?? "",
-          dob: p.dob ?? "",
-          gender: p.gender ?? "",
-          address: p.address ?? "",
-          avatarUrl: p.avatarUrl ?? "",
-          headline: p.headline ?? "",
-          summary: p.summary ?? "",
-        };
-      });
-    }
-  }, [profileData]);
+  const serverProfileForm = {
+    phone: profileData?.data?.phone ?? "",
+    dob: profileData?.data?.dob ?? "",
+    gender: profileData?.data?.gender ?? "",
+    address: profileData?.data?.address ?? "",
+    avatarUrl: profileData?.data?.avatarUrl ?? "",
+    headline: profileData?.data?.headline ?? "",
+    summary: profileData?.data?.summary ?? "",
+  };
+
+  const profileForm =
+    profileFormOverride && profileFormOverride.version === profileUpdatedAt
+      ? profileFormOverride.data
+      : serverProfileForm;
+
+  const setProfileForm = (
+    next:
+      | typeof serverProfileForm
+      | ((prev: typeof serverProfileForm) => typeof serverProfileForm)
+  ) => {
+    setProfileFormOverride((prevOverride) => {
+      const current =
+        prevOverride && prevOverride.version === profileUpdatedAt
+          ? prevOverride.data
+          : serverProfileForm;
+      return {
+        version: profileUpdatedAt,
+        data: typeof next === "function" ? next(current) : next,
+      };
+    });
+  };
 
   // ========== Mutations ==========
 

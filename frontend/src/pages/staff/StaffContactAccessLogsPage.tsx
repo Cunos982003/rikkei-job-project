@@ -41,7 +41,7 @@ export function StaffContactAccessLogsPage() {
     staleTime: 30_000,
   });
 
-  const logs: ContactAccessLog[] = data?.data || [];
+  const logs: ContactAccessLog[] = useMemo(() => data?.data || [], [data?.data]);
 
   // Client-side filtering for search query
   const filteredLogs = useMemo(() => {

@@ -660,13 +660,6 @@ export function AppHeader() {
 
   const isCandidate = currentRole === "CANDIDATE";
 
-  // Mở accordion đầu tiên trên mobile khi mở drawer
-  useEffect(() => {
-    if (isMobileMenuOpen && roleConfig.groups.length > 0 && !openMobileAccordion) {
-      setOpenMobileAccordion(roleConfig.groups[0].id);
-    }
-  }, [isMobileMenuOpen, roleConfig, openMobileAccordion]);
-
   // Đếm số lượng việc làm đã lưu (chỉ bật với ứng viên)
   const { data: savedJobsRes } = useQuery({
     queryKey: candidateKeys.jobs.saved(),
@@ -768,7 +761,12 @@ export function AppHeader() {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => setIsMobileMenuOpen(true)}
+            onClick={() => {
+              if (!openMobileAccordion && roleConfig.groups.length > 0) {
+                setOpenMobileAccordion(roleConfig.groups[0].id);
+              }
+              setIsMobileMenuOpen(true);
+            }}
             aria-label="Mở menu"
             className="p-2 -ml-2 text-muted hover:text-foreground hover:bg-slate-100 rounded-lg lg:hidden transition-colors cursor-pointer"
           >

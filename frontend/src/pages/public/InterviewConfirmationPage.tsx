@@ -31,20 +31,52 @@ export function InterviewConfirmationPage() {
   const rawAction = (searchParams.get("action") || "CONFIRM").toUpperCase();
   const action: "CONFIRM" | "DECLINE" = rawAction === "DECLINE" ? "DECLINE" : "CONFIRM";
 
+  if (!token) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+        <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
+          <div className="flex flex-col items-center py-4 text-center">
+            <XCircle className="h-12 w-12 text-red-500 mb-3" />
+            <h1 className="text-xl font-bold text-white">Không thể xác nhận</h1>
+            <p className="text-sm text-slate-300 mt-2">
+              Liên kết xác nhận không hợp lệ hoặc thiếu mã xác nhận.
+            </p>
+            <div className="mt-6 flex gap-3">
+              <Link
+                to="/candidate/interviews"
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-500 transition"
+              >
+                Xem lịch phỏng vấn
+              </Link>
+              <Link
+                to="/login"
+                className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 transition"
+              >
+                Đăng nhập
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <InterviewConfirmationContent key={`${token}:${action}`} token={token} action={action} />;
+}
+
+function InterviewConfirmationContent({
+  token,
+  action,
+}: {
+  token: string;
+  action: "CONFIRM" | "DECLINE";
+}) {
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState<ConfirmationResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    if (!token) {
-      setErrorMessage("Liên kết xác nhận không hợp lệ hoặc thiếu mã xác nhận.");
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    setErrorMessage(null);
 
     interviewsApi
       .confirmAttendance(token, action)

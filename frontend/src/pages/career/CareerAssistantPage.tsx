@@ -68,8 +68,8 @@ export const CareerAssistantPage: React.FC = () => {
   const [streamingContent, setStreamingContent] = useState("");
   const [conversationToDelete, setConversationToDelete] = useState<ConversationItem | null>(null);
   const [isDeletingConv, setIsDeletingConv] = useState(false);
-  const [activePractice, setActivePractice] = useState<InterviewPracticeItem | null>(null);
-  const [interviewRemainingSeconds, setInterviewRemainingSeconds] = useState<number | null>(null);
+  const [rawActivePractice, setRawActivePractice] = useState<InterviewPracticeItem | null>(null);
+  const [countdown, setCountdown] = useState<{ questionId: string; seconds: number } | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
@@ -87,6 +87,17 @@ export const CareerAssistantPage: React.FC = () => {
     inputRef.current = input;
   }, [input]);
 
+  const activePractice = useMemo(() => {
+    if (
+      activeConversation?.mode !== "INTERVIEW" ||
+      !activeConversation.practiceId ||
+      rawActivePractice?.id !== activeConversation.practiceId
+    ) {
+      return null;
+    }
+    return rawActivePractice;
+  }, [activeConversation, rawActivePractice]);
+
   const activeInterviewQuestion = useMemo(() => {
     if (
       activeConversation?.mode !== "INTERVIEW" ||
@@ -102,28 +113,43 @@ export const CareerAssistantPage: React.FC = () => {
     );
   }, [activeConversation?.mode, activePractice]);
 
+  const interviewRemainingSeconds =
+    activeInterviewQuestion?.deadlineAt &&
+    countdown?.questionId === activeInterviewQuestion.id
+      ? countdown.seconds
+      : null;
+
   const refreshActivePractice = useCallback(async (practiceId?: string | null) => {
     if (!practiceId) {
-      setActivePractice(null);
-      setInterviewRemainingSeconds(null);
+      setRawActivePractice(null);
+      setCountdown(null);
       return;
     }
     try {
       const res = await interviewPracticeApi.getPractice(practiceId);
-      setActivePractice(res.data ?? null);
+      setRawActivePractice(res.data ?? null);
     } catch {
-      setActivePractice(null);
+      setRawActivePractice(null);
     }
   }, []);
 
   useEffect(() => {
-    if (activeConversation?.mode === "INTERVIEW" && activeConversation.practiceId) {
-      void refreshActivePractice(activeConversation.practiceId);
-    } else {
-      setActivePractice(null);
-      setInterviewRemainingSeconds(null);
+    if (activeConversation?.mode !== "INTERVIEW" || !activeConversation.practiceId) {
+      return;
     }
-  }, [activeConversation?.mode, activeConversation?.practiceId, refreshActivePractice]);
+    let active = true;
+    interviewPracticeApi
+      .getPractice(activeConversation.practiceId)
+      .then((res) => {
+        if (active) setRawActivePractice(res.data ?? null);
+      })
+      .catch(() => {
+        if (active) setRawActivePractice(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeConversation?.mode, activeConversation?.practiceId]);
 
   useEffect(() => {
     const practiceId = activePractice?.id;
@@ -143,7 +169,7 @@ export const CareerAssistantPage: React.FC = () => {
       .then((res) => {
         const updated = res.data;
         if (!updated) return;
-        setActivePractice((prev) =>
+        setRawActivePractice((prev) =>
           prev && prev.id === practiceId
             ? {
                 ...prev,
@@ -352,6 +378,7 @@ export const CareerAssistantPage: React.FC = () => {
 
   const isInterviewTab = sidebarTab === "INTERVIEW";
   const isInterviewMode = activeConversation?.mode === "INTERVIEW";
+  const activePracticeId = activeConversation?.practiceId;
   const isInterviewWaitingStart = isInterviewTab && !isInterviewMode;
   const isInterviewDone = isInterviewMode && activePractice?.status === "DONE";
 
@@ -446,8 +473,8 @@ export const CareerAssistantPage: React.FC = () => {
                 `Bạn đã dùng hết ${payload.quota.limit} lượt hôm nay. Đặt lại lúc ${formatResetTime(payload.quota.resetAt)}.`
               );
             }
-            if (isInterviewMode && activeConversation?.practiceId) {
-              void refreshActivePractice(activeConversation.practiceId);
+            if (isInterviewMode && activePracticeId) {
+              void refreshActivePractice(activePracticeId);
             }
           },
           onQuotaExceeded: (message, latestQuota) => {
@@ -482,13 +509,12 @@ export const CareerAssistantPage: React.FC = () => {
       abortControllerRef.current = null;
       toast.error("Mất kết nối khi nhận phản hồi từ AI.");
     }
-  }, [activeConvId, activeConversation?.practiceId, isInterviewDone, isInterviewMode, isInterviewWaitingStart, isStreaming, quota, refreshActivePractice]);
+  }, [activeConvId, activePracticeId, isInterviewDone, isInterviewMode, isInterviewWaitingStart, isStreaming, quota, refreshActivePractice]);
 
   useEffect(() => {
     const deadlineAt = activeInterviewQuestion?.deadlineAt;
     const questionId = activeInterviewQuestion?.id;
     if (!deadlineAt || !questionId) {
-      setInterviewRemainingSeconds(null);
       return;
     }
 
@@ -499,16 +525,19 @@ export const CareerAssistantPage: React.FC = () => {
 
     const tick = () => {
       const next = computeRemaining();
-      setInterviewRemainingSeconds(next);
+      setCountdown({ questionId, seconds: next });
       if (next === 0 && !isStreaming && autoSubmittedQuestionRef.current !== questionId) {
         autoSubmittedQuestionRef.current = questionId;
         void handleSend(inputRef.current, true);
       }
     };
 
-    tick();
+    const initId = window.setTimeout(tick, 0);
     const timerId = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timerId);
+    return () => {
+      window.clearTimeout(initId);
+      window.clearInterval(timerId);
+    };
   }, [activeInterviewQuestion?.id, activeInterviewQuestion?.deadlineAt, isStreaming, handleSend]);
 
   const filteredConversations = useMemo(

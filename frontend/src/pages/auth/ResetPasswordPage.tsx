@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useSearchParams, useNavigate, Link } from "react-router-dom";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
@@ -49,7 +49,7 @@ export function ResetPasswordPage() {
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     formState: { errors },
   } = useForm<ResetPasswordFormValues>({
     resolver: zodResolver(resetPasswordSchema),
@@ -59,7 +59,7 @@ export function ResetPasswordPage() {
     },
   });
 
-  const newPasswordValue = watch("newPassword") || "";
+  const newPasswordValue = useWatch({ control, name: "newPassword", defaultValue: "" }) || "";
   const hasMinLength = newPasswordValue.length >= 8;
   const hasLetter = /[A-Za-z]/.test(newPasswordValue);
   const hasNumber = /[0-9]/.test(newPasswordValue);

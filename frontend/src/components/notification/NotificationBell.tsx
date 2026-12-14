@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { Bell } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { notificationApi } from "../../api/endpoints/notification.api";
@@ -20,19 +20,18 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
   const queryClient = useQueryClient();
   const { isAuthenticated } = useAuthStore();
 
-  const invalidateNotificationRelatedQueries = () => {
+  const invalidateNotificationRelatedQueries = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
     void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
     void queryClient.invalidateQueries({ queryKey: ["me", "interviews"] });
     void queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
     void queryClient.invalidateQueries({ queryKey: ["candidateRecruitments"] });
     void queryClient.invalidateQueries({ queryKey: ["candidateOffers"] });
-  };
+  }, [queryClient]);
 
   // Kết nối SSE realtime; fallback polling khi SSE chưa sẵn sàng hoặc mất kết nối
   useEffect(() => {
     if (!isAuthenticated) {
-      setSseConnected(false);
       return;
     }
 
@@ -49,7 +48,6 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
       if (cancelled || stopReconnect) return;
       const token = getAccessToken();
       if (!token) {
-        setSseConnected(false);
         return;
       }
 
@@ -127,7 +125,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
       }
       activeController?.abort();
     };
-  }, [isAuthenticated, queryClient]);
+  }, [isAuthenticated, invalidateNotificationRelatedQueries]);
+
+  const isSseActive = isAuthenticated && sseConnected;
 
   // Kiểm tra thông báo mới định kỳ làm fallback (60s khi SSE đang kết nối, 15s khi fallback)
   const { data: unreadRes } = useQuery({
@@ -142,7 +142,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
           data: { unreadCount: 0 },
           timestamp: "",
         })),
-    refetchInterval: sseConnected ? 60 * 1000 : 15 * 1000,
+    refetchInterval: isSseActive ? 60 * 1000 : 15 * 1000,
     refetchIntervalInBackground: false,
     staleTime: 5 * 1000,
     enabled: isAuthenticated,
@@ -160,7 +160,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
       invalidateNotificationRelatedQueries();
     }
     prevUnreadCountRef.current = unreadCount;
-  }, [isAuthenticated, unreadCount, queryClient]);
+  }, [isAuthenticated, unreadCount, invalidateNotificationRelatedQueries]);
 
   // Đóng dropdown khi click ra ngoài
   useEffect(() => {

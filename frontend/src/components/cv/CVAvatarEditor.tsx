@@ -102,7 +102,7 @@ export function CVAvatarEditor({
       await profileApi.updateMyProfile({ avatarUrl: "" });
       onAvatarChange("");
       toast.success("Đã xóa ảnh đại diện (sẽ dùng chữ cái đầu)");
-    } catch (err) {
+    } catch {
       toast.error("Không thể xóa ảnh đại diện");
     }
       }, [currentAvatarUrl, onAvatarChange]);
