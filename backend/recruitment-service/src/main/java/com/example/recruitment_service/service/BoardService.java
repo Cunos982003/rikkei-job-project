@@ -50,8 +50,8 @@ public class BoardService {
             if (!actor.companyId().equals(job.companyId())) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Job not found");
             }
-        } else if (!"STAFF".equals(actor.role())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR or STAFF can view the board");
+        } else if (!"STAFF".equals(actor.role()) && !"ADMIN".equals(actor.role())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view the board");
         }
 
         // Fetch board data

@@ -98,3 +98,73 @@ Tài liệu này tổng hợp toàn bộ chức năng **Admin (`ADMIN`)** nên c
    - Bổ sung `/admin/announcements` (dùng `SYSTEM_ANNOUNCEMENT` sẵn có) và mở quyền Admin truy cập các màn hình giám sát của Staff khi cần.
 3. **Giai đoạn 3 (Mở rộng)**:
    - Cấu hình tham số hệ thống động, quản lý khiếu nại/báo cáo vi phạm, quản lý template email.
+
+---
+
+## 6. Phân chia công việc cho 3 người
+
+| Thành viên | Phạm vi chính | Phải có (Ưu tiên cao) | Nên có (Ưu tiên TB) | Mở rộng (Ưu tiên thấp) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Tùng Lê** | Tài khoản, Phân quyền & Cấu hình Vận hành (`auth-service`, Gateway/Routes) | • **2.1.** Quản lý tài khoản người dùng & Phân quyền (`/admin/users`) | • **3.1.** Quản trị & Kiểm duyệt mở rộng (`/staff/*`, PII logs)<br>• **3.3.** Cấu hình Tham số Vận hành (`/admin/settings`) | • **4.3.** Liên kết nhanh Giám sát Kỹ thuật (Grafana) |
+| **Đức Anh** | Kiểm toán, Bằng chứng & Xử lý Vi phạm (`audit-service`, `evidence-service`, `job-service`) | • **2.2.** Hoàn thiện Nhật ký Audit Log (`/admin/audit-logs`)<br>• **2.3.** Hoàn thiện Báo sai bằng chứng & Override điểm (`/admin/overrides`) | — | • **4.1.** Quản lý Báo cáo vi phạm & Khiếu nại |
+| **Mạnh Cường** | Dashboard Tổng quan & Truyền thông (`notification-service`, Aggregate APIs) | • **2.4.** Dashboard Tổng quan Quản trị (`/admin/dashboard`) | • **3.2.** Phát thông báo toàn hệ thống (`/admin/announcements`) | • **4.2.** Quản lý Template Email & Thông báo |
+
+### Nguyên tắc phối hợp
+- **Tách theo cụm service**: Mỗi người phụ trách trọn vẹn backend + frontend cho cụm chức năng của mình để hạn chế xung đột merge.
+- **Điểm giao nhau (Audit Log)**: Tùng Lê (khóa/mở khóa user, đổi role, sửa settings) và Mạnh Cường (phát thông báo toàn hệ thống) cần bắn event ghi nhận về `audit-service` do Đức Anh phụ trách — thống nhất trước schema event ở đầu Giai đoạn 1.
+
+---
+
+## 7. Chuẩn Schema Event cho Audit Log
+
+Schema dưới đây ánh xạ trực tiếp với bảng `audit_logs` hiện có trong `backend/audit-service/src/main/resources/db/migration/V1__init_audit.sql` (`actor_type`, `actor_id`, `action`, `target_type`, `target_id`, `detail`, `created_at`). Có thể dùng chung cho **REST internal** (`POST /internal/audit-logs`) hoặc **Kafka** (topic `audit.events`).
+
+### 7.1. Cấu trúc Payload JSON chuẩn
+
+```json
+{
+  "eventId": "550e8400-e29b-41d4-a716-446655440000",
+  "sourceService": "auth-service",
+  "actorType": "ADMIN",
+  "actorId": "11111111-1111-1111-1111-111111111111",
+  "action": "USER_LOCKED",
+  "targetType": "USER_ACCOUNT",
+  "targetId": "22222222-2222-2222-2222-222222222222",
+  "traceId": "8cf7d23e25484f65af44c3c33c471520",
+  "occurredAt": "2026-12-11T08:30:00Z",
+  "detail": {
+    "reason": "Vi phạm quy chế đăng tin tuyển dụng",
+    "before": { "status": "ACTIVE" },
+    "after": { "status": "LOCKED" },
+    "metadata": {}
+  }
+}
+```
+
+| Trường | Kiểu | Bắt buộc | Ghi chú |
+| :--- | :--- | :--- | :--- |
+| `eventId` | `UUID` | Có | Dùng chống ghi trùng (idempotency) nếu consume qua Kafka |
+| `sourceService` | `String` | Có | Tên service phát sinh (`auth-service`, `notification-service`, ...) |
+| `actorType` | `Enum` | Có | Khớp constraint DB: `USER` \| `PARTNER` \| `SYSTEM` \| `STAFF` \| `ADMIN` |
+| `actorId` | `UUID \| null` | Tùy chọn | `null` khi `actorType = SYSTEM` |
+| `action` | `String(100)` | Có | Quy ước `UPPER_SNAKE_CASE` theo bảng mục 7.2 |
+| `targetType` | `String(50)` | Có | Loại đối tượng chịu tác động |
+| `targetId` | `UUID \| null` | Tùy chọn | ID đối tượng chịu tác động (`null` nếu tác động hàng loạt) |
+| `traceId` | `String \| null` | Tùy chọn | Lấy từ MDC/TraceContext để truy vết chéo với Grafana Loki/Tempo |
+| `occurredAt` | `ISO-8601` | Có | Thời điểm phát sinh sự kiện (UTC) |
+| `detail` | `Object (JSONB)` | Tùy chọn | Lưu `{ reason, before, after, metadata }` (và `sourceService`, `traceId` khi map vào `audit_logs.detail`) |
+
+### 7.2. Quy ước `action` & `targetType` theo phần việc
+
+| Người phụ trách | `targetType` | `action` chuẩn | Trường khuyến nghị trong `detail` |
+| :--- | :--- | :--- | :--- |
+| **Tùng Lê** (`auth-service`) | `USER_ACCOUNT` | `USER_CREATED`, `USER_LOCKED`, `USER_UNLOCKED`, `USER_ROLE_CHANGED`, `USER_PASSWORD_RESET` | `reason`, `before.role/status`, `after.role/status` |
+| **Tùng Lê** (Settings) | `SYSTEM_SETTING` | `SYSTEM_SETTING_UPDATED`, `FEATURE_FLAG_TOGGLED`, `MAINTENANCE_MODE_CHANGED` | `reason`, `before`, `after`, `metadata.key` |
+| **Đức Anh** (Overrides) | `SKILL_OVERRIDE` | `SCORE_OVERRIDE_APPROVED`, `SCORE_OVERRIDE_REJECTED` | `reason`, `before.score`, `after.score`, `metadata.skillId` |
+| **Đức Anh** (Vi phạm) | `VIOLATION_REPORT` | `VIOLATION_REPORT_RESOLVED`, `VIOLATION_REPORT_DISMISSED` | `reason`, `metadata.resolution` |
+| **Mạnh Cường** (`notification-service`) | `SYSTEM_ANNOUNCEMENT` | `SYSTEM_ANNOUNCEMENT_SENT` | `metadata.title`, `metadata.targetRoles`, `metadata.recipientCount` |
+| **Mạnh Cường** (Templates) | `EMAIL_TEMPLATE` | `EMAIL_TEMPLATE_UPDATED` | `before.subject`, `after.subject`, `metadata.templateCode` |
+
+### 7.3. Nguyên tắc dữ liệu & Bảo mật
+- **Không lưu PII nhạy cảm / bí mật** vào `detail` (tuyệt đối không log mật khẩu, mật khẩu tạm, JWT, nội dung prompt AI).
+- Bảng `audit_logs` đã có trigger chặn `UPDATE`/`DELETE` (`trg_audit_logs_immutable`), mọi thao tác ghi đều là **append-only**.

@@ -17,7 +17,7 @@ export const LearningPathSuccessBanner: React.FC<LearningPathSuccessBannerProps>
     if (onExploreJobs) {
       onExploreJobs();
     } else {
-      navigate("/jobs");
+      navigate("/candidate/jobs");
     }
   };
 

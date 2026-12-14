@@ -2,8 +2,10 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../..
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { Sliders, Award, AlertOctagon, ShieldCheck } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 export function AdminSkillsPage() {
+    const navigate = useNavigate();
   return (
     <div className="space-y-6">
       <div className="pb-4 border-b border-border">
@@ -21,7 +23,7 @@ export function AdminSkillsPage() {
             <CardDescription>20 kỹ năng chuẩn theo khung năng lực Rikkei</CardDescription>
           </CardHeader>
           <CardContent>
-            <Button variant="outline" size="sm" className="w-full">
+            <Button variant="outline" size="sm" className="w-full" onClick={() => navigate("/admin/management?tab=weights")}>
               Cấu hình trọng số
             </Button>
           </CardContent>

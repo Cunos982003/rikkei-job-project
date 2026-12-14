@@ -1,4 +1,4 @@
-import { useState, Suspense } from "react";
+import { useState, useEffect, useCallback, Suspense } from "react";
 import { useParams } from "react-router-dom";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader } from "@/components/common/Card";
@@ -9,8 +9,12 @@ import { useSkillProfile } from "@/features/profile/hooks";
 import type { SkillProfileItem } from "@/api/endpoints/profile.api";
 import { useAuthStore } from "@/store/useAuthStore";
 import { cn } from "@/utils/cn";
-import { Award, User, ChevronDown, ChevronUp, Calendar, CheckCircle2 } from "lucide-react";
+import { Award, User, ChevronDown, ChevronUp, Calendar, CheckCircle2, AlertCircle } from "lucide-react";
 import { LevelConstants } from "@/common/LevelConstants";
+import { Button } from "@/components/common/Button";
+import { Modal } from "@/components/common/Modal";
+import { toast } from "sonner";
+import { candidateDataReportApi, type DataReport } from "@/api/endpoints/admin-management.api";
 
 // IMPORT 2 KHỐI CỦA BẠN VÀO ĐÂY (Kiểm tra lại đường dẫn cho đúng)
 import { InternshipBlock } from "./components/InternshipBlock";
@@ -22,6 +26,28 @@ function SkillProfileContent() {
   const isOwnProfile = !userId;
   const effectiveUserId = userId || user?.id;
   const { data, isLoading, error, refetch } = useSkillProfile(userId);
+  const [myReports, setMyReports] = useState<DataReport[]>([]);
+
+  const loadMyReports = useCallback(async () => {
+    if (!isOwnProfile) return;
+    try {
+      const list = await candidateDataReportApi.getMine();
+      setMyReports(list || []);
+    } catch {
+      // Ignore silent load errors
+    }
+  }, [isOwnProfile]);
+
+  useEffect(() => {
+    void loadMyReports();
+  }, [loadMyReports]);
+
+  const reportsByEvidenceId = myReports.reduce<Record<string, DataReport>>((acc, report) => {
+    if (report.evidenceId && !acc[report.evidenceId]) {
+      acc[report.evidenceId] = report;
+    }
+    return acc;
+  }, {});
 
   const skills = data ?? [];
   const groups = groupSkillsByGroup(skills);
@@ -88,7 +114,13 @@ function SkillProfileContent() {
 
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {groupSkills.map((skill) => (
-                    <SkillCard key={skill.skillId} skill={skill} />
+                    <SkillCard
+                      key={skill.skillId}
+                      skill={skill}
+                      isOwnProfile={isOwnProfile}
+                      reportsByEvidenceId={reportsByEvidenceId}
+                      onReportSubmitted={loadMyReports}
+                    />
                 ))}
               </div>
             </section>
@@ -117,15 +149,111 @@ function SkillProfileContent() {
           <MentorEvaluationsBlock userId={effectiveUserId} />
         </div>
 
+        {/* Lịch sử báo cáo dữ liệu sai của ứng viên */}
+        {isOwnProfile && myReports.length > 0 && (
+          <Card className="mt-6">
+            <CardHeader>
+              <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
+                <AlertCircle className="h-5 w-5 text-primary" />
+                Báo cáo dữ liệu sai của tôi ({myReports.length})
+              </h2>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {myReports.map((report) => (
+                <div
+                  key={report.id}
+                  className="p-3 rounded-lg border border-border bg-surface/60 space-y-1.5"
+                >
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div>
+                      <p className="font-medium text-sm text-foreground">
+                        {report.evidenceTitle || "Bằng chứng kỹ năng"}
+                        {report.skillName ? ` — ${report.skillName}` : ""}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Gửi lúc: {new Date(report.createdAt).toLocaleString("vi-VN")}
+                      </p>
+                    </div>
+                    <Badge
+                      variant={
+                        report.status === "RESOLVED"
+                          ? "verified"
+                          : report.status === "REJECTED"
+                          ? "danger"
+                          : "warning"
+                      }
+                    >
+                      {report.status === "RESOLVED"
+                        ? "Đã xử lý"
+                        : report.status === "REJECTED"
+                        ? "Từ chối"
+                        : "Đang chờ xử lý"}
+                    </Badge>
+                  </div>
+                  <p className="text-sm text-foreground">
+                    <span className="text-muted-foreground">Nội dung: </span>
+                    {report.content}
+                  </p>
+                  {report.resolution && (
+                    <div className="p-2 rounded bg-slate-50 border border-slate-200 text-sm">
+                      <span className="font-medium text-slate-700">Kết quả xử lý từ Admin: </span>
+                      <span className="text-slate-600">{report.resolution}</span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
+
       </div>
   );
 }
 
-function SkillCard({ skill }: { skill: SkillProfileItem }) {
+function SkillCard({
+  skill,
+  isOwnProfile,
+  reportsByEvidenceId,
+  onReportSubmitted,
+}: {
+  skill: SkillProfileItem;
+  isOwnProfile: boolean;
+  reportsByEvidenceId: Record<string, DataReport>;
+  onReportSubmitted: () => Promise<void>;
+}) {
   const [showEvidences, setShowEvidences] = useState(false);
+  const [reportingEvidence, setReportingEvidence] = useState<typeof skill.evidences[0] | null>(null);
+  const [reportContent, setReportContent] = useState("");
+  const [reportSubmitting, setReportSubmitting] = useState(false);
   const displayScore = skill.verifiedScore ?? skill.selfScore ?? 0;
   const isSelfOnlySkill = skill.verifiedScore === null && skill.selfScore !== null;
   const levelLabel = getLevelLabel(skill.level);
+
+  const handleReportClick = (evidence: typeof skill.evidences[0]) => {
+    setReportingEvidence(evidence);
+    setReportContent("");
+  };
+
+  const handleSubmitReport = async () => {
+    if (!reportingEvidence || !reportContent.trim()) return;
+
+    setReportSubmitting(true);
+    try {
+      await candidateDataReportApi.create({
+        evidenceId: reportingEvidence.id,
+        content: reportContent.trim(),
+      });
+      toast.success("Đã gửi báo cáo dữ liệu sai");
+      setReportingEvidence(null);
+      setReportContent("");
+      await onReportSubmitted();
+    } catch (error: any) {
+      const msg = error.response?.data?.message || "Gửi báo cáo thất bại";
+      toast.error(msg);
+    } finally {
+      setReportSubmitting(false);
+    }
+  };
 
   return (
       <Card className="overflow-hidden transition-shadow hover:shadow-md h-full">
@@ -226,12 +354,77 @@ function SkillCard({ skill }: { skill: SkillProfileItem }) {
                               {new Date(evidence.recordedAt).toLocaleDateString("vi-VN")}
                       </span>
                           </div>
+                          {isOwnProfile && (
+                            <div className="flex items-center gap-1.5">
+                              {reportsByEvidenceId[evidence.id] && (
+                                <Badge
+                                  variant={
+                                    reportsByEvidenceId[evidence.id].status === "RESOLVED"
+                                      ? "verified"
+                                      : reportsByEvidenceId[evidence.id].status === "REJECTED"
+                                      ? "danger"
+                                      : "warning"
+                                  }
+                                  className="text-xs"
+                                >
+                                  {reportsByEvidenceId[evidence.id].status === "RESOLVED"
+                                    ? "Đã xử lý"
+                                    : reportsByEvidenceId[evidence.id].status === "REJECTED"
+                                    ? "Từ chối"
+                                    : "Đang chờ"}
+                                </Badge>
+                              )}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                leftIcon={<AlertCircle className="h-3.5 w-3.5" />}
+                                onClick={() => handleReportClick(evidence)}
+                                disabled={reportSubmitting || reportsByEvidenceId[evidence.id]?.status === "OPEN"}
+                              >
+                                Báo dữ liệu sai
+                              </Button>
+                            </div>
+                          )}
                         </div>
                       </div>
                   ))}
                 </div>
               </>
           )}
+
+          {/* Report Modal */}
+          <Modal
+            isOpen={!!reportingEvidence}
+            onClose={() => setReportingEvidence(null)}
+            title="Báo dữ liệu sai"
+            description={`Bằng chứng: ${reportingEvidence?.title}`}
+            closeOnOverlayClick={!reportSubmitting}
+            footer={
+              <>
+                <Button variant="outline" onClick={() => setReportingEvidence(null)} disabled={reportSubmitting}>
+                  Hủy
+                </Button>
+                <Button onClick={handleSubmitReport} isLoading={reportSubmitting} disabled={reportSubmitting || !reportContent.trim()}>
+                  Gửi báo cáo
+                </Button>
+              </>
+            }
+          >
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Vui lòng mô tả nội dung dữ liệu sai để chúng tôi kiểm tra.
+              </p>
+              <textarea
+                value={reportContent}
+                onChange={e => setReportContent(e.target.value)}
+                rows={4}
+                maxLength={2000}
+                placeholder="Ví dụ: Điểm số không đúng, tên khóa học sai, ngày tháng không chính xác..."
+                className="w-full rounded-lg border border-border bg-surface p-3 text-sm outline-none focus:border-primary"
+              />
+              <p className="text-right text-xs text-muted-foreground">{reportContent.length}/2000</p>
+            </div>
+          </Modal>
         </CardContent>
       </Card>
   );

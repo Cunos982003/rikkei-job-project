@@ -1,5 +1,5 @@
 import axios from "axios";
-import { getAccessToken, getCurrentUserId } from "../client";
+import { getAccessToken, getCurrentUserId, handleUnauthorizedSession } from "../client";
 import type { ApiResponse } from "../types/api";
 
 export interface PracticeQuestion {
@@ -60,7 +60,12 @@ interviewAxios.interceptors.request.use((config) => {
 
 interviewAxios.interceptors.response.use(
   (response) => response.data,
-  (error) => Promise.reject(error)
+  (error) => {
+    if (error?.response?.status === 401) {
+      handleUnauthorizedSession();
+    }
+    return Promise.reject(error);
+  }
 );
 
 export const interviewPracticeApi = {

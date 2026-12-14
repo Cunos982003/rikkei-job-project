@@ -9,7 +9,9 @@ import com.example.authservice.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -34,20 +36,37 @@ public class HrAccountAdminService {
     private static final String ALL_CHARS = UPPER + LOWER + DIGITS + SPECIAL;
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    private static final String REVOKED_USER_KEY_PREFIX = "auth:revoked-user:";
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
+    private final ObjectProvider<StringRedisTemplate> redisProvider;
     private final String fromEmail;
+    private final long jwtExpirationSeconds;
 
     public HrAccountAdminService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             ObjectProvider<JavaMailSender> mailSenderProvider,
             @Value("${app.mail.from:no-reply@rikkei-jobs.vn}") String fromEmail) {
+        this(userRepository, passwordEncoder, mailSenderProvider, null, fromEmail, 28800L);
+    }
+
+    @Autowired
+    public HrAccountAdminService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            ObjectProvider<JavaMailSender> mailSenderProvider,
+            ObjectProvider<StringRedisTemplate> redisProvider,
+            @Value("${app.mail.from:no-reply@rikkei-jobs.vn}") String fromEmail,
+            @Value("${app.jwt.expiration-seconds:28800}") long jwtExpirationSeconds) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.mailSenderProvider = mailSenderProvider;
+        this.redisProvider = redisProvider;
         this.fromEmail = fromEmail;
+        this.jwtExpirationSeconds = jwtExpirationSeconds;
     }
 
     public static String generateTemporaryPassword() {
@@ -116,6 +135,7 @@ public class HrAccountAdminService {
         user.setUpdatedAt(Instant.now());
 
         User saved = userRepository.save(user);
+        markUserRevokedInRedis(saved.getId());
         return toResponse(saved, null, false);
     }
 
@@ -125,8 +145,10 @@ public class HrAccountAdminService {
                 .filter(this::isHrUser)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
         userRepository.delete(user);
+        markUserRevokedInRedis(id);
     }
 
+    @Transactional
     public HrAccountAdminResponse unlockHrAccount(UUID id) {
         User user = userRepository.findById(id)
                 .filter(this::isHrUser)
@@ -140,7 +162,33 @@ public class HrAccountAdminService {
         user.setUpdatedAt(Instant.now());
 
         User saved = userRepository.save(user);
+        clearUserRevokedInRedis(saved.getId());
         return toResponse(saved, null, false);
+    }
+
+    private void markUserRevokedInRedis(UUID userId) {
+        if (redisProvider == null) return;
+        StringRedisTemplate redis = redisProvider.getIfAvailable();
+        if (redis == null) return;
+        try {
+            redis.opsForValue().set(
+                    REVOKED_USER_KEY_PREFIX + userId,
+                    "1",
+                    java.time.Duration.ofSeconds(Math.max(60, jwtExpirationSeconds)));
+        } catch (Exception ex) {
+            log.warn("Could not write revoked HR user key to Redis for userId={}: {}", userId, ex.getMessage());
+        }
+    }
+
+    private void clearUserRevokedInRedis(UUID userId) {
+        if (redisProvider == null) return;
+        StringRedisTemplate redis = redisProvider.getIfAvailable();
+        if (redis == null) return;
+        try {
+            redis.delete(REVOKED_USER_KEY_PREFIX + userId);
+        } catch (Exception ex) {
+            log.warn("Could not delete revoked HR user key from Redis for userId={}: {}", userId, ex.getMessage());
+        }
     }
 
     @Transactional(readOnly = true)

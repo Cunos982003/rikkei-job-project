@@ -97,15 +97,29 @@ public class MatchController {
     @Transactional
     public ResponseEntity<ApiResponse<Map<String, Object>>> markUserScoresStale(
             @PathVariable("userId") UUID userId,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken,
             @RequestHeader(value = "X-Service-Key", required = false) String serviceKey) {
 
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean hasAuth = auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal());
+        boolean hasValidToken = !internalServiceToken.isBlank()
+                && requestToken != null
+                && MessageDigest.isEqual(
+                        internalServiceToken.getBytes(StandardCharsets.UTF_8),
+                        requestToken.getBytes(StandardCharsets.UTF_8));
         boolean hasValidKey = serviceKey != null && MessageDigest.isEqual(
                 serviceKey.getBytes(StandardCharsets.UTF_8),
                 internalServiceKey.getBytes(StandardCharsets.UTF_8));
 
-        if (!hasAuth && !hasValidKey) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean hasPrivilegedOrSelfAuth = false;
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+            boolean isPrivilegedRole = auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_STAFF".equals(a.getAuthority()) || "ROLE_ADMIN".equals(a.getAuthority()));
+            boolean isSelf = auth.getPrincipal() instanceof UserPrincipal principal
+                    && userId.equals(principal.getId());
+            hasPrivilegedOrSelfAuth = isPrivilegedRole || isSelf;
+        }
+
+        if (!hasValidToken && !hasValidKey && !hasPrivilegedOrSelfAuth) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ", null));
         }

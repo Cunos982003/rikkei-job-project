@@ -84,7 +84,6 @@ public class NotificationService {
         notificationRepository.delete(notification);
     }
 
-    @Transactional
     public NotificationDto createNotification(CreateNotificationRequest request) {
         String normalizedKey = normalizeIdempotencyKey(request.idempotencyKey());
         if (normalizedKey != null) {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Phone, Calendar, Mail, Globe, MapPin, FileText } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { resolveAssetUrl } from "../../api/client";
@@ -70,6 +70,10 @@ export function TopCVTemplate({
   const displayName = header?.fullName?.trim() || title || "Ứng viên Rikkei Jobs";
   const displayRole = targetPosition?.trim() || header?.headline?.trim() || "";
   const avatarSrc = header?.avatarUrl ? resolveAssetUrl(header.avatarUrl) : "";
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [avatarSrc]);
   const websiteLink = header?.githubUrl || header?.portfolioUrl || header?.linkedinUrl;
   const publicUrl = publicToken ? `${publicBaseUrl}/p/${publicToken}` : "";
 

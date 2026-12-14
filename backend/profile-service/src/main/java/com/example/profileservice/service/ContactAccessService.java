@@ -10,8 +10,14 @@ import com.example.profileservice.repository.ContactAccessLogRepository;
 import com.example.profileservice.repository.ContactRequestRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -28,6 +34,12 @@ public class ContactAccessService {
     private final ContactAccessLogRepository logRepo;
     private final CandidateProfileRepository profileRepo;
     private final RestTemplate restTemplate;
+
+    @Value("${app.internal.service-token:}")
+    private String internalServiceToken;
+
+    @Value("${RECRUITMENT_SERVICE_URL:http://recruitment-service:8086}")
+    private String recruitmentServiceUrl;
 
     // Static company name mapping from seed data
     private static final Map<UUID, String> COMPANY_NAMES = Map.of(
@@ -51,12 +63,18 @@ public class ContactAccessService {
 
     private boolean hasApplication(UUID companyId, UUID userId) {
         try {
-            // Call recruitment-service to check if candidate applied to any job of this company
-            // Endpoint: GET /api/v1/recruitment/applications/check?companyId={companyId}&userId={userId}
-            String url = "http://recruitment-service:8086/api/v1/recruitment/applications/check"
+            String baseUrl = recruitmentServiceUrl != null && !recruitmentServiceUrl.isBlank()
+                    ? recruitmentServiceUrl.replaceAll("/+$", "")
+                    : "http://recruitment-service:8086";
+            String url = baseUrl + "/api/v1/recruitment/applications/check"
                     + "?companyId=" + companyId + "&userId=" + userId;
-            Boolean result = restTemplate.getForObject(url, Boolean.class);
-            return Boolean.TRUE.equals(result);
+            HttpHeaders headers = new HttpHeaders();
+            if (StringUtils.hasText(internalServiceToken)) {
+                headers.set("X-Internal-Service-Token", internalServiceToken.trim());
+            }
+            ResponseEntity<Boolean> response = restTemplate.exchange(
+                    url, HttpMethod.GET, new HttpEntity<>(headers), Boolean.class);
+            return Boolean.TRUE.equals(response.getBody());
         } catch (Exception e) {
             log.warn("Could not check application status: {}", e.getMessage());
             return false;
@@ -115,7 +133,7 @@ public class ContactAccessService {
         return requestRepo.save(request);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public ContactResponse getContact(UUID companyId, UUID hrId, UUID userId) {
         if (!canSeeContact(companyId, userId)) {
             throw new ContactAccessDeniedException("CONTACT_LOCKED");

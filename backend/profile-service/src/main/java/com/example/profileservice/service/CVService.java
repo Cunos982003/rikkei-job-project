@@ -1102,15 +1102,38 @@ public class CVService {
 
     private BufferedImage loadAvatarImage(String avatarUrl) {
         if (!hasText(avatarUrl)) return null;
+        String trimmed = avatarUrl.trim();
         try {
-            if (avatarUrl.startsWith("/api/v1/files/minio/")) {
-                try (InputStream is = minioFileUploadService.getObject(avatarUrl)) {
+            if (trimmed.startsWith("data:image/") && trimmed.contains(",")) {
+                String base64Data = trimmed.substring(trimmed.indexOf(',') + 1);
+                byte[] decoded = java.util.Base64.getDecoder().decode(base64Data);
+                try (InputStream is = new java.io.ByteArrayInputStream(decoded)) {
                     return ImageIO.read(is);
                 }
             }
-            if (avatarUrl.startsWith("/api/v1/files/") || avatarUrl.startsWith("/files/")) {
-                String storedName = avatarUrl.substring(avatarUrl.lastIndexOf('/') + 1);
-                if (storedName.matches("[0-9a-fA-F-]{36}\\.(jpg|jpeg|png)")) {
+
+            // Normalize full URLs pointing to our own /api/v1/files/... or /files/... endpoints
+            String pathCandidate = trimmed;
+            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                String uriPath = URI.create(trimmed).getPath();
+                if (uriPath != null && (uriPath.contains("/api/v1/files/") || uriPath.startsWith("/files/"))) {
+                    int idx = uriPath.indexOf("/api/v1/files/");
+                    pathCandidate = idx >= 0 ? uriPath.substring(idx) : uriPath;
+                }
+            }
+
+            if (pathCandidate.startsWith("/api/v1/files/minio/") || pathCandidate.startsWith("/files/minio/")) {
+                String minioKey = pathCandidate.startsWith("/files/minio/")
+                        ? "/api/v1" + pathCandidate
+                        : pathCandidate;
+                try (InputStream is = minioFileUploadService.getObject(minioKey)) {
+                    return ImageIO.read(is);
+                }
+            }
+            if (pathCandidate.startsWith("/api/v1/files/") || pathCandidate.startsWith("/files/")) {
+                String storedName = pathCandidate.substring(pathCandidate.lastIndexOf('/') + 1);
+                // Accept both 32-char (no hyphens) and 36-char (with hyphens) UUIDs, case-insensitive extension
+                if (storedName.matches("(?i)[0-9a-fA-F-]{32,36}\\.(jpg|jpeg|png)")) {
                     Path root = Paths.get(uploadDir != null && !uploadDir.isBlank() ? uploadDir : "uploads")
                             .toAbsolutePath().normalize();
                     Path filePath = root.resolve(storedName).normalize();
@@ -1119,18 +1142,35 @@ public class CVService {
                     }
                 }
             }
-            if (avatarUrl.startsWith("http://") || avatarUrl.startsWith("https://")) {
-                HttpURLConnection conn = (HttpURLConnection) URI.create(avatarUrl).toURL().openConnection();
-                conn.setConnectTimeout(2000);
-                conn.setReadTimeout(2000);
-                try (InputStream is = conn.getInputStream()) {
-                    return ImageIO.read(is);
-                }
+            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                return fetchExternalAvatarImage(trimmed, 2);
             }
         } catch (Exception e) {
-            log.debug("Could not load avatar image '{}': {}", avatarUrl, e.getMessage());
+            log.warn("Could not load avatar image '{}': {}", avatarUrl, e.getMessage());
         }
         return null;
+    }
+
+    private BufferedImage fetchExternalAvatarImage(String url, int redirectsLeft) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
+        conn.setInstanceFollowRedirects(false);
+        conn.setConnectTimeout(5000);
+        conn.setReadTimeout(5000);
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; RikkeiJobs/1.0)");
+        int status = conn.getResponseCode();
+        if (status >= 300 && status < 400 && redirectsLeft > 0) {
+            String location = conn.getHeaderField("Location");
+            conn.disconnect();
+            if (hasText(location)) {
+                String nextUrl = URI.create(url).resolve(location).toString();
+                return fetchExternalAvatarImage(nextUrl, redirectsLeft - 1);
+            }
+        }
+        try (InputStream is = conn.getInputStream()) {
+            return ImageIO.read(is);
+        } finally {
+            conn.disconnect();
+        }
     }
 
     private String extractInitials(String fullName) {

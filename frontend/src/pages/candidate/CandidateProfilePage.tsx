@@ -38,8 +38,11 @@ import {
   Link2,
   Calendar,
   Code2,
+  Flag,
 } from "lucide-react";
+import { candidateDataReportApi, type DataReport } from "../../api/endpoints/admin-management.api";
 import { offersApi } from "../../api/endpoints/offers.api";
+import { resolveAssetUrl } from "../../api/client";
 import {
   profileApi,
   type CandidateProfile,
@@ -48,8 +51,10 @@ import {
   type PortfolioProject,
   type CreatePortfolioProjectRequest,
   type UpdatePortfolioProjectRequest,
+  type SkillEvidenceItem,
 } from "../../api/endpoints/profile.api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { VisibilitySection } from "../../features/profile/components/VisibilitySection";
 // BỔ SUNG: Import component DG-03
 import { OverallCompetencyBlock } from "../../features/profile/components/OverallCompetencyBlock";
@@ -216,6 +221,49 @@ export function CandidateProfilePage() {
   const [editingProject, setEditingProject] = useState<PortfolioProject | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState<{ projectId: string; file: File } | null>(null);
   const [deleteMediaConfirm, setDeleteMediaConfirm] = useState<{ projectId: string; mediaId: string } | null>(null);
+  const [evidenceReportTarget, setEvidenceReportTarget] = useState<{
+    skillId: string;
+    skillName: string;
+    evidences: SkillEvidenceItem[];
+    selectedEvidenceId: string;
+  } | null>(null);
+  const [evidenceReportReason, setEvidenceReportReason] = useState("");
+  const [isSubmittingEvidenceReport, setIsSubmittingEvidenceReport] = useState(false);
+
+  const { data: myDataReports = [] } = useQuery<DataReport[]>({
+    queryKey: ["myDataReports", user?.id],
+    queryFn: () => candidateDataReportApi.getMine(),
+    enabled: Boolean(user?.id),
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+
+  const openReportByEvidenceId = myDataReports.reduce<Record<string, DataReport>>((acc, r) => {
+    if (r.evidenceId && r.status === "OPEN") {
+      acc[r.evidenceId] = r;
+    }
+    return acc;
+  }, {});
+
+  const handleSubmitEvidenceReport = async () => {
+    if (!evidenceReportTarget || !evidenceReportTarget.selectedEvidenceId || !evidenceReportReason.trim()) return;
+    try {
+      setIsSubmittingEvidenceReport(true);
+      await candidateDataReportApi.create({
+        evidenceId: evidenceReportTarget.selectedEvidenceId,
+        content: evidenceReportReason.trim(),
+      });
+      toast.success("Đã gửi báo cáo dữ liệu sai tới Quản trị viên.");
+      await queryClient.invalidateQueries({ queryKey: ["myDataReports", user?.id] });
+      setEvidenceReportTarget(null);
+      setEvidenceReportReason("");
+    } catch (error: any) {
+      const msg = error?.response?.data?.message || "Không thể gửi báo sai bằng chứng lúc này.";
+      toast.error(msg);
+    } finally {
+      setIsSubmittingEvidenceReport(false);
+    }
+  };
   const [projectForm, setProjectForm] = useState<CreatePortfolioProjectRequest>({
     name: "",
     role: "",
@@ -966,13 +1014,76 @@ export function CandidateProfilePage() {
                           onChange={(e) => setProfileForm({ ...profileForm, gender: e.target.value })}
                           placeholder="MALE / FEMALE / OTHER"
                       />
-                      <Input
-                          label="URL Avatar"
-                          type="url"
-                          value={profileForm.avatarUrl}
-                          onChange={(e) => setProfileForm({ ...profileForm, avatarUrl: e.target.value })}
-                          placeholder="https://example.com/avatar.jpg"
-                      />
+                      <div className="space-y-1.5">
+                        <Input
+                            label="URL Avatar"
+                            type="text"
+                            value={profileForm.avatarUrl}
+                            onChange={(e) => setProfileForm({ ...profileForm, avatarUrl: e.target.value })}
+                            placeholder="https://example.com/avatar.jpg hoặc tải ảnh lên"
+                        />
+                        <div className="flex items-center gap-3 pt-1">
+                          {profileForm.avatarUrl && (
+                            <img
+                              src={resolveAssetUrl(profileForm.avatarUrl)}
+                              alt="Avatar preview"
+                              className="w-10 h-10 rounded-full object-cover border border-border shrink-0"
+                            />
+                          )}
+                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-white hover:bg-slate-50 cursor-pointer transition-colors">
+                            <Upload className="h-3.5 w-3.5" />
+                            <span>Tải ảnh avatar lên</span>
+                            <input
+                              type="file"
+                              accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = "";
+                                if (!file) return;
+                                if (file.size > MAX_UPLOAD_BYTES) {
+                                  toast.error("Ảnh đại diện không được vượt quá 5MB.");
+                                  return;
+                                }
+                                try {
+                                  // Normalize any image (including WebP renamed to .jpg/.png) to a valid PNG file
+                                  let uploadTarget: File = file;
+                                  try {
+                                    const bitmap = await createImageBitmap(file);
+                                    const maxSide = 800;
+                                    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+                                    const canvas = document.createElement("canvas");
+                                    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+                                    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+                                    const ctx = canvas.getContext("2d");
+                                    if (ctx) {
+                                      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                                      const blob = await new Promise<Blob | null>((resolve) =>
+                                        canvas.toBlob(resolve, "image/png")
+                                      );
+                                      if (blob) {
+                                        uploadTarget = new File([blob], "avatar.png", { type: "image/png" });
+                                      }
+                                    }
+                                    bitmap.close();
+                                  } catch {
+                                    // Fallback to original file if browser cannot decode via createImageBitmap
+                                  }
+                                  const res = await profileApi.uploadFile(uploadTarget);
+                                  const uploadedUrl = res.data?.url;
+                                  if (uploadedUrl) {
+                                    setProfileForm((prev) => ({ ...prev, avatarUrl: uploadedUrl }));
+                                    toast.success("Đã tải ảnh đại diện lên. Hãy bấm 'Lưu thay đổi' để lưu vào hồ sơ.");
+                                  }
+                                } catch (err: any) {
+                                  const msg = err?.response?.data?.message || "Không thể tải ảnh đại diện lên (chỉ hỗ trợ JPG, PNG).";
+                                  toast.error(msg);
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
                     </div>
                     <Input
                         label="Địa chỉ"
@@ -1187,8 +1298,31 @@ export function CandidateProfilePage() {
                             {skill.skillName}
                             <Badge variant="verified" size="sm" showIcon>Đã xác thực</Badge>
                           </span>
-                                  <span className="text-primary font-bold">
-                            {skill.verifiedScore}/100 ({skill.level})
+                                  <span className="text-primary font-bold flex items-center gap-2">
+                            <span>{skill.verifiedScore}/100 ({skill.level})</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const candidates = (skill.evidences ?? []).filter((e) => Boolean(e.id));
+                                const defaultEvidence = candidates.find((e) => e.verified) ?? candidates[0];
+                                if (!defaultEvidence) {
+                                  toast.error("Kỹ năng này chưa có bằng chứng để báo sai.");
+                                  return;
+                                }
+                                setEvidenceReportTarget({
+                                  skillId: skill.skillId,
+                                  skillName: skill.skillName,
+                                  evidences: candidates,
+                                  selectedEvidenceId: defaultEvidence.id,
+                                });
+                                setEvidenceReportReason("");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-muted hover:border-rose-300 hover:text-rose-500 transition-colors cursor-pointer"
+                              title="Báo sai điểm hoặc bằng chứng kỹ năng này"
+                            >
+                              <Flag className="h-3 w-3" />
+                              Báo sai
+                            </button>
                           </span>
                                 </div>
                                 <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
@@ -1255,6 +1389,67 @@ export function CandidateProfilePage() {
                           ))}
                         </CardContent>
                       </Card>
+
+                      {myDataReports.length > 0 && (
+                        <Card>
+                          <CardHeader>
+                            <CardTitle className="flex items-center gap-2 text-base">
+                              <Flag className="h-4 w-4 text-primary" />
+                              <span>Báo cáo dữ liệu sai của tôi ({myDataReports.length})</span>
+                            </CardTitle>
+                            <CardDescription>
+                              Theo dõi trạng thái và kết quả xử lý từ Quản trị viên
+                            </CardDescription>
+                          </CardHeader>
+                          <CardContent className="space-y-3">
+                            {myDataReports.map((report) => (
+                              <div
+                                key={report.id}
+                                className="rounded-lg border border-border bg-surface/60 p-3 space-y-1.5"
+                              >
+                                <div className="flex items-start justify-between gap-2 flex-wrap">
+                                  <div>
+                                    <p className="text-sm font-medium text-foreground">
+                                      {report.evidenceTitle || "Bằng chứng kỹ năng"}
+                                      {report.skillName ? ` — ${report.skillName}` : ""}
+                                      {report.evidenceSource ? ` (${report.evidenceSource})` : ""}
+                                    </p>
+                                    <p className="text-xs text-muted">
+                                      Gửi lúc: {new Date(report.createdAt).toLocaleString("vi-VN")}
+                                    </p>
+                                  </div>
+                                  <Badge
+                                    variant={
+                                      report.status === "RESOLVED"
+                                        ? "verified"
+                                        : report.status === "REJECTED"
+                                        ? "danger"
+                                        : "warning"
+                                    }
+                                    size="sm"
+                                  >
+                                    {report.status === "RESOLVED"
+                                      ? "Đã xử lý"
+                                      : report.status === "REJECTED"
+                                      ? "Từ chối"
+                                      : "Đang chờ xử lý"}
+                                  </Badge>
+                                </div>
+                                <p className="text-xs text-foreground">
+                                  <span className="text-muted">Nội dung: </span>
+                                  {report.content}
+                                </p>
+                                {report.resolution && (
+                                  <div className="rounded border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700">
+                                    <span className="font-semibold">Kết quả xử lý từ Admin: </span>
+                                    {report.resolution}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </CardContent>
+                        </Card>
+                      )}
                     </>
                 )}
               </div>
@@ -1582,7 +1777,7 @@ export function CandidateProfilePage() {
                                       {project.media.map((media) => (
                                           <div key={media.id} className="relative group aspect-square rounded-xl overflow-hidden bg-slate-50">
                                             <img
-                                                src={media.url}
+                                                src={resolveAssetUrl(media.url)}
                                                 alt={`Project media ${media.sortOrder + 1}`}
                                                 className="w-full h-full object-cover transition-all duration-300 group-hover:scale-105 group-hover:brightness-110"
                                                 loading="lazy"
@@ -1599,7 +1794,7 @@ export function CandidateProfilePage() {
                                                     className="h-7 w-7 bg-white/90 backdrop-blur"
                                                     onClick={(e) => {
                                                       e.stopPropagation();
-                                                      window.open(media.url, "_blank");
+                                                      window.open(resolveAssetUrl(media.url), "_blank");
                                                     }}
                                                     title="Xem ảnh lớn"
                                                 >
@@ -1994,6 +2189,81 @@ export function CandidateProfilePage() {
               </Button>
             </div>
           </form>
+        </Modal>
+
+        {/* ===== Modal Báo sai bằng chứng kỹ năng ===== */}
+        <Modal
+            isOpen={Boolean(evidenceReportTarget)}
+            onClose={() => setEvidenceReportTarget(null)}
+            title={`Báo sai bằng chứng: ${evidenceReportTarget?.skillName ?? ""}`}
+            size="md"
+        >
+          <div className="space-y-4">
+            <p className="text-xs text-muted">
+              Nếu điểm thi, kết quả LMS hoặc minh chứng năng lực chưa khớp thực tế, hãy mô tả chi tiết để Quản trị viên kiểm tra và điều chỉnh.
+            </p>
+            {evidenceReportTarget && evidenceReportTarget.evidences.length > 0 && (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                  Bằng chứng cần báo sai <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={evidenceReportTarget.selectedEvidenceId}
+                  onChange={(e) =>
+                    setEvidenceReportTarget((prev) =>
+                      prev ? { ...prev, selectedEvidenceId: e.target.value } : null
+                    )
+                  }
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                >
+                  {evidenceReportTarget.evidences.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      [{ev.source}] {ev.title} — {ev.score}/100
+                      {openReportByEvidenceId[ev.id] ? " (Đang có báo cáo mở)" : ""}
+                    </option>
+                  ))}
+                </select>
+                {openReportByEvidenceId[evidenceReportTarget.selectedEvidenceId] && (
+                  <p className="mt-1.5 text-xs text-amber-600">
+                    Bằng chứng này đang có một báo cáo ở trạng thái chờ xử lý.
+                  </p>
+                )}
+              </div>
+            )}
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                Lý do báo sai <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                rows={4}
+                maxLength={2000}
+                value={evidenceReportReason}
+                onChange={(e) => setEvidenceReportReason(e.target.value)}
+                placeholder="VD: Điểm thi Khảo thí Java thực tế là 88/100 nhưng hệ thống đang hiển thị 75/100..."
+                className="w-full rounded-lg border border-border bg-background p-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setEvidenceReportTarget(null)}>
+                Hủy
+              </Button>
+              <Button
+                variant="primary"
+                isLoading={isSubmittingEvidenceReport}
+                disabled={
+                  !evidenceReportReason.trim() ||
+                  !evidenceReportTarget?.selectedEvidenceId ||
+                  Boolean(
+                    evidenceReportTarget?.selectedEvidenceId &&
+                      openReportByEvidenceId[evidenceReportTarget.selectedEvidenceId]
+                  )
+                }
+                onClick={() => void handleSubmitEvidenceReport()}
+              >
+                Gửi báo sai
+              </Button>
+            </div>
+          </div>
         </Modal>
 
         {/* ===== Delete Media Confirmation Modal ===== */}

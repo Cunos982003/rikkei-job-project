@@ -69,6 +69,22 @@ scrape_configs:
           service: "learning-service"
           env: "prod"
 
+  - job_name: "audit-service"
+    metrics_path: "/actuator/prometheus"
+    static_configs:
+      - targets: ["audit-service:8088"]
+        labels:
+          service: "audit-service"
+          env: "prod"
+
+  - job_name: "evidence-service"
+    metrics_path: "/actuator/prometheus"
+    static_configs:
+      - targets: ["evidence-service:8083"]
+        labels:
+          service: "evidence-service"
+          env: "prod"
+
   - job_name: "ai-career-service"
     metrics_path: "/actuator/prometheus"
     static_configs:

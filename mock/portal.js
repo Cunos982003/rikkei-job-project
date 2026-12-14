@@ -4,8 +4,13 @@
  */
 
 function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
-  const resolvedFrontendBaseUrl = (frontendBaseUrl || 'http://localhost:5173').replace(/\/+$/, '');
-  const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '');
+  const rawFrontendBaseUrl = (frontendBaseUrl || 'http://localhost:5173').replace(/\/+$/, '');
+  const resolvedFrontendBaseUrl = rawFrontendBaseUrl
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safeFrontendBaseUrl = JSON.stringify(frontendBaseUrl || '').replace(/</g, '\\u003c');
   const students = lmsData.students || {};
   const studentsJson = JSON.stringify(students).replace(/</g, '\\u003c');
   
@@ -798,11 +803,15 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
       // If non-student, redirect directly to login page with prefilled email
       if (!currentStudentId && currentLoggedInUser) {
         const loginUrl = frontendBaseUrl + '/login?email=' + encodeURIComponent(currentLoggedInUser.email);
-        if (window.opener && !window.opener.closed) {
-          window.opener.location.href = loginUrl;
-          window.opener.focus();
-          window.close();
-          return;
+        try {
+          if (window.opener && !window.opener.closed) {
+            window.opener.location.href = loginUrl;
+            window.opener.focus();
+            window.close();
+            return;
+          }
+        } catch (_) {
+          // Cross-origin opener cannot be navigated; fall back to redirecting current tab.
         }
         window.location.href = loginUrl;
         return;
@@ -886,6 +895,7 @@ function renderLmsPortalHtml(lmsData, usersData = [], frontendBaseUrl = '') {
       const bar = document.getElementById('ticketProgressBar');
 
       display.textContent = remaining + 's';
+      display.className = 'text-rose-600 code-font';
       bar.style.width = '100%';
 
       countdownTimer = setInterval(() => {

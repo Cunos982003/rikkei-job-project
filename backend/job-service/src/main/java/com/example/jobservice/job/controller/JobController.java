@@ -8,12 +8,15 @@ import com.example.jobservice.security.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,9 +26,13 @@ import java.util.UUID;
 public class JobController {
 
     private final JobService jobService;
+    private final String internalServiceToken;
 
-    public JobController(JobService jobService) {
+    public JobController(
+            JobService jobService,
+            @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.jobService = jobService;
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken : "";
     }
 
     @PostMapping({ "/api/v1/jobs", "/jobs" })
@@ -80,6 +87,26 @@ public class JobController {
             @AuthenticationPrincipal UserPrincipal principal) {
         JobResponse response = jobService.closeJob(id, principal);
         return ResponseEntity.ok(ApiResponse.success("Đóng tin tuyển dụng thành công", response));
+    }
+
+    @PostMapping({ "/api/v1/jobs/internal/{id}/close", "/jobs/internal/{id}/close" })
+    @Operation(summary = "Đóng tin tuyển dụng nội bộ (Internal)", description = "Dùng cho evidence-service đóng JD vi phạm khi Admin xác nhận xử lý.")
+    public ResponseEntity<ApiResponse<JobResponse>> closeJobInternal(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken,
+            @RequestBody(required = false) Map<String, String> body) {
+        boolean validToken = !internalServiceToken.isBlank()
+                && requestToken != null
+                && MessageDigest.isEqual(
+                        internalServiceToken.getBytes(StandardCharsets.UTF_8),
+                        requestToken.getBytes(StandardCharsets.UTF_8));
+        if (!validToken) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Token dịch vụ nội bộ không hợp lệ", (JobResponse) null));
+        }
+        String reason = body != null ? body.get("reason") : null;
+        JobResponse response = jobService.forceCloseJobByViolation(id, reason);
+        return ResponseEntity.ok(ApiResponse.success("Đã đóng tin tuyển dụng vi phạm", response));
     }
 
     @GetMapping({ "/api/v1/companies/me/jobs", "/companies/me/jobs", "/api/v1/hr/jobs", "/hr/jobs" })

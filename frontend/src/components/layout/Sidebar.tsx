@@ -109,6 +109,7 @@ const ROLE_NAV_ITEMS: Record<Role, { groupTitle: string; items: NavItem[] }> = {
   ADMIN: {
     groupTitle: "Quản Trị Hệ Thống",
     items: [
+      { title: "Quản lý Admin", path: "/admin/management", icon: Sliders },
       { title: "Danh mục & Trọng số", path: "/admin/skills", icon: Sliders },
       { title: "Quản lý Huy hiệu", path: "/admin/badges", icon: Award },
       { title: "Cấu hình AI", path: "/admin/ai-config", icon: Sparkles },

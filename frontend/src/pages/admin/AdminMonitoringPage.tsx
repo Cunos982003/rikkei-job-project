@@ -1,0 +1,145 @@
+import React, { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  Activity,
+  BarChart3,
+  Sparkles,
+  Server,
+  FileText,
+  BellRing,
+  ExternalLink,
+  RefreshCw,
+} from "lucide-react";
+import { Button } from "../../components/common/Button";
+
+type MonitoringTabKey = "dash-01" | "dash-04" | "vps-ops" | "loki" | "alerts";
+
+interface MonitoringTab {
+  key: MonitoringTabKey;
+  label: string;
+  path: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const MONITORING_TABS: MonitoringTab[] = [
+  {
+    key: "dash-01",
+    label: "System Overview",
+    path: "/d/rikkei-system-overview",
+    icon: BarChart3,
+  },
+  {
+    key: "dash-04",
+    label: "AI & Quota",
+    path: "/d/rikkei-ai-quota",
+    icon: Sparkles,
+  },
+  {
+    key: "vps-ops",
+    label: "VPS Operations & Alerts",
+    path: "/d/rikkei-vps-ops",
+    icon: Server,
+  },
+  {
+    key: "loki",
+    label: "Centralized Logs",
+    path: "/d/rikkei-loki-logs",
+    icon: FileText,
+  },
+  {
+    key: "alerts",
+    label: "Alert Rules",
+    path: "/alerting/list",
+    icon: BellRing,
+  },
+];
+
+const GRAFANA_BASE_URL = (
+  import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org"
+).replace(/\/+$/, "");
+
+export const AdminMonitoringPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [reloadNonce, setReloadNonce] = useState(0);
+
+  const paramTab = searchParams.get("tab") as MonitoringTabKey | null;
+  const activeTab =
+    MONITORING_TABS.find((t) => t.key === paramTab) ?? MONITORING_TABS[0];
+
+  const embedUrl = `${GRAFANA_BASE_URL}${activeTab.path}?kiosk`;
+  const externalUrl = `${GRAFANA_BASE_URL}${activeTab.path}`;
+
+  const handleSelectTab = (key: MonitoringTabKey) => {
+    setSearchParams({ tab: key });
+  };
+
+  return (
+    <div className="w-full space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
+            <Activity className="h-6 w-6 text-primary" />
+            Giám sát hệ thống
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            Theo dõi realtime tài nguyên VPS, JVM, AI Quota, Logs và cảnh báo ngay trong cổng Quản trị.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+            onClick={() => setReloadNonce((n) => n + 1)}
+          >
+            Tải lại khung
+          </Button>
+          <a
+            href={externalUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-primary bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover transition-colors"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            Mở tab mới
+          </a>
+        </div>
+      </div>
+
+      {/* Tabs chuyển nhanh giữa các dashboard */}
+      <div className="flex flex-wrap items-center gap-2">
+        {MONITORING_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = tab.key === activeTab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => handleSelectTab(tab.key)}
+              className={
+                isActive
+                  ? "inline-flex items-center gap-1.5 rounded-lg border border-primary bg-primary-light px-3 py-1.5 text-xs font-semibold text-primary cursor-pointer"
+                  : "inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+              }
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Iframe nhúng Grafana */}
+      <div className="overflow-hidden rounded-xl border border-border bg-background shadow-xs">
+        <iframe
+          key={`${activeTab.key}-${reloadNonce}`}
+          src={embedUrl}
+          title={activeTab.label}
+          className="h-[calc(100vh-15rem)] min-h-[640px] w-full border-0"
+          allowFullScreen
+        />
+      </div>
+    </div>
+  );
+};

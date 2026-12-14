@@ -9,11 +9,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import com.example.common.logging.TracingClientHttpRequestInterceptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
@@ -28,11 +30,20 @@ public class RestNotificationClient implements NotificationClient {
 
     @Autowired
     public RestNotificationClient(
-            @Value("${app.integrations.notification-service-url:${NOTIFICATION_SERVICE_URL:http://localhost:8087}}")
-            String notificationServiceUrl,
-            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}")
-            String internalServiceToken) {
-        this(RestClient.builder().baseUrl(notificationServiceUrl).requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).build(), internalServiceToken);
+            @Value("${app.integrations.notification-service-url:${NOTIFICATION_SERVICE_URL:http://localhost:8087}}") String notificationServiceUrl,
+            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
+        this(createRestClient(notificationServiceUrl), internalServiceToken);
+    }
+
+    private static RestClient createRestClient(String notificationServiceUrl) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(4000);
+        return RestClient.builder()
+                .requestFactory(factory)
+                .baseUrl(notificationServiceUrl)
+                .requestInterceptor(new TracingClientHttpRequestInterceptor())
+                .build();
     }
 
     RestNotificationClient(RestClient restClient) {
@@ -107,7 +118,8 @@ public class RestNotificationClient implements NotificationClient {
             } catch (RestClientResponseException ex) {
                 boolean retryable = ex.getStatusCode().is5xxServerError();
                 if (!retryable || attempt == MAX_ATTEMPTS) {
-                    log.warn("Failed to deliver in-app notification to userId={}, type={} (status={}, attempt={}/{}): {}",
+                    log.warn(
+                            "Failed to deliver in-app notification to userId={}, type={} (status={}, attempt={}/{}): {}",
                             userId, type, ex.getStatusCode().value(), attempt, MAX_ATTEMPTS, ex.getMessage());
                     return;
                 }

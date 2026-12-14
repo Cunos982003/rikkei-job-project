@@ -112,21 +112,30 @@ class RecruitmentServiceTest {
     }
 
     @Test
-    void recruitRejectsApplicationWithoutSelectedCv() {
-        ApiException exception = assertThrows(
-                ApiException.class,
-                () -> recruitmentService.recruit(
-                        JOB_ID,
-                        new ApplyRequest(null, "Please consider my recruitment"),
-                        candidate,
-                        "Bearer token",
-                        USER_ID.toString(),
-                        "CANDIDATE"));
+    void recruitUsesFallbackPdfSnapshotWhenNoCvSelected() {
+        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"))).thenReturn(jobDetails());
+        when(recruitmentRepository.existsActiveByJobAndUser(JOB_ID, USER_ID, RecruitmentStatus.WITHDRAWN))
+                .thenReturn(false);
+        when(recruitmentRepository.save(any(Recruitment.class))).thenAnswer(invocation -> {
+            Recruitment recruitment = invocation.getArgument(0);
+            recruitment.setId(RECRUITMENT_ID);
+            return recruitment;
+        });
+        when(snapshotStorage.store(eq(RECRUITMENT_ID), any()))
+                .thenReturn("/recruitments/" + RECRUITMENT_ID + "/cv-snapshot");
 
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        var result = recruitmentService.recruit(
+                JOB_ID,
+                new ApplyRequest(null, "Please consider my recruitment"),
+                candidate,
+                "Bearer token",
+                USER_ID.toString(),
+                "CANDIDATE");
+
+        assertEquals(RecruitmentStatus.SUBMITTED, result.status());
+        assertEquals("/recruitments/" + RECRUITMENT_ID + "/cv-snapshot", result.cvSnapshotUrl());
         verify(cvServiceClient, never()).downloadPdf(any(), any());
-        verify(snapshotStorage, never()).store(any(), any());
-        verify(recruitmentRepository, never()).save(any());
+        verify(snapshotStorage).store(eq(RECRUITMENT_ID), argThat(bytes -> bytes != null && bytes.length > 0));
     }
 
     @Test

@@ -125,6 +125,13 @@ export const registerUnauthorizedHandler = (handler: () => void) => {
   onUnauthorizedCallback = handler;
 };
 
+export const handleUnauthorizedSession = () => {
+  clearAuthSession();
+  if (onUnauthorizedCallback) {
+    onUnauthorizedCallback();
+  }
+};
+
 /**
  * Helper chuẩn hóa URL tài nguyên tĩnh (logo công ty, file upload).
  * - Nếu là URL tuyệt đối (http://, https://, blob:, data:) thì giữ nguyên.
@@ -174,6 +181,10 @@ export const axiosInstance: AxiosInstance = axios.create({
 // -------------------------------------------------------------
 axiosInstance.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    if (config.data instanceof FormData) {
+      config.headers.delete("Content-Type");
+    }
+
     const token = getAccessToken();
     if (token) {
       config.headers.set("Authorization", `Bearer ${token}`);
@@ -291,8 +302,13 @@ axiosInstance.interceptors.response.use(
       }
     }
 
-    // Xử lý riêng mã 401 Unauthorized
-    if (status === 401) {
+    // Xử lý riêng mã 401 Unauthorized (bỏ qua các endpoint xác thực mật khẩu/login để tránh đá đăng xuất nhầm)
+    const requestUrl = error.config?.url || "";
+    const isAuthCredentialEndpoint =
+      /\/auth\/(login|sso|change-password|first-time-password|forgot-password|reset-password)/.test(
+        requestUrl
+      );
+    if (status === 401 && !isAuthCredentialEndpoint) {
       clearAuthSession();
       if (onUnauthorizedCallback) {
         onUnauthorizedCallback();

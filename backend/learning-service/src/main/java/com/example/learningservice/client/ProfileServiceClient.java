@@ -28,14 +28,17 @@ public class ProfileServiceClient {
     private final RestClient restClient;
     private final String profileServiceUrl;
     private final ObjectMapper objectMapper;
+    private final String internalServiceToken;
 
     @Autowired
     public ProfileServiceClient(
             RestClient.Builder restClientBuilder,
             @Autowired(required = false) ObjectMapper objectMapper,
-            @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl) {
+            @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
+            @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.profileServiceUrl = profileServiceUrl;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));
         requestFactory.setReadTimeout(Duration.ofSeconds(5));
@@ -49,6 +52,7 @@ public class ProfileServiceClient {
         this.restClient = restClient;
         this.profileServiceUrl = profileServiceUrl;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.internalServiceToken = "";
     }
 
     public List<ProfileSkillResponse> getCandidateSkills(UUID userId, String authorizationHeader) {
@@ -113,9 +117,13 @@ public class ProfileServiceClient {
         log.info("Đồng bộ bằng chứng LMS sang profile-service: userId={}, skillCode={}, courseId={}, score={}",
                 userId, skillCode, courseId, score);
         try {
-            restClient.post()
+            RestClient.RequestBodySpec reqSpec = restClient.post()
                     .uri("/api/v1/profiles/internal/lms-evidence")
-                    .body(java.util.Map.of(
+                    .header("X-User-Id", userId.toString());
+            if (!internalServiceToken.isBlank()) {
+                reqSpec = reqSpec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            reqSpec.body(java.util.Map.of(
                             "userId", userId.toString(),
                             "skillCode", skillCode,
                             "courseId", courseId,

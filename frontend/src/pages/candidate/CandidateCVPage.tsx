@@ -561,7 +561,7 @@ export function CandidateCVPage() {
     queryKey: candidateKeys.profile.detail(user?.id),
     queryFn: () => profileApi.getMyProfile(),
     enabled: Boolean(user?.id && (activeTab === "editor" || activeTab === "preview")),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
   });
 
   const accessToken = useAuthStore((state) => state.accessToken);
@@ -1002,17 +1002,46 @@ export function CandidateCVPage() {
     mutationFn: ({ cvId }: { cvId: string; filename: string }) =>
       downloadPrivatePdf(cvId, { baseUrl: window.location.origin }),
     onSuccess: (response, variables) => {
+      // The response is ApiResponse<Blob> where data is the actual blob
+      // due to axios interceptor wrapping the blob response
       const blob = response.data;
-      if (blob) {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = variables.filename;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-        toast.success("Đã tải file PDF!");
+      if (blob && blob instanceof Blob) {
+        // Validate that the blob is a PDF by checking magic bytes
+        if (blob.size > 0) {
+          // Check first few bytes for PDF signature (%PDF)
+          const reader = new FileReader();
+          reader.onload = () => {
+            const uint8Array = new Uint8Array(reader.result as ArrayBuffer);
+            const isPdf = uint8Array.length >= 4 &&
+              uint8Array[0] === 0x25 && // %
+              uint8Array[1] === 0x50 && // P
+              uint8Array[2] === 0x44 && // D
+              uint8Array[3] === 0x46;   // F
+
+            if (!isPdf) {
+              console.error("Downloaded file is not a valid PDF. First bytes:",
+                Array.from(uint8Array.slice(0, 8)).map(b => b.toString(16).padStart(2, '0')).join(' '));
+              toast.error("File tải về không phải PDF hợp lệ. Vui lòng thử lại.");
+              return;
+            }
+
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = variables.filename;
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+            toast.success("Đã tải file PDF!");
+          };
+          reader.readAsArrayBuffer(blob.slice(0, 8));
+        } else {
+          toast.error("File PDF rỗng. Vui lòng thử lại.");
+        }
+      } else {
+        console.error("Unexpected response format:", response);
+        toast.error("Phản hồi từ máy chủ không đúng định dạng. Vui lòng thử lại.");
       }
     },
     onError: (error: { response?: { data?: { message?: string } } }) => {

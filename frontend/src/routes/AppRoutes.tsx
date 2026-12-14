@@ -85,10 +85,20 @@ const AdminBadgesPage = lazy(() => import("../pages/admin/AdminBadgesPage"));
 // AI-05: Admin AI Governance
 const AdminAiConfigPage = lazy(() => import("../pages/admin/AdminAiConfigPage"));
 const AdminAiLogsPage = lazy(() => import("../pages/admin/AdminAiLogsPage"));
+const AdminUsersPage = lazy(() => import("../pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
+const AdminSettingsPage = lazy(() => import("../pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
+const AdminAuditLogsPage = lazy(() => import("../pages/admin/AdminAuditLogsPage").then(m => ({ default: m.AdminAuditLogsPage })));
+const AdminOverridesPage = lazy(() => import("../pages/admin/AdminOverridesPage").then(m => ({ default: m.AdminOverridesPage })));
+const AdminMonitoringPage = lazy(() => import("../pages/admin/AdminMonitoringPage").then(m => ({ default: m.AdminMonitoringPage })));
+
+// NT-12: Admin Management
+const AdminManagementPage = lazy(() => import("../pages/admin/AdminManagementPage").then(m => ({ default: m.AdminManagementPage })));
 
 // TT-02: BỔ SUNG IMPORT 2 TRANG MỚI
 const HrInternsPage = lazy(() => import("../pages/hr/HrInternsPage"));
+const HrInternDetailPage = lazy(() => import("../pages/hr/HrInternDetailPage"));
 const StaffPlacementPage = lazy(() => import("../pages/staff/StaffPlacementPage"));
+const StaffUpskillingPage = lazy(() => import("../pages/staff/StaffUpskillingPage").then(m => ({ default: m.StaffUpskillingPage })));
 const HrJobDetailPage = lazy(() => import("../pages/hr/HrJobDetailPage").then(m => ({ default: m.HrJobDetailPage })));
 const StaffJobDetailPage = lazy(() => import("../pages/staff/StaffJobDetailPage").then(m => ({ default: m.StaffJobDetailPage })));
 
@@ -371,6 +381,10 @@ export function AppRoutes() {
                                 path="/hr/interns"
                                 element={<HrInternsPage />}
                             />
+                            <Route
+                                path="/hr/interns/:userId"
+                                element={<HrInternDetailPage />}
+                            />
 
                             {/* UT-05: BÁO CÁO TUYỂN DỤNG CỦA HR */}
                             <Route
@@ -463,6 +477,11 @@ export function AppRoutes() {
                             <Route
                                 path="/staff/recruitments/:id"
                                 element={<RecruitmentDetailPage />}
+                            />
+
+                            <Route
+                                path="/staff/upskilling"
+                                element={<StaffUpskillingPage />}
                             />
 
                             <Route
@@ -562,34 +581,35 @@ export function AppRoutes() {
                                 path="/admin/ai-logs"
                                 element={<AdminAiLogsPage />}
                             />
+                            <Route
+                                path="/admin/users"
+                                element={<AdminUsersPage />}
+                            />
+                            <Route
+                                path="/admin/settings"
+                                element={<AdminSettingsPage />}
+                            />
 
-                            {/* Các chức năng quản trị khác */}
+                            {/* NT-12: Quản trị hệ thống - Kỹ năng, Trọng số, Mẫu phiếu, Báo sai, Nhật ký */}
+                            <Route
+                                path="/admin/management"
+                                element={<AdminManagementPage />}
+                            />
+
+                            {/* NT-12: Hàng chờ báo sai bằng chứng */}
                             <Route
                                 path="/admin/overrides"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Hàng chờ báo sai bằng chứng"
-                                        description="Tiếp nhận và xử lý các khiếu nại của ứng viên về điểm số và bằng chứng năng lực."
-                                        badge="Chờ kết nối evidence-service"
-                                        moduleName="Quản trị Hệ thống"
-                                        backPath="/admin/skills"
-                                        icon="shield"
-                                    />
-                                }
+                                element={<AdminOverridesPage />}
                             />
 
                             <Route
                                 path="/admin/audit-logs"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Nhật ký thao tác hệ thống (Audit Logs)"
-                                        description="Truy vấn nhật ký kiểm toán bất biến append-only ghi nhận các thao tác nhạy cảm."
-                                        badge="Chờ kết nối audit-service"
-                                        moduleName="Quản trị Hệ thống"
-                                        backPath="/admin/skills"
-                                        icon="shield"
-                                    />
-                                }
+                                element={<AdminAuditLogsPage />}
+                            />
+
+                            <Route
+                                path="/admin/monitoring"
+                                element={<AdminMonitoringPage />}
                             />
                         </Route>
                     </Route>
