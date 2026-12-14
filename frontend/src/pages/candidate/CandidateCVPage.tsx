@@ -40,6 +40,7 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import { AIDraftCompareModal } from "../../components/cv/AIDraftCompareModal";
 import { TopCVTemplate } from "../../components/cv/TopCVTemplate";
+import { CVAvatarEditor } from "../../components/cv/CVAvatarEditor";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { Modal } from "../../components/common/Modal";
 import { fetchRecommendations } from "../../api/endpoints/career.api";
@@ -1109,6 +1110,15 @@ export function CandidateCVPage() {
     setActiveTab("list");
   };
 
+  const handleAvatarChange = () => {
+    // Invalidate queries to refresh avatar from profile
+    queryClient.invalidateQueries({ queryKey: candidateKeys.profile.detail(user?.id) });
+    const cvId = editingCV?.id || selectedCVForPreview?.id;
+    if (cvId) {
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.preview(cvId) });
+    }
+  };
+
   const closeSectionModal = () => {
     setEditingSection(null);
     setSectionForm({
@@ -2151,27 +2161,37 @@ export function CandidateCVPage() {
                       </div>
                     ) : (
                       <>
-                        {/* Fixed TopCV Profile / Contact block */}
-                        <div className="p-3 rounded-lg bg-[#463532]/5 border border-[#463532]/20 flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="p-2 rounded-full bg-[#463532] text-white shrink-0">
-                              <User className="h-4 w-4" />
+                        {/* Fixed TopCV Profile / Contact block with Avatar Editor */}
+                        <div className="space-y-3">
+                          <div className="p-3 rounded-lg bg-[#463532]/5 border border-[#463532]/20 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="p-2 rounded-full bg-[#463532] text-white shrink-0">
+                                <User className="h-4 w-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-foreground truncate">
+                                  Ảnh đại diện &amp; Thông tin cá nhân
+                                </p>
+                                <p className="text-[11px] text-muted truncate">
+                                  {fallbackHeader.fullName || "Chưa có họ tên"} • {fallbackHeader.email || "Chưa có email"}
+                                </p>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold text-foreground truncate">
-                                Ảnh đại diện &amp; Thông tin cá nhân
-                              </p>
-                              <p className="text-[11px] text-muted truncate">
-                                {fallbackHeader.fullName || "Chưa có họ tên"} • {fallbackHeader.email || "Chưa có email"}
-                              </p>
-                            </div>
+                            <Link
+                              to="/candidate/profile"
+                              className="text-xs text-primary hover:underline font-medium shrink-0"
+                            >
+                              Sửa hồ sơ
+                            </Link>
                           </div>
-                          <Link
-                            to="/candidate/profile"
-                            className="text-xs text-primary hover:underline font-medium shrink-0"
-                          >
-                            Sửa hồ sơ
-                          </Link>
+
+                          {/* Avatar Editor */}
+                          <CVAvatarEditor
+                            currentAvatarUrl={fallbackHeader.avatarUrl}
+                            fullName={fallbackHeader.fullName}
+                            onAvatarChange={handleAvatarChange}
+                          />
+
                         </div>
 
                         {/* TopCV 2-Column Layout Blocks */}
