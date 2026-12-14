@@ -98,6 +98,8 @@ public class SecurityConfig {
                                 "/api/v1/profiles/public/**",
                                 "/api/v1/interviews/*/recording",
                                 "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/monitoring/session").permitAll()
+                        .requestMatchers("/api/v1/monitoring/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwt, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(maintenanceMode, JwtAuthenticationFilter.class)

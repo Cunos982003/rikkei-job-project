@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Activity,
@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Button } from "../../components/common/Button";
+import apiClient from "../../api/client";
 
 type MonitoringTabKey = "vps-ops" | "app-api" | "dash-01" | "dash-04" | "loki" | "alerts";
 
@@ -60,13 +61,38 @@ const MONITORING_TABS: MonitoringTab[] = [
   },
 ];
 
-const GRAFANA_BASE_URL = (
-  import.meta.env.VITE_GRAFANA_URL || "https://monitoring-rikkei-job.duckdns.org"
-).replace(/\/+$/, "");
+// Same-origin subpath /grafana để đi qua Nginx auth_request + cookie JWT SSO
+const GRAFANA_BASE_URL = "/grafana";
 
 export const AdminMonitoringPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [sessionState, setSessionState] = useState<"loading" | "ready" | "error">("loading");
+
+  const retryGrafanaSession = useCallback(async () => {
+    setSessionState("loading");
+    try {
+      await apiClient.post("/monitoring/session");
+      setSessionState("ready");
+    } catch {
+      setSessionState("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .post("/monitoring/session")
+      .then(() => {
+        if (active) setSessionState("ready");
+      })
+      .catch(() => {
+        if (active) setSessionState("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const paramTab = searchParams.get("tab") as MonitoringTabKey | null;
   const activeTab =
@@ -138,13 +164,28 @@ export const AdminMonitoringPage: React.FC = () => {
 
       {/* Iframe nhúng Grafana */}
       <div className="overflow-hidden rounded-xl border border-border bg-background shadow-xs">
-        <iframe
-          key={`${activeTab.key}-${reloadNonce}`}
-          src={embedUrl}
-          title={activeTab.label}
-          className="h-[calc(100vh-15rem)] min-h-[640px] w-full border-0"
-          allowFullScreen
-        />
+        {sessionState === "loading" && (
+          <div className="flex h-[calc(100vh-15rem)] min-h-[640px] items-center justify-center text-sm text-muted">
+            Đang xác thực phiên Grafana SSO...
+          </div>
+        )}
+        {sessionState === "error" && (
+          <div className="flex h-[calc(100vh-15rem)] min-h-[640px] flex-col items-center justify-center gap-3 text-sm text-muted">
+            <p>Không thể khởi tạo phiên đăng nhập Grafana tự động.</p>
+            <Button variant="outline" size="sm" onClick={() => void retryGrafanaSession()}>
+              Thử lại
+            </Button>
+          </div>
+        )}
+        {sessionState === "ready" && (
+          <iframe
+            key={`${activeTab.key}-${reloadNonce}`}
+            src={embedUrl}
+            title={activeTab.label}
+            className="h-[calc(100vh-15rem)] min-h-[640px] w-full border-0"
+            allowFullScreen
+          />
+        )}
       </div>
     </div>
   );
