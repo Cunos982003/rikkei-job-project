@@ -8,8 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -47,6 +45,7 @@ import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AiCareerServiceClient;
 import com.example.recruitment_service.integration.CvServiceClient;
 import com.example.recruitment_service.integration.JobServiceClient;
+import com.example.recruitment_service.metrics.InterviewMetricsService;
 import com.example.recruitment_service.repository.EmploymentRecordRepository;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
@@ -57,13 +56,8 @@ import com.example.recruitment_service.repository.RecruitmentStatusHistoryReposi
 import com.example.recruitment_service.security.UserPrincipal;
 import com.example.recruitment_service.storage.CvSnapshotStorage;
 
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
-
 @Service
 public class RecruitmentService {
-    private static final Logger log = LoggerFactory.getLogger(RecruitmentService.class);
-
     private final RecruitmentRepository recruitmentRepository;
     private final RecruitmentStatusHistoryRepository historyRepository;
     private final InterviewRoundRepository interviewRoundRepository;
@@ -77,11 +71,12 @@ public class RecruitmentService {
     private final CvServiceClient cvServiceClient;
     private final CvSnapshotStorage snapshotStorage;
     private final ApplicationEventPublisher eventPublisher;
-    private final MeterRegistry meterRegistry;
+    private InterviewMetricsService interviewMetricsService;
 
-    // REC-01 Metrics
-    private final Counter transitionCounter;
-    private final Counter invalidTransitionCounter;
+    @Autowired(required = false)
+    public void setInterviewMetricsService(InterviewMetricsService interviewMetricsService) {
+        this.interviewMetricsService = interviewMetricsService;
+    }
 
     public RecruitmentService(
             RecruitmentRepository recruitmentRepository,
@@ -106,8 +101,7 @@ public class RecruitmentService {
                 aiCareerServiceClient,
                 cvServiceClient,
                 snapshotStorage,
-                eventPublisher,
-                null);
+                eventPublisher);
     }
 
     @Autowired
@@ -124,8 +118,7 @@ public class RecruitmentService {
             AiCareerServiceClient aiCareerServiceClient,
             CvServiceClient cvServiceClient,
             CvSnapshotStorage snapshotStorage,
-            ApplicationEventPublisher eventPublisher,
-            MeterRegistry meterRegistry) {
+            ApplicationEventPublisher eventPublisher) {
         this.recruitmentRepository = recruitmentRepository;
         this.historyRepository = historyRepository;
         this.interviewRoundRepository = interviewRoundRepository;
@@ -139,22 +132,6 @@ public class RecruitmentService {
         this.cvServiceClient = cvServiceClient;
         this.snapshotStorage = snapshotStorage;
         this.eventPublisher = eventPublisher;
-        this.meterRegistry = meterRegistry;
-
-        // REC-01 Metrics initialization (handle null for tests)
-        if (meterRegistry != null) {
-            this.transitionCounter = Counter.builder("application_transition_total")
-                    .description("Total number of application status transitions")
-                    .tag("from", "unknown")
-                    .tag("to", "unknown")
-                    .register(meterRegistry);
-            this.invalidTransitionCounter = Counter.builder("application_invalid_transition_total")
-                    .description("Total number of invalid application status transitions")
-                    .register(meterRegistry);
-        } else {
-            this.transitionCounter = null;
-            this.invalidTransitionCounter = null;
-        }
     }
 
     @Transactional
@@ -353,15 +330,7 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.CONFLICT, "Candidate email must be backfilled before transitioning");
         }
         RecruitmentStatus nextStatus = request.toStatus();
-        RecruitmentStatus currentStatus = recruitment.getStatus();
-
-        if (!transitionPolicy.allows(currentStatus, nextStatus)) {
-            // REC-01: Increment invalid transition counter
-            if (invalidTransitionCounter != null) {
-                invalidTransitionCounter.increment();
-            }
-            log.warn("Invalid transition attempted: applicationId={}, from={}, to={}, userId={}, traceId={}",
-                    recruitmentId, currentStatus, nextStatus, actor.id(), getTraceId());
+        if (!transitionPolicy.allows(recruitment.getStatus(), nextStatus)) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "This recruitment status transition is not allowed",
@@ -380,26 +349,7 @@ public class RecruitmentService {
                 saved.getCandidate_email(),
                 previousStatus,
                 nextStatus));
-
-        // REC-01: Increment valid transition counter with tags and log
-        if (this.meterRegistry != null) {
-            Counter transitionCounterWithTags = Counter.builder("application_transition_total")
-                    .description("Total number of application status transitions")
-                    .tag("from", previousStatus.name())
-                    .tag("to", nextStatus.name())
-                    .register(this.meterRegistry);
-            transitionCounterWithTags.increment();
-        }
-
-        log.info("Application transition: applicationId={}, from={}, to={}, userId={}, traceId={}",
-                saved.getId(), previousStatus, nextStatus, actor.id(), getTraceId());
-
         return RecruitmentSummary.from(saved);
-    }
-
-    private String getTraceId() {
-        String traceId = org.slf4j.MDC.get("traceId");
-        return traceId != null ? traceId : "N/A";
     }
 
     @Transactional
@@ -434,7 +384,11 @@ public class RecruitmentService {
                     "INVALID_SCHEDULE_TIME");
         }
         round.setScheduledAt(request.scheduledAt());
-        return interviewRoundRepository.save(round);
+        InterviewRound savedRound = interviewRoundRepository.save(round);
+        if (interviewMetricsService != null) {
+            interviewMetricsService.recordRoundCreated();
+        }
+        return savedRound;
     }
 
     @Transactional

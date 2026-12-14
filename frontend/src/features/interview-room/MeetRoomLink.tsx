@@ -1,6 +1,10 @@
-import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { isInternalMeetHref, resolveMeetRoomHref } from "./meetLinkUtils";
+import type { MouseEvent, ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  isInternalMeetHref,
+  openMeetRoomWindow,
+  resolveMeetRoomHref,
+} from "./meetLinkUtils";
 
 interface MeetRoomLinkProps {
   meetUrl?: string | null;
@@ -17,14 +21,34 @@ export function MeetRoomLink({
   title,
   children,
 }: MeetRoomLinkProps) {
+  const navigate = useNavigate();
   const href = resolveMeetRoomHref(meetUrl, scheduleId);
+
   if (isInternalMeetHref(href)) {
+    const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
+      // Giữ hành vi mặc định nếu người dùng chủ động Ctrl/Cmd/Shift/middle-click
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+        return;
+      }
+      e.preventDefault();
+      const opened = openMeetRoomWindow(href, scheduleId);
+      if (!opened) {
+        navigate(href);
+      }
+    };
+
     return (
-      <Link to={href} className={className} title={title}>
+      <a
+        href={href}
+        onClick={handleClick}
+        className={className}
+        title={title}
+      >
         {children}
-      </Link>
+      </a>
     );
   }
+
   return (
     <a
       href={href}

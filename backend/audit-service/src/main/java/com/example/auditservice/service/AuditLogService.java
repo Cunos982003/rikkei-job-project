@@ -4,12 +4,14 @@ import com.example.auditservice.common.PageData;
 import com.example.auditservice.dto.AuditEventRequest;
 import com.example.auditservice.dto.AuditLogResponse;
 import com.example.auditservice.entity.AuditLog;
+import com.example.auditservice.metrics.AuditMetricsService;
 import com.example.auditservice.repository.AuditLogRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -19,6 +21,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.*;
 
@@ -32,9 +37,21 @@ public class AuditLogService {
 
     private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private AuditMetricsService auditMetricsService;
+    private Clock clock = Clock.systemUTC();
+
+    @Autowired(required = false)
+    public void setAuditMetricsService(AuditMetricsService auditMetricsService) {
+        this.auditMetricsService = auditMetricsService;
+    }
+
+    public void setClock(Clock clock) {
+        this.clock = clock != null ? clock : Clock.systemUTC();
+    }
 
     @Transactional
     public AuditLogResponse recordEvent(AuditEventRequest request) {
+        Instant receivedAt = Instant.now(clock);
         Map<String, Object> detailMap = new LinkedHashMap<>();
         if (request.detail() != null) {
             detailMap.putAll(request.detail());
@@ -71,8 +88,18 @@ public class AuditLogService {
                 .build();
 
         AuditLog saved = auditLogRepository.save(entity);
-        log.info("Recorded audit log id={} action={} targetType={} targetId={}",
-                saved.getId(), saved.getAction(), saved.getTargetType(), saved.getTargetId());
+        Instant writtenAt = Instant.now(clock);
+        Duration latency = null;
+        if (auditMetricsService != null) {
+            auditMetricsService.recordEventPersisted(request.sourceService());
+            latency = auditMetricsService.recordWriteLatency(request.occurredAt(), receivedAt, writtenAt);
+        }
+        log.info("Recorded audit log id={} action={} targetType={} targetId={} writeLatencyMs={}",
+                saved.getId(),
+                saved.getAction(),
+                saved.getTargetType(),
+                saved.getTargetId(),
+                latency != null ? latency.toMillis() : -1);
         return toResponse(saved);
     }
 

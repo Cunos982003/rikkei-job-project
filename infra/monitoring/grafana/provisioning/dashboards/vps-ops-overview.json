@@ -16,25 +16,37 @@
         "name": "env",
         "label": "Environment",
         "type": "query",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "query": "label_values(up, env)",
         "includeAll": true,
         "allValue": ".*",
         "multi": false,
         "refresh": 2,
-        "current": { "text": "All", "value": "$__all" }
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
       },
       {
         "name": "service",
         "label": "Service",
         "type": "query",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "query": "label_values(up{env=~\"$env\"}, service)",
         "includeAll": true,
         "allValue": ".+",
         "multi": true,
         "refresh": 2,
-        "current": { "text": "All", "value": "$__all" }
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
       }
     ]
   },
@@ -43,8 +55,16 @@
       "id": 1,
       "type": "stat",
       "title": "VPS Host CPU (%)",
-      "gridPos": { "h": 4, "w": 5, "x": 0, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -60,9 +80,18 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 70 },
-              { "color": "red", "value": 85 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
             ]
           }
         }
@@ -72,8 +101,16 @@
       "id": 2,
       "type": "stat",
       "title": "VPS Host RAM Used (%)",
-      "gridPos": { "h": 4, "w": 5, "x": 5, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -89,9 +126,18 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 75 },
-              { "color": "red", "value": 85 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
             ]
           }
         }
@@ -101,8 +147,16 @@
       "id": 3,
       "type": "stat",
       "title": "VPS Root Disk Used (%)",
-      "gridPos": { "h": 4, "w": 5, "x": 10, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -118,9 +172,18 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 80 },
-              { "color": "red", "value": 90 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 80
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
             ]
           }
         }
@@ -130,7 +193,12 @@
       "id": 4,
       "type": "alertlist",
       "title": "Active Alerts",
-      "gridPos": { "h": 4, "w": 9, "x": 15, "y": 0 },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
       "options": {
         "alertInstanceLabelFilter": "",
         "alertName": "",
@@ -153,8 +221,16 @@
       "id": 5,
       "type": "timeseries",
       "title": "VPS Host Load Average & CPU (%)",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -174,7 +250,10 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "custom": { "drawStyle": "line", "fillOpacity": 12 }
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12
+          }
         }
       }
     },
@@ -182,8 +261,16 @@
       "id": 6,
       "type": "timeseries",
       "title": "VPS Memory Available vs Swap & Network",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -209,7 +296,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "bytes",
-          "custom": { "drawStyle": "line", "fillOpacity": 12 }
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12
+          }
         }
       }
     },
@@ -217,51 +307,88 @@
       "id": 7,
       "type": "timeseries",
       "title": "API Request Rate (RPS) by Service",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (service) (rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\"}[1m]))",
+          "expr": "sum by (service) (rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\"}[1m]))",
           "legendFormat": "{{service}} RPS"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\"}[1m]))",
+          "legendFormat": "Total RPS"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "reqps",
-          "custom": { "drawStyle": "line", "fillOpacity": 12 }
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12
+          }
         }
       }
     },
     {
       "id": 8,
       "type": "timeseries",
-      "title": "HTTP 5xx Error Rate (%) & 4xx Rate (/min)",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "title": "HTTP 4xx & 5xx Error Rate (%) by Service",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (service) (rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", status=~\"5..\"}[5m])) / clamp_min(sum by (service) (rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\"}[5m])), 1) * 100",
+          "expr": "(sum by (service) (rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\", status=~\"5..\"}[5m])) / (sum by (service) (rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\"}[5m])) > 0)) * 100",
           "legendFormat": "{{service}} - 5xx %"
         },
         {
           "refId": "B",
-          "expr": "sum by (service) (rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", status=~\"4..\"}[5m])) * 60",
-          "legendFormat": "{{service}} - 4xx /min"
+          "expr": "(sum by (service) (rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\", status=~\"4..\"}[5m])) / (sum by (service) (rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\"}[5m])) > 0)) * 100",
+          "legendFormat": "{{service}} - 4xx %"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "custom": { "drawStyle": "line", "fillOpacity": 12 },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 1 },
-              { "color": "red", "value": 2 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
             ]
-          }
+          },
+          "unit": "percent"
         }
       }
     },
@@ -269,25 +396,45 @@
       "id": 9,
       "type": "timeseries",
       "title": "API p95 Latency by Service (s)",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{env=~\"$env\", service=~\"$service\"}[5m])) by (le, service))",
+          "expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\"}[5m])) by (le, service))",
           "legendFormat": "{{service}} p95"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "custom": { "drawStyle": "line", "fillOpacity": 12 },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 1 },
-              { "color": "red", "value": 3 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 3
+              }
             ]
           }
         }
@@ -297,8 +444,16 @@
       "id": 10,
       "type": "timeseries",
       "title": "Nginx Connections & PostgreSQL Backends",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
           "refId": "A",
@@ -319,7 +474,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "custom": { "drawStyle": "line", "fillOpacity": 12 }
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12
+          }
         }
       }
     },
@@ -327,8 +485,16 @@
       "id": 11,
       "type": "logs",
       "title": "Recent ERROR Logs Across Services (Click traceId -> Tempo)",
-      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 28 },
-      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
       "targets": [
         {
           "refId": "A",
@@ -342,6 +508,144 @@
         "enableLogDetails": true,
         "dedupStrategy": "none",
         "sortOrder": "Descending"
+      }
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Total API RPS",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\"}[1m])) or vector(0)",
+          "legendFormat": "Total RPS",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "HTTP 401 / 403 / 429 Count",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 28
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\", status=\"401\"}[$__range])) or vector(0)",
+          "legendFormat": "401 Unauthorized",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\", status=\"403\"}[$__range])) or vector(0)",
+          "legendFormat": "403 Forbidden",
+          "instant": true
+        },
+        {
+          "refId": "C",
+          "expr": "sum(increase(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\", status=\"429\"}[$__range])) or vector(0)",
+          "legendFormat": "429 Too Many Requests",
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "colorMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 10
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "HTTP 401 / 403 / 429 Rate by Service (/min)",
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 8,
+        "y": 28
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service, status) (rate(http_server_requests_seconds_count{env=~\"$env\", service=~\"$service\", uri!~\"/actuator.*\", status=~\"401|403|429\"}[5m])) * 60",
+          "legendFormat": "{{service}} - {{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqpm",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12
+          }
+        }
       }
     }
   ]

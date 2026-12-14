@@ -27,6 +27,8 @@ public interface OfferRepository extends JpaRepository<Offer, UUID> {
     @Query("select o from Offer o join fetch o.recruitment r where o.status = :status and o.responseDeadline <= :cutoff")
     List<Offer> findOverdueOffers(@Param("status") OfferStatus status, @Param("cutoff") Instant cutoff);
 
+    long countByStatus(OfferStatus status);
+
     @Query("select o.status, count(o) from Offer o group by o.status")
     List<Object[]> countGroupByStatus();
 
