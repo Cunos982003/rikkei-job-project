@@ -41,6 +41,9 @@ Tài liệu mô tả các Micrometer/Prometheus metrics theo dõi việc gửi e
 ## 3. Kiểm thử thủ công khi SMTP lỗi & Gợi ý Alert
 
 - **Giả lập SMTP lỗi**: trỏ `SPRING_MAIL_HOST` sang một cổng không lắng nghe (ví dụ `19999`) hoặc tắt container `mailpit`, rồi kích hoạt luồng quên mật khẩu / nộp đơn. Kiểm tra `/actuator/prometheus` thấy `email_sent_total{..., result="failure"}` tăng và log không lộ địa chỉ email thô.
+- **Bổ sung REC-05 (`email_send_failed_total{template}`)**:
+  - Các listener `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` trong `RecruitmentEmailNotifier` bắt toàn bộ `Exception` qua `EmailMetrics.handleAfterCommitFailure(...)`, tăng counter `email_send_failed_total{template}` (chỉ tăng tại listener sau commit, không đếm đôi với `email_sent_total{result="failure"}`), ghi log `ERROR` kèm `traceId` (không lộ email thô) và đảm bảo giao dịch nghiệp vụ trước đó không bị rollback.
+  - Để giả lập SMTP lỗi sau commit: tắt `mailpit` hoặc đặt `SPRING_MAIL_PORT=19999`, thực hiện nộp đơn (`POST /api/v1/jobs/{id}/recruit`), xác nhận API vẫn trả `201` và bản ghi `recruitments` vẫn tồn tại trong DB, đồng thời `email_send_failed_total{template="RECRUITMENT_SUBMITTED_HR"}` tăng.
 - **Gợi ý rule cảnh báo** (tham khảo, không tự sửa `alert-rules.yml`):
   ```yaml
   - alert: EmailDeliveryFailureHigh
