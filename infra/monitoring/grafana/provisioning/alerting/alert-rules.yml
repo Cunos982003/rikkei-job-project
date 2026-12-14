@@ -380,3 +380,34 @@ groups:
           description: "One or more audit producers exhausted retries. Inspect [AUDIT_DLQ] logs to replay lost events."
         labels:
           severity: critical
+
+      - uid: rikkei-alert-gw-rate-fail-open
+        title: Gateway Rate-Limit Fail-Open Active
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: max(rate_limit_fail_open)
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 30s
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: "API Gateway rate limiter is in FAIL-OPEN mode"
+          description: "Redis is unreachable by api-gateway. Rate limiting is bypassed for non-auth routes until Redis recovers."
+        labels:
+          severity: warning

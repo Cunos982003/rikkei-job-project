@@ -54,6 +54,7 @@ import {
   type SkillEvidenceItem,
 } from "../../api/endpoints/profile.api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { candidateKeys } from "../../api/queryKeys";
 import { toast } from "sonner";
 import { VisibilitySection } from "../../features/profile/components/VisibilitySection";
 // BỔ SUNG: Import component DG-03
@@ -372,6 +373,24 @@ export function CandidateProfilePage() {
     mutationFn: (data: Partial<CandidateProfile>) => profileApi.updateMyProfile(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["myProfile"] });
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.detail(user?.id) });
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.all() });
+      toast.success("Lưu thay đổi thông tin cá nhân thành công");
+    },
+    onError: (error: unknown) => {
+      const apiErr = error as {
+        response?: { data?: { message?: string; error?: string; errors?: Record<string, string> } };
+        message?: string;
+      };
+      const fieldErrors = apiErr?.response?.data?.errors;
+      const firstFieldErr = fieldErrors ? Object.values(fieldErrors)[0] : undefined;
+      const msg =
+        apiErr?.response?.data?.message ||
+        firstFieldErr ||
+        apiErr?.response?.data?.error ||
+        apiErr?.message ||
+        "Lưu thay đổi thất bại. Vui lòng thử lại.";
+      toast.error(msg);
     },
   });
 
@@ -500,7 +519,10 @@ export function CandidateProfilePage() {
       nextErrors.phone = "Số điện thoại không hợp lệ (VD: 0987654321)";
     }
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      toast.error(Object.values(nextErrors)[0] || "Thông tin không hợp lệ. Vui lòng kiểm tra lại.");
+      return;
+    }
 
     updateProfileMutation.mutate({
       phone: profileForm.phone,
@@ -572,7 +594,10 @@ export function CandidateProfilePage() {
     if (!educationForm.major.trim()) nextErrors.major = "Chuyên ngành không được để trống";
     if (!educationForm.fromDate) nextErrors.fromDate = "Ngày bắt đầu không được để trống";
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      toast.error(Object.values(nextErrors)[0] || "Thông tin không hợp lệ. Vui lòng kiểm tra lại.");
+      return;
+    }
 
     const payload: EducationItem = {
       ...educationForm,
@@ -594,7 +619,10 @@ export function CandidateProfilePage() {
     if (!certificateForm.issuer.trim()) nextErrors.issuer = "Tổ chức cấp không được để trống";
     if (!certificateForm.issuedAt) nextErrors.issuedAt = "Ngày cấp không được để trống";
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      toast.error(Object.values(nextErrors)[0] || "Thông tin không hợp lệ. Vui lòng kiểm tra lại.");
+      return;
+    }
 
     const payload: CertificateItem = {
       ...certificateForm,
