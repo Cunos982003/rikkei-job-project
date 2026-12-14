@@ -123,6 +123,10 @@ scrape_configs:
         labels:
           service: "cadvisor"
           env: "prod"
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_spec_memory_limit_bytes"
+        action: keep
 
   - job_name: "node-exporter"
     static_configs:
