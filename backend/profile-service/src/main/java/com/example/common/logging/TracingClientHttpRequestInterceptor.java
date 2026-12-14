@@ -1,5 +1,7 @@
 package com.example.common.logging;
 
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
 import org.slf4j.MDC;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.client.ClientHttpRequestExecution;
@@ -21,12 +23,16 @@ public class TracingClientHttpRequestInterceptor implements ClientHttpRequestInt
     @Override
     public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
             throws IOException {
-        String traceId = MDC.get("traceId");
+        SpanContext spanContext = Span.current().getSpanContext();
+        String traceId = spanContext.isValid() ? spanContext.getTraceId() : MDC.get("traceId");
         if (traceId == null || traceId.isBlank()) {
             traceId = UUID.randomUUID().toString();
         }
 
-        String spanId = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        String spanId = spanContext.isValid()
+                ? spanContext.getSpanId()
+                : UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        String traceFlags = spanContext.isValid() ? spanContext.getTraceFlags().asHex() : "01";
 
         request.getHeaders().set(CORRELATION_ID_HEADER, traceId);
         String cleanTraceId = traceId.replace("-", "");
@@ -35,7 +41,7 @@ public class TracingClientHttpRequestInterceptor implements ClientHttpRequestInt
         } else if (cleanTraceId.length() > 32) {
             cleanTraceId = cleanTraceId.substring(0, 32);
         }
-        request.getHeaders().set(TRACEPARENT_HEADER, "00-" + cleanTraceId + "-" + spanId + "-01");
+        request.getHeaders().set(TRACEPARENT_HEADER, "00-" + cleanTraceId + "-" + spanId + "-" + traceFlags);
 
         String userId = MDC.get("userId");
         if (userId != null && !userId.isBlank() && !request.getHeaders().containsHeader(USER_ID_HEADER)) {

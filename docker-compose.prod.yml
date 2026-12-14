@@ -182,6 +182,8 @@ services:
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:?Set APP_CORS_ALLOWED_ORIGINS in .env.prod}
       AUTH_BASE_URL: ${AUTH_BASE_URL:-http://auth-service:8081}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
+      RECRUITMENT_SERVICE_URL: http://recruitment-service:8086
+      NOTIFICATION_SERVICE_URL: http://notification-service:8087
     volumes:
       - job-uploads:/app/uploads/logos
     depends_on:

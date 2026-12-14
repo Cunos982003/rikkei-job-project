@@ -32,7 +32,7 @@ public class RestNotificationClient implements NotificationClient {
             String notificationServiceUrl,
             @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}")
             String internalServiceToken) {
-        this(RestClient.builder().baseUrl(notificationServiceUrl).build(), internalServiceToken);
+        this(RestClient.builder().baseUrl(notificationServiceUrl).requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).build(), internalServiceToken);
     }
 
     RestNotificationClient(RestClient restClient) {

@@ -110,10 +110,26 @@ public class RecruitmentEmailNotifier {
         message.setSubject("New recruitment received");
         message.setText("A candidate has applied for job " + event.jobId()
                 + ". Recruitment ID: " + event.recruitmentId() + ".");
-        try {
+        io.opentelemetry.api.trace.Span emailSpan = io.opentelemetry.api.GlobalOpenTelemetry.getTracer("recruitment-service")
+                .spanBuilder("email.send")
+                .setAttribute("email.type", "hr_notification")
+                .setAttribute("recruitment.id", String.valueOf(event.recruitmentId()))
+                .startSpan();
+        String prevTraceId = org.slf4j.MDC.get("traceId");
+        String prevSpanId = org.slf4j.MDC.get("spanId");
+        org.slf4j.MDC.put("traceId", emailSpan.getSpanContext().getTraceId());
+        org.slf4j.MDC.put("spanId", emailSpan.getSpanContext().getSpanId());
+        try (io.opentelemetry.context.Scope scope = emailSpan.makeCurrent()) {
             mailSender.send(message);
+            log.info("Sent HR notification email for recruitment {} traceId={}",
+                    event.recruitmentId(), emailSpan.getSpanContext().getTraceId());
         } catch (MailException exception) {
+            emailSpan.recordException(exception);
             log.error("Failed to notify HR for recruitment {}", event.recruitmentId(), exception);
+        } finally {
+            if (prevTraceId != null) org.slf4j.MDC.put("traceId", prevTraceId); else org.slf4j.MDC.remove("traceId");
+            if (prevSpanId != null) org.slf4j.MDC.put("spanId", prevSpanId); else org.slf4j.MDC.remove("spanId");
+            emailSpan.end();
         }
     }
 
