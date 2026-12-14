@@ -40,6 +40,8 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
 
         final String finalUserId = userId;
         final String finalUserRole = userRole;
+        final String SERVICE_KEY_HEADER = "X-Service-Key";
+        final String INTERNAL_TOKEN_HEADER = "X-Internal-Service-Token";
 
         chain.doFilter(new HttpServletRequestWrapper(request) {
             @Override
@@ -49,6 +51,9 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 }
                 if (ROLE_HEADER.equalsIgnoreCase(name)) {
                     return finalUserRole;
+                }
+                if (SERVICE_KEY_HEADER.equalsIgnoreCase(name) || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(name)) {
+                    return null;
                 }
                 return super.getHeader(name);
             }
@@ -61,13 +66,19 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 if (ROLE_HEADER.equalsIgnoreCase(name)) {
                     return Collections.enumeration(finalUserRole == null ? List.of() : List.of(finalUserRole));
                 }
+                if (SERVICE_KEY_HEADER.equalsIgnoreCase(name) || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(name)) {
+                    return Collections.emptyEnumeration();
+                }
                 return super.getHeaders(name);
             }
 
             @Override
             public Enumeration<String> getHeaderNames() {
                 List<String> names = new ArrayList<>(Collections.list(super.getHeaderNames()));
-                names.removeIf(h -> USER_HEADER.equalsIgnoreCase(h) || ROLE_HEADER.equalsIgnoreCase(h));
+                names.removeIf(h -> USER_HEADER.equalsIgnoreCase(h)
+                        || ROLE_HEADER.equalsIgnoreCase(h)
+                        || SERVICE_KEY_HEADER.equalsIgnoreCase(h)
+                        || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(h));
                 if (finalUserId != null) {
                     names.add(USER_HEADER);
                 }

@@ -53,7 +53,7 @@ public class AdminDataReportController {
 
     // Candidate endpoint - report evidence issue
     @PostMapping("/api/v1/me/data-reports")
-    public ResponseEntity<ApiResponse<DataReport>> createReport(
+    public ResponseEntity<ApiResponse<DataReportAdminResponse>> createReport(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
             @Valid @RequestBody DataReportCreateRequest request) {
 
@@ -61,7 +61,7 @@ public class AdminDataReportController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Thiếu header X-User-Id");
         }
 
-        DataReport report = adminDataReportService.createReport(userId, request.evidenceId(), request.content());
+        DataReportAdminResponse report = adminDataReportService.createReport(userId, request.evidenceId(), request.content());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created("Gửi báo cáo thành công", report));
     }
 
@@ -88,27 +88,25 @@ public class AdminDataReportController {
     }
 
     @GetMapping("/api/v1/admin/data-reports/user/{userId}")
-    @Transactional
-    public ResponseEntity<ApiResponse<List<DataReport>>> getReportsByUser(
+    public ResponseEntity<ApiResponse<List<DataReportAdminResponse>>> getReportsByUser(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PathVariable UUID userId) {
 
         requireAdmin(adminId, role);
-        List<DataReport> reports = adminDataReportService.getReportsByUser(userId);
+        List<DataReportAdminResponse> reports = adminDataReportService.getReportsByUser(userId);
         return ResponseEntity.ok(ApiResponse.success("Lấy báo cáo theo ứng viên thành công", reports));
     }
 
     @PutMapping("/api/v1/admin/data-reports/{reportId}")
-    @Transactional
-    public ResponseEntity<ApiResponse<DataReport>> updateReportStatus(
+    public ResponseEntity<ApiResponse<DataReportAdminResponse>> updateReportStatus(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PathVariable UUID reportId,
             @Valid @RequestBody DataReportUpdateRequest request) {
 
         requireAdmin(adminId, role);
-        DataReport report = adminDataReportService.updateReportStatus(reportId, request.status(), request.resolution(), adminId);
+        DataReportAdminResponse report = adminDataReportService.updateReportStatus(reportId, request.status(), request.resolution(), adminId);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật trạng thái báo cáo thành công", report));
     }
 

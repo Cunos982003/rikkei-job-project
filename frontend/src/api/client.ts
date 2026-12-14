@@ -125,6 +125,13 @@ export const registerUnauthorizedHandler = (handler: () => void) => {
   onUnauthorizedCallback = handler;
 };
 
+export const handleUnauthorizedSession = () => {
+  clearAuthSession();
+  if (onUnauthorizedCallback) {
+    onUnauthorizedCallback();
+  }
+};
+
 /**
  * Helper chuẩn hóa URL tài nguyên tĩnh (logo công ty, file upload).
  * - Nếu là URL tuyệt đối (http://, https://, blob:, data:) thì giữ nguyên.

@@ -167,6 +167,7 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS:-false}
       MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM in .env.prod}
       AUTH_SERVICE_BASE_URL: ${AUTH_SERVICE_BASE_URL:-http://auth-service:8081}
+      JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
       RECRUITMENT_SERVICE_URL: ${RECRUITMENT_SERVICE_URL:-http://recruitment-service:8086}
       APP_PUBLIC_BASE_URL: ${FRONTEND_BASE_URL:-${PUBLIC_BASE_URL:-https://app.example.test}}
       APP_UPLOAD_DIR: ${APP_UPLOAD_DIR:-/app/uploads}
@@ -202,6 +203,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       APP_JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
+      APP_INTERNAL_SERVICE_KEY: ${APP_INTERNAL_SERVICE_KEY:-${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}}
       MAIL_HOST: ${SMTP_HOST:-mailpit}
       MAIL_PORT: ${SMTP_PORT:-1025}
       MAIL_USERNAME: ${SMTP_USERNAME:-}
@@ -264,6 +267,7 @@ services:
       INTERVIEW_TURN_USERNAME: ${INTERVIEW_TURN_USERNAME:-}
       INTERVIEW_TURN_CREDENTIAL: ${INTERVIEW_TURN_CREDENTIAL:-}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      PM_SERVICE_KEY: ${PM_SERVICE_KEY:-${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -629,6 +633,10 @@ services:
       - --listening-port=${TURN_PORT:-3478}
       - --min-port=${TURN_MIN_PORT:-49152}
       - --max-port=${TURN_MAX_PORT:-49252}
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
       - --no-cli
     restart: unless-stopped
 

@@ -27,6 +27,7 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain gatewaySecurity(HttpSecurity http, StringRedisTemplate redis,
             ObjectProvider<MeterRegistry> meterRegistryProvider,
+            GatewayMetricsConfig.RateLimitFailOpenMonitor failOpenMonitor,
             @Value("${app.jwt.secret}") String secret,
             @Value("${app.gateway.rate-limit-per-minute}") int limit,
             @Value("${app.gateway.rate-limit-fail-open:true}") boolean rateLimitFailOpen,
@@ -35,9 +36,9 @@ public class SecurityConfig {
         JwtAuthenticationFilter jwt = new JwtAuthenticationFilter(secret, redis, meterRegistry);
         MaintenanceModeFilter maintenanceMode = new MaintenanceModeFilter(redis);
         RateLimitFilter.IpRateLimitFilter ipRateLimit = new RateLimitFilter.IpRateLimitFilter(
-                redis, limit, rateLimitFailOpen, authFallbackLimit, meterRegistry);
+                redis, limit, rateLimitFailOpen, authFallbackLimit, meterRegistry, failOpenMonitor);
         RateLimitFilter.UserRateLimitFilter userRateLimit = new RateLimitFilter.UserRateLimitFilter(
-                redis, limit, rateLimitFailOpen, authFallbackLimit, meterRegistry);
+                redis, limit, rateLimitFailOpen, authFallbackLimit, meterRegistry, failOpenMonitor);
         return http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
@@ -65,6 +66,9 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/v1/*/internal/**",
                                 "/api/services/*/api/v1/*/internal/**",
+                                "/jobs/internal/**",
+                                "/api/services/job/jobs/internal/**",
+                                "/api/services/recruitment/integrations/**",
                                 "/api/services/audit/events",
                                 "/api/services/audit/internal/**").denyAll()
                         // Public Auth APIs

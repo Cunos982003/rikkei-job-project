@@ -173,7 +173,13 @@ public class RecruitmentService {
             Recruitment persisted = recruitmentRepository.save(saved);
             recordStatus(persisted, candidate.id(), RecruitmentStatus.SUBMITTED, "Recruitment submitted");
             eventPublisher.publishEvent(new RecruitmentSubmittedEvent(
-                    persisted.getId(), jobId, job.companyId(), candidate.email(), job.hrEmails()));
+                    persisted.getId(),
+                    jobId,
+                    job.companyId(),
+                    candidate.id(),
+                    candidate.email(),
+                    job.companyName(),
+                    job.hrEmails()));
             return RecruitmentSummary.from(persisted);
         } catch (RuntimeException exception) {
             snapshotStorage.delete(saved.getId());
@@ -330,7 +336,12 @@ public class RecruitmentService {
         String note = request.note() == null ? null : request.note().trim();
         recordStatus(saved, actor.id(), previousStatus, note);
         eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
-                saved.getId(), saved.getCandidate_email(), previousStatus, nextStatus));
+                saved.getId(),
+                saved.getCompany_id(),
+                saved.getUser_id(),
+                saved.getCandidate_email(),
+                previousStatus,
+                nextStatus));
         return RecruitmentSummary.from(saved);
     }
 
@@ -416,6 +427,7 @@ public class RecruitmentService {
             }
             eventPublisher.publishEvent(new InterviewResultReportedEvent(
                     recruitmentId,
+                    recruitment.getUser_id(),
                     saved.getId(),
                     saved.getRoundNo(),
                     saved.getName(),
@@ -549,7 +561,12 @@ public class RecruitmentService {
         Recruitment saved = recruitmentRepository.save(recruitment);
         recordStatus(saved, actorId, previousStatus, note);
         eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
-                saved.getId(), saved.getCandidate_email(), previousStatus, nextStatus));
+                saved.getId(),
+                saved.getCompany_id(),
+                saved.getUser_id(),
+                saved.getCandidate_email(),
+                previousStatus,
+                nextStatus));
         return saved;
     }
 
