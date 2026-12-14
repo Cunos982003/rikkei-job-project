@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { setAccessToken, setCurrentUserId, clearAuthSession, registerUnauthorizedHandler } from "../api/client";
+import apiClient, { setAccessToken, setCurrentUserId, clearAuthSession, registerUnauthorizedHandler } from "../api/client";
 import { syncMonitoringUserContext } from "../lib/monitoring";
 import { authApi, type Role, type UserProfile, type AuthResponseData } from "../api/endpoints/auth.api";
 import { queryClient } from "../lib/queryClient";
@@ -122,7 +122,8 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: () => {
-        // Xóa sạch toàn bộ token, session, user ID, cached headers và TanStack Query cache
+        // Xóa sạch toàn bộ token, session, cookie Grafana SSO, user ID, cached headers và TanStack Query cache
+        void apiClient.delete("/monitoring/session").catch(() => {});
         clearAuthSession();
         syncMonitoringUserContext(null);
         queryClient.clear();

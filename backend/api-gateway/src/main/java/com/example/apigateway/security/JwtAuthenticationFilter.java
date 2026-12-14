@@ -13,6 +13,7 @@ import io.jsonwebtoken.security.Keys;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
@@ -52,17 +53,29 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String header = request.getHeader("Authorization");
+        String token = null;
         if (header != null) {
             if (!header.startsWith("Bearer ")) {
                 GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
                 GatewayError.write(response, HttpServletResponse.SC_UNAUTHORIZED, "Yêu cầu xác thực");
                 return;
             }
+            token = header.substring(7).trim();
+        } else if (isMonitoringEndpoint(request)) {
+            token = extractCookieToken(request, "rikkei_grafana_token");
+        }
+
+        if (token != null && !token.isBlank()) {
             try {
                 Claims claims = Jwts.parser().verifyWith(key).build()
-                        .parseSignedClaims(header.substring(7).trim()).getPayload();
+                        .parseSignedClaims(token).getPayload();
                 if (claims.getExpiration() == null) {
                     throw new IllegalArgumentException("JWT expiration is missing");
+                }
+                String tokenType = claims.get("type", String.class);
+                if (MonitoringAuthController.GRAFANA_SSO_TOKEN_TYPE.equals(tokenType)
+                        && !isMonitoringEndpoint(request)) {
+                    throw new IllegalArgumentException("Grafana SSO token cannot be used outside monitoring endpoints");
                 }
                 String userId = claims.get("userId", String.class);
                 if (userId == null || userId.isBlank()) {
@@ -100,6 +113,24 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }
         chain.doFilter(request, response);
+    }
+
+    private static boolean isMonitoringEndpoint(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri != null && uri.startsWith("/api/v1/monitoring/");
+    }
+
+    private static String extractCookieToken(HttpServletRequest request, String cookieName) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) {
+            return null;
+        }
+        for (Cookie cookie : cookies) {
+            if (cookieName.equals(cookie.getName()) && cookie.getValue() != null && !cookie.getValue().isBlank()) {
+                return cookie.getValue().trim();
+            }
+        }
+        return null;
     }
 
     private String checkRedisRevocation(String userId, Date issuedAt) {
