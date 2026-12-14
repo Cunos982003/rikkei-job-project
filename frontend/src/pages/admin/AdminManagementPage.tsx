@@ -175,7 +175,7 @@ export function AdminManagementPage() {
         setSkillsLoading(true);
         try {
             const data = await adminSkillApi.getAll(includeInactive);
-            setSkills(data);
+            setSkills(Array.isArray(data) ? data : []);
         } catch (error) {
             console.error("Load skills error:", error);
             toast.error("Không thể tải danh sách kỹ năng");
@@ -250,9 +250,12 @@ export function AdminManagementPage() {
         setWeightsLoading(true);
         try {
             const data = await adminScoreWeightApi.getAll();
-            setWeights(data);
+            const safeWeights = Array.isArray(data) ? data : [];
+            setWeights(safeWeights);
             const inputs: Record<string, number> = {};
-            data.forEach(w => inputs[w.source] = w.weight);
+            safeWeights.forEach(w => {
+                inputs[w.source] = Number(w.weight) || 0;
+            });
             setWeightInputs(inputs);
             // Tính sum inline
             const sum = Object.values(inputs).reduce((a, b) => a + b, 0);
@@ -354,7 +357,7 @@ export function AdminManagementPage() {
         setTemplatesLoading(true);
         try {
             const data = await adminEvaluationTemplateApi.getAll();
-            setTemplates(data);
+            setTemplates(Array.isArray(data) ? data : []);
         } catch (error) {
             console.error("Load templates error:", error);
             toast.error("Không thể tải mẫu phiếu");
@@ -366,7 +369,9 @@ export function AdminManagementPage() {
     const loadTemplateDetail = useCallback(async (id: string) => {
         try {
             const data = await adminEvaluationTemplateApi.getById(id);
-            setSelectedTemplate(data);
+            if (data && data.id) {
+                setSelectedTemplate(data);
+            }
         } catch (error) {
             console.error("Load template detail error:", error);
             toast.error("Không thể tải chi tiết mẫu phiếu");
@@ -376,7 +381,7 @@ export function AdminManagementPage() {
     const loadAvailableSkills = useCallback(async () => {
         try {
             const data = await adminSkillApi.getAll(true);
-            setAvailableSkills(data.filter(s => s.active));
+            setAvailableSkills((Array.isArray(data) ? data : []).filter(s => s.active));
         } catch (error) {
             console.error("Load skills error:", error);
         }
@@ -525,12 +530,15 @@ export function AdminManagementPage() {
     const loadReports = useCallback(async (page = 1) => {
         setReportsLoading(true);
         try {
-            const params: any = { page, size: 20 };
+            const params: Record<string, unknown> = { page, size: 20 };
             if (reportStatusFilter !== "ALL") params.status = reportStatusFilter;
             const data: DataReportsResponse = await adminDataReportApi.getAll(params);
-            setReports(data.items);
-            setReportsTotal(data.total);
-            setReportsPage(data.page);
+            const items = Array.isArray(data?.items) ? data.items : [];
+            const total = data?.pagination?.totalElements ?? data?.total ?? items.length;
+            const currentPage = data?.pagination ? data.pagination.page + 1 : (data?.page ?? page);
+            setReports(items);
+            setReportsTotal(total);
+            setReportsPage(currentPage);
         } catch (error) {
             console.error("Load reports error:", error);
             toast.error("Không thể tải báo cáo");
@@ -584,12 +592,19 @@ export function AdminManagementPage() {
     const loadLogs = useCallback(async (page = 1) => {
         setLogsLoading(true);
         try {
-            const params: any = { page, size: 20 };
-            Object.entries(logFilters).forEach(([k, v]) => { if (v) params[k] = v; });
+            const params: Record<string, unknown> = { page, size: 20 };
+            if (logFilters.entity.trim()) params.entity = logFilters.entity.trim();
+            if (logFilters.entityId.trim()) params.entityId = logFilters.entityId.trim();
+            if (logFilters.adminName.trim()) params.adminNameFilter = logFilters.adminName.trim();
+            if (logFilters.from) params.from = `${logFilters.from}T00:00:00Z`;
+            if (logFilters.to) params.to = `${logFilters.to}T23:59:59.999Z`;
             const data: ChangeLogsResponse = await adminChangeLogApi.getAll(params);
-            setLogs(data.items);
-            setLogsTotal(data.total);
-            setLogsPage(data.page);
+            const items = Array.isArray(data?.items) ? data.items : [];
+            const total = data?.pagination?.totalElements ?? data?.total ?? items.length;
+            const currentPage = data?.pagination ? data.pagination.page + 1 : (data?.page ?? page);
+            setLogs(items);
+            setLogsTotal(total);
+            setLogsPage(currentPage);
         } catch (error) {
             console.error("Load logs error:", error);
             toast.error("Không thể tải nhật ký");
@@ -601,12 +616,16 @@ export function AdminManagementPage() {
     // =====================================
     // INITIAL LOAD
     // =====================================
-    // Dùng [] deps để chỉ chạy 1 lần mount, tránh loop do useCallback recreate
-    useEffect(() => { loadSkills(true); }, []);
-    useEffect(() => { loadWeights(); }, []);
-    useEffect(() => { loadTemplates(); loadAvailableSkills(); }, []);
-    useEffect(() => { loadReports(1); }, []);
-    useEffect(() => { loadLogs(1); }, []);
+    useEffect(() => { loadSkills(true); }, [loadSkills]);
+    useEffect(() => { loadWeights(); }, [loadWeights]);
+    useEffect(() => { loadTemplates(); loadAvailableSkills(); }, [loadTemplates, loadAvailableSkills]);
+    useEffect(() => { loadReports(1); }, [loadReports]);
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            loadLogs(1);
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [loadLogs]);
 
     // =====================================
     // RENDER
@@ -698,7 +717,7 @@ export function AdminManagementPage() {
                                     className="w-40 rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
                                 >
                                     <option value="">Tất cả nhóm</option>
-                                    {Array.from(new Set(skills.map(s => s.group))).map(g => (
+                                    {Array.from(new Set((skills || []).map(s => s.group).filter(Boolean))).map(g => (
                                         <option key={g} value={g}>{g}</option>
                                     ))}
                                 </select>
@@ -731,13 +750,13 @@ export function AdminManagementPage() {
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {skills
+                                            {(skills || [])
                                                 .filter(s => {
                                                     const search = skillSearch.toLowerCase();
                                                     const matchesSearch = !search ||
-                                                        s.code.toLowerCase().includes(search) ||
-                                                        s.name.toLowerCase().includes(search) ||
-                                                        s.group.toLowerCase().includes(search);
+                                                        (s.code || "").toLowerCase().includes(search) ||
+                                                        (s.name || "").toLowerCase().includes(search) ||
+                                                        (s.group || "").toLowerCase().includes(search);
                                                     const matchesGroup = !skillGroupFilter || s.group === skillGroupFilter;
                                                     const matchesActive = !skillActiveFilter || String(s.active) === skillActiveFilter;
                                                     return matchesSearch && matchesGroup && matchesActive;
@@ -794,7 +813,7 @@ export function AdminManagementPage() {
                                 <CardContent>
                                     <div className="space-y-3">
                                         {VALID_SOURCES.map(source => {
-                                            const weight = weights.find(w => w.source === source);
+                                            const weight = (weights || []).find(w => w.source === source);
                                             const currentValue = weightInputs[source] ?? weight?.weight ?? 0;
                                             const error = weightErrors[source];
                                             return (

@@ -1,6 +1,8 @@
 package com.example.profileservice.controller;
 
 import com.example.profileservice.common.ApiResponse;
+import com.example.profileservice.dto.EvaluationCriteriaDto;
+import com.example.profileservice.dto.EvaluationTemplateDto;
 import com.example.profileservice.entity.EvaluationCriteria;
 import com.example.profileservice.entity.EvaluationTemplate;
 import com.example.profileservice.service.AdminEvaluationTemplateService;
@@ -48,39 +50,42 @@ public class AdminEvaluationTemplateController {
     ) {}
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<EvaluationTemplate>>> getAllTemplates(
+    public ResponseEntity<ApiResponse<List<EvaluationTemplateDto>>> getAllTemplates(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
 
         requireAdmin(adminId, role);
-        List<EvaluationTemplate> templates = adminEvaluationTemplateService.getAllTemplates();
+        List<EvaluationTemplateDto> templates = adminEvaluationTemplateService.getAllTemplates().stream()
+                .map(EvaluationTemplateDto::from)
+                .toList();
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách mẫu phiếu thành công", templates));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<EvaluationTemplate>> getTemplate(
+    public ResponseEntity<ApiResponse<EvaluationTemplateDto>> getTemplate(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PathVariable UUID id) {
 
         requireAdmin(adminId, role);
         EvaluationTemplate template = adminEvaluationTemplateService.getTemplateWithCriteria(id);
-        return ResponseEntity.ok(ApiResponse.success("Lấy mẫu phiếu thành công", template));
+        return ResponseEntity.ok(ApiResponse.success("Lấy mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
     }
 
     @PostMapping
-    public ResponseEntity<ApiResponse<EvaluationTemplate>> createTemplate(
+    public ResponseEntity<ApiResponse<EvaluationTemplateDto>> createTemplate(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @Valid @RequestBody TemplateCreateRequest request) {
 
         requireAdmin(adminId, role);
         EvaluationTemplate template = adminEvaluationTemplateService.createTemplate(request.name(), request.description(), adminId);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created("Tạo mẫu phiếu thành công", template));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.created("Tạo mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<ApiResponse<EvaluationTemplate>> updateTemplate(
+    public ResponseEntity<ApiResponse<EvaluationTemplateDto>> updateTemplate(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PathVariable UUID id,
@@ -88,7 +93,7 @@ public class AdminEvaluationTemplateController {
 
         requireAdmin(adminId, role);
         EvaluationTemplate template = adminEvaluationTemplateService.updateTemplate(id, request.name(), request.description(), adminId);
-        return ResponseEntity.ok(ApiResponse.success("Cập nhật mẫu phiếu thành công", template));
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
     }
 
     @DeleteMapping("/{id}")
@@ -103,7 +108,7 @@ public class AdminEvaluationTemplateController {
     }
 
     @PostMapping("/{templateId}/criteria")
-    public ResponseEntity<ApiResponse<EvaluationCriteria>> addCriteria(
+    public ResponseEntity<ApiResponse<EvaluationCriteriaDto>> addCriteria(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PathVariable UUID templateId,
@@ -112,11 +117,12 @@ public class AdminEvaluationTemplateController {
         requireAdmin(adminId, role);
         EvaluationCriteria criteria = adminEvaluationTemplateService.addCriteria(
                 templateId, request.skillId(), request.weight(), request.minScore(), request.required(), adminId);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created("Thêm tiêu chí thành công", criteria));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.created("Thêm tiêu chí thành công", EvaluationCriteriaDto.from(criteria)));
     }
 
     @PutMapping("/{templateId}/criteria/{criteriaId}")
-    public ResponseEntity<ApiResponse<EvaluationCriteria>> updateCriteria(
+    public ResponseEntity<ApiResponse<EvaluationCriteriaDto>> updateCriteria(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PathVariable UUID templateId,
@@ -126,7 +132,7 @@ public class AdminEvaluationTemplateController {
         requireAdmin(adminId, role);
         EvaluationCriteria criteria = adminEvaluationTemplateService.updateCriteria(
                 templateId, criteriaId, request.weight(), request.minScore(), request.required(), adminId);
-        return ResponseEntity.ok(ApiResponse.success("Cập nhật tiêu chí thành công", criteria));
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật tiêu chí thành công", EvaluationCriteriaDto.from(criteria)));
     }
 
     @DeleteMapping("/{templateId}/criteria/{criteriaId}")

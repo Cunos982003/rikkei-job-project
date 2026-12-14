@@ -34,6 +34,7 @@ import {
   History,
   BarChart3,
   Activity,
+  LayoutDashboard,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -449,14 +450,14 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
   ADMIN: {
     brandTitle: "Rikkei Jobs",
     brandSubtitle: "Cổng Quản Trị Hệ Thống",
-    homePath: "/admin/skills",
+    homePath: "/admin/dashboard",
     roleDisplayName: "Quản Trị Viên",
     roleBadgeText: "Toàn quyền quản trị hệ thống",
     drawerTitle: "Menu Quản Trị Viên",
     profileAction: {
-      label: "Cấu hình hệ thống",
-      path: "/admin/skills",
-      icon: Sliders,
+      label: "Dashboard Tổng quan",
+      path: "/admin/dashboard",
+      icon: LayoutDashboard,
     },
     quickAction: {
       label: "Nhật ký Audit",
@@ -469,6 +470,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
         label: "Hệ thống & Kỹ năng",
         icon: Sliders,
         items: [
+          {
+            title: "Tổng quan Dashboard",
+            description: "KPI toàn nền tảng, xu hướng ứng tuyển và cảnh báo vận hành",
+            path: "/admin/dashboard",
+            icon: LayoutDashboard,
+          },
           {
             title: "Danh mục & Trọng số",
             description: "Cấu hình chuẩn năng lực, kỹ năng và trọng số đánh giá",

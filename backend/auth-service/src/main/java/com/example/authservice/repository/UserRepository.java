@@ -27,6 +27,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     long countByRoleAndStatus(UserRole role, UserStatus status);
 
+    @Query("SELECT u.role, COUNT(u) FROM User u GROUP BY u.role")
+    List<Object[]> countUsersGroupByRole();
+
+    @Query("SELECT u.status, COUNT(u) FROM User u GROUP BY u.status")
+    List<Object[]> countUsersGroupByStatus();
+
+    @Query("SELECT u FROM User u WHERE u.status = com.example.authservice.entity.UserStatus.LOCKED ORDER BY COALESCE(u.lockedAt, u.updatedAt) DESC")
+    List<User> findRecentLockedUsers(Pageable pageable);
+
     @Query("""
             SELECT u FROM User u
             WHERE (:role IS NULL OR u.role = :role)

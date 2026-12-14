@@ -44,4 +44,10 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
     List<UUID> findExpiredApprovedJobIds(@Param("today") LocalDate today);
 
     List<Job> findByIdIn(List<UUID> ids);
+
+    @Query("SELECT j.status, COUNT(j) FROM Job j GROUP BY j.status")
+    List<Object[]> countJobsGroupByStatus();
+
+    @Query("SELECT COUNT(j) FROM Job j WHERE j.status = com.example.jobservice.job.domain.JobStatus.PENDING AND j.createdAt <= :cutoff")
+    long countStalePendingJobs(@Param("cutoff") OffsetDateTime cutoff);
 }

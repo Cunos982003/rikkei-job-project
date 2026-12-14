@@ -1,0 +1,432 @@
+openapi: 3.0.3
+info:
+  title: Rikkei Jobs - Admin Dashboard API (AD-01)
+  description: >
+    API tổng hợp cho Dashboard tổng quan Quản trị (`/admin/dashboard`) thuộc `recruitment-service`.
+
+    - Gọi song song các service phụ thuộc (`auth-service`, `job-service`, `ai-career-service`) và DB nội bộ `recruitment-service` với timeout cấu hình (`app.admin-dashboard.upstream-timeout-ms`).
+    - Nếu một service phụ thuộc lỗi hoặc timeout, khối tương ứng trả `degraded: true` và `errorMessage`, các khối khác vẫn hiển thị bình thường.
+    - Cache TTL in-memory (`app.admin-dashboard.cache-ttl-seconds: 45`) giúp giảm tải cho các service downstream.
+    - Ngưỡng cảnh báo cấu hình qua `app.admin-dashboard.alerts.*`.
+    - Chỉ role `ADMIN` được phép truy cập (role khác nhận `403 Forbidden`).
+  version: 1.0.0
+  contact:
+    name: Rikkei Jobs Team - Admin & Platform
+    email: dev@rikkei.vn
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: API Gateway (Cổng chính thức)
+  - url: http://localhost:8086/api/v1
+    description: Local Recruitment Service (Nội bộ)
+
+tags:
+  - name: Admin Dashboard
+    description: KPI tổng hợp, xu hướng tuyển dụng & tỷ lệ chuyển đổi, danh sách cảnh báo cho ADMIN
+
+security:
+  - bearerAuth: []
+
+paths:
+  /admin/dashboard/summary:
+    get:
+      tags: [Admin Dashboard]
+      summary: Lấy KPI tổng quan toàn nền tảng
+      description: >
+        Tổng hợp user theo role/status (`auth-service`), doanh nghiệp & tin tuyển dụng PENDING/APPROVED/CLOSED (`job-service`),
+        ứng tuyển/phỏng vấn/offer/hired (`recruitment-service`), và sức khỏe AI (`ai-career-service`).
+        Có cache TTL 30-60s và hỗ trợ degraded từng khối.
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDashboardSummaryResponse'
+        '401':
+          description: Chưa đăng nhập hoặc JWT không hợp lệ
+        '403':
+          description: Không phải ADMIN (`403 Forbidden`)
+
+  /admin/dashboard/trends:
+    get:
+      tags: [Admin Dashboard]
+      summary: Xu hướng ứng tuyển và tỷ lệ chuyển đổi theo tuần/tháng
+      parameters:
+        - name: range
+          in: query
+          required: false
+          description: Khoảng thời gian (`week` = 7 ngày gần nhất, `month` = 30 ngày gần nhất chia theo tuần)
+          schema:
+            type: string
+            enum: [week, month]
+            default: week
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDashboardTrendsResponse'
+        '400':
+          description: Tham số `range` không hợp lệ
+        '401':
+          description: Chưa đăng nhập hoặc JWT không hợp lệ
+        '403':
+          description: Không phải ADMIN (`403 Forbidden`)
+
+  /admin/dashboard/alerts:
+    get:
+      tags: [Admin Dashboard]
+      summary: Danh sách cảnh báo nghiệp vụ cần Admin xử lý
+      description: >
+        Phát hiện tồn đọng tin PENDING, hồ sơ ứng tuyển tồn đọng, offer quá hạn, tỷ lệ AI fallback cao và tài khoản bị khóa
+        dựa trên ngưỡng trong config (`app.admin-dashboard.alerts.*`).
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDashboardAlertsResponse'
+        '401':
+          description: Chưa đăng nhập hoặc JWT không hợp lệ
+        '403':
+          description: Không phải ADMIN (`403 Forbidden`)
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    UsersBlock:
+      type: object
+      properties:
+        degraded:
+          type: boolean
+        errorMessage:
+          type: string
+          nullable: true
+        total:
+          type: integer
+          format: int64
+        active:
+          type: integer
+          format: int64
+        locked:
+          type: integer
+          format: int64
+        byRole:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        byStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+
+    CompaniesBlock:
+      type: object
+      properties:
+        degraded:
+          type: boolean
+        errorMessage:
+          type: string
+          nullable: true
+        total:
+          type: integer
+          format: int64
+        active:
+          type: integer
+          format: int64
+        locked:
+          type: integer
+          format: int64
+
+    JobsBlock:
+      type: object
+      properties:
+        degraded:
+          type: boolean
+        errorMessage:
+          type: string
+          nullable: true
+        total:
+          type: integer
+          format: int64
+        draft:
+          type: integer
+          format: int64
+        pending:
+          type: integer
+          format: int64
+        approved:
+          type: integer
+          format: int64
+        rejected:
+          type: integer
+          format: int64
+        closed:
+          type: integer
+          format: int64
+        expired:
+          type: integer
+          format: int64
+
+    RecruitmentBlock:
+      type: object
+      properties:
+        degraded:
+          type: boolean
+        errorMessage:
+          type: string
+          nullable: true
+        applicationsTotal:
+          type: integer
+          format: int64
+        applicationsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        interviewsTotal:
+          type: integer
+          format: int64
+        interviewsScheduled:
+          type: integer
+          format: int64
+        interviewsDone:
+          type: integer
+          format: int64
+        interviewsCancelled:
+          type: integer
+          format: int64
+        offersTotal:
+          type: integer
+          format: int64
+        offersSent:
+          type: integer
+          format: int64
+        offersAccepted:
+          type: integer
+          format: int64
+        offersDeclined:
+          type: integer
+          format: int64
+        offersExpired:
+          type: integer
+          format: int64
+        hiredTotal:
+          type: integer
+          format: int64
+
+    AiHealthBlock:
+      type: object
+      properties:
+        degraded:
+          type: boolean
+        errorMessage:
+          type: string
+          nullable: true
+        activeProvider:
+          type: string
+        aiEnabled:
+          type: boolean
+        totalRequests:
+          type: integer
+          format: int64
+        okCount:
+          type: integer
+          format: int64
+        errorCount:
+          type: integer
+          format: int64
+        blockedCount:
+          type: integer
+          format: int64
+        fallbackCount:
+          type: integer
+          format: int64
+        fallbackRatePercent:
+          type: number
+          format: double
+
+    AdminDashboardSummaryResponse:
+      type: object
+      properties:
+        users:
+          $ref: '#/components/schemas/UsersBlock'
+        companies:
+          $ref: '#/components/schemas/CompaniesBlock'
+        jobs:
+          $ref: '#/components/schemas/JobsBlock'
+        recruitment:
+          $ref: '#/components/schemas/RecruitmentBlock'
+        ai:
+          $ref: '#/components/schemas/AiHealthBlock'
+        degraded:
+          type: boolean
+        cached:
+          type: boolean
+        generatedAt:
+          type: string
+          format: date-time
+        cacheTtlSeconds:
+          type: integer
+
+    TrendBucket:
+      type: object
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        applications:
+          type: integer
+          format: int64
+        interviews:
+          type: integer
+          format: int64
+        offers:
+          type: integer
+          format: int64
+        hired:
+          type: integer
+          format: int64
+        conversionRate:
+          type: number
+          format: double
+
+    AdminDashboardTrendsResponse:
+      type: object
+      properties:
+        range:
+          type: string
+          enum: [week, month]
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+        totalApplications:
+          type: integer
+          format: int64
+        interviewStageCount:
+          type: integer
+          format: int64
+        offerStageCount:
+          type: integer
+          format: int64
+        hiredCount:
+          type: integer
+          format: int64
+        interviewConversionRate:
+          type: number
+          format: double
+        offerConversionRate:
+          type: number
+          format: double
+        hireConversionRate:
+          type: number
+          format: double
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrendBucket'
+        degraded:
+          type: boolean
+        errorMessage:
+          type: string
+          nullable: true
+        cached:
+          type: boolean
+        generatedAt:
+          type: string
+          format: date-time
+        cacheTtlSeconds:
+          type: integer
+
+    DashboardAlertItem:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        severity:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+        title:
+          type: string
+        description:
+          type: string
+        count:
+          type: integer
+          format: int64
+        metricValue:
+          type: number
+          format: double
+        threshold:
+          type: number
+          format: double
+        actionUrl:
+          type: string
+        actionLabel:
+          type: string
+        sourceService:
+          type: string
+
+    SourceHealth:
+      type: object
+      properties:
+        degraded:
+          type: boolean
+        errorMessage:
+          type: string
+          nullable: true
+
+    AlertThresholdsSnapshot:
+      type: object
+      properties:
+        stalePendingJobsHours:
+          type: integer
+        staleApplicationsHours:
+          type: integer
+        aiWindowHours:
+          type: integer
+        aiFallbackRateThresholdPercent:
+          type: number
+          format: double
+        aiMinSamples:
+          type: integer
+        lockedAccountsThreshold:
+          type: integer
+
+    AdminDashboardAlertsResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardAlertItem'
+        thresholds:
+          $ref: '#/components/schemas/AlertThresholdsSnapshot'
+        sources:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/SourceHealth'
+        degraded:
+          type: boolean
+        cached:
+          type: boolean
+        generatedAt:
+          type: string
+          format: date-time
+        cacheTtlSeconds:
+          type: integer
