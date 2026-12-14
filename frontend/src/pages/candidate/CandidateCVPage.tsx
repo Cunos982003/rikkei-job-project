@@ -64,6 +64,7 @@ import {
   type UpdateCVRequest,
   type UpdateCVSectionRequest,
   type GeneratePDFResponse,
+  type CVPreviewResponse,
   type SectionPreviewData,
   type ProfileHeader,
   type ReorderCVSectionsRequest,
@@ -1110,13 +1111,39 @@ export function CandidateCVPage() {
     setActiveTab("list");
   };
 
-  const handleAvatarChange = () => {
-    // Invalidate queries to refresh avatar from profile
-    queryClient.invalidateQueries({ queryKey: candidateKeys.profile.detail(user?.id) });
+  const handleAvatarChange = (newAvatarUrl: string, mode: "profile" | "custom" | "remove") => {
     const cvId = editingCV?.id || selectedCVForPreview?.id;
+    if (editingCV) {
+      setEditingCV((prev) =>
+        prev
+          ? {
+              ...prev,
+              headerOverride: mode === "profile" ? null : { ...(prev.headerOverride || {}), avatarUrl: newAvatarUrl },
+            }
+          : prev
+      );
+    }
     if (cvId) {
+      queryClient.setQueryData(
+        candidateKeys.profile.cvs.preview(cvId),
+        (old: ApiResponse<CVPreviewResponse> | undefined) => {
+          if (!old?.data) return old;
+          return {
+            ...old,
+            data: {
+              ...old.data,
+              header: {
+                ...(old.data.header || {}),
+                avatarUrl: newAvatarUrl,
+              },
+            },
+          };
+        }
+      );
       queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.preview(cvId) });
     }
+    queryClient.invalidateQueries({ queryKey: candidateKeys.profile.detail(user?.id) });
+    queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.list(user?.id) });
   };
 
   const closeSectionModal = () => {
@@ -2187,7 +2214,16 @@ export function CandidateCVPage() {
 
                           {/* Avatar Editor */}
                           <CVAvatarEditor
-                            currentAvatarUrl={fallbackHeader.avatarUrl}
+                            cvId={editingCV.id}
+                            currentAvatarUrl={
+                              previewQueryData?.data?.header?.avatarUrl ??
+                              editingCV.headerOverride?.avatarUrl ??
+                              fallbackHeader.avatarUrl
+                            }
+                            isUsingCustomAvatar={
+                              editingCV.headerOverride?.avatarUrl !== undefined &&
+                              editingCV.headerOverride?.avatarUrl !== null
+                            }
                             fullName={fallbackHeader.fullName}
                             onAvatarChange={handleAvatarChange}
                           />

@@ -54,6 +54,7 @@ import {
   type SkillEvidenceItem,
 } from "../../api/endpoints/profile.api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { candidateKeys } from "../../api/queryKeys";
 import { toast } from "sonner";
 import { VisibilitySection } from "../../features/profile/components/VisibilitySection";
 // BỔ SUNG: Import component DG-03
@@ -364,6 +365,8 @@ export function CandidateProfilePage() {
     mutationFn: (data: Partial<CandidateProfile>) => profileApi.updateMyProfile(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["myProfile"] });
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.detail(user?.id) });
+      queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.all() });
     },
   });
 
