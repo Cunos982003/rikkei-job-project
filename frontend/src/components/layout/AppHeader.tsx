@@ -35,6 +35,7 @@ import {
   BarChart3,
   Activity,
   LayoutDashboard,
+  Settings,
 } from "lucide-react";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { candidateKeys } from "../../api/queryKeys";
@@ -478,9 +479,15 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
           },
           {
             title: "Danh mục & Trọng số",
-            description: "Cấu hình chuẩn năng lực, kỹ năng và trọng số đánh giá",
+            description: "Tổng quan chuẩn năng lực, kỹ năng và trọng số đánh giá",
             path: "/admin/skills",
             icon: Sliders,
+          },
+          {
+            title: "Quản trị Kỹ năng & Mẫu phiếu",
+            description: "CRUD danh mục kỹ năng, trọng số tính điểm, mẫu phiếu và báo sai",
+            path: "/admin/management",
+            icon: Settings,
           },
           {
             title: "Quản lý Huy hiệu",

@@ -1,5 +1,4 @@
-import axios from "axios";
-import { getAccessToken, getCurrentUserId, getCurrentUserRole, handleUnauthorizedSession } from "../client";
+import { api } from "../client";
 import type { ApiResponse } from "../types/api";
 
 export type AiProviderType = "mock" | "openai" | "gemini" | "claude";
@@ -85,49 +84,21 @@ export interface AiLogFilterParams {
   size?: number;
 }
 
-const AI_CAREER_BASE = import.meta.env.VITE_AI_CAREER_BASE_URL || "/ai-career";
-
-const adminAiAxios = axios.create({
-  baseURL: `${AI_CAREER_BASE}/admin`,
-  timeout: 30000,
-  headers: {
-    "Content-Type": "application/json",
-  },
-});
-
-adminAiAxios.interceptors.request.use((config) => {
-  const token = getAccessToken();
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  const userId = getCurrentUserId();
-  if (userId) {
-    config.headers["X-User-Id"] = userId;
-  }
-  const userRole = getCurrentUserRole();
-  if (userRole) {
-    config.headers["X-User-Role"] = userRole;
-  }
-  return config;
-});
-
-adminAiAxios.interceptors.response.use(
-  (response) => response.data,
-  (error) => {
-    if (error?.response?.status === 401) {
-      handleUnauthorizedSession();
-    }
-    return Promise.reject(error);
-  }
-);
+const AI_CAREER_ADMIN_BASE = `${import.meta.env.VITE_AI_CAREER_BASE_URL || "/ai-career"}/admin`;
 
 export const adminAiApi = {
   getConfig: async (): Promise<ApiResponse<AiConfigDto>> => {
-    return adminAiAxios.get("/ai-config");
+    return api.get<AiConfigDto>("/ai-config", {
+      baseURL: AI_CAREER_ADMIN_BASE,
+      silentError: true,
+    });
   },
 
   updateConfig: async (payload: UpdateAiConfigPayload): Promise<ApiResponse<AiConfigDto>> => {
-    return adminAiAxios.put("/ai-config", payload);
+    return api.put<AiConfigDto>("/ai-config", payload, {
+      baseURL: AI_CAREER_ADMIN_BASE,
+      silentError: true,
+    });
   },
 
   getLogs: async (params: AiLogFilterParams): Promise<ApiResponse<AiLogPageDto>> => {
@@ -139,13 +110,21 @@ export const adminAiApi = {
     if (params.to) cleanParams.to = params.to;
     cleanParams.page = params.page ?? 0;
     cleanParams.size = params.size ?? 20;
-    return adminAiAxios.get("/ai-logs", { params: cleanParams });
+    return api.get<AiLogPageDto>("/ai-logs", {
+      baseURL: AI_CAREER_ADMIN_BASE,
+      params: cleanParams,
+      silentError: true,
+    });
   },
 
   getUsageSummary: async (from?: string, to?: string): Promise<ApiResponse<AiUsageSummaryDto>> => {
     const cleanParams: Record<string, string> = {};
     if (from) cleanParams.from = from;
     if (to) cleanParams.to = to;
-    return adminAiAxios.get("/ai-usage/summary", { params: cleanParams });
+    return api.get<AiUsageSummaryDto>("/ai-usage/summary", {
+      baseURL: AI_CAREER_ADMIN_BASE,
+      params: cleanParams,
+      silentError: true,
+    });
   },
 };

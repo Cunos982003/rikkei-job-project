@@ -1,4 +1,6 @@
+import { useEffect, useRef } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { getAccessToken } from "../../api/client";
 import { useAuthStore } from "../../store/useAuthStore";
 
 interface ProtectedRouteProps {
@@ -6,8 +8,42 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children }: ProtectedRouteProps) {
-  const { isAuthenticated, isLoading, user } = useAuthStore();
+  const { isAuthenticated, isLoading, user, accessToken, fetchMe, logout } = useAuthStore();
   const location = useLocation();
+  const attemptedTokenRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated || user) {
+      if (user) {
+        attemptedTokenRef.current = null;
+      }
+      return;
+    }
+
+    const token = accessToken || getAccessToken();
+    if (!token) {
+      logout();
+      return;
+    }
+
+    if (attemptedTokenRef.current === token) {
+      return;
+    }
+    attemptedTokenRef.current = token;
+
+    let cancelled = false;
+    void fetchMe().finally(() => {
+      if (cancelled) return;
+      const latest = useAuthStore.getState();
+      if (latest.isAuthenticated && !latest.user) {
+        latest.logout();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, fetchMe, isAuthenticated, logout, user]);
 
   if (isLoading) {
     return (
@@ -20,8 +56,12 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
     );
   }
 
-  // Đảm bảo user đã load xong khi isAuthenticated = true (tránh race condition sau login/logout)
-  if (isAuthenticated && !user) {
+  if (!isAuthenticated) {
+    // Lưu lại vị trí định truy cập để sau khi đăng nhập xong redirect trở lại
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (!user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-3">
@@ -32,11 +72,5 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
     );
   }
 
-  if (!isAuthenticated) {
-    // Lưu lại vị trí định truy cập để sau khi đăng nhập xong redirect trở lại
-    return <Navigate to="/login" state={{ from: location }} replace />;
-  }
-
   return children ? <>{children}</> : <Outlet />;
 }
-
