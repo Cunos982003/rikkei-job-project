@@ -3,6 +3,7 @@ package com.example.profileservice.controller;
 import com.example.profileservice.common.exception.GlobalExceptionHandler;
 import com.example.profileservice.service.CVService;
 import com.example.profileservice.service.DataSyncService;
+import com.example.profileservice.service.MentorEvaluationService;
 import com.example.profileservice.service.MinioFileUploadService;
 import com.example.profileservice.service.PortfolioService;
 import com.example.profileservice.service.ProfileCommandService;
@@ -43,7 +44,8 @@ class SelfSkillValidationApiTest {
                 mock(PortfolioService.class),
                 mock(CVService.class),
                 mock(MinioFileUploadService.class),
-                mock(DataSyncService.class));
+                mock(DataSyncService.class),
+                mock(MentorEvaluationService.class));
 
         LocalValidatorFactoryBean validatorFactory = new LocalValidatorFactoryBean();
         validatorFactory.afterPropertiesSet();

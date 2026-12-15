@@ -1,0 +1,38 @@
+package com.example.profileservice.repository;
+
+import com.example.profileservice.entity.Evaluation;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface EvaluationRepository extends JpaRepository<Evaluation, UUID> {
+
+    @Query("""
+            SELECT DISTINCT e FROM Evaluation e
+            JOIN FETCH e.template t
+            LEFT JOIN FETCH e.scores s
+            LEFT JOIN FETCH s.criterion c
+            LEFT JOIN FETCH c.skill
+            WHERE e.id = :id
+            """)
+    Optional<Evaluation> findDetailedById(@Param("id") UUID id);
+
+    @Query("""
+            SELECT DISTINCT e FROM Evaluation e
+            JOIN FETCH e.template t
+            LEFT JOIN FETCH e.scores s
+            LEFT JOIN FETCH s.criterion c
+            LEFT JOIN FETCH c.skill
+            WHERE e.userId = :userId AND e.status = :status
+            ORDER BY e.submittedAt DESC, e.createdAt DESC
+            """)
+    List<Evaluation> findDetailedByUserIdAndStatus(
+            @Param("userId") UUID userId,
+            @Param("status") String status);
+
+    List<Evaluation> findByMentorIdOrderByCreatedAtDesc(UUID mentorId);
+}

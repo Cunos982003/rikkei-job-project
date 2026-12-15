@@ -30,11 +30,15 @@ public class EvaluationCriteria {
     @JoinColumn(name = "skill_id", nullable = false)
     private Skill skill;
 
+    @Column(columnDefinition = "text")
+    private String description;
+
     @Column(nullable = false, precision = 5, scale = 2)
     private BigDecimal weight;
 
+    @Builder.Default
     @Column(name = "min_score", nullable = false)
-    private Short minScore;
+    private Short minScore = 0;
 
     @Column(nullable = false)
     @Builder.Default
