@@ -5,9 +5,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "../../components/commo
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import {
-    FunnelChart,
-    Funnel,
-    LabelList,
     Tooltip as RechartsTooltip,
     BarChart,
     Bar,
@@ -16,13 +13,18 @@ import {
     CartesianGrid,
     Legend,
     ResponsiveContainer,
-    Cell,
 } from "recharts";
 import { Download, Filter, Eye, FileText, UserCheck, Gift, Briefcase, Loader2, AlertCircle, RefreshCw } from "lucide-react";
 import { reportApi, type RecruitmentReport, type RecruitmentReportParams } from "../../api/endpoints/report.api";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 
-const COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#3b82f6"];
+const FUNNEL_META = [
+    { label: "1. Lượt xem JD", color: "#3b82f6", hint: "Tổng lượt xem tin" },
+    { label: "2. Ứng tuyển", color: "#eab308", hint: "so với Lượt xem" },
+    { label: "3. Phỏng vấn", color: "#f97316", hint: "so với Ứng tuyển" },
+    { label: "4. Đề nghị (Offer)", color: "#8b5cf6", hint: "so với Phỏng vấn" },
+    { label: "5. Nhận việc", color: "#22c55e", hint: "so với Offer" },
+];
 
 const EMPTY_REPORT: RecruitmentReport = {
     totals: { views: 0, applications: 0, interviews: 0, offers: 0, hires: 0 },
@@ -115,6 +117,7 @@ export default function RecruitmentReportPage() {
     const availableCompanies = data.availableCompanies ?? [];
     const availableJobs = data.availableJobs ?? [];
     const availableCourses = data.availableCourses ?? [];
+    const maxFunnelCount = Math.max(...data.funnel.map((item) => item.count), 1);
 
     return (
         <div className="w-full space-y-6">
@@ -277,27 +280,70 @@ export default function RecruitmentReportPage() {
                         <CardTitle>Phễu chuyển đổi</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                        <div className="h-64">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <FunnelChart>
-                                    <RechartsTooltip />
-                                    <Funnel dataKey="count" data={data.funnel} isAnimationActive>
-                                        <LabelList position="right" fill="#334155" stroke="none" dataKey="step" />
-                                        {data.funnel.map((_, index) => (
-                                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                                        ))}
-                                    </Funnel>
-                                </FunnelChart>
-                            </ResponsiveContainer>
+                        <div className="space-y-3">
+                            {data.funnel.map((item, index) => {
+                                const meta = FUNNEL_META[index] ?? {
+                                    label: `${index + 1}. ${item.step}`,
+                                    color: "#3b82f6",
+                                    hint: "tỷ lệ chuyển đổi",
+                                };
+                                const widthPercent = item.count > 0 ? Math.max((item.count / maxFunnelCount) * 100, 4) : 0;
+                                const isCourseBase = Boolean(filters.courseName) && index === 1 && data.totals.views === 0 && item.count > 0;
+                                return (
+                                    <div key={item.step} className="space-y-1.5">
+                                        <div className="flex items-center justify-between text-xs gap-2">
+                                            <div className="flex items-center gap-2 font-medium text-foreground">
+                                                <span
+                                                    className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
+                                                    style={{ backgroundColor: meta.color }}
+                                                />
+                                                <span>{meta.label}</span>
+                                            </div>
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <span className="font-bold text-sm text-foreground">
+                                                    {item.count.toLocaleString()}
+                                                </span>
+                                                <span className="rounded-md bg-slate-50 border border-border/60 px-1.5 py-0.5 text-[11px] text-muted">
+                                                    {index === 0
+                                                        ? (item.count > 0 ? "100% mốc" : "0%")
+                                                        : isCourseBase
+                                                            ? "100% (mốc theo khoá)"
+                                                            : `${item.rate}% ${meta.hint}`}
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div className="h-6 w-full rounded-md bg-slate-50 border border-border/60 overflow-hidden flex items-center px-1">
+                                            {widthPercent > 0 && (
+                                                <div
+                                                    className="h-4 rounded transition-all duration-300"
+                                                    style={{
+                                                        width: `${widthPercent}%`,
+                                                        backgroundColor: meta.color,
+                                                    }}
+                                                />
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-3 border-t border-border text-center text-xs">
-                            {data.funnel.map((item) => (
-                                <div key={item.step} className="rounded-lg bg-slate-50 border border-border/60 p-2">
-                                    <div className="font-medium text-muted">{item.step}</div>
-                                    <div className="font-bold text-foreground mt-0.5">{item.count.toLocaleString()}</div>
-                                    <div className="text-muted">{item.rate}%</div>
-                                </div>
-                            ))}
+                            {data.funnel.map((item, index) => {
+                                const meta = FUNNEL_META[index];
+                                return (
+                                    <div key={item.step} className="rounded-lg bg-slate-50 border border-border/60 p-2">
+                                        <div className="font-medium text-muted flex items-center justify-center gap-1.5">
+                                            <span
+                                                className="inline-block h-2 w-2 rounded-full shrink-0"
+                                                style={{ backgroundColor: meta?.color ?? "#3b82f6" }}
+                                            />
+                                            <span>{item.step}</span>
+                                        </div>
+                                        <div className="font-bold text-foreground mt-0.5">{item.count.toLocaleString()}</div>
+                                        <div className="text-muted">{item.rate}%</div>
+                                    </div>
+                                );
+                            })}
                         </div>
                         {Boolean(filters.courseName) && (
                             <p className="text-xs text-muted">

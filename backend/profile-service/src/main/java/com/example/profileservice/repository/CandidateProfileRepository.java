@@ -40,10 +40,9 @@ public interface CandidateProfileRepository extends JpaRepository<CandidateProfi
     Optional<CandidateProfile> findByUserIdForUpdate(@Param("userId") UUID userId);
 
     @Query("""
-            SELECT DISTINCT TRIM(p.classCode)
+            SELECT DISTINCT p.classCode
             FROM CandidateProfile p
-            WHERE p.classCode IS NOT NULL AND TRIM(p.classCode) <> ''
-            ORDER BY TRIM(p.classCode)
+            WHERE p.classCode IS NOT NULL AND p.classCode <> ''
             """)
     List<String> findDistinctClassCodes();
 }

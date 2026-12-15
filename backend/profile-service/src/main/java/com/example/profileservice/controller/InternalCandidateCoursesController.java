@@ -70,7 +70,12 @@ public class InternalCandidateCoursesController {
             }
         }
 
-        List<String> courses = profileRepository.findDistinctClassCodes();
+        List<String> courses = profileRepository.findDistinctClassCodes().stream()
+                .filter(c -> c != null && !c.isBlank())
+                .map(String::trim)
+                .distinct()
+                .sorted()
+                .toList();
 
         return ResponseEntity.ok(ApiResponse.success(
                 "Lấy danh sách khoá học ứng viên thành công",

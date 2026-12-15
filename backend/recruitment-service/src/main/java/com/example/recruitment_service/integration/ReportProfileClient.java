@@ -25,12 +25,14 @@ public class ReportProfileClient {
     private static final Logger log = LoggerFactory.getLogger(ReportProfileClient.class);
 
     private final RestClient restClient;
+    private final String profileServiceUrl;
     private final String internalServiceToken;
 
     @Autowired
     public ReportProfileClient(
             @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
             @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
+        this.profileServiceUrl = profileServiceUrl;
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
@@ -55,14 +57,22 @@ public class ReportProfileClient {
                 return CandidateCoursesInfo.withWarning(
                         "Không thể kết nối profile-service để lấy danh sách khoá học.");
             }
+        } catch (HttpClientErrorException.NotFound ex) {
+            log.warn("profile-service ({}) chưa có endpoint /api/v1/profiles/internal/candidate-courses: {}", profileServiceUrl, ex.getMessage());
+            return CandidateCoursesInfo.withWarning(
+                    "profile-service (" + profileServiceUrl + ") chưa cập nhật endpoint khoá học (HTTP 404). Bộ lọc khoá học tạm thời không khả dụng.");
         } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden ex) {
             log.error("Lỗi xác thực nội bộ khi gọi profile-service ({}): {}", ex.getStatusCode(), ex.getMessage());
             return CandidateCoursesInfo.withWarning(
                     "Không thể xác thực nội bộ với profile-service (kiểm tra INTERNAL_SERVICE_TOKEN). Bộ lọc khoá học tạm thời không khả dụng.");
-        } catch (Exception ex) {
-            log.warn("Không thể lấy danh sách khoá học ứng viên từ profile-service: {}", ex.getMessage());
+        } catch (HttpClientErrorException ex) {
+            log.warn("profile-service trả lỗi {}: {}", ex.getStatusCode(), ex.getMessage());
             return CandidateCoursesInfo.withWarning(
-                    "Không thể kết nối profile-service để lấy danh sách khoá học.");
+                    "profile-service trả lỗi HTTP " + ex.getStatusCode().value() + " khi lấy danh sách khoá học.");
+        } catch (Exception ex) {
+            log.warn("Không thể lấy danh sách khoá học ứng viên từ profile-service ({}): {}", profileServiceUrl, ex.getMessage());
+            return CandidateCoursesInfo.withWarning(
+                    "Không thể kết nối profile-service (" + profileServiceUrl + ") để lấy danh sách khoá học.");
         }
     }
 

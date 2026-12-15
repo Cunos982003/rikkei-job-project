@@ -220,13 +220,13 @@ public class RecruitmentReportService {
             totalApplications++;
             if (jId != null) {
                 JobAccumulator ja = jobMap.computeIfAbsent(jId,
-                        id -> new JobAccumulator(id, "JD #" + id.toString().substring(0, 8), cId, ""));
+                        id -> new JobAccumulator(id, fallbackJobTitle(id), cId, ""));
                 if (ja.companyId == null && cId != null) ja.companyId = cId;
                 ja.applications++;
             }
             if (cId != null) {
                 CompanyAccumulator ca = companyMap.computeIfAbsent(cId,
-                        id -> new CompanyAccumulator(id, "Doanh nghiệp #" + id.toString().substring(0, 8)));
+                        id -> new CompanyAccumulator(id, fallbackCompanyName(id)));
                 ca.applications++;
             }
             if (createdAt != null) {
@@ -259,11 +259,11 @@ public class RecruitmentReportService {
 
             JobAccumulator ja = jId != null
                     ? jobMap.computeIfAbsent(jId,
-                            id -> new JobAccumulator(id, "JD #" + id.toString().substring(0, 8), cId, ""))
+                            id -> new JobAccumulator(id, fallbackJobTitle(id), cId, ""))
                     : null;
             CompanyAccumulator ca = cId != null
                     ? companyMap.computeIfAbsent(cId,
-                            id -> new CompanyAccumulator(id, "Doanh nghiệp #" + id.toString().substring(0, 8)))
+                            id -> new CompanyAccumulator(id, fallbackCompanyName(id)))
                     : null;
             DayAccumulator da = changedAt != null
                     ? dayMap.computeIfAbsent(
@@ -294,6 +294,8 @@ public class RecruitmentReportService {
                 }
             }
         }
+
+        enrichMissingJobAndCompanyNames(jobMap, companyMap);
 
         TotalsDto totals = new TotalsDto(totalViews, totalApplications, totalInterviews, totalOffers, totalHires);
         List<FunnelStepDto> funnel = buildFunnel(totals, normalizedCourse != null);
@@ -478,6 +480,61 @@ public class RecruitmentReportService {
         return course != null && normalizedCourse.equalsIgnoreCase(course.trim());
     }
 
+    private void enrichMissingJobAndCompanyNames(
+            Map<UUID, JobAccumulator> jobMap,
+            Map<UUID, CompanyAccumulator> companyMap) {
+        Set<UUID> missingJobIds = new LinkedHashSet<>();
+        for (JobAccumulator ja : jobMap.values()) {
+            if ((ja.hasActivity() || !ja.jobTitle.startsWith("JD #"))
+                    && (ja.jobTitle.startsWith("JD #") || ja.companyName.isBlank())) {
+                missingJobIds.add(ja.jobId);
+            }
+        }
+        if (!missingJobIds.isEmpty()) {
+            Map<UUID, ReportJobClient.JobMetadata> fallback = reportJobClient.fetchJobMetadataFallback(missingJobIds);
+            if (fallback != null) {
+                for (JobAccumulator ja : jobMap.values()) {
+                    ReportJobClient.JobMetadata meta = fallback.get(ja.jobId);
+                    if (meta == null) continue;
+                    if (ja.jobTitle.startsWith("JD #") && !meta.jobTitle().isBlank()) {
+                        ja.jobTitle = meta.jobTitle();
+                    }
+                    if (ja.companyId == null && meta.companyId() != null) {
+                        ja.companyId = meta.companyId();
+                    }
+                    if (ja.companyName.isBlank() && !meta.companyName().isBlank()) {
+                        ja.companyName = meta.companyName();
+                    }
+                    if (ja.companyId != null && !meta.companyName().isBlank()) {
+                        CompanyAccumulator ca = companyMap.get(ja.companyId);
+                        if (ca != null && ca.companyName.startsWith("Doanh nghiệp #")) {
+                            ca.companyName = meta.companyName();
+                        }
+                    }
+                }
+            }
+        }
+        // Liên kết chéo tên công ty từ companyMap nếu jobMap thiếu tên doanh nghiệp
+        for (JobAccumulator ja : jobMap.values()) {
+            if (ja.companyName.isBlank() && ja.companyId != null) {
+                CompanyAccumulator ca = companyMap.get(ja.companyId);
+                if (ca != null && !ca.companyName.isBlank()) {
+                    ja.companyName = ca.companyName;
+                }
+            }
+        }
+    }
+
+    private static String fallbackJobTitle(UUID id) {
+        String s = id.toString();
+        return "JD #" + s.substring(0, 4) + "…" + s.substring(s.length() - 4);
+    }
+
+    private static String fallbackCompanyName(UUID id) {
+        String s = id.toString();
+        return "Doanh nghiệp #" + s.substring(0, 4) + "…" + s.substring(s.length() - 4);
+    }
+
     private static List<FunnelStepDto> buildFunnel(TotalsDto totals, boolean courseFiltered) {
         double applicationRate = (courseFiltered && totals.views() == 0 && totals.applications() > 0)
                 ? 100.0
@@ -513,9 +570,9 @@ public class RecruitmentReportService {
 
     private static final class JobAccumulator {
         final UUID jobId;
-        final String jobTitle;
+        String jobTitle;
         UUID companyId;
-        final String companyName;
+        String companyName;
         long views;
         long applications;
         long interviews;
@@ -540,7 +597,7 @@ public class RecruitmentReportService {
 
     private static final class CompanyAccumulator {
         final UUID companyId;
-        final String companyName;
+        String companyName;
         long views;
         long applications;
         long interviews;
