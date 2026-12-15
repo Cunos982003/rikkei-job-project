@@ -45,6 +45,27 @@ public record ApiResponse<T>(
         );
     }
 
+    public static <T> ApiResponse<T> error(HttpStatus status, String code, String message, T data) {
+        // For compatibility, we'll include code in message or extend later
+        return new ApiResponse<>(
+                false,
+                status.value(),
+                "[" + code + "] " + message,
+                data,
+                LocalDateTime.now().format(ISO_FORMATTER)
+        );
+    }
+
+    public static <T> ApiResponse<T> error(int statusCode, String code, String message, T data) {
+        return new ApiResponse<>(
+                false,
+                statusCode,
+                "[" + code + "] " + message,
+                data,
+                LocalDateTime.now().format(ISO_FORMATTER)
+        );
+    }
+
     public static ApiResponse<Void> error(HttpStatus status, String message) {
         return error(status, message, null);
     }

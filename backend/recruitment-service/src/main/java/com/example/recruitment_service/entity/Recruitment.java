@@ -1,5 +1,6 @@
 package com.example.recruitment_service.entity;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -74,4 +75,71 @@ public class Recruitment {
     @OneToMany(mappedBy = "recruitment", cascade = CascadeType.ALL, orphanRemoval = true)
     @ToString.Exclude
     private List<InterviewRound> interviewRounds = new ArrayList<>();
+
+    // Explicit getters for Lombok compatibility
+    public UUID getId() { return id; }
+    public void setId(UUID id) { this.id = id; }
+
+    public UUID getJobId() { return job_id; }
+    public void setJobId(UUID job_id) { this.job_id = job_id; }
+    // Snake_case aliases for legacy code
+    public UUID getJob_id() { return job_id; }
+    public void setJob_id(UUID job_id) { this.job_id = job_id; }
+
+    public UUID getCompanyId() { return company_id; }
+    public void setCompanyId(UUID company_id) { this.company_id = company_id; }
+    // Snake_case aliases for legacy code
+    public UUID getCompany_id() { return company_id; }
+    public void setCompany_id(UUID company_id) { this.company_id = company_id; }
+
+    public UUID getUserId() { return user_id; }
+    public void setUserId(UUID user_id) { this.user_id = user_id; }
+    // Snake_case aliases for legacy code
+    public UUID getUser_id() { return user_id; }
+    public void setUser_id(UUID user_id) { this.user_id = user_id; }
+
+    public UUID getCvId() { return cv_id; }
+    public void setCvId(UUID cv_id) { this.cv_id = cv_id; }
+    // Snake_case aliases for legacy code
+    public UUID getCv_id() { return cv_id; }
+    public void setCv_id(UUID cv_id) { this.cv_id = cv_id; }
+
+    public String getCvSnapshotUrl() { return cv_snapshot_url; }
+    public void setCvSnapshotUrl(String cv_snapshot_url) { this.cv_snapshot_url = cv_snapshot_url; }
+    // Snake_case aliases for legacy code
+    public String getCv_snapshot_url() { return cv_snapshot_url; }
+    public void setCv_snapshot_url(String cv_snapshot_url) { this.cv_snapshot_url = cv_snapshot_url; }
+
+    public String getCoverLetter() { return cover_letter; }
+    public void setCoverLetter(String cover_letter) { this.cover_letter = cover_letter; }
+    // Snake_case aliases for legacy code
+    public String getCover_letter() { return cover_letter; }
+    public void setCover_letter(String cover_letter) { this.cover_letter = cover_letter; }
+
+    public String getCandidateEmail() { return candidate_email; }
+    public void setCandidateEmail(String candidate_email) { this.candidate_email = candidate_email; }
+    // Snake_case aliases for legacy code
+    public String getCandidate_email() { return candidate_email; }
+    public void setCandidate_email(String candidate_email) { this.candidate_email = candidate_email; }
+
+    public RecruitmentStatus getStatus() { return status; }
+    public void setStatus(RecruitmentStatus status) { this.status = status; }
+
+    public Integer getInterviewExpiredCount() { return interviewExpiredCount; }
+    public void setInterviewExpiredCount(Integer interviewExpiredCount) { this.interviewExpiredCount = interviewExpiredCount; }
+
+    public LocalDateTime getCreatedAt() { return created_at; }
+    public void setCreatedAt(LocalDateTime created_at) { this.created_at = created_at; }
+    // Snake_case aliases for legacy code
+    public LocalDateTime getCreated_at() { return created_at; }
+    public void setCreated_at(LocalDateTime created_at) { this.created_at = created_at; }
+
+    public LocalDateTime getUpdatedAt() { return updated_at; }
+    public void setUpdatedAt(LocalDateTime updated_at) { this.updated_at = updated_at; }
+    // Snake_case aliases for legacy code
+    public LocalDateTime getUpdated_at() { return updated_at; }
+    public void setUpdated_at(LocalDateTime updated_at) { this.updated_at = updated_at; }
+
+    public List<InterviewRound> getInterviewRounds() { return interviewRounds; }
+    public void setInterviewRounds(List<InterviewRound> interviewRounds) { this.interviewRounds = interviewRounds; }
 }

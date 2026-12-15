@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-// SỬA LẠI ĐƯỜNG DẪN IMPORT: Chuyển từ ui/ sang common/
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
@@ -20,12 +19,10 @@ import {
     Cell,
 } from "recharts";
 import { Download, Filter, Eye, FileText, UserCheck, Gift, Briefcase, Loader2 } from "lucide-react";
-// SỬA LẠI ĐƯỜNG DẪN IMPORT API
 import { reportApi, type RecruitmentReportParams } from "../../api/endpoints/report.api";
 
 const COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#3b82f6"];
 
-// Dữ liệu giả lập (Phòng trường hợp Backend chưa trả về dữ liệu)
 const MOCK_DATA = {
     totals: { views: 1250, applications: 320, interviews: 85, offers: 25, hires: 15 },
     funnel: [
@@ -65,7 +62,6 @@ export default function RecruitmentReportPage() {
 
     const isInvalidRange = Boolean(filters.from && filters.to && filters.from > filters.to);
 
-    // FIX LỖI: Đã dùng isLoading trong giao diện bên dưới
     const { data = MOCK_DATA, isLoading, isError, isFetching, refetch } = useQuery({
         queryKey: ["recruitment-report", filters],
         queryFn: () => reportApi.getRecruitmentReport(filters).then((res) => res.data),
@@ -103,7 +99,6 @@ export default function RecruitmentReportPage() {
         }
     };
 
-    // Hiển thị Loading
     if (isLoading) {
         return (
             <div className="flex items-center justify-center min-h-[400px]">
@@ -114,7 +109,6 @@ export default function RecruitmentReportPage() {
 
     return (
         <div className="container mx-auto py-8 px-4 max-w-7xl space-y-6">
-            {/* Header & Bộ lọc */}
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-xl shadow-sm border">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900">Báo cáo tuyển dụng</h1>
@@ -163,7 +157,6 @@ export default function RecruitmentReportPage() {
                 </div>
             )}
 
-            {/* Thẻ số tổng */}
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                 <StatCard title="Lượt xem JD" value={data.totals.views} icon={<Eye className="text-blue-500" />} />
                 <StatCard title="Ứng tuyển" value={data.totals.applications} icon={<FileText className="text-yellow-500" />} />
@@ -172,9 +165,7 @@ export default function RecruitmentReportPage() {
                 <StatCard title="Nhận việc" value={data.totals.hires} icon={<Briefcase className="text-green-500" />} />
             </div>
 
-            {/* Biểu đồ */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Phễu */}
                 <Card>
                     <CardHeader>
                         <CardTitle>Phễu chuyển đổi</CardTitle>
@@ -185,7 +176,6 @@ export default function RecruitmentReportPage() {
                                 <RechartsTooltip />
                                 <Funnel dataKey="count" data={data.funnel} isAnimationActive>
                                     <LabelList position="right" fill="#000" stroke="none" dataKey="step" />
-                                    {/* FIX LỖI: Đổi (entry, index) thành (_, index) vì entry không được dùng */}
                                     {data.funnel.map((_, index) => (
                                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                                     ))}
@@ -195,7 +185,6 @@ export default function RecruitmentReportPage() {
                     </CardContent>
                 </Card>
 
-                {/* Theo ngày */}
                 <Card>
                     <CardHeader>
                         <CardTitle>Xu hướng theo ngày</CardTitle>
@@ -216,7 +205,6 @@ export default function RecruitmentReportPage() {
                 </Card>
             </div>
 
-            {/* Bảng theo JD */}
             <Card>
                 <CardHeader>
                     <CardTitle>Thống kê theo JD</CardTitle>
