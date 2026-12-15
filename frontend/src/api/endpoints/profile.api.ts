@@ -401,8 +401,28 @@ export const profileApi = {
   /**
    * Lấy danh sách thực tập của ứng viên khác.
    */
-  getUserInternships(userId: string): Promise<ApiResponse<Internship[]>> {
-    return api.get<Internship[]>(`/profiles/${userId}/internships`);
+  getUserInternships(userId: string, silentError = false): Promise<ApiResponse<Internship[]>> {
+    return api.get<Internship[]>(`/profiles/${userId}/internships`, silentError ? { silentError: true } : undefined);
+  },
+
+  /**
+   * Lấy chi tiết 1 đợt thực tập IOC theo internshipId (TT-03).
+   */
+  getInternshipDetail(userId: string, internshipId: string): Promise<ApiResponse<Internship & {
+    acceptedTasksCount?: number;
+    averageScore?: number | null;
+    mentorComment?: string | null;
+    status?: string;
+    weeklyTasks?: Array<{ week: string; weekIndex: number; count: number }>;
+  }>> {
+    return api.get(`/profiles/${userId}/internships/${internshipId}`);
+  },
+
+  /**
+   * Lấy danh sách thực tập IOC của CV công khai (/p/{token}).
+   */
+  getPublicInternships(publicToken: string): Promise<ApiResponse<Internship[]>> {
+    return api.get<Internship[]>(`/profiles/public/${publicToken}/internships`, { silentError: true });
   },
 
   /**

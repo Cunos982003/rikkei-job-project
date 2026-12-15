@@ -25,6 +25,12 @@ public class InternshipPlacementController {
         this.placementService = placementService;
     }
 
+    @GetMapping("/staff/internship-batches")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    public ResponseEntity<ApiResponse<List<com.example.recruitment_service.integration.PmBatchClient.BatchItem>>> getInternshipBatches() {
+        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getAvailableBatches()));
+    }
+
     @GetMapping("/staff/internship-demands")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<List<InternshipDemandDto>>> getInternshipDemands() {
@@ -63,5 +69,14 @@ public class InternshipPlacementController {
             @AuthenticationPrincipal UserPrincipal actor) {
         UUID companyId = actor != null ? actor.companyId() : null;
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInterns(companyId)));
+    }
+
+    @GetMapping("/companies/me/interns/{userId}")
+    @PreAuthorize("hasRole('HR')")
+    public ResponseEntity<ApiResponse<InternshipPlacementService.CompanyInternDetailDto>> getCompanyInternDetail(
+            @PathVariable UUID userId,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        UUID companyId = actor != null ? actor.companyId() : null;
+        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInternDetail(companyId, userId)));
     }
 }

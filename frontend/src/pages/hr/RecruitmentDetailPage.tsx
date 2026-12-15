@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
+import { InternshipBlock } from "@/features/profile/components/InternshipBlock";
 import {
   ArrowLeft,
   Calendar,
@@ -591,6 +592,15 @@ export function RecruitmentDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      {detail.candidateId && (
+        <InternshipBlock
+          userId={detail.candidateId}
+          internName={detail.candidateEmail || "Ứng viên"}
+          readOnly
+          hideOnError
+        />
+      )}
 
       {/* Action Bar for HR Transitions */}
       {isHr && (

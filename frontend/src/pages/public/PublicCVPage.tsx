@@ -16,7 +16,9 @@ import {
   getPublicCV,
   getPublicCVPreview,
   downloadPublicPdf,
+  profileApi,
 } from "../../api/endpoints/profile.api";
+import { InternshipBlock } from "../../features/profile/components/InternshipBlock";
 import { candidateKeys } from "../../api/queryKeys";
 import { Card, CardContent } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
@@ -49,6 +51,14 @@ export function PublicCVPage() {
     enabled: Boolean(publicToken && isPublicCvReady),
     retry: false,
   });
+
+  const { data: publicInternshipsData } = useQuery({
+    queryKey: ["public", "cv", "internships", publicToken],
+    queryFn: () => profileApi.getPublicInternships(publicToken!),
+    enabled: Boolean(publicToken && isPublicCvReady),
+    retry: false,
+  });
+  const publicInternships = publicInternshipsData?.data ?? [];
 
   const {
     data: pdfBlob,
@@ -378,6 +388,14 @@ export function PublicCVPage() {
               </Card>
             )}
           </div>
+        )}
+
+        {publicInternships.length > 0 && (
+          <InternshipBlock
+            itemsOverride={publicInternships}
+            internName={previewData?.data?.header?.fullName || cv.title}
+            readOnly
+          />
         )}
 
         <div className="text-center text-xs text-muted pb-6">

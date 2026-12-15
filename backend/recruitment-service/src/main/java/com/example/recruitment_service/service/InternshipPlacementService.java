@@ -8,11 +8,11 @@ import com.example.recruitment_service.integration.PmBatchClient;
 import com.example.recruitment_service.integration.UserClient;
 import com.example.recruitment_service.repository.InternshipPlacementRepository;
 import com.example.recruitment_service.repository.RecruitmentRepository;
-import com.fasterxml.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
@@ -66,10 +66,14 @@ public class InternshipPlacementService {
 
     private static RestClient createRestClient(String baseUrl) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(2000);
-        factory.setReadTimeout(4000);
+        factory.setConnectTimeout(3000);
+        factory.setReadTimeout(8000);
         String resolved = StringUtils.hasText(baseUrl) ? baseUrl.trim().replaceAll("/+$", "") : "";
         return RestClient.builder().baseUrl(resolved).requestFactory(factory).build();
+    }
+
+    public List<PmBatchClient.BatchItem> getAvailableBatches() {
+        return pmBatchClient.listBatches();
     }
 
     @Transactional(readOnly = true)
@@ -191,7 +195,14 @@ public class InternshipPlacementService {
         placement.setStatus(InternshipPlacement.Status.PLACED);
         placement.setPlacedBy(actorId);
         placement.setPlacedAt(Instant.now());
-        InternshipPlacement saved = placementRepository.save(placement);
+        InternshipPlacement saved;
+        try {
+            saved = placementRepository.save(placement);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Ứng viên đã được ghép vào đợt thực tập cho tin tuyển dụng này");
+        }
 
         return PlacementResponse.from(saved, lmsUserId);
     }
@@ -334,30 +345,202 @@ public class InternshipPlacementService {
         return result;
     }
 
+    @Transactional(readOnly = true)
+    public CompanyInternDetailDto getCompanyInternDetail(UUID companyId, UUID userId) {
+        if (companyId == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Tài khoản HR chưa gắn doanh nghiệp");
+        }
+        if (userId == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy thực tập sinh");
+        }
+
+        List<InternshipPlacement> userPlacements = placementRepository.findByUserIdAndStatusOrderByPlacedAtDesc(
+                userId, InternshipPlacement.Status.PLACED);
+        if (userPlacements.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy thực tập sinh trong doanh nghiệp của bạn");
+        }
+
+        List<UUID> appIds = userPlacements.stream().map(InternshipPlacement::getApplicationId).toList();
+        List<Recruitment> companyRecruitments = recruitmentRepository.findByCompanyIdAndIdIn(companyId, appIds);
+        if (companyRecruitments.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy thực tập sinh trong doanh nghiệp của bạn");
+        }
+        Map<UUID, Recruitment> recruitmentById = companyRecruitments.stream()
+                .collect(Collectors.toMap(Recruitment::getId, r -> r));
+
+        InternshipPlacement placement = userPlacements.stream()
+                .filter(p -> recruitmentById.containsKey(p.getApplicationId()))
+                .findFirst()
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND,
+                        "Không tìm thấy thực tập sinh trong doanh nghiệp của bạn"));
+
+        Recruitment rec = recruitmentById.get(placement.getApplicationId());
+        Map<UUID, String> userNames = userClient.getUserNamesByIds(Set.of(userId));
+        String internName = resolveDisplayName(
+                userNames.get(userId),
+                rec != null ? rec.getCandidate_email() : null,
+                "Thực tập sinh");
+
+        InternProgressDetail detail = fetchInternDetailProgress(userId, placement.getBatchId());
+        return new CompanyInternDetailDto(
+                placement.getId(),
+                userId,
+                placement.getJobId(),
+                internName,
+                rec != null ? rec.getCandidate_email() : null,
+                placement.getBatchId(),
+                detail.batchName(),
+                detail.topicName(),
+                detail.mentorEmail(),
+                detail.acceptedTasksCount(),
+                detail.averageScore(),
+                detail.finalScore(),
+                detail.statusLabel(),
+                detail.mentorComment(),
+                detail.tasks(),
+                detail.weeklyTasks(),
+                placement.getPlacedAt());
+    }
+
+    private InternProgressDetail fetchInternDetailProgress(UUID userId, String batchId) {
+        try {
+            var listSpec = profileRestClient.get()
+                    .uri("/api/v1/profiles/{userId}/internships", userId)
+                    .header("X-User-Id", userId.toString());
+            if (StringUtils.hasText(internalServiceToken)) {
+                listSpec = listSpec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            ProfileInternshipsEnvelope listEnvelope = listSpec.retrieve().body(ProfileInternshipsEnvelope.class);
+            if (listEnvelope != null && listEnvelope.data() != null && !listEnvelope.data().isEmpty()) {
+                ProfileInternshipPayload chosen = null;
+                for (ProfileInternshipPayload item : listEnvelope.data()) {
+                    if (item == null) continue;
+                    if (chosen == null) chosen = item;
+                    if (batchId != null && batchId.equalsIgnoreCase(item.batch_id())) {
+                        chosen = item;
+                        break;
+                    }
+                }
+                if (chosen != null && chosen.id() != null) {
+                    var detailSpec = profileRestClient.get()
+                            .uri("/api/v1/profiles/{userId}/internships/{id}", userId, chosen.id())
+                            .header("X-User-Id", userId.toString());
+                    if (StringUtils.hasText(internalServiceToken)) {
+                        detailSpec = detailSpec.header("X-Internal-Service-Token", internalServiceToken);
+                    }
+                    ProfileInternshipDetailEnvelope detailEnv = detailSpec.retrieve()
+                            .body(ProfileInternshipDetailEnvelope.class);
+                    ProfileInternshipPayload payload = detailEnv != null && detailEnv.data() != null
+                            ? detailEnv.data()
+                            : chosen;
+                    return toInternProgressDetail(payload, batchId);
+                }
+                if (chosen != null) {
+                    return toInternProgressDetail(chosen, batchId);
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Could not fetch TT-03 intern detail for userId={}: {}", userId, ex.getMessage());
+        }
+        return new InternProgressDetail(batchId, null, null, 0, null, null, "Đang thực tập", null, List.of(), List.of());
+    }
+
+    private static InternProgressDetail toInternProgressDetail(ProfileInternshipPayload payload, String fallbackBatchId) {
+        String batchName = StringUtils.hasText(payload.batch_name()) ? payload.batch_name() : fallbackBatchId;
+        String topicName = StringUtils.hasText(payload.topic_name()) ? payload.topic_name() : null;
+        String mentorEmail = StringUtils.hasText(payload.mentor_email()) ? payload.mentor_email() : null;
+
+        List<InternTaskItem> tasks = new ArrayList<>();
+        if (payload.tasks() != null) {
+            for (ProfileInternshipTaskPayload t : payload.tasks()) {
+                if (t == null || (t.accepted_at() == null && t.accepted_score() == null)) continue;
+                tasks.add(new InternTaskItem(
+                        t.id() != null ? t.id().toString() : UUID.randomUUID().toString(),
+                        StringUtils.hasText(t.title()) ? t.title() : "Task",
+                        t.accepted_score(),
+                        normalizeIsoTimestamp(t.accepted_at())));
+            }
+        }
+
+        List<WeeklyTaskCountItem> weekly = new ArrayList<>();
+        if (payload.weeklyTasks() != null) {
+            for (WeeklyTaskPayload w : payload.weeklyTasks()) {
+                if (w == null) continue;
+                weekly.add(new WeeklyTaskCountItem(
+                        StringUtils.hasText(w.week()) ? w.week() : ("Tuần " + (w.weekIndex() != null ? w.weekIndex() : 1)),
+                        w.weekIndex() != null ? w.weekIndex() : 1,
+                        w.count() != null ? w.count() : 0));
+            }
+        }
+
+        BigDecimal finalScore = payload.final_score();
+        BigDecimal avgScore = payload.averageScore();
+        if (avgScore == null && !tasks.isEmpty()) {
+            BigDecimal sum = BigDecimal.ZERO;
+            int count = 0;
+            for (InternTaskItem t : tasks) {
+                if (t.score() != null) {
+                    sum = sum.add(t.score());
+                    count++;
+                }
+            }
+            if (count > 0) {
+                avgScore = sum.divide(BigDecimal.valueOf(count), 2, java.math.RoundingMode.HALF_UP);
+            }
+        }
+
+        int acceptedCount = payload.acceptedTasksCount() != null ? payload.acceptedTasksCount() : tasks.size();
+        String statusLabel = finalScore != null ? "Đã có điểm" : "Đang thực tập";
+        return new InternProgressDetail(
+                batchName, topicName, mentorEmail, acceptedCount, avgScore, finalScore,
+                statusLabel, payload.mentorComment(), tasks, weekly);
+    }
+
+    private static String normalizeIsoTimestamp(Object raw) {
+        if (raw == null) return null;
+        if (raw instanceof Instant inst) return inst.toString();
+        if (raw instanceof OffsetDateTime odt) return odt.toInstant().toString();
+        String s = raw.toString().trim();
+        if (s.isEmpty()) return null;
+        if (s.length() >= 19 && s.charAt(10) == ' ') {
+            return s.substring(0, 10) + "T" + s.substring(11) + "Z";
+        }
+        return s;
+    }
+
     private ProgressSnapshot fetchInternProgress(UUID userId, String batchId) {
         try {
-            JsonNode envelope = profileRestClient.get()
+            var spec = profileRestClient.get()
                     .uri("/api/v1/profiles/{userId}/internships", userId)
-                    .header("X-User-Id", userId.toString())
+                    .header("X-User-Id", userId.toString());
+            if (StringUtils.hasText(internalServiceToken)) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            ProfileInternshipsEnvelope envelope = spec
                     .retrieve()
-                    .body(JsonNode.class);
-            if (envelope != null && envelope.has("data") && envelope.get("data").isArray()) {
-                JsonNode chosen = null;
-                for (JsonNode item : envelope.get("data")) {
+                    .body(ProfileInternshipsEnvelope.class);
+            if (envelope != null && envelope.data() != null && !envelope.data().isEmpty()) {
+                ProfileInternshipPayload chosen = null;
+                for (ProfileInternshipPayload item : envelope.data()) {
+                    if (item == null) continue;
                     if (chosen == null) {
                         chosen = item;
                     }
-                    if (batchId != null && batchId.equalsIgnoreCase(item.path("batch_id").asText(""))) {
+                    if (batchId != null && batchId.equalsIgnoreCase(item.batch_id())) {
                         chosen = item;
                         break;
                     }
                 }
                 if (chosen != null) {
-                    String batchName = chosen.path("batch_name").asText(batchId);
-                    String mentorEmail = chosen.path("mentor_email").isNull() ? null : chosen.path("mentor_email").asText(null);
-                    int taskCount = chosen.path("tasks").isArray() ? chosen.path("tasks").size() : 0;
-                    BigDecimal finalScore = chosen.path("final_score").isNumber()
-                            ? chosen.path("final_score").decimalValue() : null;
+                    String batchName = StringUtils.hasText(chosen.batch_name()) ? chosen.batch_name() : batchId;
+                    String mentorEmail = StringUtils.hasText(chosen.mentor_email()) ? chosen.mentor_email() : null;
+                    int taskCount = chosen.tasks() != null
+                            ? (int) chosen.tasks().stream()
+                                    .filter(t -> t != null && (t.accepted_at() != null || t.accepted_score() != null))
+                                    .count()
+                            : 0;
+                    BigDecimal finalScore = chosen.final_score();
                     String statusLabel = finalScore != null ? "Đã có điểm" : "Đang thực tập";
                     return new ProgressSnapshot(batchName, mentorEmail, taskCount, finalScore, statusLabel);
                 }
@@ -397,6 +580,82 @@ public class InternshipPlacementService {
             }
         }
         return userId != null ? userId.toString() : "";
+    }
+
+    private record ProfileInternshipsEnvelope(Boolean success, List<ProfileInternshipPayload> data) {
+    }
+
+    private record ProfileInternshipTaskPayload(
+            UUID id,
+            String title,
+            BigDecimal accepted_score,
+            Object accepted_at) {
+    }
+
+    private record ProfileInternshipDetailEnvelope(Boolean success, ProfileInternshipPayload data) {
+    }
+
+    private record WeeklyTaskPayload(String week, Integer weekIndex, Integer count) {
+    }
+
+    private record ProfileInternshipPayload(
+            UUID id,
+            String batch_id,
+            String batch_name,
+            String topic_name,
+            String mentor_email,
+            List<ProfileInternshipTaskPayload> tasks,
+            Integer acceptedTasksCount,
+            BigDecimal averageScore,
+            List<WeeklyTaskPayload> weeklyTasks,
+            String mentorComment,
+            BigDecimal final_score) {
+    }
+
+    private record InternProgressDetail(
+            String batchName,
+            String topicName,
+            String mentorEmail,
+            int acceptedTasksCount,
+            BigDecimal averageScore,
+            BigDecimal finalScore,
+            String statusLabel,
+            String mentorComment,
+            List<InternTaskItem> tasks,
+            List<WeeklyTaskCountItem> weeklyTasks) {
+    }
+
+    public record InternTaskItem(
+            String id,
+            String title,
+            BigDecimal score,
+            String acceptedAt) {
+    }
+
+    public record WeeklyTaskCountItem(
+            String week,
+            int weekIndex,
+            int count) {
+    }
+
+    public record CompanyInternDetailDto(
+            UUID placementId,
+            UUID userId,
+            UUID jobId,
+            String internName,
+            String candidateEmail,
+            String batchId,
+            String batchName,
+            String topicName,
+            String mentorEmail,
+            int acceptedTasksCount,
+            BigDecimal averageScore,
+            BigDecimal finalScore,
+            String status,
+            String mentorComment,
+            List<InternTaskItem> tasks,
+            List<WeeklyTaskCountItem> weeklyTasks,
+            Instant placedAt) {
     }
 
     private record ProgressSnapshot(

@@ -67,6 +67,7 @@ public class SecurityConfig {
                                 "/api/v1/me/employment-records")
                         .hasRole("CANDIDATE")
                         .requestMatchers(HttpMethod.GET, "/api/v1/staff/recruitments", "/api/v1/staff/applications",
+                                "/api/v1/staff/internship-batches",
                                 "/api/v1/staff/internship-demands",
                                 "/api/v1/staff/internship-placements/history")
                         .hasAnyRole("STAFF", "ADMIN")
@@ -98,6 +99,7 @@ public class SecurityConfig {
                                 "/api/v1/companies/me/interview-invitations",
                                 "/api/v1/companies/me/interview-history",
                                 "/api/v1/companies/me/interns",
+                                "/api/v1/companies/me/interns/**",
                                 "/api/v1/interviews/*/recordings",
                                 "/api/v1/interviews/*/recordings/stream-token",
                                 "/api/v1/interviews/*/recordings/status",

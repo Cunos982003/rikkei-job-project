@@ -49,6 +49,13 @@
 | 23 | `POST` | `/api/v1/applications/{id}/offer/confirm-onboard` | `HR` | Doanh nghiệp xác nhận ứng viên đã chính thức đi làm |
 | 24 | `GET` | `/api/v1/reports/recruitment` | `HR`, `STAFF`, `ADMIN` | Báo cáo tuyển dụng: lượt xem, ứng tuyển, phỏng vấn, offer, nhận việc, phễu chuyển đổi |
 | 25 | `GET` | `/api/v1/reports/recruitment/export` | `HR`, `STAFF`, `ADMIN` | Xuất báo cáo tuyển dụng định dạng Excel (`.xlsx` gồm 3 sheet: Tổng quan, Theo JD, Theo doanh nghiệp) |
+| 26 | `GET` | `/api/v1/staff/internship-batches` | `STAFF`, `ADMIN` | Lấy danh sách đợt thực tập IOC hiện có từ `lms-pm` |
+| 27 | `GET` | `/api/v1/staff/internship-demands` | `STAFF`, `ADMIN` | Lấy danh sách JD `INTERNSHIP` đã duyệt kèm số ứng viên `HIRED` chờ ghép đợt |
+| 28 | `GET` | `/api/v1/staff/internship-placements/history` | `STAFF`, `ADMIN` | Xem lịch sử ghép / hủy ghép đợt thực tập |
+| 29 | `POST` | `/api/v1/staff/internship-placements` | `STAFF`, `ADMIN` | Ghép ứng viên `HIRED` vào đợt thực tập IOC (đồng bộ `POST /pm/batches/{batchId}/members`) |
+| 30 | `POST` | `/api/v1/staff/internship-placements/{id}/cancel` | `STAFF`, `ADMIN` | Hủy bản ghi ghép đợt thực tập |
+| 31 | `GET` | `/api/v1/companies/me/interns` | `HR` | Doanh nghiệp xem danh sách thực tập sinh của mình kèm tiến độ TT-01 (task, điểm) |
+| 32 | `GET` | `/api/v1/companies/me/interns/{userId}` | `HR` | Chi tiết tiến độ thực tập sinh của công ty (biểu đồ task theo tuần, danh sách task, điểm TB/cuối kỳ, nhận xét mentor DG-01) |
 
 ---
 
@@ -201,6 +208,28 @@
   ```
 - **Response (`GET /api/v1/reports/recruitment/export`)**:
   - Trả về file nhị phân `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (`Content-Disposition: attachment; filename="bao-cao-tuyen-dung.xlsx"`) gồm 3 sheet: `Tổng quan`, `Theo JD`, `Theo doanh nghiệp`.
+
+### 3.5. Ghép Thực Tập IOC & Theo Dõi Thực Tập Sinh (`TT-02`)
+- **Lấy nhu cầu thực tập (`GET /api/v1/staff/internship-demands`)**:
+  - Trả về danh sách JD có `type = INTERNSHIP`, `status = APPROVED` kèm `preferredBatch`, `durationWeeks`, `hiredPendingCount`, `hiredCandidates` và `placedCandidates`.
+- **Ghép ứng viên vào đợt (`POST /api/v1/staff/internship-placements`)**:
+  - **Request Body**:
+    ```json
+    {
+      "jobId": "d0000000-0000-4000-8000-000000000001",
+      "userId": "ed854c07-f3eb-48f1-a186-4e7135f54645",
+      "batchId": "IOC-2026-B1"
+    }
+    ```
+  - Chỉ cho phép ghép ứng viên có đơn ở trạng thái `HIRED` thuộc đúng `jobId` đó (nếu chưa `HIRED` hoặc đã `PLACED` trả về `409 Conflict`).
+  - Gọi `POST /pm/batches/{batchId}/members` (`{ "lmsUserId": "std-001" }`) sang `lms-pm`; nếu gọi mock lỗi (`502 Bad Gateway`) thì không lưu `internship_placements`.
+- **Hủy ghép thực tập (`POST /api/v1/staff/internship-placements/{id}/cancel`)**:
+  - Chuyển `status` của bản ghi `internship_placements` sang `CANCELLED`.
+- **Thực tập sinh của công ty (`GET /api/v1/companies/me/interns`)**:
+  - Chỉ trả về thực tập sinh (`status = PLACED`) thuộc công ty của tài khoản `HR` đang đăng nhập, kèm tiến độ từ `profile-service` (`batchName`, `mentorEmail`, `acceptedTasksCount`, `finalScore`, `status`).
+- **Chi tiết thực tập sinh (`GET /api/v1/companies/me/interns/{userId}`) (`TT-03`)**:
+  - Trả về `batchName`, `topicName`, `mentorEmail`, `acceptedTasksCount`, `averageScore`, `finalScore`, `status` (`"Đang thực tập"` nếu chưa có `finalScore`), `mentorComment` (DG-01), danh sách `tasks` nghiệm thu và `weeklyTasks` (`[{ week, weekIndex, count }]`).
+  - Nếu `userId` không thuộc công ty của `HR` đang đăng nhập (vd `hr2` xem thực tập sinh công ty A) → trả về **`404 Not Found`**.
 
 ---
 

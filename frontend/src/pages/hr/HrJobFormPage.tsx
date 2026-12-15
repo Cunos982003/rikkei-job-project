@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, type SetStateAction } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
@@ -71,6 +71,8 @@ const jobFormSchema = z
     description: z.string().optional(),
     requirements: z.string().optional(),
     benefits: z.string().optional(),
+    preferredBatch: z.string().max(100, "Đợt thực tập tối đa 100 ký tự").optional(),
+    durationWeeks: z.number().int("Thời lượng phải là số nguyên").min(1, "Thời lượng tối thiểu 1 tuần").optional().nullable(),
   })
   .refine(
     (data) => {
@@ -124,6 +126,7 @@ export function HrJobFormPage() {
     register,
     reset,
     getValues,
+    control,
     trigger,
     formState: { errors, isDirty },
   } = useForm<JobFormValues>({
@@ -143,8 +146,11 @@ export function HrJobFormPage() {
       description: "",
       requirements: "",
       benefits: "",
+      preferredBatch: "",
+      durationWeeks: undefined,
     },
   });
+  const jobType = useWatch({ control, name: "type" });
 
   // Tải thông tin JD khi sửa
   const {
@@ -215,6 +221,8 @@ export function HrJobFormPage() {
         description: job.description || "",
         requirements: job.requirements || "",
         benefits: job.benefits || "",
+        preferredBatch: job.preferredBatch || "",
+        durationWeeks: job.durationWeeks != null ? Number(job.durationWeeks) : undefined,
       });
     }
   }, [job, isDirty, reset]);
@@ -241,6 +249,14 @@ export function HrJobFormPage() {
       description: formValues.description?.trim() || undefined,
       requirements: formValues.requirements?.trim() || undefined,
       benefits: formValues.benefits?.trim() || undefined,
+      preferredBatch: formValues.type === "INTERNSHIP" ? formValues.preferredBatch?.trim() || undefined : undefined,
+      durationWeeks:
+        formValues.type === "INTERNSHIP" &&
+        formValues.durationWeeks != null &&
+        !isNaN(formValues.durationWeeks) &&
+        formValues.durationWeeks >= 1
+          ? formValues.durationWeeks
+          : undefined,
     };
 
     const skillItems = selectedSkills.map((s) => ({
@@ -564,6 +580,27 @@ export function HrJobFormPage() {
                   {...register("quantity", { valueAsNumber: true })}
                 />
               </div>
+
+              {jobType === "INTERNSHIP" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
+                  <Input
+                    label="Đợt thực tập ưu tiên (IOC)"
+                    disabled={isReadOnly}
+                    placeholder="Ví dụ: IOC-2026-B1"
+                    error={errors.preferredBatch?.message}
+                    {...register("preferredBatch")}
+                  />
+                  <Input
+                    label="Thời lượng thực tập (tuần)"
+                    type="number"
+                    disabled={isReadOnly}
+                    min={1}
+                    placeholder="Ví dụ: 12"
+                    error={errors.durationWeeks?.message}
+                    {...register("durationWeeks", { valueAsNumber: true })}
+                  />
+                </div>
+              )}
 
               {/* Địa điểm, Chế độ làm việc */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
