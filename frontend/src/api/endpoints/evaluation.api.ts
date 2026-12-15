@@ -37,9 +37,34 @@ export interface CreateEvaluationRequest {
 }
 
 export interface UpdateEvaluationRequest {
+    templateId?: string;
     overallComment?: string;
     scores?: EvaluationScoreRequest[];
     periodLabel?: string;
+}
+
+export interface CreateEvaluationTemplateRequest {
+    name: string;
+    description?: string;
+    position?: string;
+    context?: 'INTERNSHIP' | 'INTERVIEW';
+}
+
+export interface AddTemplateCriterionRequest {
+    skillId?: string;
+    skillName?: string;
+    category?: string;
+    description?: string;
+    weight?: number;
+    minScore?: number;
+    required?: boolean;
+}
+
+export interface SkillCatalogOption {
+    id: string;
+    code: string;
+    name: string;
+    group: string;
 }
 
 export interface EvaluationDetailResponse {
@@ -152,6 +177,28 @@ export const evaluationApi = {
         const res = await api.get<EvaluationTemplateResponse[]>('/evaluation-templates', {
             params: { position: position || undefined, context: context || undefined }
         });
+        return res.data ?? [];
+    },
+
+    createEvaluationTemplate: async (data: CreateEvaluationTemplateRequest) => {
+        const res = await api.post<EvaluationTemplateResponse>('/evaluation-templates', data);
+        return res.data;
+    },
+
+    addTemplateCriterion: async (templateId: string, data: AddTemplateCriterionRequest) => {
+        const res = await api.post<EvaluationTemplateResponse['criteria'][number]>(
+            `/evaluation-templates/${templateId}/criteria`,
+            data
+        );
+        return res.data;
+    },
+
+    deleteTemplateCriterion: async (templateId: string, criterionId: string) => {
+        await api.delete(`/evaluation-templates/${templateId}/criteria/${criterionId}`);
+    },
+
+    getSkillCatalog: async () => {
+        const res = await api.get<SkillCatalogOption[]>('/skills');
         return res.data ?? [];
     },
 

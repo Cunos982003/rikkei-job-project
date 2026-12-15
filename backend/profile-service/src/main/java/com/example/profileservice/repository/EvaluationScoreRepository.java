@@ -9,4 +9,5 @@ import java.util.UUID;
 
 public interface EvaluationScoreRepository extends JpaRepository<EvaluationScore, EvaluationScoreId> {
     List<EvaluationScore> findByEvaluationId(UUID evaluationId);
+    boolean existsByCriterionId(UUID criterionId);
 }

@@ -13,6 +13,7 @@ export type NotificationType =
   | "LMS_SYNC"
   | "JOB_REVIEWED"
   | "CONTACT_UNLOCKED"
+  | "MENTOR_EVALUATION_SUBMITTED"
   | "SYSTEM_ANNOUNCEMENT"
   | string;
 
