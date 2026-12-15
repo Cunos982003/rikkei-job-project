@@ -37,6 +37,14 @@ scrape_configs:
           service: "profile-service"
           env: "prod"
 
+  - job_name: "assessment-service"
+    metrics_path: "/actuator/prometheus"
+    static_configs:
+      - targets: ["assessment-service:8084"]
+        labels:
+          service: "assessment-service"
+          env: "prod"
+
   - job_name: "job-service"
     metrics_path: "/actuator/prometheus"
     static_configs:
