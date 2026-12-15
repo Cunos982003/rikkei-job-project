@@ -1,19 +1,22 @@
 import api from "../client";
 import type { ApiResponse } from "../types/api";
-import type { InternshipDemand, CompanyIntern } from "../types/internship";
+import type { InternshipDemand, CompanyIntern, PlacementHistoryItem } from "../types/internship";
 
 export interface AssignPlacementRequest {
   userId: string;
   jobId: string;
-  batchName: string;
+  batchId: string;
 }
 
 export interface AssignPlacementResponse {
-  success: boolean;
-  message: string;
-  userId?: string;
-  batchName?: string;
-  assignedAt?: string;
+  id: string;
+  jobId: string;
+  userId: string;
+  applicationId: string;
+  batchId: string;
+  lmsUserId?: string;
+  status: string;
+  placedAt: string;
 }
 
 export const internshipsApi = {
@@ -21,14 +24,14 @@ export const internshipsApi = {
    * Lấy danh sách thực tập sinh thuộc công ty của HR
    */
   getCompanyInterns(): Promise<ApiResponse<CompanyIntern[]>> {
-    return api.get<CompanyIntern[]>("/hr/interns");
+    return api.get<CompanyIntern[]>("/companies/me/interns");
   },
 
   /**
    * Lấy danh sách nhu cầu thực tập và ứng viên chờ ghép đợt (dành cho Cán bộ vận hành Staff)
    */
   getPlacementDemands(): Promise<ApiResponse<InternshipDemand[]>> {
-    return api.get<InternshipDemand[]>("/staff/placements");
+    return api.get<InternshipDemand[]>("/staff/internship-demands");
   },
 
   /**
@@ -37,7 +40,20 @@ export const internshipsApi = {
   assignPlacement(
     data: AssignPlacementRequest
   ): Promise<ApiResponse<AssignPlacementResponse>> {
-    return api.post<AssignPlacementResponse>("/staff/placements/assign", data);
+    return api.post<AssignPlacementResponse>("/staff/internship-placements", data);
+  },
+
+  /**
+   * Hủy ghép đợt thực tập
+   */
+  cancelPlacement(placementId: string): Promise<ApiResponse<AssignPlacementResponse>> {
+    return api.post<AssignPlacementResponse>(`/staff/internship-placements/${placementId}/cancel`);
+  },
+
+  /**
+   * Lịch sử phê duyệt / ghép đợt thực tập
+   */
+  getPlacementHistory(): Promise<ApiResponse<PlacementHistoryItem[]>> {
+    return api.get<PlacementHistoryItem[]>("/staff/internship-placements/history");
   },
 };
-

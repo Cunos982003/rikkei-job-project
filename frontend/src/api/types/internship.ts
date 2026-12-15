@@ -1,24 +1,69 @@
 export interface HiredCandidate {
     userId: string;
     candidateName: string;
+    candidateEmail?: string;
     applicationId: string;
+    hiredAt?: string;
+}
+
+export interface PlacedCandidate {
+    placementId: string;
+    applicationId: string;
+    userId: string;
+    candidateName: string;
+    candidateEmail?: string;
+    batchId: string;
+    placedAt: string;
 }
 
 export interface InternshipDemand {
     jobId: string;
-    jobTitle: string;
+    title?: string;
+    jobTitle?: string;
+    companyId?: string;
     companyName: string;
-    preferredBatch: string;
-    durationWeeks: number;
+    preferredBatch?: string | null;
+    durationWeeks?: number | null;
+    quantity?: number;
+    deadline?: string;
+    hiredPendingCount?: number;
     hiredCandidates: HiredCandidate[];
+    placedCandidates?: PlacedCandidate[];
 }
 
 export interface CompanyIntern {
-    id: string;
-    candidateName: string;
+    placementId?: string;
+    id?: string;
+    userId?: string;
+    jobId?: string;
+    internName?: string;
+    candidateName?: string;
+    candidateEmail?: string;
+    batchId?: string;
     batchName: string;
-    mentorEmail: string;
+    mentorEmail?: string | null;
     acceptedTasksCount: number;
-    currentScore: number;
-    status?: "ACTIVE" | "WARNING" | "COMPLETED" | string;
+    finalScore?: number | null;
+    currentScore?: number | null;
+    status?: string;
+    placedAt?: string;
+}
+
+export interface PlacementHistoryItem {
+    id: string;
+    jobId: string;
+    jobTitle: string;
+    companyName: string;
+    userId: string;
+    candidateName: string;
+    candidateEmail?: string;
+    applicationId: string;
+    batchId: string;
+    status: "PLACED" | "CANCELLED" | string;
+    placedBy?: string;
+    placedByName?: string;
+    placedAt: string;
+    cancelledBy?: string;
+    cancelledByName?: string | null;
+    cancelledAt?: string | null;
 }

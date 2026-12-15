@@ -14,6 +14,8 @@ import {
   AlertCircle,
   Clock,
   Layers,
+  History,
+  XCircle,
 } from "lucide-react";
 import { internshipsApi } from "@/api/endpoints/internships.api";
 
@@ -32,34 +34,58 @@ export default function StaffPlacementPage() {
     staleTime: 60 * 1000,
   });
 
+  const {
+    data: historyResponse,
+    isLoading: isHistoryLoading,
+  } = useQuery({
+    queryKey: ["staff", "placements", "history"],
+    queryFn: () => internshipsApi.getPlacementHistory(),
+    staleTime: 30 * 1000,
+  });
+
   const demands = demandsResponse?.data ?? [];
+  const historyItems = historyResponse?.data ?? [];
 
   const assignMutation = useMutation({
-    mutationFn: (payload: { userId: string; jobId: string; batchName: string }) =>
+    mutationFn: (payload: { userId: string; jobId: string; batchId: string }) =>
       internshipsApi.assignPlacement(payload),
     onSuccess: (res, variables) => {
-      toast.success(res.message || `Đã ghép thành công ứng viên vào ${variables.batchName}`);
-      // Xóa selection của ứng viên vừa ghép
+      toast.success(res.message || `Đã ghép thành công ứng viên vào ${variables.batchId}`);
       setSelections((prev) => {
         const next = { ...prev };
-        delete next[variables.userId];
+        delete next[`${variables.jobId}:${variables.userId}`];
         return next;
       });
       queryClient.invalidateQueries({ queryKey: ["staff", "placements"] });
+      queryClient.invalidateQueries({ queryKey: ["staff", "placements", "history"] });
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.message || err?.message || "Không thể ghép đợt thực tập cho ứng viên";
+    onError: (err: unknown) => {
+      const e = err as { response?: { data?: { message?: string } }; message?: string };
+      const msg = e?.response?.data?.message || e?.message || "Không thể ghép đợt thực tập cho ứng viên";
       toast.error(msg);
     },
   });
 
+  const cancelMutation = useMutation({
+    mutationFn: (placementId: string) => internshipsApi.cancelPlacement(placementId),
+    onSuccess: (res) => {
+      toast.success(res.message || "Đã hủy ghép đợt thực tập");
+      queryClient.invalidateQueries({ queryKey: ["staff", "placements"] });
+      queryClient.invalidateQueries({ queryKey: ["staff", "placements", "history"] });
+    },
+    onError: (err: unknown) => {
+      const e = err as { response?: { data?: { message?: string } }; message?: string };
+      toast.error(e?.response?.data?.message || e?.message || "Không thể hủy ghép đợt");
+    },
+  });
+
   const handlePlace = (userId: string, jobId: string, candidateName: string) => {
-    const batchName = selections[userId];
-    if (!batchName) {
+    const batchId = selections[`${jobId}:${userId}`];
+    if (!batchId) {
       toast.warning(`Vui lòng chọn đợt thực tập cho ứng viên ${candidateName} trước khi ghép!`);
       return;
     }
-    assignMutation.mutate({ userId, jobId, batchName });
+    assignMutation.mutate({ userId, jobId, batchId });
   };
 
   const totalPendingCandidates = demands.reduce(
@@ -127,18 +153,18 @@ export default function StaffPlacementPage() {
             return (
               <Card key={demand.jobId} className="shadow-2xs border-border overflow-hidden bg-surface">
                 {/* Header Card */}
-                <CardHeader className="bg-gradient-to-r from-slate-900 via-slate-800 to-primary-dark text-white p-5">
+                <CardHeader className="bg-slate-900 text-white p-5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <CardTitle className="text-base font-semibold flex items-center gap-2">
-                        <Building2 className="w-4 h-4 text-primary-light" />
-                        {demand.jobTitle}
+                      <CardTitle className="text-base font-semibold text-white flex items-center gap-2">
+                        <Building2 className="w-4 h-4 text-red-400" />
+                        {demand.title || demand.jobTitle}
                       </CardTitle>
                       <p className="text-xs text-slate-300 mt-1 flex items-center gap-2">
                         <span>{demand.companyName}</span>
                         <span>•</span>
                         <span className="inline-flex items-center gap-1">
-                          <CalendarDays className="w-3.5 h-3.5 text-slate-400" /> {demand.durationWeeks} tuần
+                          <CalendarDays className="w-3.5 h-3.5 text-slate-400" /> {demand.durationWeeks ? `${demand.durationWeeks} tuần` : "Chưa rõ thời lượng"}
                         </span>
                       </p>
                     </div>
@@ -175,11 +201,11 @@ export default function StaffPlacementPage() {
                               <div className="relative w-full max-w-[280px]">
                                 <select
                                   className="w-full appearance-none bg-surface border border-input rounded-lg p-2 pr-8 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer"
-                                  value={selections[candidate.userId] || ""}
+                                  value={selections[`${demand.jobId}:${candidate.userId}`] || ""}
                                   onChange={(e) =>
                                     setSelections((prev) => ({
                                       ...prev,
-                                      [candidate.userId]: e.target.value,
+                                      [`${demand.jobId}:${candidate.userId}`]: e.target.value,
                                     }))
                                   }
                                 >
@@ -189,9 +215,8 @@ export default function StaffPlacementPage() {
                                       {demand.preferredBatch} (Khuyến nghị)
                                     </option>
                                   )}
-                                  <option value="Đợt thực tập IOC K20">Đợt thực tập IOC K20</option>
-                                  <option value="Đợt thực tập IOC K21">Đợt thực tập IOC K21</option>
-                                  <option value="Đợt thực tập dự phòng">Đợt thực tập dự phòng</option>
+                                  <option value="IOC-2026-B1">IOC-2026-B1 (Đợt IOC Mùa Thu 2026)</option>
+                                  <option value="IOC-2026-B2">IOC-2026-B2 (Đợt IOC Q2/2026)</option>
                                 </select>
                                 <ChevronDown className="absolute right-2.5 top-2.5 w-3.5 h-3.5 text-muted pointer-events-none" />
                               </div>
@@ -215,12 +240,133 @@ export default function StaffPlacementPage() {
                       </tbody>
                     </table>
                   </div>
+                  {(demand.placedCandidates?.length ?? 0) > 0 && (
+                    <div className="border-t border-border px-4 py-3 bg-slate-50/50 space-y-2">
+                      <p className="text-xs font-semibold text-muted uppercase tracking-wider">
+                        Đã ghép đợt ({demand.placedCandidates?.length})
+                      </p>
+                      <div className="space-y-1.5">
+                        {demand.placedCandidates?.map((p) => (
+                          <div key={p.placementId} className="flex items-center justify-between text-xs bg-white border border-border rounded-lg px-3 py-2">
+                            <div>
+                              <span className="font-semibold text-foreground">{p.candidateName}</span>
+                              <span className="mx-2 text-muted">•</span>
+                              <span className="font-mono text-primary">{p.batchId}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => cancelMutation.mutate(p.placementId)}
+                              disabled={cancelMutation.isPending}
+                              className="text-danger hover:underline font-medium disabled:opacity-50"
+                            >
+                              Hủy ghép
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             );
           })}
         </div>
       )}
+
+      {/* Lịch sử phê duyệt & ghép đợt */}
+      <Card className="shadow-2xs border-border overflow-hidden bg-surface">
+        <CardHeader className="bg-slate-50 border-b border-border py-4 px-5 flex flex-row items-center justify-between">
+          <CardTitle className="text-base font-semibold text-foreground flex items-center gap-2">
+            <History className="w-4 h-4 text-primary" />
+            Lịch sử phê duyệt & ghép đợt ({historyItems.length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          {isHistoryLoading ? (
+            <div className="p-5 space-y-2">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : historyItems.length === 0 ? (
+            <div className="p-8 text-center text-sm text-muted">
+              Chưa có lịch sử ghép hoặc hủy đợt thực tập nào.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50/80 border-b border-border text-xs text-muted uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4 font-semibold">Ứng viên</th>
+                    <th className="py-3 px-4 font-semibold">Vị trí / Doanh nghiệp</th>
+                    <th className="py-3 px-4 font-semibold">Đợt IOC</th>
+                    <th className="py-3 px-4 font-semibold">Người phê duyệt</th>
+                    <th className="py-3 px-4 font-semibold">Thời gian</th>
+                    <th className="py-3 px-4 font-semibold">Trạng thái</th>
+                    <th className="py-3 px-4 font-semibold text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {historyItems.map((item) => {
+                    const isCancelled = item.status === "CANCELLED";
+                    const actionTime = isCancelled && item.cancelledAt ? item.cancelledAt : item.placedAt;
+                    const actorName = isCancelled && item.cancelledByName ? item.cancelledByName : item.placedByName;
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-foreground">{item.candidateName}</div>
+                          {item.candidateEmail && (
+                            <div className="text-xs text-muted">{item.candidateEmail}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-foreground">{item.jobTitle}</div>
+                          <div className="text-xs text-muted">{item.companyName}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="font-mono text-xs bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                            {item.batchId}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-foreground">
+                          {actorName || "Cán bộ"}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-muted">
+                          {actionTime ? new Date(actionTime).toLocaleString("vi-VN") : "—"}
+                        </td>
+                        <td className="py-3 px-4">
+                          {isCancelled ? (
+                            <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200 gap-1 text-xs">
+                              <XCircle className="w-3 h-3" /> Đã hủy
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 gap-1 text-xs">
+                              <CheckCircle2 className="w-3 h-3" /> Đã ghép
+                            </Badge>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {!isCancelled ? (
+                            <button
+                              type="button"
+                              onClick={() => cancelMutation.mutate(item.id)}
+                              disabled={cancelMutation.isPending}
+                              className="text-xs text-danger hover:underline font-medium disabled:opacity-50"
+                            >
+                              Hủy ghép
+                            </button>
+                          ) : (
+                            <span className="text-xs text-muted">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
