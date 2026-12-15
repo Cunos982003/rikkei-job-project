@@ -1,4 +1,5 @@
 import {
+  Award,
   Bell,
   Briefcase,
   CalendarCheck,
@@ -82,6 +83,13 @@ export function getNotificationVisual(type: string) {
       icon: Briefcase,
       iconClass:
         "text-amber-600 bg-amber-50 dark:bg-amber-950/50 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60",
+    };
+  }
+  if (upper.startsWith("MENTOR") || upper.startsWith("EVALUATION")) {
+    return {
+      icon: Award,
+      iconClass:
+        "text-violet-600 bg-violet-50 dark:bg-violet-950/50 dark:text-violet-400 border border-violet-200 dark:border-violet-800/60",
     };
   }
   if (upper.startsWith("LMS")) {
