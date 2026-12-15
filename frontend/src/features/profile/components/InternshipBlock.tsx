@@ -120,14 +120,14 @@ export function InternshipBlock({
 
     return (
         <Card className="mt-6 overflow-hidden">
-            <CardHeader className="border-b border-border pb-4">
+            <CardHeader className="border-b border-border-subtle pb-4">
                 <div className="flex items-center justify-between gap-3">
                     <div>
                         <CardTitle className="flex items-center gap-2 text-lg text-foreground">
                             <GraduationCap className="h-5 w-5 text-primary" />
                             Thực tập IOC
                         </CardTitle>
-                        <p className="mt-1 text-sm text-muted-foreground">
+                        <p className="mt-1 text-sm text-muted">
                             Lịch sử thực tập, dự án và kết quả nghiệm thu
                         </p>
                     </div>
@@ -137,7 +137,7 @@ export function InternshipBlock({
                             type="button"
                             onClick={() => void handleRefresh()}
                             disabled={isFetching}
-                            className="inline-flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-sm text-foreground hover:bg-secondary disabled:opacity-50 transition-colors"
+                            className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-foreground hover:bg-slate-50 disabled:opacity-50 transition-colors"
                         >
                             <RefreshCw
                                 className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`}
@@ -182,10 +182,10 @@ export function InternshipBlock({
                         return (
                             <section
                                 key={item.id}
-                                className="space-y-5 rounded-xl border border-border p-4 sm:p-6 bg-muted/20"
+                                className="space-y-5 rounded-xl border border-border-subtle p-4 sm:p-6 bg-slate-50/50"
                             >
                                 {/* Banner thực tập */}
-                                <div className="max-w-4xl mx-auto w-full">
+                                <div className="w-full">
                                     <InternHeaderBanner
                                         internName={item.internName}
                                         batchName={item.batchName}
@@ -197,31 +197,31 @@ export function InternshipBlock({
                                 {/* THÔNG TIN CHI TIẾT */}
                                 <div className="grid gap-4 text-sm sm:grid-cols-2 pt-2">
                                     <div className="flex items-start gap-3">
-                                        <div className="p-2 bg-muted rounded-lg shrink-0">
-                                            <FolderKanban className="h-4 w-4 text-muted-foreground" />
+                                        <div className="p-2 bg-slate-100 rounded-lg shrink-0">
+                                            <FolderKanban className="h-4 w-4 text-muted" />
                                         </div>
                                         <div>
-                                            <p className="text-muted-foreground font-medium mb-0.5">Đề tài / Dự án</p>
+                                            <p className="text-muted font-medium mb-0.5">Đề tài / Dự án</p>
                                             <p className="font-semibold text-foreground">{item.topicName}</p>
                                         </div>
                                     </div>
 
                                     <div className="flex items-start gap-3">
-                                        <div className="p-2 bg-muted rounded-lg shrink-0">
-                                            <UserRound className="h-4 w-4 text-muted-foreground" />
+                                        <div className="p-2 bg-slate-100 rounded-lg shrink-0">
+                                            <UserRound className="h-4 w-4 text-muted" />
                                         </div>
                                         <div>
-                                            <p className="text-muted-foreground font-medium mb-0.5">Nhóm thực tập</p>
+                                            <p className="text-muted font-medium mb-0.5">Nhóm thực tập</p>
                                             <p className="font-semibold text-foreground">{item.groupName}</p>
                                         </div>
                                     </div>
 
                                     <div className="flex items-start gap-3">
-                                        <div className="p-2 bg-muted rounded-lg shrink-0">
-                                            <CalendarDays className="h-4 w-4 text-muted-foreground" />
+                                        <div className="p-2 bg-slate-100 rounded-lg shrink-0">
+                                            <CalendarDays className="h-4 w-4 text-muted" />
                                         </div>
                                         <div>
-                                            <p className="text-muted-foreground font-medium mb-0.5">Thời gian</p>
+                                            <p className="text-muted font-medium mb-0.5">Thời gian</p>
                                             <p className="font-semibold text-foreground">
                                                 {item.startDate} – {item.endDate}
                                             </p>
@@ -229,11 +229,11 @@ export function InternshipBlock({
                                     </div>
 
                                     <div className="flex items-start gap-3">
-                                        <div className="p-2 bg-primary/10 rounded-lg shrink-0">
+                                        <div className="p-2 bg-primary-light rounded-lg shrink-0">
                                             <CheckCircle2 className="h-4 w-4 text-primary" />
                                         </div>
                                         <div>
-                                            <p className="text-muted-foreground font-medium mb-0.5">
+                                            <p className="text-muted font-medium mb-0.5">
                                                 Task đã nghiệm thu
                                             </p>
                                             <p className="font-bold text-primary text-base">
@@ -251,7 +251,7 @@ export function InternshipBlock({
                                         <p className="text-sm font-bold text-foreground">
                                             Danh sách task nghiệm thu
                                         </p>
-                                        <Badge variant="outline" className="w-fit bg-emerald-500/10 text-emerald-500 border-emerald-500/25 gap-1">
+                                        <Badge variant="outline" className="w-fit bg-emerald-50 text-emerald-700 border-emerald-200 gap-1">
                                             <ShieldCheck className="w-3 h-3" /> Đã xác thực từ lms-pm
                                         </Badge>
                                     </div>
@@ -261,22 +261,22 @@ export function InternshipBlock({
                                             {acceptedTasks.map((task) => (
                                                 <div
                                                     key={task.id}
-                                                    className="flex flex-col justify-between gap-2 rounded-lg bg-muted/30 p-3 sm:flex-row sm:items-center border border-border"
+                                                    className="flex flex-col justify-between gap-2 rounded-lg bg-surface p-3 sm:flex-row sm:items-center border border-border-subtle"
                                                 >
                                                     <div>
                                                         <p className="text-sm font-semibold text-foreground">{task.title}</p>
-                                                        <p className="mt-1 text-xs text-muted-foreground">
+                                                        <p className="mt-1 text-xs text-muted">
                                                             Nghiệm thu: {task.acceptedAt ? new Date(task.acceptedAt).toLocaleDateString("vi-VN") : "Chưa cập nhật"}
                                                         </p>
                                                     </div>
-                                                    <Badge variant="secondary" className="w-fit bg-primary/15 text-primary border border-primary/20">
+                                                    <Badge variant="secondary" className="w-fit bg-primary-light text-primary border border-primary-border">
                                                         {task.acceptedScore} điểm
                                                     </Badge>
                                                 </div>
                                             ))}
                                         </div>
                                     ) : (
-                                        <p className="text-sm text-muted-foreground italic">Chưa có task nào.</p>
+                                        <p className="text-sm text-muted italic">Chưa có task nào.</p>
                                     )}
                                 </div>
                             </section>

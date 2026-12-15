@@ -369,20 +369,6 @@ export function AppRoutes() {
                                 element={<RecruitmentDetailPage />}
                             />
 
-                            <Route
-                                path="/hr/ioc"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Đăng ký nhu cầu thực tập IOC"
-                                        description="Tính năng đăng ký số lượng và chỉ tiêu tuyển thực tập sinh theo các đợt IOC từ Rikkei Education."
-                                        badge="Chờ kết nối LMS-PM"
-                                        moduleName="Phân hệ Thực tập IOC"
-                                        backPath="/hr/company"
-                                        icon="layers"
-                                    />
-                                }
-                            />
-
                             {/* TT-02: BỔ SUNG ROUTE THỰC TẬP SINH CỦA HR */}
                             <Route
                                 path="/hr/interns"
