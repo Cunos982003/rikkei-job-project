@@ -17,7 +17,7 @@
   - `badge_rules`, `profile_badges`
   - `evaluation_templates`, `evaluation_criteria`, `evaluations`, `evaluation_scores`
   - `change_logs`
-- [x] Tạo script SQL/shell di chuyển dữ liệu hiện có từ `profile_db` → `assessment_db` để chạy trên VPS khi deploy (`scripts/migrate-profile-to-assessment-db.sh`)
+- [x] Tạo script SQL/shell di chuyển dữ liệu hiện có từ `profile_db` → `assessment_db` để chạy trên VPS khi deploy (`scripts/migrate-profile-to-assessment-db.sh` — đã chạy & dọn sau cutover)
 
 ## Giai đoạn 3: Di chuyển Domain, Repository, Service & Controller sang `assessment-service`
 - [x] Di chuyển entities, domain value objects (`Score`, `Level`, `SourceType`), repositories
