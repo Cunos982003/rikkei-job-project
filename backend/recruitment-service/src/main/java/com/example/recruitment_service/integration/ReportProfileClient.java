@@ -1,0 +1,136 @@
+package com.example.recruitment_service.integration;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Component
+public class ReportProfileClient {
+
+    private static final Logger log = LoggerFactory.getLogger(ReportProfileClient.class);
+
+    private final RestClient restClient;
+    private final String internalServiceToken;
+
+    @Autowired
+    public ReportProfileClient(
+            @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
+            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
+        this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(3000);
+        factory.setReadTimeout(5000);
+        this.restClient = RestClient.builder()
+                .requestFactory(factory)
+                .baseUrl(profileServiceUrl)
+                .build();
+    }
+
+    public CandidateCoursesInfo getCandidateCourses(List<UUID> userIds) {
+        try {
+            List<UUID> safeIds = userIds == null ? List.of() : userIds;
+            JsonNode root = executePost(safeIds);
+            return parseResponse(root);
+        } catch (HttpClientErrorException.MethodNotAllowed ex) {
+            // Fallback sang GET nếu profile-service đang ở phiên bản cũ hơn trong lúc rolling deploy
+            try {
+                return parseResponse(executeGet(userIds));
+            } catch (Exception fallbackEx) {
+                log.warn("Fallback GET /candidate-courses thất bại: {}", fallbackEx.getMessage());
+                return CandidateCoursesInfo.withWarning(
+                        "Không thể kết nối profile-service để lấy danh sách khoá học.");
+            }
+        } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden ex) {
+            log.error("Lỗi xác thực nội bộ khi gọi profile-service ({}): {}", ex.getStatusCode(), ex.getMessage());
+            return CandidateCoursesInfo.withWarning(
+                    "Không thể xác thực nội bộ với profile-service (kiểm tra INTERNAL_SERVICE_TOKEN). Bộ lọc khoá học tạm thời không khả dụng.");
+        } catch (Exception ex) {
+            log.warn("Không thể lấy danh sách khoá học ứng viên từ profile-service: {}", ex.getMessage());
+            return CandidateCoursesInfo.withWarning(
+                    "Không thể kết nối profile-service để lấy danh sách khoá học.");
+        }
+    }
+
+    private JsonNode executePost(List<UUID> userIds) {
+        RestClient.RequestBodySpec spec = restClient.post()
+                .uri("/api/v1/profiles/internal/candidate-courses")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("userIds", userIds));
+        if (!internalServiceToken.isBlank()) {
+            spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+        }
+        return spec.retrieve().body(JsonNode.class);
+    }
+
+    private JsonNode executeGet(List<UUID> userIds) {
+        UriComponentsBuilder uri = UriComponentsBuilder.fromPath("/api/v1/profiles/internal/candidate-courses");
+        if (userIds != null && !userIds.isEmpty()) {
+            for (UUID id : userIds.stream().limit(150).toList()) {
+                uri.queryParam("userIds", id);
+            }
+        }
+        RestClient.RequestHeadersSpec<?> spec = restClient.get().uri(uri.toUriString());
+        if (!internalServiceToken.isBlank()) {
+            spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+        }
+        return spec.retrieve().body(JsonNode.class);
+    }
+
+    private CandidateCoursesInfo parseResponse(JsonNode root) {
+        JsonNode data = root != null && root.has("data") ? root.get("data") : root;
+        if (data == null || data.isNull()) {
+            return CandidateCoursesInfo.empty();
+        }
+
+        Map<UUID, String> userCourses = new LinkedHashMap<>();
+        JsonNode mapNode = data.path("userCourses");
+        if (mapNode.isObject()) {
+            Iterator<Map.Entry<String, JsonNode>> fields = mapNode.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> entry = fields.next();
+                try {
+                    userCourses.put(UUID.fromString(entry.getKey()), entry.getValue().asText(""));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+
+        List<String> courses = new ArrayList<>();
+        for (JsonNode c : data.path("courses")) {
+            String text = c.asText("").trim();
+            if (!text.isEmpty()) {
+                courses.add(text);
+            }
+        }
+        return new CandidateCoursesInfo(userCourses, courses, null);
+    }
+
+    public record CandidateCoursesInfo(Map<UUID, String> userCourses, List<String> courses, String warning) {
+        public CandidateCoursesInfo(Map<UUID, String> userCourses, List<String> courses) {
+            this(userCourses, courses, null);
+        }
+
+        public static CandidateCoursesInfo empty() {
+            return new CandidateCoursesInfo(Map.of(), List.of(), null);
+        }
+
+        public static CandidateCoursesInfo withWarning(String warning) {
+            return new CandidateCoursesInfo(Map.of(), List.of(), warning);
+        }
+    }
+}
