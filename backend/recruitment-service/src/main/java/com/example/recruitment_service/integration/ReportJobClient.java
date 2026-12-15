@@ -13,7 +13,10 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Component
@@ -22,6 +25,7 @@ public class ReportJobClient {
     private static final Logger log = LoggerFactory.getLogger(ReportJobClient.class);
 
     private final RestClient restClient;
+    private final String jobServiceUrl;
     private final String jobViewsStatsPath;
     private final String internalServiceToken;
 
@@ -30,6 +34,7 @@ public class ReportJobClient {
             @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl,
             @Value("${app.integrations.job-views-stats-path:/internal/job-views/stats}") String jobViewsStatsPath,
             @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
+        this.jobServiceUrl = jobServiceUrl;
         this.jobViewsStatsPath = jobViewsStatsPath;
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
@@ -88,15 +93,81 @@ public class ReportJobClient {
             List<OptionEntry> availableCompanies = parseOptions(data.path("availableCompanies"));
             List<OptionEntry> availableJobs = parseOptions(data.path("availableJobs"));
             return new JobViewsStats(totalViews, byJob, byCompany, byDay, availableCompanies, availableJobs, null);
+        } catch (HttpClientErrorException.NotFound ex) {
+            log.warn("job-service ({}) chưa có endpoint {}: {}", jobServiceUrl, jobViewsStatsPath, ex.getMessage());
+            return JobViewsStats.withWarning(
+                    "job-service (" + jobServiceUrl + ") chưa cập nhật endpoint thống kê lượt xem (HTTP 404). Số liệu lượt xem đang tạm hiển thị 0.");
         } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden ex) {
             log.error("Lỗi xác thực nội bộ khi gọi job-service ({}): {}", ex.getStatusCode(), ex.getMessage());
             return JobViewsStats.withWarning(
                     "Không thể xác thực nội bộ với job-service (kiểm tra INTERNAL_SERVICE_TOKEN). Số liệu lượt xem đang tạm hiển thị 0.");
-        } catch (Exception ex) {
-            log.warn("Không thể lấy thống kê job_views từ job-service: {}", ex.getMessage());
+        } catch (HttpClientErrorException ex) {
+            log.warn("job-service trả lỗi {}: {}", ex.getStatusCode(), ex.getMessage());
             return JobViewsStats.withWarning(
-                    "Không thể kết nối job-service để lấy lượt xem JD. Số liệu lượt xem đang tạm hiển thị 0.");
+                    "job-service trả lỗi HTTP " + ex.getStatusCode().value() + " khi lấy lượt xem JD. Số liệu lượt xem đang tạm hiển thị 0.");
+        } catch (Exception ex) {
+            log.warn("Không thể lấy thống kê job_views từ job-service ({}): {}", jobServiceUrl, ex.getMessage());
+            return JobViewsStats.withWarning(
+                    "Không thể kết nối job-service (" + jobServiceUrl + ") để lấy lượt xem JD. Số liệu lượt xem đang tạm hiển thị 0.");
         }
+    }
+
+    /**
+     * Fallback lấy tên JD & tên doanh nghiệp từ endpoint public của job-service
+     * trong trường hợp endpoint internal /job-views/stats chưa được cập nhật (404) hoặc thiếu một số JD.
+     */
+    public Map<UUID, JobMetadata> fetchJobMetadataFallback(Collection<UUID> missingJobIds) {
+        Map<UUID, JobMetadata> result = new LinkedHashMap<>();
+        if (missingJobIds == null || missingJobIds.isEmpty()) {
+            return result;
+        }
+        try {
+            JsonNode listRoot = restClient.get()
+                    .uri(uri -> uri.path("/jobs").queryParam("page", 0).queryParam("size", 200).build())
+                    .retrieve()
+                    .body(JsonNode.class);
+            JsonNode items = listRoot != null ? listRoot.path("data").path("items") : null;
+            if (items != null && items.isArray()) {
+                for (JsonNode item : items) {
+                    UUID jId = parseUuid(item.path("id").asText(null));
+                    if (jId == null) continue;
+                    String title = item.path("title").asText("").trim();
+                    UUID cId = parseUuid(item.path("companyId").asText(null));
+                    String cName = item.path("companyName").asText("").trim();
+                    result.put(jId, new JobMetadata(jId, title, cId, cName));
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Fallback GET /jobs từ job-service thất bại: {}", ex.getMessage());
+            return result;
+        }
+
+        // Bổ sung các JD đóng/hết hạn không nằm trong danh sách public /jobs
+        for (UUID jobId : missingJobIds) {
+            if (jobId == null || result.containsKey(jobId)) {
+                continue;
+            }
+            try {
+                JsonNode detailRoot = restClient.get()
+                        .uri("/jobs/{jobId}", jobId)
+                        .retrieve()
+                        .body(JsonNode.class);
+                JsonNode data = detailRoot != null && detailRoot.has("data") ? detailRoot.get("data") : detailRoot;
+                if (data != null && !data.isNull()) {
+                    String title = data.path("title").asText("").trim();
+                    UUID cId = parseUuid(data.path("companyId").asText(null));
+                    String cName = data.path("companyName").asText("").trim();
+                    if (!title.isEmpty() || !cName.isEmpty()) {
+                        result.put(jobId, new JobMetadata(jobId, title, cId, cName));
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return result;
+    }
+
+    public record JobMetadata(UUID jobId, String jobTitle, UUID companyId, String companyName) {
     }
 
     private static List<OptionEntry> parseOptions(JsonNode arrayNode) {
