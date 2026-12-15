@@ -70,17 +70,28 @@ export function MentorStudentsPage() {
               <Card key={student.internshipId} hoverable>
                 <CardHeader>
                   <div className="flex items-center justify-between gap-2">
-                    <CardTitle className="text-base truncate">{student.fullName}</CardTitle>
+                    <CardTitle className="text-base truncate" title={student.fullName}>
+                      {student.fullName}
+                    </CardTitle>
                     <Badge variant={isSubmitted ? "verified" : isDraft ? "warning" : "self"}>
                       {isSubmitted ? "Đã gửi đánh giá" : isDraft ? "Đang nhập nháp" : "Thực tập sinh IOC"}
                     </Badge>
                   </div>
-                  <CardDescription className="truncate">
-                    {student.topicName ? `Đề tài: ${student.topicName}` : student.batchName}
+                  <CardDescription className="truncate" title={student.topicName || student.batchName}>
+                    {student.batchName}
+                    {student.topicName ? ` • ${student.topicName}` : ""}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="space-y-1 text-xs">
+                    {student.finalScore != null && (
+                      <div className="flex justify-between pb-1">
+                        <span className="text-muted">Điểm tổng kết IOC (lms-pm):</span>
+                        <span className="font-semibold text-foreground">
+                          {Number(student.finalScore)}/{Number(student.finalScore) > 10 ? 100 : 10}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span className="text-muted">Tiến độ task nghiệm thu:</span>
                       <span className={`font-semibold ${student.progressPercent === 100 ? "text-success" : "text-foreground"}`}>

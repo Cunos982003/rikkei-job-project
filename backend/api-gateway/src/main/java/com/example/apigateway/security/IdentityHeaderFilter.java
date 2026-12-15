@@ -20,6 +20,7 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
     private static final String USER_HEADER = "X-User-Id";
     private static final String ROLE_HEADER = "X-User-Role";
     private static final String COMPANY_HEADER = "X-Company-Id";
+    private static final String EMAIL_HEADER = "X-User-Email";
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -28,11 +29,13 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
         String userId = null;
         String userRole = null;
         String companyId = null;
+        String userEmail = null;
         if (authentication != null && authentication.isAuthenticated()) {
             userId = authentication.getName();
             if (authentication.getPrincipal() instanceof GatewayPrincipal gp) {
                 userRole = gp.role();
                 companyId = gp.companyId();
+                userEmail = gp.email();
             } else {
                 userRole = authentication.getAuthorities().stream()
                         .map(GrantedAuthority::getAuthority)
@@ -44,6 +47,7 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
         final String finalUserId = userId;
         final String finalUserRole = userRole;
         final String finalCompanyId = (companyId != null && !companyId.isBlank()) ? companyId.trim() : null;
+        final String finalUserEmail = (userEmail != null && !userEmail.isBlank()) ? userEmail.trim() : null;
         final String SERVICE_KEY_HEADER = "X-Service-Key";
         final String INTERNAL_TOKEN_HEADER = "X-Internal-Service-Token";
 
@@ -58,6 +62,9 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 }
                 if (COMPANY_HEADER.equalsIgnoreCase(name)) {
                     return finalCompanyId;
+                }
+                if (EMAIL_HEADER.equalsIgnoreCase(name)) {
+                    return finalUserEmail;
                 }
                 if (SERVICE_KEY_HEADER.equalsIgnoreCase(name) || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(name)) {
                     return null;
@@ -76,6 +83,9 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 if (COMPANY_HEADER.equalsIgnoreCase(name)) {
                     return Collections.enumeration(finalCompanyId == null ? List.of() : List.of(finalCompanyId));
                 }
+                if (EMAIL_HEADER.equalsIgnoreCase(name)) {
+                    return Collections.enumeration(finalUserEmail == null ? List.of() : List.of(finalUserEmail));
+                }
                 if (SERVICE_KEY_HEADER.equalsIgnoreCase(name) || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(name)) {
                     return Collections.emptyEnumeration();
                 }
@@ -88,6 +98,7 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 names.removeIf(h -> USER_HEADER.equalsIgnoreCase(h)
                         || ROLE_HEADER.equalsIgnoreCase(h)
                         || COMPANY_HEADER.equalsIgnoreCase(h)
+                        || EMAIL_HEADER.equalsIgnoreCase(h)
                         || SERVICE_KEY_HEADER.equalsIgnoreCase(h)
                         || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(h));
                 if (finalUserId != null) {
@@ -98,6 +109,9 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 }
                 if (finalCompanyId != null) {
                     names.add(COMPANY_HEADER);
+                }
+                if (finalUserEmail != null) {
+                    names.add(EMAIL_HEADER);
                 }
                 return Collections.enumeration(names);
             }

@@ -81,6 +81,26 @@ public class MentorTaskDto {
             int acceptedTasks,
             int progressPercent,
             UUID evaluationId,
-            String evaluationStatus
-    ) {}
+            String evaluationStatus,
+            BigDecimal finalScore
+    ) {
+        public MentorStudentItemDto(
+                UUID internshipId,
+                UUID userId,
+                String fullName,
+                String email,
+                String batchId,
+                String batchName,
+                String groupName,
+                String topicName,
+                int totalTasks,
+                int acceptedTasks,
+                int progressPercent,
+                UUID evaluationId,
+                String evaluationStatus
+        ) {
+            this(internshipId, userId, fullName, email, batchId, batchName, groupName, topicName,
+                    totalTasks, acceptedTasks, progressPercent, evaluationId, evaluationStatus, null);
+        }
+    }
 }

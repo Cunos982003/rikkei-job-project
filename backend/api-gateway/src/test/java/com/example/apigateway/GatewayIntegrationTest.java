@@ -225,6 +225,26 @@ class GatewayIntegrationTest {
     }
 
     @Test
+    void forwardsVerifiedJwtEmailAndStripsSpoofedUserEmailHeader() throws Exception {
+        String mentorToken = Jwts.builder()
+                .subject("mentor-1")
+                .claim("role", "MENTOR")
+                .claim("email", "mentor1@rikkeijobs.test")
+                .expiration(Date.from(Instant.now().plusSeconds(60)))
+                .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        HttpRequest request = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/v1/profiles/identity-email-test"))
+                .header("Authorization", "Bearer " + mentorToken)
+                .header("X-User-Email", "spoofed@evil.test")
+                .GET().build();
+        HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo("mentor-1|MENTOR|mentor1@rikkeijobs.test");
+    }
+
+    @Test
     void permitsPublicAccessToJobAndSkillAndLearningEndpointsWithoutToken() throws Exception {
         // Public GET endpoints must be accessible without token
         assertThat(send("GET", "/api/v1/jobs", null).statusCode()).isEqualTo(200);
@@ -354,7 +374,11 @@ class GatewayIntegrationTest {
                     exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "http://localhost:5173");
                 }
                 String body;
-                if (exchange.getRequestURI().getPath().endsWith("/identity-full-test")) {
+                if (exchange.getRequestURI().getPath().endsWith("/identity-email-test")) {
+                    body = exchange.getRequestHeaders().getFirst("X-User-Id") + "|"
+                            + exchange.getRequestHeaders().getFirst("X-User-Role") + "|"
+                            + exchange.getRequestHeaders().getFirst("X-User-Email");
+                } else if (exchange.getRequestURI().getPath().endsWith("/identity-full-test")) {
                     body = exchange.getRequestHeaders().getFirst("X-User-Id") + "|" + exchange.getRequestHeaders().getFirst("X-User-Role");
                 } else if (exchange.getRequestURI().getPath().endsWith("/identity-test")) {
                     body = String.valueOf(exchange.getRequestHeaders().getFirst("X-User-Id"));

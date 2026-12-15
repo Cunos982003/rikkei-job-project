@@ -25,9 +25,10 @@ public class AuthClient {
     }
 
     public Mono<AuthUserDto> getUserById(UUID userId, String internalServiceToken) {
+        String trimmedToken = internalServiceToken != null ? internalServiceToken.trim() : "";
         return webClient.get()
                 .uri("/api/v1/auth/internal/users/{userId}", userId)
-                .header("X-Internal-Service-Token", internalServiceToken)
+                .header("X-Internal-Service-Token", trimmedToken)
                 .retrieve()
                 .onStatus(HttpStatusCode::is4xxClientError, response ->
                         Mono.error(new AuthClientException("User not found: " + userId, response.statusCode())))

@@ -11,6 +11,10 @@ import com.example.profileservice.entity.EvaluationTemplate;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.EvaluationRepository;
 import com.example.profileservice.repository.EvaluationTemplateRepository;
+import com.example.profileservice.security.JwtTokenProvider;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,10 +22,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.publisher.Mono;
 
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 
@@ -145,18 +155,90 @@ class MentorTaskServiceTest {
         verify(recruitmentInternalClient).getMentorInterviewRounds("mentor1@rikkei.vn");
     }
 
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getMentorStudentsUsesHeaderEmailHintWithoutCallingAuthService() {
+        Object internshipRow = mockInternshipRowWithScore(
+                UUID.randomUUID(), candidate1Id, "IOC-2026-B1", "Đợt IOC Mùa Thu", "Nhóm 3",
+                "Rikkei Jobs MVP", "2026-11-30", "Lê Hoàng Cường", "candidate3@rikkeijobs.test",
+                3, 3, new BigDecimal("91.00"));
+        when(evaluationRepository.findDetailedByMentorId(mentor1Id)).thenReturn(List.of());
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq("mentor1@rikkeijobs.test")))
+                .thenReturn(List.of(internshipRow));
+
+        List<MentorStudentItemDto> students = mentorTaskService.getMentorStudents(mentor1Id, " mentor1@rikkeijobs.test ");
+
+        assertEquals(1, students.size());
+        assertEquals("Lê Hoàng Cường", students.get(0).fullName());
+        assertEquals(100, students.get(0).progressPercent());
+        assertEquals(new BigDecimal("91.00"), students.get(0).finalScore());
+        assertEquals("PENDING", students.get(0).evaluationStatus());
+        verifyNoInteractions(authClient);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getMentorStudentsFallsBackToJwtEmailWhenHeaderAndAuthServiceUnavailable() {
+        String secret = "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
+        JwtTokenProvider tokenProvider = new JwtTokenProvider(secret, 3600);
+        ReflectionTestUtils.setField(mentorTaskService, "jwtTokenProvider", tokenProvider);
+
+        String jwt = Jwts.builder()
+                .subject(mentor1Id.toString())
+                .claim("email", "mentor1@rikkeijobs.test")
+                .claim("role", "ROLE_MENTOR")
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        mentor1Id.toString(),
+                        jwt,
+                        List.of(new SimpleGrantedAuthority("ROLE_MENTOR"))));
+
+        Object internshipRow = mockInternshipRowWithScore(
+                UUID.randomUUID(), candidate1Id, "IOC-2026-B3", "Đợt IOC Q3/2026", "Nhóm 3",
+                "Fullstack Engineer", "2026-09-30", "Lê Hoàng Cường", "candidate3@rikkeijobs.test",
+                2, 2, new BigDecimal("8.40"));
+        when(evaluationRepository.findDetailedByMentorId(mentor1Id)).thenReturn(List.of());
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq("mentor1@rikkeijobs.test")))
+                .thenReturn(List.of(internshipRow));
+
+        List<MentorStudentItemDto> students = mentorTaskService.getMentorStudents(mentor1Id);
+
+        assertEquals(1, students.size());
+        assertEquals("IOC-2026-B3", students.get(0).batchId());
+        assertEquals(new BigDecimal("8.40"), students.get(0).finalScore());
+        verifyNoInteractions(authClient);
+    }
+
     private Object mockInternshipRow(
             UUID internshipId, UUID userId, String batchId, String batchName, String groupName,
             String topicName, String endDate, String fullName, String email, int totalTasks, int acceptedTasks) {
+        return mockInternshipRowWithScore(
+                internshipId, userId, batchId, batchName, groupName, topicName,
+                endDate, fullName, email, totalTasks, acceptedTasks, null);
+    }
+
+    private Object mockInternshipRowWithScore(
+            UUID internshipId, UUID userId, String batchId, String batchName, String groupName,
+            String topicName, String endDate, String fullName, String email,
+            int totalTasks, int acceptedTasks, BigDecimal finalScore) {
         try {
             Class<?> rowClass = Class.forName("com.example.profileservice.service.MentorTaskService$InternshipRow");
             var ctor = rowClass.getDeclaredConstructor(
                     UUID.class, UUID.class, String.class, String.class, String.class,
-                    String.class, String.class, String.class, String.class, int.class, int.class);
+                    String.class, String.class, String.class, String.class, int.class, int.class, BigDecimal.class);
             ctor.setAccessible(true);
             return ctor.newInstance(
                     internshipId, userId, batchId, batchName, groupName,
-                    topicName, endDate, fullName, email, totalTasks, acceptedTasks);
+                    topicName, endDate, fullName, email, totalTasks, acceptedTasks, finalScore);
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
