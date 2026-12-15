@@ -1,7 +1,9 @@
 package com.example.profileservice.service;
 
+import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.common.domain.Email;
 import com.example.profileservice.common.domain.Phone;
+import com.example.profileservice.dto.SkillProfileResponse;
 import com.example.profileservice.dto.StaffPreviewProfileDto;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.Education;
@@ -10,13 +12,6 @@ import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.EducationRepository;
 import com.example.profileservice.repository.CertificateRepository;
 import com.example.profileservice.repository.ProfileReviewRepository;
-import com.example.profileservice.entity.Skill;
-import com.example.profileservice.entity.SkillEvidence;
-import com.example.profileservice.entity.SkillScore;
-import com.example.profileservice.repository.SkillEvidenceRepository;
-import com.example.profileservice.repository.SkillRepository;
-import com.example.profileservice.repository.SkillScoreRepository;
-import com.example.profileservice.service.ContactAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,9 +32,7 @@ public class ProfileQueryService {
     private final EducationRepository educationRepo;
     private final CertificateRepository certificateRepo;
     private final ProfileReviewRepository reviewRepo;
-    private final SkillEvidenceRepository evidenceRepo;
-    private final SkillScoreRepository scoreRepo;
-    private final SkillRepository skillRepo;
+    private final AssessmentServiceClient assessmentServiceClient;
     private final ProfileMaskingService maskingService;
     private final ContactAccessService contactAccessService;
 
@@ -55,9 +48,8 @@ public class ProfileQueryService {
         String maskedEmail = maskingService.maskEmail(Email.of(profile.getEmail()));
         String maskedPhone = maskingService.maskPhone(Phone.of(profile.getPhone()));
 
-        // Get skills with evidences
-        List<SkillScore> skillScores = scoreRepo.findByUserId(userId);
-        List<StaffPreviewProfileDto.SkillProfileDto> skills = skillScores.stream()
+        // Get skills with evidences from assessment-service
+        List<StaffPreviewProfileDto.SkillProfileDto> skills = assessmentServiceClient.getUserSkills(userId).stream()
                 .map(this::toSkillProfileDto)
                 .toList();
 
@@ -101,30 +93,28 @@ public class ProfileQueryService {
 
     // ==================== Helper methods for DTO mapping ====================
 
-    private StaffPreviewProfileDto.SkillProfileDto toSkillProfileDto(SkillScore score) {
-        Skill skill = skillRepo.findById(score.getSkillId())
-                .orElseThrow(() -> new IllegalArgumentException("Skill not found: " + score.getSkillId()));
-
-        List<SkillEvidence> evidences = evidenceRepo.findByUserIdAndSkillId(score.getUserId(), skill.getId());
-        List<StaffPreviewProfileDto.SkillProfileDto.SkillEvidenceDto> evidenceDtos = evidences.stream()
-                .map(e -> StaffPreviewProfileDto.SkillProfileDto.SkillEvidenceDto.builder()
-                        .source(e.getSource())
-                        .sourceRef(e.getSourceRef())
-                        .title(e.getTitle())
-                        .score(e.getScore() != null ? e.getScore().intValue() : null)
-                        .recordedAt(e.getRecordedAt())
-                        .verified(e.isVerified())
-                        .build())
-                .toList();
+    private StaffPreviewProfileDto.SkillProfileDto toSkillProfileDto(SkillProfileResponse s) {
+        List<StaffPreviewProfileDto.SkillProfileDto.SkillEvidenceDto> evidenceDtos = s.evidences() != null
+                ? s.evidences().stream()
+                        .map(e -> StaffPreviewProfileDto.SkillProfileDto.SkillEvidenceDto.builder()
+                                .source(e.source())
+                                .sourceRef(null)
+                                .title(e.title())
+                                .score((int) e.score())
+                                .recordedAt(e.recordedAt())
+                                .verified(e.verified())
+                                .build())
+                        .toList()
+                : List.of();
 
         return StaffPreviewProfileDto.SkillProfileDto.builder()
-                .skillId(skill.getId())
-                .skillCode(skill.getCode())
-                .skillName(skill.getName())
-                .group(skill.getGroup())
-                .verifiedScore(score.getVerifiedScore() != null ? score.getVerifiedScore().intValue() : null)
-                .selfScore(score.getSelfScore() != null ? score.getSelfScore().intValue() : null)
-                .level(score.getLevel().label())
+                .skillId(s.skillId())
+                .skillCode(s.skillCode())
+                .skillName(s.skillName())
+                .group(s.group())
+                .verifiedScore(s.verifiedScore() != null ? s.verifiedScore().intValue() : null)
+                .selfScore(s.selfScore() != null ? s.selfScore().intValue() : null)
+                .level(s.level())
                 .evidences(evidenceDtos)
                 .build();
     }

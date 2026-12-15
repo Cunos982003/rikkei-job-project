@@ -12,8 +12,8 @@ import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.ProfileEditRepository;
 import com.example.profileservice.repository.ProfileReviewRepository;
 import com.example.profileservice.service.ContactAccessService;
+import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.service.ProfileQueryService;
-import com.example.profileservice.service.SkillProfileService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -37,7 +37,7 @@ public class VisibilityService {
     private final CandidateProfileRepository profileRepo;
     private final ProfileReviewRepository reviewRepo;
     private final ProfileEditRepository profileEditRepo;
-    private final SkillProfileService skillProfileService;
+    private final AssessmentServiceClient assessmentServiceClient;
     private final ProfileQueryService profileQueryService;
     private final ContactAccessService contactAccessService;
     private final MeterRegistry meterRegistry;
@@ -46,10 +46,10 @@ public class VisibilityService {
             CandidateProfileRepository profileRepo,
             ProfileReviewRepository reviewRepo,
             ProfileEditRepository profileEditRepo,
-            SkillProfileService skillProfileService,
+            AssessmentServiceClient assessmentServiceClient,
             ProfileQueryService profileQueryService,
             ContactAccessService contactAccessService) {
-        this(profileRepo, reviewRepo, profileEditRepo, skillProfileService, profileQueryService, contactAccessService, null);
+        this(profileRepo, reviewRepo, profileEditRepo, assessmentServiceClient, profileQueryService, contactAccessService, null);
     }
 
     @Autowired
@@ -57,14 +57,14 @@ public class VisibilityService {
             CandidateProfileRepository profileRepo,
             ProfileReviewRepository reviewRepo,
             ProfileEditRepository profileEditRepo,
-            SkillProfileService skillProfileService,
+            AssessmentServiceClient assessmentServiceClient,
             ProfileQueryService profileQueryService,
             ContactAccessService contactAccessService,
             @Autowired(required = false) MeterRegistry meterRegistry) {
         this.profileRepo = profileRepo;
         this.reviewRepo = reviewRepo;
         this.profileEditRepo = profileEditRepo;
-        this.skillProfileService = skillProfileService;
+        this.assessmentServiceClient = assessmentServiceClient;
         this.profileQueryService = profileQueryService;
         this.contactAccessService = contactAccessService;
         this.meterRegistry = meterRegistry;
@@ -215,10 +215,8 @@ public class VisibilityService {
                 profile.setSummary(newValue);
             }
             case SELF_SKILLS -> {
-                // For self_skills, value should be JSON array of {skillId, selfScore}
-                // Delegate to SkillProfileService.upsertSelfSkillsFromJson
-                oldValue = "[]"; // placeholder, actual old skills fetched from DB
-                skillProfileService.upsertSelfSkillsFromJson(userId, newValue);
+                oldValue = "[]";
+                assessmentServiceClient.upsertSelfSkillsFromJson(userId, newValue);
                 profileRepo.save(profile);
                 return StaffEditSelfDeclaredResponse.builder()
                         .userId(userId)

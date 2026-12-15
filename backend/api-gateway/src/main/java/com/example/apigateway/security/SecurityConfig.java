@@ -91,6 +91,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/jobs", "/api/v1/jobs/**", "/jobs", "/jobs/**",
                                 "/api/v1/skills", "/api/v1/skills/**",
+                                "/api/v1/skill-catalog", "/api/v1/skill-catalog/**",
                                 "/api/v1/candidates", "/api/v1/candidates/**",
                                 "/api/v1/candidate-directory/**",
                                 "/api/v1/learning/target-positions", "/api/v1/learning/target-positions/**",

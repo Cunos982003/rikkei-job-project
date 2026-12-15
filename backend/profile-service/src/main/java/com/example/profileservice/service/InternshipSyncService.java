@@ -1,14 +1,13 @@
 package com.example.profileservice.service;
 
+import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.client.ExternalMockClient;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.ExternalRecord;
 import com.example.profileservice.entity.ManualOverride;
-import com.example.profileservice.entity.SkillMapping;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.ExternalRecordRepository;
 import com.example.profileservice.repository.ManualOverrideRepository;
-import com.example.profileservice.repository.SkillMappingRepository;
 import com.example.profileservice.skill.application.dto.ExternalRecordDto;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,9 +38,8 @@ public class InternshipSyncService {
     private final JdbcTemplate jdbc;
     private final ExternalRecordRepository externalRecordRepo;
     private final CandidateProfileRepository candidateProfileRepo;
-    private final SkillMappingRepository skillMappingRepo;
     private final ExternalMockClient mockClient;
-    private final SkillRecomputeService skillRecomputeService;
+    private final AssessmentServiceClient assessmentServiceClient;
     private final ObjectMapper objectMapper;
 
     @Autowired(required = false)
@@ -177,7 +175,7 @@ public class InternshipSyncService {
         }
 
         if (recomputeSkills && !evidence.isEmpty()) {
-            skillRecomputeService.recomputeSkills(userId, evidence);
+            assessmentServiceClient.recomputeSkills(userId, evidence);
         }
     }
 
@@ -285,23 +283,7 @@ public class InternshipSyncService {
     }
 
     private String loadMentorComment(UUID userId, String batchId) {
-        try {
-            if (batchId != null && !batchId.isBlank()) {
-                List<String> byBatch = jdbc.queryForList(
-                        "SELECT overall_comment FROM evaluations WHERE user_id = ? AND context = 'INTERNSHIP' AND status = 'SUBMITTED' AND batch_id = ? AND overall_comment IS NOT NULL AND TRIM(overall_comment) <> '' ORDER BY submitted_at DESC NULLS LAST, updated_at DESC LIMIT 1",
-                        String.class, userId, batchId);
-                if (!byBatch.isEmpty()) {
-                    return byBatch.get(0);
-                }
-            }
-            List<String> latest = jdbc.queryForList(
-                    "SELECT overall_comment FROM evaluations WHERE user_id = ? AND context = 'INTERNSHIP' AND status = 'SUBMITTED' AND overall_comment IS NOT NULL AND TRIM(overall_comment) <> '' ORDER BY submitted_at DESC NULLS LAST, updated_at DESC LIMIT 1",
-                    String.class, userId);
-            return latest.isEmpty() ? null : latest.get(0);
-        } catch (Exception ex) {
-            log.debug("Could not load DG-01 mentor comment for userId={}: {}", userId, ex.getMessage());
-            return null;
-        }
+        return assessmentServiceClient.getLatestMentorComment(userId, batchId);
     }
 
     private static List<Map<String, Object>> buildWeeklyTasks(LocalDate startDate, List<Map<String, Object>> tasks) {
@@ -417,15 +399,7 @@ public class InternshipSyncService {
     }
 
     private List<String> loadDistinctPmSourceCodes() {
-        List<SkillMapping> mappings = skillMappingRepo.findBySource("PM");
-        if (mappings == null || mappings.isEmpty()) {
-            return List.of();
-        }
-        return mappings.stream()
-                .map(SkillMapping::getSourceCode)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
+        return assessmentServiceClient.getPmSourceCodes();
     }
 
     private UUID upsertInternship(UUID userId, JsonNode row, String batchId, LocalDate startDate, LocalDate endDate) {

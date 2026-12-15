@@ -5,20 +5,16 @@ import com.example.profileservice.dto.CVDto;
 import com.example.profileservice.dto.PortfolioProjectDto;
 import com.example.profileservice.dto.PublishRequest;
 import com.example.profileservice.dto.ReviewHistoryItemDto;
-import com.example.profileservice.dto.SelfSkillDto;
 import com.example.profileservice.dto.UpdateProfileRequest;
 import com.example.profileservice.entity.CV;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.SectionType;
 import com.example.profileservice.exception.ResourceNotFoundException;
 import org.springframework.security.access.AccessDeniedException;
-import com.example.profileservice.dto.MentorEvaluationDto;
 import com.example.profileservice.service.CVService;
-import com.example.profileservice.service.MentorEvaluationService;
 import com.example.profileservice.service.MinioFileUploadService;
 import com.example.profileservice.service.PortfolioService;
 import com.example.profileservice.service.ProfileCommandService;
-import com.example.profileservice.service.SkillProfileService;
 import com.example.profileservice.service.VisibilityService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -47,13 +43,11 @@ import java.util.stream.Collectors;
 public class ProfileController {
 
     private final ProfileCommandService profileCommandService;
-    private final SkillProfileService skillProfileService;
     private final VisibilityService visibilityService;
     private final PortfolioService portfolioService;
     private final CVService cvService;
     private final MinioFileUploadService minioFileUploadService;
     private final com.example.profileservice.service.DataSyncService dataSyncService;
-    private final MentorEvaluationService mentorEvaluationService;
 
     private UUID resolveUserId(Object headerUserId) {
         if (headerUserId instanceof UUID uuid) {
@@ -99,19 +93,6 @@ public class ProfileController {
         }
         CandidateProfile updated = profileCommandService.updateProfile(effectiveUserId, update);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật hồ sơ thành công", updated));
-    }
-
-    @PutMapping("/me/self-skills")
-    public ResponseEntity<ApiResponse<Void>> upsertSelfSkills(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
-            @RequestBody List<@Valid SelfSkillDto> skills) {
-        UUID effectiveUserId = resolveUserId(userId);
-        if (effectiveUserId == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
-        }
-        skillProfileService.upsertSelfSkills(effectiveUserId, skills);
-        return ResponseEntity.ok(ApiResponse.success("Cập nhật kỹ năng tự khai thành công", null));
     }
 
     @PostMapping("/me/publish")
@@ -276,47 +257,6 @@ public class ProfileController {
         }
         portfolioService.reorderMedia(effectiveUserId, projectId, request.getMediaIds());
         return ResponseEntity.ok(ApiResponse.success("Sắp xếp lại ảnh portfolio thành công", null));
-    }
-
-    @GetMapping("/{userId}/evaluations")
-    public ResponseEntity<ApiResponse<List<MentorEvaluationDto.EvaluationDetailResponse>>> getCandidateEvaluations(
-            @PathVariable UUID userId,
-            @RequestHeader(value = "X-User-Id", required = false) Object requesterIdHeader,
-            @RequestHeader(value = "X-User-Role", required = false) String requesterRoleHeader) {
-        UUID requesterId = resolveUserId(requesterIdHeader);
-        String requesterRole = resolveUserRole(requesterRoleHeader);
-        List<MentorEvaluationDto.EvaluationDetailResponse> evaluations =
-                mentorEvaluationService.getProfileEvaluations(userId, requesterId, requesterRole);
-        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đánh giá thành công", evaluations));
-    }
-
-    @GetMapping("/me/evaluations")
-    public ResponseEntity<ApiResponse<List<MentorEvaluationDto.EvaluationDetailResponse>>> getMyEvaluations(
-            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
-            @RequestHeader(value = "X-User-Role", required = false) String roleHeader) {
-        UUID effectiveUserId = resolveUserId(userIdHeader);
-        if (effectiveUserId == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
-        }
-        String role = resolveUserRole(roleHeader);
-        List<MentorEvaluationDto.EvaluationDetailResponse> evaluations =
-                mentorEvaluationService.getProfileEvaluations(effectiveUserId, effectiveUserId, role);
-        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đánh giá thành công", evaluations));
-    }
-
-    private String resolveUserRole(String roleHeader) {
-        if (roleHeader != null && !roleHeader.isBlank()) {
-            return roleHeader.trim();
-        }
-        var auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getAuthorities() != null) {
-            return auth.getAuthorities().stream()
-                    .map(a -> a.getAuthority())
-                    .findFirst()
-                    .orElse("");
-        }
-        return "";
     }
 
     // ========== CV Endpoints (HS-04) ==========

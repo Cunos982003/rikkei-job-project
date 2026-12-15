@@ -1,5 +1,6 @@
 package com.example.profileservice.service;
 
+import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.client.ExternalMockClient;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.ExternalRecord;
@@ -35,7 +36,7 @@ public class DataSyncService {
     private final ManualOverrideRepository manualOverrideRepo;
     private final SyncRunRepository syncRunRepo;
     private final CandidateProfileRepository candidateProfileRepo;
-    private final SkillRecomputeService skillRecomputeService;
+    private final AssessmentServiceClient assessmentServiceClient;
     private final ObjectMapper objectMapper;
     private InternshipSyncService internshipSyncService;
 
@@ -92,7 +93,7 @@ public class DataSyncService {
             // Tự động tính toán lại điểm kỹ năng (HS-01)
             if (!dtosToRecompute.isEmpty()) {
                 try {
-                    skillRecomputeService.recomputeSkills(userId, dtosToRecompute);
+                    assessmentServiceClient.recomputeSkills(userId, dtosToRecompute);
                     log.info("Successfully recomputed skills for candidate {}", userId);
                 } catch (Exception ex) {
                     log.error("Failed to recompute skills for candidate {}: {}", userId, ex.getMessage(), ex);
@@ -269,7 +270,7 @@ public class DataSyncService {
                 }
             }
             if (!dtos.isEmpty()) {
-                skillRecomputeService.recomputeSkills(userId, dtos);
+                assessmentServiceClient.recomputeSkills(userId, dtos);
             }
         } catch (Exception e) {
             log.warn("Error recomputing skills after override for user {}: {}", userId, e.getMessage());

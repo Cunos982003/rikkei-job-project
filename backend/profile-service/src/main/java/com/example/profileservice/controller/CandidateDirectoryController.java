@@ -1,20 +1,16 @@
 package com.example.profileservice.controller;
 
+import com.example.profileservice.client.AssessmentServiceClient;
+import com.example.profileservice.client.AssessmentServiceClient.SkillScoreSummaryItem;
+import com.example.profileservice.client.AssessmentServiceClient.UserAssessmentSummary;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.common.api.PageData;
 import com.example.profileservice.common.domain.Level;
 import com.example.profileservice.common.domain.Visibility;
-import com.example.profileservice.entity.CandidateCompositeScore;
 import com.example.profileservice.entity.CandidateProfile;
-import com.example.profileservice.entity.Skill;
-import com.example.profileservice.entity.SkillScore;
-import com.example.profileservice.repository.CandidateCompositeScoreRepository;
 import com.example.profileservice.repository.CandidateProfileRepository;
-import com.example.profileservice.repository.SkillRepository;
-import com.example.profileservice.repository.SkillScoreRepository;
 import com.example.profileservice.service.ContactAccessService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -33,8 +29,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -42,20 +36,13 @@ import java.util.stream.Collectors;
 public class CandidateDirectoryController {
 
     private final CandidateProfileRepository profileRepository;
-    private final SkillScoreRepository skillScoreRepository;
-    private final SkillRepository skillRepository;
+    private final AssessmentServiceClient assessmentServiceClient;
     private final ContactAccessService contactAccessService;
-    private CandidateCompositeScoreRepository compositeScoreRepository;
-
-    @Autowired(required = false)
-    public void setCompositeScoreRepository(CandidateCompositeScoreRepository compositeScoreRepository) {
-        this.compositeScoreRepository = compositeScoreRepository;
-    }
 
     @GetMapping("/candidate-directory/skills")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listSkills() {
-        List<Map<String, Object>> result = skillRepository.findAll().stream()
-                .sorted(Comparator.comparing(Skill::getName, String.CASE_INSENSITIVE_ORDER))
+        List<Map<String, Object>> result = assessmentServiceClient.getSkillCatalog().stream()
+                .sorted(Comparator.comparing(s -> s.getName() != null ? s.getName() : "", String.CASE_INSENSITIVE_ORDER))
                 .map(skill -> {
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("id", skill.getId());
@@ -79,9 +66,6 @@ public class CandidateDirectoryController {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 200);
 
-        Map<UUID, Skill> skillById = skillRepository.findAll().stream()
-                .collect(Collectors.toMap(Skill::getId, Function.identity(), (a, b) -> a));
-
         List<CandidateProfile> allProfiles = profileRepository.findAll().stream()
                 .filter(p -> p.getVisibility() == Visibility.PUBLIC
                         || p.getVisibility() == Visibility.RECRUITER)
@@ -94,11 +78,14 @@ public class CandidateDirectoryController {
         int total = allProfiles.size();
         int fromIndex = Math.min(safePage * safeSize, total);
         int toIndex = Math.min(fromIndex + safeSize, total);
+        List<CandidateProfile> pageProfiles = allProfiles.subList(fromIndex, toIndex);
+        Map<UUID, UserAssessmentSummary> assessments = assessmentServiceClient.getBatchUserAssessments(
+                pageProfiles.stream().map(CandidateProfile::getUserId).toList());
 
         List<Map<String, Object>> items = new ArrayList<>();
-        for (CandidateProfile profile : allProfiles.subList(fromIndex, toIndex)) {
+        for (CandidateProfile profile : pageProfiles) {
             boolean canSee = canSeeContactForProfile(requesterId, role, companyId, profile);
-            items.add(toCandidatePayload(profile, skillById, canSee));
+            items.add(toCandidatePayload(profile, assessments.get(profile.getUserId()), canSee));
         }
 
         Page<Map<String, Object>> pageResult = new PageImpl<>(items, PageRequest.of(safePage, safeSize), total);
@@ -115,12 +102,13 @@ public class CandidateDirectoryController {
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.NOT_FOUND, "Không tìm thấy ứng viên"));
 
-        Map<UUID, Skill> skillById = skillRepository.findAll().stream()
-                .collect(Collectors.toMap(Skill::getId, Function.identity(), (a, b) -> a));
+        UserAssessmentSummary summary = assessmentServiceClient
+                .getBatchUserAssessments(List.of(userId))
+                .get(userId);
 
         boolean canSee = canSeeContactForProfile(requesterId, role, companyId, profile);
         return ResponseEntity
-                .ok(ApiResponse.success("Lấy thông tin ứng viên thành công", toCandidatePayload(profile, skillById, canSee)));
+                .ok(ApiResponse.success("Lấy thông tin ứng viên thành công", toCandidatePayload(profile, summary, canSee)));
     }
 
     private boolean canSeeContactForProfile(UUID requesterId, String role, UUID companyId, CandidateProfile profile) {
@@ -156,37 +144,24 @@ public class CandidateDirectoryController {
         return field != null && field.toLowerCase().contains(kw);
     }
 
-    private Map<String, Object> toCandidatePayload(CandidateProfile profile, Map<UUID, Skill> skillById, boolean canSeeContact) {
-        List<SkillScore> scores = skillScoreRepository.findByUserId(profile.getUserId());
-        List<Map<String, Object>> skills = new ArrayList<>(scores.size());
-        double totalScore = 0;
-        int scoredCount = 0;
+    private Map<String, Object> toCandidatePayload(CandidateProfile profile, UserAssessmentSummary summary, boolean canSeeContact) {
+        List<SkillScoreSummaryItem> scoreItems = summary != null && summary.skills() != null
+                ? summary.skills()
+                : List.of();
+        List<Map<String, Object>> skills = new ArrayList<>(scoreItems.size());
 
-        for (SkillScore score : scores) {
-            Skill skill = skillById.get(score.getSkillId());
-            if (skill == null)
-                continue;
-            Short effectiveScore = score.getVerifiedScore() != null ? score.getVerifiedScore() : score.getSelfScore();
+        for (SkillScoreSummaryItem item : scoreItems) {
+            Short effectiveScore = item.verifiedScore() != null ? item.verifiedScore() : item.selfScore();
             int numericScore = effectiveScore != null ? effectiveScore.intValue() : 0;
-            if (effectiveScore != null) {
-                totalScore += numericScore;
-                scoredCount++;
-            }
             Map<String, Object> skillItem = new LinkedHashMap<>();
-            skillItem.put("name", skill.getName());
+            skillItem.put("name", item.name());
             skillItem.put("score", numericScore);
-            skillItem.put("level", score.getLevel());
-            skillItem.put("verified", score.getVerifiedScore() != null);
+            skillItem.put("level", item.level());
+            skillItem.put("verified", item.verifiedScore() != null);
             skills.add(skillItem);
         }
 
-        int overallScore = scoredCount > 0 ? (int) Math.round(totalScore / scoredCount) : 0;
-        if (compositeScoreRepository != null) {
-            CandidateCompositeScore composite = compositeScoreRepository.findById(profile.getUserId()).orElse(null);
-            if (composite != null && composite.getOverallScore() != null) {
-                overallScore = composite.getOverallScore();
-            }
-        }
+        int overallScore = summary != null ? summary.overallScore() : 0;
 
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", profile.getUserId());

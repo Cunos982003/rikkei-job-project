@@ -59,6 +59,7 @@ app:
     service-token: ${INTERNAL_SERVICE_TOKEN:}
   integrations:
     notification-service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
+    assessment-service-url: ${ASSESSMENT_SERVICE_URL:http://localhost:8084}
   sync:
     nightly-cron: ${APP_SYNC_NIGHTLY_CRON:0 0 1 * * ?}
     nightly-enabled: ${APP_SYNC_NIGHTLY_ENABLED:true}

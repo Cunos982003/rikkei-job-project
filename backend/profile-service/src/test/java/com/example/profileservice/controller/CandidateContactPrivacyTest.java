@@ -1,14 +1,13 @@
 package com.example.profileservice.controller;
 
+import com.example.profileservice.client.AssessmentServiceClient;
+import com.example.profileservice.client.AssessmentServiceClient.SkillScoreSummaryItem;
+import com.example.profileservice.client.AssessmentServiceClient.UserAssessmentSummary;
 import com.example.profileservice.common.domain.Visibility;
 import com.example.profileservice.dto.ContactRequestDto;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.ContactRequest;
-import com.example.profileservice.entity.Skill;
-import com.example.profileservice.entity.SkillScore;
 import com.example.profileservice.repository.CandidateProfileRepository;
-import com.example.profileservice.repository.SkillRepository;
-import com.example.profileservice.repository.SkillScoreRepository;
 import com.example.profileservice.service.ContactAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -42,8 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CandidateContactPrivacyTest {
 
     private CandidateProfileRepository profileRepository;
-    private SkillScoreRepository skillScoreRepository;
-    private SkillRepository skillRepository;
+    private AssessmentServiceClient assessmentServiceClient;
     private ContactAccessService contactAccessService;
 
     private MockMvc candidateDirMvc;
@@ -59,12 +57,11 @@ class CandidateContactPrivacyTest {
     @BeforeEach
     void setUp() {
         profileRepository = mock(CandidateProfileRepository.class);
-        skillScoreRepository = mock(SkillScoreRepository.class);
-        skillRepository = mock(SkillRepository.class);
+        assessmentServiceClient = mock(AssessmentServiceClient.class);
         contactAccessService = mock(ContactAccessService.class);
 
         CandidateDirectoryController directoryController = new CandidateDirectoryController(
-                profileRepository, skillScoreRepository, skillRepository, contactAccessService);
+                profileRepository, assessmentServiceClient, contactAccessService);
         candidateDirMvc = MockMvcBuilders.standaloneSetup(directoryController).build();
 
         ContactController contactController = new ContactController(contactAccessService);
@@ -81,24 +78,16 @@ class CandidateContactPrivacyTest {
                 .createdAt(OffsetDateTime.now())
                 .build();
 
-        Skill skill = Skill.builder()
-                .id(skillId)
-                .code("JAVA")
-                .name("Java")
-                .group("Backend")
-                .build();
-
-        SkillScore score = SkillScore.builder()
-                .userId(candidateId)
-                .skillId(skillId)
-                .selfScore((short) 80)
-                .verifiedScore((short) 85)
-                .build();
-
         when(profileRepository.findAll()).thenReturn(List.of(profile));
         when(profileRepository.findByUserId(candidateId)).thenReturn(Optional.of(profile));
-        when(skillRepository.findAll()).thenReturn(List.of(skill));
-        when(skillScoreRepository.findByUserId(candidateId)).thenReturn(List.of(score));
+        UserAssessmentSummary summary = new UserAssessmentSummary(
+                candidateId,
+                85,
+                "Nâng cao",
+                List.of(new SkillScoreSummaryItem(skillId, "JAVA", "Java", (short) 85, (short) 80, "Nâng cao"))
+        );
+        when(assessmentServiceClient.getBatchUserAssessments(org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(Map.of(candidateId, summary));
     }
 
     @Test

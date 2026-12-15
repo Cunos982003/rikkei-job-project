@@ -12,12 +12,12 @@
 - [x] Chạy `assessment-service` Gradle test xác nhận Phase 1 xanh
 
 ## Giai đoạn 2: Schema `assessment_db` & Script di chuyển dữ liệu
-- [ ] Tạo Flyway migration `V1__init_assessment_schema.sql` trong `assessment-service` cho toàn bộ bảng:
-  - `skills`, `skill_mappings`, `skill_evidences`, `skill_scores`, `score_weights`, `skill_score_adjustments`
-  - `badges`, `badge_rules`, `candidate_badges`
-  - `evaluation_templates`, `evaluation_criteria`, `evaluations`, `evaluation_scores`, `mentor_evaluation_tasks`
+- [x] Tạo Flyway migration `V1__init_assessment_schema.sql` trong `assessment-service` cho toàn bộ bảng (`V1`–`V6`):
+  - `skills`, `skill_mappings`, `skill_evidences`, `skill_scores`, `score_weights`, `score_adjustments`, `candidate_composite_scores`
+  - `badge_rules`, `profile_badges`
+  - `evaluation_templates`, `evaluation_criteria`, `evaluations`, `evaluation_scores`
   - `change_logs`
-- [ ] Tạo script SQL/shell di chuyển dữ liệu hiện có từ `profile_db` → `assessment_db` để chạy trên VPS khi deploy
+- [x] Tạo script SQL/shell di chuyển dữ liệu hiện có từ `profile_db` → `assessment_db` để chạy trên VPS khi deploy (`scripts/migrate-profile-to-assessment-db.sh`)
 
 ## Giai đoạn 3: Di chuyển Domain, Repository, Service & Controller sang `assessment-service`
 - [x] Di chuyển entities, domain value objects (`Score`, `Level`, `SourceType`), repositories
@@ -30,18 +30,18 @@
 - [x] Di chuyển & chạy pass toàn bộ unit/controller tests sang `assessment-service`
 
 ## Giai đoạn 4: Cập nhật API Gateway & Các service gọi chéo
-- [ ] Cập nhật `backend/api-gateway/src/main/resources/application.yaml` trỏ các route `/api/v1/skills/**`, `/api/v1/profiles/*/skills`, `/api/v1/profiles/me/skills`, `/api/v1/evaluations/**`, `/api/v1/competency/**`, `/api/v1/admin/skills/**`, `/api/v1/admin/badges/**`, `/api/v1/admin/score-weights/**`, `/api/v1/admin/evaluation-templates/**`, `/api/v1/admin/evidences/**`, `/api/v1/admin/change-logs/**` sang `assessment-service`
-- [ ] Cập nhật `profile-service` (`InternshipSyncService`, `CandidateDirectoryController`, `StaffProfileController`, `InternalCvDraftController`, `PublicCV`) gọi sang `assessment-service` thay vì query DB trực tiếp
-- [ ] Cập nhật caller các service khác: `job-service` (`RestSkillCatalogClient`), `learning-service` (`ProfileServiceClient`), `ai_career_service`, `evidence-service` (`ProfileServiceClient`)
-- [ ] Chạy pass toàn bộ Gradle test của các service bị chạm
+- [x] Cập nhật `backend/api-gateway/src/main/resources/application.yaml` trỏ các route `/api/v1/skills/**`, `/api/v1/profiles/*/skills`, `/api/v1/profiles/me/skills`, `/api/v1/evaluations/**`, `/api/v1/competency/**`, `/api/v1/admin/skills/**`, `/api/v1/admin/badges/**`, `/api/v1/admin/score-weights/**`, `/api/v1/admin/evaluation-templates/**`, `/api/v1/admin/evidences/**`, `/api/v1/admin/change-logs/**` sang `assessment-service`
+- [x] Cập nhật `profile-service` (`InternshipSyncService`, `CandidateDirectoryController`, `StaffProfileController`, `InternalCvDraftController`, `PublicCV`) gọi sang `assessment-service` thay vì query DB trực tiếp
+- [x] Cập nhật caller các service khác: `job-service` (`RestSkillCatalogClient`), `learning-service` (`ProfileServiceClient`), `ai_career_service`, `evidence-service` (`ProfileServiceClient`)
+- [x] Chạy pass toàn bộ Gradle test của các service bị chạm
 
 ## Giai đoạn 5: Dọn code/bảng cũ trên `profile-service` & Verify tổng thể
-- [ ] Xóa các controller/service/entity đã chuyển khỏi `profile-service` (giữ nguyên các phần thuần hồ sơ: Profile, Education, Certificate, Portfolio, Internship, Contact, File, Visibility)
-- [ ] Tạo Flyway migration mới ở `profile-service` (`DROP TABLE IF EXISTS ...`) sau khi dữ liệu đã chuyển sang `assessment_db` ổn định
-- [ ] Chạy full CI verification (`gradle test` tất cả service liên quan + `tsc` + `oxlint` + `graphify update .`)
+- [x] Xóa các controller/service/entity đã chuyển khỏi `profile-service` (giữ nguyên các phần thuần hồ sơ: Profile, Education, Certificate, Portfolio, Internship, Contact, File, Visibility)
+- [x] Tạo Flyway migration mới ở `profile-service` (`DROP TABLE IF EXISTS ...`) sau khi dữ liệu đã chuyển sang `assessment_db` ổn định
+- [x] Chạy full CI verification (`gradle test` tất cả service liên quan + `tsc` + `oxlint` + `graphify update .`)
 
 ## Giai đoạn 6: Rà soát, kiểm tra lỗi & rủi ro tiềm ẩn
-- [ ] Rà soát chéo toàn bộ API Gateway routes, JWT / `X-Internal-Service-Token`, và các caller liên service (`profile-service`, `job-service`, `learning-service`, `ai_career_service`, `evidence-service`)
-- [ ] Kiểm tra dữ liệu đối soát `profile_db` ↔ `assessment_db` (không sót bảng/cột/constraint, Flyway checksums sạch)
-- [ ] Kiểm tra hành vi fallback/timeout/rollback khi một trong các service tạm gián đoạn
-- [ ] Tổng hợp danh sách rủi ro còn lại (nếu có) và xác nhận sẵn sàng deploy production
+- [x] Rà soát chéo toàn bộ API Gateway routes, JWT / `X-Internal-Service-Token`, và các caller liên service (`profile-service`, `job-service`, `learning-service`, `ai_career_service`, `evidence-service`)
+- [x] Kiểm tra dữ liệu đối soát `profile_db` ↔ `assessment_db` (không sót bảng/cột/constraint, Flyway checksums sạch)
+- [x] Kiểm tra hành vi fallback/timeout/rollback khi một trong các service tạm gián đoạn
+- [x] Tổng hợp danh sách rủi ro còn lại (nếu có) và xác nhận sẵn sàng deploy production

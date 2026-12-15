@@ -1,0 +1,233 @@
+package com.example.assessmentservice.controller;
+
+import com.example.assessmentservice.common.ApiResponse;
+import com.example.assessmentservice.common.domain.Level;
+import com.example.assessmentservice.dto.SkillProfileResponse;
+import com.example.assessmentservice.entity.CandidateCompositeScore;
+import com.example.assessmentservice.entity.Skill;
+import com.example.assessmentservice.entity.SkillEvidence;
+import com.example.assessmentservice.entity.SkillMapping;
+import com.example.assessmentservice.entity.SkillScore;
+import com.example.assessmentservice.repository.CandidateCompositeScoreRepository;
+import com.example.assessmentservice.repository.SkillEvidenceRepository;
+import com.example.assessmentservice.repository.SkillMappingRepository;
+import com.example.assessmentservice.repository.SkillRepository;
+import com.example.assessmentservice.repository.SkillScoreRepository;
+import com.example.assessmentservice.service.SkillProfileMapper;
+import com.example.assessmentservice.service.SkillProfileService;
+import com.example.assessmentservice.service.SkillRecomputeService;
+import com.example.assessmentservice.skill.application.dto.ExternalRecordDto;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@RestController
+@RequestMapping("/api/v1/profiles/internal")
+@RequiredArgsConstructor
+public class InternalAssessmentController {
+
+    private final SkillRecomputeService skillRecomputeService;
+    private final SkillProfileService skillProfileService;
+    private final SkillRepository skillRepo;
+    private final SkillMappingRepository mappingRepo;
+    private final SkillScoreRepository scoreRepo;
+    private final SkillEvidenceRepository evidenceRepo;
+    private final CandidateCompositeScoreRepository compositeScoreRepo;
+    private final SkillProfileMapper mapper;
+    private final JdbcTemplate jdbcTemplate;
+
+    @Value("${app.internal.service-token:}")
+    private String internalServiceToken;
+
+    public record SkillScoreSummaryItem(
+            UUID skillId,
+            String code,
+            String name,
+            Short verifiedScore,
+            Short selfScore,
+            String level
+    ) {}
+
+    public record UserAssessmentSummary(
+            UUID userId,
+            int overallScore,
+            String level,
+            List<SkillScoreSummaryItem> skills
+    ) {}
+
+    @GetMapping("/pm-source-codes")
+    public ResponseEntity<ApiResponse<List<String>>> getPmSourceCodes(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken) {
+        if (!isAuthorized(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        List<String> codes = mappingRepo.findBySource("PM").stream()
+                .map(SkillMapping::getSourceCode)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách PM source codes thành công", codes));
+    }
+
+    @PutMapping("/{userId}/self-skills-json")
+    public ResponseEntity<ApiResponse<Void>> upsertSelfSkillsFromJson(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @PathVariable UUID userId,
+            @RequestBody(required = false) String rawJson) {
+        if (!isAuthorized(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        skillProfileService.upsertSelfSkillsFromJson(userId, rawJson);
+        return ResponseEntity.ok(ApiResponse.success("Đã cập nhật kỹ năng tự khai", null));
+    }
+
+    @GetMapping("/{userId}/latest-mentor-comment")
+    public ResponseEntity<ApiResponse<String>> getLatestMentorComment(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @PathVariable UUID userId,
+            @RequestParam(required = false) String batchId) {
+        if (!isAuthorized(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        String comment = null;
+        if (batchId != null && !batchId.isBlank()) {
+            List<String> byBatch = jdbcTemplate.queryForList(
+                    "SELECT overall_comment FROM evaluations WHERE user_id = ? AND context = 'INTERNSHIP' AND status = 'SUBMITTED' AND batch_id = ? AND overall_comment IS NOT NULL AND TRIM(overall_comment) <> '' ORDER BY submitted_at DESC NULLS LAST, updated_at DESC LIMIT 1",
+                    String.class, userId, batchId.trim());
+            if (!byBatch.isEmpty()) {
+                comment = byBatch.get(0);
+            }
+        }
+        if (comment == null) {
+            List<String> latest = jdbcTemplate.queryForList(
+                    "SELECT overall_comment FROM evaluations WHERE user_id = ? AND context = 'INTERNSHIP' AND status = 'SUBMITTED' AND overall_comment IS NOT NULL AND TRIM(overall_comment) <> '' ORDER BY submitted_at DESC NULLS LAST, updated_at DESC LIMIT 1",
+                    String.class, userId);
+            if (!latest.isEmpty()) {
+                comment = latest.get(0);
+            }
+        }
+        return ResponseEntity.ok(ApiResponse.success("OK", comment));
+    }
+
+    @PostMapping("/{userId}/recompute")
+    public ResponseEntity<ApiResponse<Void>> recomputeUserSkills(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @PathVariable UUID userId,
+            @RequestBody(required = false) List<ExternalRecordDto> records) {
+        if (!isAuthorized(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        skillRecomputeService.recomputeSkills(userId, records != null ? records : List.of());
+        return ResponseEntity.ok(ApiResponse.success("Đã tính toán lại điểm kỹ năng", null));
+    }
+
+    @GetMapping("/{userId}/skills")
+    public ResponseEntity<ApiResponse<List<SkillProfileResponse>>> getUserSkillsInternal(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @PathVariable UUID userId) {
+        if (!isAuthorized(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        Map<UUID, Skill> skillMap = skillRepo.findAll().stream()
+                .collect(Collectors.toMap(Skill::getId, Function.identity(), (a, b) -> a));
+        List<SkillScore> scores = scoreRepo.findByUserId(userId);
+        List<SkillProfileResponse> result = scores.stream()
+                .map(score -> {
+                    Skill skill = skillMap.get(score.getSkillId());
+                    if (skill == null) {
+                        return null;
+                    }
+                    List<SkillEvidence> evidences = evidenceRepo.findByUserIdAndSkillId(userId, skill.getId());
+                    return mapper.toDto(skill, score, evidences);
+                })
+                .filter(Objects::nonNull)
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success("Lấy kỹ năng ứng viên thành công", result));
+    }
+
+    @PostMapping("/skills/batch")
+    public ResponseEntity<ApiResponse<Map<UUID, UserAssessmentSummary>>> getBatchUserAssessments(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @RequestBody(required = false) List<UUID> userIds) {
+        if (!isAuthorized(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        if (userIds == null || userIds.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.success("Lấy dữ liệu đánh giá thành công", Map.of()));
+        }
+
+        List<UUID> distinctIds = userIds.stream().filter(Objects::nonNull).distinct().limit(200).toList();
+        Map<UUID, Skill> skillMap = skillRepo.findAll().stream()
+                .collect(Collectors.toMap(Skill::getId, Function.identity(), (a, b) -> a));
+        Map<UUID, List<SkillScore>> scoresByUser = scoreRepo.findByUserIdIn(distinctIds).stream()
+                .collect(Collectors.groupingBy(SkillScore::getUserId));
+        Map<UUID, CandidateCompositeScore> compositeByUser = compositeScoreRepo.findByUserIdIn(distinctIds).stream()
+                .collect(Collectors.toMap(CandidateCompositeScore::getUserId, Function.identity(), (a, b) -> a));
+
+        Map<UUID, UserAssessmentSummary> response = new LinkedHashMap<>();
+        for (UUID uid : distinctIds) {
+            List<SkillScore> userScores = scoresByUser.getOrDefault(uid, List.of());
+            List<SkillScoreSummaryItem> skillItems = new ArrayList<>(userScores.size());
+            double totalScore = 0;
+            int scoredCount = 0;
+
+            for (SkillScore ss : userScores) {
+                Skill skill = skillMap.get(ss.getSkillId());
+                if (skill == null) {
+                    continue;
+                }
+                Short eff = ss.getVerifiedScore() != null ? ss.getVerifiedScore() : ss.getSelfScore();
+                if (eff != null) {
+                    totalScore += eff.intValue();
+                    scoredCount++;
+                }
+                skillItems.add(new SkillScoreSummaryItem(
+                        skill.getId(),
+                        skill.getCode(),
+                        skill.getName(),
+                        ss.getVerifiedScore(),
+                        ss.getSelfScore(),
+                        ss.getLevel() != null ? ss.getLevel().label() : null
+                ));
+            }
+
+            int overall = scoredCount > 0 ? (int) Math.round(totalScore / scoredCount) : 0;
+            CandidateCompositeScore composite = compositeByUser.get(uid);
+            if (composite != null && composite.getOverallScore() != null) {
+                overall = composite.getOverallScore();
+            }
+            String level = (composite != null && composite.getLevel() != null)
+                    ? composite.getLevel()
+                    : Level.fromScore((short) overall).name();
+
+            response.put(uid, new UserAssessmentSummary(uid, overall, level, skillItems));
+        }
+
+        return ResponseEntity.ok(ApiResponse.success("Lấy dữ liệu đánh giá thành công", response));
+    }
+
+    private boolean isAuthorized(String providedToken) {
+        if (internalServiceToken == null || internalServiceToken.isBlank()) {
+            return true;
+        }
+        return providedToken != null && !providedToken.isBlank() && MessageDigest.isEqual(
+                providedToken.trim().getBytes(StandardCharsets.UTF_8),
+                internalServiceToken.trim().getBytes(StandardCharsets.UTF_8)
+        );
+    }
+}
