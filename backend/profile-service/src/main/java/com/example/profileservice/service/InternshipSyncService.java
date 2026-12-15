@@ -3,15 +3,19 @@ package com.example.profileservice.service;
 import com.example.profileservice.client.ExternalMockClient;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.ExternalRecord;
+import com.example.profileservice.entity.ManualOverride;
 import com.example.profileservice.entity.SkillMapping;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.ExternalRecordRepository;
+import com.example.profileservice.repository.ManualOverrideRepository;
 import com.example.profileservice.repository.SkillMappingRepository;
 import com.example.profileservice.skill.application.dto.ExternalRecordDto;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,33 +38,72 @@ public class InternshipSyncService {
     private final SkillRecomputeService skillRecomputeService;
     private final ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private ManualOverrideRepository manualOverrideRepo;
+
     @Transactional
     public void syncUserInternships(UUID userId) {
         if (userId == null) {
             return;
         }
-        List<ExternalRecord> pmRecords = externalRecordRepo.findByUserIdAndSource(userId, "PM");
         List<JsonNode> payloads = new ArrayList<>();
-        if (pmRecords != null && !pmRecords.isEmpty()) {
-            for (ExternalRecord record : pmRecords) {
-                if (record.getPayload() == null || record.getPayload().isBlank()) {
-                    continue;
+        CandidateProfile profile = candidateProfileRepo.findById(userId).orElse(null);
+        String email = profile != null ? profile.getEmail() : null;
+        String studentId = mockClient.resolveStudentId(userId, email);
+
+        JsonNode freshRecords = mockClient.getPmInternships(studentId);
+        if (freshRecords != null && freshRecords.isArray() && !freshRecords.isEmpty()) {
+            for (JsonNode item : freshRecords) {
+                String batchId = text(item, "batchId");
+                if (batchId == null || batchId.isBlank()) {
+                    batchId = "IOC";
                 }
+                String sourceKey = "PM_" + studentId + "_" + batchId;
+                ExternalRecord record = externalRecordRepo.findBySourceAndSourceKey("PM", sourceKey)
+                        .orElse(ExternalRecord.builder()
+                                .userId(userId)
+                                .source("PM")
+                                .sourceKey(sourceKey)
+                                .build());
+
+                ObjectNode payloadNode = item.isObject()
+                        ? ((ObjectNode) item).deepCopy()
+                        : objectMapper.createObjectNode();
+
+                if (record.getId() != null && manualOverrideRepo != null) {
+                    List<ManualOverride> overrides = manualOverrideRepo.findByRecordId(record.getId());
+                    for (ManualOverride ov : overrides) {
+                        try {
+                            payloadNode.put(ov.getField(), Double.parseDouble(ov.getValue()));
+                        } catch (NumberFormatException ignored) {
+                            payloadNode.put(ov.getField(), ov.getValue());
+                        }
+                    }
+                }
+
                 try {
-                    payloads.add(objectMapper.readTree(record.getPayload()));
+                    record.setPayload(objectMapper.writeValueAsString(payloadNode));
+                    record.setSyncedAt(OffsetDateTime.now());
+                    externalRecordRepo.save(record);
                 } catch (Exception ex) {
-                    log.warn("Failed to parse PM external_record payload id={} for user={}: {}",
-                            record.getId(), userId, ex.getMessage());
+                    log.warn("Failed to persist PM external_record for user={}, batch={}: {}",
+                            userId, batchId, ex.getMessage());
                 }
+                payloads.add(payloadNode);
             }
         } else {
-            CandidateProfile profile = candidateProfileRepo.findById(userId).orElse(null);
-            String email = profile != null ? profile.getEmail() : null;
-            String studentId = mockClient.resolveStudentId(userId, email);
-            JsonNode records = mockClient.getPmInternships(studentId);
-            if (records != null && records.isArray()) {
-                for (JsonNode item : records) {
-                    payloads.add(item);
+            List<ExternalRecord> pmRecords = externalRecordRepo.findByUserIdAndSource(userId, "PM");
+            if (pmRecords != null) {
+                for (ExternalRecord record : pmRecords) {
+                    if (record.getPayload() == null || record.getPayload().isBlank()) {
+                        continue;
+                    }
+                    try {
+                        payloads.add(objectMapper.readTree(record.getPayload()));
+                    } catch (Exception ex) {
+                        log.warn("Failed to parse PM external_record payload id={} for user={}: {}",
+                                record.getId(), userId, ex.getMessage());
+                    }
                 }
             }
         }

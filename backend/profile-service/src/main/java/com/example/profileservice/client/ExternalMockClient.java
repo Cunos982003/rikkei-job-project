@@ -51,15 +51,17 @@ public class ExternalMockClient {
             return KNOWN_UUID_TO_STUDENT.get(userId.toString());
         }
         if (email != null && email.contains("@")) {
-            String prefix = email.split("@")[0].toLowerCase();
+            String trimmed = email.trim().toLowerCase();
+            String prefix = trimmed.split("@")[0];
             if (prefix.startsWith("candidate")) {
                 try {
                     int num = Integer.parseInt(prefix.replace("candidate", ""));
                     return String.format("std-%03d", num);
                 } catch (NumberFormatException ignored) {}
             }
+            return trimmed;
         }
-        return "std-001";
+        return userId != null ? userId.toString() : "unknown";
     }
 
     public JsonNode getLmsResults(String studentId) {
