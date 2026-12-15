@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
@@ -14,9 +14,44 @@ import {
     Legend,
     ResponsiveContainer,
 } from "recharts";
-import { Download, Filter, Eye, FileText, UserCheck, Gift, Briefcase, Loader2, AlertCircle, RefreshCw } from "lucide-react";
-import { reportApi, type RecruitmentReport, type RecruitmentReportParams } from "../../api/endpoints/report.api";
+import {
+    Download,
+    Eye,
+    FileText,
+    UserCheck,
+    Gift,
+    Briefcase,
+    Loader2,
+    AlertCircle,
+    RefreshCw,
+    ArrowUpDown,
+    ArrowUp,
+    ArrowDown,
+    Search,
+    ChevronLeft,
+    ChevronRight,
+} from "lucide-react";
+import {
+    reportApi,
+    type CompanyStat,
+    type JobStat,
+    type RecruitmentReport,
+    type RecruitmentReportParams,
+} from "../../api/endpoints/report.api";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
+
+const PAGE_SIZE = 10;
+type SortDir = "asc" | "desc";
+type JobSortKey = "jobTitle" | "companyName" | "views" | "applications" | "interviews" | "offers" | "hires";
+type CompanySortKey = "companyName" | "views" | "applications" | "interviews" | "offers" | "hires";
+
+function compareValues(a: string | number | undefined, b: string | number | undefined, dir: SortDir): number {
+    const factor = dir === "asc" ? 1 : -1;
+    if (typeof a === "number" || typeof b === "number") {
+        return (Number(a ?? 0) - Number(b ?? 0)) * factor;
+    }
+    return String(a ?? "").localeCompare(String(b ?? ""), "vi") * factor;
+}
 
 const FUNNEL_META = [
     { label: "1. Lượt xem JD", color: "#3b82f6", hint: "Tổng lượt xem tin" },
@@ -64,6 +99,17 @@ export default function RecruitmentReportPage() {
     const [dateError, setDateError] = useState("");
     const [isExporting, setIsExporting] = useState(false);
 
+    const [jobSearch, setJobSearch] = useState("");
+    const [jobSort, setJobSort] = useState<{ key: JobSortKey; dir: SortDir }>({ key: "applications", dir: "desc" });
+    const [jobPage, setJobPage] = useState(1);
+
+    const [companySearch, setCompanySearch] = useState("");
+    const [companySort, setCompanySort] = useState<{ key: CompanySortKey; dir: SortDir }>({
+        key: "applications",
+        dir: "desc",
+    });
+    const [companyPage, setCompanyPage] = useState(1);
+
     const isInvalidRange = Boolean(filters.from && filters.to && filters.from > filters.to);
 
     const { data = EMPTY_REPORT, isLoading, isError, isFetching, refetch } = useQuery({
@@ -103,6 +149,27 @@ export default function RecruitmentReportPage() {
         }
     };
 
+    const filteredJobs = useMemo(() => {
+        const q = jobSearch.trim().toLowerCase();
+        const list = (data.byJob ?? []).filter((job: JobStat) => {
+            if (!q) return true;
+            return (
+                job.jobTitle.toLowerCase().includes(q) ||
+                (job.companyName ?? "").toLowerCase().includes(q)
+            );
+        });
+        return [...list].sort((a, b) => compareValues(a[jobSort.key], b[jobSort.key], jobSort.dir));
+    }, [data.byJob, jobSearch, jobSort]);
+
+    const filteredCompanies = useMemo(() => {
+        const q = companySearch.trim().toLowerCase();
+        const list = (data.byCompany ?? []).filter((company: CompanyStat) => {
+            if (!q) return true;
+            return company.companyName.toLowerCase().includes(q);
+        });
+        return [...list].sort((a, b) => compareValues(a[companySort.key], b[companySort.key], companySort.dir));
+    }, [data.byCompany, companySearch, companySort]);
+
     if (isLoading) {
         return (
             <Card>
@@ -119,6 +186,24 @@ export default function RecruitmentReportPage() {
     const availableCourses = data.availableCourses ?? [];
     const maxFunnelCount = Math.max(...data.funnel.map((item) => item.count), 1);
 
+    const totalJobPages = Math.max(1, Math.ceil(filteredJobs.length / PAGE_SIZE));
+    const safeJobPage = Math.min(jobPage, totalJobPages);
+    const pagedJobs = filteredJobs.slice((safeJobPage - 1) * PAGE_SIZE, safeJobPage * PAGE_SIZE);
+
+    const totalCompanyPages = Math.max(1, Math.ceil(filteredCompanies.length / PAGE_SIZE));
+    const safeCompanyPage = Math.min(companyPage, totalCompanyPages);
+    const pagedCompanies = filteredCompanies.slice((safeCompanyPage - 1) * PAGE_SIZE, safeCompanyPage * PAGE_SIZE);
+
+    const toggleJobSort = (key: JobSortKey) => {
+        setJobSort((prev) => ({ key, dir: prev.key === key && prev.dir === "desc" ? "asc" : "desc" }));
+        setJobPage(1);
+    };
+
+    const toggleCompanySort = (key: CompanySortKey) => {
+        setCompanySort((prev) => ({ key, dir: prev.key === key && prev.dir === "desc" ? "asc" : "desc" }));
+        setCompanyPage(1);
+    };
+
     return (
         <div className="w-full space-y-6">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-border pb-4">
@@ -131,11 +216,11 @@ export default function RecruitmentReportPage() {
                 <div className="flex items-center gap-2">
                     <Button
                         variant="outline"
-                        leftIcon={<Filter className="w-4 h-4" />}
+                        leftIcon={<RefreshCw className="w-4 h-4" />}
                         isLoading={isFetching}
                         onClick={handleFilterClick}
                     >
-                        Lọc
+                        Làm mới
                     </Button>
                     <Button
                         variant="primary"
@@ -383,35 +468,54 @@ export default function RecruitmentReportPage() {
             </div>
 
             <Card>
-                <CardHeader>
-                    <CardTitle>Thống kê theo JD</CardTitle>
+                <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <CardTitle>
+                        Thống kê theo JD
+                        <span className="ml-2 text-xs font-normal text-muted">({filteredJobs.length})</span>
+                    </CardTitle>
+                    <div className="relative w-full sm:w-64">
+                        <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Input
+                            value={jobSearch}
+                            onChange={(e) => {
+                                setJobSearch(e.target.value);
+                                setJobPage(1);
+                            }}
+                            placeholder="Tìm nhanh theo JD, công ty..."
+                            className="pl-9 h-9 text-sm"
+                        />
+                    </div>
                 </CardHeader>
                 <CardContent className="p-0">
                     <div className="overflow-x-auto">
                         <table className="w-full text-sm text-left">
                             <thead className="border-b border-border bg-slate-50 text-xs font-semibold uppercase text-muted">
                                 <tr>
-                                    <th className="px-5 py-3.5">Tên JD</th>
-                                    {isStaffOrAdmin && <th className="px-4 py-3.5">Doanh nghiệp</th>}
-                                    <th className="px-4 py-3.5 text-center">Lượt xem</th>
-                                    <th className="px-4 py-3.5 text-center">Ứng tuyển</th>
-                                    <th className="px-4 py-3.5 text-center">Phỏng vấn</th>
-                                    <th className="px-4 py-3.5 text-center">Offer</th>
-                                    <th className="px-4 py-3.5 text-center">Nhận việc</th>
+                                    <SortableHeader label="Tên JD" sortKey="jobTitle" activeKey={jobSort.key} dir={jobSort.dir} onSort={toggleJobSort} className="px-5 py-3.5" />
+                                    {isStaffOrAdmin && (
+                                        <SortableHeader label="Doanh nghiệp" sortKey="companyName" activeKey={jobSort.key} dir={jobSort.dir} onSort={toggleJobSort} />
+                                    )}
+                                    <SortableHeader label="Lượt xem" sortKey="views" activeKey={jobSort.key} dir={jobSort.dir} onSort={toggleJobSort} align="center" />
+                                    <SortableHeader label="Ứng tuyển" sortKey="applications" activeKey={jobSort.key} dir={jobSort.dir} onSort={toggleJobSort} align="center" />
+                                    <SortableHeader label="Phỏng vấn" sortKey="interviews" activeKey={jobSort.key} dir={jobSort.dir} onSort={toggleJobSort} align="center" />
+                                    <SortableHeader label="Offer" sortKey="offers" activeKey={jobSort.key} dir={jobSort.dir} onSort={toggleJobSort} align="center" />
+                                    <SortableHeader label="Nhận việc" sortKey="hires" activeKey={jobSort.key} dir={jobSort.dir} onSort={toggleJobSort} align="center" />
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-border">
-                                {data.byJob.length === 0 ? (
+                                {pagedJobs.length === 0 ? (
                                     <tr>
                                         <td
                                             colSpan={isStaffOrAdmin ? 7 : 6}
                                             className="p-8 text-center text-muted"
                                         >
-                                            Không có dữ liệu trong khoảng thời gian đã chọn.
+                                            {jobSearch.trim()
+                                                ? "Không tìm thấy JD phù hợp với từ khoá."
+                                                : "Không có dữ liệu trong khoảng thời gian đã chọn."}
                                         </td>
                                     </tr>
                                 ) : (
-                                    data.byJob.map((job) => (
+                                    pagedJobs.map((job) => (
                                         <tr
                                             key={job.jobId}
                                             className="hover:bg-slate-50/60 transition-colors"
@@ -431,36 +535,59 @@ export default function RecruitmentReportPage() {
                             </tbody>
                         </table>
                     </div>
+                    <TablePagination
+                        page={safeJobPage}
+                        totalPages={totalJobPages}
+                        totalItems={filteredJobs.length}
+                        onPageChange={setJobPage}
+                    />
                 </CardContent>
             </Card>
 
             {isStaffOrAdmin && (
                 <Card>
-                    <CardHeader>
-                        <CardTitle>Thống kê theo doanh nghiệp</CardTitle>
+                    <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <CardTitle>
+                            Thống kê theo doanh nghiệp
+                            <span className="ml-2 text-xs font-normal text-muted">({filteredCompanies.length})</span>
+                        </CardTitle>
+                        <div className="relative w-full sm:w-64">
+                            <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Input
+                                value={companySearch}
+                                onChange={(e) => {
+                                    setCompanySearch(e.target.value);
+                                    setCompanyPage(1);
+                                }}
+                                placeholder="Tìm nhanh theo doanh nghiệp..."
+                                className="pl-9 h-9 text-sm"
+                            />
+                        </div>
                     </CardHeader>
                     <CardContent className="p-0">
                         <div className="overflow-x-auto">
                             <table className="w-full text-sm text-left">
                                 <thead className="border-b border-border bg-slate-50 text-xs font-semibold uppercase text-muted">
                                     <tr>
-                                        <th className="px-5 py-3.5">Doanh nghiệp</th>
-                                        <th className="px-4 py-3.5 text-center">Lượt xem</th>
-                                        <th className="px-4 py-3.5 text-center">Ứng tuyển</th>
-                                        <th className="px-4 py-3.5 text-center">Phỏng vấn</th>
-                                        <th className="px-4 py-3.5 text-center">Offer</th>
-                                        <th className="px-4 py-3.5 text-center">Nhận việc</th>
+                                        <SortableHeader label="Doanh nghiệp" sortKey="companyName" activeKey={companySort.key} dir={companySort.dir} onSort={toggleCompanySort} className="px-5 py-3.5" />
+                                        <SortableHeader label="Lượt xem" sortKey="views" activeKey={companySort.key} dir={companySort.dir} onSort={toggleCompanySort} align="center" />
+                                        <SortableHeader label="Ứng tuyển" sortKey="applications" activeKey={companySort.key} dir={companySort.dir} onSort={toggleCompanySort} align="center" />
+                                        <SortableHeader label="Phỏng vấn" sortKey="interviews" activeKey={companySort.key} dir={companySort.dir} onSort={toggleCompanySort} align="center" />
+                                        <SortableHeader label="Offer" sortKey="offers" activeKey={companySort.key} dir={companySort.dir} onSort={toggleCompanySort} align="center" />
+                                        <SortableHeader label="Nhận việc" sortKey="hires" activeKey={companySort.key} dir={companySort.dir} onSort={toggleCompanySort} align="center" />
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-border">
-                                    {(data.byCompany ?? []).length === 0 ? (
+                                    {pagedCompanies.length === 0 ? (
                                         <tr>
                                             <td colSpan={6} className="p-8 text-center text-muted">
-                                                Không có dữ liệu doanh nghiệp trong khoảng thời gian đã chọn.
+                                                {companySearch.trim()
+                                                    ? "Không tìm thấy doanh nghiệp phù hợp với từ khoá."
+                                                    : "Không có dữ liệu doanh nghiệp trong khoảng thời gian đã chọn."}
                                             </td>
                                         </tr>
                                     ) : (
-                                        (data.byCompany ?? []).map((company) => (
+                                        pagedCompanies.map((company) => (
                                             <tr
                                                 key={company.companyId}
                                                 className="hover:bg-slate-50/60 transition-colors"
@@ -489,9 +616,98 @@ export default function RecruitmentReportPage() {
                                 </tbody>
                             </table>
                         </div>
+                        <TablePagination
+                            page={safeCompanyPage}
+                            totalPages={totalCompanyPages}
+                            totalItems={filteredCompanies.length}
+                            onPageChange={setCompanyPage}
+                        />
                     </CardContent>
                 </Card>
             )}
+        </div>
+    );
+}
+
+function SortableHeader<T extends string>({
+    label,
+    sortKey,
+    activeKey,
+    dir,
+    onSort,
+    align = "left",
+    className = "px-4 py-3.5",
+}: {
+    label: string;
+    sortKey: T;
+    activeKey: T;
+    dir: SortDir;
+    onSort: (key: T) => void;
+    align?: "left" | "center";
+    className?: string;
+}) {
+    const isActive = activeKey === sortKey;
+    const Icon = !isActive ? ArrowUpDown : dir === "asc" ? ArrowUp : ArrowDown;
+    return (
+        <th className={className}>
+            <button
+                type="button"
+                onClick={() => onSort(sortKey)}
+                className={`inline-flex items-center gap-1 font-semibold uppercase hover:text-foreground transition-colors ${
+                    align === "center" ? "justify-center w-full" : ""
+                } ${isActive ? "text-foreground" : ""}`}
+            >
+                <span>{label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+            </button>
+        </th>
+    );
+}
+
+function TablePagination({
+    page,
+    totalPages,
+    totalItems,
+    onPageChange,
+}: {
+    page: number;
+    totalPages: number;
+    totalItems: number;
+    onPageChange: (next: number) => void;
+}) {
+    if (totalItems <= PAGE_SIZE) {
+        return null;
+    }
+    const start = (page - 1) * PAGE_SIZE + 1;
+    const end = Math.min(page * PAGE_SIZE, totalItems);
+    return (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-border px-5 py-3 text-xs text-muted">
+            <span>
+                Hiển thị {start}–{end} / {totalItems} dòng
+            </span>
+            <div className="flex items-center gap-2">
+                <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={page <= 1}
+                    leftIcon={<ChevronLeft className="h-3.5 w-3.5" />}
+                    onClick={() => onPageChange(page - 1)}
+                >
+                    Trước
+                </Button>
+                <span className="font-medium text-foreground px-2">
+                    Trang {page} / {totalPages}
+                </span>
+                <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={page >= totalPages}
+                    rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
+                    onClick={() => onPageChange(page + 1)}
+                >
+                    Sau
+                </Button>
+            </div>
         </div>
     );
 }
