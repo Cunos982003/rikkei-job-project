@@ -7,16 +7,19 @@ import com.example.profileservice.entity.SkillEvidence;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.SkillEvidenceRepository;
 import com.example.profileservice.service.AdminChangeLogService;
+import com.example.profileservice.service.SkillRecomputeService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,6 +31,12 @@ public class AdminProfileEvidenceController {
     private final CandidateProfileRepository candidateProfileRepository;
     private final SkillEvidenceRepository skillEvidenceRepository;
     private final AdminChangeLogService changeLogService;
+    private SkillRecomputeService skillRecomputeService;
+
+    @Autowired(required = false)
+    public void setSkillRecomputeService(SkillRecomputeService skillRecomputeService) {
+        this.skillRecomputeService = skillRecomputeService;
+    }
 
     // ========== PROFILE UPDATE ==========
 
@@ -158,6 +167,10 @@ public class AdminProfileEvidenceController {
 
         changeLogService.logChangeWithReason("EVIDENCE", evidenceId, "update",
                 oldValues.toString(), newValues.toString(), request.reason, adminId);
+
+        if (skillRecomputeService != null && (request.score != null || request.verified != null)) {
+            skillRecomputeService.recomputeSkills(saved.getUserId(), List.of());
+        }
 
         return ResponseEntity.ok(ApiResponse.success("Cập nhật bằng chứng thành công", saved));
     }

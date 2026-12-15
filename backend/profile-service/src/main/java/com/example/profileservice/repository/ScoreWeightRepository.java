@@ -14,8 +14,8 @@ public interface ScoreWeightRepository extends JpaRepository<ScoreWeight, UUID> 
     Optional<ScoreWeight> findBySource(String source);
     List<ScoreWeight> findAllByOrderBySourceAsc();
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
-    @Query(value = "UPDATE score_weights SET weight = CASE source WHEN 'LMS' THEN :lms WHEN 'EXAM' THEN :exam WHEN 'INTERNSHIP' THEN :internship WHEN 'MENTOR' THEN :mentor END, updated_at = transaction_timestamp(), updated_by = :adminId WHERE source IN ('LMS','EXAM','INTERNSHIP','MENTOR')", nativeQuery = true)
+    @Query(value = "UPDATE score_weights SET weight = CASE source WHEN 'LMS' THEN :lms WHEN 'EXAM' THEN :exam WHEN 'INTERNSHIP' THEN :internship WHEN 'MENTOR' THEN :mentor END, updated_at = CURRENT_TIMESTAMP, updated_by = :adminId WHERE source IN ('LMS','EXAM','INTERNSHIP','MENTOR')", nativeQuery = true)
     int updateAllWeights(BigDecimal lms, BigDecimal exam, BigDecimal internship, BigDecimal mentor, UUID adminId);
 }

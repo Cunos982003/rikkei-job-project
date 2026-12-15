@@ -97,12 +97,13 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                 if (role == null || role.isBlank()) {
                     role = claims.get("roles", String.class);
                 }
+                String companyId = claims.get("companyId", String.class);
 
                 List<SimpleGrantedAuthority> authorities = (role != null && !role.isBlank())
                         ? List.of(new SimpleGrantedAuthority("ROLE_" + role.replace("ROLE_", "")))
                         : List.of();
 
-                GatewayPrincipal principal = new GatewayPrincipal(userId, role);
+                GatewayPrincipal principal = new GatewayPrincipal(userId, role, companyId);
                 SecurityContextHolder.getContext().setAuthentication(
                         new UsernamePasswordAuthenticationToken(principal, null, authorities));
             } catch (JwtException | IllegalArgumentException ex) {

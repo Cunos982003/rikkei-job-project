@@ -1,0 +1,231 @@
+package com.example.profileservice.controller;
+
+import com.example.profileservice.client.JobMatchStaleClient;
+import com.example.profileservice.common.ApiResponse;
+import com.example.profileservice.dto.ScoreAdjustmentDto;
+import com.example.profileservice.entity.CandidateCompositeScore;
+import com.example.profileservice.entity.ScoreAdjustment;
+import com.example.profileservice.entity.Skill;
+import com.example.profileservice.entity.SkillScore;
+import com.example.profileservice.repository.CandidateCompositeScoreRepository;
+import com.example.profileservice.repository.ScoreAdjustmentRepository;
+import com.example.profileservice.repository.SkillRepository;
+import com.example.profileservice.repository.SkillScoreRepository;
+import com.example.profileservice.service.AdminChangeLogService;
+import com.example.profileservice.service.CompositeScoreService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@RestController
+@RequestMapping("/api/v1/admin/users")
+@RequiredArgsConstructor
+public class AdminSkillAdjustmentController {
+
+    private final SkillRepository skillRepo;
+    private final SkillScoreRepository scoreRepo;
+    private final ScoreAdjustmentRepository adjustmentRepo;
+    private final CandidateCompositeScoreRepository compositeScoreRepo;
+    private final AdminChangeLogService changeLogService;
+    private final CompositeScoreService compositeScoreService;
+
+    private JobMatchStaleClient jobMatchStaleClient;
+
+    @Autowired(required = false)
+    public void setJobMatchStaleClient(JobMatchStaleClient jobMatchStaleClient) {
+        this.jobMatchStaleClient = jobMatchStaleClient;
+    }
+
+    public record UpdateSkillScoreRequest(
+            Short score,
+            String reason
+    ) {}
+
+    public record RemoveSkillScoreRequest(
+            String reason
+    ) {}
+
+    @PutMapping("/{id}/skills/{skillId}/score")
+    @Transactional
+    public ResponseEntity<ApiResponse<ScoreAdjustmentDto>> adjustSkillScore(
+            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @PathVariable("id") UUID userId,
+            @PathVariable("skillId") UUID skillId,
+            @RequestBody(required = false) UpdateSkillScoreRequest request) {
+
+        requireAdmin(adminId, role);
+
+        if (request == null || request.score() == null || request.score() < 0 || request.score() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Điểm kỹ năng phải trong khoảng từ 0 đến 100");
+        }
+        String trimmedReason = validateReason(request.reason());
+
+        Skill skill = skillRepo.findById(skillId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy kỹ năng"));
+
+        Short oldScore = scoreRepo.findByUserIdAndSkillId(userId, skillId)
+                .map(SkillScore::getVerifiedScore)
+                .orElse(null);
+
+        OffsetDateTime now = OffsetDateTime.now();
+        adjustmentRepo.findByUserIdAndSkillIdAndRemovedAtIsNull(userId, skillId)
+                .ifPresent(previous -> {
+                    previous.setRemovedAt(now);
+                    adjustmentRepo.saveAndFlush(previous);
+                });
+
+        ScoreAdjustment created = ScoreAdjustment.builder()
+                .userId(userId)
+                .skillId(skillId)
+                .oldScore(oldScore)
+                .newScore(request.score())
+                .reason(trimmedReason)
+                .adminId(adminId)
+                .createdAt(now)
+                .build();
+        ScoreAdjustment saved = adjustmentRepo.saveAndFlush(created);
+
+        changeLogService.logChangeWithReason(
+                "SCORE_ADJUSTMENT",
+                saved.getId(),
+                skill.getCode() + ".verified_score",
+                oldScore != null ? String.valueOf(oldScore) : null,
+                String.valueOf(saved.getNewScore()),
+                trimmedReason,
+                adminId
+        );
+
+        CandidateCompositeScore composite = compositeScoreService.recomputeComposite(userId);
+        if (jobMatchStaleClient != null) {
+            jobMatchStaleClient.markStaleForUser(userId);
+        }
+
+        return ResponseEntity.ok(ApiResponse.success(
+                "Chỉnh sửa điểm kỹ năng thành công",
+                toDto(saved, skill, composite)
+        ));
+    }
+
+    @DeleteMapping("/{id}/skills/{skillId}/score")
+    @Transactional
+    public ResponseEntity<ApiResponse<ScoreAdjustmentDto>> removeSkillScoreAdjustment(
+            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @PathVariable("id") UUID userId,
+            @PathVariable("skillId") UUID skillId,
+            @RequestParam(value = "reason", required = false) String reasonParam,
+            @RequestBody(required = false) RemoveSkillScoreRequest request) {
+
+        requireAdmin(adminId, role);
+
+        String rawReason = (request != null && request.reason() != null) ? request.reason() : reasonParam;
+        String trimmedReason = validateReason(rawReason);
+
+        Skill skill = skillRepo.findById(skillId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy kỹ năng"));
+
+        ScoreAdjustment active = adjustmentRepo.findByUserIdAndSkillIdAndRemovedAtIsNull(userId, skillId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Không có điểm chỉnh tay nào đang áp dụng cho kỹ năng này"));
+
+        OffsetDateTime now = OffsetDateTime.now();
+        active.setRemovedAt(now);
+        ScoreAdjustment saved = adjustmentRepo.saveAndFlush(active);
+
+        CandidateCompositeScore composite = compositeScoreService.recomputeComposite(userId);
+        Short restoredScore = scoreRepo.findByUserIdAndSkillId(userId, skillId)
+                .map(SkillScore::getVerifiedScore)
+                .orElse(null);
+
+        changeLogService.logChangeWithReason(
+                "SCORE_ADJUSTMENT",
+                saved.getId(),
+                skill.getCode() + ".removed_at",
+                String.valueOf(saved.getNewScore()),
+                restoredScore != null ? String.valueOf(restoredScore) : null,
+                trimmedReason,
+                adminId
+        );
+
+        if (jobMatchStaleClient != null) {
+            jobMatchStaleClient.markStaleForUser(userId);
+        }
+
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã gỡ bỏ điểm chỉnh tay và tính lại từ bằng chứng",
+                toDto(saved, skill, composite)
+        ));
+    }
+
+    @GetMapping("/{id}/skills/adjustments")
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<List<ScoreAdjustmentDto>>> getAdjustments(
+            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @PathVariable("id") UUID userId) {
+
+        requireAdmin(adminId, role);
+
+        Map<UUID, Skill> skillsById = skillRepo.findAll().stream()
+                .collect(Collectors.toMap(Skill::getId, s -> s, (a, b) -> a));
+        CandidateCompositeScore composite = compositeScoreRepo.findById(userId).orElse(null);
+
+        List<ScoreAdjustmentDto> items = adjustmentRepo.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .map(adj -> toDto(adj, skillsById.get(adj.getSkillId()), composite))
+                .toList();
+
+        return ResponseEntity.ok(ApiResponse.success("Lấy lịch sử chỉnh sửa điểm thành công", items));
+    }
+
+    private void requireAdmin(UUID adminId, String role) {
+        if (adminId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Thiếu header X-User-Id");
+        }
+        String normalized = role == null ? "" : role.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "");
+        if (!"ADMIN".equals(normalized)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ ADMIN mới được thực hiện thao tác này");
+        }
+    }
+
+    private String validateReason(String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Lý do chỉnh sửa điểm là bắt buộc");
+        }
+        String trimmed = reason.trim();
+        if (trimmed.length() > 1000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Lý do không được vượt quá 1000 ký tự");
+        }
+        return trimmed;
+    }
+
+    private ScoreAdjustmentDto toDto(ScoreAdjustment adj, Skill skill, CandidateCompositeScore composite) {
+        return new ScoreAdjustmentDto(
+                adj.getId(),
+                adj.getUserId(),
+                adj.getSkillId(),
+                skill != null ? skill.getCode() : null,
+                skill != null ? skill.getName() : null,
+                adj.getOldScore(),
+                adj.getNewScore(),
+                adj.getReason(),
+                adj.getAdminId(),
+                adj.getCreatedAt(),
+                adj.getRemovedAt(),
+                adj.getRemovedAt() == null,
+                composite != null ? composite.getOverallScore() : null,
+                composite != null ? composite.getLevel() : null
+        );
+    }
+}

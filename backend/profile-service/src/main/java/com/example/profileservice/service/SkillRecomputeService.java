@@ -35,10 +35,16 @@ public class SkillRecomputeService {
     private final SkillRepository skillRepo;
     private final EvidenceDecayCalculator decayCalculator;
     private JobMatchStaleClient jobMatchStaleClient;
+    private CompositeScoreService compositeScoreService;
 
     @Autowired(required = false)
     public void setJobMatchStaleClient(JobMatchStaleClient jobMatchStaleClient) {
         this.jobMatchStaleClient = jobMatchStaleClient;
+    }
+
+    @Autowired(required = false)
+    public void setCompositeScoreService(CompositeScoreService compositeScoreService) {
+        this.compositeScoreService = compositeScoreService;
     }
 
     public SkillRecomputeService(
@@ -60,14 +66,21 @@ public class SkillRecomputeService {
 
     public void recomputeSkills(UserId userId, List<ExternalRecordDto> externalRecords) {
         // For each external record, find mappings and create evidences
-        for (ExternalRecordDto record : externalRecords) {
-            List<SkillMapping> mappings = mappingRepo.findBySourceAndSourceCode(record.source(), record.sourceCode());
-            for (SkillMapping mapping : mappings) {
-                createOrUpdateEvidence(userId, mapping, record);
+        if (externalRecords != null) {
+            for (ExternalRecordDto record : externalRecords) {
+                List<SkillMapping> mappings = mappingRepo.findBySourceAndSourceCode(record.source(), record.sourceCode());
+                for (SkillMapping mapping : mappings) {
+                    createOrUpdateEvidence(userId, mapping, record);
+                }
             }
         }
 
-        // Recalculate scores for all skills that have ANY evidences for this user
+        if (compositeScoreService != null) {
+            recomputeComposite(userId.value());
+            return;
+        }
+
+        // Fallback (standalone unit tests without CompositeScoreService)
         List<SkillEvidence> allEvidences = evidenceRepo.findByUserId(userId.value());
         Map<UUID, List<SkillEvidence>> evidencesBySkill = allEvidences.stream()
                 .collect(Collectors.groupingBy(e -> e.getSkill().getId()));
@@ -82,6 +95,16 @@ public class SkillRecomputeService {
 
         if (jobMatchStaleClient != null && !evidencesBySkill.isEmpty()) {
             jobMatchStaleClient.markStaleForUser(userId.value());
+        }
+    }
+
+    public void recomputeComposite(UUID userId) {
+        if (compositeScoreService == null) {
+            return;
+        }
+        var composite = compositeScoreService.recomputeComposite(userId);
+        if (jobMatchStaleClient != null && composite != null && composite.getVerifiedSkillCount() > 0) {
+            jobMatchStaleClient.markStaleForUser(userId);
         }
     }
 

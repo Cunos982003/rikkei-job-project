@@ -46,6 +46,28 @@ export interface GrantBadgePayload {
   reason: string;
 }
 
+export interface ScoreAdjustmentItem {
+  id: string;
+  userId: string;
+  skillId: string;
+  skillCode: string | null;
+  skillName: string | null;
+  oldScore: number | null;
+  newScore: number;
+  reason: string;
+  adminId: string;
+  createdAt: string;
+  removedAt: string | null;
+  active: boolean;
+  currentOverallScore?: number | null;
+  currentOverallLevel?: string | null;
+}
+
+export interface AdjustSkillScorePayload {
+  score: number;
+  reason: string;
+}
+
 export const adminBadgeApi = {
   getRules(): Promise<ApiResponse<BadgeRule[]>> {
     return api.get<BadgeRule[]>("/admin/badges/rules", { silentError: true });
@@ -79,6 +101,39 @@ export const adminBadgeApi = {
     return api.post<BadgeActionResult>(
       `/admin/badges/${encodeURIComponent(profileBadgeId)}/revoke`,
       { reason },
+      { silentError: true }
+    );
+  },
+
+  adjustSkillScore(
+    userId: string,
+    skillId: string,
+    data: AdjustSkillScorePayload
+  ): Promise<ApiResponse<ScoreAdjustmentItem>> {
+    return api.put<ScoreAdjustmentItem>(
+      `/admin/users/${encodeURIComponent(userId)}/skills/${encodeURIComponent(skillId)}/score`,
+      data,
+      { silentError: true }
+    );
+  },
+
+  removeSkillScoreAdjustment(
+    userId: string,
+    skillId: string,
+    reason: string
+  ): Promise<ApiResponse<ScoreAdjustmentItem>> {
+    return api.delete<ScoreAdjustmentItem>(
+      `/admin/users/${encodeURIComponent(userId)}/skills/${encodeURIComponent(skillId)}/score`,
+      {
+        params: { reason },
+        silentError: true,
+      }
+    );
+  },
+
+  getSkillAdjustments(userId: string): Promise<ApiResponse<ScoreAdjustmentItem[]>> {
+    return api.get<ScoreAdjustmentItem[]>(
+      `/admin/users/${encodeURIComponent(userId)}/skills/adjustments`,
       { silentError: true }
     );
   },

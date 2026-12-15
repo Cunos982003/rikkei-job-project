@@ -88,6 +88,12 @@ spring:
               predicates:
                 - Path=/api/services/ai/**
               filters: *scoped-filters
+            - id: profile-admin-skill-score
+              uri: ${GATEWAY_PROFILE_URL:http://localhost:8082}
+              order: -1
+              predicates:
+                - Path=/api/v1/admin/users/*/skills/**
+              filters: *cors-response-filters
             - id: auth
               uri: ${GATEWAY_AUTH_URL:http://localhost:8081}
               predicates:

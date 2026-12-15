@@ -19,6 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 final class IdentityHeaderFilter extends OncePerRequestFilter {
     private static final String USER_HEADER = "X-User-Id";
     private static final String ROLE_HEADER = "X-User-Role";
+    private static final String COMPANY_HEADER = "X-Company-Id";
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -26,10 +27,12 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         String userId = null;
         String userRole = null;
+        String companyId = null;
         if (authentication != null && authentication.isAuthenticated()) {
             userId = authentication.getName();
             if (authentication.getPrincipal() instanceof GatewayPrincipal gp) {
                 userRole = gp.role();
+                companyId = gp.companyId();
             } else {
                 userRole = authentication.getAuthorities().stream()
                         .map(GrantedAuthority::getAuthority)
@@ -40,6 +43,7 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
 
         final String finalUserId = userId;
         final String finalUserRole = userRole;
+        final String finalCompanyId = (companyId != null && !companyId.isBlank()) ? companyId.trim() : null;
         final String SERVICE_KEY_HEADER = "X-Service-Key";
         final String INTERNAL_TOKEN_HEADER = "X-Internal-Service-Token";
 
@@ -51,6 +55,9 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 }
                 if (ROLE_HEADER.equalsIgnoreCase(name)) {
                     return finalUserRole;
+                }
+                if (COMPANY_HEADER.equalsIgnoreCase(name)) {
+                    return finalCompanyId;
                 }
                 if (SERVICE_KEY_HEADER.equalsIgnoreCase(name) || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(name)) {
                     return null;
@@ -66,6 +73,9 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 if (ROLE_HEADER.equalsIgnoreCase(name)) {
                     return Collections.enumeration(finalUserRole == null ? List.of() : List.of(finalUserRole));
                 }
+                if (COMPANY_HEADER.equalsIgnoreCase(name)) {
+                    return Collections.enumeration(finalCompanyId == null ? List.of() : List.of(finalCompanyId));
+                }
                 if (SERVICE_KEY_HEADER.equalsIgnoreCase(name) || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(name)) {
                     return Collections.emptyEnumeration();
                 }
@@ -77,6 +87,7 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 List<String> names = new ArrayList<>(Collections.list(super.getHeaderNames()));
                 names.removeIf(h -> USER_HEADER.equalsIgnoreCase(h)
                         || ROLE_HEADER.equalsIgnoreCase(h)
+                        || COMPANY_HEADER.equalsIgnoreCase(h)
                         || SERVICE_KEY_HEADER.equalsIgnoreCase(h)
                         || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(h));
                 if (finalUserId != null) {
@@ -84,6 +95,9 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 }
                 if (finalUserRole != null) {
                     names.add(ROLE_HEADER);
+                }
+                if (finalCompanyId != null) {
+                    names.add(COMPANY_HEADER);
                 }
                 return Collections.enumeration(names);
             }
