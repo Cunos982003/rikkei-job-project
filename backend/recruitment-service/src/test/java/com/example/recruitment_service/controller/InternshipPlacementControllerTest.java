@@ -198,4 +198,86 @@ class InternshipPlacementControllerTest {
         assertThat(interns.get(0).internName()).isEqualTo("Nguyễn Văn A");
         assertThat(interns.get(0).batchId()).isEqualTo("IOC-2026-B1");
     }
+
+    @Test
+    void hr2ViewingCompanyAInternDetailReturns404() {
+        InternshipPlacementRepository placementRepo = mock(InternshipPlacementRepository.class);
+        RecruitmentRepository recruitmentRepo = mock(RecruitmentRepository.class);
+        PmBatchClient pmClient = mock(PmBatchClient.class);
+        UserClient userClient = mock(UserClient.class);
+
+        UUID companyB = UUID.randomUUID();
+        UUID userA = UUID.randomUUID();
+        UUID appA = UUID.randomUUID();
+
+        InternshipPlacement placementA = new InternshipPlacement();
+        placementA.setId(UUID.randomUUID());
+        placementA.setJobId(UUID.randomUUID());
+        placementA.setUserId(userA);
+        placementA.setApplicationId(appA);
+        placementA.setBatchId("IOC-2026-B1");
+        placementA.setStatus(InternshipPlacement.Status.PLACED);
+
+        when(placementRepo.findByUserIdAndStatusOrderByPlacedAtDesc(userA, InternshipPlacement.Status.PLACED))
+                .thenReturn(List.of(placementA));
+        when(recruitmentRepo.findByCompanyIdAndIdIn(eq(companyB), any()))
+                .thenReturn(List.of());
+
+        InternshipPlacementService service = new InternshipPlacementService(
+                placementRepo, recruitmentRepo, pmClient, userClient,
+                "http://localhost:8085", "http://localhost:8082", "token");
+        InternshipPlacementController controller = new InternshipPlacementController(service);
+        UserPrincipal hr2 = new UserPrincipal(UUID.randomUUID(), "HR", companyB, "hr2@companyB.vn");
+
+        assertThatThrownBy(() -> controller.getCompanyInternDetail(userA, hr2))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    void hr1ViewingCompanyAInternDetailDefaultsToDangThucTapWhenNoFinalScore() {
+        InternshipPlacementRepository placementRepo = mock(InternshipPlacementRepository.class);
+        RecruitmentRepository recruitmentRepo = mock(RecruitmentRepository.class);
+        PmBatchClient pmClient = mock(PmBatchClient.class);
+        UserClient userClient = mock(UserClient.class);
+
+        UUID companyA = UUID.randomUUID();
+        UUID userA = UUID.randomUUID();
+        UUID appA = UUID.randomUUID();
+
+        InternshipPlacement placementA = new InternshipPlacement();
+        placementA.setId(UUID.randomUUID());
+        placementA.setJobId(UUID.randomUUID());
+        placementA.setUserId(userA);
+        placementA.setApplicationId(appA);
+        placementA.setBatchId("IOC-2026-B1");
+        placementA.setStatus(InternshipPlacement.Status.PLACED);
+        placementA.setPlacedAt(Instant.now());
+
+        Recruitment recA = new Recruitment();
+        recA.setId(appA);
+        recA.setCompany_id(companyA);
+        recA.setUser_id(userA);
+        recA.setCandidate_email("internA@rikkei.vn");
+
+        when(placementRepo.findByUserIdAndStatusOrderByPlacedAtDesc(userA, InternshipPlacement.Status.PLACED))
+                .thenReturn(List.of(placementA));
+        when(recruitmentRepo.findByCompanyIdAndIdIn(eq(companyA), any()))
+                .thenReturn(List.of(recA));
+        when(userClient.getUserNamesByIds(anySet()))
+                .thenReturn(Map.of(userA, "Nguyễn Văn A"));
+
+        InternshipPlacementService service = new InternshipPlacementService(
+                placementRepo, recruitmentRepo, pmClient, userClient,
+                "http://localhost:8085", "http://localhost:8082", "token");
+        InternshipPlacementController controller = new InternshipPlacementController(service);
+        UserPrincipal hr1 = new UserPrincipal(UUID.randomUUID(), "HR", companyA, "hr1@companyA.vn");
+
+        var response = controller.getCompanyInternDetail(userA, hr1);
+        assertThat(response.getBody()).isNotNull();
+        var detail = response.getBody().data();
+        assertThat(detail.internName()).isEqualTo("Nguyễn Văn A");
+        assertThat(detail.finalScore()).isNull();
+        assertThat(detail.status()).isEqualTo("Đang thực tập");
+    }
 }

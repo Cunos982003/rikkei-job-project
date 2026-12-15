@@ -55,6 +55,7 @@
 | 29 | `POST` | `/api/v1/staff/internship-placements` | `STAFF`, `ADMIN` | Ghép ứng viên `HIRED` vào đợt thực tập IOC (đồng bộ `POST /pm/batches/{batchId}/members`) |
 | 30 | `POST` | `/api/v1/staff/internship-placements/{id}/cancel` | `STAFF`, `ADMIN` | Hủy bản ghi ghép đợt thực tập |
 | 31 | `GET` | `/api/v1/companies/me/interns` | `HR` | Doanh nghiệp xem danh sách thực tập sinh của mình kèm tiến độ TT-01 (task, điểm) |
+| 32 | `GET` | `/api/v1/companies/me/interns/{userId}` | `HR` | Chi tiết tiến độ thực tập sinh của công ty (biểu đồ task theo tuần, danh sách task, điểm TB/cuối kỳ, nhận xét mentor DG-01) |
 
 ---
 
@@ -226,6 +227,9 @@
   - Chuyển `status` của bản ghi `internship_placements` sang `CANCELLED`.
 - **Thực tập sinh của công ty (`GET /api/v1/companies/me/interns`)**:
   - Chỉ trả về thực tập sinh (`status = PLACED`) thuộc công ty của tài khoản `HR` đang đăng nhập, kèm tiến độ từ `profile-service` (`batchName`, `mentorEmail`, `acceptedTasksCount`, `finalScore`, `status`).
+- **Chi tiết thực tập sinh (`GET /api/v1/companies/me/interns/{userId}`) (`TT-03`)**:
+  - Trả về `batchName`, `topicName`, `mentorEmail`, `acceptedTasksCount`, `averageScore`, `finalScore`, `status` (`"Đang thực tập"` nếu chưa có `finalScore`), `mentorComment` (DG-01), danh sách `tasks` nghiệm thu và `weeklyTasks` (`[{ week, weekIndex, count }]`).
+  - Nếu `userId` không thuộc công ty của `HR` đang đăng nhập (vd `hr2` xem thực tập sinh công ty A) → trả về **`404 Not Found`**.
 
 ---
 

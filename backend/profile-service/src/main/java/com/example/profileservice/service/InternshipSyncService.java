@@ -21,8 +21,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @Slf4j
@@ -186,9 +192,11 @@ public class InternshipSyncService {
                             + placeholders + ") ORDER BY accepted_at",
                     ids.toArray());
             for (Map<String, Object> tr : taskRows) {
+                Map<String, Object> normalized = new LinkedHashMap<>(tr);
+                normalized.put("accepted_at", toIsoString(tr.get("accepted_at")));
                 UUID iid = (UUID) tr.get("internship_id");
                 if (iid != null) {
-                    tasksMap.computeIfAbsent(iid, k -> new ArrayList<>()).add(tr);
+                    tasksMap.computeIfAbsent(iid, k -> new ArrayList<>()).add(normalized);
                 }
             }
         }
@@ -197,6 +205,166 @@ public class InternshipSyncService {
             row.put("tasks", iid != null ? tasksMap.getOrDefault(iid, List.of()) : List.of());
         }
         return result;
+    }
+
+    /**
+     * TT-03: Lấy chi tiết 1 đợt thực tập (tasks nghiệm thu, điểm trung bình, số task theo tuần, nhận xét mentor DG-01).
+     */
+    public Optional<Map<String, Object>> getInternshipDetail(UUID userId, UUID internshipId) {
+        if (userId == null || internshipId == null) {
+            return Optional.empty();
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT i.* FROM internships i WHERE i.id = ? AND i.user_id = ?",
+                internshipId, userId);
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+
+        Map<String, Object> detail = new LinkedHashMap<>(rows.get(0));
+        List<Map<String, Object>> rawTasks = jdbc.queryForList(
+                "SELECT id, title, accepted_score, accepted_at FROM internship_tasks WHERE internship_id = ? ORDER BY accepted_at ASC NULLS LAST, id ASC",
+                internshipId);
+        List<Map<String, Object>> tasks = new ArrayList<>(rawTasks.size());
+        for (Map<String, Object> t : rawTasks) {
+            Map<String, Object> copy = new LinkedHashMap<>(t);
+            copy.put("accepted_at", toIsoString(t.get("accepted_at")));
+            tasks.add(copy);
+        }
+        detail.put("tasks", tasks);
+        detail.put("acceptedTasksCount", tasks.size());
+
+        BigDecimal sum = BigDecimal.ZERO;
+        int scoredCount = 0;
+        for (Map<String, Object> t : tasks) {
+            Object s = t.get("accepted_score");
+            if (s instanceof BigDecimal bd) {
+                sum = sum.add(bd);
+                scoredCount++;
+            } else if (s instanceof Number n) {
+                sum = sum.add(BigDecimal.valueOf(n.doubleValue()));
+                scoredCount++;
+            }
+        }
+        BigDecimal averageScore = scoredCount > 0
+                ? sum.divide(BigDecimal.valueOf(scoredCount), 2, RoundingMode.HALF_UP)
+                : null;
+        detail.put("averageScore", averageScore);
+
+        LocalDate startDate = toLocalDate(detail.get("start_date"));
+        detail.put("weeklyTasks", buildWeeklyTasks(startDate, tasks));
+
+        String batchId = detail.get("batch_id") != null ? detail.get("batch_id").toString() : null;
+        detail.put("mentorComment", loadMentorComment(userId, batchId));
+
+        Object finalScore = detail.get("final_score");
+        detail.put("status", finalScore != null ? "Đã có điểm" : "Đang thực tập");
+        return Optional.of(detail);
+    }
+
+    /**
+     * TT-03: Lấy danh sách thực tập IOC cho CV công khai (/p/{token}).
+     */
+    public Optional<List<Map<String, Object>>> getPublicInternshipsByToken(String publicToken) {
+        if (publicToken == null || publicToken.isBlank()) {
+            return Optional.empty();
+        }
+        List<UUID> userIds = jdbc.queryForList(
+                "SELECT user_id FROM cvs WHERE public_token = ? AND is_public = true LIMIT 1",
+                UUID.class, publicToken.trim());
+        if (userIds.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(getInternshipsWithTasks(userIds.get(0)));
+    }
+
+    private String loadMentorComment(UUID userId, String batchId) {
+        try {
+            if (batchId != null && !batchId.isBlank()) {
+                List<String> byBatch = jdbc.queryForList(
+                        "SELECT overall_comment FROM evaluations WHERE user_id = ? AND context = 'INTERNSHIP' AND status = 'SUBMITTED' AND batch_id = ? AND overall_comment IS NOT NULL AND TRIM(overall_comment) <> '' ORDER BY submitted_at DESC NULLS LAST, updated_at DESC LIMIT 1",
+                        String.class, userId, batchId);
+                if (!byBatch.isEmpty()) {
+                    return byBatch.get(0);
+                }
+            }
+            List<String> latest = jdbc.queryForList(
+                    "SELECT overall_comment FROM evaluations WHERE user_id = ? AND context = 'INTERNSHIP' AND status = 'SUBMITTED' AND overall_comment IS NOT NULL AND TRIM(overall_comment) <> '' ORDER BY submitted_at DESC NULLS LAST, updated_at DESC LIMIT 1",
+                    String.class, userId);
+            return latest.isEmpty() ? null : latest.get(0);
+        } catch (Exception ex) {
+            log.debug("Could not load DG-01 mentor comment for userId={}: {}", userId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private static List<Map<String, Object>> buildWeeklyTasks(LocalDate startDate, List<Map<String, Object>> tasks) {
+        if (tasks.isEmpty()) {
+            return List.of();
+        }
+        LocalDate anchor = startDate;
+        if (anchor == null) {
+            for (Map<String, Object> t : tasks) {
+                LocalDate d = toLocalDate(t.get("accepted_at"));
+                if (d != null && (anchor == null || d.isBefore(anchor))) {
+                    anchor = d;
+                }
+            }
+        }
+        if (anchor == null) {
+            Map<String, Object> single = new LinkedHashMap<>();
+            single.put("week", "Tuần 1");
+            single.put("weekIndex", 1);
+            single.put("count", tasks.size());
+            return List.of(single);
+        }
+
+        Map<Integer, Integer> counts = new TreeMap<>();
+        int maxWeek = 1;
+        for (Map<String, Object> t : tasks) {
+            LocalDate d = toLocalDate(t.get("accepted_at"));
+            int weekIdx = d != null ? Math.max(1, (int) (ChronoUnit.DAYS.between(anchor, d) / 7) + 1) : 1;
+            counts.merge(weekIdx, 1, Integer::sum);
+            if (weekIdx > maxWeek) {
+                maxWeek = weekIdx;
+            }
+        }
+        List<Map<String, Object>> weekly = new ArrayList<>();
+        for (int w = 1; w <= maxWeek; w++) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("week", "Tuần " + w);
+            item.put("weekIndex", w);
+            item.put("count", counts.getOrDefault(w, 0));
+            weekly.add(item);
+        }
+        return weekly;
+    }
+
+    private static String toIsoString(Object raw) {
+        if (raw == null) return null;
+        if (raw instanceof Timestamp ts) return ts.toInstant().toString();
+        if (raw instanceof OffsetDateTime odt) return odt.toInstant().toString();
+        if (raw instanceof Instant inst) return inst.toString();
+        String s = raw.toString().trim();
+        if (s.length() >= 19 && s.charAt(10) == ' ') {
+            return s.substring(0, 10) + "T" + s.substring(11) + "Z";
+        }
+        return s;
+    }
+
+    private static LocalDate toLocalDate(Object raw) {
+        if (raw == null) return null;
+        if (raw instanceof LocalDate ld) return ld;
+        if (raw instanceof Date sqlDate) return sqlDate.toLocalDate();
+        if (raw instanceof Timestamp ts) return ts.toInstant().atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate();
+        if (raw instanceof OffsetDateTime odt) return odt.atZoneSameInstant(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate();
+        if (raw instanceof Instant inst) return inst.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate();
+        try {
+            String s = raw.toString().trim();
+            return s.length() >= 10 ? LocalDate.parse(s.substring(0, 10)) : null;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     public String resolvePmSourceCode(JsonNode item) {

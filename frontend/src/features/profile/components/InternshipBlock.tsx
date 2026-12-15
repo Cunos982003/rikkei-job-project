@@ -55,6 +55,9 @@ interface RawInternshipItem {
 interface InternshipBlockProps {
     userId?: string;
     internName?: string;
+    itemsOverride?: unknown[];
+    readOnly?: boolean;
+    hideOnError?: boolean;
 }
 
 function formatDate(value?: string | null): string {
@@ -64,12 +67,28 @@ function formatDate(value?: string | null): string {
     return parsed.toLocaleDateString("vi-VN");
 }
 
-export function InternshipBlock({ userId, internName }: InternshipBlockProps) {
+export function InternshipBlock({
+    userId,
+    internName,
+    itemsOverride,
+    readOnly = false,
+    hideOnError = false,
+}: InternshipBlockProps) {
     const queryClient = useQueryClient();
     const authUser = useAuthStore((s) => s.user);
     const effectiveUserId = userId || authUser?.id;
     const displayName = internName || authUser?.fullName || authUser?.email || "Ứng viên";
-    const { data, isLoading, isError, refetch, isFetching } = useInternships(userId);
+    const { data: queryData, isLoading: queryLoading, isError: queryError, refetch, isFetching } = useInternships(
+        itemsOverride ? undefined : userId,
+        { enabled: !itemsOverride, silentError: readOnly || hideOnError }
+    );
+    const data = itemsOverride ?? queryData;
+    const isLoading = itemsOverride ? false : queryLoading;
+    const isError = itemsOverride ? false : queryError;
+
+    if (hideOnError && isError) {
+        return null;
+    }
 
     const handleRefresh = async () => {
         await refetch();
@@ -114,17 +133,19 @@ export function InternshipBlock({ userId, internName }: InternshipBlockProps) {
                         </p>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={() => void handleRefresh()}
-                        disabled={isFetching}
-                        className="inline-flex items-center gap-2 rounded-lg border border-red-400 bg-red-700 px-3 py-2 text-sm text-white hover:bg-red-800 disabled:opacity-50 transition-colors"
-                    >
-                        <RefreshCw
-                            className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`}
-                        />
-                        Làm mới
-                    </button>
+                    {!readOnly && (
+                        <button
+                            type="button"
+                            onClick={() => void handleRefresh()}
+                            disabled={isFetching}
+                            className="inline-flex items-center gap-2 rounded-lg border border-red-400 bg-red-700 px-3 py-2 text-sm text-white hover:bg-red-800 disabled:opacity-50 transition-colors"
+                        >
+                            <RefreshCw
+                                className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`}
+                            />
+                            Làm mới
+                        </button>
+                    )}
                 </div>
             </CardHeader>
             {/* 👆 KẾT THÚC PHẦN HEADER ĐỎ 👆 */}

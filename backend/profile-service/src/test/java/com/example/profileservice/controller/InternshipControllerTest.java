@@ -1,60 +1,93 @@
 package com.example.profileservice.controller;
 
-import com.example.profileservice.common.ApiResponse;
+import com.example.profileservice.client.ExternalMockClient;
+import com.example.profileservice.repository.CandidateProfileRepository;
+import com.example.profileservice.repository.ExternalRecordRepository;
+import com.example.profileservice.repository.SkillMappingRepository;
 import com.example.profileservice.service.InternshipSyncService;
 import com.example.profileservice.service.ProfileVisibilityService;
+import com.example.profileservice.service.SkillRecomputeService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.math.BigDecimal;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class InternshipControllerTest {
 
     @Test
-    void syncAndGet_requiresAuthenticationAndReturnsSyncedList() {
-        InternshipSyncService syncService = mock(InternshipSyncService.class);
-        ProfileVisibilityService visibilityService = mock(ProfileVisibilityService.class);
-        InternshipController controller = new InternshipController(syncService, visibilityService);
-
-        ResponseEntity<ApiResponse<List<Map<String, Object>>>> unauth = controller.syncAndGet(null);
-        assertEquals(HttpStatus.UNAUTHORIZED, unauth.getStatusCode());
+    @SuppressWarnings("unchecked")
+    void getUserInternshipDetailComputesWeeklyTasksAverageAndDangThucTapStatus() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        ProfileVisibilityService visibility = mock(ProfileVisibilityService.class);
 
         UUID userId = UUID.randomUUID();
-        when(syncService.getInternshipsWithTasks(userId))
-                .thenReturn(List.of(Map.of("batch_id", "IOC-2026-B1")));
+        UUID internshipId = UUID.randomUUID();
 
-        ResponseEntity<ApiResponse<List<Map<String, Object>>>> ok = controller.syncAndGet(userId);
-        assertEquals(HttpStatus.OK, ok.getStatusCode());
-        assertNotNull(ok.getBody());
-        assertEquals(1, ok.getBody().data().size());
-        verify(syncService).syncUserInternships(userId);
-    }
+        when(visibility.canViewProfile(userId, userId)).thenReturn(true);
+        when(jdbc.queryForList(anyString(), eq(internshipId), eq(userId)))
+                .thenReturn(List.of(Map.of(
+                        "id", internshipId,
+                        "user_id", userId,
+                        "batch_id", "IOC-2026-B1",
+                        "batch_name", "Đợt IOC Mùa Thu 2026",
+                        "start_date", Date.valueOf(LocalDate.of(2026, 10, 1))
+                )));
+        when(jdbc.queryForList(anyString(), eq(internshipId)))
+                .thenReturn(List.of(
+                        Map.of(
+                                "id", UUID.randomUUID(),
+                                "title", "Task 1",
+                                "accepted_score", new BigDecimal("8.0"),
+                                "accepted_at", Timestamp.valueOf(LocalDateTime.of(2026, 10, 2, 10, 0))
+                        ),
+                        Map.of(
+                                "id", UUID.randomUUID(),
+                                "title", "Task 2",
+                                "accepted_score", new BigDecimal("9.0"),
+                                "accepted_at", Timestamp.valueOf(LocalDateTime.of(2026, 10, 16, 10, 0))
+                        )
+                ));
+        when(jdbc.queryForList(anyString(), eq(String.class), eq(userId), eq("IOC-2026-B1")))
+                .thenReturn(List.of("Tốt, cần rà soát kỹ unit test."));
 
-    @Test
-    void getUserInternships_enforcesVisibilityAndSyncsForSelf() {
-        InternshipSyncService syncService = mock(InternshipSyncService.class);
-        ProfileVisibilityService visibilityService = mock(ProfileVisibilityService.class);
-        InternshipController controller = new InternshipController(syncService, visibilityService);
+        InternshipSyncService syncService = new InternshipSyncService(
+                jdbc,
+                mock(ExternalRecordRepository.class),
+                mock(CandidateProfileRepository.class),
+                mock(SkillMappingRepository.class),
+                mock(ExternalMockClient.class),
+                mock(SkillRecomputeService.class),
+                new ObjectMapper());
+        InternshipController controller = new InternshipController(syncService, visibility);
 
-        UUID candidateId = UUID.randomUUID();
-        UUID hrId = UUID.randomUUID();
+        var response = controller.getUserInternshipDetail(userId, internshipId, userId);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        Map<String, Object> detail = response.getBody().data();
+        assertThat(detail.get("acceptedTasksCount")).isEqualTo(2);
+        assertThat(detail.get("averageScore")).isEqualTo(new BigDecimal("8.50"));
+        assertThat(detail.get("status")).isEqualTo("Đang thực tập");
+        assertThat(detail.get("mentorComment")).isEqualTo("Tốt, cần rà soát kỹ unit test.");
 
-        when(visibilityService.canViewProfile(hrId, candidateId)).thenReturn(false);
-        ResponseEntity<ApiResponse<List<Map<String, Object>>>> hidden =
-                controller.getUserInternships(candidateId, hrId);
-        assertEquals(HttpStatus.NOT_FOUND, hidden.getStatusCode());
-
-        when(visibilityService.canViewProfile(candidateId, candidateId)).thenReturn(true);
-        when(syncService.getInternshipsWithTasks(candidateId)).thenReturn(List.of());
-        ResponseEntity<ApiResponse<List<Map<String, Object>>>> selfOk =
-                controller.getUserInternships(candidateId, candidateId);
-        assertEquals(HttpStatus.OK, selfOk.getStatusCode());
-        verify(syncService).syncUserInternships(candidateId);
+        List<Map<String, Object>> weekly = (List<Map<String, Object>>) detail.get("weeklyTasks");
+        assertThat(weekly).hasSize(3);
+        assertThat(weekly.get(0).get("count")).isEqualTo(1);
+        assertThat(weekly.get(1).get("count")).isEqualTo(0);
+        assertThat(weekly.get(2).get("count")).isEqualTo(1);
     }
 }

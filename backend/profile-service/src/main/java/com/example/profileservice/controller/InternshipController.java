@@ -73,4 +73,39 @@ public class InternshipController {
         List<Map<String, Object>> result = internshipSyncService.getInternshipsWithTasks(userId);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thực tập thành công", result));
     }
+
+    @GetMapping("/{userId}/internships/{id}")
+    @Operation(
+            summary = "Lấy chi tiết 1 đợt thực tập IOC theo internshipId",
+            description = "Trả về các task đã nghiệm thu, điểm trung bình, biểu đồ số task theo tuần, điểm cuối kỳ và nhận xét mentor (DG-01)"
+    )
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getUserInternshipDetail(
+            @PathVariable UUID userId,
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId) {
+        if (requesterId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
+        }
+        if (!visibility.canViewProfile(requesterId, userId)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ"));
+        }
+        return internshipSyncService.getInternshipDetail(userId, id)
+                .map(detail -> ResponseEntity.ok(ApiResponse.success("Lấy chi tiết thực tập thành công", detail)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy đợt thực tập")));
+    }
+
+    @GetMapping("/public/{publicToken}/internships")
+    @Operation(
+            summary = "Lấy danh sách thực tập IOC của CV công khai (/p/{token})"
+    )
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getPublicInternships(
+            @PathVariable String publicToken) {
+        return internshipSyncService.getPublicInternshipsByToken(publicToken)
+                .map(list -> ResponseEntity.ok(ApiResponse.success("Lấy danh sách thực tập công khai thành công", list)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Hồ sơ không công khai hoặc không tồn tại")));
+    }
 }

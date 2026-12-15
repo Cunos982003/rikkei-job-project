@@ -99,6 +99,7 @@ public class SecurityConfig {
                                 "/api/v1/companies/me/interview-invitations",
                                 "/api/v1/companies/me/interview-history",
                                 "/api/v1/companies/me/interns",
+                                "/api/v1/companies/me/interns/**",
                                 "/api/v1/interviews/*/recordings",
                                 "/api/v1/interviews/*/recordings/stream-token",
                                 "/api/v1/interviews/*/recordings/status",

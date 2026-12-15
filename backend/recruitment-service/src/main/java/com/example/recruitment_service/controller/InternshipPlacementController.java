@@ -70,4 +70,13 @@ public class InternshipPlacementController {
         UUID companyId = actor != null ? actor.companyId() : null;
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInterns(companyId)));
     }
+
+    @GetMapping("/companies/me/interns/{userId}")
+    @PreAuthorize("hasRole('HR')")
+    public ResponseEntity<ApiResponse<InternshipPlacementService.CompanyInternDetailDto>> getCompanyInternDetail(
+            @PathVariable UUID userId,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        UUID companyId = actor != null ? actor.companyId() : null;
+        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInternDetail(companyId, userId)));
+    }
 }

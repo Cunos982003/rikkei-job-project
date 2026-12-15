@@ -45,6 +45,8 @@
 | 21 | `DELETE`| `/api/v1/profiles/me/educations/{id}` | `CANDIDATE` | Xóa mục học vấn |
 | 22 | `GET` | `/api/v1/profiles/me/internships` | `CANDIDATE` | Đồng bộ và lấy dữ liệu thực tập dự án từ `lms-pm` |
 | 23 | `GET` | `/api/v1/profiles/{userId}/internships` | Protected | Xem lịch sử thực tập của ứng viên |
+| 23b | `GET` | `/api/v1/profiles/{userId}/internships/{id}` | Protected | Chi tiết 1 đợt thực tập IOC (task đã nghiệm thu, điểm trung bình, số task theo tuần, nhận xét mentor DG-01) |
+| 23c | `GET` | `/api/v1/profiles/public/{publicToken}/internships` | Public | Lấy danh sách thực tập IOC cho trang CV công khai `/p/{token}` |
 | 24 | `POST` | `/api/v1/files` | Protected | Tải lên tệp đính kèm (CV, PDF, ảnh đại diện) |
 | 25 | `GET` | `/api/v1/files/{storedName}` | Public | Xem / Tải file nhị phân theo tên đã lưu trữ |
 | 26 | `GET` | `/api/v1/staff/profile-reviews` | `STAFF`, `ADMIN` | Cán bộ xem danh sách hồ sơ chờ duyệt (phân trang, lọc) |

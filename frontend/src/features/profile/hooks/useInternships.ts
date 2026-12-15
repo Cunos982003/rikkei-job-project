@@ -4,16 +4,21 @@ import type { Internship } from "@/api/types/evaluation";
 import { candidateKeys } from "@/api/queryKeys";
 import { useAuthStore } from "@/store/useAuthStore";
 
-export function useInternships(userId?: string) {
+export function useInternships(
+    userId?: string,
+    options?: { enabled?: boolean; silentError?: boolean }
+) {
     const currentUserId = useAuthStore((s) => s.user?.id);
     const targetUserId = userId || currentUserId;
+    const enabled = options?.enabled ?? true;
+    const silentError = options?.silentError ?? false;
 
     return useQuery({
         queryKey: candidateKeys.profile.internships(targetUserId),
 
         queryFn: async (): Promise<Internship[]> => {
             const response = targetUserId
-                ? await profileApi.getUserInternships(targetUserId)
+                ? await profileApi.getUserInternships(targetUserId, silentError)
                 : await profileApi.getMyInternships();
 
             if (!response.success) {
@@ -25,6 +30,7 @@ export function useInternships(userId?: string) {
             return response.data ?? [];
         },
 
+        enabled,
         staleTime: 60_000,
         retry: 1,
     });

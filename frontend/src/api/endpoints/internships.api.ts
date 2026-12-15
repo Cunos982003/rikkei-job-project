@@ -7,6 +7,39 @@ export interface InternshipBatch {
   name: string;
 }
 
+export interface InternTaskItem {
+  id: string;
+  title: string;
+  score: number | null;
+  acceptedAt: string | null;
+}
+
+export interface WeeklyTaskCountItem {
+  week: string;
+  weekIndex: number;
+  count: number;
+}
+
+export interface CompanyInternDetail {
+  placementId: string;
+  userId: string;
+  jobId: string;
+  internName: string;
+  candidateEmail?: string | null;
+  batchId: string;
+  batchName: string;
+  topicName?: string | null;
+  mentorEmail?: string | null;
+  acceptedTasksCount: number;
+  averageScore?: number | null;
+  finalScore?: number | null;
+  status: string;
+  mentorComment?: string | null;
+  tasks: InternTaskItem[];
+  weeklyTasks: WeeklyTaskCountItem[];
+  placedAt: string;
+}
+
 export interface AssignPlacementRequest {
   userId: string;
   jobId: string;
@@ -30,6 +63,13 @@ export const internshipsApi = {
    */
   getCompanyInterns(): Promise<ApiResponse<CompanyIntern[]>> {
     return api.get<CompanyIntern[]>("/companies/me/interns");
+  },
+
+  /**
+   * Lấy chi tiết tiến độ thực tập sinh thuộc công ty của HR (TT-03)
+   */
+  getCompanyInternDetail(userId: string): Promise<ApiResponse<CompanyInternDetail>> {
+    return api.get<CompanyInternDetail>(`/companies/me/interns/${userId}`);
   },
 
   /**

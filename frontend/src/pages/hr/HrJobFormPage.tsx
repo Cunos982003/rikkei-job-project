@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, type SetStateAction } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
@@ -126,7 +126,7 @@ export function HrJobFormPage() {
     register,
     reset,
     getValues,
-    watch,
+    control,
     trigger,
     formState: { errors, isDirty },
   } = useForm<JobFormValues>({
@@ -150,6 +150,7 @@ export function HrJobFormPage() {
       durationWeeks: undefined,
     },
   });
+  const jobType = useWatch({ control, name: "type" });
 
   // Tải thông tin JD khi sửa
   const {
@@ -580,7 +581,7 @@ export function HrJobFormPage() {
                 />
               </div>
 
-              {watch("type") === "INTERNSHIP" && (
+              {jobType === "INTERNSHIP" && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
                   <Input
                     label="Đợt thực tập ưu tiên (IOC)"
