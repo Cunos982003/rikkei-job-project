@@ -126,6 +126,7 @@ export interface MentorStudentItemDto {
     progressPercent: number;
     evaluationId: string | null;
     evaluationStatus: 'PENDING' | 'DRAFT' | 'SUBMITTED';
+    finalScore?: number | null;
 }
 
 export const evaluationApi = {

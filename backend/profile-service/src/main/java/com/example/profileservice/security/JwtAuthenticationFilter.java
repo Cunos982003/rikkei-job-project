@@ -42,11 +42,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String token = resolveToken(request);
         String resolvedUserId = null;
         String resolvedRole = null;
+        String resolvedEmail = null;
 
         if (StringUtils.hasText(token) && jwtTokenProvider.validateToken(token)) {
             Authentication authentication = jwtTokenProvider.getAuthentication(token);
             SecurityContextHolder.getContext().setAuthentication(authentication);
             resolvedUserId = jwtTokenProvider.getUserId(token);
+            resolvedEmail = jwtTokenProvider.getEmail(token);
             List<String> roles = jwtTokenProvider.getRoles(token);
             resolvedRole = (roles != null && !roles.isEmpty()) ? roles.get(0) : "ROLE_CANDIDATE";
         } else if (StringUtils.hasText(internalServiceToken)) {
@@ -72,6 +74,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (resolvedUserId != null && !StringUtils.hasText(request.getHeader("X-User-Id"))) {
             final String finalUserId = resolvedUserId;
             final String finalRole = resolvedRole != null ? resolvedRole : "ROLE_CANDIDATE";
+            final String finalEmail = StringUtils.hasText(resolvedEmail) ? resolvedEmail.trim() : null;
             effectiveRequest = new HttpServletRequestWrapper(request) {
                 @Override
                 public String getHeader(String name) {
@@ -80,6 +83,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     }
                     if ("X-User-Role".equalsIgnoreCase(name)) {
                         return finalRole;
+                    }
+                    if ("X-User-Email".equalsIgnoreCase(name) && finalEmail != null) {
+                        return finalEmail;
                     }
                     return super.getHeader(name);
                 }
@@ -92,6 +98,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     if ("X-User-Role".equalsIgnoreCase(name)) {
                         return Collections.enumeration(List.of(finalRole));
                     }
+                    if ("X-User-Email".equalsIgnoreCase(name) && finalEmail != null) {
+                        return Collections.enumeration(List.of(finalEmail));
+                    }
                     return super.getHeaders(name);
                 }
 
@@ -100,6 +109,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     List<String> names = new ArrayList<>(Collections.list(super.getHeaderNames()));
                     if (!names.contains("X-User-Id")) names.add("X-User-Id");
                     if (!names.contains("X-User-Role")) names.add("X-User-Role");
+                    if (finalEmail != null && !names.contains("X-User-Email")) names.add("X-User-Email");
                     return Collections.enumeration(names);
                 }
             };

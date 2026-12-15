@@ -11,11 +11,14 @@ import com.example.profileservice.entity.EvaluationTemplate;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.EvaluationRepository;
 import com.example.profileservice.repository.EvaluationTemplateRepository;
+import com.example.profileservice.security.JwtTokenProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -43,6 +46,9 @@ public class MentorTaskService {
     @Autowired(required = false)
     private AuthClient authClient;
 
+    @Autowired(required = false)
+    private JwtTokenProvider jwtTokenProvider;
+
     @Value("${app.internal.service-token:local-internal-token}")
     private String internalServiceToken;
 
@@ -61,11 +67,20 @@ public class MentorTaskService {
 
     @Transactional(readOnly = true)
     public MentorEvaluationTasksResponse getEvaluationTasks(UUID mentorId, String context, String batchId) {
+        return getEvaluationTasks(mentorId, null, context, batchId);
+    }
+
+    @Transactional(readOnly = true)
+    public MentorEvaluationTasksResponse getEvaluationTasks(
+            UUID mentorId,
+            String mentorEmailHint,
+            String context,
+            String batchId) {
         if (mentorId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
         String normalizedContext = normalizeOptionalContext(context);
-        String mentorEmail = resolveMentorEmail(mentorId);
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
 
         List<Evaluation> mentorEvaluations = evaluationRepository.findDetailedByMentorId(mentorId);
         Map<String, Evaluation> internEvalMap = new HashMap<>();
@@ -186,10 +201,15 @@ public class MentorTaskService {
 
     @Transactional(readOnly = true)
     public List<MentorStudentItemDto> getMentorStudents(UUID mentorId) {
+        return getMentorStudents(mentorId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MentorStudentItemDto> getMentorStudents(UUID mentorId, String mentorEmailHint) {
         if (mentorId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
-        String mentorEmail = resolveMentorEmail(mentorId);
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
         if (!StringUtils.hasText(mentorEmail)) {
             return List.of();
         }
@@ -205,6 +225,9 @@ public class MentorTaskService {
         List<InternshipRow> rows = loadMentorInternships(mentorEmail);
         return rows.stream().map(row -> {
             Evaluation existing = internEvalMap.get(internKey(row.userId(), row.batchId()));
+            if (existing == null) {
+                existing = internEvalMap.get(internKey(row.userId(), null));
+            }
             int total = row.totalTasks();
             int accepted = row.acceptedTasks();
             int percent = total > 0 ? Math.min(100, Math.round((accepted * 100f) / total)) : 0;
@@ -221,7 +244,8 @@ public class MentorTaskService {
                     accepted,
                     percent,
                     existing != null ? existing.getId() : null,
-                    existing != null ? existing.getStatus() : "PENDING"
+                    existing != null ? existing.getStatus() : "PENDING",
+                    row.finalScore()
             );
         }).toList();
     }
@@ -296,6 +320,7 @@ public class MentorTaskService {
                        i.group_name,
                        i.topic_name,
                        i.end_date,
+                       i.final_score,
                        cp.full_name,
                        cp.email,
                        COUNT(t.id) AS total_tasks,
@@ -305,7 +330,7 @@ public class MentorTaskService {
                 LEFT JOIN internship_tasks t ON t.internship_id = i.id
                 WHERE i.mentor_email IS NOT NULL
                   AND LOWER(TRIM(i.mentor_email)) = LOWER(TRIM(?))
-                GROUP BY i.id, i.user_id, i.batch_id, i.batch_name, i.group_name, i.topic_name, i.end_date, cp.full_name, cp.email
+                GROUP BY i.id, i.user_id, i.batch_id, i.batch_name, i.group_name, i.topic_name, i.end_date, i.final_score, cp.full_name, cp.email
                 ORDER BY i.end_date DESC NULLS LAST, i.batch_name ASC
                 """,
                 (rs, rowNum) -> {
@@ -321,24 +346,55 @@ public class MentorTaskService {
                             rs.getString("full_name"),
                             rs.getString("email"),
                             rs.getInt("total_tasks"),
-                            rs.getInt("accepted_tasks")
+                            rs.getInt("accepted_tasks"),
+                            rs.getBigDecimal("final_score")
                     );
                 },
                 mentorEmail.trim()
         );
     }
 
-    private String resolveMentorEmail(UUID mentorId) {
-        if (authClient == null) return null;
+    private String resolveMentorEmail(UUID mentorId, String mentorEmailHint) {
+        if (StringUtils.hasText(mentorEmailHint)) {
+            return mentorEmailHint.trim();
+        }
+        String jwtEmail = extractEmailFromSecurityContext();
+        if (StringUtils.hasText(jwtEmail)) {
+            return jwtEmail.trim();
+        }
+        if (authClient == null) {
+            log.warn("Không thể xác định email mentor cho mentorId={}: thiếu X-User-Email/JWT và AuthClient không khả dụng", mentorId);
+            return null;
+        }
+        String token = internalServiceToken != null ? internalServiceToken.trim() : "";
         try {
-            AuthUserDto user = authClient.getUserById(mentorId, internalServiceToken)
-                    .timeout(Duration.ofSeconds(2))
+            AuthUserDto user = authClient.getUserById(mentorId, token)
+                    .timeout(Duration.ofSeconds(3))
                     .block();
-            return user != null && StringUtils.hasText(user.email()) ? user.email().trim() : null;
+            if (user != null && StringUtils.hasText(user.email())) {
+                return user.email().trim();
+            }
+            log.warn("auth-service trả về user không có email cho mentorId={}", mentorId);
+            return null;
         } catch (Exception ex) {
             log.warn("Không thể lấy email mentor từ auth-service cho mentorId={}: {}", mentorId, ex.getMessage());
             return null;
         }
+    }
+
+    private String extractEmailFromSecurityContext() {
+        if (jwtTokenProvider == null) {
+            return null;
+        }
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.getCredentials() instanceof String token && StringUtils.hasText(token)) {
+                return jwtTokenProvider.getEmail(token);
+            }
+        } catch (Exception ex) {
+            log.debug("Không thể đọc email từ SecurityContext JWT: {}", ex.getMessage());
+        }
+        return null;
     }
 
     private static UUID findDefaultTemplateId(List<EvaluationTemplate> templates, String context) {
@@ -383,8 +439,26 @@ public class MentorTaskService {
             String fullName,
             String email,
             int totalTasks,
-            int acceptedTasks
-    ) {}
+            int acceptedTasks,
+            BigDecimal finalScore
+    ) {
+        private InternshipRow(
+                UUID internshipId,
+                UUID userId,
+                String batchId,
+                String batchName,
+                String groupName,
+                String topicName,
+                String endDate,
+                String fullName,
+                String email,
+                int totalTasks,
+                int acceptedTasks
+        ) {
+            this(internshipId, userId, batchId, batchName, groupName, topicName,
+                    endDate, fullName, email, totalTasks, acceptedTasks, null);
+        }
+    }
 
     private record TaskRow(String title, BigDecimal acceptedScore, OffsetDateTime acceptedAt) {}
 }

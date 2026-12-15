@@ -60,4 +60,42 @@ class AuthClientTest {
         assertEquals("Phạm Minh Đức", dto.fullName());
         assertEquals("ROLE_MENTOR", dto.role());
     }
+
+    @Test
+    void getUserByIdIgnoresAuthServiceEnvelopeFieldsAndTrimsInternalToken() throws InterruptedException {
+        UUID userId = UUID.randomUUID();
+        mockWebServer.enqueue(new MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("""
+                        {
+                          "success": true,
+                          "statusCode": 200,
+                          "message": "Lấy thông tin người dùng thành công",
+                          "data": {
+                            "id": "%s",
+                            "lmsUserId": "lms-mentor-1",
+                            "email": "mentor1@rikkeijobs.test",
+                            "fullName": "Phạm Minh Đức",
+                            "role": "MENTOR",
+                            "companyId": null,
+                            "mustChangePassword": false,
+                            "status": "ACTIVE",
+                            "extraField": "ignored"
+                          },
+                          "timestamp": "2026-12-15T11:00:00.1234567",
+                          "code": null,
+                          "status": null,
+                          "unknownEnvelopeProp": true
+                        }
+                        """.formatted(userId)));
+
+        AuthUserDto dto = authClient.getUserById(userId, "  internal-secret \n").block();
+
+        assertNotNull(dto);
+        assertEquals("mentor1@rikkeijobs.test", dto.email());
+        assertEquals("MENTOR", dto.role());
+
+        var recordedRequest = mockWebServer.takeRequest();
+        assertEquals("internal-secret", recordedRequest.getHeader("X-Internal-Service-Token"));
+    }
 }

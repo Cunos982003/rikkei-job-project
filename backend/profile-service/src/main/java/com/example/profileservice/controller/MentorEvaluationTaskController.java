@@ -2,16 +2,19 @@ package com.example.profileservice.controller;
 
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.dto.MentorTaskDto.*;
+import com.example.profileservice.security.JwtTokenProvider;
 import com.example.profileservice.service.MentorTaskService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -26,6 +29,9 @@ public class MentorEvaluationTaskController {
 
     private final MentorTaskService mentorTaskService;
 
+    @Autowired(required = false)
+    private JwtTokenProvider jwtTokenProvider;
+
     @GetMapping("/evaluation-tasks")
     @Operation(
             summary = "Lấy danh sách phiếu cần đánh giá của mentor",
@@ -39,13 +45,15 @@ public class MentorEvaluationTaskController {
     public ResponseEntity<ApiResponse<MentorEvaluationTasksResponse>> getEvaluationTasks(
             @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
             @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String emailHeader,
             @Parameter(description = "Bối cảnh: INTERNSHIP hoặc INTERVIEW")
             @RequestParam(required = false) String context,
             @Parameter(description = "Mã đợt thực tập để lọc (chỉ áp dụng với INTERNSHIP)")
             @RequestParam(required = false) String batchId) {
         UUID mentorId = resolveUserId(userIdHeader);
         requireMentorRole(mentorId, roleHeader);
-        MentorEvaluationTasksResponse response = mentorTaskService.getEvaluationTasks(mentorId, context, batchId);
+        String mentorEmail = resolveMentorEmail(emailHeader);
+        MentorEvaluationTasksResponse response = mentorTaskService.getEvaluationTasks(mentorId, mentorEmail, context, batchId);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách cần đánh giá thành công", response));
     }
 
@@ -56,10 +64,12 @@ public class MentorEvaluationTaskController {
     )
     public ResponseEntity<ApiResponse<List<MentorStudentItemDto>>> getMentorStudents(
             @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
-            @RequestHeader(value = "X-User-Role", required = false) String roleHeader) {
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String emailHeader) {
         UUID mentorId = resolveUserId(userIdHeader);
         requireMentorRole(mentorId, roleHeader);
-        List<MentorStudentItemDto> students = mentorTaskService.getMentorStudents(mentorId);
+        String mentorEmail = resolveMentorEmail(emailHeader);
+        List<MentorStudentItemDto> students = mentorTaskService.getMentorStudents(mentorId, mentorEmail);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thực tập sinh thành công", students));
     }
 
@@ -105,6 +115,23 @@ public class MentorEvaluationTaskController {
         if (!role.isBlank() && !"MENTOR".equals(role) && !"STAFF".equals(role) && !"ADMIN".equals(role)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ Mentor/Staff/Admin mới có quyền truy cập");
         }
+    }
+
+    private String resolveMentorEmail(String emailHeader) {
+        if (StringUtils.hasText(emailHeader)) {
+            return emailHeader.trim();
+        }
+        if (jwtTokenProvider == null) {
+            return null;
+        }
+        try {
+            var auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.getCredentials() instanceof String token && StringUtils.hasText(token)) {
+                String email = jwtTokenProvider.getEmail(token);
+                return StringUtils.hasText(email) ? email.trim() : null;
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     private String resolveRole(String roleHeader) {
