@@ -42,6 +42,25 @@ public class EvaluationController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách mẫu phiếu đánh giá thành công", templates));
     }
 
+    @GetMapping("/evaluations/{id}")
+    @Operation(
+            summary = "Lấy chi tiết phiếu đánh giá của mentor",
+            description = "Mentor xem lại chi tiết điểm và nhận xét của phiếu mình tạo (DRAFT hoặc SUBMITTED); trả về 404 nếu không phải phiếu của mentor"
+    )
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Lấy chi tiết phiếu thành công"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy phiếu của mentor")
+    })
+    public ResponseEntity<ApiResponse<EvaluationDetailResponse>> getEvaluationById(
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @PathVariable UUID id) {
+        UUID mentorId = resolveUserId(userIdHeader);
+        requireMentorOrStaff(mentorId, roleHeader);
+        EvaluationDetailResponse detail = mentorEvaluationService.getEvaluationById(mentorId, id);
+        return ResponseEntity.ok(ApiResponse.success("Lấy chi tiết phiếu đánh giá thành công", detail));
+    }
+
     @PostMapping("/evaluations")
     @Operation(
             summary = "Tạo phiếu đánh giá nháp (DRAFT)",

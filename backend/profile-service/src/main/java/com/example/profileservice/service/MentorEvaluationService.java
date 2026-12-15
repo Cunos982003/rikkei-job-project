@@ -84,6 +84,24 @@ public class MentorEvaluationService {
         EvaluationTemplate template = templateRepository.findWithCriteriaById(request.templateId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy mẫu phiếu đánh giá"));
 
+        Optional<Evaluation> existingOpt = findExistingEvaluationForTarget(mentorId, request, context);
+        if (existingOpt.isPresent()) {
+            Evaluation existing = existingOpt.get();
+            if (Evaluation.STATUS_SUBMITTED.equals(existing.getStatus())) {
+                throw new ConflictException("Phiếu đánh giá cho ứng viên này đã được gửi trước đó");
+            }
+            if (request.overallComment() != null) {
+                existing.setOverallComment(request.overallComment());
+            }
+            if (request.scores() != null && !request.scores().isEmpty()) {
+                EvaluationTemplate existingTemplate = templateRepository.findWithCriteriaById(existing.getTemplate().getId())
+                        .orElse(existing.getTemplate());
+                applyScores(existing, existingTemplate, request.scores());
+            }
+            existing = evaluationRepository.save(existing);
+            return toDetailResponse(existing, resolveMentorNames(List.of(mentorId)));
+        }
+
         Evaluation evaluation = Evaluation.builder()
                 .template(template)
                 .userId(request.userId())
@@ -222,6 +240,17 @@ public class MentorEvaluationService {
     }
 
     @Transactional(readOnly = true)
+    public EvaluationDetailResponse getEvaluationById(UUID mentorId, UUID evaluationId) {
+        if (mentorId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        Evaluation evaluation = evaluationRepository.findDetailedById(evaluationId)
+                .filter(e -> mentorId.equals(e.getMentorId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu đánh giá"));
+        return toDetailResponse(evaluation, resolveMentorNames(List.of(mentorId)));
+    }
+
+    @Transactional(readOnly = true)
     public List<EvaluationDetailResponse> getProfileEvaluations(
             UUID targetUserId,
             UUID requesterId,
@@ -246,6 +275,19 @@ public class MentorEvaluationService {
         return submittedEvaluations.stream()
                 .map(ev -> toDetailResponse(ev, mentorNames))
                 .toList();
+    }
+
+    private Optional<Evaluation> findExistingEvaluationForTarget(
+            UUID mentorId, CreateEvaluationRequest request, String context) {
+        if (Evaluation.CONTEXT_INTERVIEW.equals(context) && request.interviewRoundId() != null) {
+            return evaluationRepository.findFirstByMentorIdAndInterviewRoundIdOrderByUpdatedAtDesc(
+                    mentorId, request.interviewRoundId());
+        }
+        if (Evaluation.CONTEXT_INTERNSHIP.equals(context) && request.batchId() != null && !request.batchId().isBlank()) {
+            return evaluationRepository.findFirstByMentorIdAndUserIdAndContextAndBatchIdOrderByUpdatedAtDesc(
+                    mentorId, request.userId(), context, request.batchId().trim());
+        }
+        return Optional.empty();
     }
 
     private void verifyEvaluationReadAccess(UUID targetUserId, UUID requesterId, String requesterRole) {

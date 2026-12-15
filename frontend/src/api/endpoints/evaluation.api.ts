@@ -64,32 +64,120 @@ export interface EvaluationDetailResponse {
     }[];
 }
 
+export interface BatchOptionDto {
+    batchId: string;
+    batchName: string;
+}
+
+export interface MentorEvaluationTaskItem {
+    taskKey: string;
+    evaluationId: string | null;
+    templateId: string | null;
+    userId: string;
+    candidateName: string;
+    candidateEmail: string | null;
+    context: 'INTERNSHIP' | 'INTERVIEW';
+    batchId: string | null;
+    batchOrRoundName: string;
+    topicOrPosition: string | null;
+    interviewRoundId: string | null;
+    deadline: string | null;
+    status: 'PENDING' | 'DRAFT' | 'SUBMITTED';
+}
+
+export interface MentorEvaluationTasksResponse {
+    items: MentorEvaluationTaskItem[];
+    batches: BatchOptionDto[];
+    remainingCount: number;
+    totalCount: number;
+}
+
+export interface CandidateEvaluationSummaryDto {
+    userId: string;
+    fullName: string;
+    email: string | null;
+    headline: string | null;
+    skills: {
+        skillId: string;
+        skillName: string;
+        verifiedScore: number | null;
+        level: string;
+    }[];
+    internshipTasks: {
+        title: string;
+        acceptedScore: number | null;
+        acceptedAt: string | null;
+    }[];
+    totalTasksCount: number;
+    acceptedTasksCount: number;
+}
+
+export interface MentorStudentItemDto {
+    internshipId: string;
+    userId: string;
+    fullName: string;
+    email: string | null;
+    batchId: string;
+    batchName: string;
+    groupName: string | null;
+    topicName: string | null;
+    totalTasks: number;
+    acceptedTasks: number;
+    progressPercent: number;
+    evaluationId: string | null;
+    evaluationStatus: 'PENDING' | 'DRAFT' | 'SUBMITTED';
+}
+
 export const evaluationApi = {
-    // API lấy danh sách khung tiêu chí (dùng cho Mentor nhập phiếu DG-04)
     getTemplates: async (position?: string, context?: string) => {
-        const res = await api.get<EvaluationTemplateResponse[]>('/evaluation-templates', { params: { position, context } });
+        const res = await api.get<EvaluationTemplateResponse[]>('/evaluation-templates', {
+            params: { position: position || undefined, context: context || undefined }
+        });
         return res.data ?? [];
     },
 
-    // API tạo phiếu mới (Nháp)
+    getMentorEvaluationTasks: async (context?: 'INTERNSHIP' | 'INTERVIEW', batchId?: string) => {
+        const res = await api.get<MentorEvaluationTasksResponse>('/mentor/evaluation-tasks', {
+            params: {
+                context: context || undefined,
+                batchId: batchId || undefined,
+            }
+        });
+        return res.data ?? { items: [], batches: [], remainingCount: 0, totalCount: 0 };
+    },
+
+    getMentorStudents: async () => {
+        const res = await api.get<MentorStudentItemDto[]>('/mentor/students');
+        return res.data ?? [];
+    },
+
+    getCandidateEvaluationSummary: async (userId: string, batchId?: string) => {
+        const res = await api.get<CandidateEvaluationSummaryDto>(`/mentor/candidates/${userId}/summary`, {
+            params: { batchId: batchId || undefined }
+        });
+        return res.data;
+    },
+
+    getEvaluationById: async (id: string) => {
+        const res = await api.get<EvaluationDetailResponse>(`/evaluations/${id}`);
+        return res.data;
+    },
+
     createEvaluation: async (data: CreateEvaluationRequest) => {
         const res = await api.post<EvaluationDetailResponse>('/evaluations', data);
         return res.data;
     },
 
-    // API cập nhật phiếu (chỉ khi DRAFT)
     updateEvaluation: async (id: string, data: UpdateEvaluationRequest) => {
         const res = await api.put<EvaluationDetailResponse>(`/evaluations/${id}`, data);
         return res.data;
     },
 
-    // API gửi phiếu
     submitEvaluation: async (id: string) => {
         const res = await api.post<EvaluationDetailResponse>(`/evaluations/${id}/submit`);
         return res.data;
     },
 
-    // API lấy danh sách phiếu đánh giá của ứng viên (hiển thị trong hồ sơ)
     getProfileEvaluations: async (userId: string) => {
         const res = await api.get<EvaluationDetailResponse[]>(`/profiles/${userId}/evaluations`);
         return res.data ?? [];

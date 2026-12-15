@@ -1,0 +1,124 @@
+package com.example.profileservice.controller;
+
+import com.example.profileservice.common.ApiResponse;
+import com.example.profileservice.dto.MentorTaskDto.*;
+import com.example.profileservice.service.MentorTaskService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/mentor")
+@RequiredArgsConstructor
+@Tag(name = "Mentor Tasks (DG-04)", description = "API danh sách ứng viên/vòng phỏng vấn cần mentor đánh giá và tóm tắt năng lực ứng viên")
+public class MentorEvaluationTaskController {
+
+    private final MentorTaskService mentorTaskService;
+
+    @GetMapping("/evaluation-tasks")
+    @Operation(
+            summary = "Lấy danh sách phiếu cần đánh giá của mentor",
+            description = "Trả danh sách thực tập sinh IOC (theo internships.mentor_email) hoặc vòng phỏng vấn (theo interview_rounds.interviewer_email) kèm trạng thái PENDING/DRAFT/SUBMITTED và bộ lọc đợt"
+    )
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Lấy danh sách thành công"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "context không hợp lệ"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Không có quyền Mentor")
+    })
+    public ResponseEntity<ApiResponse<MentorEvaluationTasksResponse>> getEvaluationTasks(
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @Parameter(description = "Bối cảnh: INTERNSHIP hoặc INTERVIEW")
+            @RequestParam(required = false) String context,
+            @Parameter(description = "Mã đợt thực tập để lọc (chỉ áp dụng với INTERNSHIP)")
+            @RequestParam(required = false) String batchId) {
+        UUID mentorId = resolveUserId(userIdHeader);
+        requireMentorRole(mentorId, roleHeader);
+        MentorEvaluationTasksResponse response = mentorTaskService.getEvaluationTasks(mentorId, context, batchId);
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách cần đánh giá thành công", response));
+    }
+
+    @GetMapping("/students")
+    @Operation(
+            summary = "Lấy danh sách thực tập sinh IOC của mentor",
+            description = "Hiển thị các thực tập sinh thuộc đợt do mentor phụ trách kèm tiến độ task nghiệm thu và trạng thái phiếu đánh giá"
+    )
+    public ResponseEntity<ApiResponse<List<MentorStudentItemDto>>> getMentorStudents(
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader) {
+        UUID mentorId = resolveUserId(userIdHeader);
+        requireMentorRole(mentorId, roleHeader);
+        List<MentorStudentItemDto> students = mentorTaskService.getMentorStudents(mentorId);
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thực tập sinh thành công", students));
+    }
+
+    @GetMapping("/candidates/{userId}/summary")
+    @Operation(
+            summary = "Lấy tóm tắt kỹ năng và task thực tập của ứng viên",
+            description = "Cung cấp tóm tắt kỹ năng hiện có và task thực tập đã nghiệm thu để mentor tham chiếu khi chấm điểm"
+    )
+    public ResponseEntity<ApiResponse<CandidateEvaluationSummaryDto>> getCandidateSummary(
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @PathVariable UUID userId,
+            @RequestParam(required = false) String batchId) {
+        UUID mentorId = resolveUserId(userIdHeader);
+        requireMentorRole(mentorId, roleHeader);
+        CandidateEvaluationSummaryDto summary = mentorTaskService.getCandidateSummary(userId, batchId);
+        return ResponseEntity.ok(ApiResponse.success("Lấy tóm tắt ứng viên thành công", summary));
+    }
+
+    private UUID resolveUserId(Object headerUserId) {
+        if (headerUserId instanceof UUID uuid) {
+            return uuid;
+        }
+        if (headerUserId instanceof String str && !str.isBlank()) {
+            try {
+                return UUID.fromString(str.trim());
+            } catch (Exception ignored) {}
+        }
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getName() != null) {
+            try {
+                return UUID.fromString(auth.getName());
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private void requireMentorRole(UUID userId, String roleHeader) {
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        String role = resolveRole(roleHeader);
+        if (!role.isBlank() && !"MENTOR".equals(role) && !"STAFF".equals(role) && !"ADMIN".equals(role)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ Mentor/Staff/Admin mới có quyền truy cập");
+        }
+    }
+
+    private String resolveRole(String roleHeader) {
+        if (roleHeader != null && !roleHeader.isBlank()) {
+            return roleHeader.trim().toUpperCase().replace("ROLE_", "");
+        }
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getAuthorities() != null) {
+            return auth.getAuthorities().stream()
+                    .map(GrantedAuthority::getAuthority)
+                    .findFirst()
+                    .map(a -> a.toUpperCase().replace("ROLE_", ""))
+                    .orElse("");
+        }
+        return "";
+    }
+}

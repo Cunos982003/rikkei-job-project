@@ -10,7 +10,7 @@ const Tabs = React.forwardRef<
     value?: string;
     onValueChange?: (value: string) => void;
   }
->(({ className, defaultValue, value, onValueChange, children, ...props }, ref) => {
+>(({ className, defaultValue: _defaultValue, value: _value, onValueChange: _onValueChange, children, ...props }, ref) => {
   return (
     <div
       ref={ref}
@@ -47,7 +47,7 @@ const TabsTrigger = React.forwardRef<
   React.ComponentPropsWithoutRef<"button"> & {
     value: string;
   }
->(({ className, value, children, ...props }, ref) => {
+>(({ className, value: _value, children, ...props }, ref) => {
   const isActive = props["aria-selected"] === "true";
 
   return (
@@ -73,7 +73,7 @@ const TabsContent = React.forwardRef<
   React.ComponentPropsWithoutRef<"div"> & {
     value: string;
   }
->(({ className, value, children, ...props }, ref) => {
+>(({ className, value: _value, children, ...props }, ref) => {
   return (
     <div
       ref={ref}
