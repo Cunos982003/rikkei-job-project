@@ -37,15 +37,34 @@ public class MentorEvaluationDto {
             UUID interviewRoundId,
             String overallComment,
             @Valid
-            List<ScoreInput> scores
-    ) {}
+            List<ScoreInput> scores,
+            String periodLabel,
+            Boolean allowDuplicate
+    ) {
+        public CreateEvaluationRequest(
+                UUID templateId,
+                UUID userId,
+                String context,
+                String batchId,
+                UUID interviewRoundId,
+                String overallComment,
+                List<ScoreInput> scores
+        ) {
+            this(templateId, userId, context, batchId, interviewRoundId, overallComment, scores, null, false);
+        }
+    }
 
     @Schema(description = "Yêu cầu cập nhật phiếu đánh giá ở trạng thái DRAFT")
     public record UpdateEvaluationRequest(
             String overallComment,
             @Valid
-            List<ScoreInput> scores
-    ) {}
+            List<ScoreInput> scores,
+            String periodLabel
+    ) {
+        public UpdateEvaluationRequest(String overallComment, List<ScoreInput> scores) {
+            this(overallComment, scores, null);
+        }
+    }
 
     @Schema(description = "Chi tiết điểm của một tiêu chí đã chấm")
     public record EvaluationScoreResponse(
@@ -53,11 +72,25 @@ public class MentorEvaluationDto {
             UUID skillId,
             String skillCode,
             String skillName,
+            String category,
             String description,
             BigDecimal weight,
             Short score,
             String comment
-    ) {}
+    ) {
+        public EvaluationScoreResponse(
+                UUID criterionId,
+                UUID skillId,
+                String skillCode,
+                String skillName,
+                String description,
+                BigDecimal weight,
+                Short score,
+                String comment
+        ) {
+            this(criterionId, skillId, skillCode, skillName, null, description, weight, score, comment);
+        }
+    }
 
     @Schema(description = "Thông tin chi tiết phiếu đánh giá của mentor")
     public record EvaluationDetailResponse(
@@ -74,6 +107,28 @@ public class MentorEvaluationDto {
             String overallComment,
             OffsetDateTime submittedAt,
             OffsetDateTime createdAt,
-            List<EvaluationScoreResponse> scores
-    ) {}
+            List<EvaluationScoreResponse> scores,
+            String periodLabel,
+            Double averageScore
+    ) {
+        public EvaluationDetailResponse(
+                UUID id,
+                UUID templateId,
+                String templateName,
+                UUID userId,
+                UUID mentorId,
+                String mentorName,
+                String context,
+                String batchId,
+                UUID interviewRoundId,
+                String status,
+                String overallComment,
+                OffsetDateTime submittedAt,
+                OffsetDateTime createdAt,
+                List<EvaluationScoreResponse> scores
+        ) {
+            this(id, templateId, templateName, userId, mentorId, mentorName, context,
+                    batchId, interviewRoundId, status, overallComment, submittedAt, createdAt, scores, null, null);
+        }
+    }
 }

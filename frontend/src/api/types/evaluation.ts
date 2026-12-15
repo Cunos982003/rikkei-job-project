@@ -1,6 +1,7 @@
 export interface EvaluationCriterionScore {
   criterionId: string;
   skillName: string;
+  category?: string | null;
   description: string;
   weight: number;
   score: number;
@@ -13,6 +14,8 @@ export interface MentorEvaluation {
   mentorName: string;
   context: "INTERNSHIP" | "INTERVIEW" | string;
   batchId?: string | null;
+  periodLabel?: string | null;
+  averageScore?: number | null;
   interviewRoundId?: string | null;
   overallComment?: string | null;
   submittedAt: string;

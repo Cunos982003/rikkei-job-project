@@ -4,13 +4,23 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
-import { UserCircle, ChevronDown, Loader2, Save, Lock, CheckCircle2, ArrowLeft } from 'lucide-react';
+import { UserCircle, ChevronDown, Loader2, Save, Lock, CheckCircle2, ArrowLeft, Award, Sparkles } from 'lucide-react';
 import {
     evaluationApi,
     type EvaluationDetailResponse,
     type MentorEvaluationTaskItem,
     type UpdateEvaluationRequest,
 } from '../../api/endpoints/evaluation.api';
+import { candidateKeys } from '../../api/queryKeys';
+import {
+    FIVE_SCALE_LABELS,
+    FIVE_SCALE_LEVELS,
+    computeWeightedAverage,
+    fiveScaleToScore,
+    groupCriteriaByCategory,
+    scoreToFiveLevel,
+    scoreToFiveScale,
+} from './utils/evaluationUtils';
 import { toast } from 'sonner';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,6 +32,7 @@ export default function MentorEvaluationFormPage() {
     const queryClient = useQueryClient();
 
     const isExistingId = Boolean(routeId && routeId !== 'create' && UUID_REGEX.test(routeId));
+    const isCreateNewMode = !isExistingId && searchParams.get('mode') === 'new';
 
     const queryContext = (searchParams.get('context')?.toUpperCase() === 'INTERVIEW' ? 'INTERVIEW' : 'INTERNSHIP') as 'INTERNSHIP' | 'INTERVIEW';
     const queryUserId = searchParams.get('userId') || '';
@@ -30,9 +41,13 @@ export default function MentorEvaluationFormPage() {
     const queryInterviewRoundId = searchParams.get('interviewRoundId') || '';
     const queryCandidateName = searchParams.get('candidateName') || '';
     const queryLabel = searchParams.get('label') || '';
+    const queryPeriodLabel = searchParams.get('periodLabel') || '';
 
     const [selectedTaskKey, setSelectedTaskKey] = useState<string>('');
     const [selectedTemplateId, setSelectedTemplateId] = useState<string>(queryTemplateId);
+    const [periodLabel, setPeriodLabel] = useState<string>(
+        queryPeriodLabel || (isCreateNewMode ? 'Đánh giá định kỳ' : '')
+    );
     const [scores, setScores] = useState<Record<string, number>>({});
     const [comments, setComments] = useState<Record<string, string>>({});
     const [overallComment, setOverallComment] = useState('');
@@ -60,8 +75,11 @@ export default function MentorEvaluationFormPage() {
 
     const availableTasks = useMemo(() => {
         const items = tasksResponse?.items ?? [];
+        if (isCreateNewMode) {
+            return items;
+        }
         return items.filter((t) => t.status !== 'SUBMITTED');
-    }, [tasksResponse]);
+    }, [tasksResponse, isCreateNewMode]);
 
     // Determine active task context & candidate
     const selectedTask: MentorEvaluationTaskItem | undefined = useMemo(() => {
@@ -89,12 +107,12 @@ export default function MentorEvaluationFormPage() {
         existingEvaluation?.interviewRoundId ?? selectedTask?.interviewRoundId ?? (queryInterviewRoundId || undefined);
     const isSubmitted = existingEvaluation?.status === 'SUBMITTED';
 
-    // Redirect immediately to existing evaluation UUID if the chosen task already has a DRAFT/SUBMITTED record
+    // Redirect immediately to existing evaluation UUID if the chosen task already has a DRAFT/SUBMITTED record (only in default fill-pending flow, not in Hướng B mode=new)
     useEffect(() => {
-        if (!isExistingId && selectedTask?.evaluationId) {
+        if (!isExistingId && !isCreateNewMode && selectedTask?.evaluationId) {
             navigate(`/mentor/evaluations/${selectedTask.evaluationId}`, { replace: true });
         }
-    }, [isExistingId, selectedTask, navigate]);
+    }, [isExistingId, isCreateNewMode, selectedTask, navigate]);
 
     // 3. Load templates for active context
     const { data: templates = [], isLoading: templatesLoading } = useQuery({
@@ -108,8 +126,20 @@ export default function MentorEvaluationFormPage() {
             const matched = templates.find((t) => t.id === targetId);
             if (matched) return matched;
         }
+        if (templates.length > 1 && activeContext === 'INTERNSHIP') {
+            const hint = `${selectedTask?.topicOrPosition || ''} ${queryLabel}`.toLowerCase();
+            if (/frontend|mobile|react|flutter|ui|ux|ios|android/.test(hint)) {
+                const feMatch = templates.find((t) => /frontend|mobile/i.test(t.name));
+                if (feMatch) return feMatch;
+            } else if (/java|spring|backend/.test(hint)) {
+                const javaMatch = templates.find((t) => /java/i.test(t.name));
+                if (javaMatch) return javaMatch;
+            }
+            const specMatch = templates.find((t) => /4 nhóm năng lực|ioc/i.test(t.name));
+            if (specMatch) return specMatch;
+        }
         return templates[0];
-    }, [existingEvaluation, selectedTemplateId, selectedTask, queryTemplateId, templates]);
+    }, [existingEvaluation, selectedTemplateId, selectedTask, queryTemplateId, templates, activeContext, queryLabel]);
 
     // 4. Load live candidate summary (skills & accepted internship tasks)
     const { data: candidateSummary, isLoading: summaryLoading } = useQuery({
@@ -125,6 +155,7 @@ export default function MentorEvaluationFormPage() {
         }
         hydratedEvalIdRef.current = existingEvaluation.id;
         setSelectedTemplateId(existingEvaluation.templateId);
+        setPeriodLabel(existingEvaluation.periodLabel || '');
         setOverallComment(existingEvaluation.overallComment || '');
         const nextScores: Record<string, number> = {};
         const nextComments: Record<string, string> = {};
@@ -177,6 +208,8 @@ export default function MentorEvaluationFormPage() {
                 context: activeContext,
                 batchId: activeBatchId,
                 interviewRoundId: activeInterviewRoundId,
+                periodLabel: payload.periodLabel ?? (periodLabel.trim() || undefined),
+                allowDuplicate: isCreateNewMode,
                 overallComment: payload.overallComment,
                 scores: payload.scores,
             });
@@ -187,6 +220,7 @@ export default function MentorEvaluationFormPage() {
             queryClient.setQueryData(['evaluation-detail', saved.id], saved);
             queryClient.invalidateQueries({ queryKey: ['mentor-evaluation-tasks'] });
             queryClient.invalidateQueries({ queryKey: ['mentor-students'] });
+            queryClient.invalidateQueries({ queryKey: ['mentor-student-evaluations'] });
             if (!isExistingId && saved.id) {
                 hydratedEvalIdRef.current = saved.id;
                 navigate(`/mentor/evaluations/${saved.id}`, { replace: true });
@@ -205,7 +239,13 @@ export default function MentorEvaluationFormPage() {
             queryClient.setQueryData(['evaluation-detail', submitted.id], submitted);
             queryClient.invalidateQueries({ queryKey: ['mentor-evaluation-tasks'] });
             queryClient.invalidateQueries({ queryKey: ['mentor-students'] });
+            queryClient.invalidateQueries({ queryKey: ['mentor-student-evaluations'] });
+            queryClient.invalidateQueries({ queryKey: ['mentor-candidate-summary'] });
             queryClient.invalidateQueries({ queryKey: ['profile-evaluations'] });
+            queryClient.invalidateQueries({ queryKey: candidateKeys.profile.evaluations(submitted.userId) });
+            queryClient.invalidateQueries({ queryKey: candidateKeys.skills.byUser(submitted.userId) });
+            queryClient.invalidateQueries({ queryKey: ['mySkills'] });
+            queryClient.invalidateQueries({ queryKey: ['myCompetency'] });
             toast.success('Đã gửi phiếu đánh giá thành công!');
             navigate('/mentor/evaluations');
         },
@@ -220,10 +260,11 @@ export default function MentorEvaluationFormPage() {
             return;
         }
         saveDraftMutation.mutate({
+            periodLabel: periodLabel.trim() || undefined,
             overallComment,
             scores: buildScoreInputs(),
         });
-    }, [isDirty, isSubmitted, saveDraftMutation, activeUserId, activeTemplate, overallComment, buildScoreInputs]);
+    }, [isDirty, isSubmitted, saveDraftMutation, activeUserId, activeTemplate, periodLabel, overallComment, buildScoreInputs]);
 
     // Auto-save every 30s
     useEffect(() => {
@@ -299,6 +340,7 @@ export default function MentorEvaluationFormPage() {
         }
 
         const payload: UpdateEvaluationRequest = {
+            periodLabel: periodLabel.trim() || undefined,
             overallComment,
             scores: buildScoreInputs(),
         };
@@ -313,6 +355,28 @@ export default function MentorEvaluationFormPage() {
             // Error toast handled in saveDraftMutation.onError
         }
     };
+
+    const groupedCriteria = useMemo(
+        () => groupCriteriaByCategory(activeTemplate?.criteria ?? []),
+        [activeTemplate]
+    );
+
+    const liveAverage = useMemo(() => {
+        const criteria = activeTemplate?.criteria ?? [];
+        const scored = criteria.filter((c) => scores[c.id] !== undefined);
+        const avg100 = computeWeightedAverage(
+            criteria.map((c) => ({
+                score: scores[c.id],
+                weight: c.weight,
+            }))
+        );
+        return {
+            scoredCount: scored.length,
+            totalCount: criteria.length,
+            avg100,
+            avgFive: avg100 !== null ? avg100 / 20 : null,
+        };
+    }, [activeTemplate, scores]);
 
     if (evalLoading || (!isExistingId && tasksLoading && !activeUserId)) {
         return (
@@ -356,13 +420,26 @@ export default function MentorEvaluationFormPage() {
                         <ArrowLeft className="h-3.5 w-3.5" />
                         Quay lại danh sách cần đánh giá
                     </button>
-                    <h1 className="text-2xl font-bold text-foreground">
-                        {isSubmitted ? 'Chi tiết phiếu đánh giá (Đã gửi)' : 'Nhập phiếu đánh giá'}
-                    </h1>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h1 className="text-2xl font-bold text-foreground">
+                            {isSubmitted
+                                ? 'Chi tiết phiếu đánh giá (Đã gửi)'
+                                : isCreateNewMode
+                                  ? 'Tạo phiếu đánh giá mới'
+                                  : 'Nhập phiếu đánh giá'}
+                        </h1>
+                        {isCreateNewMode && (
+                            <Badge variant="outline" size="sm" className="border-primary/40 text-primary bg-primary/5">
+                                <Sparkles className="h-3 w-3 mr-1" />
+                                Kỳ / Phiếu mới
+                            </Badge>
+                        )}
+                    </div>
                     <p className="text-muted text-sm">
                         Ứng viên: <span className="font-semibold text-foreground">{displayCandidateName}</span>
                         {' • '}
                         <span>{displayContextLabel}</span>
+                        {periodLabel.trim() ? ` • ${periodLabel.trim()}` : ''}
                     </p>
                 </div>
 
@@ -432,6 +509,7 @@ export default function MentorEvaluationFormPage() {
                             {availableTasks.map((task) => (
                                 <option key={task.taskKey} value={task.taskKey}>
                                     {task.candidateName} — {task.batchOrRoundName}
+                                    {task.status === 'SUBMITTED' ? ' (Đã có phiếu trước đó)' : ''}
                                 </option>
                             ))}
                         </select>
@@ -450,6 +528,55 @@ export default function MentorEvaluationFormPage() {
 
             {activeUserId && (
                 <>
+                    {/* Kỳ / Giai đoạn đánh giá */}
+                    <div className="bg-surface p-4 rounded-xl border border-border space-y-2.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <label htmlFor="evaluation-period-label" className="text-sm font-semibold text-foreground block">
+                                    Kỳ / Giai đoạn đánh giá
+                                </label>
+                                <p className="text-xs text-muted">
+                                    Phân biệt đánh giá giữa kỳ, cuối kỳ hoặc bổ sung trong cùng một đợt thực tập
+                                </p>
+                            </div>
+                            <input
+                                id="evaluation-period-label"
+                                type="text"
+                                maxLength={120}
+                                disabled={isSubmitted}
+                                placeholder="VD: Đánh giá giữa kỳ, Đánh giá cuối kỳ..."
+                                value={periodLabel}
+                                onChange={(e) => {
+                                    setPeriodLabel(e.target.value);
+                                    setIsDirty(true);
+                                }}
+                                onBlur={handleSaveDraft}
+                                className="w-full sm:w-72 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary disabled:opacity-60"
+                            />
+                        </div>
+                        {!isSubmitted && (
+                            <div className="flex flex-wrap gap-1.5">
+                                {['Đánh giá giữa kỳ', 'Đánh giá cuối kỳ', 'Đánh giá định kỳ', 'Đánh giá bổ sung'].map((preset) => (
+                                    <button
+                                        key={preset}
+                                        type="button"
+                                        onClick={() => {
+                                            setPeriodLabel(preset);
+                                            setIsDirty(true);
+                                        }}
+                                        className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                                            periodLabel.trim() === preset
+                                                ? 'border-primary bg-primary/10 text-primary font-medium'
+                                                : 'border-border bg-background text-muted hover:text-foreground'
+                                        }`}
+                                    >
+                                        {preset}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
                     {/* Chọn khung đánh giá (khi còn DRAFT hoặc tạo mới) */}
                     {templates.length > 0 && (
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface p-4 rounded-xl border border-border">
@@ -495,7 +622,12 @@ export default function MentorEvaluationFormPage() {
                             ) : (
                                 <>
                                     <div>
-                                        <span className="font-medium text-foreground block mb-1.5">Kỹ năng hiện có:</span>
+                                        <span className="font-medium text-foreground block">
+                                            Kỹ năng hiện có (điểm tổng hợp đa nguồn):
+                                        </span>
+                                        <span className="text-[11px] text-muted block mb-1.5">
+                                            Tính theo trọng số từ LMS, Khảo thí, Thực tập IOC và Đánh giá Mentor (không thay thế 100% các nguồn khác).
+                                        </span>
                                         {candidateSummary?.skills && candidateSummary.skills.length > 0 ? (
                                             <div className="flex flex-wrap gap-1.5">
                                                 {candidateSummary.skills.map((sk) => (
@@ -532,7 +664,7 @@ export default function MentorEvaluationFormPage() {
                         </CardContent>
                     </Card>
 
-                    {/* Danh sách tiêu chí chấm điểm */}
+                    {/* Danh sách tiêu chí chấm điểm theo 4 nhóm năng lực */}
                     {templatesLoading ? (
                         <div className="py-8 text-center text-sm text-muted">Đang tải tiêu chí đánh giá...</div>
                     ) : !activeTemplate || activeTemplate.criteria.length === 0 ? (
@@ -543,68 +675,137 @@ export default function MentorEvaluationFormPage() {
                         </Card>
                     ) : (
                         <div className="space-y-6">
-                            {activeTemplate.criteria.map((criterion) => {
-                                const currentScore = scores[criterion.id];
-                                return (
-                                    <div key={criterion.id} className="p-4 rounded-xl border border-border bg-surface space-y-3">
-                                        <div className="flex justify-between items-start gap-4">
-                                            <div>
-                                                <div className="flex items-center gap-2">
-                                                    <span className="font-semibold text-base text-foreground">
-                                                        {criterion.skillName || 'Kỹ năng'}
-                                                    </span>
-                                                    <span className="text-xs text-muted">Trọng số: {criterion.weight}%</span>
-                                                </div>
-                                                {criterion.description && (
-                                                    <p className="text-xs text-muted mt-0.5">{criterion.description}</p>
-                                                )}
-                                            </div>
-                                            <div className="flex items-center gap-2 shrink-0">
-                                                <input
-                                                    type="number"
-                                                    min={0}
-                                                    max={100}
-                                                    disabled={isSubmitted}
-                                                    aria-label={`Điểm ${criterion.skillName || 'kỹ năng'}`}
-                                                    placeholder="0-100"
-                                                    value={currentScore ?? ''}
-                                                    onChange={(e) => {
-                                                        const raw = e.target.value;
-                                                        if (raw === '') return;
-                                                        const num = Math.max(0, Math.min(100, parseInt(raw, 10) || 0));
-                                                        updateScore(criterion.id, num);
-                                                    }}
-                                                    onBlur={handleSaveDraft}
-                                                    className="w-16 rounded-md border border-border bg-background px-2 py-1 text-right text-sm font-bold text-primary outline-none focus:border-primary disabled:opacity-60"
-                                                />
-                                                <span className="text-xs font-medium text-muted">/100</span>
-                                            </div>
-                                        </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted px-1">
+                                <span>Thang đánh giá nhanh (1–5) & điểm chi tiết (0–100):</span>
+                                <span>1: Kém (20đ) • 2: Chưa đạt (40đ) • 3: Đạt (60đ) • 4: Tốt (80đ) • 5: Xuất sắc (100đ)</span>
+                            </div>
 
-                                        <input
-                                            type="range"
-                                            min="0"
-                                            max="100"
-                                            step="1"
-                                            disabled={isSubmitted}
-                                            value={currentScore ?? 0}
-                                            onChange={(e) => updateScore(criterion.id, parseInt(e.target.value, 10))}
-                                            onBlur={handleSaveDraft}
-                                            className="w-full accent-primary cursor-pointer disabled:opacity-60"
-                                        />
-
-                                        <input
-                                            type="text"
-                                            disabled={isSubmitted}
-                                            placeholder="Nhận xét cho tiêu chí này..."
-                                            className="w-full p-2 border border-border rounded-md text-sm bg-background text-foreground outline-none focus:border-primary disabled:opacity-60"
-                                            value={comments[criterion.id] ?? ''}
-                                            onChange={(e) => updateComment(criterion.id, e.target.value)}
-                                            onBlur={handleSaveDraft}
-                                        />
+                            {groupedCriteria.map((group) => (
+                                <div key={group.category} className="space-y-3">
+                                    <div className="flex items-center justify-between px-1">
+                                        <h2 className="text-sm font-semibold text-foreground">{group.category}</h2>
+                                        <span className="text-xs text-muted">{group.items.length} tiêu chí</span>
                                     </div>
-                                );
-                            })}
+                                    {group.items.map((criterion) => {
+                                        const currentScore = scores[criterion.id];
+                                        const fiveLevel = currentScore !== undefined ? scoreToFiveLevel(currentScore) : null;
+                                        return (
+                                            <div key={criterion.id} className="p-4 rounded-xl border border-border bg-surface space-y-3">
+                                                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                                                    <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <span className="font-semibold text-base text-foreground">
+                                                                {criterion.skillName || 'Kỹ năng'}
+                                                            </span>
+                                                            <span className="text-xs text-muted">Trọng số: {criterion.weight}%</span>
+                                                            {fiveLevel !== null && (
+                                                                <Badge variant="outline" size="sm">
+                                                                    {scoreToFiveScale(currentScore)}/5 • {FIVE_SCALE_LABELS[fiveLevel]}
+                                                                </Badge>
+                                                            )}
+                                                        </div>
+                                                        {criterion.description && (
+                                                            <p className="text-xs text-muted mt-0.5">{criterion.description}</p>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                                        <div className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
+                                                            {FIVE_SCALE_LEVELS.map((lvl) => {
+                                                                const active = fiveLevel === lvl;
+                                                                return (
+                                                                    <button
+                                                                        key={lvl}
+                                                                        type="button"
+                                                                        disabled={isSubmitted}
+                                                                        title={`${lvl}/5 — ${FIVE_SCALE_LABELS[lvl]} (${fiveScaleToScore(lvl)}/100)`}
+                                                                        onClick={() => updateScore(criterion.id, fiveScaleToScore(lvl))}
+                                                                        className={`h-7 w-7 rounded-md text-xs font-semibold transition-colors disabled:opacity-60 ${
+                                                                            active
+                                                                                ? 'bg-primary text-white shadow-2xs'
+                                                                                : 'text-muted hover:text-foreground hover:bg-surface'
+                                                                        }`}
+                                                                    >
+                                                                        {lvl}
+                                                                    </button>
+                                                                );
+                                                            })}
+                                                        </div>
+
+                                                        <div className="flex items-center gap-1.5">
+                                                            <input
+                                                                type="number"
+                                                                min={0}
+                                                                max={100}
+                                                                disabled={isSubmitted}
+                                                                aria-label={`Điểm ${criterion.skillName || 'kỹ năng'}`}
+                                                                placeholder="0-100"
+                                                                value={currentScore ?? ''}
+                                                                onChange={(e) => {
+                                                                    const raw = e.target.value;
+                                                                    if (raw === '') return;
+                                                                    const num = Math.max(0, Math.min(100, parseInt(raw, 10) || 0));
+                                                                    updateScore(criterion.id, num);
+                                                                }}
+                                                                onBlur={handleSaveDraft}
+                                                                className="w-20 rounded-md border border-border bg-background px-2.5 py-1 text-right text-sm font-bold text-primary outline-none focus:border-primary disabled:opacity-60"
+                                                            />
+                                                            <span className="text-xs font-medium text-muted">/100</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <input
+                                                    type="range"
+                                                    min="0"
+                                                    max="100"
+                                                    step="1"
+                                                    disabled={isSubmitted}
+                                                    value={currentScore ?? 0}
+                                                    onChange={(e) => updateScore(criterion.id, parseInt(e.target.value, 10))}
+                                                    onBlur={handleSaveDraft}
+                                                    className="w-full accent-primary cursor-pointer disabled:opacity-60"
+                                                />
+
+                                                <input
+                                                    type="text"
+                                                    disabled={isSubmitted}
+                                                    placeholder="Nhận xét cho tiêu chí này..."
+                                                    className="w-full p-2 border border-border rounded-md text-sm bg-background text-foreground outline-none focus:border-primary disabled:opacity-60"
+                                                    value={comments[criterion.id] ?? ''}
+                                                    onChange={(e) => updateComment(criterion.id, e.target.value)}
+                                                    onBlur={handleSaveDraft}
+                                                />
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            ))}
+
+                            {/* Live Weighted Average Score Summary */}
+                            <div className="rounded-xl border border-primary/25 bg-primary/5 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5">
+                                    <Award className="h-5 w-5 text-primary shrink-0" />
+                                    <div>
+                                        <p className="text-sm font-semibold text-foreground">Điểm trung bình phiếu đánh giá</p>
+                                        <p className="text-xs text-muted">
+                                            Đã chấm {liveAverage.scoredCount}/{liveAverage.totalCount} tiêu chí (tính theo trọng số)
+                                        </p>
+                                    </div>
+                                </div>
+                                {liveAverage.avg100 !== null && liveAverage.avgFive !== null ? (
+                                    <div className="text-right">
+                                        <span className="text-xl font-bold text-primary">
+                                            {liveAverage.avgFive.toFixed(2)} / 5
+                                        </span>
+                                        <span className="text-xs text-muted ml-2">
+                                            ({liveAverage.avg100}/100 • {FIVE_SCALE_LABELS[scoreToFiveLevel(liveAverage.avg100)]})
+                                        </span>
+                                    </div>
+                                ) : (
+                                    <span className="text-sm text-muted">Chưa có điểm</span>
+                                )}
+                            </div>
                         </div>
                     )}
 

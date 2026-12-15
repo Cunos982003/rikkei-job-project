@@ -12,6 +12,7 @@ export interface EvaluationTemplateResponse {
         skillId: string;
         skillCode?: string;
         skillName?: string;
+        category?: string | null;
         description: string | null;
         weight: number;
     }[];
@@ -31,11 +32,14 @@ export interface CreateEvaluationRequest {
     interviewRoundId?: string;
     overallComment?: string;
     scores?: EvaluationScoreRequest[];
+    periodLabel?: string;
+    allowDuplicate?: boolean;
 }
 
 export interface UpdateEvaluationRequest {
     overallComment?: string;
     scores?: EvaluationScoreRequest[];
+    periodLabel?: string;
 }
 
 export interface EvaluationDetailResponse {
@@ -47,6 +51,8 @@ export interface EvaluationDetailResponse {
     mentorName: string | null;
     context: 'INTERNSHIP' | 'INTERVIEW';
     batchId?: string | null;
+    periodLabel?: string | null;
+    averageScore?: number | null;
     interviewRoundId?: string | null;
     status: 'DRAFT' | 'SUBMITTED';
     overallComment: string | null;
@@ -57,6 +63,7 @@ export interface EvaluationDetailResponse {
         skillId: string;
         skillCode?: string | null;
         skillName?: string | null;
+        category?: string | null;
         description?: string | null;
         weight?: number | null;
         score: number;
@@ -83,6 +90,9 @@ export interface MentorEvaluationTaskItem {
     interviewRoundId: string | null;
     deadline: string | null;
     status: 'PENDING' | 'DRAFT' | 'SUBMITTED';
+    periodLabel?: string | null;
+    averageScore?: number | null;
+    overdue?: boolean;
 }
 
 export interface MentorEvaluationTasksResponse {
@@ -127,6 +137,14 @@ export interface MentorStudentItemDto {
     evaluationId: string | null;
     evaluationStatus: 'PENDING' | 'DRAFT' | 'SUBMITTED';
     finalScore?: number | null;
+    startDate?: string | null;
+    endDate?: string | null;
+    evaluationAverageScore?: number | null;
+    evaluationSubmittedAt?: string | null;
+    evaluationPeriodLabel?: string | null;
+    evaluationCount?: number;
+    submittedCount?: number;
+    overdue?: boolean;
 }
 
 export const evaluationApi = {
@@ -149,6 +167,11 @@ export const evaluationApi = {
 
     getMentorStudents: async () => {
         const res = await api.get<MentorStudentItemDto[]>('/mentor/students');
+        return res.data ?? [];
+    },
+
+    getMentorStudentEvaluations: async (userId: string) => {
+        const res = await api.get<EvaluationDetailResponse[]>(`/mentor/students/${userId}/evaluations`);
         return res.data ?? [];
     },
 

@@ -215,6 +215,7 @@ class MentorTaskServiceTest {
         assertEquals(1, students.size());
         assertEquals("IOC-2026-B3", students.get(0).batchId());
         assertEquals(new BigDecimal("8.40"), students.get(0).finalScore());
+        assertTrue(students.get(0).overdue());
         verifyNoInteractions(authClient);
     }
 

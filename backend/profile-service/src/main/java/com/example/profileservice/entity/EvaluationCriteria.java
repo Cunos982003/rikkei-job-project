@@ -33,6 +33,9 @@ public class EvaluationCriteria {
     @Column(columnDefinition = "text")
     private String description;
 
+    @Column(length = 80)
+    private String category;
+
     @Column(nullable = false, precision = 5, scale = 2)
     private BigDecimal weight;
 
