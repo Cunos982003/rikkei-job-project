@@ -28,6 +28,9 @@ public class InternalCandidateSearchController {
     private final SkillRepository skills;
     private final SkillScoreRepository scores;
 
+    @org.springframework.beans.factory.annotation.Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
+    private String internalServiceToken;
+
     private boolean isAuthorizedRequest(String authHeader) {
         Authentication a = SecurityContextHolder.getContext().getAuthentication();
         return (a != null && a.isAuthenticated() && !"anonymousUser".equals(a.getPrincipal()))
@@ -128,6 +131,33 @@ public class InternalCandidateSearchController {
             }
         }
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên thành công", items));
+    }
+
+    @PostMapping("/batch-candidate-names")
+    public ResponseEntity<ApiResponse<Map<String, String>>> batchCandidateNames(
+            @RequestBody List<UUID> userIds,
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        boolean validInternal = internalServiceToken != null && !internalServiceToken.isBlank()
+                && requestToken != null
+                && java.security.MessageDigest.isEqual(
+                        internalServiceToken.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        requestToken.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (!validInternal && !isAuthorizedRequest(auth)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        if (userIds == null || userIds.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.success("OK", Collections.emptyMap()));
+        }
+        List<UUID> limitedIds = userIds.stream().filter(Objects::nonNull).distinct().limit(500).toList();
+        Map<String, String> names = new LinkedHashMap<>();
+        for (CandidateProfile profile : profiles.findAllById(limitedIds)) {
+            if (profile.getUserId() != null && profile.getFullName() != null && !profile.getFullName().isBlank()) {
+                names.put(profile.getUserId().toString(), profile.getFullName().trim());
+            }
+        }
+        return ResponseEntity.ok(ApiResponse.success("OK", names));
     }
 
     private boolean hasAllSkillCodes(List<SkillScore> userScores, Map<UUID, Skill> byId, Set<String> wanted) {

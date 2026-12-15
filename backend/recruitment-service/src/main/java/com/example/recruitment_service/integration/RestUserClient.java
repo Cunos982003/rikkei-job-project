@@ -22,6 +22,7 @@ public class RestUserClient implements UserClient {
     private static final String AUTHORIZATION_HEADER = "Authorization";
 
     private final RestClient restClient;
+    private final RestClient profileRestClient;
     private final UpstreamResilienceSupport resilience;
     private final String internalServiceToken;
 
@@ -29,9 +30,14 @@ public class RestUserClient implements UserClient {
         this(authServiceUrl, "", resilience);
     }
 
+    public RestUserClient(String authServiceUrl, String internalServiceToken, UpstreamResilienceSupport resilience) {
+        this(authServiceUrl, "http://localhost:8082", internalServiceToken, resilience);
+    }
+
     @Autowired
     public RestUserClient(
             @Value("${app.integrations.auth-service-url:${AUTH_SERVICE_URL:http://localhost:8081}}") String authServiceUrl,
+            @Value("${app.integrations.profile-service-url:${PROFILE_SERVICE_URL:http://localhost:8082}}") String profileServiceUrl,
             @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken,
             UpstreamResilienceSupport resilience) {
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
@@ -41,6 +47,16 @@ public class RestUserClient implements UserClient {
         this.restClient = RestClient.builder()
                 .requestFactory(factory)
                 .baseUrl(authServiceUrl)
+                .requestInterceptor((request, body, execution) -> {
+                    if (!this.internalServiceToken.isBlank()) {
+                        request.getHeaders().set("X-Internal-Service-Token", this.internalServiceToken);
+                    }
+                    return execution.execute(request, body);
+                })
+                .build();
+        this.profileRestClient = RestClient.builder()
+                .requestFactory(factory)
+                .baseUrl(profileServiceUrl)
                 .requestInterceptor((request, body, execution) -> {
                     if (!this.internalServiceToken.isBlank()) {
                         request.getHeaders().set("X-Internal-Service-Token", this.internalServiceToken);
@@ -59,9 +75,15 @@ public class RestUserClient implements UserClient {
             return Collections.emptyMap();
         }
 
+        Map<UUID, String> profileNames = fetchCandidateNamesFromProfile(ids);
         Map<UUID, String> result = new HashMap<>();
 
         for (UUID userId : ids) {
+            String profileName = profileNames.get(userId);
+            if (profileName != null && !profileName.isBlank()) {
+                result.put(userId, profileName);
+                continue;
+            }
             try {
                 UserDto user = resilience.execute(
                         "auth-service",
@@ -85,6 +107,35 @@ public class RestUserClient implements UserClient {
 
         return result;
     }
+
+    private Map<UUID, String> fetchCandidateNamesFromProfile(List<UUID> ids) {
+        try {
+            ProfileNamesResponse response = profileRestClient.post()
+                    .uri("/api/v1/profiles/internal/batch-candidate-names")
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .body(ids)
+                    .retrieve()
+                    .body(ProfileNamesResponse.class);
+            if (response == null || response.data() == null) {
+                return Collections.emptyMap();
+            }
+            Map<UUID, String> mapped = new HashMap<>();
+            response.data().forEach((k, v) -> {
+                if (k != null && v != null && !v.isBlank()) {
+                    try {
+                        mapped.put(UUID.fromString(k), v.trim());
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            });
+            return mapped;
+        } catch (Exception ex) {
+            log.warn("Fallback profile name batch lookup failed: {}", ex.getMessage());
+            return Collections.emptyMap();
+        }
+    }
+
+    private record ProfileNamesResponse(boolean success, int statusCode, String message, Map<String, String> data) {}
 
     @Override
     public String getUserEmailById(UUID userId) {
