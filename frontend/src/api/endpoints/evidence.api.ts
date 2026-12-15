@@ -2,6 +2,7 @@ import { api } from "../client";
 import type { ApiResponse, PaginatedData } from "../types/api";
 
 export type EvidenceReportStatus = "OPEN" | "RESOLVED" | "REJECTED";
+export type EvidenceReportTargetType = "SKILL_EVIDENCE" | "INTERNSHIP";
 export type ViolationReportStatus = "OPEN" | "RESOLVED" | "DISMISSED";
 export type ViolationTargetType = "JOB_POSTING" | "COMPANY" | "USER";
 
@@ -10,6 +11,8 @@ export interface EvidenceReportItem {
   evidenceId: string;
   userId: string;
   reporterId?: string | null;
+  targetType?: EvidenceReportTargetType | string | null;
+  targetLabel?: string | null;
   reason: string;
   status: EvidenceReportStatus;
   resolutionNote?: string | null;
@@ -53,9 +56,24 @@ export const evidenceApi = {
     });
   },
 
+  getMyEvidenceReports: async (params: {
+    page?: number;
+    size?: number;
+  } = {}): Promise<ApiResponse<PaginatedData<EvidenceReportItem>>> => {
+    const clean: Record<string, number> = {};
+    if (typeof params.page === "number") clean.page = params.page;
+    if (typeof params.size === "number") clean.size = params.size;
+    return api.get<PaginatedData<EvidenceReportItem>>("/reports/me", {
+      baseURL: EVIDENCE_BASE,
+      params: clean,
+    });
+  },
+
   createEvidenceReport: async (payload: {
     evidenceId: string;
     userId?: string;
+    targetType?: EvidenceReportTargetType;
+    targetLabel?: string;
     reason: string;
   }): Promise<ApiResponse<EvidenceReportItem>> => {
     return api.post<EvidenceReportItem>("/reports", payload, {
@@ -63,10 +81,19 @@ export const evidenceApi = {
     });
   },
 
-  resolveEvidenceReport: async (id: string, reason: string): Promise<ApiResponse<EvidenceReportItem>> => {
+  resolveEvidenceReport: async (
+    id: string,
+    reason: string,
+    options?: {
+      updatedScore?: number;
+      updatedTitle?: string;
+      verified?: boolean;
+      resyncInternship?: boolean;
+    }
+  ): Promise<ApiResponse<EvidenceReportItem>> => {
     return api.post<EvidenceReportItem>(
       `/reports/${id}/resolve`,
-      { reason },
+      { reason, ...options },
       { baseURL: EVIDENCE_BASE }
     );
   },

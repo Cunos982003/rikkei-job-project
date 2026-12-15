@@ -337,23 +337,6 @@ CREATE INDEX IF NOT EXISTS idx_change_logs_entity ON change_logs(entity, entity_
 CREATE INDEX IF NOT EXISTS idx_change_logs_admin ON change_logs(admin_id);
 CREATE INDEX IF NOT EXISTS idx_change_logs_created ON change_logs(created_at DESC);
 
-CREATE TABLE IF NOT EXISTS data_reports (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL,
-    evidence_id UUID NOT NULL REFERENCES skill_evidences(id) ON DELETE CASCADE,
-    content TEXT NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'RESOLVED', 'REJECTED')),
-    resolution TEXT,
-    resolved_by UUID,
-    resolved_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp()
-);
-
-CREATE INDEX IF NOT EXISTS idx_data_reports_user ON data_reports(user_id);
-CREATE INDEX IF NOT EXISTS idx_data_reports_evidence ON data_reports(evidence_id);
-CREATE INDEX IF NOT EXISTS idx_data_reports_status ON data_reports(status);
-CREATE INDEX IF NOT EXISTS idx_data_reports_created ON data_reports(created_at DESC);
-
 -- V15: DG-01 Mentor evaluations tables
 CREATE TABLE IF NOT EXISTS evaluations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
