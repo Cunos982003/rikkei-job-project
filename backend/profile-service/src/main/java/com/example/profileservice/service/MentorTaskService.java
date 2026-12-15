@@ -27,6 +27,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
@@ -134,7 +136,10 @@ public class MentorTaskService {
                             row.topicName(),
                             null,
                             row.endDate() != null ? row.endDate() : null,
-                            status
+                            status,
+                            existing != null ? existing.getPeriodLabel() : null,
+                            MentorEvaluationService.computeWeightedAverageScore(existing),
+                            isInternshipOverdue(row.endDate(), status)
                     ));
                 }
             }
@@ -181,7 +186,10 @@ public class MentorTaskService {
                             cp != null ? cp.getHeadline() : null,
                             round.interviewRoundId(),
                             deadline,
-                            status
+                            status,
+                            existing != null ? existing.getPeriodLabel() : null,
+                            MentorEvaluationService.computeWeightedAverageScore(existing),
+                            isDeadlineOverdue(deadline, status)
                     ));
                 }
             }
@@ -215,19 +223,33 @@ public class MentorTaskService {
         }
 
         List<Evaluation> mentorEvaluations = evaluationRepository.findDetailedByMentorId(mentorId);
-        Map<String, Evaluation> internEvalMap = new HashMap<>();
+        Map<String, List<Evaluation>> internEvalListMap = new HashMap<>();
         for (Evaluation ev : mentorEvaluations) {
             if (Evaluation.CONTEXT_INTERNSHIP.equalsIgnoreCase(ev.getContext()) && ev.getUserId() != null) {
-                internEvalMap.putIfAbsent(internKey(ev.getUserId(), ev.getBatchId()), ev);
+                internEvalListMap.computeIfAbsent(internKey(ev.getUserId(), ev.getBatchId()), k -> new ArrayList<>()).add(ev);
             }
         }
 
         List<InternshipRow> rows = loadMentorInternships(mentorEmail);
         return rows.stream().map(row -> {
-            Evaluation existing = internEvalMap.get(internKey(row.userId(), row.batchId()));
-            if (existing == null) {
-                existing = internEvalMap.get(internKey(row.userId(), null));
+            List<Evaluation> matchingEvals = internEvalListMap.getOrDefault(internKey(row.userId(), row.batchId()), List.of());
+            if (matchingEvals.isEmpty()) {
+                matchingEvals = internEvalListMap.getOrDefault(internKey(row.userId(), null), List.of());
             }
+            Evaluation primaryEval = matchingEvals.stream()
+                    .filter(e -> Evaluation.STATUS_DRAFT.equalsIgnoreCase(e.getStatus()))
+                    .findFirst()
+                    .orElse(matchingEvals.isEmpty() ? null : matchingEvals.get(0));
+            Evaluation latestSubmitted = matchingEvals.stream()
+                    .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()))
+                    .findFirst()
+                    .orElse(null);
+
+            Evaluation scoreSource = latestSubmitted != null ? latestSubmitted : primaryEval;
+            String status = primaryEval != null ? primaryEval.getStatus() : "PENDING";
+            int submittedCount = (int) matchingEvals.stream()
+                    .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()))
+                    .count();
             int total = row.totalTasks();
             int accepted = row.acceptedTasks();
             int percent = total > 0 ? Math.min(100, Math.round((accepted * 100f) / total)) : 0;
@@ -243,9 +265,17 @@ public class MentorTaskService {
                     total,
                     accepted,
                     percent,
-                    existing != null ? existing.getId() : null,
-                    existing != null ? existing.getStatus() : "PENDING",
-                    row.finalScore()
+                    primaryEval != null ? primaryEval.getId() : null,
+                    status,
+                    row.finalScore(),
+                    row.startDate(),
+                    row.endDate(),
+                    MentorEvaluationService.computeWeightedAverageScore(scoreSource),
+                    latestSubmitted != null ? latestSubmitted.getSubmittedAt() : null,
+                    primaryEval != null ? primaryEval.getPeriodLabel() : null,
+                    matchingEvals.size(),
+                    submittedCount,
+                    isInternshipOverdue(row.endDate(), status)
             );
         }).toList();
     }
@@ -319,6 +349,7 @@ public class MentorTaskService {
                        i.batch_name,
                        i.group_name,
                        i.topic_name,
+                       i.start_date,
                        i.end_date,
                        i.final_score,
                        cp.full_name,
@@ -330,10 +361,11 @@ public class MentorTaskService {
                 LEFT JOIN internship_tasks t ON t.internship_id = i.id
                 WHERE i.mentor_email IS NOT NULL
                   AND LOWER(TRIM(i.mentor_email)) = LOWER(TRIM(?))
-                GROUP BY i.id, i.user_id, i.batch_id, i.batch_name, i.group_name, i.topic_name, i.end_date, i.final_score, cp.full_name, cp.email
+                GROUP BY i.id, i.user_id, i.batch_id, i.batch_name, i.group_name, i.topic_name, i.start_date, i.end_date, i.final_score, cp.full_name, cp.email
                 ORDER BY i.end_date DESC NULLS LAST, i.batch_name ASC
                 """,
                 (rs, rowNum) -> {
+                    java.sql.Date startDate = rs.getDate("start_date");
                     java.sql.Date endDate = rs.getDate("end_date");
                     return new InternshipRow(
                             UUID.fromString(rs.getString("internship_id")),
@@ -347,7 +379,8 @@ public class MentorTaskService {
                             rs.getString("email"),
                             rs.getInt("total_tasks"),
                             rs.getInt("accepted_tasks"),
-                            rs.getBigDecimal("final_score")
+                            rs.getBigDecimal("final_score"),
+                            startDate != null ? startDate.toLocalDate().toString() : null
                     );
                 },
                 mentorEmail.trim()
@@ -428,6 +461,35 @@ public class MentorTaskService {
         return ts != null ? ts.toInstant().atOffset(ZoneOffset.UTC) : null;
     }
 
+    private static boolean isInternshipOverdue(String endDate, String status) {
+        if ("SUBMITTED".equalsIgnoreCase(status) || !StringUtils.hasText(endDate)) {
+            return false;
+        }
+        try {
+            return LocalDate.parse(endDate.trim().substring(0, 10)).isBefore(LocalDate.now());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isDeadlineOverdue(String deadline, String status) {
+        if ("SUBMITTED".equalsIgnoreCase(status) || !StringUtils.hasText(deadline)) {
+            return false;
+        }
+        String trimmed = deadline.trim();
+        try {
+            return OffsetDateTime.parse(trimmed).isBefore(OffsetDateTime.now());
+        } catch (Exception ignored) {}
+        try {
+            return LocalDateTime.parse(trimmed).isBefore(LocalDateTime.now());
+        } catch (Exception ignored) {}
+        try {
+            return LocalDate.parse(trimmed.substring(0, Math.min(10, trimmed.length()))).isBefore(LocalDate.now());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private record InternshipRow(
             UUID internshipId,
             UUID userId,
@@ -440,7 +502,8 @@ public class MentorTaskService {
             String email,
             int totalTasks,
             int acceptedTasks,
-            BigDecimal finalScore
+            BigDecimal finalScore,
+            String startDate
     ) {
         private InternshipRow(
                 UUID internshipId,
@@ -456,7 +519,25 @@ public class MentorTaskService {
                 int acceptedTasks
         ) {
             this(internshipId, userId, batchId, batchName, groupName, topicName,
-                    endDate, fullName, email, totalTasks, acceptedTasks, null);
+                    endDate, fullName, email, totalTasks, acceptedTasks, null, null);
+        }
+
+        private InternshipRow(
+                UUID internshipId,
+                UUID userId,
+                String batchId,
+                String batchName,
+                String groupName,
+                String topicName,
+                String endDate,
+                String fullName,
+                String email,
+                int totalTasks,
+                int acceptedTasks,
+                BigDecimal finalScore
+        ) {
+            this(internshipId, userId, batchId, batchName, groupName, topicName,
+                    endDate, fullName, email, totalTasks, acceptedTasks, finalScore, null);
         }
     }
 

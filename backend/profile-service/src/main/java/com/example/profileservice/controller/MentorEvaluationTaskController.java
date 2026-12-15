@@ -1,8 +1,10 @@
 package com.example.profileservice.controller;
 
 import com.example.profileservice.common.ApiResponse;
+import com.example.profileservice.dto.MentorEvaluationDto.EvaluationDetailResponse;
 import com.example.profileservice.dto.MentorTaskDto.*;
 import com.example.profileservice.security.JwtTokenProvider;
+import com.example.profileservice.service.MentorEvaluationService;
 import com.example.profileservice.service.MentorTaskService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -28,6 +30,9 @@ import java.util.UUID;
 public class MentorEvaluationTaskController {
 
     private final MentorTaskService mentorTaskService;
+
+    @Autowired(required = false)
+    private MentorEvaluationService mentorEvaluationService;
 
     @Autowired(required = false)
     private JwtTokenProvider jwtTokenProvider;
@@ -87,6 +92,23 @@ public class MentorEvaluationTaskController {
         requireMentorRole(mentorId, roleHeader);
         CandidateEvaluationSummaryDto summary = mentorTaskService.getCandidateSummary(userId, batchId);
         return ResponseEntity.ok(ApiResponse.success("Lấy tóm tắt ứng viên thành công", summary));
+    }
+
+    @GetMapping("/students/{userId}/evaluations")
+    @Operation(
+            summary = "Lấy lịch sử phiếu đánh giá của mentor đối với một thực tập sinh",
+            description = "Trả danh sách tất cả phiếu đánh giá (DRAFT và SUBMITTED) của mentor cho học viên theo thứ tự mới nhất"
+    )
+    public ResponseEntity<ApiResponse<List<EvaluationDetailResponse>>> getStudentEvaluations(
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @PathVariable UUID userId) {
+        UUID mentorId = resolveUserId(userIdHeader);
+        requireMentorRole(mentorId, roleHeader);
+        List<EvaluationDetailResponse> evaluations = mentorEvaluationService != null
+                ? mentorEvaluationService.getMentorStudentEvaluations(mentorId, userId)
+                : List.of();
+        return ResponseEntity.ok(ApiResponse.success("Lấy lịch sử đánh giá học viên thành công", evaluations));
     }
 
     private UUID resolveUserId(Object headerUserId) {

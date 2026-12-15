@@ -600,24 +600,24 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
     roleBadgeText: "Chuyên gia đào tạo Rikkei",
     drawerTitle: "Menu Giảng Viên & Mentor",
     profileAction: {
-      label: "Danh sách sinh viên",
+      label: "Thực tập sinh của tôi",
       path: "/mentor/students",
       icon: Users,
     },
     quickAction: {
-      label: "Tạo đánh giá",
-      path: "/mentor/evaluations/create",
+      label: "Tạo đánh giá mới",
+      path: "/mentor/evaluations/create?mode=new",
       icon: FileEdit,
     },
     groups: [
       {
         id: "mentor_training",
-        label: "Đào tạo & Thực tập",
+        label: "Thực tập sinh IOC",
         icon: Users,
         items: [
           {
-            title: "Thực tập sinh IOC",
-            description: "Theo dõi tiến độ học tập và thực tập của sinh viên",
+            title: "Dashboard & Thực tập sinh",
+            description: "Theo dõi KPI, tiến độ task IOC, hạn đánh giá và lịch sử phiếu",
             path: "/mentor/students",
             icon: Users,
           },
@@ -629,17 +629,10 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
         icon: ClipboardCheck,
         items: [
           {
-            title: "Phiếu đánh giá",
-            description: "Danh sách phiếu đánh giá năng lực học viên",
+            title: "Phiếu & Lịch đánh giá",
+            description: "Tổng hợp phiếu chờ chấm, quá hạn, vòng phỏng vấn và lịch sử đã gửi",
             path: "/mentor/evaluations",
             icon: ClipboardCheck,
-          },
-          {
-            title: "Tạo đánh giá mới",
-            description: "Lập phiếu đánh giá năng lực thực tế cho sinh viên",
-            path: "/mentor/evaluations/create",
-            icon: FileEdit,
-            badge: "Mới",
           },
         ],
       },

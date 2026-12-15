@@ -43,6 +43,9 @@ public class Evaluation {
     @Column(name = "batch_id", length = 100)
     private String batchId;
 
+    @Column(name = "period_label", length = 120)
+    private String periodLabel;
+
     @Column(name = "interview_round_id", columnDefinition = "uuid")
     private UUID interviewRoundId;
 
