@@ -3,6 +3,10 @@ package com.example.profileservice.controller;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.service.InternshipSyncService;
 import com.example.profileservice.service.ProfileVisibilityService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -15,12 +19,21 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/profiles")
 @RequiredArgsConstructor
+@Tag(name = "Internships (TT-01)", description = "API đồng bộ và tra cứu lịch sử thực tập IOC của ứng viên")
 public class InternshipController {
 
     private final InternshipSyncService internshipSyncService;
     private final ProfileVisibilityService visibility;
 
     @GetMapping("/me/internships")
+    @Operation(
+            summary = "Đồng bộ và lấy danh sách thực tập IOC của tôi",
+            description = "Đọc dữ liệu thực tập từ lms-pm/external_records, upsert internships/tasks, tạo dự án Portfolio (source=IOC), cập nhật skill_evidences và gọi recomputeSkills (HS-01)"
+    )
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Lấy danh sách thực tập thành công"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Chưa đăng nhập")
+    })
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> syncAndGet(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
         if (userId == null) {
@@ -33,7 +46,17 @@ public class InternshipController {
     }
 
     @GetMapping("/{userId}/internships")
+    @Operation(
+            summary = "Lấy danh sách thực tập IOC theo userId ứng viên",
+            description = "Ứng viên xem lịch sử của chính mình (tự đồng bộ mới nhất); HR/Staff xem khi được phép truy cập hồ sơ"
+    )
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Lấy danh sách thực tập thành công"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Chưa đăng nhập"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy hồ sơ hoặc không có quyền xem")
+    })
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getUserInternships(
+            @Parameter(description = "UUID của ứng viên")
             @PathVariable UUID userId,
             @RequestHeader(value = "X-User-Id", required = false) UUID requesterId) {
         if (requesterId == null) {
@@ -44,11 +67,10 @@ public class InternshipController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ"));
         }
-        List<Map<String, Object>> result = internshipSyncService.getInternshipsWithTasks(userId);
-        if (result.isEmpty() && requesterId.equals(userId)) {
+        if (requesterId.equals(userId)) {
             internshipSyncService.syncUserInternships(userId);
-            result = internshipSyncService.getInternshipsWithTasks(userId);
         }
+        List<Map<String, Object>> result = internshipSyncService.getInternshipsWithTasks(userId);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thực tập thành công", result));
     }
 }

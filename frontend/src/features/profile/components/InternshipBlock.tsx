@@ -17,6 +17,8 @@ import {
     ShieldCheck,
 } from "lucide-react";
 
+import { useQueryClient } from "@tanstack/react-query";
+import { candidateKeys } from "@/api/queryKeys";
 import { InternHeaderBanner } from "@/components/hr/InternHeaderBanner";
 import { useInternships } from "../hooks/useInternships";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -63,9 +65,22 @@ function formatDate(value?: string | null): string {
 }
 
 export function InternshipBlock({ userId, internName }: InternshipBlockProps) {
+    const queryClient = useQueryClient();
     const authUser = useAuthStore((s) => s.user);
+    const effectiveUserId = userId || authUser?.id;
     const displayName = internName || authUser?.fullName || authUser?.email || "Ứng viên";
     const { data, isLoading, isError, refetch, isFetching } = useInternships(userId);
+
+    const handleRefresh = async () => {
+        await refetch();
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["mySkills"] }),
+            queryClient.invalidateQueries({ queryKey: ["myPortfolio"] }),
+            queryClient.invalidateQueries({ queryKey: candidateKeys.skills.byUser(effectiveUserId) }),
+            queryClient.invalidateQueries({ queryKey: candidateKeys.profile.portfolio(effectiveUserId) }),
+            queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.all() }),
+        ]);
+    };
     const internships = ((data ?? []) as unknown as RawInternshipItem[]).map((raw, idx) => ({
         id: raw.id || String(idx),
         internName: raw.internName || displayName,
@@ -101,7 +116,7 @@ export function InternshipBlock({ userId, internName }: InternshipBlockProps) {
 
                     <button
                         type="button"
-                        onClick={() => refetch()}
+                        onClick={() => void handleRefresh()}
                         disabled={isFetching}
                         className="inline-flex items-center gap-2 rounded-lg border border-red-400 bg-red-700 px-3 py-2 text-sm text-white hover:bg-red-800 disabled:opacity-50 transition-colors"
                     >
