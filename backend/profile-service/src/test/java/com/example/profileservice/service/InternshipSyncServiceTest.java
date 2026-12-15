@@ -180,6 +180,46 @@ class InternshipSyncServiceTest {
     }
 
     @Test
+    void syncUserInternships_fallsBackToCachedExternalRecordsWhenMockUnavailable() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID internshipId = UUID.randomUUID();
+        CandidateProfile profile = CandidateProfile.builder()
+                .userId(userId)
+                .email("candidate3@rikkeijobs.test")
+                .build();
+
+        when(candidateProfileRepo.findById(userId)).thenReturn(Optional.of(profile));
+        when(mockClient.resolveStudentId(userId, "candidate3@rikkeijobs.test")).thenReturn("std-003");
+        when(mockClient.getPmInternships("std-003"))
+                .thenThrow(new ExternalMockClient.ExternalServiceException("mock unavailable", new RuntimeException("timeout")));
+
+        ExternalRecord cached = ExternalRecord.builder()
+                .id(UUID.randomUUID())
+                .userId(userId)
+                .source("PM")
+                .sourceKey("PM_std-003_IOC-2026-B1")
+                .payload("""
+                        {
+                          "batchId": "IOC-2026-B1",
+                          "batchName": "Đợt thực tập IOC Mùa Thu 2026",
+                          "groupName": "Nhóm 03",
+                          "topicName": "Rikkei Jobs",
+                          "mentorEmail": "mentor1@rikkeijobs.test",
+                          "finalScore": 91.0,
+                          "tasks": []
+                        }
+                        """)
+                .build();
+        when(externalRecordRepo.findByUserIdAndSource(userId, "PM")).thenReturn(List.of(cached));
+        when(skillMappingRepo.findBySource("PM")).thenReturn(List.of());
+        when(jdbc.queryForObject(anyString(), eq(UUID.class), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(internshipId);
+
+        assertDoesNotThrow(() -> service.syncUserInternships(userId));
+        verify(skillRecomputeService, times(1)).recomputeSkills(eq(userId), anyList());
+    }
+
+    @Test
     void normalizeScoreTo100_handlesScale10AndScale100() {
         assertEquals((short) 85, InternshipSyncService.normalizeScoreTo100(8.5));
         assertEquals((short) 100, InternshipSyncService.normalizeScoreTo100(10.0));
