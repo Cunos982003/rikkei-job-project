@@ -44,6 +44,8 @@ export interface JobResponse {
   createdBy?: string;
   createdAt?: string;
   updatedAt: string;
+  preferredBatch?: string | null;
+  durationWeeks?: number | null;
 }
 
 export interface JobListItem {
@@ -76,6 +78,8 @@ export interface CreateJobDto {
   requirements?: string;
   benefits?: string;
   deadline: string;
+  preferredBatch?: string;
+  durationWeeks?: number;
 }
 
 export interface UpdateJobDto extends CreateJobDto {

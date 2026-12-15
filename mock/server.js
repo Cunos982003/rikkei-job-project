@@ -492,6 +492,17 @@ async function requestHandler(req, res) {
     return sendJson(res, 200, internships);
   }
 
+  // 1b. GET /pm/batches
+  if (method === 'GET' && pathname === '/pm/batches') {
+    const batches = Array.isArray(pmData.batches) && pmData.batches.length > 0
+      ? pmData.batches
+      : [
+          { batchId: 'IOC-2026-B1', name: 'Đợt IOC Mùa Thu 2026' },
+          { batchId: 'IOC-2026-B2', name: 'Đợt IOC Q2/2026' }
+        ];
+    return sendJson(res, 200, batches);
+  }
+
   // 2. POST /pm/batches/:id/members
   const pmBatchMatch = pathname.match(/^\/pm\/batches\/([^\/]+)\/members$/);
   if (method === 'POST' && pmBatchMatch) {

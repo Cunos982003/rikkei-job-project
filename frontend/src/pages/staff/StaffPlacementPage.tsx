@@ -43,8 +43,18 @@ export default function StaffPlacementPage() {
     staleTime: 30 * 1000,
   });
 
+  const { data: batchesResponse } = useQuery({
+    queryKey: ["staff", "placements", "batches"],
+    queryFn: () => internshipsApi.getInternshipBatches(),
+    staleTime: 60 * 1000,
+  });
+
   const demands = demandsResponse?.data ?? [];
   const historyItems = historyResponse?.data ?? [];
+  const batches = batchesResponse?.data ?? [
+    { batchId: "IOC-2026-B1", name: "Đợt IOC Mùa Thu 2026" },
+    { batchId: "IOC-2026-B2", name: "Đợt IOC Q2/2026" },
+  ];
 
   const assignMutation = useMutation({
     mutationFn: (payload: { userId: string; jobId: string; batchId: string }) =>
@@ -215,8 +225,13 @@ export default function StaffPlacementPage() {
                                       {demand.preferredBatch} (Khuyến nghị)
                                     </option>
                                   )}
-                                  <option value="IOC-2026-B1">IOC-2026-B1 (Đợt IOC Mùa Thu 2026)</option>
-                                  <option value="IOC-2026-B2">IOC-2026-B2 (Đợt IOC Q2/2026)</option>
+                                  {batches
+                                    .filter((b) => b.batchId !== demand.preferredBatch)
+                                    .map((b) => (
+                                      <option key={b.batchId} value={b.batchId}>
+                                        {b.batchId} ({b.name})
+                                      </option>
+                                    ))}
                                 </select>
                                 <ChevronDown className="absolute right-2.5 top-2.5 w-3.5 h-3.5 text-muted pointer-events-none" />
                               </div>

@@ -2,6 +2,11 @@ import api from "../client";
 import type { ApiResponse } from "../types/api";
 import type { InternshipDemand, CompanyIntern, PlacementHistoryItem } from "../types/internship";
 
+export interface InternshipBatch {
+  batchId: string;
+  name: string;
+}
+
 export interface AssignPlacementRequest {
   userId: string;
   jobId: string;
@@ -25,6 +30,13 @@ export const internshipsApi = {
    */
   getCompanyInterns(): Promise<ApiResponse<CompanyIntern[]>> {
     return api.get<CompanyIntern[]>("/companies/me/interns");
+  },
+
+  /**
+   * Lấy danh sách đợt thực tập IOC hiện có từ lms-pm
+   */
+  getInternshipBatches(): Promise<ApiResponse<InternshipBatch[]>> {
+    return api.get<InternshipBatch[]>("/staff/internship-batches");
   },
 
   /**

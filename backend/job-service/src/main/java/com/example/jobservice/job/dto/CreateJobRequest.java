@@ -43,6 +43,31 @@ public record CreateJobRequest(
         String benefits,
 
         @NotNull(message = "Hạn nộp hồ sơ không được để trống")
-        LocalDate deadline
-) {}
+        LocalDate deadline,
+
+        @Size(max = 100, message = "Đợt thực tập ưu tiên không được vượt quá 100 ký tự")
+        String preferredBatch,
+
+        @Min(value = 1, message = "Thời lượng thực tập phải lớn hơn hoặc bằng 1 tuần")
+        Integer durationWeeks
+) {
+    public CreateJobRequest(
+            String title,
+            String position,
+            JobLevel level,
+            JobType type,
+            Integer quantity,
+            String city,
+            String address,
+            WorkMode workMode,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String description,
+            String requirements,
+            String benefits,
+            LocalDate deadline) {
+        this(title, position, level, type, quantity, city, address, workMode,
+                salaryMin, salaryMax, description, requirements, benefits, deadline, null, null);
+    }
+}
 

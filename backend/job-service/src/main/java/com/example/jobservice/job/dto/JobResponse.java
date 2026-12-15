@@ -48,5 +48,51 @@ public record JobResponse(
         String companyLogoUrl,
         String companyWebsite,
         String companyAddress,
-        String companyDescription
-) {}
+        String companyDescription,
+        String preferredBatch,
+        Integer durationWeeks
+) {
+    public JobResponse(
+            UUID id,
+            UUID companyId,
+            String companyName,
+            String title,
+            String position,
+            JobLevel level,
+            JobType type,
+            Integer quantity,
+            String city,
+            String address,
+            WorkMode workMode,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String description,
+            String requirements,
+            String benefits,
+            LocalDate deadline,
+            Instant expiresAt,
+            JobStatus status,
+            String rejectedReason,
+            List<JobSkillResponse> skills,
+            List<JobSkillResponse> jobSkills,
+            List<String> requiredSkills,
+            List<String> hrEmails,
+            String createdBy,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            String experienceLevel,
+            String jobType,
+            String location,
+            String reviewedBy,
+            OffsetDateTime reviewedAt,
+            String companyLogoUrl,
+            String companyWebsite,
+            String companyAddress,
+            String companyDescription) {
+        this(id, companyId, companyName, title, position, level, type, quantity, city, address, workMode,
+                salaryMin, salaryMax, description, requirements, benefits, deadline, expiresAt, status,
+                rejectedReason, skills, jobSkills, requiredSkills, hrEmails, createdBy, createdAt, updatedAt,
+                experienceLevel, jobType, location, reviewedBy, reviewedAt, companyLogoUrl, companyWebsite,
+                companyAddress, companyDescription, null, null);
+    }
+}

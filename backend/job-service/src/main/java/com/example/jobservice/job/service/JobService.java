@@ -155,6 +155,14 @@ public class JobService {
         job.setRequirements(request.requirements());
         job.setBenefits(request.benefits());
         job.setDeadline(request.deadline());
+        if (request.type() == JobType.INTERNSHIP) {
+            job.setPreferredBatch(request.preferredBatch() != null && !request.preferredBatch().isBlank()
+                    ? request.preferredBatch().trim() : null);
+            job.setDurationWeeks(request.durationWeeks());
+        } else {
+            job.setPreferredBatch(null);
+            job.setDurationWeeks(null);
+        }
         job.setStatus(JobStatus.DRAFT);
         job.setCreatedBy(principal.getId() != null ? principal.getId().toString() : "hr");
 
@@ -201,6 +209,14 @@ public class JobService {
         job.setRequirements(request.requirements());
         job.setBenefits(request.benefits());
         job.setDeadline(request.deadline());
+        if (request.type() == JobType.INTERNSHIP) {
+            job.setPreferredBatch(request.preferredBatch() != null && !request.preferredBatch().isBlank()
+                    ? request.preferredBatch().trim() : null);
+            job.setDurationWeeks(request.durationWeeks());
+        } else {
+            job.setPreferredBatch(null);
+            job.setDurationWeeks(null);
+        }
 
         // Nếu JD đang APPROVED mà chỉnh sửa thì chuyển lại PENDING
         JobStatus previousStatus = job.getStatus();
@@ -908,6 +924,8 @@ public class JobService {
                 company != null ? company.getLogoUrl() : null,
                 company != null ? company.getWebsite() : null,
                 company != null ? company.getAddress() : null,
-                company != null ? company.getDescription() : null);
+                company != null ? company.getDescription() : null,
+                job.getPreferredBatch(),
+                job.getDurationWeeks());
     }
 }
