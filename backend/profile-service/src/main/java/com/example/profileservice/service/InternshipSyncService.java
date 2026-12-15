@@ -57,7 +57,13 @@ public class InternshipSyncService {
         String email = profile != null ? profile.getEmail() : null;
         String studentId = mockClient.resolveStudentId(userId, email);
 
-        JsonNode freshRecords = mockClient.getPmInternships(studentId);
+        JsonNode freshRecords = null;
+        try {
+            freshRecords = mockClient.getPmInternships(studentId);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to fetch live PM internships for user={} (studentId={}), falling back to cached records: {}",
+                    userId, studentId, ex.getMessage());
+        }
         if (freshRecords != null && freshRecords.isArray() && !freshRecords.isEmpty()) {
             for (JsonNode item : freshRecords) {
                 String batchId = text(item, "batchId");
