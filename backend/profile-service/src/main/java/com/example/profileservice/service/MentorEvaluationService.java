@@ -9,13 +9,17 @@ import com.example.profileservice.entity.*;
 import com.example.profileservice.exception.ConflictException;
 import com.example.profileservice.exception.ResourceNotFoundException;
 import com.example.profileservice.repository.*;
+import com.example.profileservice.security.JwtTokenProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
@@ -39,6 +43,9 @@ public class MentorEvaluationService {
 
     @Autowired(required = false)
     private AuthClient authClient;
+
+    @Autowired(required = false)
+    private JwtTokenProvider jwtTokenProvider;
 
     @Value("${app.internal.service-token:local-internal-token}")
     private String internalServiceToken;
@@ -392,14 +399,36 @@ public class MentorEvaluationService {
 
     private Map<UUID, String> resolveMentorNames(Collection<UUID> mentorIds) {
         Map<UUID, String> result = new HashMap<>();
-        if (authClient == null || mentorIds == null || mentorIds.isEmpty()) {
+        if (mentorIds == null || mentorIds.isEmpty()) {
             return result;
         }
+        String currentJwtName = null;
+        UUID currentJwtUserId = null;
+        if (jwtTokenProvider != null) {
+            try {
+                Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+                if (auth != null && auth.getCredentials() instanceof String token && StringUtils.hasText(token)) {
+                    String uid = jwtTokenProvider.getUserId(token);
+                    if (StringUtils.hasText(uid)) {
+                        currentJwtUserId = UUID.fromString(uid.trim());
+                    }
+                    String fullName = jwtTokenProvider.getFullName(token);
+                    String email = jwtTokenProvider.getEmail(token);
+                    currentJwtName = StringUtils.hasText(fullName) ? fullName.trim() : (StringUtils.hasText(email) ? email.trim() : null);
+                }
+            } catch (Exception ignored) {}
+        }
+        String token = internalServiceToken != null ? internalServiceToken.trim() : "";
         for (UUID mentorId : mentorIds) {
             if (mentorId == null || result.containsKey(mentorId)) continue;
+            if (mentorId.equals(currentJwtUserId) && StringUtils.hasText(currentJwtName)) {
+                result.put(mentorId, currentJwtName);
+                continue;
+            }
+            if (authClient == null) continue;
             try {
-                AuthUserDto userDto = authClient.getUserById(mentorId, internalServiceToken)
-                        .timeout(Duration.ofSeconds(2))
+                AuthUserDto userDto = authClient.getUserById(mentorId, token)
+                        .timeout(Duration.ofSeconds(3))
                         .block();
                 if (userDto != null && userDto.fullName() != null && !userDto.fullName().isBlank()) {
                     result.put(mentorId, userDto.fullName());

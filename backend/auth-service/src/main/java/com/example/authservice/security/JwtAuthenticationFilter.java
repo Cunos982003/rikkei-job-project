@@ -122,7 +122,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
         return MessageDigest.isEqual(
             providedToken.trim().getBytes(StandardCharsets.UTF_8),
-            internalServiceToken.getBytes(StandardCharsets.UTF_8)
+            internalServiceToken.trim().getBytes(StandardCharsets.UTF_8)
         );
     }
 
