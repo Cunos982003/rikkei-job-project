@@ -1,10 +1,11 @@
 package com.example.profileservice.controller;
 
-import com.example.profileservice.entity.Skill;
-import com.example.profileservice.entity.SkillScore;
+import com.example.profileservice.client.AssessmentServiceClient;
+import com.example.profileservice.client.AssessmentServiceClient.SkillScoreSummaryItem;
+import com.example.profileservice.client.AssessmentServiceClient.UserAssessmentSummary;
+import com.example.profileservice.common.domain.Visibility;
+import com.example.profileservice.dto.SkillProfileResponse;
 import com.example.profileservice.repository.CandidateProfileRepository;
-import com.example.profileservice.repository.SkillRepository;
-import com.example.profileservice.repository.SkillScoreRepository;
 import com.example.profileservice.skill.api.InternalSkillScoreController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,6 +20,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,19 +33,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class InternalSkillScoreApiTest {
 
     @Mock
-    private SkillScoreRepository scoreRepo;
-
-    @Mock
-    private SkillRepository skillRepo;
-
-    @Mock
     private CandidateProfileRepository profileRepo;
+
+    @Mock
+    private AssessmentServiceClient assessmentServiceClient;
 
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new InternalSkillScoreController(scoreRepo, skillRepo, profileRepo)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new InternalSkillScoreController(profileRepo, assessmentServiceClient)).build();
     }
 
     @Test
@@ -62,24 +61,18 @@ class InternalSkillScoreApiTest {
         UUID userId = UUID.randomUUID();
         UUID skillId = UUID.randomUUID();
 
-        Skill skill = Skill.builder()
-                .id(skillId)
-                .code("JAVA_CORE")
-                .name("Java Core")
-                .group("Programming")
-                .build();
+        SkillProfileResponse score = new SkillProfileResponse(
+                skillId,
+                "JAVA_CORE",
+                "Java Core",
+                "Programming",
+                (short) 85,
+                (short) 90,
+                "Vững",
+                List.of()
+        );
 
-        SkillScore score = SkillScore.builder()
-                .userId(userId)
-                .skillId(skillId)
-                .verifiedScore((short) 85)
-                .selfScore((short) 90)
-                .level("Vững")
-                .updatedAt(OffsetDateTime.now())
-                .build();
-
-        when(scoreRepo.findByUserId(userId)).thenReturn(List.of(score));
-        when(skillRepo.findById(skillId)).thenReturn(Optional.of(skill));
+        when(assessmentServiceClient.getUserSkills(userId)).thenReturn(List.of(score));
 
         mockMvc.perform(get("/api/v1/profiles/internal/{userId}/skill-scores", userId)
                 .header("Authorization", "Bearer valid-token")
@@ -99,7 +92,7 @@ class InternalSkillScoreApiTest {
     @DisplayName("200 trả về mảng rỗng khi userId không có điểm nào")
     void getSkillScores_emptyList_whenNoScores() throws Exception {
         UUID userId = UUID.randomUUID();
-        when(scoreRepo.findByUserId(userId)).thenReturn(Collections.emptyList());
+        when(assessmentServiceClient.getUserSkills(userId)).thenReturn(Collections.emptyList());
 
         mockMvc.perform(get("/api/v1/profiles/internal/{userId}/skill-scores", userId)
                 .header("Authorization", "Bearer valid-token")
@@ -140,25 +133,15 @@ class InternalSkillScoreApiTest {
                 .build();
 
         UUID skillId = UUID.randomUUID();
-        Skill skill = Skill.builder()
-                .id(skillId)
-                .code("JAVA_CORE")
-                .name("Java Core")
-                .group("Programming")
-                .active(true)
-                .build();
-        SkillScore score = SkillScore.builder()
-                .userId(uid)
-                .skillId(skillId)
-                .verifiedScore((short) 85)
-                .selfScore((short) 90)
-                .level("Nâng cao")
-                .updatedAt(OffsetDateTime.now())
-                .build();
+        UserAssessmentSummary summary = new UserAssessmentSummary(
+                uid,
+                85,
+                "Nâng cao",
+                List.of(new SkillScoreSummaryItem(skillId, "JAVA_CORE", "Java Core", (short) 85, (short) 90, "Nâng cao"))
+        );
 
         when(profileRepo.findAllById(List.of(uid))).thenReturn(List.of(profile));
-        when(scoreRepo.findByUserIdIn(List.of(uid))).thenReturn(List.of(score));
-        when(skillRepo.findAll()).thenReturn(List.of(skill));
+        when(assessmentServiceClient.getBatchUserAssessments(List.of(uid))).thenReturn(Map.of(uid, summary));
 
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/profiles/internal/batch-summary")
                 .contentType(MediaType.APPLICATION_JSON)

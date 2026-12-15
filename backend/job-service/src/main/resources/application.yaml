@@ -49,12 +49,13 @@ auth:
 
 skill:
   catalog:
-    base-url: ${PROFILE_SERVICE_URL:http://localhost:8082}
+    base-url: ${ASSESSMENT_SERVICE_URL:http://localhost:8084}
     stub: ${SKILL_CATALOG_STUB:false}
 
 candidate:
   skills:
     base-url: ${PROFILE_SERVICE_URL:http://localhost:8082}
+    assessment-base-url: ${ASSESSMENT_SERVICE_URL:http://localhost:8084}
     stub: ${CANDIDATE_SKILLS_STUB:false}
 
 notification:

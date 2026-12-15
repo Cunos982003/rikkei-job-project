@@ -38,7 +38,7 @@ public class RestSkillCatalogClient implements SkillCatalogClient {
     private volatile Instant cacheExpiresAt = Instant.EPOCH;
 
     public RestSkillCatalogClient(
-            @Value("${skill.catalog.base-url:http://localhost:8082}") String baseUrl,
+            @Value("${skill.catalog.base-url:${ASSESSMENT_SERVICE_URL:http://localhost:8084}}") String baseUrl,
             @Autowired(required = false) ObjectMapper objectMapper) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))

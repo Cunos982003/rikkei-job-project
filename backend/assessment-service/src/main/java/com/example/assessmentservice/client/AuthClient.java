@@ -1,0 +1,45 @@
+package com.example.assessmentservice.client;
+
+import com.example.assessmentservice.common.ApiResponse;
+import com.example.assessmentservice.dto.AuthUserDto;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+import java.util.UUID;
+
+@Slf4j
+@Component
+public class AuthClient {
+
+    private final RestClient restClient;
+
+    public AuthClient(@Value("${app.auth.base-url:${AUTH_SERVICE_URL:http://localhost:8081}}") String authBaseUrl) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(3000);
+        this.restClient = RestClient.builder()
+                .baseUrl(authBaseUrl)
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .build();
+    }
+
+    public AuthUserDto getUserById(UUID userId, String internalServiceToken) {
+        if (userId == null) {
+            return null;
+        }
+        String trimmedToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+        ApiResponse<AuthUserDto> response = restClient.get()
+                .uri("/api/v1/auth/internal/users/{userId}", userId)
+                .header("X-Internal-Service-Token", trimmedToken)
+                .accept(MediaType.APPLICATION_JSON)
+                .retrieve()
+                .body(new ParameterizedTypeReference<>() {});
+        return response != null ? response.data() : null;
+    }
+}

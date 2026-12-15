@@ -2,8 +2,6 @@ package com.example.profileservice.integration;
 
 import com.example.profileservice.dto.LmsStudentDto;
 import com.example.profileservice.client.LmsClient;
-import com.example.profileservice.entity.Skill;
-import com.example.profileservice.repository.SkillRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,9 +69,6 @@ class ProfileIntegrationTest {
 
     @Autowired
     WebApplicationContext webApplicationContext;
-
-    @Autowired
-    SkillRepository skillRepo;
 
     MockMvc mvc;
 
@@ -308,46 +303,4 @@ class ProfileIntegrationTest {
                 .andExpect(content().contentType(MediaType.APPLICATION_PDF))
                 .andExpect(content().bytes(pdfBytes()));
     }
-
-    @Test
-    void self_assessed_skill_shows_up_in_hs01_skill_profile() throws Exception {
-        UUID userId = UUID.randomUUID();
-        Skill javaCore = skillRepo.findByCode("JAVA_CORE").orElseThrow();
-
-        mvc.perform(put("/api/v1/profiles/me/self-skills")
-                        .header("X-User-Id", userId.toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("[{\"skillId\":\"" + javaCore.getId() + "\",\"selfScore\":88}]"))
-                .andExpect(status().isOk());
-
-        mvc.perform(get("/api/v1/profiles/me/skills").header("X-User-Id", userId.toString()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[?(@.skillCode=='JAVA_CORE')].selfScore", hasItem(88)))
-                // self-declared only — never a verified score
-                .andExpect(jsonPath("$.data[?(@.skillCode=='JAVA_CORE')].verifiedScore", hasItem(nullValue())))
-                .andExpect(jsonPath("$.data[?(@.skillCode=='JAVA_CORE')].evidences[?(@.source=='SELF')].score", hasItem(88)));
-    }
-
-    @Test
-    void self_assessed_skill_rejects_score_above_100_or_below_0_with_400() throws Exception {
-        UUID userId = UUID.randomUUID();
-        Skill javaCore = skillRepo.findByCode("JAVA_CORE").orElseThrow();
-
-        mvc.perform(put("/api/v1/profiles/me/self-skills")
-                        .header("X-User-Id", userId.toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("[{\"skillId\":\"" + javaCore.getId() + "\",\"selfScore\":999}]"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.statusCode").value(400))
-                .andExpect(jsonPath("$.message").value("Điểm kỹ năng phải nằm trong khoảng từ 0 đến 100"));
-
-        mvc.perform(put("/api/v1/profiles/me/self-skills")
-                        .header("X-User-Id", userId.toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("[{\"skillId\":\"" + javaCore.getId() + "\",\"selfScore\":-1}]"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.statusCode").value(400))
-                .andExpect(jsonPath("$.message").value("Điểm kỹ năng phải nằm trong khoảng từ 0 đến 100"));
-    }
-
 }

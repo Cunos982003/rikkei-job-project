@@ -1,5 +1,6 @@
 package com.example.profileservice.service;
 
+import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.client.ExternalMockClient;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.ExternalRecord;
@@ -44,7 +45,7 @@ class DataSyncServiceTest {
     private CandidateProfileRepository candidateProfileRepo;
 
     @Mock
-    private SkillRecomputeService skillRecomputeService;
+    private AssessmentServiceClient assessmentServiceClient;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -60,7 +61,7 @@ class DataSyncServiceTest {
                 manualOverrideRepo,
                 syncRunRepo,
                 candidateProfileRepo,
-                skillRecomputeService,
+                assessmentServiceClient,
                 objectMapper
         );
     }
@@ -101,8 +102,8 @@ class DataSyncServiceTest {
         assertTrue(result.getCounts().contains("\"lms\":1"));
         assertTrue(result.getCounts().contains("\"total\":1"));
 
-        // Verify SkillRecomputeService was called
-        verify(skillRecomputeService, times(1)).recomputeSkills(eq(userId), anyList());
+        // Verify AssessmentServiceClient was called
+        verify(assessmentServiceClient, times(1)).recomputeSkills(eq(userId), anyList());
     }
 
     @Test

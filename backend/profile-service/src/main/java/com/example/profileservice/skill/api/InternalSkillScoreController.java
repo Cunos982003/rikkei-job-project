@@ -1,20 +1,17 @@
 package com.example.profileservice.skill.api;
 
+import com.example.profileservice.client.AssessmentServiceClient;
+import com.example.profileservice.client.AssessmentServiceClient.SkillScoreSummaryItem;
+import com.example.profileservice.client.AssessmentServiceClient.UserAssessmentSummary;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.common.domain.Visibility;
 import com.example.profileservice.dto.CandidateSummaryDto;
+import com.example.profileservice.dto.SkillProfileResponse;
 import com.example.profileservice.dto.SkillScoreInternalResponse;
-import com.example.profileservice.entity.CandidateCompositeScore;
 import com.example.profileservice.entity.CandidateProfile;
-import com.example.profileservice.entity.Skill;
-import com.example.profileservice.entity.SkillScore;
-import com.example.profileservice.repository.CandidateCompositeScoreRepository;
 import com.example.profileservice.repository.CandidateProfileRepository;
-import com.example.profileservice.repository.SkillRepository;
-import com.example.profileservice.repository.SkillScoreRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -31,15 +28,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class InternalSkillScoreController {
 
-    private final SkillScoreRepository scoreRepo;
-    private final SkillRepository skillRepo;
     private final CandidateProfileRepository profileRepo;
-    private CandidateCompositeScoreRepository compositeScoreRepo;
-
-    @Autowired(required = false)
-    public void setCompositeScoreRepo(CandidateCompositeScoreRepository compositeScoreRepo) {
-        this.compositeScoreRepo = compositeScoreRepo;
-    }
+    private final AssessmentServiceClient assessmentServiceClient;
 
     @GetMapping("/public-user-ids")
     public ResponseEntity<ApiResponse<List<UUID>>> getPublicUserIds() {
@@ -61,49 +51,31 @@ public class InternalSkillScoreController {
         Map<UUID, CandidateProfile> profileMap = profiles.stream()
                 .collect(Collectors.toMap(CandidateProfile::getUserId, Function.identity(), (a, b) -> a));
 
-        List<SkillScore> allScores = scoreRepo.findByUserIdIn(limitedIds);
-        Map<UUID, List<SkillScore>> scoresByUser = allScores.stream()
-                .collect(Collectors.groupingBy(SkillScore::getUserId));
-
-        Map<UUID, Skill> skillMap = skillRepo.findAll().stream()
-                .collect(Collectors.toMap(Skill::getId, Function.identity(), (a, b) -> a));
-        Map<UUID, CandidateCompositeScore> compositeMap = compositeScoreRepo != null
-                ? compositeScoreRepo.findByUserIdIn(limitedIds).stream()
-                        .collect(Collectors.toMap(CandidateCompositeScore::getUserId, Function.identity(), (a, b) -> a))
-                : Collections.emptyMap();
+        Map<UUID, UserAssessmentSummary> assessments = assessmentServiceClient.getBatchUserAssessments(limitedIds);
 
         List<CandidateSummaryDto> dtos = new ArrayList<>();
         for (UUID uid : limitedIds) {
             CandidateProfile p = profileMap.get(uid);
             if (p == null) continue;
 
-            List<SkillScore> userScores = scoresByUser.getOrDefault(uid, Collections.emptyList());
+            UserAssessmentSummary summary = assessments.get(uid);
+            List<SkillScoreSummaryItem> userScores = summary != null && summary.skills() != null
+                    ? summary.skills()
+                    : List.of();
             List<CandidateSummaryDto.SkillItemDto> skillDtos = new ArrayList<>();
-            double totalScore = 0;
-            int scoredCount = 0;
 
-            for (SkillScore ss : userScores) {
-                Skill sk = skillMap.get(ss.getSkillId());
-                if (sk == null) continue;
-                Short effScore = ss.getVerifiedScore() != null ? ss.getVerifiedScore() : ss.getSelfScore();
+            for (SkillScoreSummaryItem ss : userScores) {
+                Short effScore = ss.verifiedScore() != null ? ss.verifiedScore() : ss.selfScore();
                 int num = effScore != null ? effScore.intValue() : 0;
-                if (effScore != null) {
-                    totalScore += num;
-                    scoredCount++;
-                }
                 skillDtos.add(CandidateSummaryDto.SkillItemDto.builder()
-                        .name(sk.getName())
+                        .name(ss.name())
                         .score(num)
-                        .level(ss.getLevel() != null ? ss.getLevel().label() : null)
-                        .verified(ss.getVerifiedScore() != null)
+                        .level(ss.level())
+                        .verified(ss.verifiedScore() != null)
                         .build());
             }
 
-            int overall = scoredCount > 0 ? (int) Math.round(totalScore / scoredCount) : 0;
-            CandidateCompositeScore composite = compositeMap.get(uid);
-            if (composite != null && composite.getOverallScore() != null) {
-                overall = composite.getOverallScore();
-            }
+            int overall = summary != null ? summary.overallScore() : 0;
 
             dtos.add(CandidateSummaryDto.builder()
                     .userId(p.getUserId())
@@ -134,22 +106,19 @@ public class InternalSkillScoreController {
         }
 
         log.info("Lấy điểm kỹ năng nội bộ cho userId={}", userId);
-        List<SkillScore> scores = scoreRepo.findByUserId(userId);
+        List<SkillProfileResponse> scores = assessmentServiceClient.getUserSkills(userId);
         if (scores == null || scores.isEmpty()) {
             return ResponseEntity.ok(ApiResponse.success("Lấy điểm kỹ năng thành công", Collections.emptyList()));
         }
 
         List<SkillScoreInternalResponse> data = scores.stream()
-                .map(score -> {
-                    Skill skill = skillRepo.findById(score.getSkillId()).orElse(null);
-                    return new SkillScoreInternalResponse(
-                            score.getSkillId() != null ? score.getSkillId().toString() : (skill != null ? skill.getId().toString() : null),
-                            skill != null ? skill.getCode() : null,
-                            skill != null ? skill.getName() : null,
-                            score.getVerifiedScore() != null ? score.getVerifiedScore().intValue() : null,
-                            score.getSelfScore() != null ? score.getSelfScore().intValue() : null
-                    );
-                })
+                .map(score -> new SkillScoreInternalResponse(
+                        score.skillId() != null ? score.skillId().toString() : null,
+                        score.skillCode(),
+                        score.skillName(),
+                        score.verifiedScore() != null ? score.verifiedScore().intValue() : null,
+                        score.selfScore() != null ? score.selfScore().intValue() : null
+                ))
                 .toList();
 
         return ResponseEntity.ok(ApiResponse.success("Lấy điểm kỹ năng thành công", data));

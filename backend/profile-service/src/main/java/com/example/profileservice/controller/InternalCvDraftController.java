@@ -1,5 +1,6 @@
 package com.example.profileservice.controller;
 
+import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.entity.*;
 import com.example.profileservice.exception.ResourceNotFoundException;
@@ -30,8 +31,7 @@ public class InternalCvDraftController {
     private final CVRepository cvRepository;
     private final CVSectionRepository cvSectionRepository;
     private final CandidateProfileRepository candidateProfileRepository;
-    private final SkillScoreRepository skillScoreRepository;
-    private final SkillRepository skillRepository;
+    private final AssessmentServiceClient assessmentServiceClient;
     private final PortfolioProjectRepository portfolioProjectRepository;
     private final EducationRepository educationRepository;
     private final JdbcTemplate jdbcTemplate;
@@ -66,20 +66,16 @@ public class InternalCvDraftController {
 
         CandidateProfile profile = candidateProfileRepository.findByUserId(userId).orElse(null);
 
-        Map<UUID, Skill> skillMap = skillRepository.findAll().stream()
-                .collect(Collectors.toMap(Skill::getId, s -> s));
-
         // Chỉ lấy kỹ năng ĐÃ XÁC THỰC (verifiedScore != null), tuyệt đối không đưa kỹ năng tự khai vào
-        List<Map<String, Object>> verifiedSkills = skillScoreRepository.findByUserId(userId).stream()
-                .filter(ss -> ss.getVerifiedScore() != null)
+        List<Map<String, Object>> verifiedSkills = assessmentServiceClient.getUserSkills(userId).stream()
+                .filter(ss -> ss.verifiedScore() != null)
                 .map(ss -> {
-                    Skill skill = skillMap.get(ss.getSkillId());
                     Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("skillId", ss.getSkillId().toString());
-                    item.put("code", skill != null ? skill.getCode() : null);
-                    item.put("name", skill != null ? skill.getName() : null);
-                    item.put("verifiedScore", ss.getVerifiedScore());
-                    item.put("level", ss.getLevel() != null ? ss.getLevel().label() : null);
+                    item.put("skillId", ss.skillId() != null ? ss.skillId().toString() : null);
+                    item.put("code", ss.skillCode());
+                    item.put("name", ss.skillName());
+                    item.put("verifiedScore", ss.verifiedScore());
+                    item.put("level", ss.level());
                     return item;
                 })
                 .toList();

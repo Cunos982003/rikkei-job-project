@@ -34,7 +34,7 @@ public class ProfileServiceClient {
     public ProfileServiceClient(
             RestClient.Builder restClientBuilder,
             @Autowired(required = false) ObjectMapper objectMapper,
-            @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
+            @Value("${app.integrations.assessment-service-url:${ASSESSMENT_SERVICE_URL:http://localhost:8084}}") String profileServiceUrl,
             @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.profileServiceUrl = profileServiceUrl;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();

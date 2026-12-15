@@ -1,12 +1,11 @@
 package com.example.profileservice.controller;
 
+import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.client.ExternalMockClient;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.ExternalRecordRepository;
-import com.example.profileservice.repository.SkillMappingRepository;
 import com.example.profileservice.service.InternshipSyncService;
 import com.example.profileservice.service.ProfileVisibilityService;
-import com.example.profileservice.service.SkillRecomputeService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -62,16 +61,16 @@ class InternshipControllerTest {
                                 "accepted_at", Timestamp.valueOf(LocalDateTime.of(2026, 10, 16, 10, 0))
                         )
                 ));
-        when(jdbc.queryForList(anyString(), eq(String.class), eq(userId), eq("IOC-2026-B1")))
-                .thenReturn(List.of("Tốt, cần rà soát kỹ unit test."));
+        AssessmentServiceClient assessmentClient = mock(AssessmentServiceClient.class);
+        when(assessmentClient.getLatestMentorComment(eq(userId), eq("IOC-2026-B1")))
+                .thenReturn("Tốt, cần rà soát kỹ unit test.");
 
         InternshipSyncService syncService = new InternshipSyncService(
                 jdbc,
                 mock(ExternalRecordRepository.class),
                 mock(CandidateProfileRepository.class),
-                mock(SkillMappingRepository.class),
                 mock(ExternalMockClient.class),
-                mock(SkillRecomputeService.class),
+                assessmentClient,
                 new ObjectMapper());
         InternshipController controller = new InternshipController(syncService, visibility);
 
