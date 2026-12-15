@@ -193,7 +193,7 @@ export function CandidateProfilePage() {
     }
   }, [isCandidate, navigate]);
 
-  const [activeTab, setActiveTab] = useState<"info" | "education" | "certificate" | "skills" | "portfolio" | "evaluations">("info");
+  const [activeTab, setActiveTab] = useState<"info" | "education" | "certificate" | "skills" | "portfolio" | "internships" | "evaluations">("info");
 
   const [isEducationModalOpen, setIsEducationModalOpen] = useState(false);
   const [editingEducation, setEditingEducation] = useState<EducationItem | null>(null);
@@ -871,6 +871,7 @@ export function CandidateProfilePage() {
     { id: "certificate", label: "Chứng chỉ", icon: FileText },
     { id: "skills", label: "Kỹ năng", icon: Star },
     { id: "portfolio", label: "Portfolio", icon: Briefcase },
+    { id: "internships", label: "Thực tập IOC", icon: Code2 },
     { id: "evaluations", label: "Đánh giá từ mentor", icon: CheckCircle2 },
   ] as const;
 
@@ -1909,6 +1910,13 @@ export function CandidateProfilePage() {
                       ))}
                     </div>
                 )}
+              </div>
+          )}
+
+          {/* ===== Thực tập IOC (TT-01) ===== */}
+          {activeTab === "internships" && (
+              <div className="space-y-4">
+                <InternshipBlock userId={user?.id} internName={profile?.fullName || user?.fullName} />
               </div>
           )}
 
