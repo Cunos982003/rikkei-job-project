@@ -89,7 +89,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/candidates/**", "/api/v1/candidate-directory/**", "/api/v1/skills/**", "/api/v1/skill-catalog/**").permitAll()
                 .requestMatchers("/api/v1/profiles/public/**").permitAll()
                 .requestMatchers("/api/v1/profiles/internal/candidate-courses",
-                        "/api/v1/profiles/internal/batch-candidate-names").permitAll()
+                        "/api/v1/profiles/internal/batch-candidate-names",
+                        "/api/v1/profiles/internal/visibility/**",
+                        "/api/v1/profiles/internal/candidates/**",
+                        "/api/v1/profiles/internal/internships/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/files/**").permitAll()
                 .requestMatchers("/h2-console/**").permitAll()
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/**", "/webjars/**").permitAll()
