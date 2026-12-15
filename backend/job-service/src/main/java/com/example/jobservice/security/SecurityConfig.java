@@ -58,6 +58,8 @@ public class SecurityConfig {
                                                                 "/api/v1/jobs/internal/*/match/*",
                                                                 "/jobs/internal/*/match/*",
                                                                 "/api/v1/jobs/internal/admin-stats",
+                                "/api/v1/jobs/internal/internship-demands",
+                                "/jobs/internal/internship-demands",
                                 "/internal/job-views/stats",
                                 "/api/v1/jobs/internal/job-views/stats")
                                                 .permitAll()

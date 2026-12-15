@@ -44,6 +44,8 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
     @Query("SELECT j.id FROM Job j WHERE j.status = com.example.jobservice.job.domain.JobStatus.APPROVED AND j.deadline < :today")
     List<UUID> findExpiredApprovedJobIds(@Param("today") LocalDate today);
 
+    List<Job> findByTypeAndStatusOrderByCreatedAtDesc(JobType type, JobStatus status);
+
     List<Job> findByIdIn(List<UUID> ids);
 
     long countByStatus(JobStatus status);

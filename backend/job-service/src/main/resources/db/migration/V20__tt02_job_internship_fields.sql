@@ -1,0 +1,3 @@
+ALTER TABLE jobs
+    ADD COLUMN IF NOT EXISTS preferred_batch VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS duration_weeks INTEGER;

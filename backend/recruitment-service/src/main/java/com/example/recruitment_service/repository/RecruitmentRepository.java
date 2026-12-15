@@ -129,4 +129,20 @@ public interface RecruitmentRepository
             @Param("jobId") UUID jobId,
             @Param("from") OffsetDateTime from,
             @Param("to") OffsetDateTime to);
+
+    @Query("select r from Recruitment r where r.job_id in :jobIds and r.status = :status order by r.updated_at desc")
+    List<Recruitment> findByJobIdsAndStatus(
+            @Param("jobIds") java.util.Collection<UUID> jobIds,
+            @Param("status") RecruitmentStatus status);
+
+    @Query("select r from Recruitment r where r.job_id = :jobId and r.user_id = :userId and r.status = :status")
+    Optional<Recruitment> findByJobIdAndUserIdAndStatus(
+            @Param("jobId") UUID jobId,
+            @Param("userId") UUID userId,
+            @Param("status") RecruitmentStatus status);
+
+    @Query("select r from Recruitment r where r.company_id = :companyId and r.id in :ids")
+    List<Recruitment> findByCompanyIdAndIdIn(
+            @Param("companyId") UUID companyId,
+            @Param("ids") java.util.Collection<UUID> ids);
 }
