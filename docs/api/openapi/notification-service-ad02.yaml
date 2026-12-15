@@ -1,0 +1,263 @@
+openapi: 3.0.3
+info:
+  title: Rikkei Jobs - System Announcements API (AD-02)
+  description: >
+    API gửi thông báo toàn hệ thống (`SYSTEM_ANNOUNCEMENT`) qua In-app Notification + SSE realtime (Task AD-02).
+
+    - Chỉ `ADMIN` được phép tạo, xem lịch sử, xem trước người nhận và phát thông báo (role khác nhận `403`).
+    - Lấy danh sách user `ACTIVE` theo vai trò từ `auth-service`.
+    - Batch insert vào bảng `notifications`, đẩy SSE cho user đang online (offline xem lại trong Notification Bell).
+    - Chặn gửi trùng nguyên tử (`markSendingIfDraft`), ghi Audit Event `SYSTEM_ANNOUNCEMENT_SENT` sang `audit-service`.
+  version: 1.0.0
+  contact:
+    name: Rikkei Jobs Team - Notification & Admin
+    email: dev@rikkei.vn
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: API Gateway (Cổng chính thức)
+  - url: http://localhost:8087/api/v1
+    description: Local Notification Service (Nội bộ)
+
+tags:
+  - name: Admin Announcements
+    description: Quản lý và phát thông báo toàn hệ thống cho ADMIN
+
+security:
+  - bearerAuth: []
+
+paths:
+  /admin/announcements:
+    post:
+      tags: [Admin Announcements]
+      summary: Tạo bản nháp thông báo toàn hệ thống
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSystemAnnouncementRequest'
+      responses:
+        '201':
+          description: Tạo thành công (status = DRAFT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemAnnouncementEnvelope'
+        '400':
+          description: Thiếu tiêu đề/nội dung hoặc vai trò không hợp lệ
+        '403':
+          description: Không phải ADMIN
+    get:
+      tags: [Admin Announcements]
+      summary: Lấy lịch sử thông báo toàn hệ thống (phân trang)
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemAnnouncementPageEnvelope'
+        '403':
+          description: Không phải ADMIN
+
+  /admin/announcements/{id}:
+    get:
+      tags: [Admin Announcements]
+      summary: Xem chi tiết 1 đợt thông báo
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemAnnouncementEnvelope'
+        '404':
+          description: Không tìm thấy
+
+  /admin/announcements/preview-recipients:
+    get:
+      tags: [Admin Announcements]
+      summary: Xem trước số người nhận ACTIVE theo danh sách role
+      parameters:
+        - name: roles
+          in: query
+          required: false
+          description: Danh sách role cách nhau dấu phẩy (rỗng = tất cả 5 role)
+          schema:
+            type: string
+            example: CANDIDATE,HR
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewRecipientsEnvelope'
+        '400':
+          description: Vai trò không hợp lệ
+        '403':
+          description: Không phải ADMIN
+
+  /admin/announcements/{id}/send:
+    post:
+      tags: [Admin Announcements]
+      summary: Phát thông báo bất đồng bộ (batch insert + SSE + audit)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Đã bắt đầu gửi (status = SENDING)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemAnnouncementEnvelope'
+        '404':
+          description: Không tìm thấy
+        '409':
+          description: Thông báo đã gửi hoặc đang gửi (chặn gửi trùng)
+        '403':
+          description: Không phải ADMIN
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    CreateSystemAnnouncementRequest:
+      type: object
+      required: [title, content]
+      properties:
+        title:
+          type: string
+          maxLength: 255
+          example: Bảo trì hệ thống định kỳ
+        content:
+          type: string
+          example: Hệ thống sẽ bảo trì từ 23:00 đến 23:30 ngày 20/12.
+        targetRoles:
+          type: string
+          example: CANDIDATE,HR
+
+    SystemAnnouncement:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        content:
+          type: string
+        targetRoles:
+          type: string
+        createdBy:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        recipientCount:
+          type: integer
+        status:
+          type: string
+          enum: [DRAFT, SENDING, SENT, FAILED]
+        sentAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        errorMessage:
+          type: string
+          nullable: true
+
+    PreviewRecipientsResponse:
+      type: object
+      properties:
+        totalRecipients:
+          type: integer
+          format: int64
+        byRole:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+
+    SystemAnnouncementEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/SystemAnnouncement'
+
+    SystemAnnouncementPageEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          type: object
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/SystemAnnouncement'
+            page:
+              type: integer
+            size:
+              type: integer
+            totalElements:
+              type: integer
+              format: int64
+            totalPages:
+              type: integer
+
+    PreviewRecipientsEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/PreviewRecipientsResponse'

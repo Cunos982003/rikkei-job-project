@@ -126,7 +126,8 @@ class InterviewMetricsTest {
                 mock(AiCareerServiceClient.class),
                 mock(CvServiceClient.class),
                 mock(CvSnapshotStorage.class),
-                eventPublisher);
+                eventPublisher,
+                meterRegistry);
         recruitmentService.setInterviewMetricsService(metricsService);
 
         scheduleLogger = (Logger) LoggerFactory.getLogger(InterviewScheduleService.class);

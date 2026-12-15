@@ -44,6 +44,33 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      - name: Configure Gradle Maven mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat <<'EOF' > "$HOME/.gradle/init.d/maven-mirror.gradle"
+          def mirror = new URI('https://maven-central.storage-download.googleapis.com/maven2')
+          settingsEvaluated { s ->
+            s.pluginManagement.repositories.all { r ->
+              if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) {
+                r.url = mirror
+              }
+            }
+          }
+          allprojects {
+            buildscript.repositories { maven { url = mirror } }
+            buildscript.repositories.all { r ->
+              if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) {
+                r.url = mirror
+              }
+            }
+            repositories.all { r ->
+              if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) {
+                r.url = mirror
+              }
+            }
+          }
+          EOF
+
       - name: Run backend tests against service containers
         env:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/postgres
