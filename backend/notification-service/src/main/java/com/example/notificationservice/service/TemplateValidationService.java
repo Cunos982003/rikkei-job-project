@@ -81,13 +81,13 @@ public class TemplateValidationService {
                         .build();
             }
 
-            // Sanitize
-            String safeBody = sanitizeHtml(body);
-            String safeSubject = sanitizeHtml(subject);
+            // Ensure template itself has no unsafe script/event handlers
+            sanitizeHtml(body);
+            sanitizeHtml(subject);
 
-            // Replace variables with sample values
-            String renderedSubject = replaceVariables(safeSubject, variables);
-            String renderedBody = replaceVariables(safeBody, variables);
+            // Replace variables first, then sanitize the rendered HTML so {{var}} in text/href is not mangled
+            String renderedSubject = replaceVariables(subject, variables);
+            String renderedBody = sanitizeHtml(replaceVariables(body, variables));
 
             return PreviewEmailTemplateResponse.builder()
                     .subject(renderedSubject)
