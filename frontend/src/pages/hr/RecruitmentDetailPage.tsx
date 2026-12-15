@@ -596,7 +596,7 @@ export function RecruitmentDetailPage() {
       {detail.candidateId && (
         <InternshipBlock
           userId={detail.candidateId}
-          internName={detail.candidateName || "Ứng viên"}
+          internName={detail.candidateEmail || "Ứng viên"}
           readOnly
           hideOnError
         />
