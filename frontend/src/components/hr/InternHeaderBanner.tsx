@@ -28,7 +28,9 @@ export function InternHeaderBanner({
             <div className="text-left sm:text-right">
                 <p className="text-sm text-red-200">Mentor: {mentorEmail}</p>
                 {finalScore != null ? (
-                    <p className="text-2xl font-bold mt-1">Điểm: {finalScore}/10</p>
+                    <p className="text-2xl font-bold mt-1">
+                        Điểm: {Number(finalScore)}/{Number(finalScore) > 10 ? 100 : 10}
+                    </p>
                 ) : (
                     <Badge className="mt-2 bg-yellow-400 text-yellow-900 hover:bg-yellow-500 gap-1">
                         <Clock className="w-3 h-3" /> Đang thực tập

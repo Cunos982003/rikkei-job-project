@@ -79,6 +79,12 @@ const StaffSyncPage = lazy(() => import("../pages/staff/StaffSyncPage").then(m =
 // Admin Pages
 const AdminSkillsPage = lazy(() => import("../pages/admin/AdminSkillsPage").then(m => ({ default: m.AdminSkillsPage })));
 
+// AD-02: Admin Announcements
+const AdminAnnouncementsPage = lazy(() => import("../pages/admin/AdminAnnouncementsPage").then(m => ({ default: m.AdminAnnouncementsPage })));
+
+// AD-03: Admin Email Templates
+const AdminEmailTemplatesPage = lazy(() => import("../pages/admin/AdminEmailTemplatesPage").then(m => ({ default: m.AdminEmailTemplatesPage })));
+
 // DG-03: Admin Badge Management
 const AdminBadgesPage = lazy(() => import("../pages/admin/AdminBadgesPage"));
 
@@ -556,6 +562,18 @@ export function AppRoutes() {
                             <Route
                                 path="/admin/dashboard"
                                 element={<AdminDashboardPage />}
+                            />
+
+                            {/* AD-02: Thông báo toàn hệ thống */}
+                            <Route
+                                path="/admin/announcements"
+                                element={<AdminAnnouncementsPage />}
+                            />
+
+                            {/* AD-03: Template Email */}
+                            <Route
+                                path="/admin/email-templates"
+                                element={<AdminEmailTemplatesPage />}
                             />
 
                             {/* DG-01: Quản lý kỹ năng */}

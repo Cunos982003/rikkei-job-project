@@ -16,6 +16,7 @@ services:
   postgres:
     image: postgres:17-alpine
     container_name: rikkei_postgres
+    command: [ "postgres", "-c", "max_connections=300" ]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
@@ -100,11 +101,14 @@ services:
     profiles: [ "app" ]
     environment:
       SERVER_PORT: 8081
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      NOTIFICATION_SERVICE_URL: http://notification-service:8087
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       LMS_BASE_URL: http://mock-api:9000
       SPRING_MAIL_HOST: mailpit
@@ -246,6 +250,7 @@ services:
       PROFILE_SERVICE_URL: http://profile-service:8082
       AI_CAREER_SERVICE_URL: http://ai-career-service:8090
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      NOTIFICATION_SERVICE_URL: http://notification-service:8087
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: 1025
       SPRING_MAIL_USERNAME: ""
@@ -320,6 +325,7 @@ services:
       AI_DATABASE_USERNAME: ${POSTGRES_USER:-postgres}
       AI_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      NOTIFICATION_SERVICE_URL: http://notification-service:8087
       PROFILE_SERVICE_URL: http://profile-service:8082
       JOB_SERVICE_URL: http://job-service:8085
       AUTH_SERVICE_URL: http://auth-service:8081
@@ -353,6 +359,10 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      NOTIFICATION_SERVICE_URL: http://notification-service:8087
+      AUTH_SERVICE_URL: http://auth-service:8081
+      AUDIT_SERVICE_URL: http://audit-service:8088
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"

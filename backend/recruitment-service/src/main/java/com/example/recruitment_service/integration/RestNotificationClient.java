@@ -2,6 +2,7 @@ package com.example.recruitment_service.integration;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -142,5 +143,43 @@ public class RestNotificationClient implements NotificationClient {
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    @Override
+    public Optional<RenderedEmailTemplate> renderEmailTemplate(String code, Map<String, String> variables) {
+        if (code == null || code.isBlank() || internalServiceToken.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            RenderEnvelope envelope = restClient.post()
+                    .uri("/api/v1/notifications/internal/email-templates/{code}/render", code.trim().toUpperCase())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("X-Internal-Service-Token", internalServiceToken)
+                    .body(variables != null ? variables : Map.of())
+                    .retrieve()
+                    .body(RenderEnvelope.class);
+            if (envelope == null || envelope.data() == null) {
+                return Optional.empty();
+            }
+            RenderData data = envelope.data();
+            if (data.error() != null && !data.error().isBlank()) {
+                log.warn("Email template {} returned error ({}), using fallback", code, data.error());
+                return Optional.empty();
+            }
+            if (data.subject() == null || data.subject().isBlank() || data.body() == null || data.body().isBlank()) {
+                return Optional.empty();
+            }
+            return Optional.of(new RenderedEmailTemplate(data.subject(), data.body()));
+        } catch (Exception ex) {
+            log.warn("Failed to render email template {} via notification-service ({}), using fallback",
+                    code, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private record RenderData(String subject, String body, String error) {
+    }
+
+    private record RenderEnvelope(Boolean success, RenderData data) {
     }
 }

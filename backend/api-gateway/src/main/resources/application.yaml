@@ -236,7 +236,7 @@ spring:
             - id: notification-direct
               uri: ${GATEWAY_NOTIFICATION_URL:http://localhost:8087}
               predicates:
-                - Path=/api/v1/notifications,/api/v1/notifications/**
+                - Path=/api/v1/notifications,/api/v1/notifications/**,/api/v1/admin/announcements,/api/v1/admin/announcements/**,/admin/announcements,/admin/announcements/**
               filters: *cors-response-filters
 
 app:

@@ -12,7 +12,7 @@ export default function InternshipsPage() {
                 </p>
             </div>
 
-            <InternshipBlock userId={user?.id} />
+            <InternshipBlock userId={user?.id} internName={user?.fullName || user?.email} />
         </div>
     );
 }
