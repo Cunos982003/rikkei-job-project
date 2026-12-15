@@ -97,6 +97,34 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Configure Gradle Maven mirror
+        if: steps.changes.outputs.run_all == 'true' || steps.changes.outputs.services != '' || steps.changes.outputs.ai_changed == 'true'
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat <<'EOF' > "$HOME/.gradle/init.d/maven-mirror.gradle"
+          def mirror = new URI('https://maven-central.storage-download.googleapis.com/maven2')
+          settingsEvaluated { s ->
+            s.pluginManagement.repositories.all { r ->
+              if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) {
+                r.url = mirror
+              }
+            }
+          }
+          allprojects {
+            buildscript.repositories { maven { url = mirror } }
+            buildscript.repositories.all { r ->
+              if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) {
+                r.url = mirror
+              }
+            }
+            repositories.all { r ->
+              if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) {
+                r.url = mirror
+              }
+            }
+          }
+          EOF
+
       - name: Run backend tests
         if: steps.changes.outputs.run_all == 'true' || steps.changes.outputs.services != ''
         env:

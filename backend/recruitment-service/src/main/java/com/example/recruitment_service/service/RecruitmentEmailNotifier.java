@@ -368,6 +368,24 @@ public class RecruitmentEmailNotifier {
                     + "Thời gian: " + formatVietnamTimeRange(event.startAt(), event.endAt()) + "\n"
                     + "Phòng họp Rikkei Meet: " + event.meetUrl() + "\n"
                     + "Đính kèm file lịch (.ics) để bạn thêm vào Google Calendar / Outlook.";
+            boolean isHtml = false;
+            if (notificationClient != null) {
+                var renderedOpt = notificationClient.renderEmailTemplate(
+                        "INTERVIEW_INVITATION",
+                        Map.of(
+                                "candidateName", StringUtils.hasText(event.candidateEmail()) ? event.candidateEmail() : "Ứng viên",
+                                "jobTitle", StringUtils.hasText(event.roundName()) ? event.roundName() : "",
+                                "companyName", "Rikkei Jobs",
+                                "interviewTime", formatVietnamTimeRange(event.startAt(), event.endAt()),
+                                "interviewLocation", StringUtils.hasText(event.meetUrl()) ? event.meetUrl() : ""
+                        )
+                );
+                if (renderedOpt.isPresent()) {
+                    subject = renderedOpt.get().subject();
+                    body = renderedOpt.get().body();
+                    isHtml = true;
+                }
+            }
             byte[] icsBytes = event.icsContent() != null
                     ? event.icsContent().getBytes(StandardCharsets.UTF_8)
                     : new byte[0];
@@ -381,7 +399,7 @@ public class RecruitmentEmailNotifier {
                     }
                     helper.setTo(recipient);
                     helper.setSubject(subject);
-                    helper.setText(body, false);
+                    helper.setText(body, isHtml);
                     if (icsBytes.length > 0) {
                         helper.addAttachment("interview-" + event.scheduleId() + ".ics",
                                 new ByteArrayResource(icsBytes), "text/calendar; charset=UTF-8");
@@ -431,18 +449,49 @@ public class RecruitmentEmailNotifier {
                     + "Vòng phỏng vấn: " + event.roundName() + "\n"
                     + "Thời gian: " + formatVietnamTimeRange(event.startAt(), event.endAt()) + "\n"
                     + "Link phòng họp Rikkei Meet: " + event.meetUrl();
-            for (String recipient : recipients) {
-                SimpleMailMessage message = new SimpleMailMessage();
-                if (StringUtils.hasText(senderAddress)) {
-                    message.setFrom(senderAddress);
+            boolean isHtml = false;
+            if (notificationClient != null) {
+                var renderedOpt = notificationClient.renderEmailTemplate(
+                        "SCHEDULE_REMINDER",
+                        Map.of(
+                                "candidateName", StringUtils.hasText(event.candidateEmail()) ? event.candidateEmail() : "Ứng viên",
+                                "jobTitle", StringUtils.hasText(event.roundName()) ? event.roundName() : "",
+                                "interviewTime", formatVietnamTimeRange(event.startAt(), event.endAt()),
+                                "interviewLocation", StringUtils.hasText(event.meetUrl()) ? event.meetUrl() : ""
+                        )
+                );
+                if (renderedOpt.isPresent()) {
+                    subject = renderedOpt.get().subject();
+                    body = renderedOpt.get().body();
+                    isHtml = true;
                 }
-                message.setTo(recipient);
-                message.setSubject(subject);
-                message.setText(body);
+            }
+            for (String recipient : recipients) {
                 try {
-                    sendWithMetrics(
-                            com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER,
-                            () -> mailSender.send(message));
+                    if (isHtml) {
+                        MimeMessage mimeMessage = mailSender.createMimeMessage();
+                        MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
+                        if (StringUtils.hasText(senderAddress)) {
+                            helper.setFrom(senderAddress);
+                        }
+                        helper.setTo(recipient);
+                        helper.setSubject(subject);
+                        helper.setText(body, true);
+                        sendWithMetrics(
+                                com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER,
+                                () -> mailSender.send(mimeMessage));
+                    } else {
+                        SimpleMailMessage message = new SimpleMailMessage();
+                        if (StringUtils.hasText(senderAddress)) {
+                            message.setFrom(senderAddress);
+                        }
+                        message.setTo(recipient);
+                        message.setSubject(subject);
+                        message.setText(body);
+                        sendWithMetrics(
+                                com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER,
+                                () -> mailSender.send(message));
+                    }
                 } catch (Exception exception) {
                     handleAfterCommitFailure(
                             com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER,
@@ -567,22 +616,57 @@ public class RecruitmentEmailNotifier {
                 log.error("JavaMailSender is unavailable; cannot send offer email for offer {}", event.offerId());
                 return;
             }
-            SimpleMailMessage message = new SimpleMailMessage();
-            if (StringUtils.hasText(senderAddress)) {
-                message.setFrom(senderAddress);
-            }
-            message.setTo(event.candidateEmail());
-            message.setSubject("Thư mời nhận việc (Offer): " + event.position());
-            message.setText("Chúc mừng bạn đã nhận được đề nghị tuyển dụng cho vị trí " + event.position()
+            String offerSubject = "Thư mời nhận việc (Offer): " + event.position();
+            String offerBody = "Chúc mừng bạn đã nhận được đề nghị tuyển dụng cho vị trí " + event.position()
                     + " tại " + event.companyName()
                     + ".\nMức lương đề nghị: " + event.salary() + " VND"
                     + "\nNgày bắt đầu dự kiến: " + event.startDate()
                     + "\nĐịa điểm làm việc: " + event.workLocation()
                     + "\nHạn phản hồi: " + event.responseDeadline()
-                    + "\nVui lòng đăng nhập Rikkei Jobs để Chấp nhận hoặc Từ chối offer trước thời hạn.");
-            sendWithMetrics(
-                    com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT,
-                    () -> mailSender.send(message));
+                    + "\nVui lòng đăng nhập Rikkei Jobs để Chấp nhận hoặc Từ chối offer trước thời hạn.";
+            boolean offerHtml = false;
+            if (notificationClient != null) {
+                var renderedOpt = notificationClient.renderEmailTemplate(
+                        "OFFER_SENT",
+                        Map.of(
+                                "candidateName", StringUtils.hasText(event.candidateEmail()) ? event.candidateEmail() : "Ứng viên",
+                                "jobTitle", StringUtils.hasText(event.position()) ? event.position() : "",
+                                "companyName", StringUtils.hasText(event.companyName()) ? event.companyName() : "",
+                                "salary", event.salary() != null ? event.salary() + " VND" : "",
+                                "startDate", event.startDate() != null ? event.startDate().toString() : "",
+                                "responseDeadline", event.responseDeadline() != null ? event.responseDeadline().toString() : ""
+                        )
+                );
+                if (renderedOpt.isPresent()) {
+                    offerSubject = renderedOpt.get().subject();
+                    offerBody = renderedOpt.get().body();
+                    offerHtml = true;
+                }
+            }
+            if (offerHtml) {
+                MimeMessage mimeMessage = mailSender.createMimeMessage();
+                MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
+                if (StringUtils.hasText(senderAddress)) {
+                    helper.setFrom(senderAddress);
+                }
+                helper.setTo(event.candidateEmail());
+                helper.setSubject(offerSubject);
+                helper.setText(offerBody, true);
+                sendWithMetrics(
+                        com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT,
+                        () -> mailSender.send(mimeMessage));
+            } else {
+                SimpleMailMessage message = new SimpleMailMessage();
+                if (StringUtils.hasText(senderAddress)) {
+                    message.setFrom(senderAddress);
+                }
+                message.setTo(event.candidateEmail());
+                message.setSubject(offerSubject);
+                message.setText(offerBody);
+                sendWithMetrics(
+                        com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT,
+                        () -> mailSender.send(message));
+            }
         } catch (Exception exception) {
             handleAfterCommitFailure(
                     com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT,

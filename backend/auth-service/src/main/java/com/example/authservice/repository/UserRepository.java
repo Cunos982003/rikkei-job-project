@@ -7,6 +7,7 @@ import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -59,4 +60,13 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.email = :email")
     Optional<User> findByEmailForUpdate(@Param("email") String email);
+
+    @Query("SELECT u.id FROM User u WHERE u.role IN :roles AND u.status = com.example.authservice.entity.UserStatus.ACTIVE")
+    List<UUID> findUserIdsByRoles(@Param("roles") java.util.Set<UserRole> roles);
+
+    @Query("SELECT u.role, COUNT(u) FROM User u WHERE u.status = com.example.authservice.entity.UserStatus.ACTIVE GROUP BY u.role")
+    List<Object[]> countActiveUsersGroupByRole();
+
+    @Query("SELECT u.id, u.role FROM User u WHERE u.role IN :roles AND u.status = com.example.authservice.entity.UserStatus.ACTIVE")
+    List<Object[]> findActiveUserIdAndRoleByRoles(@Param("roles") java.util.Set<UserRole> roles);
 }

@@ -23,6 +23,24 @@ export function Dialog({ open = false, onOpenChange, children }: DialogProps) {
   );
 }
 
+export interface DialogTriggerProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  children: React.ReactNode;
+}
+
+export function DialogTrigger({ children, ...props }: DialogTriggerProps) {
+  const { open, onOpenChange } = React.useContext(DialogContext);
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenChange?.(!open)}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+
 export interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement> {
   children: React.ReactNode;
 }

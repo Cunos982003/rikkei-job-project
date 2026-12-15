@@ -1,5 +1,6 @@
 package com.example.authservice.service;
 
+import com.example.authservice.client.NotificationTemplateClient;
 import com.example.authservice.exception.ErrorCode;
 import com.example.authservice.exception.SsoException;
 import com.example.authservice.metrics.EmailMetrics;
@@ -25,10 +26,16 @@ public class SmtpEmailService implements EmailService {
     private final boolean simulateLocal;
     private final boolean emailEnabled;
     private EmailMetrics emailMetrics;
+    private NotificationTemplateClient notificationTemplateClient;
 
     @Autowired(required = false)
     public void setEmailMetrics(EmailMetrics emailMetrics) {
         this.emailMetrics = emailMetrics;
+    }
+
+    @Autowired(required = false)
+    public void setNotificationTemplateClient(NotificationTemplateClient notificationTemplateClient) {
+        this.notificationTemplateClient = notificationTemplateClient;
     }
 
     public SmtpEmailService(
@@ -59,6 +66,7 @@ public class SmtpEmailService implements EmailService {
             return;
         }
 
+        String subject = "Rikkei Jobs - Yêu cầu đặt lại mật khẩu";
         String textContent = "Xin chào,\n\n"
             + "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản Rikkei Jobs của bạn.\n"
             + "Vui lòng mở đường dẫn bên dưới để đặt mật khẩu mới:\n\n"
@@ -76,6 +84,23 @@ public class SmtpEmailService implements EmailService {
             + "<p style=\"margin:0 0 16px;font-size:13px;word-break:break-all;\"><a href=\"" + resetLink + "\">" + resetLink + "</a></p>"
             + "<p style=\"margin:0;font-size:12px;color:#6b7280;\">Liên kết có hiệu lực trong 30 phút và chỉ sử dụng 1 lần. Nếu bạn không yêu cầu, vui lòng bỏ qua email này.</p>"
             + "</div>";
+
+        if (notificationTemplateClient != null) {
+            var renderedOpt = notificationTemplateClient.render(
+                    "PASSWORD_RESET",
+                    java.util.Map.of(
+                            "userName", toEmail != null ? toEmail : "",
+                            "resetLink", resetLink,
+                            "expiryHours", "0.5",
+                            "appName", "Rikkei Jobs"
+                    )
+            );
+            if (renderedOpt.isPresent()) {
+                subject = renderedOpt.get().subject();
+                htmlContent = renderedOpt.get().body();
+                textContent = htmlContent.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+            }
+        }
 
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (mailSender == null) {
@@ -96,7 +121,7 @@ public class SmtpEmailService implements EmailService {
                 MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
                 helper.setFrom(fromEmail);
                 helper.setTo(toEmail);
-                helper.setSubject("Rikkei Jobs - Yêu cầu đặt lại mật khẩu");
+                helper.setSubject(subject);
                 helper.setText(textContent, htmlContent);
                 if (emailMetrics != null) {
                     emailMetrics.execute(EmailMetrics.EmailTemplate.PASSWORD_RESET, () -> mailSender.send(mimeMessage));
@@ -107,7 +132,7 @@ public class SmtpEmailService implements EmailService {
                 SimpleMailMessage message = new SimpleMailMessage();
                 message.setFrom(fromEmail);
                 message.setTo(toEmail);
-                message.setSubject("Rikkei Jobs - Yêu cầu đặt lại mật khẩu");
+                message.setSubject(subject);
                 message.setText(textContent);
                 if (emailMetrics != null) {
                     emailMetrics.execute(EmailMetrics.EmailTemplate.PASSWORD_RESET, () -> mailSender.send(message));

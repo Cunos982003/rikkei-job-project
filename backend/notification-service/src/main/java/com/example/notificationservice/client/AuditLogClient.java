@@ -83,6 +83,41 @@ public class AuditLogClient {
         }
     }
 
+    public void recordSystemAnnouncementBatchSent(
+            UUID announcementId,
+            UUID actorId,
+            String title,
+            String targetRoles,
+            int recipientCount) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("summary", "Đã gửi thông báo hệ thống"
+                + (title != null && !title.isBlank() ? ": " + title : ""));
+        if (title != null && !title.isBlank()) {
+            detail.put("title", title);
+        }
+        detail.put("targetRoles", targetRoles == null || targetRoles.isBlank() ? "ALL" : targetRoles);
+        detail.put("recipientCount", recipientCount);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("eventId", UUID.randomUUID().toString());
+        payload.put("action", "SYSTEM_ANNOUNCEMENT_SENT");
+        payload.put("actorType", actorId != null ? "ADMIN" : "SYSTEM");
+        if (actorId != null) {
+            payload.put("actorId", actorId.toString());
+        }
+        payload.put("targetType", "SYSTEM_ANNOUNCEMENT");
+        payload.put("targetId", announcementId != null ? announcementId.toString() : null);
+        payload.put("sourceService", SOURCE_SERVICE);
+        String traceId = MDC.get("traceId");
+        if (traceId != null && !traceId.isBlank()) {
+            payload.put("traceId", traceId);
+        }
+        payload.put("occurredAt", OffsetDateTime.now().toString());
+        payload.put("detail", detail);
+
+        publishAuditPayload(payload);
+    }
+
     public void recordSystemAnnouncementSent(
             UUID notificationId,
             String recipientUserId,
@@ -114,6 +149,11 @@ public class AuditLogClient {
         }
         payload.put("occurredAt", OffsetDateTime.now().toString());
         payload.put("detail", detail);
+
+        publishAuditPayload(payload);
+    }
+
+    private void publishAuditPayload(Map<String, Object> payload) {
 
         if (publishedCounter != null) {
             publishedCounter.increment();
@@ -166,5 +206,57 @@ public class AuditLogClient {
 
     public List<Map<String, Object>> getDeadLetterEvents() {
         return List.copyOf(deadLetterQueue);
+    }
+
+    /**
+     * Generic method to record any audit event to audit-service.
+     * Used by EmailTemplateService for EMAIL_TEMPLATE_UPDATED events.
+     */
+    public void recordEvent(
+            UUID eventId,
+            String sourceService,
+            String actorType,
+            UUID actorId,
+            String action,
+            String targetType,
+            UUID targetId,
+            String traceId,
+            OffsetDateTime occurredAt,
+            Map<String, Object> detail) {
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("eventId", eventId.toString());
+        payload.put("sourceService", sourceService);
+        payload.put("actorType", actorType);
+        payload.put("actorId", actorId != null ? actorId.toString() : null);
+        payload.put("action", action);
+        payload.put("targetType", targetType);
+        payload.put("targetId", targetId != null ? targetId.toString() : null);
+        if (traceId != null) payload.put("traceId", traceId);
+        payload.put("occurredAt", occurredAt.toString());
+        payload.put("detail", detail);
+
+        if (publishedCounter != null) publishedCounter.increment();
+
+        Exception lastError = null;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                RestClient.RequestBodySpec spec = restClient.post()
+                        .uri("/internal/audit-logs")
+                        .contentType(MediaType.APPLICATION_JSON);
+                if (!internalServiceToken.isBlank()) {
+                    spec = spec.header(INTERNAL_TOKEN_HEADER, internalServiceToken);
+                }
+                spec.body(payload).retrieve().toBodilessEntity();
+                return;
+            } catch (Exception ex) {
+                lastError = ex;
+                if (attempt < maxAttempts && retryBackoffMs > 0) {
+                    try { Thread.sleep(retryBackoffMs * attempt); }
+                    catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+                }
+            }
+        }
+        enqueueDeadLetter(payload, lastError);
     }
 }
