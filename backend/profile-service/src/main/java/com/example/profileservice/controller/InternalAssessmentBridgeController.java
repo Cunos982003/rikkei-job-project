@@ -30,7 +30,7 @@ import java.util.*;
 @RequestMapping("/api/v1/profiles/internal")
 public class InternalAssessmentBridgeController {
 
-    private static final int SEARCH_LIMIT = 200;
+    private static final int SEARCH_LIMIT = 500;
     private static final int BATCH_LIMIT = 500;
 
     private final CandidateProfileRepository profileRepository;
@@ -141,7 +141,9 @@ public class InternalAssessmentBridgeController {
                     OR LOWER(COALESCE(full_name, '')) LIKE CONCAT('%', ?, '%')
                     OR LOWER(COALESCE(email, '')) LIKE CONCAT('%', ?, '%')
                     OR LOWER(COALESCE(class_code, '')) LIKE CONCAT('%', ?, '%'))
-                ORDER BY COALESCE(full_name, '') ASC, created_at DESC
+                ORDER BY CASE WHEN LOWER(COALESCE(email, '')) LIKE '%@rikkeijobs.loadtest' THEN 1 ELSE 0 END ASC,
+                         COALESCE(full_name, '') ASC,
+                         created_at DESC
                 LIMIT ?
                 """,
                 (rs, rowNum) -> new CandidateSummary(
