@@ -290,4 +290,42 @@ class MentorEvaluationServiceTest {
         assertEquals(1, interviewOnly.size());
         assertEquals("Phỏng vấn kỹ thuật chung", interviewOnly.get(0).name());
     }
+
+    @Test
+    void createEvaluationWithAllowDuplicateCreatesNewPeriodDraftAndComputesWeightedAverage() {
+        criterionJava.setCategory("Kiến thức chuyên môn");
+        criterionSql.setCategory("Kiến thức chuyên môn");
+        when(templateRepository.findWithCriteriaById(templateId)).thenReturn(Optional.of(template));
+        when(evaluationRepository.save(any(Evaluation.class))).thenAnswer(inv -> {
+            Evaluation ev = inv.getArgument(0);
+            if (ev.getId() == null) {
+                ev.setId(UUID.randomUUID());
+            }
+            return ev;
+        });
+
+        CreateEvaluationRequest req = new CreateEvaluationRequest(
+                templateId,
+                candidateId,
+                "INTERNSHIP",
+                "IOC-2026-B1",
+                null,
+                "Tiến bộ rõ rệt giữa kỳ",
+                List.of(
+                        new ScoreInput(criterionJavaId, (short) 90, "Tốt"),
+                        new ScoreInput(criterionSqlId, (short) 80, "Khá")
+                ),
+                "Đánh giá giữa kỳ",
+                true
+        );
+
+        EvaluationDetailResponse created = service.createEvaluation(mentor1Id, req);
+
+        assertEquals(Evaluation.STATUS_DRAFT, created.status());
+        assertEquals("Đánh giá giữa kỳ", created.periodLabel());
+        assertEquals(85.0, created.averageScore());
+        assertEquals("Kiến thức chuyên môn", created.scores().get(0).category());
+        verify(evaluationRepository, never())
+                .findFirstByMentorIdAndUserIdAndContextAndBatchIdOrderByUpdatedAtDesc(any(), any(), any(), any());
+    }
 }

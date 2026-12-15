@@ -91,11 +91,16 @@ public class MentorEvaluationService {
         EvaluationTemplate template = templateRepository.findWithCriteriaById(request.templateId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy mẫu phiếu đánh giá"));
 
-        Optional<Evaluation> existingOpt = findExistingEvaluationForTarget(mentorId, request, context);
+        Optional<Evaluation> existingOpt = Boolean.TRUE.equals(request.allowDuplicate())
+                ? Optional.empty()
+                : findExistingEvaluationForTarget(mentorId, request, context);
         if (existingOpt.isPresent()) {
             Evaluation existing = existingOpt.get();
             if (Evaluation.STATUS_SUBMITTED.equals(existing.getStatus())) {
                 throw new ConflictException("Phiếu đánh giá cho ứng viên này đã được gửi trước đó");
+            }
+            if (request.periodLabel() != null && !request.periodLabel().isBlank()) {
+                existing.setPeriodLabel(request.periodLabel().trim());
             }
             if (request.overallComment() != null) {
                 existing.setOverallComment(request.overallComment());
@@ -115,6 +120,9 @@ public class MentorEvaluationService {
                 .mentorId(mentorId)
                 .context(context)
                 .batchId(request.batchId())
+                .periodLabel(request.periodLabel() != null && !request.periodLabel().isBlank()
+                        ? request.periodLabel().trim()
+                        : null)
                 .interviewRoundId(request.interviewRoundId())
                 .status(Evaluation.STATUS_DRAFT)
                 .overallComment(request.overallComment())
@@ -142,6 +150,10 @@ public class MentorEvaluationService {
 
         if (Evaluation.STATUS_SUBMITTED.equals(evaluation.getStatus())) {
             throw new ConflictException("Phiếu đánh giá đã gửi (SUBMITTED), không thể chỉnh sửa");
+        }
+
+        if (request.periodLabel() != null && !request.periodLabel().isBlank()) {
+            evaluation.setPeriodLabel(request.periodLabel().trim());
         }
 
         if (request.overallComment() != null) {
@@ -258,6 +270,26 @@ public class MentorEvaluationService {
     }
 
     @Transactional(readOnly = true)
+    public List<EvaluationDetailResponse> getMentorStudentEvaluations(UUID mentorId, UUID candidateUserId) {
+        if (mentorId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        if (candidateUserId == null) {
+            return List.of();
+        }
+        List<Evaluation> evaluations = evaluationRepository.findDetailedByMentorId(mentorId).stream()
+                .filter(e -> candidateUserId.equals(e.getUserId()))
+                .toList();
+        if (evaluations.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, String> mentorNames = resolveMentorNames(List.of(mentorId));
+        return evaluations.stream()
+                .map(ev -> toDetailResponse(ev, mentorNames))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<EvaluationDetailResponse> getProfileEvaluations(
             UUID targetUserId,
             UUID requesterId,
@@ -371,6 +403,7 @@ public class MentorEvaluationService {
                             skill != null ? skill.getId() : null,
                             skill != null ? skill.getCode() : null,
                             skill != null ? skill.getName() : null,
+                            c != null ? c.getCategory() : null,
                             c != null ? c.getDescription() : null,
                             c != null ? c.getWeight() : null,
                             s.getScore(),
@@ -393,8 +426,40 @@ public class MentorEvaluationService {
                 evaluation.getOverallComment(),
                 evaluation.getSubmittedAt(),
                 evaluation.getCreatedAt(),
-                scoreResponses
+                scoreResponses,
+                evaluation.getPeriodLabel(),
+                computeWeightedAverageScore(evaluation)
         );
+    }
+
+    public static Double computeWeightedAverageScore(Evaluation evaluation) {
+        if (evaluation == null || evaluation.getScores() == null || evaluation.getScores().isEmpty()) {
+            return null;
+        }
+        double weightedSum = 0.0;
+        double weightTotal = 0.0;
+        double simpleSum = 0.0;
+        int count = 0;
+        for (EvaluationScore s : evaluation.getScores()) {
+            if (s == null || s.getScore() == null) {
+                continue;
+            }
+            double score = s.getScore();
+            double w = (s.getCriterion() != null && s.getCriterion().getWeight() != null)
+                    ? s.getCriterion().getWeight().doubleValue()
+                    : 0.0;
+            if (w > 0) {
+                weightedSum += score * w;
+                weightTotal += w;
+            }
+            simpleSum += score;
+            count++;
+        }
+        if (count == 0) {
+            return null;
+        }
+        double raw = weightTotal > 0 ? (weightedSum / weightTotal) : (simpleSum / count);
+        return Math.round(raw * 100.0) / 100.0;
     }
 
     private Map<UUID, String> resolveMentorNames(Collection<UUID> mentorIds) {

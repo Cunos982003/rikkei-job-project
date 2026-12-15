@@ -29,8 +29,31 @@ public class MentorTaskDto {
             String topicOrPosition,
             UUID interviewRoundId,
             String deadline,
-            String status
-    ) {}
+            String status,
+            String periodLabel,
+            Double averageScore,
+            boolean overdue
+    ) {
+        public MentorEvaluationTaskItem(
+                String taskKey,
+                UUID evaluationId,
+                UUID templateId,
+                UUID userId,
+                String candidateName,
+                String candidateEmail,
+                String context,
+                String batchId,
+                String batchOrRoundName,
+                String topicOrPosition,
+                UUID interviewRoundId,
+                String deadline,
+                String status
+        ) {
+            this(taskKey, evaluationId, templateId, userId, candidateName, candidateEmail,
+                    context, batchId, batchOrRoundName, topicOrPosition, interviewRoundId,
+                    deadline, status, null, null, false);
+        }
+    }
 
     @Schema(description = "Danh sách phiếu cần đánh giá và thống kê số phiếu còn lại của mentor")
     public record MentorEvaluationTasksResponse(
@@ -82,7 +105,15 @@ public class MentorTaskDto {
             int progressPercent,
             UUID evaluationId,
             String evaluationStatus,
-            BigDecimal finalScore
+            BigDecimal finalScore,
+            String startDate,
+            String endDate,
+            Double evaluationAverageScore,
+            OffsetDateTime evaluationSubmittedAt,
+            String evaluationPeriodLabel,
+            int evaluationCount,
+            int submittedCount,
+            boolean overdue
     ) {
         public MentorStudentItemDto(
                 UUID internshipId,
@@ -100,7 +131,29 @@ public class MentorTaskDto {
                 String evaluationStatus
         ) {
             this(internshipId, userId, fullName, email, batchId, batchName, groupName, topicName,
-                    totalTasks, acceptedTasks, progressPercent, evaluationId, evaluationStatus, null);
+                    totalTasks, acceptedTasks, progressPercent, evaluationId, evaluationStatus,
+                    null, null, null, null, null, null, 0, 0, false);
+        }
+
+        public MentorStudentItemDto(
+                UUID internshipId,
+                UUID userId,
+                String fullName,
+                String email,
+                String batchId,
+                String batchName,
+                String groupName,
+                String topicName,
+                int totalTasks,
+                int acceptedTasks,
+                int progressPercent,
+                UUID evaluationId,
+                String evaluationStatus,
+                BigDecimal finalScore
+        ) {
+            this(internshipId, userId, fullName, email, batchId, batchName, groupName, topicName,
+                    totalTasks, acceptedTasks, progressPercent, evaluationId, evaluationStatus,
+                    finalScore, null, null, null, null, null, 0, 0, false);
         }
     }
 }
