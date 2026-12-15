@@ -62,7 +62,7 @@ jobs:
             echo "Changed files:"
             echo "$changed"
 
-            if echo "$changed" | grep -qE '^(backend/common/|backend/common-actuator\.yaml|docker-compose\.prod\.yml|\.github/workflows/docker-build\.yml)'; then
+            if echo "$changed" | grep -qE '^(backend/common/|backend/common-actuator\.yaml|\.github/workflows/docker-build\.yml)'; then
               build_all="true"
             fi
 
@@ -75,10 +75,19 @@ jobs:
             fi
           fi
 
+          prod_services=""
+          if [ -f docker-compose.prod.yml ]; then
+            prod_services="$(awk '/^services:/{in_svc=1; next} /^[a-zA-Z]/{in_svc=0} in_svc && /^  [a-zA-Z0-9_-]+:$/{gsub(/[: ]/, ""); print}' docker-compose.prod.yml)"
+          fi
+
           backend_list=""
           for dir in backend/*/; do
             svc="$(basename "$dir")"
             if [ ! -f "${dir}Dockerfile" ]; then
+              continue
+            fi
+            if [ -n "$prod_services" ] && ! printf '%s\n' "$prod_services" | grep -qx "$svc"; then
+              echo "Skipping $svc (not defined in docker-compose.prod.yml)"
               continue
             fi
             if [ "$build_all" = "true" ] || echo "$changed" | grep -qE "^backend/${svc}/"; then
