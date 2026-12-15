@@ -1,12 +1,13 @@
 FROM eclipse-temurin:17-jdk-jammy AS build
 WORKDIR /workspace
 COPY ai_career_service/ ./
-RUN --mount=type=cache,target=/root/.gradle \
+RUN --mount=type=cache,id=gradle-ai-career-service,target=/root/.gradle \
     set -eux; \
+    rm -f /root/.gradle/caches/journal-1/journal-1.lock; \
     sed -i 's/\r$//' gradlew; \
     chmod +x gradlew; \
     printf "beforeSettings { s -> s.pluginManagement.repositories { maven { url = 'https://maven-central.storage-download.googleapis.com/maven2' } } }\nallprojects { buildscript { repositories { maven { url = 'https://maven-central.storage-download.googleapis.com/maven2' } } }; repositories { maven { url = 'https://maven-central.storage-download.googleapis.com/maven2' } } }\n" > /tmp/mirror.init.gradle; \
-    (./gradlew --no-daemon --max-workers=2 --init-script /tmp/mirror.init.gradle clean bootJar -x test || (sleep 5 && ./gradlew --no-daemon --max-workers=2 --init-script /tmp/mirror.init.gradle --refresh-dependencies --info clean bootJar -x test)); \
+    ./gradlew --no-daemon --max-workers=2 --init-script /tmp/mirror.init.gradle clean bootJar -x test; \
     jar="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' | head -n 1)"; \
     test -n "$jar"; \
     cp "$jar" /workspace/app.jar; \

@@ -478,6 +478,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: LayoutDashboard,
           },
           {
+            title: "Thông báo toàn hệ thống",
+            description: "Soạn thảo và phát thông báo In-app realtime theo vai trò",
+            path: "/admin/announcements",
+            icon: Send,
+          },
+          {
             title: "Danh mục & Trọng số",
             description: "Tổng quan chuẩn năng lực, kỹ năng và trọng số đánh giá",
             path: "/admin/skills",

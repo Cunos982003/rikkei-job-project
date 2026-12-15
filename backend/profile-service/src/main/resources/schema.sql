@@ -361,7 +361,7 @@ CREATE TABLE IF NOT EXISTS evaluations (
     user_id UUID NOT NULL,
     mentor_id UUID NOT NULL,
     context VARCHAR(20) NOT NULL CHECK (context IN ('INTERNSHIP', 'INTERVIEW')),
-    batch_id UUID,
+    batch_id VARCHAR(100),
     interview_round_id UUID,
     status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'SUBMITTED')),
     overall_comment TEXT,
@@ -372,7 +372,9 @@ CREATE TABLE IF NOT EXISTS evaluations (
 
 CREATE INDEX IF NOT EXISTS idx_evaluations_user_status ON evaluations(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_evaluations_mentor ON evaluations(mentor_id);
+CREATE INDEX IF NOT EXISTS idx_evaluations_mentor_status ON evaluations(mentor_id, status);
 CREATE INDEX IF NOT EXISTS idx_evaluations_template ON evaluations(template_id);
+CREATE INDEX IF NOT EXISTS idx_internships_mentor_email_lower ON internships(LOWER(mentor_email));
 
 CREATE TABLE IF NOT EXISTS evaluation_scores (
     evaluation_id UUID NOT NULL REFERENCES evaluations(id) ON DELETE CASCADE,

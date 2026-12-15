@@ -1,12 +1,13 @@
 FROM eclipse-temurin:17-jdk-jammy AS build
 WORKDIR /workspace
 COPY backend/assessment-service/ ./
-RUN --mount=type=cache,target=/root/.gradle \
+RUN --mount=type=cache,id=gradle-assessment-service,target=/root/.gradle \
     set -eux; \
     sed -i 's/\r$//' gradlew; \
     chmod +x gradlew; \
     printf "def mirror = new URI('https://maven-central.storage-download.googleapis.com/maven2')\nsettingsEvaluated { s -> s.pluginManagement.repositories.all { r -> if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) { r.url = mirror } } }\nallprojects { buildscript.repositories { maven { url = mirror } }; buildscript.repositories.all { r -> if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) { r.url = mirror } }; repositories.all { r -> if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) { r.url = mirror } } }\n" > /tmp/mirror.init.gradle; \
-    (./gradlew --no-daemon --max-workers=2 --init-script /tmp/mirror.init.gradle clean bootJar -x test || (sleep 5 && ./gradlew --no-daemon --max-workers=2 --init-script /tmp/mirror.init.gradle --refresh-dependencies --info clean bootJar -x test)); \
+    rm -f /root/.gradle/caches/journal-1/journal-1.lock; \
+    ./gradlew --no-daemon --max-workers=2 --init-script /tmp/mirror.init.gradle clean bootJar -x test; \
     jar="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' | head -n 1)"; \
     test -n "$jar"; \
     cp "$jar" /workspace/app.jar; \

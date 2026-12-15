@@ -55,5 +55,29 @@ class InternalUserLookupControllerStatsTest {
                 .andExpect(jsonPath("$.data.lockedCount").value(2))
                 .andExpect(jsonPath("$.data.recentLockedUsers[0].email").value("locked@rikkei.vn"));
     }
+
+    @Test
+    void getUserCountsAndActiveUsersByRoles_filtersActiveUsers() throws Exception {
+        UserRepository userRepo = mock(UserRepository.class);
+        when(userRepo.countActiveUsersGroupByRole()).thenReturn(List.of(
+                new Object[] { UserRole.CANDIDATE, 40L },
+                new Object[] { UserRole.HR, 8L }));
+        UUID hrId = UUID.randomUUID();
+        when(userRepo.findActiveUserIdAndRoleByRoles(any())).thenReturn(List.<Object[]>of(
+                new Object[] { hrId, UserRole.HR }));
+
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new InternalUserLookupController(userRepo)).build();
+
+        mockMvc.perform(get("/api/v1/auth/internal/user-counts-by-roles").param("roles", "HR,CANDIDATE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(48))
+                .andExpect(jsonPath("$.data.byRole.HR").value(8))
+                .andExpect(jsonPath("$.data.byRole.CANDIDATE").value(40));
+
+        mockMvc.perform(get("/api/v1/auth/internal/active-users-by-roles").param("roles", "HR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].userId").value(hrId.toString()))
+                .andExpect(jsonPath("$.data[0].role").value("HR"));
+    }
 }
 

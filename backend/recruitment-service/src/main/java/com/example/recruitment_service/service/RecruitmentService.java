@@ -17,6 +17,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import com.example.recruitment_service.dto.CreateInterviewRoundRequest;
@@ -56,8 +58,15 @@ import com.example.recruitment_service.repository.RecruitmentStatusHistoryReposi
 import com.example.recruitment_service.security.UserPrincipal;
 import com.example.recruitment_service.storage.CvSnapshotStorage;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 @Service
 public class RecruitmentService {
+    private static final Logger log = LoggerFactory.getLogger(RecruitmentService.class);
+
     private final RecruitmentRepository recruitmentRepository;
     private final RecruitmentStatusHistoryRepository historyRepository;
     private final InterviewRoundRepository interviewRoundRepository;
@@ -71,7 +80,12 @@ public class RecruitmentService {
     private final CvServiceClient cvServiceClient;
     private final CvSnapshotStorage snapshotStorage;
     private final ApplicationEventPublisher eventPublisher;
+    private final MeterRegistry meterRegistry;
     private InterviewMetricsService interviewMetricsService;
+
+    // REC-01 Metrics
+    private final Counter transitionCounter;
+    private final Counter invalidTransitionCounter;
 
     @Autowired(required = false)
     public void setInterviewMetricsService(InterviewMetricsService interviewMetricsService) {
@@ -101,7 +115,8 @@ public class RecruitmentService {
                 aiCareerServiceClient,
                 cvServiceClient,
                 snapshotStorage,
-                eventPublisher);
+                eventPublisher,
+                null);
     }
 
     @Autowired
@@ -118,7 +133,8 @@ public class RecruitmentService {
             AiCareerServiceClient aiCareerServiceClient,
             CvServiceClient cvServiceClient,
             CvSnapshotStorage snapshotStorage,
-            ApplicationEventPublisher eventPublisher) {
+            ApplicationEventPublisher eventPublisher,
+            MeterRegistry meterRegistry) {
         this.recruitmentRepository = recruitmentRepository;
         this.historyRepository = historyRepository;
         this.interviewRoundRepository = interviewRoundRepository;
@@ -132,6 +148,22 @@ public class RecruitmentService {
         this.cvServiceClient = cvServiceClient;
         this.snapshotStorage = snapshotStorage;
         this.eventPublisher = eventPublisher;
+        this.meterRegistry = meterRegistry;
+
+        // REC-01 Metrics initialization (handle null for tests)
+        if (meterRegistry != null) {
+            this.transitionCounter = Counter.builder("application_transition_total")
+                    .description("Total number of application status transitions")
+                    .tag("from", "unknown")
+                    .tag("to", "unknown")
+                    .register(meterRegistry);
+            this.invalidTransitionCounter = Counter.builder("application_invalid_transition_total")
+                    .description("Total number of invalid application status transitions")
+                    .register(meterRegistry);
+        } else {
+            this.transitionCounter = null;
+            this.invalidTransitionCounter = null;
+        }
     }
 
     @Transactional
@@ -330,7 +362,15 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.CONFLICT, "Candidate email must be backfilled before transitioning");
         }
         RecruitmentStatus nextStatus = request.toStatus();
-        if (!transitionPolicy.allows(recruitment.getStatus(), nextStatus)) {
+        RecruitmentStatus currentStatus = recruitment.getStatus();
+
+        if (!transitionPolicy.allows(currentStatus, nextStatus)) {
+            // REC-01: Increment invalid transition counter
+            if (invalidTransitionCounter != null) {
+                invalidTransitionCounter.increment();
+            }
+            log.warn("Invalid transition attempted: applicationId={}, from={}, to={}, userId={}, traceId={}",
+                    recruitmentId, currentStatus, nextStatus, actor.id(), getTraceId());
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "This recruitment status transition is not allowed",
@@ -349,7 +389,43 @@ public class RecruitmentService {
                 saved.getCandidate_email(),
                 previousStatus,
                 nextStatus));
+
+        // REC-01: Increment valid transition counter with tags after commit succeeds and log
+        String traceId = getTraceId();
+        runAfterCommit(() -> {
+            if (this.meterRegistry != null) {
+                Counter transitionCounterWithTags = Counter.builder("application_transition_total")
+                        .description("Total number of application status transitions")
+                        .tag("from", previousStatus.name())
+                        .tag("to", nextStatus.name())
+                        .register(this.meterRegistry);
+                transitionCounterWithTags.increment();
+            }
+
+            log.info("Application transition: applicationId={}, from={}, to={}, userId={}, traceId={}",
+                    saved.getId(), previousStatus, nextStatus, actor.id(), traceId);
+        });
+
         return RecruitmentSummary.from(saved);
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
+    private String getTraceId() {
+        String traceId = org.slf4j.MDC.get("traceId");
+        return traceId != null ? traceId : "N/A";
     }
 
     @Transactional

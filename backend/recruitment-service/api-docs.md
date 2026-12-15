@@ -3,7 +3,7 @@
 > **Dự án**: Rikkei Jobs  
 > **Service**: `recruitment-service`  
 > **Cổng nội bộ**: `http://localhost:8086`  
-> **Cổng qua API Gateway**: `http://localhost:8080` (Route: `/api/v1/jobs/*/recruit`, `/api/v1/me/recruitments/**`, `/api/v1/recruitments/**`, `/api/v1/rounds/**`, `/api/v1/me/interviews/**`, `/api/v1/companies/me/interviews`, `/api/v1/hr/applications/**`, `/api/v1/me/offers/**`)  
+> **Cổng qua API Gateway**: `http://localhost:8080` (Route: `/api/v1/jobs/*/recruit`, `/api/v1/me/recruitments/**`, `/api/v1/recruitments/**`, `/api/v1/rounds/**`, `/api/v1/me/interviews/**`, `/api/v1/companies/me/interviews`, `/api/v1/hr/applications/**`, `/api/v1/me/offers/**`, `/api/v1/reports/**`)  
 > **Đối chiếu quy chuẩn phản hồi**: [docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)
 
 ---
@@ -47,6 +47,8 @@
 | 21 | `POST` | `/api/v1/me/offers/{id}/accept` | `CANDIDATE` | Ứng viên đồng ý chấp nhận offer |
 | 22 | `POST` | `/api/v1/me/offers/{id}/decline` | `CANDIDATE` | Ứng viên từ chối offer kèm lý do |
 | 23 | `POST` | `/api/v1/applications/{id}/offer/confirm-onboard` | `HR` | Doanh nghiệp xác nhận ứng viên đã chính thức đi làm |
+| 24 | `GET` | `/api/v1/reports/recruitment` | `HR`, `STAFF`, `ADMIN` | Báo cáo tuyển dụng: lượt xem, ứng tuyển, phỏng vấn, offer, nhận việc, phễu chuyển đổi |
+| 25 | `GET` | `/api/v1/reports/recruitment/export` | `HR`, `STAFF`, `ADMIN` | Xuất báo cáo tuyển dụng định dạng Excel (`.xlsx` gồm 3 sheet: Tổng quan, Theo JD, Theo doanh nghiệp) |
 
 ---
 
@@ -129,6 +131,76 @@
     "timestamp": "2026-11-20T09:15:00.1234567"
   }
   ```
+
+### 3.4. Báo Cáo Tuyển Dụng & Xuất Excel (`GET /api/v1/reports/recruitment` & `/export`)
+- **Query Params**:
+  - `from` (`YYYY-MM-DD`, tùy chọn, mặc định 30 ngày gần nhất)
+  - `to` (`YYYY-MM-DD`, tùy chọn, mặc định hôm nay)
+  - `companyId` (`UUID`, tùy chọn — chỉ có hiệu lực với `STAFF`/`ADMIN`; với `HR` hệ thống tự động ép theo `companyId` của user và bỏ qua tham số truyền lên)
+  - `jobId` (`UUID`, tùy chọn — lọc theo một JD cụ thể)
+  - `courseName` (`string`, tùy chọn — chỉ có hiệu lực với `STAFF`/`ADMIN`, lọc ứng viên theo khóa học `classCode` từ `profile-service`)
+- **Response mẫu (`GET /api/v1/reports/recruitment`)**: *(Chuẩn Envelope `ApiResponse<T>` - HTTP 200 OK)*
+  ```json
+  {
+    "success": true,
+    "statusCode": 200,
+    "message": "Lấy báo cáo tuyển dụng thành công",
+    "data": {
+      "totals": {
+        "views": 10,
+        "applications": 5,
+        "interviews": 3,
+        "offers": 1,
+        "hires": 1
+      },
+      "funnel": [
+        { "step": "Xem JD", "count": 10, "rate": 100.0 },
+        { "step": "Ứng tuyển", "count": 5, "rate": 50.0 },
+        { "step": "Phỏng vấn", "count": 3, "rate": 60.0 },
+        { "step": "Offer", "count": 1, "rate": 33.3 },
+        { "step": "Nhận việc", "count": 1, "rate": 100.0 }
+      ],
+      "byJob": [
+        {
+          "jobId": "44444444-4444-4444-4444-444444444401",
+          "jobTitle": "Backend Java Developer",
+          "companyId": "22222222-2222-2222-2222-222222222201",
+          "companyName": "Rikkeisoft",
+          "views": 10,
+          "applications": 5,
+          "interviews": 3,
+          "offers": 1,
+          "hires": 1
+        }
+      ],
+      "byCompany": [
+        {
+          "companyId": "22222222-2222-2222-2222-222222222201",
+          "companyName": "Rikkeisoft",
+          "views": 10,
+          "applications": 5,
+          "interviews": 3,
+          "offers": 1,
+          "hires": 1
+        }
+      ],
+      "byDay": [
+        { "date": "2026-12-01", "views": 4, "applications": 2, "interviews": 1, "offers": 0, "hires": 0 }
+      ],
+      "availableCompanies": [
+        { "id": "22222222-2222-2222-2222-222222222201", "label": "Rikkeisoft" }
+      ],
+      "availableJobs": [
+        { "id": "44444444-4444-4444-4444-444444444401", "label": "Backend Java Developer" }
+      ],
+      "availableCourses": ["JV2601"],
+      "warnings": []
+    },
+    "timestamp": "2026-12-15T09:00:00Z"
+  }
+  ```
+- **Response (`GET /api/v1/reports/recruitment/export`)**:
+  - Trả về file nhị phân `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (`Content-Disposition: attachment; filename="bao-cao-tuyen-dung.xlsx"`) gồm 3 sheet: `Tổng quan`, `Theo JD`, `Theo doanh nghiệp`.
 
 ---
 

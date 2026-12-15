@@ -1,0 +1,290 @@
+package com.example.profileservice.service;
+
+import com.example.profileservice.client.ExternalMockClient;
+import com.example.profileservice.entity.CandidateProfile;
+import com.example.profileservice.entity.ExternalRecord;
+import com.example.profileservice.entity.SkillMapping;
+import com.example.profileservice.repository.CandidateProfileRepository;
+import com.example.profileservice.repository.ExternalRecordRepository;
+import com.example.profileservice.repository.SkillMappingRepository;
+import com.example.profileservice.skill.application.dto.ExternalRecordDto;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.*;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class InternshipSyncService {
+
+    private final JdbcTemplate jdbc;
+    private final ExternalRecordRepository externalRecordRepo;
+    private final CandidateProfileRepository candidateProfileRepo;
+    private final SkillMappingRepository skillMappingRepo;
+    private final ExternalMockClient mockClient;
+    private final SkillRecomputeService skillRecomputeService;
+    private final ObjectMapper objectMapper;
+
+    @Transactional
+    public void syncUserInternships(UUID userId) {
+        if (userId == null) {
+            return;
+        }
+        List<ExternalRecord> pmRecords = externalRecordRepo.findByUserIdAndSource(userId, "PM");
+        List<JsonNode> payloads = new ArrayList<>();
+        if (pmRecords != null && !pmRecords.isEmpty()) {
+            for (ExternalRecord record : pmRecords) {
+                if (record.getPayload() == null || record.getPayload().isBlank()) {
+                    continue;
+                }
+                try {
+                    payloads.add(objectMapper.readTree(record.getPayload()));
+                } catch (Exception ex) {
+                    log.warn("Failed to parse PM external_record payload id={} for user={}: {}",
+                            record.getId(), userId, ex.getMessage());
+                }
+            }
+        } else {
+            CandidateProfile profile = candidateProfileRepo.findById(userId).orElse(null);
+            String email = profile != null ? profile.getEmail() : null;
+            String studentId = mockClient.resolveStudentId(userId, email);
+            JsonNode records = mockClient.getPmInternships(studentId);
+            if (records != null && records.isArray()) {
+                for (JsonNode item : records) {
+                    payloads.add(item);
+                }
+            }
+        }
+
+        if (!payloads.isEmpty()) {
+            syncFromPmPayloads(userId, payloads, true);
+        }
+    }
+
+    @Transactional
+    public void syncFromPmPayloads(UUID userId, List<JsonNode> payloads, boolean recomputeSkills) {
+        if (userId == null || payloads == null || payloads.isEmpty()) {
+            return;
+        }
+        List<ExternalRecordDto> evidence = new ArrayList<>();
+        List<String> pmSourceCodes = loadDistinctPmSourceCodes();
+
+        for (JsonNode item : payloads) {
+            if (item == null || item.isNull()) {
+                continue;
+            }
+            String batchId = text(item, "batchId");
+            if (batchId == null || batchId.isBlank()) {
+                continue;
+            }
+            LocalDate startDate = parseLocalDate(text(item, "startDate"));
+            LocalDate endDate = parseLocalDate(text(item, "endDate"));
+
+            UUID internshipId = upsertInternship(userId, item, batchId, startDate, endDate);
+            upsertTasks(internshipId, item.path("tasks"));
+
+            String topic = text(item, "topicName");
+            if (topic == null) {
+                topic = batchId;
+            }
+            String group = text(item, "groupName");
+            String role = group != null && !group.isBlank() ? "Thực tập sinh – " + group : "Thực tập sinh IOC";
+            String description = text(item, "description");
+            String techStack = text(item, "techStack");
+            String repoUrl = text(item, "repoUrl");
+            String demoUrl = text(item, "demoUrl");
+
+            jdbc.update(
+                    "INSERT INTO portfolio_projects(user_id,source,source_ref,name,role,description,tech_stack,repo_url,demo_url,start_date,end_date,visible,sort_order,internship_id) "
+                            + "VALUES (?, 'IOC', ?, ?, ?, ?, ?, ?, ?, ?, ?, true, 0, ?) "
+                            + "ON CONFLICT(user_id,source,source_ref) DO UPDATE SET "
+                            + "name=EXCLUDED.name, role=EXCLUDED.role, description=EXCLUDED.description, tech_stack=EXCLUDED.tech_stack, "
+                            + "repo_url=EXCLUDED.repo_url, demo_url=EXCLUDED.demo_url, "
+                            + "start_date=COALESCE(EXCLUDED.start_date, portfolio_projects.start_date), "
+                            + "end_date=COALESCE(EXCLUDED.end_date, portfolio_projects.end_date), "
+                            + "visible=EXCLUDED.visible, sort_order=EXCLUDED.sort_order, internship_id=EXCLUDED.internship_id",
+                    userId, batchId, topic, role, description, techStack, repoUrl, demoUrl, startDate, endDate, internshipId);
+
+            if (recomputeSkills && item.hasNonNull("finalScore")) {
+                short score = normalizeScoreTo100(item.path("finalScore").doubleValue());
+                String sourceCode = resolvePmSourceCode(item, pmSourceCodes);
+                evidence.add(new ExternalRecordDto("PM", sourceCode, topic, score, OffsetDateTime.now()));
+            }
+        }
+
+        if (recomputeSkills && !evidence.isEmpty()) {
+            skillRecomputeService.recomputeSkills(userId, evidence);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getInternshipsWithTasks(UUID userId) {
+        List<Map<String, Object>> result = jdbc.queryForList(
+                "SELECT i.* FROM internships i WHERE i.user_id=? ORDER BY i.start_date DESC NULLS LAST, i.batch_id",
+                userId);
+        if (result.isEmpty()) {
+            return result;
+        }
+        List<UUID> ids = result.stream().map(r -> (UUID) r.get("id")).filter(Objects::nonNull).toList();
+        Map<UUID, List<Map<String, Object>>> tasksMap = new HashMap<>();
+        if (!ids.isEmpty()) {
+            String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+            List<Map<String, Object>> taskRows = jdbc.queryForList(
+                    "SELECT internship_id, id, title, accepted_score, accepted_at FROM internship_tasks WHERE internship_id IN ("
+                            + placeholders + ") ORDER BY accepted_at",
+                    ids.toArray());
+            for (Map<String, Object> tr : taskRows) {
+                UUID iid = (UUID) tr.get("internship_id");
+                if (iid != null) {
+                    tasksMap.computeIfAbsent(iid, k -> new ArrayList<>()).add(tr);
+                }
+            }
+        }
+        for (Map<String, Object> row : result) {
+            UUID iid = (UUID) row.get("id");
+            row.put("tasks", iid != null ? tasksMap.getOrDefault(iid, List.of()) : List.of());
+        }
+        return result;
+    }
+
+    public String resolvePmSourceCode(JsonNode item) {
+        return resolvePmSourceCode(item, loadDistinctPmSourceCodes());
+    }
+
+    private String resolvePmSourceCode(JsonNode item, List<String> pmSourceCodes) {
+        String topicCode = text(item, "topicCode");
+        if (topicCode != null && !topicCode.isBlank() && pmSourceCodes.contains(topicCode)) {
+            return topicCode;
+        }
+        String batchId = text(item, "batchId");
+        if (batchId != null && !batchId.isBlank() && pmSourceCodes.contains(batchId)) {
+            return batchId;
+        }
+        String searchable = ((text(item, "topicName") != null ? text(item, "topicName") : "") + " "
+                + (text(item, "techStack") != null ? text(item, "techStack") : "") + " "
+                + (text(item, "groupName") != null ? text(item, "groupName") : "")).toLowerCase(Locale.ROOT);
+
+        String bestCode = null;
+        int bestScore = 0;
+        for (String code : pmSourceCodes) {
+            String[] tokens = code.toLowerCase(Locale.ROOT).split("[_\\-]+");
+            int matched = 0;
+            for (String token : tokens) {
+                if (token.length() >= 2 && searchable.contains(token)) {
+                    matched++;
+                }
+            }
+            if (matched > bestScore) {
+                bestScore = matched;
+                bestCode = code;
+            }
+        }
+        if (bestCode != null) {
+            return bestCode;
+        }
+        return batchId != null && !batchId.isBlank() ? batchId : "IOC";
+    }
+
+    public static short normalizeScoreTo100(double rawScore) {
+        double scaled = rawScore <= 10.0 ? rawScore * 10.0 : rawScore;
+        return (short) Math.min(100, Math.max(0, Math.round(scaled)));
+    }
+
+    private List<String> loadDistinctPmSourceCodes() {
+        List<SkillMapping> mappings = skillMappingRepo.findBySource("PM");
+        if (mappings == null || mappings.isEmpty()) {
+            return List.of();
+        }
+        return mappings.stream()
+                .map(SkillMapping::getSourceCode)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+    }
+
+    private UUID upsertInternship(UUID userId, JsonNode row, String batchId, LocalDate startDate, LocalDate endDate) {
+        return jdbc.queryForObject(
+                "INSERT INTO internships(user_id,batch_id,batch_name,group_name,topic_name,mentor_email,start_date,end_date,final_score,synced_at) "
+                        + "VALUES (?,?,?,?,?,?,?,?,?,now()) "
+                        + "ON CONFLICT(user_id,batch_id) DO UPDATE SET "
+                        + "batch_name=EXCLUDED.batch_name, group_name=EXCLUDED.group_name, "
+                        + "topic_name=EXCLUDED.topic_name, mentor_email=EXCLUDED.mentor_email, "
+                        + "start_date=COALESCE(EXCLUDED.start_date, internships.start_date), "
+                        + "end_date=COALESCE(EXCLUDED.end_date, internships.end_date), "
+                        + "final_score=EXCLUDED.final_score, synced_at=now() RETURNING id",
+                UUID.class,
+                userId,
+                batchId,
+                text(row, "batchName"),
+                text(row, "groupName"),
+                text(row, "topicName"),
+                text(row, "mentorEmail"),
+                startDate,
+                endDate,
+                decimal(row, "finalScore"));
+    }
+
+    private void upsertTasks(UUID internshipId, JsonNode tasks) {
+        if (tasks == null || !tasks.isArray()) {
+            return;
+        }
+        Set<String> current = new HashSet<>();
+        for (JsonNode task : tasks) {
+            String title = text(task, "title");
+            if (title == null || title.isBlank()) {
+                continue;
+            }
+            current.add(title);
+            jdbc.update(
+                    "INSERT INTO internship_tasks(internship_id,title,accepted_score,accepted_at) VALUES (?,?,?,?) "
+                            + "ON CONFLICT(internship_id,title) DO UPDATE SET accepted_score=EXCLUDED.accepted_score, accepted_at=EXCLUDED.accepted_at",
+                    internshipId, title, decimal(task, "acceptedScore"), instant(task, "acceptedAt"));
+        }
+        if (current.isEmpty()) {
+            jdbc.update("DELETE FROM internship_tasks WHERE internship_id=?", internshipId);
+        } else {
+            jdbc.update("DELETE FROM internship_tasks WHERE internship_id=? AND title <> ALL (?)",
+                    internshipId, current.toArray(String[]::new));
+        }
+    }
+
+    private static String text(JsonNode node, String field) {
+        return node.path(field).isMissingNode() || node.path(field).isNull() ? null : node.path(field).asText();
+    }
+
+    private static BigDecimal decimal(JsonNode node, String field) {
+        return node.path(field).isNumber() ? node.path(field).decimalValue() : null;
+    }
+
+    private static OffsetDateTime instant(JsonNode node, String field) {
+        String value = text(node, field);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(value);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static LocalDate parseLocalDate(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+}

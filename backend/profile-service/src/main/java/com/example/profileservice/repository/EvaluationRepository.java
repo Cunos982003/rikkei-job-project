@@ -35,4 +35,21 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, UUID> {
             @Param("status") String status);
 
     List<Evaluation> findByMentorIdOrderByCreatedAtDesc(UUID mentorId);
+
+    @Query("""
+            SELECT DISTINCT e FROM Evaluation e
+            JOIN FETCH e.template t
+            LEFT JOIN FETCH e.scores s
+            LEFT JOIN FETCH s.criterion c
+            LEFT JOIN FETCH c.skill
+            WHERE e.mentorId = :mentorId
+            ORDER BY e.updatedAt DESC, e.createdAt DESC
+            """)
+    List<Evaluation> findDetailedByMentorId(@Param("mentorId") UUID mentorId);
+
+    Optional<Evaluation> findFirstByMentorIdAndUserIdAndContextAndBatchIdOrderByUpdatedAtDesc(
+            UUID mentorId, UUID userId, String context, String batchId);
+
+    Optional<Evaluation> findFirstByMentorIdAndInterviewRoundIdOrderByUpdatedAtDesc(
+            UUID mentorId, UUID interviewRoundId);
 }

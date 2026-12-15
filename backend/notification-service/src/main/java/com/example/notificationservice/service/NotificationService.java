@@ -17,7 +17,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Slf4j
@@ -135,6 +139,74 @@ public class NotificationService {
             notificationSseService.sendNotificationEvent(notification.getUserId(), dto);
         }
         return dto;
+    }
+
+    public int createSystemAnnouncementBatch(
+            UUID announcementId,
+            String title,
+            String content,
+            List<com.example.notificationservice.client.AuthServiceClient.ActiveUserRecipient> recipients) {
+        if (recipients == null || recipients.isEmpty()) {
+            return 0;
+        }
+        int chunkSize = 500;
+        int insertedCount = 0;
+        String keyPrefix = "announcement-" + announcementId + "-";
+
+        for (int start = 0; start < recipients.size(); start += chunkSize) {
+            List<com.example.notificationservice.client.AuthServiceClient.ActiveUserRecipient> chunk =
+                    recipients.subList(start, Math.min(start + chunkSize, recipients.size()));
+            List<String> chunkKeys = chunk.stream()
+                    .map(r -> keyPrefix + r.userId())
+                    .toList();
+            Set<String> existingKeys = new HashSet<>(notificationRepository.findExistingIdempotencyKeys(chunkKeys));
+
+            List<Notification> toInsert = new ArrayList<>();
+            for (var recipient : chunk) {
+                if (recipient.userId() == null || recipient.userId().isBlank()) {
+                    continue;
+                }
+                String key = keyPrefix + recipient.userId();
+                if (existingKeys.contains(key)) {
+                    continue;
+                }
+                existingKeys.add(key);
+                toInsert.add(Notification.builder()
+                        .userId(recipient.userId())
+                        .recipientRole(recipient.role() != null && !recipient.role().isBlank() ? recipient.role() : "CANDIDATE")
+                        .type(NotificationType.SYSTEM_ANNOUNCEMENT)
+                        .title(title)
+                        .body(content)
+                        .idempotencyKey(key)
+                        .build());
+            }
+
+            if (toInsert.isEmpty()) {
+                continue;
+            }
+
+            List<Notification> saved;
+            try {
+                saved = notificationRepository.saveAllAndFlush(toInsert);
+            } catch (DataIntegrityViolationException ex) {
+                saved = new ArrayList<>();
+                for (Notification item : toInsert) {
+                    try {
+                        saved.add(notificationRepository.saveAndFlush(item));
+                    } catch (DataIntegrityViolationException duplicate) {
+                        log.debug("Bỏ qua notification trùng idempotencyKey={}", item.getIdempotencyKey());
+                    }
+                }
+            }
+
+            insertedCount += saved.size();
+            if (notificationSseService != null) {
+                for (Notification item : saved) {
+                    notificationSseService.sendNotificationEvent(item.getUserId(), NotificationDto.from(item));
+                }
+            }
+        }
+        return insertedCount;
     }
 
     private String normalizeIdempotencyKey(String key) {

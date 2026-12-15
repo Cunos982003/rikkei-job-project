@@ -1,4 +1,3 @@
-// Re-export from feature module for backward compatibility
 // Types
 export interface RecruitmentReportParams {
     from?: string;
@@ -17,6 +16,18 @@ export interface FunnelStep {
 export interface JobStat {
     jobId: string;
     jobTitle: string;
+    companyId?: string;
+    companyName?: string;
+    views: number;
+    applications: number;
+    interviews: number;
+    offers: number;
+    hires: number;
+}
+
+export interface CompanyStat {
+    companyId: string;
+    companyName: string;
     views: number;
     applications: number;
     interviews: number;
@@ -26,10 +37,16 @@ export interface JobStat {
 
 export interface DailyStat {
     date: string;
+    views: number;
     applications: number;
     interviews: number;
     offers: number;
     hires: number;
+}
+
+export interface FilterOption {
+    id: string;
+    label: string;
 }
 
 export interface RecruitmentReport {
@@ -42,8 +59,12 @@ export interface RecruitmentReport {
     };
     funnel: FunnelStep[];
     byJob: JobStat[];
-    byCompany: any[];
+    byCompany: CompanyStat[];
     byDay: DailyStat[];
+    availableCompanies?: FilterOption[];
+    availableJobs?: FilterOption[];
+    availableCourses?: string[];
+    warnings?: string[];
 }
 
 // API functions
@@ -53,18 +74,23 @@ import type { ApiResponse } from "../types/api";
 export const reportApi = {
     // Lấy báo cáo tuyển dụng
     getRecruitmentReport: async (
-        _params: RecruitmentReportParams
+        params: RecruitmentReportParams
     ): Promise<ApiResponse<RecruitmentReport>> => {
-        const response = await api.get<RecruitmentReport>("/reports/recruitment", { params: _params });
-        return response;
+        const cleanParams = Object.fromEntries(
+            Object.entries(params).filter(([, value]) => value !== undefined && value !== "")
+        );
+        return api.get<RecruitmentReport>("/reports/recruitment", { params: cleanParams });
     },
 
-    // Xuất báo cáo Excel - use axiosInstance directly to avoid response interceptor wrapping blob
+    // Xuất báo cáo Excel - dùng axiosInstance trực tiếp để giữ nguyên Blob
     exportRecruitmentReport: async (
-        _params: RecruitmentReportParams
+        params: RecruitmentReportParams
     ): Promise<Blob> => {
+        const cleanParams = Object.fromEntries(
+            Object.entries(params).filter(([, value]) => value !== undefined && value !== "")
+        );
         const response = await axiosInstance.get("/reports/recruitment/export", {
-            params: _params,
+            params: cleanParams,
             responseType: "blob",
         });
         return response.data;

@@ -38,4 +38,11 @@ public interface CandidateProfileRepository extends JpaRepository<CandidateProfi
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM CandidateProfile p WHERE p.userId = :userId")
     Optional<CandidateProfile> findByUserIdForUpdate(@Param("userId") UUID userId);
+
+    @Query("""
+            SELECT DISTINCT p.classCode
+            FROM CandidateProfile p
+            WHERE p.classCode IS NOT NULL AND p.classCode <> ''
+            """)
+    List<String> findDistinctClassCodes();
 }

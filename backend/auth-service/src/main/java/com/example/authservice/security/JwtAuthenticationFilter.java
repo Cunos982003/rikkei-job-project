@@ -110,6 +110,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String uri = request.getRequestURI();
         if (!"/api/v1/auth/internal/hr-accounts".equals(uri)
             && !"/api/v1/auth/internal/hr-accounts/count".equals(uri)
+            && !"/api/v1/auth/internal/user-counts-by-roles".equals(uri)
+            && !"/api/v1/auth/internal/user-ids-by-roles".equals(uri)
+            && !"/api/v1/auth/internal/active-users-by-roles".equals(uri)
             && !uri.startsWith("/api/v1/auth/internal/users/")) {
             return false;
         }

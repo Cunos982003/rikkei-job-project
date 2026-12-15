@@ -1,7 +1,9 @@
 package com.example.profileservice.client;
 
+import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.dto.AuthUserDto;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
@@ -31,7 +33,8 @@ public class AuthClient {
                         Mono.error(new AuthClientException("User not found: " + userId, response.statusCode())))
                 .onStatus(HttpStatusCode::is5xxServerError, response ->
                         Mono.error(new AuthClientException("Auth service error", response.statusCode())))
-                .bodyToMono(AuthUserDto.class)
+                .bodyToMono(new ParameterizedTypeReference<ApiResponse<AuthUserDto>>() {})
+                .mapNotNull(ApiResponse::data)
                 .onErrorResume(e -> {
                     if (e instanceof AuthClientException) {
                         return Mono.error(e);

@@ -40,8 +40,8 @@ public class Evaluation {
     @Column(nullable = false, length = 20)
     private String context;
 
-    @Column(name = "batch_id", columnDefinition = "uuid")
-    private UUID batchId;
+    @Column(name = "batch_id", length = 100)
+    private String batchId;
 
     @Column(name = "interview_round_id", columnDefinition = "uuid")
     private UUID interviewRoundId;
