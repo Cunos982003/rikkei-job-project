@@ -37,6 +37,12 @@ public class DataSyncService {
     private final CandidateProfileRepository candidateProfileRepo;
     private final SkillRecomputeService skillRecomputeService;
     private final ObjectMapper objectMapper;
+    private InternshipSyncService internshipSyncService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setInternshipSyncService(InternshipSyncService internshipSyncService) {
+        this.internshipSyncService = internshipSyncService;
+    }
 
     /**
      * Đồng bộ dữ liệu cho một ứng viên cụ thể
@@ -253,9 +259,13 @@ public class DataSyncService {
                     dtos.add(new ExternalRecordDto("EXAM", subCode.isEmpty() ? examCode : subCode, examCode, (short) Math.round(score), r.getSyncedAt()));
                 } else if ("PM".equals(r.getSource())) {
                     String batchId = p.path("batchId").asText("IOC");
-                    String batchName = p.path("batchName").asText(batchId);
+                    String topicName = p.path("topicName").asText(p.path("batchName").asText(batchId));
                     double finalScore = p.path("finalScore").asDouble(0.0);
-                    dtos.add(new ExternalRecordDto("PM", batchId, batchName, (short) Math.round(finalScore), r.getSyncedAt()));
+                    short score100 = InternshipSyncService.normalizeScoreTo100(finalScore);
+                    String sourceCode = internshipSyncService != null
+                            ? internshipSyncService.resolvePmSourceCode(p)
+                            : batchId;
+                    dtos.add(new ExternalRecordDto("PM", sourceCode, topicName, score100, r.getSyncedAt()));
                 }
             }
             if (!dtos.isEmpty()) {
@@ -354,6 +364,7 @@ public class DataSyncService {
     private int processPmInternships(UUID userId, String studentId, JsonNode pmInternships, List<ExternalRecordDto> dtos) throws JsonProcessingException {
         if (pmInternships == null || !pmInternships.isArray()) return 0;
         int count = 0;
+        List<JsonNode> syncedPayloads = new ArrayList<>();
         for (JsonNode item : pmInternships) {
             String batchId = item.path("batchId").asText("IOC");
             String sourceKey = "PM_" + studentId + "_" + batchId;
@@ -382,11 +393,18 @@ public class DataSyncService {
             record.setSyncedAt(OffsetDateTime.now());
             record = externalRecordRepo.save(record);
             count++;
+            syncedPayloads.add(payloadNode);
 
             double finalScore = payloadNode.path("finalScore").asDouble(0.0);
-            short score = (short) Math.min(100, Math.max(0, Math.round(finalScore)));
-            String batchName = payloadNode.path("batchName").asText(batchId);
-            dtos.add(new ExternalRecordDto("PM", batchId, batchName, score, record.getSyncedAt()));
+            short score = InternshipSyncService.normalizeScoreTo100(finalScore);
+            String topicName = payloadNode.path("topicName").asText(payloadNode.path("batchName").asText(batchId));
+            String sourceCode = internshipSyncService != null
+                    ? internshipSyncService.resolvePmSourceCode(payloadNode)
+                    : batchId;
+            dtos.add(new ExternalRecordDto("PM", sourceCode, topicName, score, record.getSyncedAt()));
+        }
+        if (internshipSyncService != null && !syncedPayloads.isEmpty()) {
+            internshipSyncService.syncFromPmPayloads(userId, syncedPayloads, false);
         }
         return count;
     }
