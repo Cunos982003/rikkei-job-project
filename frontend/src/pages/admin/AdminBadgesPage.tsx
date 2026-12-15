@@ -17,6 +17,8 @@ import {
     Ban,
     CheckCircle2,
     AlertCircle,
+    SlidersHorizontal,
+    Undo2,
 } from "lucide-react";
 
 import { toast } from "sonner";
@@ -30,7 +32,13 @@ import {
     type BadgeCandidate,
     type BadgeHistory,
     type BadgeRule,
+    type ScoreAdjustmentItem,
 } from "../../api/endpoints/admin-badge.api";
+import {
+    profileApi,
+    type CompetencyProfileData,
+    type SkillCompetencyItem,
+} from "../../api/endpoints/profile.api";
 
 function getApiErrorMessage(error: unknown, fallback: string): string {
     if (error && typeof error === "object" && "response" in error) {
@@ -94,6 +102,19 @@ export function AdminBadgesPage() {
     const [grantErrors, setGrantErrors] = useState<{ ruleId?: string; reason?: string }>({});
     const [revokeError, setRevokeError] = useState("");
 
+    const [competency, setCompetency] = useState<CompetencyProfileData | null>(null);
+    const [adjustments, setAdjustments] = useState<ScoreAdjustmentItem[]>([]);
+    const [competencyLoading, setCompetencyLoading] = useState(false);
+
+    const [adjustTarget, setAdjustTarget] = useState<SkillCompetencyItem | null>(null);
+    const [adjustScoreValue, setAdjustScoreValue] = useState("");
+    const [adjustReason, setAdjustReason] = useState("");
+    const [adjustError, setAdjustError] = useState("");
+
+    const [removeTarget, setRemoveTarget] = useState<SkillCompetencyItem | null>(null);
+    const [removeReason, setRemoveReason] = useState("");
+    const [removeError, setRemoveError] = useState("");
+
     // Tránh kết quả request cũ ghi đè request mới.
     const searchRequestId = useRef(0);
     const historyRequestId = useRef(0);
@@ -150,6 +171,8 @@ export function AdminBadgesPage() {
         if (result.length === 0) {
             historyRequestId.current++;
             setHistory([]);
+            setCompetency(null);
+            setAdjustments([]);
         }
     }, []);
 
@@ -158,6 +181,8 @@ export function AdminBadgesPage() {
         setCandidates([]);
         setSelectedCandidate(null);
         setHistory([]);
+        setCompetency(null);
+        setAdjustments([]);
         const message = getApiErrorMessage(
             error,
             "Không thể tải danh sách ứng viên."
@@ -223,26 +248,37 @@ export function AdminBadgesPage() {
         const requestId = ++historyRequestId.current;
 
         setHistoryLoading(true);
+        setCompetencyLoading(true);
         setHistory([]);
+        setCompetency(null);
+        setAdjustments([]);
 
         try {
-            const response = await adminBadgeApi.getHistory(userId);
+            const [historyRes, competencyRes, adjustmentsRes] = await Promise.all([
+                adminBadgeApi.getHistory(userId),
+                profileApi.getUserCompetency(userId).catch(() => null),
+                adminBadgeApi.getSkillAdjustments(userId).catch(() => null),
+            ]);
 
             if (requestId !== historyRequestId.current) return;
 
-            if (!response.success) {
+            if (!historyRes.success) {
                 throw new Error(
-                    response.message || "Không thể tải lịch sử huy hiệu."
+                    historyRes.message || "Không thể tải lịch sử huy hiệu."
                 );
             }
 
-            setHistory(response.data ?? []);
+            setHistory(historyRes.data ?? []);
+            setCompetency(competencyRes?.success ? (competencyRes.data ?? null) : null);
+            setAdjustments(adjustmentsRes?.success ? (adjustmentsRes.data ?? []) : []);
         } catch (error) {
             if (requestId !== historyRequestId.current) return;
 
             console.error("Load badge history error:", error);
 
             setHistory([]);
+            setCompetency(null);
+            setAdjustments([]);
 
             toast.error(
                 getApiErrorMessage(error, "Không thể tải lịch sử huy hiệu.")
@@ -250,6 +286,7 @@ export function AdminBadgesPage() {
         } finally {
             if (requestId === historyRequestId.current) {
                 setHistoryLoading(false);
+                setCompetencyLoading(false);
             }
         }
     }, []);
@@ -443,6 +480,78 @@ export function AdminBadgesPage() {
             toast.error(
                 getApiErrorMessage(error, "Không thể thu hồi huy hiệu.")
             );
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    // =====================================
+    // ADJUST / REMOVE SKILL SCORE (DG-03)
+    // =====================================
+
+    const handleAdjustSkillScore = async () => {
+        if (!adjustTarget || !selectedCandidate) {
+            return;
+        }
+        const parsedScore = Number(adjustScoreValue);
+        if (adjustScoreValue.trim() === "" || Number.isNaN(parsedScore) || parsedScore < 0 || parsedScore > 100 || !Number.isInteger(parsedScore)) {
+            setAdjustError("Điểm kỹ năng phải là số nguyên từ 0 đến 100.");
+            return;
+        }
+        if (!adjustReason.trim()) {
+            setAdjustError("Lý do điều chỉnh điểm là bắt buộc.");
+            return;
+        }
+
+        setAdjustError("");
+        setSubmitting(true);
+        try {
+            const res = await adminBadgeApi.adjustSkillScore(
+                selectedCandidate.userId,
+                adjustTarget.skillId,
+                { score: parsedScore, reason: adjustReason.trim() }
+            );
+            if (!res.success) {
+                throw new Error(res.message || "Không thể điều chỉnh điểm kỹ năng.");
+            }
+            toast.success("Đã cập nhật điểm chỉnh tay và xét lại huy hiệu.");
+            setAdjustTarget(null);
+            setAdjustScoreValue("");
+            setAdjustReason("");
+            await loadHistory(selectedCandidate.userId);
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, "Không thể điều chỉnh điểm kỹ năng."));
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleRemoveAdjustment = async () => {
+        if (!removeTarget || !selectedCandidate) {
+            return;
+        }
+        if (!removeReason.trim()) {
+            setRemoveError("Vui lòng nhập lý do gỡ điểm chỉnh tay.");
+            return;
+        }
+
+        setRemoveError("");
+        setSubmitting(true);
+        try {
+            const res = await adminBadgeApi.removeSkillScoreAdjustment(
+                selectedCandidate.userId,
+                removeTarget.skillId,
+                removeReason.trim()
+            );
+            if (!res.success) {
+                throw new Error(res.message || "Không thể gỡ bỏ điểm chỉnh tay.");
+            }
+            toast.success("Đã gỡ bỏ điểm chỉnh tay và tính lại từ bằng chứng.");
+            setRemoveTarget(null);
+            setRemoveReason("");
+            await loadHistory(selectedCandidate.userId);
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, "Không thể gỡ bỏ điểm chỉnh tay."));
         } finally {
             setSubmitting(false);
         }
@@ -884,6 +993,173 @@ export function AdminBadgesPage() {
                                     Tổng số huy hiệu đã thu hồi: {inactiveBadges.length}
                                 </p>
                             )}
+
+                            {/* SKILL SCORES & MANUAL ADJUSTMENT (DG-03) */}
+                            <div className="border-t border-border pt-5 space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <h3 className="flex items-center gap-2 text-sm font-semibold">
+                                            <SlidersHorizontal className="h-4 w-4 text-primary" />
+                                            Điều chỉnh điểm kỹ năng tổng hợp (Admin)
+                                        </h3>
+                                        <p className="text-xs text-muted mt-0.5">
+                                            Điểm chỉnh tay được bảo toàn khi đồng bộ nguồn cho tới khi Admin gỡ bỏ; huy hiệu tự động sẽ được xét lại ngay sau khi lưu.
+                                        </p>
+                                    </div>
+                                    {competency && (
+                                        <div className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-foreground">
+                                            Tổng hợp: {competency.overallScore}/100 ({competency.level})
+                                        </div>
+                                    )}
+                                </div>
+
+                                {competencyLoading ? (
+                                    <p className="text-xs text-muted">Đang tải điểm kỹ năng...</p>
+                                ) : !competency || competency.skills.length === 0 ? (
+                                    <div className="rounded-lg bg-slate-50 p-4 text-sm text-muted">
+                                        Candidate chưa có dữ liệu điểm kỹ năng để điều chỉnh.
+                                    </div>
+                                ) : (
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full min-w-[780px] text-left text-sm">
+                                            <thead>
+                                                <tr className="border-b border-border text-xs text-muted">
+                                                    <th className="px-3 py-2.5">Kỹ năng</th>
+                                                    <th className="px-3 py-2.5">Điểm hiện tại</th>
+                                                    <th className="px-3 py-2.5">Đóng góp nguồn</th>
+                                                    <th className="px-3 py-2.5">Trạng thái</th>
+                                                    <th className="px-3 py-2.5 text-right">Thao tác</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {competency.skills.map((skill) => (
+                                                    <tr key={skill.skillId} className="border-b border-border last:border-b-0">
+                                                        <td className="px-3 py-2.5">
+                                                            <p className="font-medium">{skill.skillName}</p>
+                                                            <p className="text-xs text-muted">{skill.skillCode}</p>
+                                                        </td>
+                                                        <td className="px-3 py-2.5 font-semibold">
+                                                            {skill.verifiedScore ?? "—"} / 100{" "}
+                                                            <span className="text-xs font-normal text-muted">({skill.level})</span>
+                                                        </td>
+                                                        <td className="px-3 py-2.5">
+                                                            <div className="flex flex-wrap gap-1">
+                                                                {skill.contributions.length > 0 ? (
+                                                                    skill.contributions.map((c) => (
+                                                                        <span
+                                                                            key={c.source}
+                                                                            className="rounded border border-border bg-slate-50 px-1.5 py-0.5 text-[11px]"
+                                                                        >
+                                                                            {c.source}: {c.score} ({c.effectiveSharePercent}%)
+                                                                        </span>
+                                                                    ))
+                                                                ) : (
+                                                                    <span className="text-xs text-muted">—</span>
+                                                                )}
+                                                            </div>
+                                                        </td>
+                                                        <td className="px-3 py-2.5 text-xs">
+                                                            {skill.manuallyAdjusted ? (
+                                                                <div className="space-y-0.5">
+                                                                    <span className="inline-block rounded bg-amber-100 px-2 py-0.5 font-medium text-amber-800">
+                                                                        Đang chỉnh tay
+                                                                    </span>
+                                                                    {skill.adjustmentReason && (
+                                                                        <p className="text-muted line-clamp-1">{skill.adjustmentReason}</p>
+                                                                    )}
+                                                                </div>
+                                                            ) : (
+                                                                <span className="text-muted">Tính tự động</span>
+                                                            )}
+                                                        </td>
+                                                        <td className="px-3 py-2.5 text-right">
+                                                            <div className="inline-flex items-center gap-2">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    leftIcon={<SlidersHorizontal className="h-3.5 w-3.5" />}
+                                                                    onClick={() => {
+                                                                        setAdjustTarget(skill);
+                                                                        setAdjustScoreValue(
+                                                                            skill.verifiedScore !== null ? String(skill.verifiedScore) : ""
+                                                                        );
+                                                                        setAdjustReason("");
+                                                                        setAdjustError("");
+                                                                    }}
+                                                                    disabled={submitting}
+                                                                >
+                                                                    Chỉnh điểm
+                                                                </Button>
+                                                                {skill.manuallyAdjusted && (
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="danger"
+                                                                        leftIcon={<Undo2 className="h-3.5 w-3.5" />}
+                                                                        onClick={() => {
+                                                                            setRemoveTarget(skill);
+                                                                            setRemoveReason("");
+                                                                            setRemoveError("");
+                                                                        }}
+                                                                        disabled={submitting}
+                                                                    >
+                                                                        Gỡ chỉnh tay
+                                                                    </Button>
+                                                                )}
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+
+                                {adjustments.length > 0 && (
+                                    <div className="pt-2">
+                                        <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">
+                                            Lịch sử chỉnh điểm kỹ năng ({adjustments.length})
+                                        </h4>
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full min-w-[700px] text-left text-xs">
+                                                <thead>
+                                                    <tr className="border-b border-border text-muted">
+                                                        <th className="px-3 py-2">Kỹ năng</th>
+                                                        <th className="px-3 py-2">Điểm cũ → mới</th>
+                                                        <th className="px-3 py-2">Lý do</th>
+                                                        <th className="px-3 py-2">Thời gian tạo</th>
+                                                        <th className="px-3 py-2">Trạng thái</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {adjustments.map((adj) => (
+                                                        <tr key={adj.id} className="border-b border-border last:border-b-0">
+                                                            <td className="px-3 py-2 font-medium">
+                                                                {adj.skillName || adj.skillCode || adj.skillId}
+                                                            </td>
+                                                            <td className="px-3 py-2 font-semibold">
+                                                                {adj.oldScore ?? "—"} → {adj.newScore}
+                                                            </td>
+                                                            <td className="px-3 py-2">{adj.reason}</td>
+                                                            <td className="px-3 py-2">{formatDate(adj.createdAt)}</td>
+                                                            <td className="px-3 py-2">
+                                                                {adj.active ? (
+                                                                    <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">
+                                                                        Đang áp dụng
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                                                                        Đã gỡ ({formatDate(adj.removedAt)})
+                                                                    </span>
+                                                                )}
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                         </>
                     )}
                 </section>
@@ -1096,6 +1372,111 @@ export function AdminBadgesPage() {
                     <p className="mt-1 text-right text-xs text-muted">
                         {revokeReason.length}/1000
                     </p>
+                </div>
+            </Modal>
+
+            {/* ADJUST SKILL SCORE MODAL */}
+            <Modal
+                isOpen={!!adjustTarget}
+                onClose={() => {
+                    if (!submitting) setAdjustTarget(null);
+                }}
+                title="Chỉnh sửa điểm kỹ năng (Admin)"
+                description={adjustTarget ? `${adjustTarget.skillName} (${adjustTarget.skillCode})` : undefined}
+                closeOnOverlayClick={!submitting}
+                footer={
+                    <>
+                        <Button variant="outline" onClick={() => setAdjustTarget(null)} disabled={submitting}>
+                            Hủy
+                        </Button>
+                        <Button onClick={() => void handleAdjustSkillScore()} isLoading={submitting}>
+                            Lưu điểm chỉnh tay
+                        </Button>
+                    </>
+                }
+            >
+                <div className="space-y-4">
+                    <div>
+                        <label className="mb-1.5 block text-sm font-medium">Điểm mới (0 - 100) *</label>
+                        <Input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={adjustScoreValue}
+                            onChange={(e) => {
+                                setAdjustScoreValue(e.target.value);
+                                if (adjustError) setAdjustError("");
+                            }}
+                            disabled={submitting}
+                        />
+                    </div>
+                    <div>
+                        <label className="mb-1.5 block text-sm font-medium">Lý do điều chỉnh *</label>
+                        <textarea
+                            value={adjustReason}
+                            onChange={(e) => {
+                                setAdjustReason(e.target.value);
+                                if (adjustError) setAdjustError("");
+                            }}
+                            disabled={submitting}
+                            rows={3}
+                            maxLength={1000}
+                            placeholder="Nhập lý do điều chỉnh điểm kỹ năng..."
+                            className="w-full rounded-lg border border-border bg-surface p-3 text-sm outline-none focus:border-primary"
+                        />
+                    </div>
+                    {adjustError && (
+                        <p className="text-xs font-medium text-danger" role="alert">
+                            {adjustError}
+                        </p>
+                    )}
+                </div>
+            </Modal>
+
+            {/* REMOVE MANUAL ADJUSTMENT MODAL */}
+            <Modal
+                isOpen={!!removeTarget}
+                onClose={() => {
+                    if (!submitting) setRemoveTarget(null);
+                }}
+                title="Gỡ bỏ điểm chỉnh tay"
+                description={removeTarget ? `${removeTarget.skillName} (${removeTarget.skillCode})` : undefined}
+                closeOnOverlayClick={!submitting}
+                footer={
+                    <>
+                        <Button variant="outline" onClick={() => setRemoveTarget(null)} disabled={submitting}>
+                            Hủy
+                        </Button>
+                        <Button variant="danger" onClick={() => void handleRemoveAdjustment()} isLoading={submitting}>
+                            Xác nhận gỡ
+                        </Button>
+                    </>
+                }
+            >
+                <div className="space-y-3">
+                    <p className="text-xs text-muted">
+                        Sau khi gỡ bỏ, điểm kỹ năng sẽ được tính lại theo công thức trọng số nguồn từ các bằng chứng hiện có.
+                    </p>
+                    <div>
+                        <label className="mb-1.5 block text-sm font-medium">Lý do gỡ bỏ *</label>
+                        <textarea
+                            value={removeReason}
+                            onChange={(e) => {
+                                setRemoveReason(e.target.value);
+                                if (removeError) setRemoveError("");
+                            }}
+                            disabled={submitting}
+                            rows={3}
+                            maxLength={1000}
+                            placeholder="Nhập lý do gỡ bỏ điểm chỉnh tay..."
+                            className="w-full rounded-lg border border-border bg-surface p-3 text-sm outline-none focus:border-primary"
+                        />
+                    </div>
+                    {removeError && (
+                        <p className="text-xs font-medium text-danger" role="alert">
+                            {removeError}
+                        </p>
+                    )}
                 </div>
             </Modal>
         </div>

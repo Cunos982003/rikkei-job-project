@@ -2,7 +2,9 @@ package com.example.profileservice.service;
 
 import com.example.profileservice.entity.ScoreWeight;
 import com.example.profileservice.repository.ScoreWeightRepository;
+import com.example.profileservice.repository.SkillScoreRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +23,18 @@ public class AdminScoreWeightService {
 
     private final ScoreWeightRepository scoreWeightRepository;
     private final AdminChangeLogService changeLogService;
+    private SkillScoreRepository skillScoreRepository;
+    private SkillRecomputeService skillRecomputeService;
+
+    @Autowired(required = false)
+    public void setSkillScoreRepository(SkillScoreRepository skillScoreRepository) {
+        this.skillScoreRepository = skillScoreRepository;
+    }
+
+    @Autowired(required = false)
+    public void setSkillRecomputeService(SkillRecomputeService skillRecomputeService) {
+        this.skillRecomputeService = skillRecomputeService;
+    }
 
     private static final List<String> VALID_SOURCES = List.of("LMS", "EXAM", "INTERNSHIP", "MENTOR");
 
@@ -67,7 +81,19 @@ public class AdminScoreWeightService {
             }
         }
 
+        recomputeAllUsersAfterWeightChange();
+
         return updated;
+    }
+
+    private void recomputeAllUsersAfterWeightChange() {
+        if (skillScoreRepository == null || skillRecomputeService == null) {
+            return;
+        }
+        List<UUID> userIds = skillScoreRepository.findDistinctUserIds();
+        for (UUID userId : userIds) {
+            skillRecomputeService.recomputeComposite(userId);
+        }
     }
 
     @Transactional
@@ -88,6 +114,8 @@ public class AdminScoreWeightService {
 
         changeLogService.logChange("WEIGHT", saved.getId(), source,
                 oldWeight.toString(), weight.toString(), adminId);
+
+        recomputeAllUsersAfterWeightChange();
 
         return saved;
     }

@@ -7,7 +7,8 @@ import { Badge } from "@/components/common/Badge";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { useSkillProfile } from "@/features/profile/hooks";
-import type { SkillProfileItem } from "@/api/endpoints/profile.api";
+import type { SkillCompetencyItem, SkillProfileItem } from "@/api/endpoints/profile.api";
+import { profileApi } from "@/api/endpoints/profile.api";
 import { useAuthStore } from "@/store/useAuthStore";
 import { cn } from "@/utils/cn";
 import { Award, User, ChevronDown, ChevronUp, Calendar, CheckCircle2, AlertCircle } from "lucide-react";
@@ -20,6 +21,7 @@ import { candidateDataReportApi, type DataReport } from "@/api/endpoints/admin-m
 // IMPORT 2 KHỐI CỦA BẠN VÀO ĐÂY (Kiểm tra lại đường dẫn cho đúng)
 import { InternshipBlock } from "./components/InternshipBlock";
 import { MentorEvaluationsBlock } from "./components/MentorEvaluations";
+import { OverallCompetencyBlock } from "./components/OverallCompetencyBlock";
 
 function SkillProfileContent() {
   const { userId } = useParams<{ userId?: string }>();
@@ -27,6 +29,21 @@ function SkillProfileContent() {
   const isOwnProfile = !userId;
   const effectiveUserId = userId || user?.id;
   const { data, isLoading, error, refetch } = useSkillProfile(userId);
+  const { data: competencyData } = useQuery({
+    queryKey: ["competency", userId ?? "me"],
+    queryFn: async () => {
+      const res = userId
+        ? await profileApi.getUserCompetency(userId)
+        : await profileApi.getMyCompetency();
+      return res.data ?? null;
+    },
+    staleTime: 30 * 1000,
+    retry: false,
+  });
+  const competencyBySkillId = (competencyData?.skills ?? []).reduce<Record<string, SkillCompetencyItem>>((acc, s) => {
+    acc[s.skillId] = s;
+    return acc;
+  }, {});
   const { data: myReports = [], refetch: refetchMyReports } = useQuery({
     queryKey: ["candidate", "data-reports", "mine"],
     queryFn: () => candidateDataReportApi.getMine().catch(() => [] as DataReport[]),
@@ -99,6 +116,8 @@ function SkillProfileContent() {
           </div>
         </div>
 
+        <OverallCompetencyBlock userId={userId} />
+
         {Object.entries(groups).map(([group, groupSkills]) => (
             <section key={group} className="space-y-4">
               <div className="flex items-center justify-between">
@@ -113,6 +132,7 @@ function SkillProfileContent() {
                     <SkillCard
                       key={skill.skillId}
                       skill={skill}
+                      competencySkill={competencyBySkillId[skill.skillId]}
                       isOwnProfile={isOwnProfile}
                       reportsByEvidenceId={reportsByEvidenceId}
                       onReportSubmitted={loadMyReports}
@@ -208,11 +228,13 @@ function SkillProfileContent() {
 
 function SkillCard({
   skill,
+  competencySkill,
   isOwnProfile,
   reportsByEvidenceId,
   onReportSubmitted,
 }: {
   skill: SkillProfileItem;
+  competencySkill?: SkillCompetencyItem;
   isOwnProfile: boolean;
   reportsByEvidenceId: Record<string, DataReport>;
   onReportSubmitted: () => Promise<void>;
@@ -289,6 +311,28 @@ function SkillCard({
               </Badge>
             </div>
           </div>
+
+          {competencySkill && (competencySkill.contributions.length > 0 || competencySkill.manuallyAdjusted) && (
+            <div className="space-y-1.5">
+              {competencySkill.manuallyAdjusted && (
+                <div className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 inline-block">
+                  Đã chỉnh tay{competencySkill.adjustmentReason ? `: ${competencySkill.adjustmentReason}` : ""}
+                </div>
+              )}
+              {competencySkill.contributions.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {competencySkill.contributions.map((c) => (
+                    <span
+                      key={c.source}
+                      className="text-[11px] bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-slate-700"
+                    >
+                      {c.source}: {c.score} ({c.effectiveSharePercent}%)
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {skill.evidences.length > 0 && (
               <button

@@ -4,14 +4,17 @@ import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.common.api.PageData;
 import com.example.profileservice.common.domain.Level;
 import com.example.profileservice.common.domain.Visibility;
+import com.example.profileservice.entity.CandidateCompositeScore;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.Skill;
 import com.example.profileservice.entity.SkillScore;
+import com.example.profileservice.repository.CandidateCompositeScoreRepository;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.SkillRepository;
 import com.example.profileservice.repository.SkillScoreRepository;
 import com.example.profileservice.service.ContactAccessService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -42,6 +45,12 @@ public class CandidateDirectoryController {
     private final SkillScoreRepository skillScoreRepository;
     private final SkillRepository skillRepository;
     private final ContactAccessService contactAccessService;
+    private CandidateCompositeScoreRepository compositeScoreRepository;
+
+    @Autowired(required = false)
+    public void setCompositeScoreRepository(CandidateCompositeScoreRepository compositeScoreRepository) {
+        this.compositeScoreRepository = compositeScoreRepository;
+    }
 
     @GetMapping("/candidate-directory/skills")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listSkills() {
@@ -172,6 +181,12 @@ public class CandidateDirectoryController {
         }
 
         int overallScore = scoredCount > 0 ? (int) Math.round(totalScore / scoredCount) : 0;
+        if (compositeScoreRepository != null) {
+            CandidateCompositeScore composite = compositeScoreRepository.findById(profile.getUserId()).orElse(null);
+            if (composite != null && composite.getOverallScore() != null) {
+                overallScore = composite.getOverallScore();
+            }
+        }
 
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", profile.getUserId());

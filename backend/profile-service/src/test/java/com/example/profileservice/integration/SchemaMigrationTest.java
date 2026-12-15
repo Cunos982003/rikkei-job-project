@@ -41,9 +41,9 @@ class SchemaMigrationTest {
         List<Map<String, Object>> skillsColumns = jdbcTemplate.queryForList(
             "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'skills'");
         assertThat(skillsColumns).extracting(m -> m.get("column_name"))
-            .containsExactlyInAnyOrder("id", "code", "name", "group");
+            .containsExactlyInAnyOrder("id", "code", "name", "group", "active");
         assertThat(skillsColumns).extracting(m -> m.get("data_type"))
-            .contains("uuid", "character varying", "character varying", "character varying");
+            .contains("uuid", "character varying", "character varying", "character varying", "boolean");
 
         // Check skill_mappings table
         List<Map<String, Object>> mappingsColumns = jdbcTemplate.queryForList(

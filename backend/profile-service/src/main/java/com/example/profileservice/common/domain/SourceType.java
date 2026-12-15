@@ -27,6 +27,21 @@ public enum SourceType {
             .orElseThrow(() -> new IllegalArgumentException("Invalid source type: " + value));
     }
 
+    /**
+     * Chuẩn hóa tên nguồn để đối chiếu với bảng trọng số {@code score_weights}:
+     * dữ liệu đồng bộ từ hệ thống quản lý thực tập ({@code PM}) dùng chung trọng số {@code INTERNSHIP}.
+     */
+    public static String normalizeWeightSource(String rawSource) {
+        if (rawSource == null || rawSource.isBlank()) {
+            return "";
+        }
+        String upper = rawSource.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("PM".equals(upper)) {
+            return INTERNSHIP.value;
+        }
+        return upper;
+    }
+
     @Override
     public String toString() {
         return value;

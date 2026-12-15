@@ -86,6 +86,53 @@ export interface SkillProfileItem {
   evidences: SkillEvidenceItem[];
 }
 
+export interface BadgeSummaryItem {
+  id: string;
+  code: string;
+  name: string;
+  icon: string;
+  ruleDescription: string;
+  ruleJson?: string | null;
+  granted: boolean;
+  grantedType?: string | null;
+  grantedAt?: string | null;
+  revokedAt?: string | null;
+  grantReason?: string | null;
+  revokeReason?: string | null;
+}
+
+export interface SourceContributionItem {
+  source: string;
+  score: number;
+  sourceWeight: number;
+  effectiveSharePercent: number;
+  evidenceCount: number;
+}
+
+export interface SkillCompetencyItem {
+  skillId: string;
+  skillCode: string;
+  skillName: string;
+  group: string;
+  verifiedScore: number | null;
+  selfScore: number | null;
+  level: string;
+  manuallyAdjusted: boolean;
+  adjustmentReason?: string | null;
+  adjustedAt?: string | null;
+  contributions: SourceContributionItem[];
+}
+
+export interface CompetencyProfileData {
+  userId: string;
+  overallScore: number;
+  level: string;
+  verifiedSkillCount: number;
+  updatedAt?: string | null;
+  badges: BadgeSummaryItem[];
+  skills: SkillCompetencyItem[];
+}
+
 /**
  * Khớp EducationDto của profile-service.
  */
@@ -304,6 +351,42 @@ export const profileApi = {
    */
   getUserSkills(userId: string): Promise<ApiResponse<SkillProfileItem[]>> {
     return api.get<SkillProfileItem[]>(`/profiles/${userId}/skills`);
+  },
+
+  /**
+   * Lấy chỉ số năng lực tổng hợp, huy hiệu và đóng góp theo nguồn của chính mình (DG-03)
+   */
+  getMyCompetency(): Promise<ApiResponse<CompetencyProfileData>> {
+    return api.get<CompetencyProfileData>("/profiles/me/competency", {
+      silentError: true,
+    });
+  },
+
+  /**
+   * Lấy chỉ số năng lực tổng hợp của ứng viên khác (nếu được phép xem) (DG-03)
+   */
+  getUserCompetency(userId: string): Promise<ApiResponse<CompetencyProfileData>> {
+    return api.get<CompetencyProfileData>(`/profiles/${userId}/competency`, {
+      silentError: true,
+    });
+  },
+
+  /**
+   * Lấy danh sách huy hiệu của chính mình (DG-03)
+   */
+  getMyBadges(): Promise<ApiResponse<BadgeSummaryItem[]>> {
+    return api.get<BadgeSummaryItem[]>("/profiles/me/badges", {
+      silentError: true,
+    });
+  },
+
+  /**
+   * Lấy danh sách huy hiệu của ứng viên khác (DG-03)
+   */
+  getUserBadges(userId: string): Promise<ApiResponse<BadgeSummaryItem[]>> {
+    return api.get<BadgeSummaryItem[]>(`/profiles/${userId}/badges`, {
+      silentError: true,
+    });
   },
 
   // ===== Thực tập IOC (TT-01) =====

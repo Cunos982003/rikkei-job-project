@@ -58,12 +58,13 @@ public class SkillProfileController {
     @GetMapping("/{userId}/skills")
     public ResponseEntity<ApiResponse<List<SkillProfileResponse>>> getUserSkills(
             @PathVariable UUID userId,
-            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId) {
+            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole) {
         if (requesterId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
         }
-        if (!visibilityService.canViewProfile(requesterId, userId)) {
+        if (!visibilityService.canViewProfile(requesterId, userId, requesterRole)) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ"));
         }

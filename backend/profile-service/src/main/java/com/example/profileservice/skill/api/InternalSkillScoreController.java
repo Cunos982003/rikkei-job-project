@@ -4,14 +4,17 @@ import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.common.domain.Visibility;
 import com.example.profileservice.dto.CandidateSummaryDto;
 import com.example.profileservice.dto.SkillScoreInternalResponse;
+import com.example.profileservice.entity.CandidateCompositeScore;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.Skill;
 import com.example.profileservice.entity.SkillScore;
+import com.example.profileservice.repository.CandidateCompositeScoreRepository;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.SkillRepository;
 import com.example.profileservice.repository.SkillScoreRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -31,6 +34,12 @@ public class InternalSkillScoreController {
     private final SkillScoreRepository scoreRepo;
     private final SkillRepository skillRepo;
     private final CandidateProfileRepository profileRepo;
+    private CandidateCompositeScoreRepository compositeScoreRepo;
+
+    @Autowired(required = false)
+    public void setCompositeScoreRepo(CandidateCompositeScoreRepository compositeScoreRepo) {
+        this.compositeScoreRepo = compositeScoreRepo;
+    }
 
     @GetMapping("/public-user-ids")
     public ResponseEntity<ApiResponse<List<UUID>>> getPublicUserIds() {
@@ -58,6 +67,10 @@ public class InternalSkillScoreController {
 
         Map<UUID, Skill> skillMap = skillRepo.findAll().stream()
                 .collect(Collectors.toMap(Skill::getId, Function.identity(), (a, b) -> a));
+        Map<UUID, CandidateCompositeScore> compositeMap = compositeScoreRepo != null
+                ? compositeScoreRepo.findByUserIdIn(limitedIds).stream()
+                        .collect(Collectors.toMap(CandidateCompositeScore::getUserId, Function.identity(), (a, b) -> a))
+                : Collections.emptyMap();
 
         List<CandidateSummaryDto> dtos = new ArrayList<>();
         for (UUID uid : limitedIds) {
@@ -87,6 +100,10 @@ public class InternalSkillScoreController {
             }
 
             int overall = scoredCount > 0 ? (int) Math.round(totalScore / scoredCount) : 0;
+            CandidateCompositeScore composite = compositeMap.get(uid);
+            if (composite != null && composite.getOverallScore() != null) {
+                overall = composite.getOverallScore();
+            }
 
             dtos.add(CandidateSummaryDto.builder()
                     .userId(p.getUserId())

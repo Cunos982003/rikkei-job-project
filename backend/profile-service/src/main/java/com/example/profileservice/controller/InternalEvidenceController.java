@@ -10,16 +10,21 @@ import com.example.profileservice.service.SkillRecomputeService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +39,9 @@ public class InternalEvidenceController {
     private final SkillRepository skillRepo;
     private final SkillMappingRepository mappingRepo;
 
+    @Value("${app.internal.service-token:}")
+    private String internalServiceToken;
+
     @Data
     public static class LmsEvidenceRequest {
         private UUID userId;
@@ -44,7 +52,14 @@ public class InternalEvidenceController {
     }
 
     @PostMapping("/lms-evidence")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> addLmsEvidence(@RequestBody LmsEvidenceRequest request) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> addLmsEvidence(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestBody LmsEvidenceRequest request) {
+        if (!isAuthorizedInternalCall(serviceToken, userRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
         log.info("Nhận bằng chứng LMS nội bộ cho userId={}, courseId={}, skillCode={}, score={}",
                 request.getUserId(), request.getCourseId(), request.getSkillCode(), request.getScore());
 
@@ -88,6 +103,24 @@ public class InternalEvidenceController {
                 "courseId", request.getCourseId()
         );
         return ResponseEntity.ok(ApiResponse.success("Đã cập nhật bằng chứng LMS và tính toán lại điểm kỹ năng", data));
+    }
+
+    private boolean isAuthorizedInternalCall(String providedToken, String userRole) {
+        if (internalServiceToken != null && !internalServiceToken.isBlank()
+                && providedToken != null && !providedToken.isBlank()
+                && MessageDigest.isEqual(
+                        providedToken.trim().getBytes(StandardCharsets.UTF_8),
+                        internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
+            return true;
+        }
+        if (userRole != null && !userRole.isBlank()) {
+            String normalized = userRole.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "");
+            if ("ADMIN".equals(normalized) || "STAFF".equals(normalized)) {
+                return true;
+            }
+            return false;
+        }
+        return internalServiceToken == null || internalServiceToken.isBlank();
     }
 }
 
