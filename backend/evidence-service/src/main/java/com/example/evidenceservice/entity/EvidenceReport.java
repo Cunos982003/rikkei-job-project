@@ -30,6 +30,13 @@ public class EvidenceReport {
     @Column(name = "reporter_id", columnDefinition = "uuid")
     private UUID reporterId;
 
+    @Column(name = "target_type", nullable = false, length = 30)
+    @Builder.Default
+    private String targetType = "SKILL_EVIDENCE";
+
+    @Column(name = "target_label", length = 255)
+    private String targetLabel;
+
     @Column(name = "reason", nullable = false, columnDefinition = "TEXT")
     private String reason;
 

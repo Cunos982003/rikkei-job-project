@@ -61,6 +61,10 @@ export const AdminOverridesPage: React.FC = () => {
   const [reasonNote, setReasonNote] = useState<string>("");
   const [confirmedOverrideCheck, setConfirmedOverrideCheck] = useState<boolean>(false);
   const [closeViolatingTarget, setCloseViolatingTarget] = useState<boolean>(true);
+  const [resyncInternship, setResyncInternship] = useState<boolean>(true);
+  const [updatedScore, setUpdatedScore] = useState<string>("");
+  const [updatedTitle, setUpdatedTitle] = useState<string>("");
+  const [verifiedAction, setVerifiedAction] = useState<"" | "true" | "false">("");
 
   const evidenceQuery = useQuery({
     queryKey: ["admin-evidence-reports", statusFilter, page],
@@ -80,12 +84,26 @@ export const AdminOverridesPage: React.FC = () => {
       const note = reasonNote.trim();
       if (!note) throw new Error("Vui lòng nhập lý do xử lý");
       if (actionModal.kind === "evidence") {
-        if (actionModal.mode === "resolve" && !confirmedOverrideCheck) {
-          throw new Error("Vui lòng xác nhận đã kiểm tra / sửa dữ liệu nguồn ngoài trước khi phê duyệt");
+        const evItem = actionModal.item as EvidenceReportItem;
+        const isIoc = evItem.targetType === "INTERNSHIP";
+        const parsedScore = updatedScore.trim() !== "" ? Number(updatedScore) : undefined;
+        if (parsedScore !== undefined && (Number.isNaN(parsedScore) || parsedScore < 0 || parsedScore > 100)) {
+          throw new Error("Điểm cập nhật phải nằm trong khoảng 0 - 100");
+        }
+        const hasAutoProfileUpdate = isIoc
+          ? resyncInternship
+          : parsedScore !== undefined || updatedTitle.trim() !== "" || verifiedAction !== "";
+        if (actionModal.mode === "resolve" && !confirmedOverrideCheck && !hasAutoProfileUpdate) {
+          throw new Error("Vui lòng chọn cập nhật tự động (Mức 2) hoặc xác nhận đã kiểm tra dữ liệu nguồn");
         }
         return actionModal.mode === "resolve"
-          ? evidenceApi.resolveEvidenceReport(actionModal.item.id, note)
-          : evidenceApi.rejectEvidenceReport(actionModal.item.id, note);
+          ? evidenceApi.resolveEvidenceReport(evItem.id, note, {
+              resyncInternship: isIoc ? resyncInternship : undefined,
+              updatedScore: !isIoc ? parsedScore : undefined,
+              updatedTitle: !isIoc && updatedTitle.trim() ? updatedTitle.trim() : undefined,
+              verified: !isIoc && verifiedAction !== "" ? verifiedAction === "true" : undefined,
+            })
+          : evidenceApi.rejectEvidenceReport(evItem.id, note);
       }
       return actionModal.mode === "resolve"
         ? evidenceApi.resolveViolationReport(actionModal.item.id, note, closeViolatingTarget)
@@ -96,6 +114,10 @@ export const AdminOverridesPage: React.FC = () => {
       setActionModal(null);
       setReasonNote("");
       setConfirmedOverrideCheck(false);
+      setResyncInternship(true);
+      setUpdatedScore("");
+      setUpdatedTitle("");
+      setVerifiedAction("");
       void queryClient.invalidateQueries({ queryKey: ["admin-evidence-reports"] });
       void queryClient.invalidateQueries({ queryKey: ["admin-violation-reports"] });
     },
@@ -235,8 +257,18 @@ export const AdminOverridesPage: React.FC = () => {
                         {formatDateTime(item.createdAt)}
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        <div className="font-mono text-foreground" title={item.evidenceId}>
-                          EV: {item.evidenceId.slice(0, 8)}...
+                        <div className="mb-1">
+                          <Badge variant={item.targetType === "INTERNSHIP" ? "primary" : "default"}>
+                            {item.targetType === "INTERNSHIP" ? "Thực tập IOC" : "Bằng chứng kỹ năng"}
+                          </Badge>
+                        </div>
+                        {item.targetLabel && (
+                          <div className="font-medium text-foreground truncate max-w-[220px]" title={item.targetLabel}>
+                            {item.targetLabel}
+                          </div>
+                        )}
+                        <div className="font-mono text-muted" title={item.evidenceId}>
+                          ID: {item.evidenceId.slice(0, 8)}...
                         </div>
                         <div className="font-mono text-muted" title={item.userId}>
                           User: {item.userId.slice(0, 8)}...
@@ -268,6 +300,10 @@ export const AdminOverridesPage: React.FC = () => {
                                 setActionModal({ kind: "evidence", mode: "resolve", item });
                                 setReasonNote("");
                                 setConfirmedOverrideCheck(false);
+                                setResyncInternship(true);
+                                setUpdatedScore("");
+                                setUpdatedTitle("");
+                                setVerifiedAction("");
                               }}
                             >
                               Phê duyệt
@@ -280,6 +316,10 @@ export const AdminOverridesPage: React.FC = () => {
                                 setActionModal({ kind: "evidence", mode: "reject", item });
                                 setReasonNote("");
                                 setConfirmedOverrideCheck(false);
+                                setResyncInternship(true);
+                                setUpdatedScore("");
+                                setUpdatedTitle("");
+                                setVerifiedAction("");
                               }}
                             >
                               Từ chối
@@ -422,35 +462,91 @@ export const AdminOverridesPage: React.FC = () => {
           <p className="text-xs text-muted">
             Thao tác này sẽ được ghi nhận vào nhật ký kiểm toán bất biến (Audit Log).
           </p>
-          {actionModal?.kind === "evidence" && actionModal.mode === "resolve" && (
-            <div className="space-y-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-amber-600">
-                  Bước bắt buộc (Cách B): Đối chiếu / sửa điểm trước khi chốt
-                </span>
-                <Link
-                  to={`/staff/sync?userId=${encodeURIComponent((actionModal.item as EvidenceReportItem).userId)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  Mở Đồng bộ dữ liệu
-                </Link>
+          {actionModal?.kind === "evidence" && actionModal.mode === "resolve" && (() => {
+            const evItem = actionModal.item as EvidenceReportItem;
+            const isIoc = evItem.targetType === "INTERNSHIP";
+            return (
+              <div className="space-y-3 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-amber-600">
+                    Xử lý dữ liệu trên profile-service (Mức 2)
+                  </span>
+                  <Link
+                    to={`/staff/sync?userId=${encodeURIComponent(evItem.userId)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Mở Đồng bộ dữ liệu
+                  </Link>
+                </div>
+
+                {isIoc ? (
+                  <label className="flex items-start gap-2 cursor-pointer text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={resyncInternship}
+                      onChange={(e) => setResyncInternship(e.target.checked)}
+                      className="mt-0.5 rounded border-border"
+                    />
+                    <span>
+                      Tự động đồng bộ lại thực tập IOC từ LMS-PM và tính lại điểm kỹ năng (HS-01) trên profile-service.
+                    </span>
+                  </label>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="mb-1 block font-medium text-foreground">Điểm mới (0–100, tuỳ chọn)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={updatedScore}
+                        onChange={(e) => setUpdatedScore(e.target.value)}
+                        placeholder="Giữ nguyên"
+                        className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-medium text-foreground">Trạng thái xác thực</label>
+                      <select
+                        value={verifiedAction}
+                        onChange={(e) => setVerifiedAction(e.target.value as "" | "true" | "false")}
+                        className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                      >
+                        <option value="">Giữ nguyên</option>
+                        <option value="true">Xác thực (verified = true)</option>
+                        <option value="false">Thu hồi xác thực (verified = false)</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block font-medium text-foreground">Tiêu đề mới (tuỳ chọn)</label>
+                      <input
+                        type="text"
+                        value={updatedTitle}
+                        onChange={(e) => setUpdatedTitle(e.target.value)}
+                        placeholder="Giữ nguyên tiêu đề bằng chứng"
+                        className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <label className="flex items-start gap-2 cursor-pointer text-foreground pt-1 border-t border-amber-500/20">
+                  <input
+                    type="checkbox"
+                    checked={confirmedOverrideCheck}
+                    onChange={(e) => setConfirmedOverrideCheck(e.target.checked)}
+                    className="mt-0.5 rounded border-border"
+                  />
+                  <span>
+                    Tôi xác nhận đã đối chiếu bằng chứng và thông báo kết quả tới người gửi.
+                  </span>
+                </label>
               </div>
-              <label className="flex items-start gap-2 cursor-pointer text-foreground">
-                <input
-                  type="checkbox"
-                  checked={confirmedOverrideCheck}
-                  onChange={(e) => setConfirmedOverrideCheck(e.target.checked)}
-                  className="mt-0.5 rounded border-border"
-                />
-                <span>
-                  Tôi xác nhận đã kiểm tra và điều chỉnh dữ liệu nguồn ngoài (nếu cần) tại trang Đồng bộ dữ liệu.
-                </span>
-              </label>
-            </div>
-          )}
+            );
+          })()}
           {actionModal?.kind === "violation" &&
             actionModal.mode === "resolve" &&
             (actionModal.item as ViolationReportItem).targetType === "JOB_POSTING" && (
@@ -485,7 +581,15 @@ export const AdminOverridesPage: React.FC = () => {
               isLoading={handleMutation.isPending}
               disabled={
                 !reasonNote.trim() ||
-                (actionModal?.kind === "evidence" && actionModal.mode === "resolve" && !confirmedOverrideCheck)
+                (actionModal?.kind === "evidence" &&
+                  actionModal.mode === "resolve" &&
+                  !confirmedOverrideCheck &&
+                  !(
+                    ((actionModal.item as EvidenceReportItem).targetType === "INTERNSHIP" && resyncInternship) ||
+                    updatedScore.trim() !== "" ||
+                    updatedTitle.trim() !== "" ||
+                    verifiedAction !== ""
+                  ))
               }
               onClick={() => handleMutation.mutate()}
             >

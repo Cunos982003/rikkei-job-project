@@ -17,7 +17,6 @@ import {
     FileText,
     Scale,
     History,
-    MessageSquare,
     Loader2,
 } from "lucide-react";
 
@@ -34,25 +33,21 @@ import {
     adminScoreWeightApi,
     adminEvaluationTemplateApi,
     adminChangeLogApi,
-    adminDataReportApi,
     type AdminSkill,
     type ScoreWeight,
     type EvaluationTemplate,
     type EvaluationCriteria,
     type ChangeLog,
     type ChangeLogsResponse,
-    type DataReport,
-    type DataReportsResponse,
     type WeightUpdateRequest,
 } from "../../api/endpoints/admin-management.api";
 
-type TabType = "skills" | "weights" | "templates" | "reports" | "logs";
+type TabType = "skills" | "weights" | "templates" | "logs";
 
 const TABS: { id: TabType; label: string; icon: React.ReactNode }[] = [
     { id: "skills", label: "Kỹ năng", icon: <Award className="h-4 w-4" /> },
     { id: "weights", label: "Trọng số", icon: <Scale className="h-4 w-4" /> },
     { id: "templates", label: "Mẫu phiếu", icon: <FileText className="h-4 w-4" /> },
-    { id: "reports", label: "Báo sai", icon: <MessageSquare className="h-4 w-4" /> },
     { id: "logs", label: "Lịch sử thay đổi", icon: <History className="h-4 w-4" /> },
 ];
 
@@ -62,7 +57,7 @@ export function AdminManagementPage() {
     const [searchParams] = useSearchParams();
     const initialTabParam = searchParams.get("tab") as TabType | null;
     const validTab: TabType =
-        initialTabParam && ["skills", "weights", "templates", "reports", "logs"].includes(initialTabParam)
+        initialTabParam && ["skills", "weights", "templates", "logs"].includes(initialTabParam)
             ? initialTabParam
             : "skills";
     const [tabState, setTabState] = useState<{ param: TabType | null; tab: TabType }>({
@@ -70,7 +65,7 @@ export function AdminManagementPage() {
         tab: validTab,
     });
     const normalizedParamTab: TabType | null =
-        initialTabParam && ["skills", "weights", "templates", "reports", "logs"].includes(initialTabParam)
+        initialTabParam && ["skills", "weights", "templates", "logs"].includes(initialTabParam)
             ? initialTabParam
             : null;
     const activeTab =
@@ -131,18 +126,6 @@ export function AdminManagementPage() {
     const [availableSkills, setAvailableSkills] = useState<AdminSkill[]>([]);
 
     // =====================================
-    // REPORTS STATE
-    // =====================================
-    const [reports, setReports] = useState<DataReport[]>([]);
-    const [reportsLoading, setReportsLoading] = useState(true);
-    const [reportStatusFilter, setReportStatusFilter] = useState<string>("ALL");
-    const [reportsPage, setReportsPage] = useState(1);
-    const [reportsTotal, setReportsTotal] = useState(0);
-    const [showReportDetail, setShowReportDetail] = useState<DataReport | null>(null);
-    const [resolveReason, setResolveReason] = useState("");
-    const [resolveStatus, setResolveStatus] = useState<"RESOLVED" | "REJECTED">("RESOLVED");
-
-    // =====================================
     // LOGS STATE
     // =====================================
     const [logs, setLogs] = useState<ChangeLog[]>([]);
@@ -165,13 +148,6 @@ export function AdminManagementPage() {
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return "—";
         return date.toLocaleString("vi-VN");
-    }, []);
-
-    const formatDateShort = useCallback((value: string | null | undefined) => {
-        if (!value) return "—";
-        const date = new Date(value);
-        if (Number.isNaN(date.getTime())) return "—";
-        return date.toLocaleDateString("vi-VN");
     }, []);
 
     // =====================================
@@ -534,72 +510,6 @@ export function AdminManagementPage() {
     };
 
     // =====================================
-    // REPORTS FUNCTIONS
-    // =====================================
-    const applyReportsData = useCallback((data: DataReportsResponse, fallbackPage: number) => {
-        const items = Array.isArray(data?.items) ? data.items : [];
-        const total = data?.pagination?.totalElements ?? data?.total ?? items.length;
-        const currentPage = data?.pagination ? data.pagination.page + 1 : (data?.page ?? fallbackPage);
-        setReports(items);
-        setReportsTotal(total);
-        setReportsPage(currentPage);
-    }, []);
-
-    const loadReports = useCallback(async (page = 1) => {
-        setReportsLoading(true);
-        try {
-            const params: Record<string, unknown> = { page, size: 20 };
-            if (reportStatusFilter !== "ALL") params.status = reportStatusFilter;
-            const data: DataReportsResponse = await adminDataReportApi.getAll(params);
-            applyReportsData(data, page);
-        } catch (error) {
-            console.error("Load reports error:", error);
-            toast.error("Không thể tải báo cáo");
-        } finally {
-            setReportsLoading(false);
-        }
-    }, [reportStatusFilter, applyReportsData]);
-
-    const handleResolveReport = async (report: DataReport) => {
-        setShowReportDetail(report);
-        setResolveReason("");
-        setResolveStatus("RESOLVED");
-    };
-
-    const handleConfirmResolve = async () => {
-        if (!showReportDetail) return;
-        if (resolveStatus === "RESOLVED" && !resolveReason.trim()) {
-            toast.error("Lý do giải quyết là bắt buộc");
-            return;
-        }
-
-        setLoading(true);
-        try {
-            await adminDataReportApi.updateStatus(showReportDetail.id, {
-                status: resolveStatus,
-                resolution: resolveReason.trim() || undefined,
-            });
-            toast.success(resolveStatus === "RESOLVED" ? "Đã giải quyết báo cáo" : "Đã từ chối báo cáo");
-            setShowReportDetail(null);
-            await loadReports(reportsPage);
-        } catch (error: any) {
-            const msg = error.response?.data?.message || "Thao tác thất bại";
-            toast.error(msg);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const getStatusBadge = (status: string) => {
-        switch (status) {
-            case "OPEN": return <Badge variant="warning">Đang mở</Badge>;
-            case "RESOLVED": return <Badge variant="verified">Đã giải quyết</Badge>;
-            case "REJECTED": return <Badge variant="danger">Đã từ chối</Badge>;
-            default: return <Badge variant="outline">{status}</Badge>;
-        }
-    };
-
-    // =====================================
     // LOGS FUNCTIONS
     // =====================================
     const loadLogs = useCallback(async (page = 1) => {
@@ -682,27 +592,6 @@ export function AdminManagementPage() {
     }, [applyWeightsData]);
 
     useEffect(() => {
-        let active = true;
-        const params: Record<string, unknown> = { page: 1, size: 20 };
-        if (reportStatusFilter !== "ALL") params.status = reportStatusFilter;
-        adminDataReportApi
-            .getAll(params)
-            .then((data) => {
-                if (active) applyReportsData(data, 1);
-            })
-            .catch((error) => {
-                if (!active) return;
-                console.error("Load reports error:", error);
-                toast.error("Không thể tải báo cáo");
-            })
-            .finally(() => {
-                if (active) setReportsLoading(false);
-            });
-        return () => {
-            active = false;
-        };
-    }, [reportStatusFilter, applyReportsData]);
-    useEffect(() => {
         const timer = setTimeout(() => {
             loadLogs(1);
         }, 250);
@@ -723,7 +612,7 @@ export function AdminManagementPage() {
                     <div>
                         <h1 className="text-2xl font-bold text-white">Quản trị hệ thống</h1>
                         <p className="mt-1 text-xs text-white/90">
-                            ADMIN • Cấu hình kỹ năng, trọng số, mẫu phiếu, báo cáo dữ liệu, nhật ký thay đổi
+                            ADMIN • Cấu hình kỹ năng, trọng số, mẫu phiếu, nhật ký thay đổi
                         </p>
                     </div>
                 </div>
@@ -734,10 +623,9 @@ export function AdminManagementPage() {
                         if (activeTab === "skills") loadSkills(true);
                         if (activeTab === "weights") loadWeights();
                         if (activeTab === "templates") { loadTemplates(); loadAvailableSkills(); }
-                        if (activeTab === "reports") loadReports(reportsPage);
                         if (activeTab === "logs") loadLogs(logsPage);
                     }}
-                    disabled={loading || skillsLoading || weightsLoading || templatesLoading || reportsLoading || logsLoading}
+                    disabled={loading || skillsLoading || weightsLoading || templatesLoading || logsLoading}
                     className="border-red-600 bg-white text-red-600 hover:bg-red-50 hover:text-red-700"
                 >
                     Làm mới
@@ -1048,116 +936,6 @@ export function AdminManagementPage() {
                         </div>
                     )}
 
-                    {/* TAB: REPORTS */}
-                    {activeTab === "reports" && (
-                        <div className="space-y-4">
-                            <div className="flex items-center justify-between">
-                                <h2 className="font-semibold">Báo cáo dữ liệu sai ({reportsTotal})</h2>
-                                <div className="flex gap-2">
-                                    <select
-                                        value={reportStatusFilter}
-                                        onChange={e => setReportStatusFilter(e.target.value)}
-                                        className="w-40 rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
-                                    >
-                                        <option value="ALL">Tất cả</option>
-                                        <option value="OPEN">Đang mở</option>
-                                        <option value="RESOLVED">Đã giải quyết</option>
-                                        <option value="REJECTED">Đã từ chối</option>
-                                    </select>
-                                </div>
-                            </div>
-
-                            {reportsLoading ? (
-                                <div className="py-8 text-center text-muted">
-                                    <Loader2 className="mx-auto h-6 w-6 animate-spin" />
-                                    Đang tải...
-                                </div>
-                            ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[900px] text-left text-sm">
-                                        <thead>
-                                            <tr className="border-b border-border text-xs text-muted">
-                                                <th className="px-3 py-3">Ứng viên</th>
-                                                <th className="px-3 py-3">Bằng chứng</th>
-                                                <th className="px-3 py-3">Nội dung</th>
-                                                <th className="px-3 py-3">Trạng thái</th>
-                                                <th className="px-3 py-3">Ngày tạo</th>
-                                                <th className="px-3 py-3">Xử lý</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {reports.map(report => (
-                                                <tr key={report.id} className="border-b border-border-subtle hover:bg-slate-50">
-                                                    <td className="px-3 py-3">
-                                                        <div className="font-medium">
-                                                            {report.candidateName || `${report.userId.slice(0, 8)}...`}
-                                                        </div>
-                                                        {report.candidateEmail ? (
-                                                            <div className="text-xs text-muted">{report.candidateEmail}</div>
-                                                        ) : (
-                                                            <div className="text-xs text-muted">{report.userId.slice(0, 8)}...</div>
-                                                        )}
-                                                    </td>
-                                                    <td className="px-3 py-3">
-                                                        <div className="font-medium text-foreground">
-                                                            {report.evidenceTitle || report.evidence?.title || `${report.evidenceId.slice(0, 8)}...`}
-                                                        </div>
-                                                        {(report.skillName || report.evidenceSource) && (
-                                                            <div className="text-xs text-muted">
-                                                                {[report.skillName, report.evidenceSource].filter(Boolean).join(" • ")}
-                                                            </div>
-                                                        )}
-                                                    </td>
-                                                    <td className="px-3 py-3 max-w-[280px]">
-                                                        <p className="line-clamp-2 text-sm">{report.content}</p>
-                                                    </td>
-                                                    <td className="px-3 py-3">{getStatusBadge(report.status)}</td>
-                                                    <td className="px-3 py-3 text-xs text-muted">{formatDateShort(report.createdAt)}</td>
-                                                    <td className="px-3 py-3">
-                                                        {report.status === "OPEN" ? (
-                                                            <Button size="sm" variant="outline" onClick={() => handleResolveReport(report)} disabled={loading}>
-                                                                Xử lý
-                                                            </Button>
-                                                        ) : (
-                                                            <div className="space-y-1">
-                                                                <Button size="sm" variant="ghost" onClick={() => handleResolveReport(report)} disabled={loading}>
-                                                                    Chi tiết
-                                                                </Button>
-                                                                {report.resolvedAt && (
-                                                                    <div className="text-xs text-muted">
-                                                                        {formatDateShort(report.resolvedAt)}
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        )}
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                            {reports.length === 0 && (
-                                                <tr>
-                                                    <td colSpan={6} className="px-3 py-8 text-center text-muted">Không có báo cáo nào</td>
-                                                </tr>
-                                            )}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-
-                            {/* Pagination */}
-                            {reportsTotal > 20 && (
-                                <div className="flex items-center justify-center gap-2">
-                                    <Button variant="outline" size="sm" onClick={() => loadReports(reportsPage - 1)} disabled={reportsPage <= 1 || reportsLoading}>
-                                        Trước
-                                    </Button>
-                                    <span className="text-sm text-muted">Trang {reportsPage}</span>
-                                    <Button variant="outline" size="sm" onClick={() => loadReports(reportsPage + 1)} disabled={reportsPage * 20 >= reportsTotal || reportsLoading}>
-                                        Sau
-                                    </Button>
-                                </div>
-                            )}
-                        </div>
-                    )}
-
                     {/* TAB: LOGS */}
                     {activeTab === "logs" && (
                         <div className="space-y-4">
@@ -1443,120 +1221,6 @@ export function AdminManagementPage() {
                         <label htmlFor="criteria-required" className="text-sm">Bắt buộc</label>
                     </div>
                 </div>
-            </Modal>
-
-            {/* REPORT RESOLVE MODAL */}
-            <Modal
-                isOpen={showReportDetail !== null}
-                onClose={() => setShowReportDetail(null)}
-                title={showReportDetail?.status === "OPEN" ? "Xử lý báo cáo dữ liệu sai" : "Chi tiết báo cáo dữ liệu sai"}
-                closeOnOverlayClick={!loading}
-                footer={
-                    showReportDetail?.status === "OPEN" ? (
-                        <>
-                            <Button variant="outline" onClick={() => setShowReportDetail(null)} disabled={loading}>
-                                Hủy
-                            </Button>
-                            <Button variant={resolveStatus === "REJECTED" ? "danger" : "primary"} onClick={handleConfirmResolve} isLoading={loading} disabled={loading}>
-                                {resolveStatus === "RESOLVED" ? "Đánh dấu đã giải quyết" : "Đánh dấu đã từ chối"}
-                            </Button>
-                        </>
-                    ) : (
-                        <Button variant="outline" onClick={() => setShowReportDetail(null)}>
-                            Đóng
-                        </Button>
-                    )
-                }
-            >
-                {showReportDetail && (
-                    <div className="space-y-4">
-                        <div className="rounded-lg border border-border bg-slate-50 p-3 space-y-1.5 text-sm">
-                            <div>
-                                <span className="text-muted">Ứng viên: </span>
-                                <span className="font-medium">
-                                    {showReportDetail.candidateName || showReportDetail.userId}
-                                </span>
-                                {showReportDetail.candidateEmail && (
-                                    <span className="text-xs text-muted"> ({showReportDetail.candidateEmail})</span>
-                                )}
-                            </div>
-                            <div>
-                                <span className="text-muted">Bằng chứng: </span>
-                                <span className="font-medium">
-                                    {showReportDetail.evidenceTitle || showReportDetail.evidenceId}
-                                </span>
-                                {(showReportDetail.skillName || showReportDetail.evidenceSource) && (
-                                    <span className="text-xs text-muted">
-                                        {" "}— {[showReportDetail.skillName, showReportDetail.evidenceSource].filter(Boolean).join(" • ")}
-                                    </span>
-                                )}
-                            </div>
-                            <div>
-                                <span className="text-muted">Nội dung báo sai: </span>
-                                <p className="mt-1 whitespace-pre-wrap text-foreground">{showReportDetail.content}</p>
-                            </div>
-                        </div>
-
-                        {showReportDetail.status === "OPEN" ? (
-                            <>
-                                <div>
-                                    <label className="mb-2 block text-sm font-medium">Trạng thái</label>
-                                    <div className="flex gap-3">
-                                        <label className="flex items-center gap-2 cursor-pointer">
-                                            <input
-                                                type="radio"
-                                                name="resolve-status"
-                                                value="RESOLVED"
-                                                checked={resolveStatus === "RESOLVED"}
-                                                onChange={() => setResolveStatus("RESOLVED")}
-                                                className="h-4 w-4 border-border text-primary focus:ring-primary"
-                                            />
-                                            <span>Đã giải quyết</span>
-                                        </label>
-                                        <label className="flex items-center gap-2 cursor-pointer">
-                                            <input
-                                                type="radio"
-                                                name="resolve-status"
-                                                value="REJECTED"
-                                                checked={resolveStatus === "REJECTED"}
-                                                onChange={() => setResolveStatus("REJECTED")}
-                                                className="h-4 w-4 border-border text-primary focus:ring-primary"
-                                            />
-                                            <span>Đã từ chối</span>
-                                        </label>
-                                    </div>
-                                </div>
-                                <div>
-                                    <label className="mb-2 block text-sm font-medium">
-                                        Lý do {resolveStatus === "RESOLVED" ? "(bắt buộc)" : "(tùy chọn)"}
-                                    </label>
-                                    <textarea
-                                        value={resolveReason}
-                                        onChange={e => setResolveReason(e.target.value)}
-                                        rows={4}
-                                        maxLength={2000}
-                                        placeholder={resolveStatus === "RESOLVED" ? "Nhập lý do giải quyết..." : "Nhập lý do từ chối (tùy chọn)..."}
-                                        className="w-full rounded-lg border border-border bg-surface p-3 text-sm outline-none focus:border-primary"
-                                    />
-                                    <p className="mt-1 text-right text-xs text-muted">{resolveReason.length}/2000</p>
-                                </div>
-                            </>
-                        ) : (
-                            <div className="rounded-lg border border-border p-3 space-y-1.5 text-sm">
-                                <div className="flex items-center gap-2">
-                                    <span className="text-muted">Trạng thái:</span>
-                                    {getStatusBadge(showReportDetail.status)}
-                                </div>
-                                {showReportDetail.resolution && (
-                                    <div>
-                                        <span className="text-muted">Kết quả xử lý: </span>
-                                        <p className="mt-1 whitespace-pre-wrap text-foreground">{showReportDetail.resolution}</p>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                )}
             </Modal>
         </div>
     );
