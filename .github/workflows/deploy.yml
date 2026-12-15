@@ -44,24 +44,6 @@ jobs:
           target: "/home/ubuntu/rikkei-job-project"
           overwrite: true
 
-      - name: Verify uploaded files
-        uses: appleboy/ssh-action@v1.2.2
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT }}
-          script: |
-            cd /home/ubuntu/rikkei-job-project
-
-            echo "=== Uploaded files ==="
-            for f in docker-compose.prod.yml infra/monitoring/prometheus/prometheus.yml infra/docker/frontend.prod.conf infra/tempo/tempo.yml mock/server.js mock/portal.js; do
-              if [ -f "$f" ]; then
-                ls -l "$f"
-                sha256sum "$f"
-              fi
-            done
-
       - name: Deploy to VPS
         uses: appleboy/ssh-action@v1.2.2
         env:
@@ -81,6 +63,14 @@ jobs:
             export COMPOSE_ANSI=never
 
             cd /home/ubuntu/rikkei-job-project
+
+            echo "=== Uploaded files ==="
+            for f in docker-compose.prod.yml infra/monitoring/prometheus/prometheus.yml infra/docker/frontend.prod.conf infra/tempo/tempo.yml mock/server.js mock/portal.js; do
+              if [ -f "$f" ]; then
+                ls -l "$f"
+                sha256sum "$f"
+              fi
+            done
 
             echo "=== Login to ghcr.io ==="
             if [ -z "$GHCR_TOKEN" ]; then
@@ -156,12 +146,49 @@ jobs:
               exit 1
             fi
 
-            echo "=== Reload config-mounted services ==="
+            echo "=== Reload config-mounted services (only when mounted configs changed) ==="
 
-            docker compose \
-              --env-file .env.prod \
-              -f docker-compose.prod.yml \
-              up -d --pull missing --force-recreate --no-deps frontend prometheus grafana tempo loki promtail
+            calc_hash() {
+              find "$@" -type f 2>/dev/null | LC_ALL=C sort | xargs -r sha256sum | sha256sum | awk '{print $1}'
+            }
+
+            PREV_HASH_FILE=".deploy-config-hashes"
+            FE_CONF_HASH="$(calc_hash infra/docker/frontend.prod.conf)"
+            MON_CONF_HASH="$(calc_hash infra/monitoring)"
+            TEMPO_CONF_HASH="$(calc_hash infra/tempo)"
+
+            PREV_FE_HASH=""
+            PREV_MON_HASH=""
+            PREV_TEMPO_HASH=""
+            if [ -f "$PREV_HASH_FILE" ]; then
+              PREV_FE_HASH="$(grep '^fe=' "$PREV_HASH_FILE" | cut -d= -f2- || true)"
+              PREV_MON_HASH="$(grep '^mon=' "$PREV_HASH_FILE" | cut -d= -f2- || true)"
+              PREV_TEMPO_HASH="$(grep '^tempo=' "$PREV_HASH_FILE" | cut -d= -f2- || true)"
+            fi
+
+            RECREATE_SERVICES=""
+            if [ "$FE_CONF_HASH" != "$PREV_FE_HASH" ]; then
+              RECREATE_SERVICES="${RECREATE_SERVICES} frontend"
+            fi
+            if [ "$MON_CONF_HASH" != "$PREV_MON_HASH" ]; then
+              RECREATE_SERVICES="${RECREATE_SERVICES} prometheus grafana loki promtail"
+            fi
+            if [ "$TEMPO_CONF_HASH" != "$PREV_TEMPO_HASH" ]; then
+              RECREATE_SERVICES="${RECREATE_SERVICES} tempo"
+            fi
+            RECREATE_SERVICES="$(echo "$RECREATE_SERVICES" | xargs)"
+
+            if [ -n "$RECREATE_SERVICES" ]; then
+              echo "Recreating services due to config change: $RECREATE_SERVICES"
+              docker compose \
+                --env-file .env.prod \
+                -f docker-compose.prod.yml \
+                up -d --pull missing --force-recreate --no-deps $RECREATE_SERVICES
+            else
+              echo "No mounted config changes detected, skipping force-recreate."
+            fi
+
+            printf 'fe=%s\nmon=%s\ntempo=%s\n' "$FE_CONF_HASH" "$MON_CONF_HASH" "$TEMPO_CONF_HASH" > "$PREV_HASH_FILE"
 
             echo "=== Restart mock server (PM2) ==="
 
@@ -176,6 +203,6 @@ jobs:
 
             echo "=== Cleanup ==="
 
-            docker image prune -f
+            docker image prune -af --filter "until=168h"
 
             echo "Deployment completed"
