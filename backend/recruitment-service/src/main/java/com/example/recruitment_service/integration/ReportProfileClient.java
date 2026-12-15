@@ -1,6 +1,11 @@
 package com.example.recruitment_service.integration;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,13 +16,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
-
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 
 @Component
 public class ReportProfileClient {
@@ -46,7 +44,7 @@ public class ReportProfileClient {
     public CandidateCoursesInfo getCandidateCourses(List<UUID> userIds) {
         try {
             List<UUID> safeIds = userIds == null ? List.of() : userIds;
-            JsonNode root = executePost(safeIds);
+            CandidateCoursesEnvelope root = executePost(safeIds);
             return parseResponse(root);
         } catch (HttpClientErrorException.MethodNotAllowed ex) {
             // Fallback sang GET nếu profile-service đang ở phiên bản cũ hơn trong lúc rolling deploy
@@ -76,7 +74,7 @@ public class ReportProfileClient {
         }
     }
 
-    private JsonNode executePost(List<UUID> userIds) {
+    private CandidateCoursesEnvelope executePost(List<UUID> userIds) {
         RestClient.RequestBodySpec spec = restClient.post()
                 .uri("/api/v1/profiles/internal/candidate-courses")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -84,10 +82,10 @@ public class ReportProfileClient {
         if (!internalServiceToken.isBlank()) {
             spec = spec.header("X-Internal-Service-Token", internalServiceToken);
         }
-        return spec.retrieve().body(JsonNode.class);
+        return spec.retrieve().body(CandidateCoursesEnvelope.class);
     }
 
-    private JsonNode executeGet(List<UUID> userIds) {
+    private CandidateCoursesEnvelope executeGet(List<UUID> userIds) {
         UriComponentsBuilder uri = UriComponentsBuilder.fromPath("/api/v1/profiles/internal/candidate-courses");
         if (userIds != null && !userIds.isEmpty()) {
             for (UUID id : userIds.stream().limit(150).toList()) {
@@ -98,36 +96,42 @@ public class ReportProfileClient {
         if (!internalServiceToken.isBlank()) {
             spec = spec.header("X-Internal-Service-Token", internalServiceToken);
         }
-        return spec.retrieve().body(JsonNode.class);
+        return spec.retrieve().body(CandidateCoursesEnvelope.class);
     }
 
-    private CandidateCoursesInfo parseResponse(JsonNode root) {
-        JsonNode data = root != null && root.has("data") ? root.get("data") : root;
-        if (data == null || data.isNull()) {
+    private CandidateCoursesInfo parseResponse(CandidateCoursesEnvelope root) {
+        CandidateCoursesPayload data = root != null ? root.data() : null;
+        if (data == null) {
             return CandidateCoursesInfo.empty();
         }
 
         Map<UUID, String> userCourses = new LinkedHashMap<>();
-        JsonNode mapNode = data.path("userCourses");
-        if (mapNode.isObject()) {
-            Iterator<Map.Entry<String, JsonNode>> fields = mapNode.fields();
-            while (fields.hasNext()) {
-                Map.Entry<String, JsonNode> entry = fields.next();
+        if (data.userCourses() != null) {
+            for (Map.Entry<String, String> entry : data.userCourses().entrySet()) {
                 try {
-                    userCourses.put(UUID.fromString(entry.getKey()), entry.getValue().asText(""));
+                    String val = entry.getValue() == null ? "" : entry.getValue().trim();
+                    userCourses.put(UUID.fromString(entry.getKey()), val);
                 } catch (IllegalArgumentException ignored) {
                 }
             }
         }
 
         List<String> courses = new ArrayList<>();
-        for (JsonNode c : data.path("courses")) {
-            String text = c.asText("").trim();
-            if (!text.isEmpty()) {
-                courses.add(text);
+        if (data.courses() != null) {
+            for (String c : data.courses()) {
+                String text = c == null ? "" : c.trim();
+                if (!text.isEmpty()) {
+                    courses.add(text);
+                }
             }
         }
         return new CandidateCoursesInfo(userCourses, courses, null);
+    }
+
+    private record CandidateCoursesEnvelope(CandidateCoursesPayload data) {
+    }
+
+    private record CandidateCoursesPayload(Map<String, String> userCourses, List<String> courses) {
     }
 
     public record CandidateCoursesInfo(Map<UUID, String> userCourses, List<String> courses, String warning) {

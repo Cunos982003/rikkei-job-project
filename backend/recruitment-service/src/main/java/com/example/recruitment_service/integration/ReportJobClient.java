@@ -1,6 +1,5 @@
 package com.example.recruitment_service.integration;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,40 +57,46 @@ public class ReportJobClient {
             if (!internalServiceToken.isBlank()) {
                 spec = spec.header("X-Internal-Service-Token", internalServiceToken);
             }
-            JsonNode root = spec.retrieve().body(JsonNode.class);
-            JsonNode data = root != null && root.has("data") ? root.get("data") : root;
-            if (data == null || data.isNull()) {
+            JobViewsEnvelope root = spec.retrieve().body(JobViewsEnvelope.class);
+            JobViewsPayload data = root != null ? root.data() : null;
+            if (data == null) {
                 return JobViewsStats.empty();
             }
 
-            long totalViews = data.path("totalViews").asLong(0L);
+            long totalViews = data.totalViews() != null ? data.totalViews() : 0L;
             List<JobViewEntry> byJob = new ArrayList<>();
-            for (JsonNode item : data.path("byJob")) {
-                UUID jId = parseUuid(item.path("jobId").asText(null));
-                if (jId == null) continue;
-                String jTitle = item.path("jobTitle").asText("");
-                UUID cId = parseUuid(item.path("companyId").asText(null));
-                String cName = item.path("companyName").asText("");
-                long views = item.path("views").asLong(0L);
-                byJob.add(new JobViewEntry(jId, jTitle, cId, cName, views));
-            }
-            List<CompanyViewEntry> byCompany = new ArrayList<>();
-            for (JsonNode item : data.path("byCompany")) {
-                UUID cId = parseUuid(item.path("companyId").asText(null));
-                if (cId == null) continue;
-                String cName = item.path("companyName").asText("");
-                long views = item.path("views").asLong(0L);
-                byCompany.add(new CompanyViewEntry(cId, cName, views));
-            }
-            List<DailyViewEntry> byDay = new ArrayList<>();
-            for (JsonNode item : data.path("byDay")) {
-                String date = item.path("date").asText("").trim();
-                if (!date.isEmpty()) {
-                    byDay.add(new DailyViewEntry(date, item.path("views").asLong(0L)));
+            if (data.byJob() != null) {
+                for (JobViewPayload item : data.byJob()) {
+                    if (item == null || item.jobId() == null) continue;
+                    byJob.add(new JobViewEntry(
+                            item.jobId(),
+                            safeText(item.jobTitle()),
+                            item.companyId(),
+                            safeText(item.companyName()),
+                            item.views() != null ? item.views() : 0L));
                 }
             }
-            List<OptionEntry> availableCompanies = parseOptions(data.path("availableCompanies"));
-            List<OptionEntry> availableJobs = parseOptions(data.path("availableJobs"));
+            List<CompanyViewEntry> byCompany = new ArrayList<>();
+            if (data.byCompany() != null) {
+                for (CompanyViewPayload item : data.byCompany()) {
+                    if (item == null || item.companyId() == null) continue;
+                    byCompany.add(new CompanyViewEntry(
+                            item.companyId(),
+                            safeText(item.companyName()),
+                            item.views() != null ? item.views() : 0L));
+                }
+            }
+            List<DailyViewEntry> byDay = new ArrayList<>();
+            if (data.byDay() != null) {
+                for (DailyViewPayload item : data.byDay()) {
+                    String date = item != null ? safeText(item.date()) : "";
+                    if (!date.isEmpty()) {
+                        byDay.add(new DailyViewEntry(date, item.views() != null ? item.views() : 0L));
+                    }
+                }
+            }
+            List<OptionEntry> availableCompanies = toOptionEntries(data.availableCompanies());
+            List<OptionEntry> availableJobs = toOptionEntries(data.availableJobs());
             return new JobViewsStats(totalViews, byJob, byCompany, byDay, availableCompanies, availableJobs, null);
         } catch (HttpClientErrorException.NotFound ex) {
             log.warn("job-service ({}) chưa có endpoint {}: {}", jobServiceUrl, jobViewsStatsPath, ex.getMessage());
@@ -122,19 +127,19 @@ public class ReportJobClient {
             return result;
         }
         try {
-            JsonNode listRoot = restClient.get()
+            JobListEnvelope listRoot = restClient.get()
                     .uri(uri -> uri.path("/jobs").queryParam("page", 0).queryParam("size", 200).build())
                     .retrieve()
-                    .body(JsonNode.class);
-            JsonNode items = listRoot != null ? listRoot.path("data").path("items") : null;
-            if (items != null && items.isArray()) {
-                for (JsonNode item : items) {
-                    UUID jId = parseUuid(item.path("id").asText(null));
-                    if (jId == null) continue;
-                    String title = item.path("title").asText("").trim();
-                    UUID cId = parseUuid(item.path("companyId").asText(null));
-                    String cName = item.path("companyName").asText("").trim();
-                    result.put(jId, new JobMetadata(jId, title, cId, cName));
+                    .body(JobListEnvelope.class);
+            List<JobItemPayload> items = listRoot != null && listRoot.data() != null ? listRoot.data().items() : null;
+            if (items != null) {
+                for (JobItemPayload item : items) {
+                    if (item == null || item.id() == null) continue;
+                    result.put(item.id(), new JobMetadata(
+                            item.id(),
+                            safeText(item.title()),
+                            item.companyId(),
+                            safeText(item.companyName())));
                 }
             }
         } catch (Exception ex) {
@@ -148,17 +153,16 @@ public class ReportJobClient {
                 continue;
             }
             try {
-                JsonNode detailRoot = restClient.get()
+                JobDetailEnvelope detailRoot = restClient.get()
                         .uri("/jobs/{jobId}", jobId)
                         .retrieve()
-                        .body(JsonNode.class);
-                JsonNode data = detailRoot != null && detailRoot.has("data") ? detailRoot.get("data") : detailRoot;
-                if (data != null && !data.isNull()) {
-                    String title = data.path("title").asText("").trim();
-                    UUID cId = parseUuid(data.path("companyId").asText(null));
-                    String cName = data.path("companyName").asText("").trim();
+                        .body(JobDetailEnvelope.class);
+                JobItemPayload data = detailRoot != null ? detailRoot.data() : null;
+                if (data != null) {
+                    String title = safeText(data.title());
+                    String cName = safeText(data.companyName());
                     if (!title.isEmpty() || !cName.isEmpty()) {
-                        result.put(jobId, new JobMetadata(jobId, title, cId, cName));
+                        result.put(jobId, new JobMetadata(jobId, title, data.companyId(), cName));
                     }
                 }
             } catch (Exception ignored) {
@@ -170,11 +174,15 @@ public class ReportJobClient {
     public record JobMetadata(UUID jobId, String jobTitle, UUID companyId, String companyName) {
     }
 
-    private static List<OptionEntry> parseOptions(JsonNode arrayNode) {
+    private static List<OptionEntry> toOptionEntries(List<OptionPayload> items) {
         List<OptionEntry> options = new ArrayList<>();
-        for (JsonNode item : arrayNode) {
-            String id = item.path("id").asText("").trim();
-            String label = item.path("label").asText("").trim();
+        if (items == null) {
+            return options;
+        }
+        for (OptionPayload item : items) {
+            if (item == null) continue;
+            String id = safeText(item.id());
+            String label = safeText(item.label());
             if (!id.isEmpty()) {
                 options.add(new OptionEntry(id, label.isEmpty() ? id : label));
             }
@@ -182,13 +190,44 @@ public class ReportJobClient {
         return options;
     }
 
-    private static UUID parseUuid(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        try {
-            return UUID.fromString(raw.trim());
-        } catch (IllegalArgumentException ex) {
-            return null;
-        }
+    private static String safeText(String raw) {
+        return raw == null ? "" : raw.trim();
+    }
+
+    private record JobViewsEnvelope(JobViewsPayload data) {
+    }
+
+    private record JobViewsPayload(
+            Long totalViews,
+            List<JobViewPayload> byJob,
+            List<CompanyViewPayload> byCompany,
+            List<DailyViewPayload> byDay,
+            List<OptionPayload> availableCompanies,
+            List<OptionPayload> availableJobs) {
+    }
+
+    private record JobViewPayload(UUID jobId, String jobTitle, UUID companyId, String companyName, Long views) {
+    }
+
+    private record CompanyViewPayload(UUID companyId, String companyName, Long views) {
+    }
+
+    private record DailyViewPayload(String date, Long views) {
+    }
+
+    private record OptionPayload(String id, String label) {
+    }
+
+    private record JobListEnvelope(JobPagePayload data) {
+    }
+
+    private record JobPagePayload(List<JobItemPayload> items) {
+    }
+
+    private record JobDetailEnvelope(JobItemPayload data) {
+    }
+
+    private record JobItemPayload(UUID id, String title, UUID companyId, String companyName) {
     }
 
     public record JobViewsStats(
