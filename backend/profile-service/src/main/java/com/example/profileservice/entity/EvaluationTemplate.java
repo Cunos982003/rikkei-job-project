@@ -27,6 +27,17 @@ public class EvaluationTemplate {
     @Column(columnDefinition = "text")
     private String description;
 
+    @Column(length = 120)
+    private String position;
+
+    @Builder.Default
+    @Column(nullable = false, length = 20)
+    private String context = "INTERNSHIP";
+
+    @Builder.Default
+    @Column(nullable = false)
+    private Boolean active = true;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
