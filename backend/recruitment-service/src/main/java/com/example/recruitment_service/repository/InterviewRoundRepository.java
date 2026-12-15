@@ -40,4 +40,13 @@ public interface InterviewRoundRepository extends JpaRepository<InterviewRound, 
     @Modifying(flushAutomatically = true, clearAutomatically = false)
     @Query("UPDATE InterviewRound r SET r.pendingInvitation = false WHERE r.id = :roundId AND r.pendingInvitation = true")
     int claimPendingInvitationExpiration(@Param("roundId") UUID roundId);
+
+    @Query("""
+            SELECT r FROM InterviewRound r
+            JOIN FETCH r.recruitment rec
+            WHERE r.interviewerEmail IS NOT NULL
+              AND LOWER(TRIM(r.interviewerEmail)) = LOWER(TRIM(:email))
+            ORDER BY COALESCE(r.scheduledAt, r.createdAt) DESC
+            """)
+    List<InterviewRound> findByInterviewerEmail(@Param("email") String email);
 }

@@ -33,7 +33,7 @@ public class MentorEvaluationDto {
             UUID userId,
             @NotBlank(message = "context không được để trống (INTERNSHIP hoặc INTERVIEW)")
             String context,
-            UUID batchId,
+            String batchId,
             UUID interviewRoundId,
             String overallComment,
             @Valid
@@ -68,7 +68,7 @@ public class MentorEvaluationDto {
             UUID mentorId,
             String mentorName,
             String context,
-            UUID batchId,
+            String batchId,
             UUID interviewRoundId,
             String status,
             String overallComment,
