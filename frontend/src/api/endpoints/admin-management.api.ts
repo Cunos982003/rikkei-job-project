@@ -121,44 +121,6 @@ export interface ChangeLogsResponse {
   size?: number;
 }
 
-export interface DataReport {
-  id: string;
-  userId: string;
-  candidateName?: string | null;
-  candidateEmail?: string | null;
-  evidenceId: string;
-  evidenceTitle?: string;
-  evidenceSource?: string;
-  skillCode?: string;
-  skillName?: string;
-  skillGroup?: string;
-  evidence?: AdminSkillEvidence;
-  content: string;
-  status: "OPEN" | "RESOLVED" | "REJECTED";
-  resolution: string | null;
-  resolvedBy: string | null;
-  resolvedAt: string | null;
-  createdAt: string;
-}
-
-export interface DataReportsResponse {
-  items: DataReport[];
-  pagination?: PaginationMeta;
-  total?: number;
-  page?: number;
-  size?: number;
-}
-
-export interface DataReportCreateRequest {
-  evidenceId: string;
-  content: string;
-}
-
-export interface DataReportUpdateRequest {
-  status: "OPEN" | "RESOLVED" | "REJECTED";
-  resolution?: string;
-}
-
 export interface ProfileUpdateRequest {
   reason: string;
   fullName?: string;
@@ -325,41 +287,6 @@ export const adminChangeLogApi = {
   }): Promise<ChangeLogsResponse> => {
     const response = await api.get<ChangeLogsResponse>("/admin/change-logs", { params });
     return unwrapPage<ChangeLog>(response, params.page ?? 1, params.size ?? 20);
-  },
-};
-
-// Data Reports
-export const adminDataReportApi = {
-  getAll: async (params: {
-    status?: string;
-    page?: number;
-    size?: number;
-  }): Promise<DataReportsResponse> => {
-    const response = await api.get<DataReportsResponse>("/admin/data-reports", { params });
-    return unwrapPage<DataReport>(response, params.page ?? 1, params.size ?? 20);
-  },
-
-  getByUser: async (userId: string): Promise<DataReport[]> => {
-    const response = await api.get<DataReport[]>(`/admin/data-reports/user/${userId}`);
-    return unwrapArray<DataReport>(response);
-  },
-
-  updateStatus: async (reportId: string, data: DataReportUpdateRequest): Promise<DataReport> => {
-    const response = await api.put<DataReport>(`/admin/data-reports/${reportId}`, data);
-    return unwrapApiData(response, {} as DataReport);
-  },
-};
-
-// Candidate Data Reports
-export const candidateDataReportApi = {
-  getMine: async (): Promise<DataReport[]> => {
-    const response = await api.get<DataReport[]>("/me/data-reports");
-    return unwrapArray<DataReport>(response);
-  },
-
-  create: async (data: DataReportCreateRequest): Promise<DataReport> => {
-    const response = await api.post<DataReport>("/me/data-reports", data);
-    return unwrapApiData(response, {} as DataReport);
   },
 };
 

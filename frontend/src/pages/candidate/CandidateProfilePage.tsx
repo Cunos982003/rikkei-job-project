@@ -40,7 +40,7 @@ import {
   Code2,
   Flag,
 } from "lucide-react";
-import { candidateDataReportApi, type DataReport } from "../../api/endpoints/admin-management.api";
+import { evidenceApi, type EvidenceReportItem } from "../../api/endpoints/evidence.api";
 import { offersApi } from "../../api/endpoints/offers.api";
 import { resolveAssetUrl } from "../../api/client";
 import {
@@ -235,15 +235,18 @@ export function CandidateProfilePage() {
   const [evidenceReportReason, setEvidenceReportReason] = useState("");
   const [isSubmittingEvidenceReport, setIsSubmittingEvidenceReport] = useState(false);
 
-  const { data: myDataReports = [] } = useQuery<DataReport[]>({
-    queryKey: ["myDataReports", user?.id],
-    queryFn: () => candidateDataReportApi.getMine(),
+  const { data: myDataReports = [] } = useQuery<EvidenceReportItem[]>({
+    queryKey: ["my-evidence-reports"],
+    queryFn: async () => {
+      const res = await evidenceApi.getMyEvidenceReports({ page: 0, size: 50 });
+      return (res.data?.items ?? []).filter((r) => r.targetType !== "INTERNSHIP");
+    },
     enabled: Boolean(user?.id),
     staleTime: 60 * 1000,
     retry: false,
   });
 
-  const openReportByEvidenceId = myDataReports.reduce<Record<string, DataReport>>((acc, r) => {
+  const openReportByEvidenceId = myDataReports.reduce<Record<string, EvidenceReportItem>>((acc, r) => {
     if (r.evidenceId && r.status === "OPEN") {
       acc[r.evidenceId] = r;
     }
@@ -254,12 +257,14 @@ export function CandidateProfilePage() {
     if (!evidenceReportTarget || !evidenceReportTarget.selectedEvidenceId || !evidenceReportReason.trim()) return;
     try {
       setIsSubmittingEvidenceReport(true);
-      await candidateDataReportApi.create({
+      await evidenceApi.createEvidenceReport({
         evidenceId: evidenceReportTarget.selectedEvidenceId,
-        content: evidenceReportReason.trim(),
+        targetType: "SKILL_EVIDENCE",
+        targetLabel: evidenceReportTarget.skillName,
+        reason: evidenceReportReason.trim(),
       });
       toast.success("Đã gửi báo cáo dữ liệu sai tới Quản trị viên.");
-      await queryClient.invalidateQueries({ queryKey: ["myDataReports", user?.id] });
+      await queryClient.invalidateQueries({ queryKey: ["my-evidence-reports"] });
       setEvidenceReportTarget(null);
       setEvidenceReportReason("");
     } catch (error: any) {
@@ -1452,9 +1457,7 @@ export function CandidateProfilePage() {
                                 <div className="flex items-start justify-between gap-2 flex-wrap">
                                   <div>
                                     <p className="text-sm font-medium text-foreground">
-                                      {report.evidenceTitle || "Bằng chứng kỹ năng"}
-                                      {report.skillName ? ` — ${report.skillName}` : ""}
-                                      {report.evidenceSource ? ` (${report.evidenceSource})` : ""}
+                                      {report.targetLabel || (report.targetType === "INTERNSHIP" ? "Thực tập IOC" : "Bằng chứng kỹ năng")}
                                     </p>
                                     <p className="text-xs text-muted">
                                       Gửi lúc: {new Date(report.createdAt).toLocaleString("vi-VN")}
@@ -1479,12 +1482,12 @@ export function CandidateProfilePage() {
                                 </div>
                                 <p className="text-xs text-foreground">
                                   <span className="text-muted">Nội dung: </span>
-                                  {report.content}
+                                  {report.reason}
                                 </p>
-                                {report.resolution && (
+                                {report.resolutionNote && (
                                   <div className="rounded border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700">
                                     <span className="font-semibold">Kết quả xử lý từ Admin: </span>
-                                    {report.resolution}
+                                    {report.resolutionNote}
                                   </div>
                                 )}
                               </div>

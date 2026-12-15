@@ -16,7 +16,7 @@ import { LevelConstants } from "@/common/LevelConstants";
 import { Button } from "@/components/common/Button";
 import { Modal } from "@/components/common/Modal";
 import { toast } from "sonner";
-import { candidateDataReportApi, type DataReport } from "@/api/endpoints/admin-management.api";
+import { evidenceApi, type EvidenceReportItem } from "@/api/endpoints/evidence.api";
 
 // IMPORT 2 KHỐI CỦA BẠN VÀO ĐÂY (Kiểm tra lại đường dẫn cho đúng)
 import { InternshipBlock } from "./components/InternshipBlock";
@@ -45,8 +45,11 @@ function SkillProfileContent() {
     return acc;
   }, {});
   const { data: myReports = [], refetch: refetchMyReports } = useQuery({
-    queryKey: ["candidate", "data-reports", "mine"],
-    queryFn: () => candidateDataReportApi.getMine().catch(() => [] as DataReport[]),
+    queryKey: ["my-evidence-reports"],
+    queryFn: async () => {
+      const res = await evidenceApi.getMyEvidenceReports({ page: 0, size: 50 }).catch(() => null);
+      return (res?.data?.items ?? []).filter((r) => r.targetType !== "INTERNSHIP");
+    },
     enabled: isOwnProfile,
     staleTime: 30 * 1000,
   });
@@ -55,7 +58,7 @@ function SkillProfileContent() {
     await refetchMyReports();
   }, [refetchMyReports]);
 
-  const reportsByEvidenceId = myReports.reduce<Record<string, DataReport>>((acc, report) => {
+  const reportsByEvidenceId = myReports.reduce<Record<string, EvidenceReportItem>>((acc, report) => {
     if (report.evidenceId && !acc[report.evidenceId]) {
       acc[report.evidenceId] = report;
     }
@@ -183,8 +186,7 @@ function SkillProfileContent() {
                   <div className="flex items-start justify-between gap-2 flex-wrap">
                     <div>
                       <p className="font-medium text-sm text-foreground">
-                        {report.evidenceTitle || "Bằng chứng kỹ năng"}
-                        {report.skillName ? ` — ${report.skillName}` : ""}
+                        {report.targetLabel || "Bằng chứng kỹ năng"}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         Gửi lúc: {new Date(report.createdAt).toLocaleString("vi-VN")}
@@ -208,12 +210,12 @@ function SkillProfileContent() {
                   </div>
                   <p className="text-sm text-foreground">
                     <span className="text-muted-foreground">Nội dung: </span>
-                    {report.content}
+                    {report.reason}
                   </p>
-                  {report.resolution && (
+                  {report.resolutionNote && (
                     <div className="p-2 rounded bg-slate-50 border border-slate-200 text-sm">
                       <span className="font-medium text-slate-700">Kết quả xử lý từ Admin: </span>
-                      <span className="text-slate-600">{report.resolution}</span>
+                      <span className="text-slate-600">{report.resolutionNote}</span>
                     </div>
                   )}
                 </div>
@@ -236,7 +238,7 @@ function SkillCard({
   skill: SkillProfileItem;
   competencySkill?: SkillCompetencyItem;
   isOwnProfile: boolean;
-  reportsByEvidenceId: Record<string, DataReport>;
+  reportsByEvidenceId: Record<string, EvidenceReportItem>;
   onReportSubmitted: () => Promise<void>;
 }) {
   const [showEvidences, setShowEvidences] = useState(false);
@@ -257,9 +259,11 @@ function SkillCard({
 
     setReportSubmitting(true);
     try {
-      await candidateDataReportApi.create({
+      await evidenceApi.createEvidenceReport({
         evidenceId: reportingEvidence.id,
-        content: reportContent.trim(),
+        targetType: "SKILL_EVIDENCE",
+        targetLabel: `${skill.skillName} — ${reportingEvidence.title || reportingEvidence.source}`,
+        reason: reportContent.trim(),
       });
       toast.success("Đã gửi báo cáo dữ liệu sai");
       setReportingEvidence(null);

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
     Card,
     CardContent,
@@ -7,18 +8,25 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
+import { Modal } from "@/components/common/Modal";
+import { Button } from "@/components/common/Button";
 import {
+    AlertCircle,
     CalendarDays,
     CheckCircle2,
+    Flag,
     FolderKanban,
     GraduationCap,
+    History,
     RefreshCw,
     UserRound,
     ShieldCheck,
 } from "lucide-react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { candidateKeys } from "@/api/queryKeys";
+import { evidenceApi, type EvidenceReportItem } from "@/api/endpoints/evidence.api";
 import { InternHeaderBanner } from "@/components/hr/InternHeaderBanner";
 import { useInternships } from "../hooks/useInternships";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -67,6 +75,14 @@ function formatDate(value?: string | null): string {
     return parsed.toLocaleDateString("vi-VN");
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const REPORT_STATUS_STYLE: Record<string, { label: string; className: string }> = {
+    OPEN: { label: "Chờ xử lý", className: "bg-amber-50 text-amber-700 border-amber-200" },
+    RESOLVED: { label: "Đã xử lý", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+    REJECTED: { label: "Từ chối", className: "bg-rose-50 text-rose-700 border-rose-200" },
+};
+
 export function InternshipBlock({
     userId,
     internName,
@@ -78,10 +94,52 @@ export function InternshipBlock({
     const authUser = useAuthStore((s) => s.user);
     const effectiveUserId = userId || authUser?.id;
     const displayName = internName || authUser?.fullName || authUser?.email || "Ứng viên";
+    const [reportModalItem, setReportModalItem] = useState<{ id: string; label: string } | null>(null);
+    const [reportReason, setReportReason] = useState("");
+    const [showMyReports, setShowMyReports] = useState(false);
+
     const { data: queryData, isLoading: queryLoading, isError: queryError, refetch, isFetching } = useInternships(
         itemsOverride ? undefined : userId,
         { enabled: !itemsOverride, silentError: readOnly || hideOnError }
     );
+    const myReportsQuery = useQuery({
+        queryKey: ["my-evidence-reports", "INTERNSHIP"],
+        queryFn: async () => {
+            const res = await evidenceApi.getMyEvidenceReports({ page: 0, size: 20 });
+            return {
+                ...res,
+                data: res.data
+                    ? { ...res.data, items: (res.data.items ?? []).filter((r) => r.targetType === "INTERNSHIP") }
+                    : res.data,
+            };
+        },
+        enabled: !readOnly && !itemsOverride && Boolean(authUser?.id),
+    });
+
+    const createReportMutation = useMutation({
+        mutationFn: async () => {
+            if (!reportModalItem) return;
+            const trimmed = reportReason.trim();
+            if (!trimmed) throw new Error("Vui lòng nhập nội dung báo sai / khiếu nại");
+            return evidenceApi.createEvidenceReport({
+                evidenceId: reportModalItem.id,
+                targetType: "INTERNSHIP",
+                targetLabel: reportModalItem.label,
+                reason: trimmed,
+            });
+        },
+        onSuccess: () => {
+            toast.success("Đã gửi báo sai / khiếu nại tới Admin");
+            setReportModalItem(null);
+            setReportReason("");
+            setShowMyReports(true);
+            void queryClient.invalidateQueries({ queryKey: ["my-evidence-reports", "INTERNSHIP"] });
+        },
+        onError: (err: unknown) => {
+            const msg = err instanceof Error ? err.message : "Không thể gửi báo sai lúc này";
+            toast.error(msg);
+        },
+    });
     const data = itemsOverride ?? queryData;
     const isLoading = itemsOverride ? false : queryLoading;
     const isError = itemsOverride ? false : queryError;
@@ -279,10 +337,124 @@ export function InternshipBlock({
                                         <p className="text-sm text-muted italic">Chưa có task nào.</p>
                                     )}
                                 </div>
+
+                                {!readOnly && UUID_REGEX.test(item.id) && (
+                                    <div className="flex justify-end pt-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setReportModalItem({
+                                                    id: item.id,
+                                                    label: `${item.batchName} — ${item.topicName}`,
+                                                });
+                                                setReportReason("");
+                                            }}
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-muted hover:text-primary hover:border-primary-border transition-colors"
+                                        >
+                                            <Flag className="h-3.5 w-3.5" />
+                                            Báo sai / Khiếu nại
+                                        </button>
+                                    </div>
+                                )}
                             </section>
                         );
                     })}
+
+                {!readOnly && !itemsOverride && (
+                    <div className="pt-2">
+                        <button
+                            type="button"
+                            onClick={() => setShowMyReports((v) => !v)}
+                            className="inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-foreground transition-colors"
+                        >
+                            <History className="h-4 w-4 text-primary" />
+                            <span>
+                                Lịch sử báo sai của tôi ({myReportsQuery.data?.data?.items?.length ?? 0})
+                            </span>
+                        </button>
+
+                        {showMyReports && (
+                            <div className="mt-3 space-y-2 rounded-xl border border-border-subtle bg-slate-50/50 p-4">
+                                {(myReportsQuery.data?.data?.items ?? []).length === 0 ? (
+                                    <p className="text-xs text-muted">Bạn chưa gửi báo sai / khiếu nại nào.</p>
+                                ) : (
+                                    (myReportsQuery.data?.data?.items ?? []).map((rep: EvidenceReportItem) => {
+                                        const st = REPORT_STATUS_STYLE[rep.status] ?? {
+                                            label: rep.status,
+                                            className: "bg-slate-100 text-slate-700 border-slate-200",
+                                        };
+                                        return (
+                                            <div
+                                                key={rep.id}
+                                                className="rounded-lg border border-border-subtle bg-surface p-3 space-y-1.5 text-xs"
+                                            >
+                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <span className="font-semibold text-foreground">
+                                                        {rep.targetLabel || (rep.targetType === "INTERNSHIP" ? "Thực tập IOC" : "Bằng chứng kỹ năng")}
+                                                    </span>
+                                                    <Badge variant="outline" className={st.className}>
+                                                        {st.label}
+                                                    </Badge>
+                                                </div>
+                                                <p className="text-foreground">{rep.reason}</p>
+                                                {rep.resolutionNote && (
+                                                    <p className="flex items-start gap-1.5 rounded bg-slate-50 p-2 text-muted">
+                                                        <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-primary" />
+                                                        <span>Phản hồi Admin: {rep.resolutionNote}</span>
+                                                    </p>
+                                                )}
+                                                <p className="text-[11px] text-muted">
+                                                    Gửi lúc: {new Date(rep.createdAt).toLocaleString("vi-VN")}
+                                                </p>
+                                            </div>
+                                        );
+                                    })
+                                )}
+                            </div>
+                        )}
+                    </div>
+                )}
             </CardContent>
+
+            <Modal
+                isOpen={Boolean(reportModalItem)}
+                onClose={() => setReportModalItem(null)}
+                title="Báo sai / Khiếu nại dữ liệu thực tập IOC"
+                size="md"
+            >
+                <div className="space-y-4">
+                    {reportModalItem && (
+                        <div className="rounded-lg border border-border-subtle bg-slate-50 p-3 text-xs text-foreground">
+                            Đối tượng: <span className="font-semibold">{reportModalItem.label}</span>
+                        </div>
+                    )}
+                    <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                            Nội dung sai sót / khiếu nại <span className="text-rose-500">*</span>
+                        </label>
+                        <textarea
+                            rows={4}
+                            value={reportReason}
+                            onChange={(e) => setReportReason(e.target.value)}
+                            placeholder="Mô tả chi tiết thông tin sai lệch (điểm, số task nghiệm thu, đề tài, mentor...) để Admin đối chiếu và đồng bộ lại..."
+                            className="w-full rounded-lg border border-border bg-surface p-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                        <Button variant="outline" onClick={() => setReportModalItem(null)}>
+                            Hủy
+                        </Button>
+                        <Button
+                            variant="primary"
+                            isLoading={createReportMutation.isPending}
+                            disabled={!reportReason.trim()}
+                            onClick={() => createReportMutation.mutate()}
+                        >
+                            Gửi báo sai
+                        </Button>
+                    </div>
+                </div>
+            </Modal>
         </Card>
     );
 }

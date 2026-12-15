@@ -38,6 +38,21 @@ public class EvidenceReportController {
                 .body(ApiResponse.created("Gửi báo sai bằng chứng thành công", created));
     }
 
+    @GetMapping("/reports/me")
+    public ResponseEntity<ApiResponse<PageData<EvidenceReport>>> listMyEvidenceReports(
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size
+    ) {
+        if (userId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
+        }
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy lịch sử báo sai của tôi thành công",
+                reportService.listMyEvidenceReports(userId, page, size)));
+    }
+
     @GetMapping("/reports")
     public ResponseEntity<ApiResponse<PageData<EvidenceReport>>> listEvidenceReports(
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
@@ -64,7 +79,7 @@ public class EvidenceReportController {
         if (authError != null) return authError;
         return ResponseEntity.ok(ApiResponse.success(
                 "Phê duyệt xử lý báo sai bằng chứng thành công",
-                reportService.handleEvidenceReport(id, "RESOLVED", request.reason(), adminId)));
+                reportService.handleEvidenceReport(id, "RESOLVED", request, adminId)));
     }
 
     @PostMapping("/reports/{id}/reject")
@@ -78,7 +93,7 @@ public class EvidenceReportController {
         if (authError != null) return authError;
         return ResponseEntity.ok(ApiResponse.success(
                 "Từ chối yêu cầu báo sai bằng chứng thành công",
-                reportService.handleEvidenceReport(id, "REJECTED", request.reason(), adminId)));
+                reportService.handleEvidenceReport(id, "REJECTED", request, adminId)));
     }
 
     @PostMapping("/violations")

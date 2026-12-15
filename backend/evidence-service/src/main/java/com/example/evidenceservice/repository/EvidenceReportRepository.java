@@ -11,5 +11,7 @@ public interface EvidenceReportRepository extends JpaRepository<EvidenceReport, 
     Page<EvidenceReport> findByStatusOrderByCreatedAtDesc(String status, Pageable pageable);
     Page<EvidenceReport> findByUserIdOrderByCreatedAtDesc(UUID userId, Pageable pageable);
     Page<EvidenceReport> findByStatusAndUserIdOrderByCreatedAtDesc(String status, UUID userId, Pageable pageable);
+    Page<EvidenceReport> findByReporterIdOrUserIdOrderByCreatedAtDesc(UUID reporterId, UUID userId, Pageable pageable);
     Page<EvidenceReport> findAllByOrderByCreatedAtDesc(Pageable pageable);
+    boolean existsByEvidenceIdAndUserIdAndStatus(UUID evidenceId, UUID userId, String status);
 }
