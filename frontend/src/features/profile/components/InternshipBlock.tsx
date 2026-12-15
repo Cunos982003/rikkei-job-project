@@ -17,59 +17,72 @@ import {
     ShieldCheck,
 } from "lucide-react";
 
-// Import khung màu đỏ
 import { InternHeaderBanner } from "@/components/hr/InternHeaderBanner";
+import { useInternships } from "../hooks/useInternships";
+import { useAuthStore } from "@/store/useAuthStore";
 
-interface InternshipTask {
-    id: string;
-    title: string;
-    acceptedScore: number | null;
-    acceptedAt: string;
+interface RawInternshipTask {
+    id?: string;
+    title?: string;
+    acceptedScore?: number | null;
+    accepted_score?: number | null;
+    acceptedAt?: string | null;
+    accepted_at?: string | null;
 }
 
-interface InternshipItem {
-    id: string;
-    internName: string;
-    batchName: string;
-    topicName: string;
-    groupName: string;
-    mentorEmail: string;
-    startDate: string;
-    endDate: string;
-    finalScore: number | null;
-    tasks: InternshipTask[];
+interface RawInternshipItem {
+    id?: string;
+    internName?: string;
+    batchName?: string;
+    batch_name?: string;
+    topicName?: string;
+    topic_name?: string;
+    groupName?: string;
+    group_name?: string;
+    mentorEmail?: string;
+    mentor_email?: string;
+    startDate?: string | null;
+    start_date?: string | null;
+    endDate?: string | null;
+    end_date?: string | null;
+    finalScore?: number | null;
+    final_score?: number | null;
+    tasks?: RawInternshipTask[];
 }
 
 interface InternshipBlockProps {
     userId?: string;
+    internName?: string;
 }
 
-export function InternshipBlock({ userId: _userId }: InternshipBlockProps) {
-    // MOCK DATA
-    const mockInternships: InternshipItem[] = [
-        {
-            id: "ioc-1",
-            internName: "Nguyễn Văn An",
-            batchName: "Đợt thực tập Java K20",
-            topicName: "Xây dựng hệ thống Microservices Rikkei Jobs",
-            groupName: "Nhóm Backend 1",
-            mentorEmail: "mentor1@rikkeijobs.test",
-            startDate: "01/10/2026",
-            endDate: "30/12/2026",
-            finalScore: null,
-            tasks: [
-                { id: "t1", title: "Thiết kế Database", acceptedScore: 9, acceptedAt: "2026-10-01T00:00:00Z" },
-                { id: "t2", title: "API Đăng nhập", acceptedScore: 8, acceptedAt: "2026-10-15T00:00:00Z" },
-                { id: "t3", title: "Tối ưu Query", acceptedScore: 7, acceptedAt: "2026-10-22T00:00:00Z" },
-            ]
-        }
-    ];
+function formatDate(value?: string | null): string {
+    if (!value) return "Chưa cập nhật";
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return value;
+    return parsed.toLocaleDateString("vi-VN");
+}
 
-    const internships = mockInternships;
-    const isLoading = false;
-    const isError = false;
-    const refetch = () => { console.log("Mock refetch..."); };
-    const isFetching = false;
+export function InternshipBlock({ userId, internName }: InternshipBlockProps) {
+    const authUser = useAuthStore((s) => s.user);
+    const displayName = internName || authUser?.fullName || authUser?.email || "Ứng viên";
+    const { data, isLoading, isError, refetch, isFetching } = useInternships(userId);
+    const internships = ((data ?? []) as unknown as RawInternshipItem[]).map((raw, idx) => ({
+        id: raw.id || String(idx),
+        internName: raw.internName || displayName,
+        batchName: raw.batchName ?? raw.batch_name ?? "Đợt thực tập IOC",
+        topicName: raw.topicName ?? raw.topic_name ?? "Chưa cập nhật đề tài",
+        groupName: raw.groupName ?? raw.group_name ?? "Chưa cập nhật nhóm",
+        mentorEmail: raw.mentorEmail ?? raw.mentor_email ?? "Chưa cập nhật",
+        startDate: formatDate(raw.startDate ?? raw.start_date),
+        endDate: formatDate(raw.endDate ?? raw.end_date),
+        finalScore: raw.finalScore ?? raw.final_score ?? null,
+        tasks: (raw.tasks ?? []).map((t, tIdx) => ({
+            id: t.id || `${idx}-${tIdx}`,
+            title: t.title || "Task nghiệm thu",
+            acceptedScore: t.acceptedScore ?? t.accepted_score ?? null,
+            acceptedAt: t.acceptedAt ?? t.accepted_at ?? null,
+        })),
+    }));
 
     return (
         <Card className="mt-6 shadow-sm border-red-200 overflow-hidden">
@@ -219,7 +232,7 @@ export function InternshipBlock({ userId: _userId }: InternshipBlockProps) {
                                                     <div>
                                                         <p className="text-sm font-semibold text-slate-800">{task.title}</p>
                                                         <p className="mt-1 text-xs text-slate-500">
-                                                            Nghiệm thu: {new Date(task.acceptedAt).toLocaleDateString("vi-VN")}
+                                                            Nghiệm thu: {task.acceptedAt ? new Date(task.acceptedAt).toLocaleDateString("vi-VN") : "Chưa cập nhật"}
                                                         </p>
                                                     </div>
                                                     <Badge variant="secondary" className="w-fit bg-blue-100 text-blue-700">
