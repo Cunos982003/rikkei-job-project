@@ -1,0 +1,516 @@
+package com.example.recruitment_service.service;
+
+import com.example.recruitment_service.entity.InternshipPlacement;
+import com.example.recruitment_service.entity.Recruitment;
+import com.example.recruitment_service.enums.RecruitmentStatus;
+import com.example.recruitment_service.exception.ApiException;
+import com.example.recruitment_service.integration.PmBatchClient;
+import com.example.recruitment_service.integration.UserClient;
+import com.example.recruitment_service.repository.InternshipPlacementRepository;
+import com.example.recruitment_service.repository.RecruitmentRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+public class InternshipPlacementService {
+
+    private static final Logger log = LoggerFactory.getLogger(InternshipPlacementService.class);
+
+    private static final Map<String, String> KNOWN_UUID_TO_STUDENT = Map.of(
+            "ed854c07-f3eb-48f1-a186-4e7135f54645", "std-001",
+            "797c5663-386b-4e96-9112-6d3e414b4449", "std-002",
+            "4a09b051-d7ab-40a5-8322-963ec9ebdbd7", "std-003"
+    );
+
+    private final InternshipPlacementRepository placementRepository;
+    private final RecruitmentRepository recruitmentRepository;
+    private final PmBatchClient pmBatchClient;
+    private final UserClient userClient;
+    private final RestClient jobRestClient;
+    private final RestClient profileRestClient;
+    private final String internalServiceToken;
+
+    @Autowired
+    public InternshipPlacementService(
+            InternshipPlacementRepository placementRepository,
+            RecruitmentRepository recruitmentRepository,
+            PmBatchClient pmBatchClient,
+            UserClient userClient,
+            @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl,
+            @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
+            @Value("${app.integrations.internal-service-token:}") String internalServiceToken) {
+        this.placementRepository = placementRepository;
+        this.recruitmentRepository = recruitmentRepository;
+        this.pmBatchClient = pmBatchClient;
+        this.userClient = userClient;
+        this.jobRestClient = createRestClient(jobServiceUrl);
+        this.profileRestClient = createRestClient(profileServiceUrl);
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+    }
+
+    private static RestClient createRestClient(String baseUrl) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(4000);
+        String resolved = StringUtils.hasText(baseUrl) ? baseUrl.trim().replaceAll("/+$", "") : "";
+        return RestClient.builder().baseUrl(resolved).requestFactory(factory).build();
+    }
+
+    @Transactional(readOnly = true)
+    public List<InternshipDemandDto> getInternshipDemands() {
+        List<JobDemandItem> jobs = fetchApprovedInternshipDemands();
+        if (jobs.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> jobIds = jobs.stream().map(JobDemandItem::jobId).toList();
+        List<Recruitment> hiredList = recruitmentRepository.findByJobIdsAndStatus(jobIds, RecruitmentStatus.HIRED);
+        List<InternshipPlacement> activePlacements = placementRepository.findByJobIdInAndStatus(
+                jobIds, InternshipPlacement.Status.PLACED);
+
+        Map<String, InternshipPlacement> placedByJobUser = new HashMap<>();
+        for (InternshipPlacement p : activePlacements) {
+            placedByJobUser.put(p.getJobId() + "|" + p.getUserId(), p);
+        }
+
+        Set<UUID> allUserIds = new HashSet<>();
+        for (Recruitment r : hiredList) {
+            if (r.getUser_id() != null) allUserIds.add(r.getUser_id());
+        }
+        for (InternshipPlacement p : activePlacements) {
+            if (p.getUserId() != null) allUserIds.add(p.getUserId());
+        }
+        Map<UUID, String> userNames = allUserIds.isEmpty() ? Map.of() : userClient.getUserNamesByIds(allUserIds);
+
+        Map<UUID, List<Recruitment>> hiredByJob = hiredList.stream()
+                .collect(Collectors.groupingBy(Recruitment::getJob_id));
+        Map<UUID, List<InternshipPlacement>> placedByJob = activePlacements.stream()
+                .collect(Collectors.groupingBy(InternshipPlacement::getJobId));
+
+        List<InternshipDemandDto> result = new ArrayList<>();
+        for (JobDemandItem job : jobs) {
+            List<Recruitment> jobHired = hiredByJob.getOrDefault(job.jobId(), List.of());
+            List<HiredCandidateItem> pending = new ArrayList<>();
+            Map<UUID, String> emailByUser = new HashMap<>();
+            for (Recruitment r : jobHired) {
+                if (r.getUser_id() != null && StringUtils.hasText(r.getCandidate_email())) {
+                    emailByUser.put(r.getUser_id(), r.getCandidate_email());
+                }
+                if (!placedByJobUser.containsKey(job.jobId() + "|" + r.getUser_id())) {
+                    String fetchedName = userNames.get(r.getUser_id());
+                    String name = (StringUtils.hasText(fetchedName) && !"Không có tên".equalsIgnoreCase(fetchedName.trim()))
+                            ? fetchedName
+                            : (StringUtils.hasText(r.getCandidate_email()) ? r.getCandidate_email() : "Ứng viên");
+                    pending.add(new HiredCandidateItem(
+                            r.getId(),
+                            r.getUser_id(),
+                            name,
+                            r.getCandidate_email(),
+                            r.getUpdated_at()));
+                }
+            }
+
+            List<PlacedCandidateItem> placed = new ArrayList<>();
+            for (InternshipPlacement p : placedByJob.getOrDefault(job.jobId(), List.of())) {
+                String fetchedName = userNames.get(p.getUserId());
+                String email = emailByUser.get(p.getUserId());
+                String name = (StringUtils.hasText(fetchedName) && !"Không có tên".equalsIgnoreCase(fetchedName.trim()))
+                        ? fetchedName
+                        : (StringUtils.hasText(email) ? email : "Ứng viên");
+                placed.add(new PlacedCandidateItem(
+                        p.getId(),
+                        p.getApplicationId(),
+                        p.getUserId(),
+                        name,
+                        emailByUser.get(p.getUserId()),
+                        p.getBatchId(),
+                        p.getPlacedAt()));
+            }
+
+            result.add(new InternshipDemandDto(
+                    job.jobId(),
+                    job.title(),
+                    job.companyId(),
+                    job.companyName(),
+                    job.preferredBatch(),
+                    job.durationWeeks(),
+                    job.quantity(),
+                    job.deadline(),
+                    pending.size(),
+                    pending,
+                    placed));
+        }
+        return result;
+    }
+
+    @Transactional
+    public PlacementResponse placeIntern(PlaceInternRequest request, UUID actorId) {
+        if (request == null || request.jobId() == null || request.userId() == null
+                || !StringUtils.hasText(request.batchId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Thiếu thông tin jobId, userId hoặc batchId");
+        }
+        String batchId = request.batchId().trim();
+
+        Recruitment recruitment = recruitmentRepository
+                .findByJobIdAndUserIdAndStatus(request.jobId(), request.userId(), RecruitmentStatus.HIRED)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Ứng viên chưa có đơn HIRED cho tin tuyển dụng này"));
+
+        if (placementRepository.existsByJobIdAndUserIdAndStatus(
+                request.jobId(), request.userId(), InternshipPlacement.Status.PLACED)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Ứng viên đã được ghép vào đợt thực tập cho tin tuyển dụng này");
+        }
+
+        String lmsUserId = resolveLmsUserId(request.userId(), recruitment.getCandidate_email());
+        // Call mock lms-pm BEFORE saving; throws ApiException on failure so DB is not modified
+        pmBatchClient.addBatchMember(batchId, lmsUserId);
+
+        InternshipPlacement placement = new InternshipPlacement();
+        placement.setJobId(request.jobId());
+        placement.setUserId(request.userId());
+        placement.setApplicationId(recruitment.getId());
+        placement.setBatchId(batchId);
+        placement.setStatus(InternshipPlacement.Status.PLACED);
+        placement.setPlacedBy(actorId);
+        placement.setPlacedAt(Instant.now());
+        InternshipPlacement saved = placementRepository.save(placement);
+
+        return PlacementResponse.from(saved, lmsUserId);
+    }
+
+    @Transactional
+    public PlacementResponse cancelPlacement(UUID placementId, UUID actorId) {
+        InternshipPlacement placement = placementRepository.findById(placementId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bản ghi ghép thực tập"));
+        if (placement.getStatus() == InternshipPlacement.Status.CANCELLED) {
+            return PlacementResponse.from(placement, null);
+        }
+        placement.setStatus(InternshipPlacement.Status.CANCELLED);
+        placement.setCancelledBy(actorId);
+        placement.setCancelledAt(Instant.now());
+        InternshipPlacement saved = placementRepository.save(placement);
+        return PlacementResponse.from(saved, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PlacementHistoryItem> getPlacementHistory() {
+        List<InternshipPlacement> all = placementRepository.findAllByOrderByPlacedAtDesc();
+        if (all.isEmpty()) {
+            return List.of();
+        }
+
+        Map<UUID, JobDemandItem> jobsById = new HashMap<>();
+        try {
+            for (JobDemandItem j : fetchApprovedInternshipDemands()) {
+                jobsById.put(j.jobId(), j);
+            }
+        } catch (Exception ex) {
+            log.warn("Could not enrich placement history with job titles: {}", ex.getMessage());
+        }
+
+        List<UUID> appIds = all.stream().map(InternshipPlacement::getApplicationId).filter(Objects::nonNull).toList();
+        Map<UUID, Recruitment> recruitmentById = new HashMap<>();
+        if (!appIds.isEmpty()) {
+            for (Recruitment r : recruitmentRepository.findAllById(appIds)) {
+                recruitmentById.put(r.getId(), r);
+            }
+        }
+
+        Set<UUID> userIds = new HashSet<>();
+        for (InternshipPlacement p : all) {
+            if (p.getUserId() != null) userIds.add(p.getUserId());
+            if (p.getPlacedBy() != null) userIds.add(p.getPlacedBy());
+            if (p.getCancelledBy() != null) userIds.add(p.getCancelledBy());
+        }
+        Map<UUID, String> userNames = userIds.isEmpty() ? Map.of() : userClient.getUserNamesByIds(userIds);
+
+        List<PlacementHistoryItem> result = new ArrayList<>();
+        for (InternshipPlacement p : all) {
+            Recruitment r = recruitmentById.get(p.getApplicationId());
+            String email = r != null ? r.getCandidate_email() : null;
+            String candidateName = resolveDisplayName(userNames.get(p.getUserId()), email, "Ứng viên");
+            String placedByName = resolveDisplayName(userNames.get(p.getPlacedBy()), null, "Cán bộ");
+            String cancelledByName = p.getCancelledBy() != null
+                    ? resolveDisplayName(userNames.get(p.getCancelledBy()), null, "Cán bộ")
+                    : null;
+            JobDemandItem job = jobsById.get(p.getJobId());
+            result.add(new PlacementHistoryItem(
+                    p.getId(),
+                    p.getJobId(),
+                    job != null ? job.title() : "Tin tuyển dụng",
+                    job != null ? job.companyName() : "Doanh nghiệp",
+                    p.getUserId(),
+                    candidateName,
+                    email,
+                    p.getApplicationId(),
+                    p.getBatchId(),
+                    p.getStatus().name(),
+                    p.getPlacedBy(),
+                    placedByName,
+                    p.getPlacedAt(),
+                    p.getCancelledBy(),
+                    cancelledByName,
+                    p.getCancelledAt()));
+        }
+        return result;
+    }
+
+    private static String resolveDisplayName(String fetchedName, String fallbackEmail, String defaultLabel) {
+        if (StringUtils.hasText(fetchedName) && !"Không có tên".equalsIgnoreCase(fetchedName.trim())) {
+            return fetchedName;
+        }
+        if (StringUtils.hasText(fallbackEmail)) {
+            return fallbackEmail;
+        }
+        return defaultLabel;
+    }
+
+    @Transactional(readOnly = true)
+    public List<CompanyInternDto> getCompanyInterns(UUID companyId) {
+        if (companyId == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Tài khoản HR chưa gắn doanh nghiệp");
+        }
+        List<InternshipPlacement> allPlaced = placementRepository.findByStatusOrderByPlacedAtDesc(
+                InternshipPlacement.Status.PLACED);
+        if (allPlaced.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> appIds = allPlaced.stream().map(InternshipPlacement::getApplicationId).toList();
+        List<Recruitment> companyRecruitments = recruitmentRepository.findByCompanyIdAndIdIn(companyId, appIds);
+        if (companyRecruitments.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, Recruitment> recruitmentById = companyRecruitments.stream()
+                .collect(Collectors.toMap(Recruitment::getId, r -> r));
+
+        List<InternshipPlacement> companyPlacements = allPlaced.stream()
+                .filter(p -> recruitmentById.containsKey(p.getApplicationId()))
+                .toList();
+
+        Set<UUID> userIds = companyPlacements.stream().map(InternshipPlacement::getUserId).collect(Collectors.toSet());
+        Map<UUID, String> userNames = userClient.getUserNamesByIds(userIds);
+
+        List<CompanyInternDto> result = new ArrayList<>();
+        for (InternshipPlacement p : companyPlacements) {
+            Recruitment r = recruitmentById.get(p.getApplicationId());
+            String fetchedName = userNames.get(p.getUserId());
+            String internName = (StringUtils.hasText(fetchedName) && !"Không có tên".equalsIgnoreCase(fetchedName.trim()))
+                    ? fetchedName
+                    : (r != null && StringUtils.hasText(r.getCandidate_email()) ? r.getCandidate_email() : "Thực tập sinh");
+            ProgressSnapshot progress = fetchInternProgress(p.getUserId(), p.getBatchId());
+            result.add(new CompanyInternDto(
+                    p.getId(),
+                    p.getUserId(),
+                    p.getJobId(),
+                    internName,
+                    r != null ? r.getCandidate_email() : null,
+                    p.getBatchId(),
+                    progress.batchName(),
+                    progress.mentorEmail(),
+                    progress.acceptedTasksCount(),
+                    progress.finalScore(),
+                    progress.statusLabel(),
+                    p.getPlacedAt()));
+        }
+        return result;
+    }
+
+    private ProgressSnapshot fetchInternProgress(UUID userId, String batchId) {
+        try {
+            JsonNode envelope = profileRestClient.get()
+                    .uri("/api/v1/profiles/{userId}/internships", userId)
+                    .header("X-User-Id", userId.toString())
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (envelope != null && envelope.has("data") && envelope.get("data").isArray()) {
+                JsonNode chosen = null;
+                for (JsonNode item : envelope.get("data")) {
+                    if (chosen == null) {
+                        chosen = item;
+                    }
+                    if (batchId != null && batchId.equalsIgnoreCase(item.path("batch_id").asText(""))) {
+                        chosen = item;
+                        break;
+                    }
+                }
+                if (chosen != null) {
+                    String batchName = chosen.path("batch_name").asText(batchId);
+                    String mentorEmail = chosen.path("mentor_email").isNull() ? null : chosen.path("mentor_email").asText(null);
+                    int taskCount = chosen.path("tasks").isArray() ? chosen.path("tasks").size() : 0;
+                    BigDecimal finalScore = chosen.path("final_score").isNumber()
+                            ? chosen.path("final_score").decimalValue() : null;
+                    String statusLabel = finalScore != null ? "Đã có điểm" : "Đang thực tập";
+                    return new ProgressSnapshot(batchName, mentorEmail, taskCount, finalScore, statusLabel);
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Could not fetch TT-01 progress for userId={}: {}", userId, ex.getMessage());
+        }
+        return new ProgressSnapshot(batchId, null, 0, null, "Đang thực tập");
+    }
+
+    private List<JobDemandItem> fetchApprovedInternshipDemands() {
+        try {
+            var spec = jobRestClient.get().uri("/api/v1/jobs/internal/internship-demands");
+            if (StringUtils.hasText(internalServiceToken)) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            JobDemandEnvelope envelope = spec.retrieve().body(JobDemandEnvelope.class);
+            return envelope != null && envelope.data() != null ? envelope.data() : List.of();
+        } catch (Exception ex) {
+            log.error("Failed to fetch approved internship demands from job-service: {}", ex.getMessage());
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Không thể tải danh sách nhu cầu thực tập từ job-service");
+        }
+    }
+
+    static String resolveLmsUserId(UUID userId, String email) {
+        if (userId != null && KNOWN_UUID_TO_STUDENT.containsKey(userId.toString())) {
+            return KNOWN_UUID_TO_STUDENT.get(userId.toString());
+        }
+        if (StringUtils.hasText(email) && email.contains("@")) {
+            String prefix = email.split("@")[0].toLowerCase(Locale.ROOT);
+            if (prefix.startsWith("candidate")) {
+                try {
+                    int num = Integer.parseInt(prefix.replace("candidate", ""));
+                    return String.format("std-%03d", num);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return userId != null ? userId.toString() : "";
+    }
+
+    private record ProgressSnapshot(
+            String batchName,
+            String mentorEmail,
+            int acceptedTasksCount,
+            BigDecimal finalScore,
+            String statusLabel) {
+    }
+
+    private record JobDemandItem(
+            UUID jobId,
+            String title,
+            UUID companyId,
+            String companyName,
+            String preferredBatch,
+            Integer durationWeeks,
+            Integer quantity,
+            LocalDate deadline) {
+    }
+
+    private record JobDemandEnvelope(Boolean success, List<JobDemandItem> data) {
+    }
+
+    public record PlaceInternRequest(UUID jobId, UUID userId, String batchId) {
+    }
+
+    public record HiredCandidateItem(
+            UUID applicationId,
+            UUID userId,
+            String candidateName,
+            String candidateEmail,
+            java.time.LocalDateTime hiredAt) {
+    }
+
+    public record PlacedCandidateItem(
+            UUID placementId,
+            UUID applicationId,
+            UUID userId,
+            String candidateName,
+            String candidateEmail,
+            String batchId,
+            Instant placedAt) {
+    }
+
+    public record InternshipDemandDto(
+            UUID jobId,
+            String title,
+            UUID companyId,
+            String companyName,
+            String preferredBatch,
+            Integer durationWeeks,
+            Integer quantity,
+            LocalDate deadline,
+            int hiredPendingCount,
+            List<HiredCandidateItem> hiredCandidates,
+            List<PlacedCandidateItem> placedCandidates) {
+    }
+
+    public record PlacementResponse(
+            UUID id,
+            UUID jobId,
+            UUID userId,
+            UUID applicationId,
+            String batchId,
+            String lmsUserId,
+            String status,
+            Instant placedAt,
+            Instant cancelledAt) {
+        static PlacementResponse from(InternshipPlacement p, String lmsUserId) {
+            return new PlacementResponse(
+                    p.getId(),
+                    p.getJobId(),
+                    p.getUserId(),
+                    p.getApplicationId(),
+                    p.getBatchId(),
+                    lmsUserId,
+                    p.getStatus().name(),
+                    p.getPlacedAt(),
+                    p.getCancelledAt());
+        }
+    }
+
+    public record CompanyInternDto(
+            UUID placementId,
+            UUID userId,
+            UUID jobId,
+            String internName,
+            String candidateEmail,
+            String batchId,
+            String batchName,
+            String mentorEmail,
+            int acceptedTasksCount,
+            BigDecimal finalScore,
+            String status,
+            Instant placedAt) {
+    }
+
+    public record PlacementHistoryItem(
+            UUID id,
+            UUID jobId,
+            String jobTitle,
+            String companyName,
+            UUID userId,
+            String candidateName,
+            String candidateEmail,
+            UUID applicationId,
+            String batchId,
+            String status,
+            UUID placedBy,
+            String placedByName,
+            Instant placedAt,
+            UUID cancelledBy,
+            String cancelledByName,
+            Instant cancelledAt) {
+    }
+}

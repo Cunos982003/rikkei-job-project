@@ -63,6 +63,12 @@ public class Job {
     @Column(nullable = false)
     private LocalDate deadline;
 
+    @Column(name = "preferred_batch", length = 100)
+    private String preferredBatch;
+
+    @Column(name = "duration_weeks")
+    private Integer durationWeeks;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private JobStatus status = JobStatus.DRAFT;
@@ -232,6 +238,22 @@ public class Job {
 
     public void setDeadline(LocalDate deadline) {
         this.deadline = deadline;
+    }
+
+    public String getPreferredBatch() {
+        return preferredBatch;
+    }
+
+    public void setPreferredBatch(String preferredBatch) {
+        this.preferredBatch = preferredBatch;
+    }
+
+    public Integer getDurationWeeks() {
+        return durationWeeks;
+    }
+
+    public void setDurationWeeks(Integer durationWeeks) {
+        this.durationWeeks = durationWeeks;
     }
 
     public JobStatus getStatus() {

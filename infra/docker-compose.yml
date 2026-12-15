@@ -251,6 +251,9 @@ services:
       AI_CAREER_SERVICE_URL: http://ai-career-service:8090
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
+      MOCK_SERVER_URL: http://mock-api:9000
+      MEET_SERVICE_URL: http://mock-api:9000
+      LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: 1025
       SPRING_MAIL_USERNAME: ""
@@ -452,6 +455,7 @@ services:
     profiles: [ "app" ]
     environment:
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
+      SPRING_MAIL_HOST: mailpit
       NGINX_ENVSUBST_FILTER: LMS_SERVICE_KEY
     depends_on:
       - api-gateway
