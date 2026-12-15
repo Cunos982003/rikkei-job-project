@@ -4,7 +4,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
-import { UserCircle, ChevronDown, Loader2, Save, Lock, CheckCircle2, ArrowLeft, Award, Sparkles } from 'lucide-react';
+import {
+    UserCircle,
+    ChevronDown,
+    Loader2,
+    Save,
+    Lock,
+    CheckCircle2,
+    ArrowLeft,
+    Award,
+    Sparkles,
+    Plus,
+    Trash2,
+    X,
+} from 'lucide-react';
 import {
     evaluationApi,
     type EvaluationDetailResponse,
@@ -13,6 +26,7 @@ import {
 } from '../../api/endpoints/evaluation.api';
 import { candidateKeys } from '../../api/queryKeys';
 import {
+    EVALUATION_CATEGORY_ORDER,
     FIVE_SCALE_LABELS,
     FIVE_SCALE_LEVELS,
     computeWeightedAverage,
@@ -54,6 +68,19 @@ export default function MentorEvaluationFormPage() {
     const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
     const [isDirty, setIsDirty] = useState(false);
     const hydratedEvalIdRef = useRef<string | null>(null);
+
+    // Template & criterion creation state (Mentor can create/extend templates inline)
+    const [showCreateTemplate, setShowCreateTemplate] = useState(false);
+    const [newTemplateName, setNewTemplateName] = useState('');
+    const [newTemplatePosition, setNewTemplatePosition] = useState('');
+    const [newTemplateDescription, setNewTemplateDescription] = useState('');
+
+    const [showAddCriterion, setShowAddCriterion] = useState(false);
+    const [criterionSkillId, setCriterionSkillId] = useState('');
+    const [criterionCustomName, setCriterionCustomName] = useState('');
+    const [criterionCategory, setCriterionCategory] = useState<string>(EVALUATION_CATEGORY_ORDER[2]);
+    const [criterionWeight, setCriterionWeight] = useState<string>('20');
+    const [criterionDescription, setCriterionDescription] = useState('');
 
     // 1. Load existing evaluation when editing/viewing by UUID
     const {
@@ -120,26 +147,34 @@ export default function MentorEvaluationFormPage() {
         queryFn: () => evaluationApi.getTemplates(undefined, activeContext),
     });
 
+    const { data: skillCatalog = [] } = useQuery({
+        queryKey: ['skill-catalog'],
+        queryFn: () => evaluationApi.getSkillCatalog(),
+        enabled: !isSubmitted,
+    });
+
     const activeTemplate = useMemo(() => {
-        const targetId = existingEvaluation?.templateId || selectedTemplateId || selectedTask?.templateId || queryTemplateId;
+        const targetId = selectedTemplateId || existingEvaluation?.templateId || selectedTask?.templateId || queryTemplateId;
         if (targetId) {
             const matched = templates.find((t) => t.id === targetId);
             if (matched) return matched;
         }
-        if (templates.length > 1 && activeContext === 'INTERNSHIP') {
+        const populated = templates.filter((t) => t.criteria.length > 0);
+        const candidates = populated.length > 0 ? populated : templates;
+        if (candidates.length > 1 && activeContext === 'INTERNSHIP') {
             const hint = `${selectedTask?.topicOrPosition || ''} ${queryLabel}`.toLowerCase();
             if (/frontend|mobile|react|flutter|ui|ux|ios|android/.test(hint)) {
-                const feMatch = templates.find((t) => /frontend|mobile/i.test(t.name));
+                const feMatch = candidates.find((t) => /frontend|mobile/i.test(t.name));
                 if (feMatch) return feMatch;
             } else if (/java|spring|backend/.test(hint)) {
-                const javaMatch = templates.find((t) => /java/i.test(t.name));
+                const javaMatch = candidates.find((t) => /java/i.test(t.name));
                 if (javaMatch) return javaMatch;
             }
-            const specMatch = templates.find((t) => /4 nhóm năng lực|ioc/i.test(t.name));
+            const specMatch = candidates.find((t) => /4 nhóm năng lực|ioc/i.test(t.name));
             if (specMatch) return specMatch;
         }
-        return templates[0];
-    }, [existingEvaluation, selectedTemplateId, selectedTask, queryTemplateId, templates, activeContext, queryLabel]);
+        return candidates[0] ?? templates[0];
+    }, [selectedTemplateId, existingEvaluation, selectedTask, queryTemplateId, templates, activeContext, queryLabel]);
 
     // 4. Load live candidate summary (skills & accepted internship tasks)
     const { data: candidateSummary, isLoading: summaryLoading } = useQuery({
@@ -255,11 +290,105 @@ export default function MentorEvaluationFormPage() {
         },
     });
 
+    const createTemplateMutation = useMutation({
+        mutationFn: () =>
+            evaluationApi.createEvaluationTemplate({
+                name: newTemplateName.trim(),
+                description: newTemplateDescription.trim() || undefined,
+                position: newTemplatePosition.trim() || undefined,
+                context: activeContext,
+            }),
+        onSuccess: async (created) => {
+            await queryClient.invalidateQueries({ queryKey: ['evaluation-templates'] });
+            setSelectedTemplateId(created.id);
+            setScores({});
+            setComments({});
+            setNewTemplateName('');
+            setNewTemplatePosition('');
+            setNewTemplateDescription('');
+            setShowCreateTemplate(false);
+            setShowAddCriterion(true);
+            if (isExistingId && routeId && !isSubmitted) {
+                saveDraftMutation.mutate({
+                    templateId: created.id,
+                    periodLabel: periodLabel.trim() || undefined,
+                    overallComment,
+                    scores: [],
+                });
+            } else {
+                setIsDirty(true);
+            }
+            toast.success(`Đã tạo mẫu "${created.name}". Hãy thêm tiêu chí chấm điểm bên dưới.`);
+        },
+        onError: (error: unknown) => {
+            const err = error as { response?: { data?: { message?: string } }; message?: string };
+            toast.error(err?.response?.data?.message || err?.message || 'Không thể tạo mẫu khung đánh giá');
+        },
+    });
+
+    const addCriterionMutation = useMutation({
+        mutationFn: () => {
+            if (!activeTemplate?.id) {
+                throw new Error('Chưa chọn mẫu khung đánh giá');
+            }
+            const weightNum = Number(criterionWeight);
+            return evaluationApi.addTemplateCriterion(activeTemplate.id, {
+                skillId: criterionSkillId || undefined,
+                skillName: criterionSkillId ? undefined : criterionCustomName.trim(),
+                category: criterionCategory,
+                description: criterionDescription.trim() || undefined,
+                weight: Number.isFinite(weightNum) && weightNum > 0 ? Math.min(100, weightNum) : 20,
+                minScore: 0,
+                required: true,
+            });
+        },
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({ queryKey: ['evaluation-templates'] });
+            await queryClient.invalidateQueries({ queryKey: ['skill-catalog'] });
+            setCriterionSkillId('');
+            setCriterionCustomName('');
+            setCriterionDescription('');
+            toast.success('Đã thêm tiêu chí vào mẫu đánh giá');
+        },
+        onError: (error: unknown) => {
+            const err = error as { response?: { data?: { message?: string } }; message?: string };
+            toast.error(err?.response?.data?.message || err?.message || 'Không thể thêm tiêu chí');
+        },
+    });
+
+    const deleteCriterionMutation = useMutation({
+        mutationFn: (criterionId: string) => {
+            if (!activeTemplate?.id) {
+                throw new Error('Chưa chọn mẫu khung đánh giá');
+            }
+            return evaluationApi.deleteTemplateCriterion(activeTemplate.id, criterionId);
+        },
+        onSuccess: async (_, criterionId) => {
+            await queryClient.invalidateQueries({ queryKey: ['evaluation-templates'] });
+            setScores((prev) => {
+                const next = { ...prev };
+                delete next[criterionId];
+                return next;
+            });
+            setComments((prev) => {
+                const next = { ...prev };
+                delete next[criterionId];
+                return next;
+            });
+            toast.success('Đã xóa tiêu chí khỏi mẫu');
+        },
+        onError: (error: unknown) => {
+            const err = error as { response?: { data?: { message?: string } }; message?: string };
+            toast.error(err?.response?.data?.message || err?.message || 'Không thể xóa tiêu chí');
+        },
+    });
+
     const handleSaveDraft = useCallback(() => {
         if (!isDirty || isSubmitted || saveDraftMutation.isPending || !activeUserId || !activeTemplate?.id) {
             return;
         }
         saveDraftMutation.mutate({
+            templateId: activeTemplate.id,
             periodLabel: periodLabel.trim() || undefined,
             overallComment,
             scores: buildScoreInputs(),
@@ -340,6 +469,7 @@ export default function MentorEvaluationFormPage() {
         }
 
         const payload: UpdateEvaluationRequest = {
+            templateId: activeTemplate?.id,
             periodLabel: periodLabel.trim() || undefined,
             overallComment,
             scores: buildScoreInputs(),
@@ -577,34 +707,253 @@ export default function MentorEvaluationFormPage() {
                         )}
                     </div>
 
-                    {/* Chọn khung đánh giá (khi còn DRAFT hoặc tạo mới) */}
-                    {templates.length > 0 && (
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface p-4 rounded-xl border border-border">
-                            <div>
+                    {/* Chọn / Quản lý khung đánh giá (khi còn DRAFT hoặc tạo mới) */}
+                    <div className="bg-surface p-4 rounded-xl border border-border space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0">
                                 <p className="text-sm font-semibold text-foreground">Mẫu khung đánh giá</p>
-                                <p className="text-xs text-muted">
+                                <p className="text-xs text-muted truncate">
                                     {activeTemplate?.description || 'Khung tiêu chí kỹ năng theo vị trí / bối cảnh'}
                                 </p>
                             </div>
-                            <select
-                                value={activeTemplate?.id || ''}
-                                disabled={isExistingId || isSubmitted}
-                                onChange={(e) => {
-                                    setSelectedTemplateId(e.target.value);
-                                    setScores({});
-                                    setComments({});
-                                    setIsDirty(true);
-                                }}
-                                className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-60"
-                            >
-                                {templates.map((tpl) => (
-                                    <option key={tpl.id} value={tpl.id}>
-                                        {tpl.name} ({tpl.context})
-                                    </option>
-                                ))}
-                            </select>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <select
+                                    value={activeTemplate?.id || ''}
+                                    disabled={isSubmitted || templates.length === 0}
+                                    onChange={(e) => {
+                                        const nextId = e.target.value;
+                                        if (!nextId || nextId === activeTemplate?.id) return;
+                                        if (
+                                            Object.keys(scores).length > 0 &&
+                                            !window.confirm('Đổi mẫu khung đánh giá sẽ làm mới điểm của các tiêu chí đã nhập trên bản nháp này. Tiếp tục?')
+                                        ) {
+                                            return;
+                                        }
+                                        setSelectedTemplateId(nextId);
+                                        setScores({});
+                                        setComments({});
+                                        if (isExistingId && routeId && !isSubmitted) {
+                                            saveDraftMutation.mutate({
+                                                templateId: nextId,
+                                                periodLabel: periodLabel.trim() || undefined,
+                                                overallComment,
+                                                scores: [],
+                                            });
+                                        } else {
+                                            setIsDirty(true);
+                                        }
+                                    }}
+                                    className="max-w-full sm:max-w-[320px] rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-60"
+                                >
+                                    {templates.length === 0 ? (
+                                        <option value="">Chưa có mẫu khung đánh giá</option>
+                                    ) : (
+                                        templates.map((tpl) => (
+                                            <option key={tpl.id} value={tpl.id}>
+                                                {tpl.name} ({tpl.context}) — {tpl.criteria.length} tiêu chí
+                                            </option>
+                                        ))
+                                    )}
+                                </select>
+                                {!isSubmitted && (
+                                    <>
+                                        {activeTemplate && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={showAddCriterion ? 'primary' : 'outline'}
+                                                onClick={() => {
+                                                    setShowAddCriterion((v) => !v);
+                                                    setShowCreateTemplate(false);
+                                                }}
+                                            >
+                                                <Plus className="w-3.5 h-3.5 mr-1" />
+                                                Thêm tiêu chí
+                                            </Button>
+                                        )}
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant={showCreateTemplate ? 'primary' : 'outline'}
+                                            onClick={() => {
+                                                setShowCreateTemplate((v) => !v);
+                                                setShowAddCriterion(false);
+                                            }}
+                                        >
+                                            <Plus className="w-3.5 h-3.5 mr-1" />
+                                            Tạo mẫu mới
+                                        </Button>
+                                    </>
+                                )}
+                            </div>
                         </div>
-                    )}
+
+                        {!isSubmitted && showCreateTemplate && (
+                            <div className="pt-3 border-t border-border space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <p className="text-xs font-semibold text-foreground">Tạo mẫu khung đánh giá mới ({activeContext})</p>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowCreateTemplate(false)}
+                                        className="text-xs text-muted hover:text-foreground p-1"
+                                        aria-label="Đóng tạo mẫu mới"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <input
+                                        type="text"
+                                        maxLength={200}
+                                        placeholder="Tên mẫu phiếu (VD: Đánh giá Soft Skill IOC)"
+                                        value={newTemplateName}
+                                        onChange={(e) => setNewTemplateName(e.target.value)}
+                                        className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                                    />
+                                    <input
+                                        type="text"
+                                        maxLength={120}
+                                        placeholder="Vị trí áp dụng (tuỳ chọn, VD: Backend / Mobile)"
+                                        value={newTemplatePosition}
+                                        onChange={(e) => setNewTemplatePosition(e.target.value)}
+                                        className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                                    />
+                                </div>
+                                <input
+                                    type="text"
+                                    placeholder="Mô tả ngắn về mẫu khung đánh giá (tuỳ chọn)"
+                                    value={newTemplateDescription}
+                                    onChange={(e) => setNewTemplateDescription(e.target.value)}
+                                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                                />
+                                <div className="flex justify-end gap-2">
+                                    <Button type="button" size="sm" variant="outline" onClick={() => setShowCreateTemplate(false)}>
+                                        Hủy
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="primary"
+                                        disabled={!newTemplateName.trim() || createTemplateMutation.isPending}
+                                        onClick={() => createTemplateMutation.mutate()}
+                                    >
+                                        {createTemplateMutation.isPending ? 'Đang tạo...' : 'Tạo mẫu & chọn'}
+                                    </Button>
+                                </div>
+                            </div>
+                        )}
+
+                        {!isSubmitted && showAddCriterion && activeTemplate && (
+                            <div className="pt-3 border-t border-border space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <p className="text-xs font-semibold text-foreground">
+                                        Thêm tiêu chí vào mẫu: <span className="text-primary">{activeTemplate.name}</span>
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAddCriterion(false)}
+                                        className="text-xs text-muted hover:text-foreground p-1"
+                                        aria-label="Đóng thêm tiêu chí"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <div className="space-y-1">
+                                        <label htmlFor="criterion-skill-select" className="text-[11px] font-medium text-muted block">
+                                            Kỹ năng / Tiêu chí
+                                        </label>
+                                        <select
+                                            id="criterion-skill-select"
+                                            value={criterionSkillId}
+                                            onChange={(e) => setCriterionSkillId(e.target.value)}
+                                            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                                        >
+                                            <option value="">+ Nhập tên tiêu chí mới...</option>
+                                            {skillCatalog.map((sk) => (
+                                                <option key={sk.id} value={sk.id}>
+                                                    {sk.name} ({sk.group})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    <div className="space-y-1">
+                                        <label htmlFor="criterion-category-select" className="text-[11px] font-medium text-muted block">
+                                            Nhóm tiêu chí
+                                        </label>
+                                        <select
+                                            id="criterion-category-select"
+                                            value={criterionCategory}
+                                            onChange={(e) => setCriterionCategory(e.target.value)}
+                                            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                                        >
+                                            {EVALUATION_CATEGORY_ORDER.map((cat) => (
+                                                <option key={cat} value={cat}>
+                                                    {cat}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                {!criterionSkillId && (
+                                    <input
+                                        type="text"
+                                        maxLength={100}
+                                        placeholder="Nhập tên tiêu chí mới (VD: Giao tiếp, Tư duy phản biện, Thuyết trình...)"
+                                        value={criterionCustomName}
+                                        onChange={(e) => setCriterionCustomName(e.target.value)}
+                                        className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                                    />
+                                )}
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                    <div className="sm:col-span-2">
+                                        <input
+                                            type="text"
+                                            placeholder="Mô tả chi tiết tiêu chí (tuỳ chọn)"
+                                            value={criterionDescription}
+                                            onChange={(e) => setCriterionDescription(e.target.value)}
+                                            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                                        />
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={100}
+                                            aria-label="Trọng số (%)"
+                                            placeholder="Trọng số"
+                                            value={criterionWeight}
+                                            onChange={(e) => setCriterionWeight(e.target.value)}
+                                            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                                        />
+                                        <span className="text-xs text-muted shrink-0">%</span>
+                                    </div>
+                                </div>
+
+                                <div className="flex justify-end gap-2">
+                                    <Button type="button" size="sm" variant="outline" onClick={() => setShowAddCriterion(false)}>
+                                        Đóng
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="primary"
+                                        disabled={
+                                            (!criterionSkillId && !criterionCustomName.trim()) ||
+                                            addCriterionMutation.isPending
+                                        }
+                                        onClick={() => addCriterionMutation.mutate()}
+                                    >
+                                        {addCriterionMutation.isPending ? 'Đang thêm...' : 'Lưu tiêu chí'}
+                                    </Button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
 
                     {/* Tóm tắt ứng viên thật từ backend */}
                     <Card className="bg-slate-50/70 border-border">
@@ -669,8 +1018,42 @@ export default function MentorEvaluationFormPage() {
                         <div className="py-8 text-center text-sm text-muted">Đang tải tiêu chí đánh giá...</div>
                     ) : !activeTemplate || activeTemplate.criteria.length === 0 ? (
                         <Card>
-                            <CardContent className="py-8 text-center text-sm text-muted">
-                                Mẫu đánh giá chưa có tiêu chí nào.
+                            <CardContent className="py-8 text-center space-y-3">
+                                <p className="text-sm text-muted">
+                                    {activeTemplate
+                                        ? `Mẫu đánh giá "${activeTemplate.name}" chưa có tiêu chí nào.`
+                                        : 'Chưa có mẫu khung đánh giá nào phù hợp.'}
+                                </p>
+                                {!isSubmitted && (
+                                    <div className="flex flex-wrap items-center justify-center gap-2">
+                                        {activeTemplate && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="primary"
+                                                onClick={() => {
+                                                    setShowAddCriterion(true);
+                                                    setShowCreateTemplate(false);
+                                                }}
+                                            >
+                                                <Plus className="w-3.5 h-3.5 mr-1" />
+                                                Thêm tiêu chí vào mẫu này
+                                            </Button>
+                                        )}
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => {
+                                                setShowCreateTemplate(true);
+                                                setShowAddCriterion(false);
+                                            }}
+                                        >
+                                            <Plus className="w-3.5 h-3.5 mr-1" />
+                                            Tạo mẫu mới
+                                        </Button>
+                                    </div>
+                                )}
                             </CardContent>
                         </Card>
                     ) : (
@@ -752,6 +1135,23 @@ export default function MentorEvaluationFormPage() {
                                                             />
                                                             <span className="text-xs font-medium text-muted">/100</span>
                                                         </div>
+
+                                                        {!isSubmitted && (
+                                                            <button
+                                                                type="button"
+                                                                title="Xóa tiêu chí khỏi mẫu"
+                                                                disabled={deleteCriterionMutation.isPending}
+                                                                onClick={() => {
+                                                                    if (window.confirm(`Xóa tiêu chí "${criterion.skillName || 'này'}" khỏi mẫu đánh giá?`)) {
+                                                                        deleteCriterionMutation.mutate(criterion.id);
+                                                                    }
+                                                                }}
+                                                                className="p-1.5 rounded-md text-muted hover:text-rose-600 hover:bg-rose-50 transition-colors disabled:opacity-50"
+                                                                aria-label={`Xóa tiêu chí ${criterion.skillName || 'kỹ năng'}`}
+                                                            >
+                                                                <Trash2 className="w-4 h-4" />
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 </div>
 

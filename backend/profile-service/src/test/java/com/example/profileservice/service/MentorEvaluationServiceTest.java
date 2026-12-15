@@ -1,6 +1,8 @@
 package com.example.profileservice.service;
 
+import com.example.profileservice.client.ProfileNotificationClient;
 import com.example.profileservice.common.domain.Visibility;
+import com.example.profileservice.dto.EvaluationCriteriaDto;
 import com.example.profileservice.dto.EvaluationTemplateDto;
 import com.example.profileservice.dto.MentorEvaluationDto.*;
 import com.example.profileservice.entity.*;
@@ -16,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -41,6 +44,12 @@ class MentorEvaluationServiceTest {
     private SkillEvidenceRepository skillEvidenceRepository;
     @Mock
     private SkillRecomputeService skillRecomputeService;
+    @Mock
+    private SkillRepository skillRepository;
+    @Mock
+    private EvaluationScoreRepository scoreRepository;
+    @Mock
+    private ProfileNotificationClient notificationClient;
 
     @InjectMocks
     private MentorEvaluationService service;
@@ -104,6 +113,10 @@ class MentorEvaluationServiceTest {
                 .build();
 
         template.setCriteria(List.of(criterionJava, criterionSql));
+
+        ReflectionTestUtils.setField(service, "skillRepository", skillRepository);
+        ReflectionTestUtils.setField(service, "scoreRepository", scoreRepository);
+        ReflectionTestUtils.setField(service, "notificationClient", notificationClient);
     }
 
     @Test
@@ -327,5 +340,127 @@ class MentorEvaluationServiceTest {
         assertEquals("Kiến thức chuyên môn", created.scores().get(0).category());
         verify(evaluationRepository, never())
                 .findFirstByMentorIdAndUserIdAndContextAndBatchIdOrderByUpdatedAtDesc(any(), any(), any(), any());
+    }
+
+    @Test
+    void updateEvaluation_shouldAllowSwitchingTemplateWhileDraftAndClearOldScores() {
+        UUID evalId = UUID.randomUUID();
+        UUID nextTemplateId = UUID.randomUUID();
+        EvaluationTemplate nextTemplate = EvaluationTemplate.builder()
+                .id(nextTemplateId)
+                .name("Soft Skill – Thực tập")
+                .context("INTERNSHIP")
+                .active(true)
+                .criteria(new ArrayList<>())
+                .build();
+
+        Evaluation draft = Evaluation.builder()
+                .id(evalId)
+                .template(template)
+                .userId(candidateId)
+                .mentorId(mentor1Id)
+                .context("INTERNSHIP")
+                .status(Evaluation.STATUS_DRAFT)
+                .scores(new ArrayList<>(List.of(
+                        EvaluationScore.builder()
+                                .id(new EvaluationScoreId(evalId, criterionJavaId))
+                                .criterion(criterionJava)
+                                .score((short) 80)
+                                .build()
+                )))
+                .build();
+
+        when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(draft));
+        when(templateRepository.findWithCriteriaById(nextTemplateId)).thenReturn(Optional.of(nextTemplate));
+        when(evaluationRepository.saveAndFlush(any(Evaluation.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(evaluationRepository.save(any(Evaluation.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        EvaluationDetailResponse updated = service.updateEvaluation(
+                mentor1Id,
+                evalId,
+                new UpdateEvaluationRequest(nextTemplateId, "Chuyển sang mẫu mềm", List.of(), "Đánh giá giữa kỳ")
+        );
+
+        assertEquals(nextTemplateId, updated.templateId());
+        assertEquals("Soft Skill – Thực tập", updated.templateName());
+        assertTrue(updated.scores().isEmpty());
+        verify(evaluationRepository).saveAndFlush(draft);
+    }
+
+    @Test
+    void submitEvaluation_shouldSendInAppNotificationToCandidate() {
+        UUID evalId = UUID.randomUUID();
+        template.setCriteria(new ArrayList<>(List.of(criterionJava)));
+        Evaluation draft = Evaluation.builder()
+                .id(evalId)
+                .template(template)
+                .userId(candidateId)
+                .mentorId(mentor1Id)
+                .context("INTERNSHIP")
+                .periodLabel("Đánh giá cuối kỳ")
+                .status(Evaluation.STATUS_DRAFT)
+                .scores(new ArrayList<>(List.of(
+                        EvaluationScore.builder()
+                                .id(new EvaluationScoreId(evalId, criterionJavaId))
+                                .criterion(criterionJava)
+                                .score((short) 90)
+                                .build()
+                )))
+                .build();
+
+        when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(draft));
+        when(templateRepository.findWithCriteriaById(templateId)).thenReturn(Optional.of(template));
+        when(evaluationRepository.save(any(Evaluation.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(skillEvidenceRepository.findByUserIdAndSkillIdAndSourceAndSourceRef(any(), any(), any(), any()))
+                .thenReturn(Optional.empty());
+        when(skillEvidenceRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        EvaluationDetailResponse submitted = service.submitEvaluation(mentor1Id, evalId);
+
+        assertEquals(Evaluation.STATUS_SUBMITTED, submitted.status());
+        verify(notificationClient).sendMentorEvaluationSubmitted(
+                eq(candidateId),
+                eq(evalId),
+                any(),
+                eq("Java Backend – Thực tập"),
+                eq("Đánh giá cuối kỳ"),
+                eq(90.0),
+                eq("INTERNSHIP")
+        );
+    }
+
+    @Test
+    void addCriterionToTemplate_shouldCreateCustomSkillAndCriterionWhenNameProvided() {
+        EvaluationTemplate emptyTemplate = EvaluationTemplate.builder()
+                .id(templateId)
+                .name("Mẫu phiếu đánh giá Soft Skill")
+                .context("INTERNSHIP")
+                .active(true)
+                .criteria(new ArrayList<>())
+                .build();
+        when(templateRepository.findWithCriteriaById(templateId)).thenReturn(Optional.of(emptyTemplate));
+        when(skillRepository.findByActiveTrue()).thenReturn(List.of(javaSkill));
+        when(skillRepository.existsByCode(any())).thenReturn(false);
+        when(skillRepository.save(any(Skill.class))).thenAnswer(inv -> {
+            Skill s = inv.getArgument(0);
+            s.setId(UUID.randomUUID());
+            return s;
+        });
+        when(criteriaRepository.existsByTemplateIdAndSkillId(eq(templateId), any())).thenReturn(false);
+        when(criteriaRepository.save(any(EvaluationCriteria.class))).thenAnswer(inv -> {
+            EvaluationCriteria c = inv.getArgument(0);
+            c.setId(UUID.randomUUID());
+            return c;
+        });
+
+        EvaluationCriteriaDto created = service.addCriterionToTemplate(
+                mentor1Id,
+                templateId,
+                new AddCriterionRequest(null, "Giao tiếp & Thuyết trình", "Kỹ năng mềm", "Trình bày rõ ràng", BigDecimal.valueOf(25), (short) 0, true)
+        );
+
+        assertEquals("Giao tiếp & Thuyết trình", created.skillName());
+        assertEquals("Kỹ năng mềm", created.category());
+        assertEquals(BigDecimal.valueOf(25), created.weight());
     }
 }
