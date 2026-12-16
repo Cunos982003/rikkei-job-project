@@ -92,15 +92,21 @@ export function JobSkillPicker({
     return selectedSkills.filter((s) => s.required).length;
   }, [selectedSkills]);
 
-  // Thêm kỹ năng
-  const handleAddSkill = (skill: SkillItem) => {
+  // Thêm hoặc bỏ chọn kỹ năng từ danh mục chuẩn
+  const handleToggleCatalogSkill = (skill: SkillItem) => {
     if (readOnly) return;
-    const skillIdStr = String(skill.id);
-    if (selectedSkillIds.has(skillIdStr.toLowerCase())) return;
+    const skillIdStr = String(skill.id).toLowerCase();
+    const existingIndex = selectedSkills.findIndex(
+      (s) => String(s.skillId).toLowerCase() === skillIdStr
+    );
+    if (existingIndex >= 0) {
+      handleRemoveSkill(existingIndex);
+      return;
+    }
 
-    const canonicalCode = toCanonicalSkillCode(skill.name, skill.code || skillIdStr);
+    const canonicalCode = toCanonicalSkillCode(skill.name, skill.code || String(skill.id));
     const newItem: SelectedSkillItem = {
-      skillId: skillIdStr,
+      skillId: String(skill.id),
       skillCode: canonicalCode,
       skillName: skill.name,
       required: true, // Mặc định bắt buộc
@@ -343,13 +349,15 @@ export function JobSkillPicker({
                     <button
                       key={skill.id}
                       type="button"
-                      disabled={isAdded}
-                      onClick={() => handleAddSkill(skill)}
+                      disabled={readOnly}
+                      onClick={() => handleToggleCatalogSkill(skill)}
+                      title={isAdded ? "Bấm để bỏ chọn kỹ năng" : "Bấm để thêm kỹ năng"}
                       className={cn(
                         "flex items-center justify-between p-2.5 rounded-lg border text-left transition-all",
                         isAdded
-                          ? "bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-60"
-                          : "bg-surface border-border hover:border-primary/50 hover:bg-slate-50 text-foreground cursor-pointer"
+                          ? "bg-emerald-500/10 border-emerald-500/40 text-foreground hover:border-rose-400/60 cursor-pointer"
+                          : "bg-surface border-border hover:border-primary/50 hover:bg-slate-50 text-foreground cursor-pointer",
+                        readOnly && "cursor-not-allowed opacity-60"
                       )}
                     >
                       <div className="truncate pr-2">

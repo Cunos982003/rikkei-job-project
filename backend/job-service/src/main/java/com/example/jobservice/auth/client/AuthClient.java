@@ -18,5 +18,9 @@ public interface AuthClient {
     List<AuthHrAccount> listHrAccounts(UUID companyId);
 
     Map<UUID, Long> countHrAccounts(Collection<UUID> companyIds);
+
+    default List<UUID> listReviewerUserIds() {
+        return java.util.Collections.emptyList();
+    }
 }
 

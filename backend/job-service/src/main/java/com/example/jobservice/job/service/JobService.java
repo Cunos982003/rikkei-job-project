@@ -10,6 +10,7 @@ import com.example.jobservice.common.exception.ResourceNotFoundException;
 import com.example.jobservice.company.domain.*;
 import com.example.jobservice.company.dto.PageResponse;
 import com.example.jobservice.company.dto.PaginationMeta;
+import com.example.jobservice.invitation.client.NotificationClient;
 import com.example.jobservice.job.catalog.CatalogSkill;
 import com.example.jobservice.job.catalog.SkillCatalogClient;
 import com.example.jobservice.job.domain.*;
@@ -25,6 +26,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -33,6 +36,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 @Transactional
@@ -51,6 +55,12 @@ public class JobService {
     private MatchScoreRepository matchScoreRepository;
     private JobViewService jobViewService;
     private com.example.jobservice.job.metrics.JobLifecycleMetrics jobLifecycleMetrics;
+    private NotificationClient notificationClient;
+
+    @Autowired(required = false)
+    public void setNotificationClient(NotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
 
     @Autowired(required = false)
     public void setJobLifecycleMetrics(com.example.jobservice.job.metrics.JobLifecycleMetrics jobLifecycleMetrics) {
@@ -233,6 +243,10 @@ public class JobService {
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
 
+        if (previousStatus != saved.getStatus() && saved.getStatus() == JobStatus.PENDING) {
+            notifyReviewersPendingJob(saved, company.getName());
+        }
+
         List<JobSkillResponse> skillResponses;
         if (request.skills() != null) {
             jobSkillRepository.deleteByJobId(saved.getId());
@@ -290,6 +304,10 @@ public class JobService {
             job.setRejectedReason(null);
             job = jobRepository.save(job);
             recordStatusTransition(previousStatus, JobStatus.PENDING, 1);
+            String companyName = companyRepository.findById(companyId)
+                    .map(Company::getName)
+                    .orElse("");
+            notifyReviewersPendingJob(job, companyName);
         }
 
         if (matchScoreRepository != null) {
@@ -336,6 +354,8 @@ public class JobService {
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
 
+        notifyReviewersPendingJob(saved, company.getName());
+
         List<JobSkillResponse> skillResponses = jobSkills.stream()
                 .map(s -> new JobSkillResponse(
                         s.getSkillId(),
@@ -346,6 +366,46 @@ public class JobService {
                 .toList();
 
         return mapToJobResponse(saved, company.getName(), skillResponses, Collections.emptyList());
+    }
+
+    private void notifyReviewersPendingJob(Job job, String companyName) {
+        if (notificationClient == null || authClient == null || job == null) {
+            return;
+        }
+        UUID jobId = job.getId();
+        String jobTitle = job.getTitle();
+        String safeCompanyName = companyName != null ? companyName : "";
+        Runnable dispatchTask = () -> CompletableFuture.runAsync(() -> {
+            try {
+                List<UUID> reviewerIds = authClient.listReviewerUserIds();
+                if (reviewerIds == null || reviewerIds.isEmpty()) {
+                    return;
+                }
+                for (UUID reviewerId : reviewerIds) {
+                    if (reviewerId == null) {
+                        continue;
+                    }
+                    notificationClient.sendJobPendingNotification(
+                            reviewerId,
+                            jobId,
+                            safeCompanyName,
+                            jobTitle);
+                }
+            } catch (Exception ex) {
+                log.warn("Không thể gửi thông báo JD chờ duyệt cho Admin/Staff (jobId={}): {}", jobId, ex.getMessage());
+            }
+        });
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatchTask.run();
+                }
+            });
+        } else {
+            dispatchTask.run();
+        }
     }
 
     @Transactional
