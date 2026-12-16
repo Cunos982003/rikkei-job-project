@@ -66,13 +66,11 @@ public class SkillProfileService {
     }
 
     private void doUpsertSelfSkills(UserId userId, List<SelfSkillDto> skills) {
-        // Handle null skills list
         if (skills == null || skills.isEmpty()) {
             return;
         }
 
         for (SelfSkillDto dto : skills) {
-            // Handle null skillId
             if (dto.getSkillId() == null) {
                 throw new IllegalArgumentException("skillId must not be null");
             }
@@ -84,7 +82,6 @@ public class SkillProfileService {
             Skill skill = skillRepo.findById(dto.getSkillId())
                     .orElseThrow(() -> new IllegalArgumentException("Skill not found: " + dto.getSkillId()));
 
-            // Upsert evidence with source=SELF
             SkillEvidence evidence = evidenceRepo.findByUserIdAndSkillIdAndSourceAndSourceRef(
                     userId.value(), skill.getId(), "SELF", "SELF_" + skill.getCode())
                     .orElseGet(() -> SkillEvidence.builder()
@@ -96,18 +93,15 @@ public class SkillProfileService {
                             .verified(false)
                             .build());
 
-            // Use domain method to update score and recordedAt
             evidence.updateScore(Score.of(dto.getSelfScore().shortValue()));
             evidenceRepo.save(evidence);
 
-            // Upsert skill_score and use domain recalculate
             SkillScore score = scoreRepo.findByUserIdAndSkillId(userId.value(), skill.getId())
                     .orElseGet(() -> SkillScore.builder()
                             .userId(userId.value())
                             .skillId(skill.getId())
                             .build());
 
-            // Get all evidences for this user and skill to recalculate with mapping weights
             List<SkillEvidence> allEvidences = evidenceRepo.findByUserIdAndSkillId(userId.value(), skill.getId());
             if (mappingRepo != null) {
                 Map<String, BigDecimal> weightMap = mappingRepo.findBySkillId(skill.getId()).stream()

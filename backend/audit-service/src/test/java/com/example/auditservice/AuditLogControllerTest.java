@@ -88,6 +88,15 @@ class AuditLogControllerTest {
                         .header("X-User-Role", "ADMIN")
                         .param("format", "csv"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("SCORE_OVERRIDE_APPROVED")));
+                .andExpect(content().string(containsString("SCORE_OVERRIDE_APPROVED")))
+                .andExpect(content().string(containsString("actorName,actorEmail")));
+
+        // Admin summary -> 200
+        mockMvc.perform(get("/logs/summary")
+                        .header("X-User-Role", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.totalLogs", greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.data.adminAndStaffActions", greaterThanOrEqualTo(1)));
     }
 }

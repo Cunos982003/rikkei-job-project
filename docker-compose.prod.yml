@@ -403,6 +403,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
       SPRING_FLYWAY_ENABLED: "true"
     depends_on:
       postgres:
@@ -438,6 +439,7 @@ services:
       JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
       AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
+      LEARNING_SERVICE_URL: ${LEARNING_SERVICE_URL:-http://learning-service:8089}
       SPRING_FLYWAY_ENABLED: "true"
     depends_on:
       postgres:

@@ -4,6 +4,7 @@ import com.example.auditservice.common.ApiResponse;
 import com.example.auditservice.common.PageData;
 import com.example.auditservice.dto.AuditEventRequest;
 import com.example.auditservice.dto.AuditLogResponse;
+import com.example.auditservice.dto.AuditLogSummaryResponse;
 import com.example.auditservice.service.AuditLogService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -45,9 +46,21 @@ public class AuditLogController {
                 .body(ApiResponse.created("Ghi nhận sự kiện kiểm toán thành công", created));
     }
 
+    @GetMapping("/logs/summary")
+    public ResponseEntity<ApiResponse<AuditLogSummaryResponse>> getSummary(
+            @RequestHeader(value = "X-User-Role", required = false) String userRole
+    ) {
+        ResponseEntity<ApiResponse<AuditLogSummaryResponse>> authError = checkAdminRole(userRole);
+        if (authError != null) {
+            return authError;
+        }
+        return ResponseEntity.ok(ApiResponse.success("Lấy thống kê nhật ký kiểm toán thành công", auditLogService.getSummary()));
+    }
+
     @GetMapping("/logs")
     public ResponseEntity<ApiResponse<PageData<AuditLogResponse>>> getLogs(
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
             @RequestParam(value = "actorType", required = false) String actorType,
             @RequestParam(value = "actorId", required = false) UUID actorId,
             @RequestParam(value = "action", required = false) String action,
@@ -65,13 +78,14 @@ public class AuditLogController {
             return authError;
         }
         PageData<AuditLogResponse> result = auditLogService.searchLogs(
-                actorType, actorId, action, targetType, targetId, traceId, keyword, from, to, page, size);
+                actorType, actorId, action, targetType, targetId, traceId, keyword, from, to, page, size, authorizationHeader);
         return ResponseEntity.ok(ApiResponse.success("Lấy nhật ký kiểm toán thành công", result));
     }
 
     @GetMapping("/logs/export")
     public ResponseEntity<?> exportLogs(
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
             @RequestParam(value = "format", defaultValue = "csv") String format,
             @RequestParam(value = "actorType", required = false) String actorType,
             @RequestParam(value = "actorId", required = false) UUID actorId,
@@ -88,7 +102,7 @@ public class AuditLogController {
             return authError;
         }
         List<AuditLogResponse> logs = auditLogService.exportLogs(
-                actorType, actorId, action, targetType, targetId, traceId, keyword, from, to);
+                actorType, actorId, action, targetType, targetId, traceId, keyword, from, to, authorizationHeader);
 
         if ("json".equalsIgnoreCase(format)) {
             return ResponseEntity.ok()
