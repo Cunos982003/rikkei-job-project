@@ -4,11 +4,15 @@ import com.example.assessmentservice.common.ApiResponse;
 import com.example.assessmentservice.common.domain.Level;
 import com.example.assessmentservice.dto.SkillProfileResponse;
 import com.example.assessmentservice.entity.CandidateCompositeScore;
+import com.example.assessmentservice.entity.Evaluation;
+import com.example.assessmentservice.entity.EvaluationTemplate;
 import com.example.assessmentservice.entity.Skill;
 import com.example.assessmentservice.entity.SkillEvidence;
 import com.example.assessmentservice.entity.SkillMapping;
 import com.example.assessmentservice.entity.SkillScore;
 import com.example.assessmentservice.repository.CandidateCompositeScoreRepository;
+import com.example.assessmentservice.repository.EvaluationRepository;
+import com.example.assessmentservice.repository.EvaluationTemplateRepository;
 import com.example.assessmentservice.repository.SkillEvidenceRepository;
 import com.example.assessmentservice.repository.SkillMappingRepository;
 import com.example.assessmentservice.repository.SkillRepository;
@@ -44,6 +48,19 @@ public class InternalAssessmentController {
     private final CandidateCompositeScoreRepository compositeScoreRepo;
     private final SkillProfileMapper mapper;
     private final JdbcTemplate jdbcTemplate;
+
+    private EvaluationRepository evaluationRepository;
+    private EvaluationTemplateRepository evaluationTemplateRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEvaluationRepository(EvaluationRepository evaluationRepository) {
+        this.evaluationRepository = evaluationRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEvaluationTemplateRepository(EvaluationTemplateRepository evaluationTemplateRepository) {
+        this.evaluationTemplateRepository = evaluationTemplateRepository;
+    }
 
     @Value("${app.internal.service-token:}")
     private String internalServiceToken;
@@ -219,6 +236,77 @@ public class InternalAssessmentController {
         }
 
         return ResponseEntity.ok(ApiResponse.success("Lấy dữ liệu đánh giá thành công", response));
+    }
+
+    public record EnsureEvaluationLinkRequest(
+            UUID userId,
+            String batchId,
+            UUID mentorId,
+            UUID evaluationId
+    ) {}
+
+    public record EnsureEvaluationLinkResponse(
+            UUID evaluationId,
+            String status,
+            boolean readOnly,
+            String periodLabel
+    ) {}
+
+    @PostMapping("/evaluations/ensure-for-link")
+    public ResponseEntity<ApiResponse<EnsureEvaluationLinkResponse>> ensureEvaluationForLink(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @RequestBody EnsureEvaluationLinkRequest request) {
+        if (!isAuthorized(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        if (request == null || request.userId() == null || request.mentorId() == null
+                || request.batchId() == null || request.batchId().isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Thiếu userId, mentorId hoặc batchId"));
+        }
+        if (evaluationRepository == null || evaluationTemplateRepository == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ApiResponse.error(HttpStatus.SERVICE_UNAVAILABLE, "Evaluation repositories unavailable"));
+        }
+
+        String cleanBatchId = request.batchId().trim();
+        Optional<Evaluation> existing = Optional.empty();
+        if (request.evaluationId() != null) {
+            existing = evaluationRepository.findById(request.evaluationId());
+        }
+        if (existing.isEmpty()) {
+            existing = evaluationRepository.findFirstByMentorIdAndUserIdAndContextAndBatchIdOrderByUpdatedAtDesc(
+                    request.mentorId(), request.userId(), Evaluation.CONTEXT_INTERNSHIP, cleanBatchId);
+        }
+
+        Evaluation eval = existing.orElseGet(() -> {
+            List<EvaluationTemplate> activeTemplates = evaluationTemplateRepository.findAllActiveWithCriteriaOrderByNameAsc();
+            EvaluationTemplate template = activeTemplates.stream()
+                    .filter(t -> Evaluation.CONTEXT_INTERNSHIP.equalsIgnoreCase(t.getContext()))
+                    .findFirst()
+                    .orElseGet(() -> activeTemplates.stream().findFirst().orElseThrow(
+                            () -> new IllegalStateException("Chưa có mẫu đánh giá nào đang hoạt động")
+                    ));
+            Evaluation draft = Evaluation.builder()
+                    .template(template)
+                    .userId(request.userId())
+                    .mentorId(request.mentorId())
+                    .context(Evaluation.CONTEXT_INTERNSHIP)
+                    .batchId(cleanBatchId)
+                    .periodLabel("Đợt " + cleanBatchId)
+                    .status(Evaluation.STATUS_DRAFT)
+                    .build();
+            return evaluationRepository.save(draft);
+        });
+
+        boolean readOnly = Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(eval.getStatus());
+        return ResponseEntity.ok(ApiResponse.success("OK", new EnsureEvaluationLinkResponse(
+                eval.getId(),
+                eval.getStatus(),
+                readOnly,
+                eval.getPeriodLabel()
+        )));
     }
 
     private boolean isAuthorized(String providedToken) {

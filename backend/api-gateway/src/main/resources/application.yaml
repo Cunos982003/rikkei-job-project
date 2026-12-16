@@ -210,6 +210,17 @@ spring:
                 - RemoveResponseHeader=Access-Control-Allow-Methods
                 - RemoveResponseHeader=Access-Control-Allow-Headers
                 - RemoveResponseHeader=Access-Control-Max-Age
+            - id: recruitment-tt04-evaluate
+              uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/v1/evaluate/**,/evaluate/**,/integrations/pm/evaluation-links
+              filters:
+                - RewritePath=/api/v1/evaluate(?<segment>.*), /evaluate${segment}
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Allow-Methods
+                - RemoveResponseHeader=Access-Control-Allow-Headers
+                - RemoveResponseHeader=Access-Control-Max-Age
             - id: recruitment-admin-dashboard
               uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
               predicates:

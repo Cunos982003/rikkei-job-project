@@ -21,8 +21,11 @@ public class EvaluationLink {
     @Column(name = "user_id", nullable = false)
     private UUID userId;
 
-    @Column(name = "batch_id", nullable = false)
-    private UUID batchId;
+    @Column(name = "batch_id", nullable = false, length = 120)
+    private String batchId;
+
+    @Column(name = "lms_user_id", length = 120)
+    private String lmsUserId;
 
     @Column(name = "evaluation_id")
     private UUID evaluationId;
@@ -56,8 +59,11 @@ public class EvaluationLink {
     public UUID getUserId() { return userId; }
     public void setUserId(UUID userId) { this.userId = userId; }
 
-    public UUID getBatchId() { return batchId; }
-    public void setBatchId(UUID batchId) { this.batchId = batchId; }
+    public String getBatchId() { return batchId; }
+    public void setBatchId(String batchId) { this.batchId = batchId; }
+
+    public String getLmsUserId() { return lmsUserId; }
+    public void setLmsUserId(String lmsUserId) { this.lmsUserId = lmsUserId; }
 
     public UUID getEvaluationId() { return evaluationId; }
     public void setEvaluationId(UUID evaluationId) { this.evaluationId = evaluationId; }

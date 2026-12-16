@@ -86,7 +86,8 @@ public class SecurityConfig {
                                 "/api/services/auth/auth/reset-password",
                                 "/api/services/job/api/v1/auth/login",
                                 "/api/v1/interviews/confirmation",
-                                "/api/services/recruitment/api/v1/interviews/confirmation").permitAll()
+                                "/api/services/recruitment/api/v1/interviews/confirmation",
+                                "/integrations/pm/evaluation-links").permitAll()
                         // Public GET APIs cho khách chưa đăng nhập tra cứu thông tin
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/jobs", "/api/v1/jobs/**", "/jobs", "/jobs/**",
@@ -98,6 +99,7 @@ public class SecurityConfig {
                                 "/api/v1/files/**",
                                 "/api/v1/profiles/public/**",
                                 "/api/v1/interviews/*/recording",
+                                "/evaluate/**", "/api/v1/evaluate/**",
                                 "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/monitoring/session").permitAll()
                         .requestMatchers("/api/v1/monitoring/**").hasRole("ADMIN")

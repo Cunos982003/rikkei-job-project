@@ -520,6 +520,55 @@ async function requestHandler(req, res) {
     });
   }
 
+  // 2b. POST /pm/batches/:id/evaluation-links (TT-04: giả lập lms-pm sinh link đánh giá cho thực tập sinh trong đợt)
+  const pmEvalLinksMatch = pathname.match(/^\/pm\/batches\/([^\/]+)\/evaluation-links$/);
+  if (method === 'POST' && pmEvalLinksMatch) {
+    const batchId = decodeURIComponent(pmEvalLinksMatch[1]);
+    const body = await parseBody(req);
+    const recruitmentBaseUrl = (process.env.RECRUITMENT_SERVICE_URL || 'http://localhost:8086').replace(/\/$/, '');
+    const pmServiceKey = process.env.PM_SERVICE_KEY || 'pm-service-key';
+
+    const targets = [];
+    if (body.lmsUserId && body.mentorEmail) {
+      targets.push({ lmsUserId: String(body.lmsUserId), mentorEmail: String(body.mentorEmail) });
+    } else if (Array.isArray(pmData.internships)) {
+      for (const item of pmData.internships) {
+        if (item.batchId === batchId && item.lmsUserId && item.mentorEmail) {
+          targets.push({ lmsUserId: String(item.lmsUserId), mentorEmail: String(item.mentorEmail) });
+        }
+      }
+    }
+
+    if (targets.length === 0) {
+      return sendError(res, 404, `Không tìm thấy thực tập sinh nào thuộc đợt ${batchId}`);
+    }
+
+    const generated = [];
+    for (const target of targets) {
+      const resp = await fetch(`${recruitmentBaseUrl}/integrations/pm/evaluation-links`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Service-Key': pmServiceKey
+        },
+        body: JSON.stringify({
+          mentorEmail: target.mentorEmail,
+          lmsUserId: target.lmsUserId,
+          batchId
+        })
+      });
+      const payload = await resp.json().catch(() => ({}));
+      generated.push({
+        lmsUserId: target.lmsUserId,
+        mentorEmail: target.mentorEmail,
+        status: resp.status,
+        url: payload.url || null,
+        error: resp.ok ? null : (payload.message || 'Không thể sinh link')
+      });
+    }
+    return sendJson(res, 200, { batchId, links: generated });
+  }
+
   // -------------------------------------------------------------
   // D. NỀN TẢNG PHỎNG VẤN TRỰC TUYẾN (RIKKEI MEET)
   // -------------------------------------------------------------
