@@ -7,6 +7,7 @@ import com.example.assessmentservice.entity.Skill;
 import com.example.assessmentservice.entity.SkillEvidence;
 import com.example.assessmentservice.entity.SkillMapping;
 import com.example.assessmentservice.entity.SkillScore;
+import com.example.assessmentservice.metrics.AssessmentMetrics;
 import com.example.assessmentservice.repository.SkillEvidenceRepository;
 import com.example.assessmentservice.repository.SkillMappingRepository;
 import com.example.assessmentservice.repository.SkillRepository;
@@ -37,10 +38,16 @@ public class SkillProfileService {
     private final SkillRepository skillRepo;
     private final ObjectMapper objectMapper;
     private SkillMappingRepository mappingRepo;
+    private AssessmentMetrics assessmentMetrics;
 
     @Autowired(required = false)
     public void setMappingRepo(SkillMappingRepository mappingRepo) {
         this.mappingRepo = mappingRepo;
+    }
+
+    @Autowired(required = false)
+    public void setAssessmentMetrics(AssessmentMetrics assessmentMetrics) {
+        this.assessmentMetrics = assessmentMetrics;
     }
 
     @Transactional
@@ -50,6 +57,15 @@ public class SkillProfileService {
 
     @Transactional
     public void upsertSelfSkills(UserId userId, List<SelfSkillDto> skills) {
+        if (assessmentMetrics != null) {
+            assessmentMetrics.recordVoid(AssessmentMetrics.OperationType.SELF_ASSESSMENT,
+                    () -> doUpsertSelfSkills(userId, skills));
+        } else {
+            doUpsertSelfSkills(userId, skills);
+        }
+    }
+
+    private void doUpsertSelfSkills(UserId userId, List<SelfSkillDto> skills) {
         // Handle null skills list
         if (skills == null || skills.isEmpty()) {
             return;

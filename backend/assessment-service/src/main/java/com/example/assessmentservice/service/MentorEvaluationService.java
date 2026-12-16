@@ -11,6 +11,7 @@ import com.example.assessmentservice.dto.MentorEvaluationDto.*;
 import com.example.assessmentservice.entity.*;
 import com.example.assessmentservice.exception.ConflictException;
 import com.example.assessmentservice.exception.ResourceNotFoundException;
+import com.example.assessmentservice.metrics.AssessmentMetrics;
 import com.example.assessmentservice.repository.*;
 import com.example.assessmentservice.security.JwtTokenProvider;
 import lombok.extern.slf4j.Slf4j;
@@ -60,6 +61,13 @@ public class MentorEvaluationService {
 
     @Autowired(required = false)
     private AssessmentNotificationClient notificationClient;
+
+    @Autowired(required = false)
+    private AssessmentMetrics assessmentMetrics;
+
+    public void setAssessmentMetrics(AssessmentMetrics assessmentMetrics) {
+        this.assessmentMetrics = assessmentMetrics;
+    }
 
     @Value("${app.internal.service-token:local-internal-token}")
     private String internalServiceToken;
@@ -198,6 +206,14 @@ public class MentorEvaluationService {
 
     @Transactional
     public EvaluationDetailResponse submitEvaluation(UUID mentorId, UUID evaluationId) {
+        if (assessmentMetrics != null) {
+            return assessmentMetrics.record(AssessmentMetrics.OperationType.MENTOR_EVALUATION,
+                    () -> doSubmitEvaluation(mentorId, evaluationId));
+        }
+        return doSubmitEvaluation(mentorId, evaluationId);
+    }
+
+    private EvaluationDetailResponse doSubmitEvaluation(UUID mentorId, UUID evaluationId) {
         if (mentorId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
