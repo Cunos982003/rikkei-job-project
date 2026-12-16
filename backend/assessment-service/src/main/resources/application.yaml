@@ -48,6 +48,8 @@ app:
     base-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
   audit:
     base-url: ${AUDIT_SERVICE_URL:http://localhost:8088}
+  learning:
+    base-url: ${LEARNING_SERVICE_URL:http://localhost:8089}
 
 management:
   endpoints:
