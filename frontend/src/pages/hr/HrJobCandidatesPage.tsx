@@ -22,12 +22,17 @@ import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
+import { InternshipBlock } from "../../features/profile/components/InternshipBlock";
 
 export function HrJobCandidatesPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [minScore, setMinScore] = useState(0);
+  const [previewInternship, setPreviewInternship] = useState<{
+    userId: string;
+    fullName: string;
+  } | null>(null);
   const [skillInput, setSkillInput] = useState("");
   const [keywordInput, setKeywordInput] = useState("");
   const [page, setPage] = useState(0);
@@ -367,6 +372,12 @@ export function HrJobCandidatesPage() {
                     setInviteCandidate({ userId: candidate.userId, name: candidate.fullName });
                     setMessage("");
                   }}
+                  onViewInternship={() =>
+                    setPreviewInternship({
+                      userId: candidate.userId,
+                      fullName: candidate.fullName,
+                    })
+                  }
                 />
               ))}
             </div>
@@ -439,6 +450,12 @@ export function HrJobCandidatesPage() {
                     setInviteCandidate({ userId: item.userId, name: item.fullName });
                     setMessage("");
                   }}
+                  onViewInternship={() =>
+                    setPreviewInternship({
+                      userId: item.userId,
+                      fullName: item.fullName,
+                    })
+                  }
                 />
               ))}
             </div>
@@ -479,6 +496,22 @@ export function HrJobCandidatesPage() {
         />
         <p className="mt-1 text-right text-xs text-muted">{message.length}/500</p>
       </Modal>
+
+      <Modal
+        isOpen={previewInternship !== null}
+        onClose={() => setPreviewInternship(null)}
+        title="Thông tin thực tập IOC"
+        description={previewInternship ? `Ứng viên: ${previewInternship.fullName}` : undefined}
+        size="lg"
+      >
+        {previewInternship && (
+          <InternshipBlock
+            userId={previewInternship.userId}
+            internName={previewInternship.fullName}
+            readOnly
+          />
+        )}
+      </Modal>
     </div>
   );
 }
@@ -493,10 +526,12 @@ function CandidateCard({
   candidate,
   onShortlist,
   onInvite,
+  onViewInternship,
 }: {
   candidate: JobCandidateItem;
   onShortlist: () => void;
   onInvite: () => void;
+  onViewInternship: () => void;
 }) {
   const initials =
     candidate.fullName
@@ -582,7 +617,10 @@ function CandidateCard({
             </strong>
           </p>
         )}
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button size="sm" variant="outline" onClick={onViewInternship}>
+            Thực tập IOC
+          </Button>
           <Button
             size="sm"
             variant={candidate.shortlisted ? "outline" : "secondary"}
@@ -615,10 +653,12 @@ function ShortlistCard({
   item,
   onRemove,
   onInvite,
+  onViewInternship,
 }: {
   item: ShortlistItem;
   onRemove: () => void;
   onInvite: () => void;
+  onViewInternship: () => void;
 }) {
   const initials =
     item.fullName
@@ -646,7 +686,10 @@ function ShortlistCard({
         <div className={`rounded-lg border px-3 py-2 text-sm font-bold ${scoreStyle(item.score)}`}>
           {item.score.toFixed(1)}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={onViewInternship}>
+            Thực tập IOC
+          </Button>
           <Button
             size="sm"
             variant="outline"
