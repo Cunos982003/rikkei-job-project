@@ -56,15 +56,41 @@ public class MentorEvaluationDto {
 
     @Schema(description = "Yêu cầu cập nhật phiếu đánh giá ở trạng thái DRAFT")
     public record UpdateEvaluationRequest(
+            UUID templateId,
             String overallComment,
             @Valid
             List<ScoreInput> scores,
             String periodLabel
     ) {
         public UpdateEvaluationRequest(String overallComment, List<ScoreInput> scores) {
-            this(overallComment, scores, null);
+            this(null, overallComment, scores, null);
+        }
+
+        public UpdateEvaluationRequest(String overallComment, List<ScoreInput> scores, String periodLabel) {
+            this(null, overallComment, scores, periodLabel);
         }
     }
+
+    @Schema(description = "Yêu cầu tạo mẫu khung đánh giá mới cho Mentor")
+    public record CreateTemplateRequest(
+            @NotBlank(message = "Tên mẫu khung đánh giá không được để trống")
+            String name,
+            String description,
+            String position,
+            String context
+    ) {}
+
+    @Schema(description = "Yêu cầu thêm tiêu chí vào mẫu khung đánh giá")
+    public record AddCriterionRequest(
+            UUID skillId,
+            String skillName,
+            String category,
+            String description,
+            BigDecimal weight,
+            @Min(0) @Max(100)
+            Short minScore,
+            Boolean required
+    ) {}
 
     @Schema(description = "Chi tiết điểm của một tiêu chí đã chấm")
     public record EvaluationScoreResponse(

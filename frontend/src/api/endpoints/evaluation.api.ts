@@ -181,20 +181,25 @@ export const evaluationApi = {
     },
 
     createEvaluationTemplate: async (data: CreateEvaluationTemplateRequest) => {
-        const res = await api.post<EvaluationTemplateResponse>('/evaluation-templates', data);
+        const res = await api.post<EvaluationTemplateResponse>('/evaluation-templates', data, {
+            silentError: true,
+        });
         return res.data;
     },
 
     addTemplateCriterion: async (templateId: string, data: AddTemplateCriterionRequest) => {
         const res = await api.post<EvaluationTemplateResponse['criteria'][number]>(
             `/evaluation-templates/${templateId}/criteria`,
-            data
+            data,
+            { silentError: true }
         );
         return res.data;
     },
 
     deleteTemplateCriterion: async (templateId: string, criterionId: string) => {
-        await api.delete(`/evaluation-templates/${templateId}/criteria/${criterionId}`);
+        await api.delete(`/evaluation-templates/${templateId}/criteria/${criterionId}`, {
+            silentError: true,
+        });
     },
 
     getSkillCatalog: async () => {
@@ -235,17 +240,23 @@ export const evaluationApi = {
     },
 
     createEvaluation: async (data: CreateEvaluationRequest) => {
-        const res = await api.post<EvaluationDetailResponse>('/evaluations', data);
+        const res = await api.post<EvaluationDetailResponse>('/evaluations', data, {
+            silentError: true,
+        });
         return res.data;
     },
 
     updateEvaluation: async (id: string, data: UpdateEvaluationRequest) => {
-        const res = await api.put<EvaluationDetailResponse>(`/evaluations/${id}`, data);
+        const res = await api.put<EvaluationDetailResponse>(`/evaluations/${id}`, data, {
+            silentError: true,
+        });
         return res.data;
     },
 
     submitEvaluation: async (id: string) => {
-        const res = await api.post<EvaluationDetailResponse>(`/evaluations/${id}/submit`);
+        const res = await api.post<EvaluationDetailResponse>(`/evaluations/${id}/submit`, undefined, {
+            silentError: true,
+        });
         return res.data;
     },
 

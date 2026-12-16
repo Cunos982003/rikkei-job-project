@@ -345,6 +345,9 @@ export default function MentorEvaluationFormPage() {
         onSuccess: async () => {
             await queryClient.invalidateQueries({ queryKey: ['evaluation-templates'] });
             await queryClient.invalidateQueries({ queryKey: ['skill-catalog'] });
+            if (isExistingId && routeId) {
+                await queryClient.invalidateQueries({ queryKey: ['evaluation-detail', routeId] });
+            }
             setCriterionSkillId('');
             setCriterionCustomName('');
             setCriterionDescription('');
