@@ -117,28 +117,10 @@ public class SsoService {
 
     private User findOrCreateUser(LmsUserResponse lmsResponse, String role, Instant now) {
         return userRepository.findByLmsUserId(lmsResponse.lmsUserId())
-            .map(existingUser -> {
-                if (existingUser.getStatus() == com.example.authservice.entity.UserStatus.LOCKED) {
-                    if (loginHistoryService != null) {
-                        loginHistoryService.recordFailure(existingUser.getId(), existingUser.getEmail(), "Account is locked", null);
-                    }
-                    throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Account is locked");
-                }
-                existingUser.setEmail(lmsResponse.email());
-                existingUser.setFullName(lmsResponse.fullName());
-                existingUser.setRole(role);
-                existingUser.setUpdatedAt(now);
-                existingUser.setFailedLoginCount(0);
-                if (existingUser.getPasswordHash() == null || existingUser.getPasswordHash().isBlank()) {
-                    existingUser.setMustChangePassword(false);
-                }
-                return userRepository.save(existingUser);
-            })
-            .orElseGet(() -> userRepository.findByEmail(lmsResponse.email())
-                .map(existingEmailUser -> {
-                    if (existingEmailUser.getStatus() == com.example.authservice.entity.UserStatus.LOCKED) {
+                .map(existingUser -> {
+                    if (existingUser.getStatus() == com.example.authservice.entity.UserStatus.LOCKED) {
                         if (loginHistoryService != null) {
-                            loginHistoryService.recordFailure(existingEmailUser.getId(), existingEmailUser.getEmail(), "Account is locked", null);
+                            loginHistoryService.recordFailure(existingUser.getId(), existingUser.getEmail(), "Account is locked", null);
                         }
                         throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Account is locked");
                     }
@@ -155,6 +137,9 @@ public class SsoService {
                 .orElseGet(() -> userRepository.findByEmail(lmsResponse.email())
                         .map(existingEmailUser -> {
                             if (existingEmailUser.getStatus() == com.example.authservice.entity.UserStatus.LOCKED) {
+                                if (loginHistoryService != null) {
+                                    loginHistoryService.recordFailure(existingEmailUser.getId(), existingEmailUser.getEmail(), "Account is locked", null);
+                                }
                                 throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Account is locked");
                             }
                             if (existingEmailUser.getPasswordHash() != null
