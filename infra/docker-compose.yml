@@ -165,6 +165,8 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "false"
       LMS_BASE_URL: http://mock-api:9000
       INTEGRATIONS_PM_BASE_URL: http://mock-api:9000
+      ASSESSMENT_SERVICE_URL: http://assessment-service:8084
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       MINIO_ENDPOINT: http://localstack:4566
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-test}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-test}
@@ -212,6 +214,7 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       AUTH_BASE_URL: http://auth-service:8081
       PROFILE_SERVICE_URL: http://profile-service:8082
+      ASSESSMENT_SERVICE_URL: http://assessment-service:8084
       RECRUITMENT_SERVICE_URL: http://recruitment-service:8086
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
@@ -296,6 +299,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       PROFILE_SERVICE_URL: http://profile-service:8082
+      ASSESSMENT_SERVICE_URL: http://assessment-service:8084
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       JOB_SERVICE_URL: http://job-service:8085
       AUTH_SERVICE_URL: http://auth-service:8081
       JOB_DETAILS_PATH: /api/v1/jobs/{jobId}
@@ -331,6 +336,8 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
       PROFILE_SERVICE_URL: http://profile-service:8082
+      ASSESSMENT_SERVICE_URL: http://assessment-service:8084
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       JOB_SERVICE_URL: http://job-service:8085
       AUTH_SERVICE_URL: http://auth-service:8081
       JOB_DETAILS_PATH: /api/v1/jobs/{jobId}
@@ -391,6 +398,9 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/evidence_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      AUTH_SERVICE_URL: http://auth-service:8081
+      PROFILE_SERVICE_URL: http://profile-service:8082
+      ASSESSMENT_SERVICE_URL: http://assessment-service:8084
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
