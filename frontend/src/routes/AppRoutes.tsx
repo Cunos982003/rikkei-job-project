@@ -62,6 +62,7 @@ const HrInterviewHistoryPage = lazy(() => import("../pages/hr/HrInterviewHistory
 const HrApplicationsPage = lazy(() => import("../pages/hr/HrApplicationsPage").then(m => ({ default: m.HrApplicationsPage })));
 const HrCandidatesPage = lazy(() => import("../pages/hr/HrCandidatesPage").then(m => ({ default: m.default || m.HrCandidatesPage })));
 const HrCandidateDetailPage = lazy(() => import("../pages/hr/HrCandidateDetailPage").then(m => ({ default: m.HrCandidateDetailPage })));
+const HrIocPage = lazy(() => import("../pages/hr/HrIocPage"));
 const InterviewPracticeListPage = lazy(() => import("../pages/candidate/InterviewPracticeListPage").then(m => ({ default: m.InterviewPracticeListPage })));
 const InterviewPracticePage = lazy(() => import("../pages/candidate/InterviewPracticePage").then(m => ({ default: m.InterviewPracticePage })));
 const MentorStudentsPage = lazy(() => import("../pages/mentor/MentorStudentsPage").then(m => ({ default: m.MentorStudentsPage })));
@@ -380,6 +381,10 @@ export function AppRoutes() {
                             />
 
                             {/* TT-02: BỔ SUNG ROUTE THỰC TẬP SINH CỦA HR */}
+                            <Route
+                                path="/hr/ioc"
+                                element={<HrIocPage />}
+                            />
                             <Route
                                 path="/hr/interns"
                                 element={<HrInternsPage />}
