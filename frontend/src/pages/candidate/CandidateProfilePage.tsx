@@ -1477,6 +1477,8 @@ export function CandidateProfilePage() {
                                       ? "Đã xử lý"
                                       : report.status === "REJECTED"
                                       ? "Từ chối"
+                                      : report.status === "FORWARDED_TO_MENTOR"
+                                      ? "Đã chuyển Mentor"
                                       : "Đang chờ xử lý"}
                                   </Badge>
                                 </div>

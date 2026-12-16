@@ -15,10 +15,9 @@ public record ResolveReportRequest(
         Short updatedScore,
         @Size(max = 255, message = "Tiêu đề bằng chứng tối đa 255 ký tự")
         String updatedTitle,
-        Boolean verified,
-        Boolean resyncInternship
+        Boolean verified
 ) {
     public ResolveReportRequest(String reason, Boolean closeTarget) {
-        this(reason, closeTarget, null, null, null, null);
+        this(reason, closeTarget, null, null, null);
     }
 }

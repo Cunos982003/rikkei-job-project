@@ -1,0 +1,102 @@
+package com.example.evidenceservice.service;
+
+import com.example.evidenceservice.common.ApiResponse;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@Slf4j
+@Component
+public class AuthServiceClient {
+
+    public record UserSummary(UUID id, String email, String fullName, String role) {}
+
+    private final RestClient restClient;
+    private final String internalServiceToken;
+
+    public AuthServiceClient(
+            @Value("${app.auth.base-url:${AUTH_SERVICE_URL:http://localhost:8081}}") String authBaseUrl,
+            @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:rikkei-internal-dev-token}}") String internalServiceToken
+    ) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(3000);
+        factory.setReadTimeout(5000);
+        this.restClient = RestClient.builder().requestFactory(factory).baseUrl(authBaseUrl).build();
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+    }
+
+    public Optional<UserSummary> findById(UUID userId) {
+        if (userId == null) return Optional.empty();
+        try {
+            ApiResponse<UserSummary> res = withInternalToken(
+                    restClient.get().uri("/api/v1/auth/internal/users/{userId}", userId)
+            ).retrieve().body(new ParameterizedTypeReference<>() {});
+            return Optional.ofNullable(res != null ? res.data() : null);
+        } catch (Exception ex) {
+            log.warn("Không thể tra cứu user {} từ auth-service: {}", userId, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    public Optional<UserSummary> findByEmail(String email) {
+        if (email == null || email.isBlank()) return Optional.empty();
+        try {
+            ApiResponse<UserSummary> res = withInternalToken(
+                    restClient.get().uri(uriBuilder -> uriBuilder
+                            .path("/api/v1/auth/internal/users/by-email")
+                            .queryParam("email", email.trim())
+                            .build())
+            ).retrieve().body(new ParameterizedTypeReference<>() {});
+            return Optional.ofNullable(res != null ? res.data() : null);
+        } catch (Exception ex) {
+            log.warn("Không thể tra cứu email {} từ auth-service: {}", email, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    public List<UserSummary> listMentors(String keyword) {
+        try {
+            ApiResponse<List<UserSummary>> res = withInternalToken(
+                    restClient.get().uri(uriBuilder -> {
+                        var builder = uriBuilder.path("/api/v1/auth/internal/users/mentors");
+                        if (keyword != null && !keyword.isBlank()) {
+                            builder.queryParam("q", keyword.trim());
+                        }
+                        return builder.build();
+                    })
+            ).retrieve().body(new ParameterizedTypeReference<>() {});
+            return res != null && res.data() != null ? res.data() : List.of();
+        } catch (Exception ex) {
+            log.warn("Không thể lấy danh sách mentor từ auth-service: {}", ex.getMessage());
+            return List.of();
+        }
+    }
+
+    public List<UUID> listAdminIds() {
+        try {
+            ApiResponse<List<UUID>> res = withInternalToken(
+                    restClient.get().uri("/api/v1/auth/internal/users/admins")
+            ).retrieve().body(new ParameterizedTypeReference<>() {});
+            return res != null && res.data() != null ? res.data() : List.of();
+        } catch (Exception ex) {
+            log.warn("Không thể lấy danh sách admin từ auth-service: {}", ex.getMessage());
+            return List.of();
+        }
+    }
+
+    private RestClient.RequestHeadersSpec<?> withInternalToken(RestClient.RequestHeadersSpec<?> spec) {
+        RestClient.RequestHeadersSpec<?> updated = spec.accept(MediaType.APPLICATION_JSON);
+        if (!internalServiceToken.isBlank()) {
+            updated = updated.header("X-Internal-Service-Token", internalServiceToken);
+        }
+        return updated;
+    }
+}

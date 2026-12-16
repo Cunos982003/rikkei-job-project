@@ -94,6 +94,43 @@ public class InternalUserLookupController {
                 user.getRole() != null ? user.getRole().name() : null)));
     }
 
+    @GetMapping("/users/by-email")
+    public ResponseEntity<ApiResponse<InternalUserSummary>> getUserByEmail(@RequestParam String email) {
+        if (email == null || email.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is required");
+        }
+        User user = userRepository.findByEmailIgnoreCase(email.trim())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        return ResponseEntity.ok(ApiResponse.ok("OK", new InternalUserSummary(
+                user.getId(),
+                user.getEmail(),
+                user.getFullName(),
+                user.getRole() != null ? user.getRole().name() : null)));
+    }
+
+    @GetMapping("/users/mentors")
+    public ResponseEntity<ApiResponse<List<InternalUserSummary>>> listMentors(
+            @RequestParam(required = false) String q) {
+        String query = q == null ? "" : q.trim();
+        List<InternalUserSummary> mentors = userRepository
+                .searchUsers(UserRole.MENTOR, UserStatus.ACTIVE, query, PageRequest.of(0, 100))
+                .getContent()
+                .stream()
+                .map(u -> new InternalUserSummary(
+                        u.getId(),
+                        u.getEmail(),
+                        u.getFullName(),
+                        u.getRole() != null ? u.getRole().name() : null))
+                .toList();
+        return ResponseEntity.ok(ApiResponse.ok("OK", mentors));
+    }
+
+    @GetMapping("/users/admins")
+    public ResponseEntity<ApiResponse<List<UUID>>> listActiveAdminIds() {
+        List<UUID> adminIds = userRepository.findUserIdsByRoles(Set.of(UserRole.ADMIN));
+        return ResponseEntity.ok(ApiResponse.ok("OK", adminIds));
+    }
+
     public record InternalUserSummary(UUID id, String email, String fullName, String role) {
     }
 
