@@ -22,6 +22,14 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
 
     Page<Job> findByCompanyIdAndStatus(UUID companyId, JobStatus status, Pageable pageable);
 
+    Page<Job> findByCompanyIdAndVisibility(UUID companyId, JobVisibility visibility, Pageable pageable);
+
+    Page<Job> findByCompanyIdAndStatusAndVisibility(UUID companyId, JobStatus status, JobVisibility visibility, Pageable pageable);
+
+    List<Job> findByAssignedMentorIdOrderByCreatedAtDesc(UUID assignedMentorId);
+
+    List<Job> findByAssignedMentorEmailIgnoreCaseOrderByCreatedAtDesc(String assignedMentorEmail);
+
     Page<Job> findByStatus(JobStatus status, Pageable pageable);
 
     Page<Job> findByStatusAndCompanyId(JobStatus status, UUID companyId, Pageable pageable);

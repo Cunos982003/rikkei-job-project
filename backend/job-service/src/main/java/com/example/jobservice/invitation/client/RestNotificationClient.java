@@ -52,5 +52,30 @@ public class RestNotificationClient implements NotificationClient {
    log.warn("Gửi thông báo lời mời thất bại, nhưng lời mời vẫn được tạo: invitationId={}, error={}",invitationId,e.getMessage());
   }
  }
+
+ @Override
+ public void sendSystemNotification(UUID userId, String title, String body, String actionUrl, Map<String, Object> metadata) {
+  if (userId == null) return;
+  try {
+   Map<String, Object> req = new LinkedHashMap<>();
+   req.put("userId", userId.toString());
+   req.put("type", "SYSTEM_ANNOUNCEMENT");
+   req.put("title", title != null ? title : "Thông báo hệ thống");
+   req.put("body", body != null ? body : "");
+   if (actionUrl != null && !actionUrl.isBlank()) {
+    req.put("actionUrl", actionUrl);
+   }
+   if (metadata != null && !metadata.isEmpty()) {
+    req.put("metadata", mapper.writeValueAsString(metadata));
+   }
+   var spec = rest.post().uri("/api/v1/notifications/internal/send");
+   if (!internalServiceToken.isBlank()) {
+    spec.header("X-Internal-Service-Token", internalServiceToken);
+   }
+   spec.body(req).retrieve().toBodilessEntity();
+  } catch (Exception e) {
+   log.warn("Gửi thông báo hệ thống thất bại cho userId={}: {}", userId, e.getMessage());
+  }
+ }
 }
 

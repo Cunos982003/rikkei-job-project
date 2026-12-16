@@ -166,6 +166,12 @@ spring:
               predicates:
                 - Path=/admin/ai-config,/admin/ai-logs,/admin/ai-usage/**
               filters: *cors-response-filters
+            - id: job-internal-proposals
+              uri: ${GATEWAY_JOB_URL:http://localhost:8085}
+              order: -1
+              predicates:
+                - Path=/api/v1/mentor/internal-proposals,/api/v1/mentor/internal-proposals/**,/api/v1/hr/internal-proposals,/api/v1/hr/internal-proposals/**,/api/v1/internal-proposals,/api/v1/internal-proposals/**,/api/v1/hr/mentors,/api/v1/hr/mentors/**
+              filters: *cors-response-filters
             - id: assessment
               uri: ${GATEWAY_ASSESSMENT_URL:http://localhost:8084}
               predicates:

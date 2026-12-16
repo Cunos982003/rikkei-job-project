@@ -1,0 +1,531 @@
+package com.example.assessmentservice.service;
+
+import com.example.assessmentservice.client.AuthClient;
+import com.example.assessmentservice.client.JobInternalClient;
+import com.example.assessmentservice.client.JobInternalClient.CandidateJobSummaryRow;
+import com.example.assessmentservice.client.JobInternalClient.JobSkillItem;
+import com.example.assessmentservice.client.JobInternalClient.JobSkillsDetailRow;
+import com.example.assessmentservice.client.JobInternalClient.MentorEnrolledCandidateRow;
+import com.example.assessmentservice.client.ProfileServiceClient;
+import com.example.assessmentservice.client.ProfileServiceClient.CandidateInternshipDetailRow;
+import com.example.assessmentservice.client.ProfileServiceClient.CandidateSummary;
+import com.example.assessmentservice.client.ProfileServiceClient.InternshipTaskRow;
+import com.example.assessmentservice.client.ProfileServiceClient.MentorAssignedCandidateRow;
+import com.example.assessmentservice.client.RecruitmentInternalClient;
+import com.example.assessmentservice.client.RecruitmentInternalClient.CandidatePlacementSummary;
+import com.example.assessmentservice.dto.AuthUserDto;
+import com.example.assessmentservice.dto.MentorEvaluationDto.EvaluationDetailResponse;
+import com.example.assessmentservice.dto.MentorJdEvaluationDtos.*;
+import com.example.assessmentservice.entity.Evaluation;
+import com.example.assessmentservice.entity.EvaluationJdSkillScore;
+import com.example.assessmentservice.entity.Skill;
+import com.example.assessmentservice.exception.ResourceNotFoundException;
+import com.example.assessmentservice.repository.EvaluationJdSkillScoreRepository;
+import com.example.assessmentservice.repository.EvaluationRepository;
+import com.example.assessmentservice.repository.SkillRepository;
+import com.example.assessmentservice.security.JwtTokenProvider;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+public class MentorJdEvaluationService {
+
+    private final ProfileServiceClient profileServiceClient;
+    private final JobInternalClient jobInternalClient;
+    private final RecruitmentInternalClient recruitmentInternalClient;
+    private final EvaluationRepository evaluationRepository;
+    private final EvaluationJdSkillScoreRepository jdSkillScoreRepository;
+    private final SkillRepository skillRepository;
+    private final CanonicalSkillResolver skillResolver;
+    private final MentorEvaluationService mentorEvaluationService;
+    private final JdbcTemplate jdbcTemplate;
+
+    @Autowired(required = false)
+    private AuthClient authClient;
+
+    @Autowired(required = false)
+    private JwtTokenProvider jwtTokenProvider;
+
+    @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}")
+    private String internalServiceToken;
+
+    public MentorJdEvaluationService(
+            ProfileServiceClient profileServiceClient,
+            JobInternalClient jobInternalClient,
+            RecruitmentInternalClient recruitmentInternalClient,
+            EvaluationRepository evaluationRepository,
+            EvaluationJdSkillScoreRepository jdSkillScoreRepository,
+            SkillRepository skillRepository,
+            CanonicalSkillResolver skillResolver,
+            MentorEvaluationService mentorEvaluationService,
+            JdbcTemplate jdbcTemplate) {
+        this.profileServiceClient = profileServiceClient;
+        this.jobInternalClient = jobInternalClient;
+        this.recruitmentInternalClient = recruitmentInternalClient;
+        this.evaluationRepository = evaluationRepository;
+        this.jdSkillScoreRepository = jdSkillScoreRepository;
+        this.skillRepository = skillRepository;
+        this.skillResolver = skillResolver;
+        this.mentorEvaluationService = mentorEvaluationService;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssignedCandidateItemDto> getAssignedCandidates(
+            UUID mentorId,
+            String mentorEmailHint,
+            String keyword,
+            String batchIdFilter) {
+        if (mentorId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
+        Map<UUID, AssignedCandidateAccumulator> accMap = collectAssignedCandidates(mentorId, mentorEmail);
+
+        if (accMap.isEmpty()) {
+            return List.of();
+        }
+
+        // Fill missing profile names/emails via batch call
+        Set<UUID> missingProfileIds = accMap.values().stream()
+                .filter(a -> !StringUtils.hasText(a.fullName) || !StringUtils.hasText(a.email))
+                .map(a -> a.userId)
+                .collect(Collectors.toSet());
+        if (!missingProfileIds.isEmpty()) {
+            Map<UUID, CandidateSummary> summaries = profileServiceClient.getCandidateSummaries(missingProfileIds);
+            for (UUID uid : missingProfileIds) {
+                CandidateSummary s = summaries.get(uid);
+                if (s != null) {
+                    AssignedCandidateAccumulator a = accMap.get(uid);
+                    if (!StringUtils.hasText(a.fullName) && StringUtils.hasText(s.fullName())) a.fullName = s.fullName();
+                    if (!StringUtils.hasText(a.email) && StringUtils.hasText(s.email())) a.email = s.email();
+                    if (!StringUtils.hasText(a.classCode) && StringUtils.hasText(s.classCode())) a.classCode = s.classCode();
+                }
+            }
+        }
+
+        List<Evaluation> mentorEvals = evaluationRepository.findDetailedByMentorId(mentorId);
+        Map<UUID, List<Evaluation>> evalsByUser = mentorEvals.stream()
+                .filter(e -> e.getUserId() != null)
+                .collect(Collectors.groupingBy(Evaluation::getUserId));
+
+        String kw = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase(Locale.ROOT) : "";
+        String bFilter = StringUtils.hasText(batchIdFilter) ? batchIdFilter.trim() : "";
+
+        List<AssignedCandidateItemDto> result = new ArrayList<>();
+        for (AssignedCandidateAccumulator acc : accMap.values()) {
+            if (StringUtils.hasText(bFilter) && !acc.batchIds.contains(bFilter)) {
+                continue;
+            }
+            String displayName = StringUtils.hasText(acc.fullName)
+                    ? acc.fullName
+                    : (StringUtils.hasText(acc.email) ? acc.email : acc.userId.toString());
+            if (StringUtils.hasText(kw)) {
+                boolean matched = displayName.toLowerCase(Locale.ROOT).contains(kw)
+                        || (acc.email != null && acc.email.toLowerCase(Locale.ROOT).contains(kw))
+                        || (acc.classCode != null && acc.classCode.toLowerCase(Locale.ROOT).contains(kw));
+                if (!matched) continue;
+            }
+
+            List<Evaluation> userEvals = evalsByUser.getOrDefault(acc.userId, List.of());
+            int submittedCount = (int) userEvals.stream()
+                    .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()))
+                    .count();
+            int jdCount = acc.jobIds.size();
+            int pendingCount = Math.max(0, Math.max(jdCount, acc.batchIds.size()) - submittedCount);
+
+            result.add(new AssignedCandidateItemDto(
+                    acc.userId,
+                    displayName,
+                    acc.email,
+                    acc.classCode,
+                    new ArrayList<>(acc.batchIds),
+                    jdCount,
+                    acc.batchIds.size(),
+                    pendingCount,
+                    submittedCount
+            ));
+        }
+
+        result.sort(Comparator.comparing(AssignedCandidateItemDto::fullName, Comparator.nullsLast(String::compareToIgnoreCase)));
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public List<CandidateJobEvaluationOptionDto> getCandidateJdsForMentor(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            UUID candidateUserId) {
+        if (mentorId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
+        enforceMentorAssignmentAccess(mentorId, mentorEmail, requesterRole, candidateUserId);
+
+        List<CandidateInternshipDetailRow> internships = profileServiceClient.getCandidateInternships(candidateUserId);
+        List<CandidatePlacementSummary> placements = recruitmentInternalClient.getCandidatePlacements(candidateUserId);
+
+        Set<UUID> extraJobIds = new LinkedHashSet<>();
+        Map<UUID, CandidateInternshipDetailRow> internshipByJobId = new HashMap<>();
+        Map<String, CandidateInternshipDetailRow> internshipByBatchId = new HashMap<>();
+        for (CandidateInternshipDetailRow row : internships) {
+            if (row.jobId() != null) {
+                extraJobIds.add(row.jobId());
+                internshipByJobId.putIfAbsent(row.jobId(), row);
+            }
+            if (StringUtils.hasText(row.batchId())) {
+                internshipByBatchId.putIfAbsent(row.batchId().trim(), row);
+            }
+        }
+        Map<UUID, CandidatePlacementSummary> placementByJobId = new HashMap<>();
+        for (CandidatePlacementSummary p : placements) {
+            if (p.jobId() != null) {
+                extraJobIds.add(p.jobId());
+                placementByJobId.putIfAbsent(p.jobId(), p);
+            }
+        }
+
+        List<CandidateJobSummaryRow> candidateJds = jobInternalClient.getCandidateJds(candidateUserId, extraJobIds);
+        List<Evaluation> mentorUserEvals = evaluationRepository.findDetailedByMentorId(mentorId).stream()
+                .filter(e -> candidateUserId.equals(e.getUserId()))
+                .toList();
+        List<UUID> evalIds = mentorUserEvals.stream().map(Evaluation::getId).toList();
+        Map<UUID, List<EvaluationJdSkillScore>> jdScoresByEval = evalIds.isEmpty()
+                ? Map.of()
+                : jdSkillScoreRepository.findDetailedByEvaluationIdIn(evalIds).stream()
+                        .collect(Collectors.groupingBy(s -> s.getEvaluation().getId()));
+
+        List<CandidateJobEvaluationOptionDto> options = new ArrayList<>();
+        for (CandidateJobSummaryRow jd : candidateJds) {
+            CandidatePlacementSummary placement = placementByJobId.get(jd.jobId());
+            String resolvedBatchId = firstNonBlank(
+                    jd.iocBatchId(),
+                    placement != null ? placement.batchId() : null
+            );
+            CandidateInternshipDetailRow intern = internshipByJobId.get(jd.jobId());
+            if (intern == null && StringUtils.hasText(resolvedBatchId)) {
+                intern = internshipByBatchId.get(resolvedBatchId);
+            }
+            if (intern == null && !internships.isEmpty()) {
+                intern = internships.get(0);
+            }
+            if (!StringUtils.hasText(resolvedBatchId) && intern != null) {
+                resolvedBatchId = intern.batchId();
+            }
+
+            List<Evaluation> jobEvals = mentorUserEvals.stream()
+                    .filter(e -> jd.jobId().equals(e.getJobId()))
+                    .toList();
+            Evaluation primaryEval = jobEvals.stream()
+                    .filter(e -> Evaluation.STATUS_DRAFT.equalsIgnoreCase(e.getStatus()))
+                    .findFirst()
+                    .orElse(jobEvals.isEmpty() ? null : jobEvals.get(0));
+            Evaluation latestSubmitted = jobEvals.stream()
+                    .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()))
+                    .findFirst()
+                    .orElse(null);
+            int submittedCount = (int) jobEvals.stream()
+                    .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()))
+                    .count();
+            Evaluation avgSource = latestSubmitted != null ? latestSubmitted : primaryEval;
+            Double avgScore = avgSource != null
+                    ? MentorEvaluationService.computeWeightedAverageScore(avgSource, jdScoresByEval.getOrDefault(avgSource.getId(), List.of()))
+                    : null;
+
+            boolean assignedToMe = mentorId.equals(jd.assignedMentorId())
+                    || (StringUtils.hasText(mentorEmail) && StringUtils.hasText(jd.assignedMentorEmail())
+                    && mentorEmail.equalsIgnoreCase(jd.assignedMentorEmail().trim()));
+
+            options.add(new CandidateJobEvaluationOptionDto(
+                    jd.jobId(),
+                    jd.title(),
+                    jd.position(),
+                    jd.companyId(),
+                    jd.companyName(),
+                    jd.visibility(),
+                    jd.assignedMentorId(),
+                    assignedToMe,
+                    resolvedBatchId,
+                    firstNonBlank(jd.iocBatchName(), intern != null ? intern.batchName() : null, resolvedBatchId),
+                    intern != null ? intern.groupName() : null,
+                    intern != null ? intern.topicName() : jd.title(),
+                    intern != null ? intern.taskCount() : 0L,
+                    intern != null ? intern.finalScore() : null,
+                    jd.skillCount(),
+                    primaryEval != null ? primaryEval.getId() : null,
+                    primaryEval != null ? primaryEval.getStatus() : "PENDING",
+                    submittedCount,
+                    avgScore
+            ));
+        }
+
+        // Prioritize Private JDs assigned to current mentor first
+        options.sort(Comparator
+                .comparing(CandidateJobEvaluationOptionDto::assignedToCurrentMentor).reversed()
+                .thenComparing(o -> "PRIVATE".equalsIgnoreCase(o.visibility()) ? 0 : 1)
+                .thenComparing(CandidateJobEvaluationOptionDto::jobTitle, Comparator.nullsLast(String::compareToIgnoreCase)));
+        return options;
+    }
+
+    @Transactional(readOnly = true)
+    public JdEvaluationContextResponse getJdEvaluationContext(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            UUID jobId,
+            UUID candidateUserId,
+            String requestedBatchId) {
+        if (mentorId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        if (candidateUserId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn ứng viên trước");
+        }
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
+        enforceMentorAssignmentAccess(mentorId, mentorEmail, requesterRole, candidateUserId);
+
+        JobSkillsDetailRow jobDetail = jobInternalClient.getJobSkillsDetail(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+
+        CandidateSummary profile = profileServiceClient.getCandidateSummary(candidateUserId).orElse(null);
+        CandidateBasicDto candidateDto = new CandidateBasicDto(
+                candidateUserId,
+                profile != null && StringUtils.hasText(profile.fullName()) ? profile.fullName()
+                        : (profile != null && StringUtils.hasText(profile.email()) ? profile.email() : candidateUserId.toString()),
+                profile != null ? profile.email() : null,
+                profile != null ? profile.classCode() : null
+        );
+
+        final String initialBatchId = firstNonBlank(requestedBatchId, jobDetail.iocBatchId());
+        List<CandidateInternshipDetailRow> internships = profileServiceClient.getCandidateInternships(candidateUserId);
+        CandidateInternshipDetailRow matchedIntern = internships.stream()
+                .filter(i -> jobId.equals(i.jobId()))
+                .findFirst()
+                .orElseGet(() -> StringUtils.hasText(initialBatchId)
+                        ? internships.stream().filter(i -> initialBatchId.equals(i.batchId())).findFirst().orElse(null)
+                        : (internships.isEmpty() ? null : internships.get(0)));
+
+        String effectiveBatchId = StringUtils.hasText(initialBatchId)
+                ? initialBatchId
+                : (matchedIntern != null ? matchedIntern.batchId() : null);
+
+        List<InternshipTaskRow> taskRows = profileServiceClient.getCandidateInternshipTasks(
+                candidateUserId, null, effectiveBatchId);
+        IocInternshipSummaryDto iocSummary = matchedIntern != null
+                ? new IocInternshipSummaryDto(
+                        matchedIntern.batchId(),
+                        firstNonBlank(matchedIntern.batchName(), jobDetail.iocBatchName(), matchedIntern.batchId()),
+                        matchedIntern.groupName(),
+                        matchedIntern.topicName(),
+                        matchedIntern.startDate(),
+                        matchedIntern.endDate(),
+                        matchedIntern.finalScore(),
+                        matchedIntern.taskCount(),
+                        matchedIntern.avgTaskScore(),
+                        taskRows.stream()
+                                .map(t -> new IocTaskItemDto(t.taskId(), t.title(), t.acceptedScore(), t.acceptedAt(), t.batchName()))
+                                .toList())
+                : (StringUtils.hasText(effectiveBatchId)
+                        ? new IocInternshipSummaryDto(
+                                effectiveBatchId,
+                                firstNonBlank(jobDetail.iocBatchName(), effectiveBatchId),
+                                null,
+                                jobDetail.title(),
+                                null, null, null,
+                                taskRows.size(), null,
+                                taskRows.stream()
+                                        .map(t -> new IocTaskItemDto(t.taskId(), t.title(), t.acceptedScore(), t.acceptedAt(), t.batchName()))
+                                        .toList())
+                        : null);
+
+        // Load candidate's current skill scores
+        Map<UUID, CandidateSkillScoreRow> currentScoresBySkillId = loadCandidateSkillScores(candidateUserId);
+        List<Skill> catalog = skillRepository.findAll();
+
+        List<JdSkillEvaluationItemDto> jdSkillItems = new ArrayList<>();
+        List<JobSkillItem> rawSkills = jobDetail.skills() != null ? jobDetail.skills() : List.of();
+        for (JobSkillItem item : rawSkills) {
+            Optional<Skill> mapped = skillResolver.resolveFromCatalog(catalog, item.skillId(), item.skillCode(), item.skillName());
+            UUID catalogSkillId = mapped.map(Skill::getId).orElse(null);
+            CandidateSkillScoreRow scoreRow = catalogSkillId != null ? currentScoresBySkillId.get(catalogSkillId) : null;
+            String ref = firstNonBlank(item.skillId(), item.skillCode(), item.skillName());
+            jdSkillItems.add(new JdSkillEvaluationItemDto(
+                    ref,
+                    catalogSkillId,
+                    firstNonBlank(mapped.map(Skill::getCode).orElse(null), item.skillCode(), item.skillId()),
+                    firstNonBlank(item.skillName(), mapped.map(Skill::getName).orElse(null), ref),
+                    item.required(),
+                    item.minScore(),
+                    catalogSkillId != null,
+                    scoreRow != null ? scoreRow.verifiedScore() : null,
+                    scoreRow != null ? scoreRow.level() : null
+            ));
+        }
+
+        // Load existing evaluations for this (mentorId, candidateUserId, jobId)
+        List<EvaluationDetailResponse> allForPair = mentorEvaluationService
+                .getMentorStudentEvaluations(mentorId, candidateUserId).stream()
+                .filter(e -> jobId.equals(e.jobId()))
+                .toList();
+
+        EvaluationDetailResponse existingDraft = allForPair.stream()
+                .filter(e -> Evaluation.STATUS_DRAFT.equalsIgnoreCase(e.status()))
+                .findFirst()
+                .orElse(null);
+        List<EvaluationDetailResponse> submittedList = allForPair.stream()
+                .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.status()))
+                .toList();
+
+        JdInfoDto jdInfo = new JdInfoDto(
+                jobDetail.jobId(),
+                jobDetail.title(),
+                jobDetail.position(),
+                jobDetail.companyId(),
+                jobDetail.companyName(),
+                jobDetail.visibility(),
+                effectiveBatchId,
+                firstNonBlank(jobDetail.iocBatchName(), matchedIntern != null ? matchedIntern.batchName() : null, effectiveBatchId),
+                jobDetail.assignedMentorId(),
+                jobDetail.assignedMentorName()
+        );
+
+        return new JdEvaluationContextResponse(
+                jdInfo,
+                candidateDto,
+                iocSummary,
+                jdSkillItems,
+                existingDraft,
+                submittedList
+        );
+    }
+
+    private void enforceMentorAssignmentAccess(UUID mentorId, String mentorEmail, String requesterRole, UUID candidateUserId) {
+        String normRole = requesterRole != null ? requesterRole.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "") : "";
+        if ("STAFF".equals(normRole) || "ADMIN".equals(normRole)) {
+            return;
+        }
+        Map<UUID, AssignedCandidateAccumulator> assigned = collectAssignedCandidates(mentorId, mentorEmail);
+        if (!assigned.containsKey(candidateUserId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không được phân công đánh giá ứng viên này");
+        }
+    }
+
+    private Map<UUID, AssignedCandidateAccumulator> collectAssignedCandidates(UUID mentorId, String mentorEmail) {
+        Map<UUID, AssignedCandidateAccumulator> accMap = new LinkedHashMap<>();
+
+        // 1. Profile-service (internships + mentor_candidate_assignments)
+        for (MentorAssignedCandidateRow row : profileServiceClient.getMentorAssignedCandidates(mentorId, mentorEmail)) {
+            if (row.userId() == null) continue;
+            AssignedCandidateAccumulator acc = accMap.computeIfAbsent(row.userId(), AssignedCandidateAccumulator::new);
+            if (StringUtils.hasText(row.fullName())) acc.fullName = row.fullName();
+            if (StringUtils.hasText(row.email())) acc.email = row.email();
+            if (StringUtils.hasText(row.classCode())) acc.classCode = row.classCode();
+            if (row.batchIds() != null) acc.batchIds.addAll(row.batchIds());
+            if (row.jobIds() != null) acc.jobIds.addAll(row.jobIds());
+        }
+
+        // 2. Legacy profile-service mentor internships by email (fallback)
+        if (StringUtils.hasText(mentorEmail)) {
+            for (ProfileServiceClient.MentorInternshipRow row : profileServiceClient.getMentorInternships(mentorEmail)) {
+                if (row.userId() == null) continue;
+                AssignedCandidateAccumulator acc = accMap.computeIfAbsent(row.userId(), AssignedCandidateAccumulator::new);
+                if (!StringUtils.hasText(acc.fullName) && StringUtils.hasText(row.fullName())) acc.fullName = row.fullName();
+                if (!StringUtils.hasText(acc.email) && StringUtils.hasText(row.email())) acc.email = row.email();
+                if (StringUtils.hasText(row.batchId())) acc.batchIds.add(row.batchId());
+            }
+        }
+
+        // 3. Job-service enrolled candidates in Private JDs assigned to mentor
+        for (MentorEnrolledCandidateRow row : jobInternalClient.getMentorEnrolledCandidates(mentorId, mentorEmail)) {
+            if (row.userId() == null) continue;
+            AssignedCandidateAccumulator acc = accMap.computeIfAbsent(row.userId(), AssignedCandidateAccumulator::new);
+            if (!StringUtils.hasText(acc.fullName) && StringUtils.hasText(row.candidateName())) acc.fullName = row.candidateName();
+            if (!StringUtils.hasText(acc.email) && StringUtils.hasText(row.candidateEmail())) acc.email = row.candidateEmail();
+            if (row.jobId() != null) acc.jobIds.add(row.jobId());
+            if (StringUtils.hasText(row.iocBatchId())) acc.batchIds.add(row.iocBatchId());
+        }
+
+        return accMap;
+    }
+
+    private record CandidateSkillScoreRow(Short verifiedScore, String level) {}
+
+    private Map<UUID, CandidateSkillScoreRow> loadCandidateSkillScores(UUID candidateUserId) {
+        Map<UUID, CandidateSkillScoreRow> map = new HashMap<>();
+        try {
+            jdbcTemplate.query(
+                    "SELECT skill_id, verified_score, level FROM skill_scores WHERE user_id = ?",
+                    rs -> {
+                        UUID sid = rs.getObject("skill_id", UUID.class);
+                        if (sid != null) {
+                            Short vs = rs.getObject("verified_score") != null ? rs.getShort("verified_score") : null;
+                            map.put(sid, new CandidateSkillScoreRow(vs, rs.getString("level")));
+                        }
+                    },
+                    candidateUserId
+            );
+        } catch (Exception ex) {
+            log.debug("Could not load skill_scores for {}: {}", candidateUserId, ex.getMessage());
+        }
+        return map;
+    }
+
+    private String resolveMentorEmail(UUID mentorId, String mentorEmailHint) {
+        if (StringUtils.hasText(mentorEmailHint)) {
+            return mentorEmailHint.trim();
+        }
+        if (jwtTokenProvider != null) {
+            try {
+                Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+                if (auth != null && auth.getCredentials() instanceof String token && StringUtils.hasText(token)) {
+                    String email = jwtTokenProvider.getEmail(token);
+                    if (StringUtils.hasText(email)) return email.trim();
+                }
+            } catch (Exception ignored) {}
+        }
+        if (authClient != null) {
+            try {
+                AuthUserDto user = authClient.getUserById(mentorId, internalServiceToken != null ? internalServiceToken.trim() : "");
+                if (user != null && StringUtils.hasText(user.email())) {
+                    return user.email().trim();
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (StringUtils.hasText(v)) return v.trim();
+        }
+        return null;
+    }
+
+    private static final class AssignedCandidateAccumulator {
+        final UUID userId;
+        String fullName;
+        String email;
+        String classCode;
+        final Set<String> batchIds = new LinkedHashSet<>();
+        final Set<UUID> jobIds = new LinkedHashSet<>();
+
+        AssignedCandidateAccumulator(UUID userId) {
+            this.userId = userId;
+        }
+    }
+}

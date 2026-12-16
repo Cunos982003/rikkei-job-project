@@ -2,7 +2,9 @@ package com.example.jobservice.job.dto;
 
 import com.example.jobservice.job.domain.JobLevel;
 import com.example.jobservice.job.domain.JobType;
+import com.example.jobservice.job.domain.JobVisibility;
 import com.example.jobservice.job.domain.WorkMode;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -10,6 +12,8 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
 
 public record CreateJobRequest(
         @NotBlank(message = "Tiêu đề không được để trống")
@@ -49,7 +53,20 @@ public record CreateJobRequest(
         String preferredBatch,
 
         @Min(value = 1, message = "Thời lượng thực tập phải lớn hơn hoặc bằng 1 tuần")
-        Integer durationWeeks
+        Integer durationWeeks,
+
+        JobVisibility visibility,
+        UUID assignedMentorId,
+        String assignedMentorEmail,
+        String assignedMentorName,
+        @Size(max = 100)
+        String iocBatchId,
+        @Size(max = 200)
+        String iocBatchName,
+        UUID proposalId,
+        List<UUID> enrolledCandidateIds,
+        List<@Valid JobSkillItem> skills,
+        Boolean activateImmediately
 ) {
     public CreateJobRequest(
             String title,
@@ -67,7 +84,29 @@ public record CreateJobRequest(
             String benefits,
             LocalDate deadline) {
         this(title, position, level, type, quantity, city, address, workMode,
-                salaryMin, salaryMax, description, requirements, benefits, deadline, null, null);
+                salaryMin, salaryMax, description, requirements, benefits, deadline,
+                null, null, null, null, null, null, null, null, null, null, null, null);
+    }
+
+    public CreateJobRequest(
+            String title,
+            String position,
+            JobLevel level,
+            JobType type,
+            Integer quantity,
+            String city,
+            String address,
+            WorkMode workMode,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String description,
+            String requirements,
+            String benefits,
+            LocalDate deadline,
+            String preferredBatch,
+            Integer durationWeeks) {
+        this(title, position, level, type, quantity, city, address, workMode,
+                salaryMin, salaryMax, description, requirements, benefits, deadline,
+                preferredBatch, durationWeeks, null, null, null, null, null, null, null, null, null, null);
     }
 }
-

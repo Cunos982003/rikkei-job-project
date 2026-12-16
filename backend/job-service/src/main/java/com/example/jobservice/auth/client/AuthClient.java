@@ -18,5 +18,15 @@ public interface AuthClient {
     List<AuthHrAccount> listHrAccounts(UUID companyId);
 
     Map<UUID, Long> countHrAccounts(Collection<UUID> companyIds);
+
+    record AuthUserSummary(UUID id, String email, String fullName, String role) {}
+
+    default List<AuthUserSummary> listMentors(String query) {
+        return List.of();
+    }
+
+    default AuthUserSummary getUserById(UUID userId) {
+        return null;
+    }
 }
 

@@ -8,6 +8,19 @@ export interface EvaluationCriterionScore {
   comment?: string | null;
 }
 
+export interface JdSkillScore {
+  id: string;
+  jobSkillRef: string;
+  skillId?: string | null;
+  skillCode?: string | null;
+  skillName: string;
+  required: boolean;
+  minScore: number;
+  weight?: number | null;
+  score: number;
+  comment?: string | null;
+}
+
 export interface MentorEvaluation {
   id: string;
   templateName: string;
@@ -19,6 +32,12 @@ export interface MentorEvaluation {
   interviewRoundId?: string | null;
   overallComment?: string | null;
   submittedAt: string;
+  evaluationMode?: "TEMPLATE" | "JD_SKILL" | string;
+  jobId?: string | null;
+  jobTitle?: string | null;
+  companyName?: string | null;
+  jobVisibility?: string | null;
+  jdSkillScores?: JdSkillScore[];
   scores: EvaluationCriterionScore[];
 }
 

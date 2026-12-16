@@ -403,15 +403,15 @@ public class InternshipSyncService {
     }
 
     private UUID upsertInternship(UUID userId, JsonNode row, String batchId, LocalDate startDate, LocalDate endDate) {
-        return jdbc.queryForObject(
+        UUID internshipId = jdbc.queryForObject(
                 "INSERT INTO internships(user_id,batch_id,batch_name,group_name,topic_name,mentor_email,start_date,end_date,final_score,synced_at) "
                         + "VALUES (?,?,?,?,?,?,?,?,?,now()) "
                         + "ON CONFLICT(user_id,batch_id) DO UPDATE SET "
                         + "batch_name=EXCLUDED.batch_name, group_name=EXCLUDED.group_name, "
-                        + "topic_name=EXCLUDED.topic_name, mentor_email=EXCLUDED.mentor_email, "
+                        + "topic_name=EXCLUDED.topic_name, mentor_email=COALESCE(EXCLUDED.mentor_email, internships.mentor_email), "
                         + "start_date=COALESCE(EXCLUDED.start_date, internships.start_date), "
                         + "end_date=COALESCE(EXCLUDED.end_date, internships.end_date), "
-                        + "final_score=EXCLUDED.final_score, synced_at=now() RETURNING id",
+                        + "final_score=COALESCE(EXCLUDED.final_score, internships.final_score), synced_at=now() RETURNING id",
                 UUID.class,
                 userId,
                 batchId,
@@ -422,6 +422,152 @@ public class InternshipSyncService {
                 startDate,
                 endDate,
                 decimal(row, "finalScore"));
+        UUID jobId = parseUuid(text(row, "jobId"));
+        UUID mentorId = parseUuid(text(row, "mentorId"));
+        if (internshipId != null && (jobId != null || mentorId != null)) {
+            jdbc.update(
+                    "UPDATE internships SET mentor_id = COALESCE(?, mentor_id), job_id = COALESCE(?, job_id) WHERE id = ?",
+                    mentorId, jobId, internshipId);
+        }
+        return internshipId;
+    }
+
+    public record EnrollCandidateInput(UUID userId, String email, String fullName) {}
+
+    public record EnrollPrivateJobInternshipsCommand(
+            UUID jobId,
+            String jobTitle,
+            String companyName,
+            String batchId,
+            String batchName,
+            String groupName,
+            String topicName,
+            UUID mentorId,
+            String mentorEmail,
+            LocalDate startDate,
+            LocalDate endDate,
+            UUID actorId,
+            List<EnrollCandidateInput> candidates
+    ) {}
+
+    @Transactional
+    public int enrollPrivateJobInternships(EnrollPrivateJobInternshipsCommand cmd) {
+        if (cmd == null || cmd.batchId() == null || cmd.batchId().isBlank()
+                || cmd.candidates() == null || cmd.candidates().isEmpty()) {
+            return 0;
+        }
+        String batchId = cmd.batchId().trim();
+        String batchName = cmd.batchName() != null && !cmd.batchName().isBlank() ? cmd.batchName().trim() : batchId;
+        String groupName = cmd.groupName() != null && !cmd.groupName().isBlank() ? cmd.groupName().trim() : "Nhóm thực tập nội bộ";
+        String topicName = cmd.topicName() != null && !cmd.topicName().isBlank()
+                ? cmd.topicName().trim()
+                : (cmd.jobTitle() != null && !cmd.jobTitle().isBlank() ? cmd.jobTitle().trim() : batchName);
+        String mentorEmail = cmd.mentorEmail() != null ? cmd.mentorEmail().trim() : null;
+
+        int synced = 0;
+        for (EnrollCandidateInput cand : cmd.candidates()) {
+            if (cand == null || cand.userId() == null) continue;
+            UUID userId = cand.userId();
+
+            List<UUID> existingIds = jdbc.queryForList(
+                    "SELECT id FROM internships WHERE user_id = ? AND batch_id = ?",
+                    UUID.class, userId, batchId);
+            UUID internshipId;
+            if (!existingIds.isEmpty()) {
+                internshipId = existingIds.get(0);
+                jdbc.update("""
+                        UPDATE internships
+                        SET batch_name = COALESCE(?, batch_name),
+                            group_name = COALESCE(?, group_name),
+                            topic_name = COALESCE(?, topic_name),
+                            mentor_id = COALESCE(?, mentor_id),
+                            mentor_email = COALESCE(?, mentor_email),
+                            job_id = COALESCE(?, job_id),
+                            job_title = COALESCE(?, job_title),
+                            company_name = COALESCE(?, company_name),
+                            start_date = COALESCE(?, start_date),
+                            end_date = COALESCE(?, end_date),
+                            source = 'PRIVATE_JD',
+                            synced_at = CURRENT_TIMESTAMP
+                        WHERE id = ?
+                        """,
+                        batchName, groupName, topicName, cmd.mentorId(), mentorEmail,
+                        cmd.jobId(), cmd.jobTitle(), cmd.companyName(),
+                        cmd.startDate(), cmd.endDate(), internshipId);
+            } else {
+                internshipId = UUID.randomUUID();
+                jdbc.update("""
+                        INSERT INTO internships(
+                            id, user_id, batch_id, batch_name, group_name, topic_name,
+                            mentor_id, mentor_email, job_id, job_title, company_name,
+                            source, start_date, end_date, synced_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PRIVATE_JD', ?, ?, CURRENT_TIMESTAMP)
+                        """,
+                        internshipId, userId, batchId, batchName, groupName, topicName,
+                        cmd.mentorId(), mentorEmail, cmd.jobId(), cmd.jobTitle(), cmd.companyName(),
+                        cmd.startDate(), cmd.endDate());
+            }
+
+            // Ensure Portfolio project (source = IOC) exists idempotently
+            String role = "Thực tập sinh – " + groupName;
+            Integer existingPortfolio = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM portfolio_projects WHERE user_id = ? AND source = 'IOC' AND source_ref = ?",
+                    Integer.class, userId, batchId);
+            if (existingPortfolio != null && existingPortfolio > 0) {
+                jdbc.update("""
+                        UPDATE portfolio_projects
+                        SET name = ?, role = ?, internship_id = ?,
+                            start_date = COALESCE(?, start_date), end_date = COALESCE(?, end_date)
+                        WHERE user_id = ? AND source = 'IOC' AND source_ref = ?
+                        """,
+                        topicName, role, internshipId, cmd.startDate(), cmd.endDate(), userId, batchId);
+            } else {
+                jdbc.update("""
+                        INSERT INTO portfolio_projects(
+                            id, user_id, source, source_ref, name, role, start_date, end_date, visible, sort_order, internship_id
+                        ) VALUES (?, ?, 'IOC', ?, ?, ?, ?, ?, true, 0, ?)
+                        """,
+                        UUID.randomUUID(), userId, batchId, topicName, role, cmd.startDate(), cmd.endDate(), internshipId);
+            }
+
+            // Upsert mentor_candidate_assignments
+            if (cmd.mentorId() != null) {
+                Integer existingAssign = jdbc.queryForObject("""
+                        SELECT COUNT(*) FROM mentor_candidate_assignments
+                        WHERE mentor_id = ? AND candidate_user_id = ? AND batch_id = ?
+                          AND ((? IS NULL AND job_id IS NULL) OR job_id = ?)
+                        """,
+                        Integer.class, cmd.mentorId(), userId, batchId, cmd.jobId(), cmd.jobId());
+                if (existingAssign != null && existingAssign > 0) {
+                    jdbc.update("""
+                            UPDATE mentor_candidate_assignments
+                            SET status = 'ACTIVE', mentor_email = COALESCE(?, mentor_email), updated_at = CURRENT_TIMESTAMP
+                            WHERE mentor_id = ? AND candidate_user_id = ? AND batch_id = ?
+                              AND ((? IS NULL AND job_id IS NULL) OR job_id = ?)
+                            """,
+                            mentorEmail, cmd.mentorId(), userId, batchId, cmd.jobId(), cmd.jobId());
+                } else {
+                    jdbc.update("""
+                            INSERT INTO mentor_candidate_assignments(
+                                id, mentor_id, mentor_email, candidate_user_id, batch_id, job_id, source, status, assigned_by
+                            ) VALUES (?, ?, ?, ?, ?, ?, 'PRIVATE_JD', 'ACTIVE', ?)
+                            """,
+                            UUID.randomUUID(), cmd.mentorId(), mentorEmail != null ? mentorEmail : "",
+                            userId, batchId, cmd.jobId(), cmd.actorId());
+                }
+            }
+            synced++;
+        }
+        return synced;
+    }
+
+    private static UUID parseUuid(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     private void upsertTasks(UUID internshipId, JsonNode tasks) {

@@ -2,6 +2,7 @@ package com.example.assessmentservice.service;
 
 import com.example.assessmentservice.client.AssessmentNotificationClient;
 import com.example.assessmentservice.client.AuthClient;
+import com.example.assessmentservice.client.JobInternalClient;
 import com.example.assessmentservice.client.ProfileServiceClient;
 import com.example.assessmentservice.client.ProfileServiceClient.CandidateSummary;
 import com.example.assessmentservice.dto.AuthUserDto;
@@ -25,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.function.Function;
@@ -54,6 +56,34 @@ public class MentorEvaluationService {
 
     @Autowired(required = false)
     private AssessmentMetrics assessmentMetrics;
+
+    @Autowired(required = false)
+    private EvaluationJdSkillScoreRepository jdSkillScoreRepository;
+
+    @Autowired(required = false)
+    private JobInternalClient jobInternalClient;
+
+    @Autowired(required = false)
+    private CanonicalSkillResolver canonicalSkillResolver;
+
+    @Autowired(required = false)
+    private SkillRepository skillRepository;
+
+    public void setJdSkillScoreRepository(EvaluationJdSkillScoreRepository jdSkillScoreRepository) {
+        this.jdSkillScoreRepository = jdSkillScoreRepository;
+    }
+
+    public void setJobInternalClient(JobInternalClient jobInternalClient) {
+        this.jobInternalClient = jobInternalClient;
+    }
+
+    public void setCanonicalSkillResolver(CanonicalSkillResolver canonicalSkillResolver) {
+        this.canonicalSkillResolver = canonicalSkillResolver;
+    }
+
+    public void setSkillRepository(SkillRepository skillRepository) {
+        this.skillRepository = skillRepository;
+    }
 
     public void setAssessmentMetrics(AssessmentMetrics assessmentMetrics) {
         this.assessmentMetrics = assessmentMetrics;
@@ -100,6 +130,15 @@ public class MentorEvaluationService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
         String context = normalizeRequiredContext(request.context());
+        String mode = normalizeEvaluationMode(request.evaluationMode(), request.jobId());
+
+        if (Evaluation.MODE_JD_SKILL.equals(mode)) {
+            return createJdSkillEvaluation(mentorId, request, context);
+        }
+
+        if (request.templateId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "templateId không được để trống");
+        }
 
         EvaluationTemplate template = templateRepository.findWithCriteriaById(request.templateId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy mẫu phiếu đánh giá"));
@@ -135,6 +174,7 @@ public class MentorEvaluationService {
 
         Evaluation evaluation = Evaluation.builder()
                 .template(template)
+                .evaluationMode(Evaluation.MODE_TEMPLATE)
                 .userId(request.userId())
                 .mentorId(mentorId)
                 .context(context)
@@ -157,6 +197,67 @@ public class MentorEvaluationService {
         return toDetailResponse(evaluation, resolveMentorNames(List.of(mentorId)));
     }
 
+    private EvaluationDetailResponse createJdSkillEvaluation(UUID mentorId, CreateEvaluationRequest request, String context) {
+        if (request.jobId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn JD tham gia của ứng viên để đánh giá");
+        }
+        JobInternalClient.JobSkillsDetailRow jobDetail = jobInternalClient != null
+                ? jobInternalClient.getJobSkillsDetail(request.jobId()).orElse(null)
+                : null;
+
+        String resolvedBatchId = StringUtils.hasText(request.batchId())
+                ? request.batchId().trim()
+                : (jobDetail != null && StringUtils.hasText(jobDetail.iocBatchId()) ? jobDetail.iocBatchId() : null);
+
+        Optional<Evaluation> existingOpt = Boolean.TRUE.equals(request.allowDuplicate())
+                ? Optional.empty()
+                : (StringUtils.hasText(resolvedBatchId)
+                        ? evaluationRepository.findFirstByMentorIdAndUserIdAndJobIdAndBatchIdOrderByUpdatedAtDesc(
+                                mentorId, request.userId(), request.jobId(), resolvedBatchId)
+                        : evaluationRepository.findFirstByMentorIdAndUserIdAndJobIdOrderByUpdatedAtDesc(
+                                mentorId, request.userId(), request.jobId()));
+
+        if (existingOpt.isPresent()) {
+            Evaluation existing = existingOpt.get();
+            if (Evaluation.STATUS_SUBMITTED.equals(existing.getStatus())) {
+                throw new ConflictException("Phiếu đánh giá cho JD này đã được gửi trước đó (chọn tạo kỳ đánh giá bổ sung nếu muốn chấm kỳ mới)");
+            }
+            if (StringUtils.hasText(request.periodLabel())) {
+                existing.setPeriodLabel(request.periodLabel().trim());
+            }
+            if (request.overallComment() != null) {
+                existing.setOverallComment(request.overallComment());
+            }
+            existing = evaluationRepository.save(existing);
+            if (request.jdSkillScores() != null && !request.jdSkillScores().isEmpty()) {
+                applyJdSkillScores(existing, jobDetail, request.jdSkillScores());
+            }
+            return toDetailResponse(existing, resolveMentorNames(List.of(mentorId)));
+        }
+
+        Evaluation evaluation = Evaluation.builder()
+                .evaluationMode(Evaluation.MODE_JD_SKILL)
+                .template(null)
+                .userId(request.userId())
+                .mentorId(mentorId)
+                .context(context)
+                .batchId(resolvedBatchId)
+                .jobId(request.jobId())
+                .jobTitleSnapshot(jobDetail != null ? jobDetail.title() : "Tin tuyển dụng IOC")
+                .companyNameSnapshot(jobDetail != null ? jobDetail.companyName() : null)
+                .jobVisibilitySnapshot(jobDetail != null ? jobDetail.visibility() : null)
+                .periodLabel(StringUtils.hasText(request.periodLabel()) ? request.periodLabel().trim() : null)
+                .status(Evaluation.STATUS_DRAFT)
+                .overallComment(request.overallComment())
+                .build();
+
+        evaluation = evaluationRepository.save(evaluation);
+        if (request.jdSkillScores() != null && !request.jdSkillScores().isEmpty()) {
+            applyJdSkillScores(evaluation, jobDetail, request.jdSkillScores());
+        }
+        return toDetailResponse(evaluation, resolveMentorNames(List.of(mentorId)));
+    }
+
     @Transactional
     public EvaluationDetailResponse updateEvaluation(UUID mentorId, UUID evaluationId, UpdateEvaluationRequest request) {
         if (mentorId == null) {
@@ -169,6 +270,23 @@ public class MentorEvaluationService {
 
         if (Evaluation.STATUS_SUBMITTED.equals(evaluation.getStatus())) {
             throw new ConflictException("Phiếu đánh giá đã gửi (SUBMITTED), không thể chỉnh sửa");
+        }
+
+        if (Evaluation.MODE_JD_SKILL.equalsIgnoreCase(evaluation.getEvaluationMode())) {
+            if (request.periodLabel() != null && !request.periodLabel().isBlank()) {
+                evaluation.setPeriodLabel(request.periodLabel().trim());
+            }
+            if (request.overallComment() != null) {
+                evaluation.setOverallComment(request.overallComment());
+            }
+            evaluation = evaluationRepository.save(evaluation);
+            if (request.jdSkillScores() != null) {
+                JobInternalClient.JobSkillsDetailRow jobDetail = (jobInternalClient != null && evaluation.getJobId() != null)
+                        ? jobInternalClient.getJobSkillsDetail(evaluation.getJobId()).orElse(null)
+                        : null;
+                applyJdSkillScores(evaluation, jobDetail, request.jdSkillScores());
+            }
+            return toDetailResponse(evaluation, resolveMentorNames(List.of(mentorId)));
         }
 
         if (request.templateId() != null
@@ -224,6 +342,10 @@ public class MentorEvaluationService {
 
         if (Evaluation.STATUS_SUBMITTED.equals(evaluation.getStatus())) {
             throw new ConflictException("Phiếu đánh giá đã được gửi trước đó");
+        }
+
+        if (Evaluation.MODE_JD_SKILL.equalsIgnoreCase(evaluation.getEvaluationMode())) {
+            return submitJdSkillEvaluation(mentorId, evaluation);
         }
 
         EvaluationTemplate template = templateRepository.findWithCriteriaById(evaluation.getTemplate().getId())
@@ -471,10 +593,40 @@ public class MentorEvaluationService {
                 })
                 .toList();
 
+        List<JdSkillScoreResponse> jdSkillResponses = Collections.emptyList();
+        List<EvaluationJdSkillScore> jdScoreEntities = Collections.emptyList();
+        if (jdSkillScoreRepository != null && evaluation.getId() != null
+                && Evaluation.MODE_JD_SKILL.equalsIgnoreCase(evaluation.getEvaluationMode())) {
+            jdScoreEntities = jdSkillScoreRepository.findDetailedByEvaluationId(evaluation.getId());
+            jdSkillResponses = jdScoreEntities.stream()
+                    .map(js -> new JdSkillScoreResponse(
+                            js.getId(),
+                            js.getJobSkillRef(),
+                            js.getSkill() != null ? js.getSkill().getId() : null,
+                            js.getSkillCode(),
+                            js.getSkillName(),
+                            Boolean.TRUE.equals(js.getRequired()),
+                            js.getMinScore(),
+                            js.getWeight(),
+                            js.getScore(),
+                            js.getComment()
+                    ))
+                    .toList();
+        }
+
+        String resolvedMode = StringUtils.hasText(evaluation.getEvaluationMode())
+                ? evaluation.getEvaluationMode()
+                : Evaluation.MODE_TEMPLATE;
+        String resolvedTemplateName = template != null
+                ? template.getName()
+                : (StringUtils.hasText(evaluation.getJobTitleSnapshot())
+                        ? "Đánh giá kỹ năng JD: " + evaluation.getJobTitleSnapshot()
+                        : "Đánh giá kỹ năng theo JD");
+
         return new EvaluationDetailResponse(
                 evaluation.getId(),
                 template != null ? template.getId() : null,
-                template != null ? template.getName() : null,
+                resolvedTemplateName,
                 evaluation.getUserId(),
                 evaluation.getMentorId(),
                 mentorNames.getOrDefault(evaluation.getMentorId(), "Mentor"),
@@ -487,12 +639,44 @@ public class MentorEvaluationService {
                 evaluation.getCreatedAt(),
                 scoreResponses,
                 evaluation.getPeriodLabel(),
-                computeWeightedAverageScore(evaluation)
+                computeWeightedAverageScore(evaluation, jdScoreEntities),
+                resolvedMode,
+                evaluation.getJobId(),
+                evaluation.getJobTitleSnapshot(),
+                evaluation.getCompanyNameSnapshot(),
+                evaluation.getJobVisibilitySnapshot(),
+                jdSkillResponses
         );
     }
 
     public static Double computeWeightedAverageScore(Evaluation evaluation) {
-        if (evaluation == null || evaluation.getScores() == null || evaluation.getScores().isEmpty()) {
+        return computeWeightedAverageScore(evaluation, Collections.emptyList());
+    }
+
+    public static Double computeWeightedAverageScore(Evaluation evaluation, List<EvaluationJdSkillScore> jdScores) {
+        if (evaluation == null) {
+            return null;
+        }
+        if (Evaluation.MODE_JD_SKILL.equalsIgnoreCase(evaluation.getEvaluationMode())) {
+            if (jdScores == null || jdScores.isEmpty()) return null;
+            double weightedSum = 0.0;
+            double weightTotal = 0.0;
+            double simpleSum = 0.0;
+            int count = 0;
+            for (EvaluationJdSkillScore s : jdScores) {
+                if (s == null || s.getScore() == null) continue;
+                double score = s.getScore();
+                double w = s.getWeight() != null && s.getWeight().doubleValue() > 0 ? s.getWeight().doubleValue() : 1.0;
+                weightedSum += score * w;
+                weightTotal += w;
+                simpleSum += score;
+                count++;
+            }
+            if (count == 0) return null;
+            double raw = weightTotal > 0 ? (weightedSum / weightTotal) : (simpleSum / count);
+            return Math.round(raw * 100.0) / 100.0;
+        }
+        if (evaluation.getScores() == null || evaluation.getScores().isEmpty()) {
             return null;
         }
         double weightedSum = 0.0;
@@ -588,5 +772,195 @@ public class MentorEvaluationService {
     private static String buildEvidenceTitle(String templateName) {
         String base = "Đánh giá Mentor: " + (templateName != null ? templateName : "Khung năng lực");
         return base.length() > 200 ? base.substring(0, 200) : base;
+    }
+
+    private EvaluationDetailResponse submitJdSkillEvaluation(UUID mentorId, Evaluation evaluation) {
+        if (jdSkillScoreRepository == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Không khả dụng bộ lưu điểm kỹ năng JD");
+        }
+        List<EvaluationJdSkillScore> currentScores = jdSkillScoreRepository.findDetailedByEvaluationId(evaluation.getId());
+        Map<String, EvaluationJdSkillScore> scoreByRef = currentScores.stream()
+                .collect(Collectors.toMap(EvaluationJdSkillScore::getJobSkillRef, Function.identity(), (a, b) -> a));
+
+        JobInternalClient.JobSkillsDetailRow jobDetail = (jobInternalClient != null && evaluation.getJobId() != null)
+                ? jobInternalClient.getJobSkillsDetail(evaluation.getJobId()).orElse(null)
+                : null;
+
+        List<String> missingSkills = new ArrayList<>();
+        if (jobDetail != null && jobDetail.skills() != null && !jobDetail.skills().isEmpty()) {
+            for (JobInternalClient.JobSkillItem js : jobDetail.skills()) {
+                String ref = StringUtils.hasText(js.skillId()) ? js.skillId().trim()
+                        : (StringUtils.hasText(js.skillCode()) ? js.skillCode().trim() : js.skillName());
+                EvaluationJdSkillScore existing = scoreByRef.get(ref);
+                if (existing == null || existing.getScore() == null) {
+                    missingSkills.add(StringUtils.hasText(js.skillName()) ? js.skillName() : ref);
+                } else if (existing.getScore() < 0 || existing.getScore() > 100) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Điểm mỗi kỹ năng phải nằm trong khoảng 0-100");
+                }
+            }
+        } else if (currentScores.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chưa có kỹ năng nào được chấm điểm trong phiếu");
+        }
+
+        if (!missingSkills.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Vui lòng chấm điểm đầy đủ tất cả kỹ năng của JD trước khi gửi: " + String.join(", ", missingSkills));
+        }
+
+        OffsetDateTime submittedAt = OffsetDateTime.now();
+        evaluation.setStatus(Evaluation.STATUS_SUBMITTED);
+        evaluation.setSubmittedAt(submittedAt);
+        if (jobDetail != null) {
+            if (!StringUtils.hasText(evaluation.getJobTitleSnapshot())) evaluation.setJobTitleSnapshot(jobDetail.title());
+            if (!StringUtils.hasText(evaluation.getCompanyNameSnapshot())) evaluation.setCompanyNameSnapshot(jobDetail.companyName());
+            if (!StringUtils.hasText(evaluation.getJobVisibilitySnapshot())) evaluation.setJobVisibilitySnapshot(jobDetail.visibility());
+        }
+        evaluation = evaluationRepository.save(evaluation);
+
+        final UUID candidateUserId = evaluation.getUserId();
+        String sourceRef = evaluation.getId().toString();
+        String labelTitle = StringUtils.hasText(evaluation.getJobTitleSnapshot())
+                ? evaluation.getJobTitleSnapshot()
+                : "JD thực tập IOC";
+        String evidenceTitle = buildEvidenceTitle(labelTitle);
+
+        boolean wroteAnyEvidence = false;
+        for (EvaluationJdSkillScore js : currentScores) {
+            Skill skill = js.getSkill();
+            if (skill == null && canonicalSkillResolver != null) {
+                skill = canonicalSkillResolver.resolve(js.getJobSkillRef(), js.getSkillCode(), js.getSkillName()).orElse(null);
+                if (skill != null) {
+                    js.setSkill(skill);
+                    jdSkillScoreRepository.save(js);
+                }
+            }
+            if (skill == null || skill.getId() == null) {
+                continue;
+            }
+            Skill resolvedSkill = skill;
+            SkillEvidence evidence = skillEvidenceRepository
+                    .findByUserIdAndSkillIdAndSourceAndSourceRef(
+                            candidateUserId, resolvedSkill.getId(), SOURCE_MENTOR, sourceRef)
+                    .orElseGet(() -> SkillEvidence.builder()
+                            .userId(candidateUserId)
+                            .skill(resolvedSkill)
+                            .source(SOURCE_MENTOR)
+                            .sourceRef(sourceRef)
+                            .build());
+            evidence.setTitle(evidenceTitle);
+            evidence.setScore(js.getScore());
+            evidence.setRecordedAt(submittedAt);
+            evidence.setVerified(true);
+            skillEvidenceRepository.save(evidence);
+            wroteAnyEvidence = true;
+        }
+
+        if (wroteAnyEvidence) {
+            skillRecomputeService.recomputeSkills(candidateUserId, List.of());
+        }
+
+        Map<UUID, String> mentorNames = resolveMentorNames(List.of(mentorId));
+        if (notificationClient != null) {
+            try {
+                notificationClient.sendMentorEvaluationSubmitted(
+                        evaluation.getUserId(),
+                        evaluation.getId(),
+                        mentorNames.getOrDefault(mentorId, "Mentor"),
+                        labelTitle,
+                        evaluation.getPeriodLabel(),
+                        computeWeightedAverageScore(evaluation, currentScores),
+                        evaluation.getContext());
+            } catch (Exception ex) {
+                log.warn("Failed to notify candidate {} for submitted JD evaluation {}: {}",
+                        evaluation.getUserId(), evaluation.getId(), ex.getMessage());
+            }
+        }
+
+        return toDetailResponse(evaluation, mentorNames);
+    }
+
+    private void applyJdSkillScores(
+            Evaluation evaluation,
+            JobInternalClient.JobSkillsDetailRow jobDetail,
+            List<JdSkillScoreInput> inputs) {
+        if (jdSkillScoreRepository == null || inputs == null) return;
+        Map<String, EvaluationJdSkillScore> existingMap = jdSkillScoreRepository
+                .findDetailedByEvaluationId(evaluation.getId()).stream()
+                .collect(Collectors.toMap(EvaluationJdSkillScore::getJobSkillRef, Function.identity(), (a, b) -> a));
+
+        Map<String, JobInternalClient.JobSkillItem> jdSkillMeta = new HashMap<>();
+        if (jobDetail != null && jobDetail.skills() != null) {
+            for (JobInternalClient.JobSkillItem s : jobDetail.skills()) {
+                String ref = StringUtils.hasText(s.skillId()) ? s.skillId().trim()
+                        : (StringUtils.hasText(s.skillCode()) ? s.skillCode().trim() : s.skillName());
+                if (ref != null) jdSkillMeta.put(ref, s);
+            }
+        }
+        List<Skill> catalog = skillRepository != null ? skillRepository.findAll() : List.of();
+
+        for (JdSkillScoreInput input : inputs) {
+            if (input == null || !StringUtils.hasText(input.jobSkillRef())) continue;
+            if (input.score() == null || input.score() < 0 || input.score() > 100) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Điểm mỗi kỹ năng phải nằm trong khoảng 0-100");
+            }
+            String ref = input.jobSkillRef().trim();
+            JobInternalClient.JobSkillItem meta = jdSkillMeta.get(ref);
+            String resolvedCode = StringUtils.hasText(input.skillCode()) ? input.skillCode().trim()
+                    : (meta != null ? meta.skillCode() : ref);
+            String resolvedName = StringUtils.hasText(input.skillName()) ? input.skillName().trim()
+                    : (meta != null && StringUtils.hasText(meta.skillName()) ? meta.skillName() : ref);
+            boolean isRequired = input.required() != null ? input.required() : (meta == null || meta.required());
+            short minScore = input.minScore() != null ? input.minScore() : (short) (meta != null ? meta.minScore() : 0);
+            BigDecimal weight = input.weight() != null && input.weight().doubleValue() > 0
+                    ? input.weight()
+                    : (isRequired ? BigDecimal.valueOf(2.0) : BigDecimal.ONE);
+
+            Skill resolvedSkill = null;
+            if (input.skillId() != null && skillRepository != null) {
+                resolvedSkill = skillRepository.findById(input.skillId()).orElse(null);
+            }
+            if (resolvedSkill == null && canonicalSkillResolver != null) {
+                resolvedSkill = canonicalSkillResolver.resolveFromCatalog(catalog, ref, resolvedCode, resolvedName).orElse(null);
+            }
+
+            EvaluationJdSkillScore entity = existingMap.get(ref);
+            if (entity == null) {
+                entity = EvaluationJdSkillScore.builder()
+                        .evaluation(evaluation)
+                        .skill(resolvedSkill)
+                        .jobSkillRef(ref)
+                        .skillCode(resolvedCode)
+                        .skillName(resolvedName)
+                        .required(isRequired)
+                        .minScore(minScore)
+                        .weight(weight)
+                        .score(input.score())
+                        .comment(input.comment())
+                        .build();
+                existingMap.put(ref, entity);
+            } else {
+                if (resolvedSkill != null) entity.setSkill(resolvedSkill);
+                entity.setSkillCode(resolvedCode);
+                entity.setSkillName(resolvedName);
+                entity.setRequired(isRequired);
+                entity.setMinScore(minScore);
+                entity.setWeight(weight);
+                entity.setScore(input.score());
+                entity.setComment(input.comment());
+            }
+            jdSkillScoreRepository.save(entity);
+        }
+    }
+
+    private static String normalizeEvaluationMode(String rawMode, UUID jobId) {
+        if (StringUtils.hasText(rawMode)) {
+            String upper = rawMode.trim().toUpperCase(Locale.ROOT);
+            if (Evaluation.MODE_JD_SKILL.equals(upper) || Evaluation.MODE_TEMPLATE.equals(upper)) {
+                return upper;
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "evaluationMode không hợp lệ (chỉ nhận TEMPLATE hoặc JD_SKILL)");
+        }
+        return jobId != null ? Evaluation.MODE_JD_SKILL : Evaluation.MODE_TEMPLATE;
     }
 }

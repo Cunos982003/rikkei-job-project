@@ -1,0 +1,181 @@
+package com.example.assessmentservice.service;
+
+import com.example.assessmentservice.client.JobInternalClient;
+import com.example.assessmentservice.client.ProfileServiceClient;
+import com.example.assessmentservice.client.RecruitmentInternalClient;
+import com.example.assessmentservice.dto.MentorEvaluationDto.*;
+import com.example.assessmentservice.entity.Evaluation;
+import com.example.assessmentservice.entity.EvaluationJdSkillScore;
+import com.example.assessmentservice.entity.Skill;
+import com.example.assessmentservice.entity.SkillEvidence;
+import com.example.assessmentservice.repository.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class MentorJdSkillEvaluationTest {
+
+    @Mock private EvaluationTemplateRepository templateRepository;
+    @Mock private EvaluationCriteriaRepository criteriaRepository;
+    @Mock private EvaluationRepository evaluationRepository;
+    @Mock private EvaluationJdSkillScoreRepository jdSkillScoreRepository;
+    @Mock private ProfileServiceClient profileServiceClient;
+    @Mock private JobInternalClient jobInternalClient;
+    @Mock private RecruitmentInternalClient recruitmentInternalClient;
+    @Mock private SkillEvidenceRepository skillEvidenceRepository;
+    @Mock private SkillRecomputeService skillRecomputeService;
+    @Mock private SkillRepository skillRepository;
+    @Mock private JdbcTemplate jdbcTemplate;
+
+    private CanonicalSkillResolver resolver;
+    private MentorEvaluationService evaluationService;
+    private MentorJdEvaluationService jdEvaluationService;
+
+    @BeforeEach
+    void setUp() {
+        resolver = new CanonicalSkillResolver(skillRepository);
+        evaluationService = new MentorEvaluationService(
+                templateRepository,
+                criteriaRepository,
+                evaluationRepository,
+                profileServiceClient,
+                skillEvidenceRepository,
+                skillRecomputeService);
+        evaluationService.setJdSkillScoreRepository(jdSkillScoreRepository);
+        evaluationService.setJobInternalClient(jobInternalClient);
+        evaluationService.setCanonicalSkillResolver(resolver);
+        evaluationService.setSkillRepository(skillRepository);
+
+        jdEvaluationService = new MentorJdEvaluationService(
+                profileServiceClient,
+                jobInternalClient,
+                recruitmentInternalClient,
+                evaluationRepository,
+                jdSkillScoreRepository,
+                skillRepository,
+                resolver,
+                evaluationService,
+                jdbcTemplate);
+    }
+
+    @Test
+    void canonicalSkillResolver_mapsCodeAliasAndName() {
+        Skill javaSkill = Skill.builder().id(UUID.randomUUID()).code("JAVA_CORE").name("Java Core").group("BACKEND").active(true).build();
+        Skill springSkill = Skill.builder().id(UUID.randomUUID()).code("SPRING_BOOT").name("Spring Boot").group("BACKEND").active(true).build();
+        List<Skill> catalog = List.of(javaSkill, springSkill);
+
+        assertEquals(javaSkill.getId(), resolver.resolveFromCatalog(catalog, "JAVA_CORE", "JAVA_CORE", "Java Core").orElseThrow().getId());
+        assertEquals(javaSkill.getId(), resolver.resolveFromCatalog(catalog, "Java", null, "Java").orElseThrow().getId());
+        assertEquals(springSkill.getId(), resolver.resolveFromCatalog(catalog, springSkill.getId().toString(), null, "Spring Boot").orElseThrow().getId());
+    }
+
+    @Test
+    void getCandidateJdsForMentor_blocksUnassignedCandidateWith403() {
+        UUID mentorId = UUID.randomUUID();
+        UUID assignedUser = UUID.randomUUID();
+        UUID unassignedUser = UUID.randomUUID();
+
+        when(profileServiceClient.getMentorAssignedCandidates(mentorId, "mentor1@rikkeijobs.test"))
+                .thenReturn(List.of(new ProfileServiceClient.MentorAssignedCandidateRow(
+                        assignedUser, "An", "an@test.com", "K20", List.of("IOC-2026-B1"), List.of(), 1, 3L)));
+        when(profileServiceClient.getMentorInternships("mentor1@rikkeijobs.test")).thenReturn(List.of());
+        when(jobInternalClient.getMentorEnrolledCandidates(mentorId, "mentor1@rikkeijobs.test")).thenReturn(List.of());
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
+                jdEvaluationService.getCandidateJdsForMentor(mentorId, "mentor1@rikkeijobs.test", "MENTOR", unassignedUser));
+        assertEquals(403, ex.getStatusCode().value());
+    }
+
+    @Test
+    void submitJdSkillEvaluation_rejectsMissingSkillAndCreatesVerifiedEvidenceWhenComplete() {
+        UUID mentorId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        UUID evalId = UUID.randomUUID();
+        Skill javaSkill = Skill.builder().id(UUID.randomUUID()).code("JAVA_CORE").name("Java Core").group("BACKEND").active(true).build();
+
+        Evaluation eval = Evaluation.builder()
+                .id(evalId)
+                .evaluationMode(Evaluation.MODE_JD_SKILL)
+                .userId(userId)
+                .mentorId(mentorId)
+                .context(Evaluation.CONTEXT_INTERNSHIP)
+                .jobId(jobId)
+                .jobTitleSnapshot("Java Banking Intern")
+                .batchId("IOC-2026-B1")
+                .status(Evaluation.STATUS_DRAFT)
+                .build();
+
+        JobInternalClient.JobSkillsDetailRow jdDetail = new JobInternalClient.JobSkillsDetailRow(
+                jobId, "Java Banking Intern", "Intern", UUID.randomUUID(), "Rikkeisoft",
+                "PRIVATE", "APPROVED", mentorId, "mentor1@rikkeijobs.test", "Mentor 1",
+                "IOC-2026-B1", "Đợt B1", List.of(userId),
+                List.of(
+                        new JobInternalClient.JobSkillItem("JAVA_CORE", "JAVA_CORE", "Java Core", true, 75),
+                        new JobInternalClient.JobSkillItem("SQL", "SQL", "SQL", true, 70)
+                ));
+
+        EvaluationJdSkillScore javaScore = EvaluationJdSkillScore.builder()
+                .id(UUID.randomUUID())
+                .evaluation(eval)
+                .skill(javaSkill)
+                .jobSkillRef("JAVA_CORE")
+                .skillCode("JAVA_CORE")
+                .skillName("Java Core")
+                .required(true)
+                .minScore((short) 75)
+                .weight(BigDecimal.valueOf(2))
+                .score((short) 88)
+                .build();
+
+        when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(eval));
+        when(jobInternalClient.getJobSkillsDetail(jobId)).thenReturn(Optional.of(jdDetail));
+
+        // 1. Missing SQL -> 400 Bad Request
+        when(jdSkillScoreRepository.findDetailedByEvaluationId(evalId)).thenReturn(List.of(javaScore));
+        ResponseStatusException missingEx = assertThrows(ResponseStatusException.class, () ->
+                evaluationService.submitEvaluation(mentorId, evalId));
+        assertEquals(400, missingEx.getStatusCode().value());
+
+        // 2. Complete scores -> SUBMITTED + SkillEvidence + recomputeSkills
+        Skill sqlSkill = Skill.builder().id(UUID.randomUUID()).code("SQL").name("SQL").group("DATA").active(true).build();
+        EvaluationJdSkillScore sqlScore = EvaluationJdSkillScore.builder()
+                .id(UUID.randomUUID())
+                .evaluation(eval)
+                .skill(sqlSkill)
+                .jobSkillRef("SQL")
+                .skillCode("SQL")
+                .skillName("SQL")
+                .required(true)
+                .minScore((short) 70)
+                .weight(BigDecimal.valueOf(2))
+                .score((short) 82)
+                .build();
+        when(jdSkillScoreRepository.findDetailedByEvaluationId(evalId)).thenReturn(List.of(javaScore, sqlScore));
+        when(evaluationRepository.save(any(Evaluation.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(skillEvidenceRepository.findByUserIdAndSkillIdAndSourceAndSourceRef(any(), any(), any(), any()))
+                .thenReturn(Optional.empty());
+        when(skillEvidenceRepository.save(any(SkillEvidence.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        EvaluationDetailResponse result = evaluationService.submitEvaluation(mentorId, evalId);
+        assertEquals(Evaluation.STATUS_SUBMITTED, result.status());
+        assertEquals(Evaluation.MODE_JD_SKILL, result.evaluationMode());
+        assertEquals(85.0, result.averageScore());
+        verify(skillEvidenceRepository, times(2)).save(any(SkillEvidence.class));
+        verify(skillRecomputeService, times(1)).recomputeSkills(userId, List.of());
+    }
+}

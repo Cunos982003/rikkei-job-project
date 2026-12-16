@@ -1,0 +1,79 @@
+package com.example.recruitment_service.controller;
+
+import com.example.recruitment_service.dto.ApiResponse;
+import com.example.recruitment_service.integration.PmBatchClient;
+import com.example.recruitment_service.service.InternshipPlacementService;
+import com.example.recruitment_service.service.InternshipPlacementService.CandidatePlacementSummary;
+import com.example.recruitment_service.service.InternshipPlacementService.InternalIocEnrollRequest;
+import com.example.recruitment_service.service.InternshipPlacementService.InternalIocEnrollResponse;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.*;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/recruitments/internal")
+public class InternalIocEnrollmentController {
+
+    private final InternshipPlacementService placementService;
+    private final String internalServiceToken;
+
+    public InternalIocEnrollmentController(
+            InternshipPlacementService placementService,
+            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}") String internalServiceToken) {
+        this.placementService = placementService;
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+    }
+
+    @PostMapping("/ioc-enroll")
+    public ResponseEntity<ApiResponse<?>> bulkEnrollIoc(
+            @RequestBody InternalIocEnrollRequest request,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        InternalIocEnrollResponse response = placementService.bulkEnrollInternalIoc(request);
+        return ResponseEntity.ok(ApiResponse.success("Ghi danh thực tập nội bộ IOC thành công", response));
+    }
+
+    @GetMapping("/candidates/{userId}/placements")
+    public ResponseEntity<ApiResponse<?>> getCandidatePlacements(
+            @PathVariable UUID userId,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCandidateActivePlacements(userId)));
+    }
+
+    @GetMapping("/ioc-batches")
+    public ResponseEntity<ApiResponse<?>> getIocBatches(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getAvailableBatches()));
+    }
+
+    private boolean isAuthorized(String requestToken) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+            return true;
+        }
+        return !internalServiceToken.isBlank()
+                && requestToken != null
+                && MessageDigest.isEqual(
+                        internalServiceToken.getBytes(StandardCharsets.UTF_8),
+                        requestToken.trim().getBytes(StandardCharsets.UTF_8));
+    }
+}

@@ -1,0 +1,713 @@
+import { useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Plus,
+  Send,
+  Building2,
+  Users,
+  Layers,
+  MessageSquare,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Search,
+  X,
+  Loader2,
+  ExternalLink,
+  RefreshCw,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  internalProposalsApi,
+  type CandidateLookupDto,
+  type ProposalResponse,
+  type ProposalStatus,
+} from "../../api/endpoints/internalProposals.api";
+import { evaluationApi } from "../../api/endpoints/evaluation.api";
+import { Button } from "../../components/common/Button";
+import { Input } from "../../components/common/Input";
+import { Card, CardContent } from "../../components/common/Card";
+import { Modal } from "../../components/common/Modal";
+import { cn } from "../../utils/cn";
+
+const STATUS_META: Record<
+  ProposalStatus,
+  { label: string; className: string }
+> = {
+  PENDING: {
+    label: "Chờ HR phản hồi",
+    className: "bg-amber-50 text-amber-800 border-amber-200",
+  },
+  IN_DISCUSSION: {
+    label: "Đang trao đổi",
+    className: "bg-blue-50 text-blue-700 border-blue-200",
+  },
+  ACCEPTED: {
+    label: "Đã tạo JD Nội bộ",
+    className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  REJECTED: {
+    label: "HR từ chối",
+    className: "bg-rose-50 text-rose-700 border-rose-200",
+  },
+  CANCELLED: {
+    label: "Đã hủy",
+    className: "bg-slate-100 text-slate-600 border-slate-200",
+  },
+};
+
+export function MentorInternalProposalsPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+
+  const initialCandidateId = searchParams.get("candidateId") || "";
+
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [isCreateOpen, setIsCreateOpen] = useState(Boolean(initialCandidateId));
+  const [selectedProposal, setSelectedProposal] = useState<ProposalResponse | null>(null);
+  const [replyText, setReplyText] = useState("");
+
+  // Create form state
+  const [companyId, setCompanyId] = useState("");
+  const [title, setTitle] = useState("");
+  const [position, setPosition] = useState("");
+  const [iocBatchId, setIocBatchId] = useState("IOC-2026-B1");
+  const [iocBatchName, setIocBatchName] = useState("Đợt thực tập IOC Mùa Thu 2026");
+  const [groupName, setGroupName] = useState("");
+  const [topicName, setTopicName] = useState("");
+  const [durationWeeks, setDurationWeeks] = useState<string>("12");
+  const [message, setMessage] = useState("");
+  const [candKeyword, setCandKeyword] = useState("");
+  const [selectedCandidates, setSelectedCandidates] = useState<CandidateLookupDto[]>([]);
+
+  const { data: proposals = [], isLoading, isFetching, refetch } = useQuery({
+    queryKey: ["mentor-internal-proposals", statusFilter],
+    queryFn: async () => {
+      const res = await internalProposalsApi.listMentorProposals(statusFilter);
+      return res.data ?? [];
+    },
+  });
+
+  const { data: companies = [] } = useQuery({
+    queryKey: ["internal-proposal-companies"],
+    queryFn: async () => (await internalProposalsApi.listActiveCompanies()).data ?? [],
+    enabled: isCreateOpen,
+  });
+
+  const { data: batches = [] } = useQuery({
+    queryKey: ["internal-proposal-batches"],
+    queryFn: async () => (await internalProposalsApi.listIocBatches()).data ?? [],
+    enabled: isCreateOpen,
+  });
+
+  const { data: assignedCandidates = [] } = useQuery({
+    queryKey: ["mentor-assigned-candidates-for-proposal"],
+    queryFn: () => evaluationApi.getAssignedCandidates(),
+    enabled: isCreateOpen,
+  });
+
+  const { data: lookupResults = [], isFetching: searchingCandidates } = useQuery({
+    queryKey: ["internal-proposal-candidate-lookup", candKeyword],
+    queryFn: async () => (await internalProposalsApi.lookupCandidates(candKeyword)).data ?? [],
+    enabled: isCreateOpen,
+  });
+
+  const candidateOptions = useMemo(() => {
+    const map = new Map<string, CandidateLookupDto>();
+    for (const ac of assignedCandidates) {
+      map.set(ac.userId, {
+        userId: ac.userId,
+        fullName: ac.fullName,
+        email: ac.email,
+        classCode: ac.classCode,
+      });
+    }
+    for (const c of lookupResults) {
+      if (!map.has(c.userId)) map.set(c.userId, c);
+    }
+    const list = Array.from(map.values());
+    if (!candKeyword.trim()) return list.slice(0, 30);
+    const q = candKeyword.trim().toLowerCase();
+    return list
+      .filter(
+        (c) =>
+          (c.fullName && c.fullName.toLowerCase().includes(q)) ||
+          (c.email && c.email.toLowerCase().includes(q))
+      )
+      .slice(0, 30);
+  }, [assignedCandidates, lookupResults, candKeyword]);
+
+  const effectiveSelectedCandidates = useMemo(() => {
+    if (selectedCandidates.length > 0 || !initialCandidateId) return selectedCandidates;
+    const pre = candidateOptions.find((c) => c.userId === initialCandidateId);
+    return pre ? [pre] : selectedCandidates;
+  }, [selectedCandidates, initialCandidateId, candidateOptions]);
+
+  const toggleCandidate = (cand: CandidateLookupDto) => {
+    const base = effectiveSelectedCandidates;
+    const exists = base.some((c) => c.userId === cand.userId);
+    if (exists) {
+      setSelectedCandidates(base.filter((c) => c.userId !== cand.userId));
+    } else {
+      setSelectedCandidates([...base, cand]);
+    }
+  };
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      internalProposalsApi.createProposal({
+        companyId,
+        title: title.trim(),
+        position: position.trim(),
+        iocBatchId: iocBatchId.trim(),
+        iocBatchName: iocBatchName.trim() || iocBatchId.trim(),
+        groupName: groupName.trim() || undefined,
+        topicName: topicName.trim() || title.trim(),
+        durationWeeks: durationWeeks ? Number(durationWeeks) : undefined,
+        message: message.trim() || undefined,
+        candidates: effectiveSelectedCandidates.map((c) => ({
+          userId: c.userId,
+          candidateEmail: c.email || undefined,
+          candidateName: c.fullName || undefined,
+        })),
+      }),
+    onSuccess: () => {
+      toast.success("Đã gửi đề xuất thực tập nội bộ tới HR thành công");
+      setIsCreateOpen(false);
+      setTitle("");
+      setPosition("");
+      setGroupName("");
+      setTopicName("");
+      setMessage("");
+      setSelectedCandidates([]);
+      queryClient.invalidateQueries({ queryKey: ["mentor-internal-proposals"] });
+    },
+    onError: (err: unknown) => {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || "Không thể gửi đề xuất, vui lòng kiểm tra lại thông tin");
+    },
+  });
+
+  const replyMutation = useMutation({
+    mutationFn: ({ id, content }: { id: string; content: string }) =>
+      internalProposalsApi.postMessage(id, content),
+    onSuccess: (res) => {
+      setReplyText("");
+      if (res.data) {
+        setSelectedProposal(res.data);
+      }
+      queryClient.invalidateQueries({ queryKey: ["mentor-internal-proposals"] });
+      toast.success("Đã gửi phản hồi tới HR");
+    },
+    onError: () => toast.error("Không gửi được tin nhắn trao đổi"),
+  });
+
+  const handleSubmitCreate = () => {
+    if (!companyId) {
+      toast.error("Vui lòng chọn doanh nghiệp tiếp nhận");
+      return;
+    }
+    if (!title.trim() || !position.trim() || !iocBatchId.trim()) {
+      toast.error("Vui lòng nhập đầy đủ tiêu đề, vị trí và đợt thực tập IOC");
+      return;
+    }
+    if (effectiveSelectedCandidates.length === 0) {
+      toast.error("Vui lòng chọn ít nhất 1 ứng viên tham gia");
+      return;
+    }
+    createMutation.mutate();
+  };
+
+  return (
+    <div className="w-full space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Đề Xuất Thực Tập Nội Bộ (JD Private)</h1>
+          <p className="mt-1 text-sm text-muted">
+            Trao đổi với HR doanh nghiệp và gửi danh sách ứng viên tham gia đợt thực tập nội bộ IOC để HR khởi tạo JD Private.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            leftIcon={<RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} />}
+          >
+            Làm mới
+          </Button>
+          <Button
+            variant="primary"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => setIsCreateOpen(true)}
+          >
+            Gửi đề xuất cho HR
+          </Button>
+        </div>
+      </div>
+
+      {/* Filter pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { value: "ALL", label: "Tất cả" },
+          { value: "PENDING", label: "Chờ HR phản hồi" },
+          { value: "IN_DISCUSSION", label: "Đang trao đổi" },
+          { value: "ACCEPTED", label: "Đã tạo JD Nội bộ" },
+          { value: "REJECTED", label: "Bị từ chối" },
+        ].map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            onClick={() => setStatusFilter(tab.value)}
+            className={cn(
+              "px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
+              statusFilter === tab.value
+                ? "bg-primary text-white border-primary"
+                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {isLoading ? (
+        <Card>
+          <CardContent className="py-12 text-center text-sm text-muted flex items-center justify-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" /> Đang tải danh sách đề xuất...
+          </CardContent>
+        </Card>
+      ) : proposals.length === 0 ? (
+        <Card>
+          <CardContent className="py-14 text-center space-y-3">
+            <Layers className="h-10 w-10 text-slate-300 mx-auto" />
+            <p className="font-semibold text-slate-800">Chưa có đề xuất thực tập nội bộ nào</p>
+            <p className="text-sm text-slate-500 max-w-md mx-auto">
+              Hãy tạo đề xuất gửi HR kèm danh sách ứng viên và đợt IOC để HR mở JD Private và gán bạn làm Mentor phụ trách.
+            </p>
+            <Button variant="primary" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsCreateOpen(true)}>
+              Tạo đề xuất đầu tiên
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 gap-4">
+          {proposals.map((p) => {
+            const meta = STATUS_META[p.status] ?? STATUS_META.PENDING;
+            return (
+              <Card key={p.id} className="hover:border-primary/40 transition-colors">
+                <CardContent className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-2 flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-bold text-slate-900">{p.title}</h3>
+                      <span className={cn("px-2.5 py-0.5 rounded-full text-xs font-semibold border", meta.className)}>
+                        {meta.label}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        {p.iocBatchId}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Building2 className="h-3.5 w-3.5 text-slate-400" />
+                        <strong className="text-slate-800">{p.companyName}</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5 text-slate-400" />
+                        {p.candidates.length} ứng viên đề xuất
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <MessageSquare className="h-3.5 w-3.5 text-slate-400" />
+                        {p.messages.length} trao đổi
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-slate-400">
+                        <Clock className="h-3.5 w-3.5" />
+                        {new Date(p.createdAt).toLocaleDateString("vi-VN")}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {p.candidates.slice(0, 6).map((c) => (
+                        <span
+                          key={c.userId}
+                          className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-medium"
+                        >
+                          {c.candidateName || c.candidateEmail || c.userId.slice(0, 8)}
+                        </span>
+                      ))}
+                      {p.candidates.length > 6 && (
+                        <span className="text-xs text-slate-500">+{p.candidates.length - 6} khác</span>
+                      )}
+                    </div>
+                    {p.status === "REJECTED" && p.hrNote && (
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                        <strong>Lý do HR từ chối:</strong> {p.hrNote}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {p.createdJobId && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
+                        onClick={() => navigate(`/mentor/evaluations/create?jobId=${p.createdJobId}`)}
+                      >
+                        Chấm kỹ năng JD
+                      </Button>
+                    )}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<MessageSquare className="h-3.5 w-3.5" />}
+                      onClick={() => setSelectedProposal(p)}
+                    >
+                      Chi tiết & Trao đổi
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Create Proposal Modal */}
+      <Modal
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        title="Gửi đề xuất thực tập nội bộ cho HR"
+        size="lg"
+      >
+        <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-foreground">
+                Doanh nghiệp / HR tiếp nhận <span className="text-danger">*</span>
+              </label>
+              <select
+                value={companyId}
+                onChange={(e) => setCompanyId(e.target.value)}
+                className="w-full h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary"
+              >
+                <option value="">-- Chọn doanh nghiệp --</option>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-foreground">
+                Đợt thực tập IOC <span className="text-danger">*</span>
+              </label>
+              <select
+                value={iocBatchId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setIocBatchId(val);
+                  const found = batches.find((b) => b.id === val);
+                  setIocBatchName(found ? found.name : val);
+                }}
+                className="w-full h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary"
+              >
+                {batches.length === 0 ? (
+                  <>
+                    <option value="IOC-2026-B1">IOC-2026-B1 — Đợt thực tập IOC Mùa Thu 2026</option>
+                    <option value="IOC-2026-B2">IOC-2026-B2 — Đợt thực tập IOC Mùa Đông 2026</option>
+                  </>
+                ) : (
+                  batches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.id} — {b.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Input
+              label="Tiêu đề JD nội bộ đề xuất"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="VD: Thực tập sinh Java Backend — Nhóm Banking Gateway"
+            />
+            <Input
+              label="Vị trí thực tập"
+              required
+              value={position}
+              onChange={(e) => setPosition(e.target.value)}
+              placeholder="VD: Java Backend Intern"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Input
+              label="Tên nhóm thực tập"
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+              placeholder="VD: Nhóm 01 - Banking"
+            />
+            <Input
+              label="Đề tài thực tập IOC"
+              value={topicName}
+              onChange={(e) => setTopicName(e.target.value)}
+              placeholder="VD: Cổng thanh toán tài chính"
+            />
+            <Input
+              label="Thời lượng (tuần)"
+              type="number"
+              min={1}
+              value={durationWeeks}
+              onChange={(e) => setDurationWeeks(e.target.value)}
+            />
+          </div>
+
+          {/* Candidate Multi-select */}
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+            <div className="flex items-center justify-between">
+              <label className="text-sm font-semibold text-slate-900">
+                Danh sách ứng viên tham gia <span className="text-danger">*</span> ({effectiveSelectedCandidates.length})
+              </label>
+              {searchingCandidates && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
+            </div>
+
+            {effectiveSelectedCandidates.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {effectiveSelectedCandidates.map((c) => (
+                  <span
+                    key={c.userId}
+                    className="inline-flex items-center gap-1 rounded-full bg-primary/10 border border-primary/25 px-2.5 py-1 text-xs font-semibold text-primary"
+                  >
+                    {c.fullName || c.email}
+                    <button
+                      type="button"
+                      onClick={() => toggleCandidate(c)}
+                      className="hover:text-rose-600 cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="relative">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={candKeyword}
+                onChange={(e) => setCandKeyword(e.target.value)}
+                placeholder="Tìm ứng viên theo tên hoặc email..."
+                className="w-full h-9 pl-9 pr-3 text-sm rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
+              />
+            </div>
+
+            <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+              {candidateOptions.length === 0 ? (
+                <p className="p-3 text-xs text-slate-500 text-center">Không tìm thấy ứng viên phù hợp</p>
+              ) : (
+                candidateOptions.map((c) => {
+                  const checked = effectiveSelectedCandidates.some((x) => x.userId === c.userId);
+                  return (
+                    <label
+                      key={c.userId}
+                      className="flex items-center justify-between px-3 py-2 text-xs hover:bg-slate-50 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleCandidate(c)}
+                          className="rounded border-slate-300 text-primary focus:ring-primary"
+                        />
+                        <div className="truncate">
+                          <span className="font-semibold text-slate-800">{c.fullName || c.email}</span>
+                          {c.email && <span className="text-slate-500 ml-2">{c.email}</span>}
+                        </div>
+                      </div>
+                      {c.classCode && (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{c.classCode}</span>
+                      )}
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-foreground">Nội dung trao đổi gửi HR</label>
+            <textarea
+              rows={3}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder="Mô tả kế hoạch thực tập nội bộ, kỹ năng dự kiến đánh giá hoặc ghi chú cho HR..."
+              className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-border">
+            <Button variant="ghost" onClick={() => setIsCreateOpen(false)}>
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              isLoading={createMutation.isPending}
+              leftIcon={<Send className="h-4 w-4" />}
+              onClick={handleSubmitCreate}
+            >
+              Gửi đề xuất tới HR
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Detail & Discussion Modal */}
+      <Modal
+        isOpen={Boolean(selectedProposal)}
+        onClose={() => setSelectedProposal(null)}
+        title={selectedProposal?.title || "Chi tiết đề xuất"}
+        size="lg"
+      >
+        {selectedProposal && (
+          <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+            <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs">
+              <div>
+                <span className="text-slate-500">Doanh nghiệp:</span>
+                <p className="font-semibold text-slate-900 mt-0.5">{selectedProposal.companyName}</p>
+              </div>
+              <div>
+                <span className="text-slate-500">Đợt thực tập IOC:</span>
+                <p className="font-semibold text-indigo-700 mt-0.5">
+                  {selectedProposal.iocBatchId} {selectedProposal.iocBatchName ? `• ${selectedProposal.iocBatchName}` : ""}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-500">Vị trí / Đề tài:</span>
+                <p className="font-medium text-slate-800 mt-0.5">
+                  {selectedProposal.position} {selectedProposal.topicName ? `— ${selectedProposal.topicName}` : ""}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-500">Trạng thái:</span>
+                <p className="mt-0.5 font-semibold">
+                  {(STATUS_META[selectedProposal.status] ?? STATUS_META.PENDING).label}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                Danh sách ứng viên đề xuất ({selectedProposal.candidates.length})
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {selectedProposal.candidates.map((c) => (
+                  <div
+                    key={c.userId}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                  >
+                    <p className="font-semibold text-slate-900">{c.candidateName || "Ứng viên"}</p>
+                    <p className="text-slate-500">{c.candidateEmail || c.userId}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Trao đổi Mentor ↔ HR ({selectedProposal.messages.length})
+              </h4>
+              <div className="space-y-2 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                {selectedProposal.messages.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-4">Chưa có tin nhắn trao đổi.</p>
+                ) : (
+                  selectedProposal.messages.map((m) => {
+                    const isMentor = m.senderRole === "MENTOR";
+                    return (
+                      <div
+                        key={m.id}
+                        className={cn(
+                          "rounded-lg px-3 py-2 text-xs border",
+                          isMentor
+                            ? "bg-red-50/70 border-red-100 ml-6"
+                            : "bg-white border-slate-200 mr-6"
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="font-bold text-slate-800">
+                            {m.senderName || m.senderRole} ({m.senderRole})
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            {new Date(m.createdAt).toLocaleString("vi-VN")}
+                          </span>
+                        </div>
+                        <p className="text-slate-700 whitespace-pre-wrap">{m.content}</p>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED" && (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder="Nhập nội dung trao đổi thêm với HR..."
+                    className="flex-1 h-9 px-3 text-sm rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
+                  />
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    isLoading={replyMutation.isPending}
+                    disabled={!replyText.trim()}
+                    leftIcon={<Send className="h-3.5 w-3.5" />}
+                    onClick={() =>
+                      replyMutation.mutate({ id: selectedProposal.id, content: replyText.trim() })
+                    }
+                  >
+                    Gửi
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {selectedProposal.status === "ACCEPTED" && selectedProposal.createdJobId && (
+              <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
+                <span className="flex items-center gap-2 font-semibold">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  HR đã tạo JD nội bộ và ghi danh ứng viên vào đợt IOC.
+                </span>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => navigate(`/mentor/evaluations/create?jobId=${selectedProposal.createdJobId}`)}
+                >
+                  Đánh giá kỹ năng ngay
+                </Button>
+              </div>
+            )}
+
+            {selectedProposal.status === "REJECTED" && (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+                <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                <span>
+                  <strong>Lý do từ chối:</strong> {selectedProposal.hrNote}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

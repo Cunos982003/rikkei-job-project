@@ -52,6 +52,25 @@ CREATE TABLE IF NOT EXISTS internships (
     start_date DATE, end_date DATE, final_score NUMERIC(5,2), synced_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp(),
     UNIQUE(user_id, batch_id)
 );
+ALTER TABLE internships ADD COLUMN IF NOT EXISTS job_id UUID;
+ALTER TABLE internships ADD COLUMN IF NOT EXISTS job_title VARCHAR(255);
+ALTER TABLE internships ADD COLUMN IF NOT EXISTS company_name VARCHAR(255);
+ALTER TABLE internships ADD COLUMN IF NOT EXISTS mentor_id UUID;
+ALTER TABLE internships ADD COLUMN IF NOT EXISTS source VARCHAR(30) NOT NULL DEFAULT 'PM';
+
+CREATE TABLE IF NOT EXISTS mentor_candidate_assignments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    mentor_id UUID NOT NULL,
+    mentor_email VARCHAR(200) NOT NULL,
+    candidate_user_id UUID NOT NULL,
+    batch_id VARCHAR(100) NOT NULL DEFAULT '',
+    job_id UUID,
+    source VARCHAR(30) NOT NULL DEFAULT 'IOC_PM',
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    assigned_by UUID,
+    assigned_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp()
+);
 CREATE TABLE IF NOT EXISTS internship_tasks (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), internship_id UUID NOT NULL REFERENCES internships(id) ON DELETE CASCADE,
     title VARCHAR(300) NOT NULL, accepted_score NUMERIC(5,2), accepted_at TIMESTAMPTZ,

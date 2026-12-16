@@ -2,9 +2,11 @@ package com.example.assessmentservice.controller;
 
 import com.example.assessmentservice.common.ApiResponse;
 import com.example.assessmentservice.dto.MentorEvaluationDto.EvaluationDetailResponse;
+import com.example.assessmentservice.dto.MentorJdEvaluationDtos.*;
 import com.example.assessmentservice.dto.MentorTaskDto.*;
 import com.example.assessmentservice.security.JwtTokenProvider;
 import com.example.assessmentservice.service.MentorEvaluationService;
+import com.example.assessmentservice.service.MentorJdEvaluationService;
 import com.example.assessmentservice.service.MentorTaskService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -33,6 +35,9 @@ public class MentorEvaluationTaskController {
 
     @Autowired(required = false)
     private MentorEvaluationService mentorEvaluationService;
+
+    @Autowired(required = false)
+    private MentorJdEvaluationService mentorJdEvaluationService;
 
     @Autowired(required = false)
     private JwtTokenProvider jwtTokenProvider;
@@ -109,6 +114,67 @@ public class MentorEvaluationTaskController {
                 ? mentorEvaluationService.getMentorStudentEvaluations(mentorId, userId)
                 : List.of();
         return ResponseEntity.ok(ApiResponse.success("Lấy lịch sử đánh giá học viên thành công", evaluations));
+    }
+
+    @GetMapping("/assigned-candidates")
+    @Operation(
+            summary = "Bước 1: Lấy danh sách ứng viên được phân công cho Mentor hiện tại",
+            description = "Hợp nhất danh sách ứng viên được assign từ IOC thực tập và các JD nội bộ (Private)"
+    )
+    public ResponseEntity<ApiResponse<List<AssignedCandidateItemDto>>> getAssignedCandidates(
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String emailHeader,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String batchId) {
+        UUID mentorId = resolveUserId(userIdHeader);
+        requireMentorRole(mentorId, roleHeader);
+        String mentorEmail = resolveMentorEmail(emailHeader);
+        List<AssignedCandidateItemDto> items = mentorJdEvaluationService != null
+                ? mentorJdEvaluationService.getAssignedCandidates(mentorId, mentorEmail, keyword, batchId)
+                : List.of();
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên được phân công thành công", items));
+    }
+
+    @GetMapping("/assigned-candidates/{userId}/jds")
+    @Operation(
+            summary = "Bước 2: Lấy danh sách JD ứng viên đang tham gia (tham chiếu đợt thực tập IOC)",
+            description = "Chỉ cho phép Mentor xem JD của ứng viên nằm trong danh sách được assign"
+    )
+    public ResponseEntity<ApiResponse<List<CandidateJobEvaluationOptionDto>>> getCandidateJds(
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String emailHeader,
+            @PathVariable UUID userId) {
+        UUID mentorId = resolveUserId(userIdHeader);
+        requireMentorRole(mentorId, roleHeader);
+        String mentorEmail = resolveMentorEmail(emailHeader);
+        String role = resolveRole(roleHeader);
+        List<CandidateJobEvaluationOptionDto> jds = mentorJdEvaluationService != null
+                ? mentorJdEvaluationService.getCandidateJdsForMentor(mentorId, mentorEmail, role, userId)
+                : List.of();
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách JD của ứng viên thành công", jds));
+    }
+
+    @GetMapping("/jds/{jobId}/evaluation-context")
+    @Operation(
+            summary = "Bước 3: Lấy danh sách kỹ năng của JD và tóm tắt đợt thực tập IOC để Mentor chấm điểm",
+            description = "Trả danh sách job_skills đã ánh xạ catalog skills, điểm hiện tại của ứng viên, task IOC đã nghiệm thu và bản nháp (nếu có)"
+    )
+    public ResponseEntity<ApiResponse<JdEvaluationContextResponse>> getJdEvaluationContext(
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String emailHeader,
+            @PathVariable UUID jobId,
+            @RequestParam UUID userId,
+            @RequestParam(required = false) String batchId) {
+        UUID mentorId = resolveUserId(userIdHeader);
+        requireMentorRole(mentorId, roleHeader);
+        String mentorEmail = resolveMentorEmail(emailHeader);
+        String role = resolveRole(roleHeader);
+        JdEvaluationContextResponse context = mentorJdEvaluationService.getJdEvaluationContext(
+                mentorId, mentorEmail, role, jobId, userId, batchId);
+        return ResponseEntity.ok(ApiResponse.success("Lấy ngữ cảnh đánh giá theo kỹ năng JD thành công", context));
     }
 
     private UUID resolveUserId(Object headerUserId) {
