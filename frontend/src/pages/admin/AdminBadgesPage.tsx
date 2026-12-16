@@ -1029,33 +1029,27 @@ export function AdminBadgesPage() {
                                     </td>
 
                                     <td className="px-3 py-3 text-right">
-                                        {isSelected ? (
-                                            <div className="inline-flex items-center justify-end gap-2">
-                                                <span className="inline-flex items-center whitespace-nowrap rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
-                                                    Đang chọn
-                                                </span>
-                                                <Button
-                                                    size="sm"
-                                                    variant="outline"
-                                                    leftIcon={<X className="h-3.5 w-3.5" />}
-                                                    onClick={handleClearSelectedCandidate}
-                                                    disabled={submitting}
-                                                >
-                                                    Bỏ chọn
-                                                </Button>
-                                            </div>
-                                        ) : (
-                                            <Button
-                                                size="sm"
-                                                variant="outline"
-                                                onClick={() =>
-                                                    handleSelectCandidate(candidate)
-                                                }
-                                                disabled={submitting}
-                                            >
-                                                Chọn ứng viên
-                                            </Button>
-                                        )}
+                                        <Button
+                                            size="sm"
+                                            variant={
+                                                isSelected
+                                                    ? "secondary"
+                                                    : "outline"
+                                            }
+                                            onClick={() =>
+                                                handleSelectCandidate(candidate)
+                                            }
+                                            disabled={submitting}
+                                            title={
+                                                isSelected
+                                                    ? "Nhấn để bỏ chọn ứng viên này"
+                                                    : "Chọn ứng viên để xem huy hiệu"
+                                            }
+                                        >
+                                            {isSelected
+                                                ? "Đang chọn"
+                                                : "Chọn ứng viên"}
+                                        </Button>
                                     </td>
                                 </tr>
                             );
