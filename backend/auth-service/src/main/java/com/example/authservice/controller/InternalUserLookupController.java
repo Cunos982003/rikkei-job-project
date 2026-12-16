@@ -199,6 +199,12 @@ public class InternalUserLookupController {
         } else if (mentor.getRole() == null) {
             mentor.setRole(UserRole.MENTOR);
             mentor = userRepository.save(mentor);
+        } else if (mentor.getRole() != UserRole.MENTOR
+                && mentor.getRole() != UserRole.ADMIN
+                && mentor.getRole() != UserRole.STAFF) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Email này thuộc tài khoản không có quyền Mentor (" + mentor.getRole().name() + ")");
         }
 
         if (mentor.getStatus() == UserStatus.LOCKED) {

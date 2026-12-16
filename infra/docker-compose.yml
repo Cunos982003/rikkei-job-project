@@ -57,6 +57,9 @@ services:
     env_file:
       - .env
     profiles: [ "app" ]
+    environment:
+      RECRUITMENT_SERVICE_URL: http://recruitment-service:8086
+      PM_SERVICE_KEY: ${PM_SERVICE_KEY:-pm-service-key}
     ports:
       - "9000:9000"
     restart: unless-stopped

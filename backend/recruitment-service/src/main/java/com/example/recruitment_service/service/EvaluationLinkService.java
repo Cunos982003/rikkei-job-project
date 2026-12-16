@@ -13,6 +13,7 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.nio.charset.StandardCharsets;
@@ -142,8 +143,10 @@ public class EvaluationLinkService {
             if (StringUtils.hasText(idText)) {
                 return UUID.fromString(idText);
             }
+        } catch (HttpClientErrorException.NotFound ex) {
+            throw new IllegalArgumentException("Không tìm thấy thực tập sinh với lmsUserId: " + lmsUserId);
         } catch (Exception ignored) {
-            // Fall back to UUID parsing if caller passed UUID directly
+            // Fall back to UUID parsing if caller passed UUID directly or auth-service is unavailable in unit tests
         }
         try {
             return UUID.fromString(lmsUserId);

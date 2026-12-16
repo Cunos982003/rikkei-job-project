@@ -38,7 +38,8 @@ export function EvaluateTokenPage() {
 
       try {
         const res = await apiClient.get<EvaluateLinkResponse>(
-          `/evaluate/${encodeURIComponent(token.trim())}`
+          `/evaluate/${encodeURIComponent(token.trim())}`,
+          { silentError: true }
         );
         if (!active) return;
 
