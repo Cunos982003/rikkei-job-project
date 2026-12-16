@@ -52,5 +52,25 @@ public class RestNotificationClient implements NotificationClient {
    log.warn("Gửi thông báo lời mời thất bại, nhưng lời mời vẫn được tạo: invitationId={}, error={}",invitationId,e.getMessage());
   }
  }
+
+ @Override
+ public void sendJobPendingNotification(UUID recipientId, UUID jobId, String companyName, String jobTitle) {
+  try {
+   Map<String, Object> req = new LinkedHashMap<>();
+   req.put("userId", recipientId.toString());
+   req.put("type", "SYSTEM_ANNOUNCEMENT");
+   req.put("title", "Có tin tuyển dụng mới chờ duyệt");
+   req.put("body", "Doanh nghiệp " + companyName + " vừa gửi duyệt tin tuyển dụng: " + jobTitle);
+   req.put("actionUrl", "/staff/jobs");
+   req.put("metadata", mapper.writeValueAsString(Map.of("kind", "JOB_PENDING_REVIEW", "jobId", jobId.toString())));
+   var spec = rest.post().uri("/api/v1/notifications/internal/send");
+   if (!internalServiceToken.isBlank()) {
+    spec.header("X-Internal-Service-Token", internalServiceToken);
+   }
+   spec.body(req).retrieve().toBodilessEntity();
+  } catch (Exception e) {
+   log.warn("Gửi thông báo duyệt JD thất bại: recipientId={}, jobId={}, error={}", recipientId, jobId, e.getMessage());
+  }
+ }
 }
 

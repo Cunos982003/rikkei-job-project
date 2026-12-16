@@ -141,6 +141,12 @@ public class InternalUserLookupController {
         return ResponseEntity.ok(ApiResponse.ok("OK", adminIds));
     }
 
+    @GetMapping("/users/reviewers")
+    public ResponseEntity<ApiResponse<List<UUID>>> listActiveReviewerIds() {
+        List<UUID> reviewerIds = userRepository.findUserIdsByRoles(Set.of(UserRole.ADMIN, UserRole.STAFF));
+        return ResponseEntity.ok(ApiResponse.ok("OK", reviewerIds));
+    }
+
     @GetMapping("/users/by-lms-id")
     public ResponseEntity<ApiResponse<InternalUserSummary>> getUserByLmsId(@RequestParam String lmsUserId) {
         if (lmsUserId == null || lmsUserId.isBlank()) {

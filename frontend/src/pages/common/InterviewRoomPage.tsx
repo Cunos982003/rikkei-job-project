@@ -281,6 +281,129 @@ export function InterviewRoomPage() {
     }
   };
 
+  const [activeSpeakerId, setActiveSpeakerId] = useState<string | null>(null);
+  const lastSpeakerSwitchRef = useRef<number>(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const remotePeersRef = useRef(room.remotePeers);
+  remotePeersRef.current = room.remotePeers;
+
+  const audioPeersSignature = useMemo(
+    () =>
+      room.remotePeers
+        .filter((p) => p.info.micOn && p.stream && p.stream.getAudioTracks().some((t) => t.enabled && t.readyState === "live"))
+        .map((p) => `${p.info.peerId}:${p.stream?.id ?? ""}`)
+        .sort()
+        .join("|"),
+    [room.remotePeers]
+  );
+
+  useEffect(() => {
+    return () => {
+      void audioCtxRef.current?.close().catch(() => {});
+      audioCtxRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!audioPeersSignature) {
+      return;
+    }
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const audioPeers = remotePeersRef.current.filter(
+      (p) => p.info.micOn && p.stream && p.stream.getAudioTracks().some((t) => t.enabled && t.readyState === "live")
+    );
+    if (audioPeers.length === 0) return;
+
+    if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+      try {
+        audioCtxRef.current = new AudioCtx();
+      } catch {
+        return;
+      }
+    }
+    const ctx = audioCtxRef.current;
+
+    const analysers: Array<{ peerId: string; analyser: AnalyserNode; data: Uint8Array<ArrayBuffer> }> = [];
+    const sources: MediaStreamAudioSourceNode[] = [];
+    for (const peer of audioPeers) {
+      try {
+        const src = ctx.createMediaStreamSource(peer.stream!);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        sources.push(src);
+        analysers.push({
+          peerId: peer.info.peerId,
+          analyser,
+          data: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)),
+        });
+      } catch {
+        // Ignore stream without playable audio track
+      }
+    }
+
+    if (analysers.length === 0) {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      let loudestId: string | null = null;
+      let maxRms = 14;
+      for (const item of analysers) {
+        item.analyser.getByteFrequencyData(item.data);
+        let sum = 0;
+        for (let i = 0; i < item.data.length; i++) {
+          sum += item.data[i];
+        }
+        const avg = sum / item.data.length;
+        if (avg > maxRms) {
+          maxRms = avg;
+          loudestId = item.peerId;
+        }
+      }
+      const now = Date.now();
+      if (loudestId && now - lastSpeakerSwitchRef.current >= 800) {
+        lastSpeakerSwitchRef.current = now;
+        setActiveSpeakerId((prev) => (prev === loudestId ? prev : loudestId));
+      }
+    }, 250);
+
+    return () => {
+      window.clearInterval(interval);
+      for (const src of sources) {
+        try {
+          src.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [audioPeersSignature]);
+
+  const effectiveActiveSpeakerId = useMemo(() => {
+    if (!activeSpeakerId) return null;
+    const stillSpeakingEligible = room.remotePeers.some(
+      (p) => p.info.peerId === activeSpeakerId && p.info.micOn
+    );
+    return stillSpeakingEligible ? activeSpeakerId : null;
+  }, [activeSpeakerId, room.remotePeers]);
+
+  useEffect(() => {
+    if (room.roomPhase !== "ended") return;
+    void queryClient.invalidateQueries({ queryKey: ["interview-room-access", scheduleId] });
+    void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+    if (access?.recruitmentId) {
+      void queryClient.invalidateQueries({ queryKey: ["recruitment", access.recruitmentId] });
+    }
+  }, [access?.recruitmentId, queryClient, room.roomPhase, scheduleId]);
+
+  const anotherPeerSharing = useMemo(
+    () => room.remotePeers.some((p) => p.info.screenSharing),
+    [room.remotePeers]
+  );
+
   const spotlightPeer = useMemo(() => {
     if (pinnedPeerId === "self") return { type: "self" as const };
     if (pinnedPeerId) {
@@ -289,9 +412,15 @@ export function InterviewRoomPage() {
     }
     const sharingRemote = room.remotePeers.find((p) => p.info.screenSharing);
     if (sharingRemote) return { type: "remote" as const, peer: sharingRemote };
-    if (room.screenSharing) return { type: "self" as const };
+    if (effectiveActiveSpeakerId) {
+      const speakingRemote = room.remotePeers.find((p) => p.info.peerId === effectiveActiveSpeakerId);
+      if (speakingRemote) return { type: "remote" as const, peer: speakingRemote };
+    }
+    if (room.remotePeers.length > 0) {
+      return { type: "remote" as const, peer: room.remotePeers[0] };
+    }
     return null;
-  }, [pinnedPeerId, room.remotePeers, room.screenSharing]);
+  }, [effectiveActiveSpeakerId, pinnedPeerId, room.remotePeers]);
 
   if (isLoading) {
     return (
@@ -728,10 +857,25 @@ export function InterviewRoomPage() {
       {/* Main Content */}
       <div className="flex min-h-0 flex-1">
         {/* Video Stage */}
-        <div className="flex min-w-0 flex-1 flex-col p-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-2.5 p-3 sm:p-4">
+          {room.screenSharing && (
+            <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <MonitorUp className="h-4 w-4 text-emerald-400" />
+                Bạn đang chia sẻ màn hình với phòng phỏng vấn
+              </span>
+              <button
+                type="button"
+                onClick={() => void room.toggleScreenShare()}
+                className="rounded-lg bg-emerald-500/20 px-2.5 py-1 font-medium text-emerald-100 transition hover:bg-emerald-500/30"
+              >
+                Dừng chia sẻ
+              </button>
+            </div>
+          )}
           {spotlightPeer ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-              <div className="min-h-0 flex-1">
+            <div className={`flex min-h-0 flex-1 flex-col gap-3 ${sidebarOpen ? "xl:flex-row" : "lg:flex-row"}`}>
+              <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl bg-[#111217]">
                 {spotlightPeer.type === "self" ? (
                   <VideoTile
                     stream={room.screenStream ?? room.localStream}
@@ -754,6 +898,7 @@ export function InterviewRoomPage() {
                     micOn={spotlightPeer.peer.info.micOn}
                     camOn={spotlightPeer.peer.info.camOn}
                     screenSharing={spotlightPeer.peer.info.screenSharing}
+                    isSpeaking={effectiveActiveSpeakerId === spotlightPeer.peer.info.peerId}
                     isPinned={pinnedPeerId === spotlightPeer.peer.info.peerId}
                     onTogglePin={() =>
                       setPinnedPeerId((p) =>
@@ -765,7 +910,11 @@ export function InterviewRoomPage() {
                 )}
               </div>
 
-              <div className="flex shrink-0 gap-3 overflow-x-auto lg:w-64 lg:flex-col lg:overflow-y-auto">
+              <div
+                className={`flex shrink-0 gap-2.5 overflow-x-auto ${
+                  sidebarOpen ? "xl:w-56 xl:flex-col xl:overflow-y-auto" : "lg:w-56 lg:flex-col lg:overflow-y-auto"
+                }`}
+              >
                 {spotlightPeer.type !== "self" && (
                   <VideoTile
                     stream={room.screenStream ?? room.localStream}
@@ -777,7 +926,7 @@ export function InterviewRoomPage() {
                     muted
                     mirrored={!room.screenSharing}
                     onTogglePin={() => setPinnedPeerId("self")}
-                    className="aspect-video w-48 shrink-0 lg:w-full"
+                    className={`aspect-video w-44 shrink-0 ${sidebarOpen ? "xl:w-full" : "lg:w-full"}`}
                   />
                 )}
                 {room.remotePeers
@@ -791,8 +940,9 @@ export function InterviewRoomPage() {
                       micOn={peer.info.micOn}
                       camOn={peer.info.camOn}
                       screenSharing={peer.info.screenSharing}
+                      isSpeaking={effectiveActiveSpeakerId === peer.info.peerId}
                       onTogglePin={() => setPinnedPeerId(peer.info.peerId)}
-                      className="aspect-video w-48 shrink-0 lg:w-full"
+                      className={`aspect-video w-44 shrink-0 ${sidebarOpen ? "xl:w-full" : "lg:w-full"}`}
                     />
                   ))}
               </div>
@@ -1184,11 +1334,19 @@ export function InterviewRoomPage() {
 
         <button
           type="button"
+          disabled={!room.screenSharing && anotherPeerSharing}
+          title={
+            !room.screenSharing && anotherPeerSharing
+              ? "Đang có người khác chia sẻ màn hình"
+              : undefined
+          }
           onClick={() => void room.toggleScreenShare()}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-medium transition ${
             room.screenSharing
               ? "bg-emerald-600 text-white hover:bg-emerald-500"
-              : "bg-white/10 text-white hover:bg-white/15"
+              : anotherPeerSharing
+                ? "cursor-not-allowed bg-white/5 text-white/40"
+                : "bg-white/10 text-white hover:bg-white/15"
           }`}
         >
           {room.screenSharing ? <MonitorOff className="h-4 w-4" /> : <MonitorUp className="h-4 w-4" />}

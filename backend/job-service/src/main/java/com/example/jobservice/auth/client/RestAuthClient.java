@@ -35,6 +35,13 @@ public class RestAuthClient implements AuthClient {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private String internalServiceToken = "";
+
+    @Autowired(required = false)
+    public void setInternalServiceToken(
+            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+    }
 
     public RestAuthClient(
             @Value("${auth.base-url:http://localhost:8081}") String baseUrl,
@@ -236,5 +243,23 @@ public class RestAuthClient implements AuthClient {
             }
         }
         return result;
+    }
+
+    @Override
+    public List<UUID> listReviewerUserIds() {
+        try {
+            var spec = restClient.get()
+                    .uri("/api/v1/auth/internal/users/reviewers")
+                    .accept(MediaType.APPLICATION_JSON);
+            if (!internalServiceToken.isBlank()) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            AuthEnvelope<List<UUID>> res = spec.retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            return res != null && res.data() != null ? res.data() : Collections.emptyList();
+        } catch (Exception ex) {
+            log.warn("Không thể lấy danh sách Admin/Staff từ auth-service: {}", ex.getMessage());
+            return Collections.emptyList();
+        }
     }
 }
