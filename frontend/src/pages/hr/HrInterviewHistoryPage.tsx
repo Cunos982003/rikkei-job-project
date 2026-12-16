@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Download,
   FileText,
@@ -29,6 +30,7 @@ import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { InterviewRecordingPlayerModal } from "@/features/hr-interviews/InterviewRecordingPlayerModal";
+import { RoundEvaluationModal } from "@/features/hr-interviews/RoundEvaluationModal";
 import {
   formatRecordingDuration,
   formatRecordingSize,
@@ -86,6 +88,7 @@ export function HrInterviewHistoryPage() {
   const [onlyWithVideo, setOnlyWithVideo] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [playerItem, setPlayerItem] = useState<CompanyInterviewItem | null>(null);
+  const [evaluatingItem, setEvaluatingItem] = useState<CompanyInterviewItem | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const {
@@ -440,6 +443,17 @@ export function HrInterviewHistoryPage() {
 
                   {/* Right Actions */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {roundResult === "PENDING" && (
+                      <Button
+                        size="sm"
+                        variant={recStatus === "READY" ? "secondary" : "primary"}
+                        leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
+                        onClick={() => setEvaluatingItem(item)}
+                      >
+                        Chấm điểm
+                      </Button>
+                    )}
+
                     {recStatus === "READY" ? (
                       <>
                         <Button
@@ -495,6 +509,18 @@ export function HrInterviewHistoryPage() {
         }
         onClose={() => setPlayerItem(null)}
       />
+
+      {evaluatingItem && (
+        <RoundEvaluationModal
+          isOpen={Boolean(evaluatingItem)}
+          onClose={() => setEvaluatingItem(null)}
+          recruitmentId={evaluatingItem.recruitmentId}
+          roundId={evaluatingItem.roundId}
+          roundNo={evaluatingItem.roundNo}
+          roundName={evaluatingItem.roundName}
+          candidateEmail={evaluatingItem.candidateEmail}
+        />
+      )}
     </div>
   );
 }
