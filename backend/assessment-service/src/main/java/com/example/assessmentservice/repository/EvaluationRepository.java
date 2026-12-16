@@ -52,4 +52,6 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, UUID> {
 
     Optional<Evaluation> findFirstByMentorIdAndInterviewRoundIdOrderByUpdatedAtDesc(
             UUID mentorId, UUID interviewRoundId);
+
+    boolean existsByTemplateId(UUID templateId);
 }

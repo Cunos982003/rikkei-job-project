@@ -5,7 +5,6 @@ import com.example.assessmentservice.client.AuthClient;
 import com.example.assessmentservice.client.ProfileServiceClient;
 import com.example.assessmentservice.client.ProfileServiceClient.CandidateSummary;
 import com.example.assessmentservice.dto.AuthUserDto;
-import com.example.assessmentservice.dto.EvaluationCriteriaDto;
 import com.example.assessmentservice.dto.EvaluationTemplateDto;
 import com.example.assessmentservice.dto.MentorEvaluationDto.*;
 import com.example.assessmentservice.entity.*;
@@ -26,9 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.math.BigDecimal;
-import java.text.Normalizer;
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.function.Function;
@@ -52,12 +48,6 @@ public class MentorEvaluationService {
 
     @Autowired(required = false)
     private JwtTokenProvider jwtTokenProvider;
-
-    @Autowired(required = false)
-    private SkillRepository skillRepository;
-
-    @Autowired(required = false)
-    private EvaluationScoreRepository scoreRepository;
 
     @Autowired(required = false)
     private AssessmentNotificationClient notificationClient;
@@ -95,6 +85,7 @@ public class MentorEvaluationService {
                 : null;
 
         return templateRepository.findAllActiveWithCriteriaOrderByNameAsc().stream()
+                .filter(t -> t.getCriteria() != null && !t.getCriteria().isEmpty())
                 .filter(t -> normalizedContext == null || normalizedContext.equalsIgnoreCase(t.getContext()))
                 .filter(t -> normalizedPosition == null
                         || t.getPosition() == null
@@ -112,6 +103,12 @@ public class MentorEvaluationService {
 
         EvaluationTemplate template = templateRepository.findWithCriteriaById(request.templateId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy mẫu phiếu đánh giá"));
+        if (Boolean.FALSE.equals(template.getActive())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mẫu phiếu đánh giá đã bị vô hiệu hóa");
+        }
+        if (template.getCriteria() == null || template.getCriteria().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mẫu phiếu đánh giá chưa có tiêu chí nào, chưa thể sử dụng");
+        }
 
         Optional<Evaluation> existingOpt = Boolean.TRUE.equals(request.allowDuplicate())
                 ? Optional.empty()
@@ -180,6 +177,9 @@ public class MentorEvaluationService {
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy mẫu phiếu đánh giá"));
             if (Boolean.FALSE.equals(nextTemplate.getActive())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mẫu phiếu đánh giá đã bị vô hiệu hóa");
+            }
+            if (nextTemplate.getCriteria() == null || nextTemplate.getCriteria().isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mẫu phiếu đánh giá chưa có tiêu chí nào, chưa thể sử dụng");
             }
             evaluation.setTemplate(nextTemplate);
             evaluation.getScores().clear();
@@ -315,184 +315,6 @@ public class MentorEvaluationService {
         }
 
         return toDetailResponse(evaluation, mentorNames);
-    }
-
-    @Transactional
-    public EvaluationTemplateDto createTemplate(UUID mentorId, CreateTemplateRequest request) {
-        if (mentorId == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
-        }
-        String cleanName = request.name() != null ? request.name().trim() : "";
-        if (cleanName.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên mẫu phiếu là bắt buộc");
-        }
-        if (cleanName.length() > 200) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên mẫu phiếu không được vượt quá 200 ký tự");
-        }
-        String context = (request.context() == null || request.context().isBlank())
-                ? Evaluation.CONTEXT_INTERNSHIP
-                : normalizeRequiredContext(request.context());
-
-        OffsetDateTime now = OffsetDateTime.now();
-        EvaluationTemplate template = EvaluationTemplate.builder()
-                .name(cleanName)
-                .description(request.description() != null && !request.description().isBlank()
-                        ? request.description().trim()
-                        : null)
-                .position(request.position() != null && !request.position().isBlank()
-                        ? request.position().trim()
-                        : null)
-                .context(context)
-                .active(true)
-                .createdAt(now)
-                .updatedAt(now)
-                .createdBy(mentorId)
-                .build();
-
-        EvaluationTemplate saved = templateRepository.save(template);
-        return EvaluationTemplateDto.from(saved);
-    }
-
-    @Transactional
-    public EvaluationCriteriaDto addCriterionToTemplate(
-            UUID mentorId,
-            UUID templateId,
-            AddCriterionRequest request) {
-        if (mentorId == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
-        }
-        EvaluationTemplate template = templateRepository.findWithCriteriaById(templateId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy mẫu phiếu đánh giá"));
-
-        if (skillRepository == null) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Skill repository chưa sẵn sàng");
-        }
-
-        Skill skill = resolveOrCreateSkill(request);
-        if (criteriaRepository.existsByTemplateIdAndSkillId(templateId, skill.getId())) {
-            throw new ConflictException("Kỹ năng \"" + skill.getName() + "\" đã có trong mẫu phiếu này");
-        }
-
-        BigDecimal weight = request.weight() != null ? request.weight() : BigDecimal.valueOf(20);
-        if (weight.compareTo(BigDecimal.ZERO) <= 0 || weight.compareTo(BigDecimal.valueOf(100)) > 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Trọng số tiêu chí phải lớn hơn 0 và tối đa 100");
-        }
-        short minScore = request.minScore() != null ? request.minScore() : 0;
-        if (minScore < 0 || minScore > 100) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Điểm tối thiểu phải từ 0 đến 100");
-        }
-
-        EvaluationCriteria criteria = EvaluationCriteria.builder()
-                .template(template)
-                .skill(skill)
-                .category(request.category() != null && !request.category().isBlank()
-                        ? request.category().trim()
-                        : inferCategoryFromGroup(skill.getGroup()))
-                .description(request.description() != null && !request.description().isBlank()
-                        ? request.description().trim()
-                        : null)
-                .weight(weight)
-                .minScore(minScore)
-                .required(request.required() != null ? request.required() : true)
-                .createdAt(OffsetDateTime.now())
-                .build();
-
-        EvaluationCriteria saved = criteriaRepository.save(criteria);
-        template.setUpdatedAt(OffsetDateTime.now());
-        templateRepository.save(template);
-        return EvaluationCriteriaDto.from(saved);
-    }
-
-    @Transactional
-    public void deleteCriterionFromTemplate(UUID mentorId, UUID templateId, UUID criterionId) {
-        if (mentorId == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
-        }
-        EvaluationCriteria criteria = criteriaRepository.findById(criterionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tiêu chí đánh giá"));
-        if (criteria.getTemplate() == null || !templateId.equals(criteria.getTemplate().getId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tiêu chí không thuộc mẫu phiếu này");
-        }
-        if (scoreRepository != null && scoreRepository.existsByCriterionId(criterionId)) {
-            throw new ConflictException("Tiêu chí đã được chấm điểm trong phiếu đánh giá nên không thể xóa");
-        }
-        criteriaRepository.delete(criteria);
-    }
-
-    private Skill resolveOrCreateSkill(AddCriterionRequest request) {
-        if (request.skillId() != null) {
-            Skill skill = skillRepository.findById(request.skillId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy kỹ năng"));
-            if (Boolean.FALSE.equals(skill.getActive())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Kỹ năng này đã bị vô hiệu hóa");
-            }
-            return skill;
-        }
-        String rawName = request.skillName() != null ? request.skillName().trim() : "";
-        if (rawName.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn kỹ năng hoặc nhập tên tiêu chí");
-        }
-        if (rawName.length() > 100) {
-            rawName = rawName.substring(0, 100).trim();
-        }
-        final String targetName = rawName;
-        Optional<Skill> existingByName = skillRepository.findByActiveTrue().stream()
-                .filter(s -> s.getName() != null && s.getName().trim().equalsIgnoreCase(targetName))
-                .findFirst();
-        if (existingByName.isPresent()) {
-            return existingByName.get();
-        }
-
-        String code = generateUniqueSkillCode(targetName);
-        String group = inferSkillGroup(request.category());
-        return skillRepository.save(Skill.builder()
-                .code(code)
-                .name(targetName)
-                .group(group)
-                .active(true)
-                .build());
-    }
-
-    private String generateUniqueSkillCode(String skillName) {
-        String ascii = Normalizer.normalize(skillName, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "")
-                .replace('đ', 'd')
-                .replace('Đ', 'D')
-                .toUpperCase(Locale.ROOT)
-                .replaceAll("[^A-Z0-9]+", "_")
-                .replaceAll("^_+|_+$", "");
-        if (ascii.isBlank()) {
-            ascii = "CRITERION";
-        }
-        String prefix = "CUSTOM_" + (ascii.length() > 30 ? ascii.substring(0, 30) : ascii);
-        String candidate = prefix;
-        if (!skillRepository.existsByCode(candidate)) {
-            return candidate;
-        }
-        String suffix = "_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-        int maxBase = Math.max(1, 50 - suffix.length());
-        return (prefix.length() > maxBase ? prefix.substring(0, maxBase) : prefix) + suffix;
-    }
-
-    private static String inferSkillGroup(String category) {
-        if (category == null || category.isBlank()) {
-            return "MENTOR";
-        }
-        String lower = category.trim().toLowerCase(Locale.ROOT);
-        if (lower.contains("mềm") || lower.contains("soft")) return "SOFT";
-        if (lower.contains("thái độ") || lower.contains("attitude")) return "ATTITUDE";
-        if (lower.contains("thực hành") || lower.contains("practice")) return "PRACTICAL";
-        if (lower.contains("chuyên môn") || lower.contains("kiến thức")) return "TECHNICAL";
-        return "MENTOR";
-    }
-
-    private static String inferCategoryFromGroup(String group) {
-        if (group == null || group.isBlank()) return "Kỹ năng mềm";
-        String upper = group.trim().toUpperCase(Locale.ROOT);
-        if ("SOFT".equals(upper)) return "Kỹ năng mềm";
-        if ("ATTITUDE".equals(upper)) return "Thái độ làm việc";
-        if ("PRACTICAL".equals(upper)) return "Kỹ năng thực hành";
-        return "Kiến thức chuyên môn";
     }
 
     @Transactional(readOnly = true)

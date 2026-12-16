@@ -44,6 +44,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String resolvedUserId = null;
         String resolvedRole = null;
         String resolvedEmail = null;
+        boolean authenticatedFromJwt = false;
 
         if (StringUtils.hasText(token) && jwtTokenProvider.validateToken(token)) {
             Authentication authentication = jwtTokenProvider.getAuthentication(token);
@@ -52,6 +53,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             resolvedEmail = jwtTokenProvider.getEmail(token);
             List<String> roles = jwtTokenProvider.getRoles(token);
             resolvedRole = (roles != null && !roles.isEmpty()) ? roles.get(0) : "ROLE_CANDIDATE";
+            authenticatedFromJwt = true;
         } else if (StringUtils.hasText(internalServiceToken)) {
             String providedToken = request.getHeader("X-Internal-Service-Token");
             String headerUserId = request.getHeader("X-User-Id");
@@ -72,7 +74,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         HttpServletRequest effectiveRequest = request;
-        if (resolvedUserId != null && !StringUtils.hasText(request.getHeader("X-User-Id"))) {
+        if (authenticatedFromJwt && resolvedUserId != null) {
             final String finalUserId = resolvedUserId;
             final String finalRole = resolvedRole != null ? resolvedRole : "ROLE_CANDIDATE";
             final String finalEmail = StringUtils.hasText(resolvedEmail) ? resolvedEmail.trim() : null;
@@ -96,9 +98,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 @Override
                 public Enumeration<String> getHeaderNames() {
                     List<String> names = new ArrayList<>(Collections.list(super.getHeaderNames()));
-                    if (!names.contains("X-User-Id")) names.add("X-User-Id");
-                    if (!names.contains("X-User-Role")) names.add("X-User-Role");
-                    if (finalEmail != null && !names.contains("X-User-Email")) names.add("X-User-Email");
+                    if (names.stream().noneMatch("X-User-Id"::equalsIgnoreCase)) names.add("X-User-Id");
+                    if (names.stream().noneMatch("X-User-Role"::equalsIgnoreCase)) names.add("X-User-Role");
+                    if (finalEmail != null && names.stream().noneMatch("X-User-Email"::equalsIgnoreCase)) names.add("X-User-Email");
                     return Collections.enumeration(names);
                 }
             };

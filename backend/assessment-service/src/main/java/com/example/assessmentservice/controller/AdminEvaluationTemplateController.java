@@ -12,15 +12,19 @@ import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/admin/evaluation-templates")
+@RequestMapping({"/api/v1/admin/evaluation-templates", "/api/v1/staff/evaluation-templates"})
 @RequiredArgsConstructor
 public class AdminEvaluationTemplateController {
 
@@ -28,33 +32,65 @@ public class AdminEvaluationTemplateController {
 
     public record TemplateCreateRequest(
             @NotBlank String name,
-            String description
-    ) {}
+            String description,
+            String position,
+            String context,
+            Boolean active
+    ) {
+        public TemplateCreateRequest(String name, String description) {
+            this(name, description, null, "INTERNSHIP", true);
+        }
+    }
 
     public record TemplateUpdateRequest(
             @NotBlank String name,
-            String description
+            String description,
+            String position,
+            String context,
+            Boolean active
+    ) {
+        public TemplateUpdateRequest(String name, String description) {
+            this(name, description, null, null, null);
+        }
+    }
+
+    public record TemplateActiveRequest(
+            @NotNull Boolean active
     ) {}
 
     public record CriteriaCreateRequest(
             @NotNull UUID skillId,
             @NotNull BigDecimal weight,
             @NotNull Short minScore,
-            Boolean required
-    ) {}
+            Boolean required,
+            String category,
+            String description
+    ) {
+        public CriteriaCreateRequest(UUID skillId, BigDecimal weight, Short minScore, Boolean required) {
+            this(skillId, weight, minScore, required, null, null);
+        }
+    }
 
     public record CriteriaUpdateRequest(
             @NotNull BigDecimal weight,
             @NotNull Short minScore,
-            Boolean required
-    ) {}
+            Boolean required,
+            String category,
+            String description
+    ) {
+        public CriteriaUpdateRequest(BigDecimal weight, Short minScore, Boolean required) {
+            this(weight, minScore, required, null, null);
+        }
+    }
+
+    private record Actor(UUID userId, boolean isAdmin) {}
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<EvaluationTemplateDto>>> getAllTemplates(
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestHeader(value = "X-User-Role", required = false) String role) {
+            @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole) {
 
-        requireAdmin(adminId, role);
+        requireAdminOrStaff(headerUserId, headerRole);
         List<EvaluationTemplateDto> templates = adminEvaluationTemplateService.getAllTemplates().stream()
                 .map(EvaluationTemplateDto::from)
                 .toList();
@@ -63,97 +99,172 @@ public class AdminEvaluationTemplateController {
 
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<EvaluationTemplateDto>> getTemplate(
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
             @PathVariable UUID id) {
 
-        requireAdmin(adminId, role);
+        requireAdminOrStaff(headerUserId, headerRole);
         EvaluationTemplate template = adminEvaluationTemplateService.getTemplateWithCriteria(id);
         return ResponseEntity.ok(ApiResponse.success("Lấy mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
     }
 
     @PostMapping
     public ResponseEntity<ApiResponse<EvaluationTemplateDto>> createTemplate(
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
             @Valid @RequestBody TemplateCreateRequest request) {
 
-        requireAdmin(adminId, role);
-        EvaluationTemplate template = adminEvaluationTemplateService.createTemplate(request.name(), request.description(), adminId);
+        Actor actor = requireAdminOrStaff(headerUserId, headerRole);
+        EvaluationTemplate template = adminEvaluationTemplateService.createTemplate(
+                request.name(),
+                request.description(),
+                request.position(),
+                request.context(),
+                request.active(),
+                actor.userId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created("Tạo mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
     }
 
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<EvaluationTemplateDto>> updateTemplate(
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
             @PathVariable UUID id,
             @Valid @RequestBody TemplateUpdateRequest request) {
 
-        requireAdmin(adminId, role);
-        EvaluationTemplate template = adminEvaluationTemplateService.updateTemplate(id, request.name(), request.description(), adminId);
+        Actor actor = requireAdminOrStaff(headerUserId, headerRole);
+        EvaluationTemplate template = adminEvaluationTemplateService.updateTemplate(
+                id,
+                request.name(),
+                request.description(),
+                request.position(),
+                request.context(),
+                request.active(),
+                actor.userId());
         return ResponseEntity.ok(ApiResponse.success("Cập nhật mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
+    }
+
+    @PatchMapping("/{id}/active")
+    public ResponseEntity<ApiResponse<EvaluationTemplateDto>> toggleTemplateActive(
+            @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
+            @PathVariable UUID id,
+            @Valid @RequestBody TemplateActiveRequest request) {
+
+        Actor actor = requireAdminOrStaff(headerUserId, headerRole);
+        EvaluationTemplate template = adminEvaluationTemplateService.setTemplateActive(id, Boolean.TRUE.equals(request.active()), actor.userId());
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật trạng thái mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteTemplate(
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
             @PathVariable UUID id) {
 
-        requireAdmin(adminId, role);
-        adminEvaluationTemplateService.deleteTemplate(id, adminId);
+        Actor actor = requireAdminOrStaff(headerUserId, headerRole);
+        adminEvaluationTemplateService.deleteTemplate(id, actor.userId(), actor.isAdmin());
         return ResponseEntity.ok(ApiResponse.success("Xóa mẫu phiếu thành công", null));
     }
 
     @PostMapping("/{templateId}/criteria")
     public ResponseEntity<ApiResponse<EvaluationCriteriaDto>> addCriteria(
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
             @PathVariable UUID templateId,
             @Valid @RequestBody CriteriaCreateRequest request) {
 
-        requireAdmin(adminId, role);
+        Actor actor = requireAdminOrStaff(headerUserId, headerRole);
         EvaluationCriteria criteria = adminEvaluationTemplateService.addCriteria(
-                templateId, request.skillId(), request.weight(), request.minScore(), request.required(), adminId);
+                templateId,
+                request.skillId(),
+                request.category(),
+                request.description(),
+                request.weight(),
+                request.minScore(),
+                request.required(),
+                actor.userId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created("Thêm tiêu chí thành công", EvaluationCriteriaDto.from(criteria)));
     }
 
     @PutMapping("/{templateId}/criteria/{criteriaId}")
     public ResponseEntity<ApiResponse<EvaluationCriteriaDto>> updateCriteria(
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
             @PathVariable UUID templateId,
             @PathVariable UUID criteriaId,
             @Valid @RequestBody CriteriaUpdateRequest request) {
 
-        requireAdmin(adminId, role);
+        Actor actor = requireAdminOrStaff(headerUserId, headerRole);
         EvaluationCriteria criteria = adminEvaluationTemplateService.updateCriteria(
-                templateId, criteriaId, request.weight(), request.minScore(), request.required(), adminId);
+                templateId,
+                criteriaId,
+                request.category(),
+                request.description(),
+                request.weight(),
+                request.minScore(),
+                request.required(),
+                actor.userId());
         return ResponseEntity.ok(ApiResponse.success("Cập nhật tiêu chí thành công", EvaluationCriteriaDto.from(criteria)));
     }
 
     @DeleteMapping("/{templateId}/criteria/{criteriaId}")
     public ResponseEntity<ApiResponse<Void>> deleteCriteria(
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
             @PathVariable UUID templateId,
             @PathVariable UUID criteriaId) {
 
-        requireAdmin(adminId, role);
-        adminEvaluationTemplateService.deleteCriteria(templateId, criteriaId, adminId);
+        Actor actor = requireAdminOrStaff(headerUserId, headerRole);
+        adminEvaluationTemplateService.deleteCriteria(templateId, criteriaId, actor.userId());
         return ResponseEntity.ok(ApiResponse.success("Xóa tiêu chí thành công", null));
     }
 
-    private void requireAdmin(UUID adminId, String role) {
-        if (adminId == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Thiếu header X-User-Id");
+    private Actor requireAdminOrStaff(UUID headerUserId, String headerRole) {
+        UUID resolvedId = resolveUserId(headerUserId);
+        if (resolvedId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
-        String normalized = role == null ? "" : role.trim().toUpperCase().replace("ROLE_", "");
-        if (!"ADMIN".equals(normalized)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ ADMIN mới được quản lý mẫu phiếu");
+        String normalizedRole = resolveRole(headerRole);
+        boolean isAdmin = "ADMIN".equals(normalizedRole);
+        boolean isStaff = "STAFF".equals(normalizedRole);
+        if (!isAdmin && !isStaff) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ ADMIN hoặc STAFF mới được quản lý mẫu phiếu đánh giá");
         }
+        return new Actor(resolvedId, isAdmin);
+    }
+
+    private UUID resolveUserId(UUID headerUserId) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && auth.getName() != null && !"anonymousUser".equals(auth.getName())) {
+            try {
+                return UUID.fromString(auth.getName().trim());
+            } catch (Exception ignored) {
+                // fallback to header if principal is not UUID
+            }
+        }
+        return headerUserId;
+    }
+
+    private String resolveRole(String headerRole) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && auth.getAuthorities() != null && !auth.getAuthorities().isEmpty()) {
+            for (GrantedAuthority authority : auth.getAuthorities()) {
+                String val = authority.getAuthority();
+                if (val != null && !val.isBlank()) {
+                    String clean = val.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "");
+                    if ("ADMIN".equals(clean) || "STAFF".equals(clean)) {
+                        return clean;
+                    }
+                }
+            }
+            String first = auth.getAuthorities().iterator().next().getAuthority();
+            if (first != null && !first.isBlank()) {
+                return first.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "");
+            }
+        }
+        return headerRole == null ? "" : headerRole.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "");
     }
 }

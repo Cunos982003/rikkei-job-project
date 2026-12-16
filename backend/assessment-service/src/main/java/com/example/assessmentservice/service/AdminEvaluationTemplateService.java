@@ -4,16 +4,21 @@ import com.example.assessmentservice.entity.EvaluationCriteria;
 import com.example.assessmentservice.entity.EvaluationTemplate;
 import com.example.assessmentservice.entity.Skill;
 import com.example.assessmentservice.repository.EvaluationCriteriaRepository;
+import com.example.assessmentservice.repository.EvaluationRepository;
+import com.example.assessmentservice.repository.EvaluationScoreRepository;
 import com.example.assessmentservice.repository.EvaluationTemplateRepository;
 import com.example.assessmentservice.repository.SkillRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -24,6 +29,12 @@ public class AdminEvaluationTemplateService {
     private final EvaluationCriteriaRepository criteriaRepository;
     private final SkillRepository skillRepository;
     private final AdminChangeLogService changeLogService;
+
+    @Autowired(required = false)
+    private EvaluationRepository evaluationRepository;
+
+    @Autowired(required = false)
+    private EvaluationScoreRepository scoreRepository;
 
     @Transactional(readOnly = true)
     public List<EvaluationTemplate> getAllTemplates() {
@@ -37,76 +48,166 @@ public class AdminEvaluationTemplateService {
     }
 
     @Transactional
-    public EvaluationTemplate createTemplate(String name, String description, UUID adminId) {
-        if (name == null || name.trim().isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên mẫu phiếu là bắt buộc");
-        }
-        if (name.trim().length() > 200) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên mẫu phiếu không được vượt quá 200 ký tự");
-        }
+    public EvaluationTemplate createTemplate(String name, String description, UUID actorId) {
+        return createTemplate(name, description, null, "INTERNSHIP", true, actorId);
+    }
 
+    @Transactional
+    public EvaluationTemplate createTemplate(
+            String name,
+            String description,
+            String position,
+            String context,
+            Boolean active,
+            UUID actorId) {
+        String cleanName = validateAndTrimName(name);
+        String cleanContext = normalizeContext(context);
+        String cleanPosition = normalizeOptional(position, 120);
+        String cleanDesc = normalizeOptional(description, 2000);
+        boolean isActive = active == null || active;
+
+        OffsetDateTime now = OffsetDateTime.now();
         EvaluationTemplate template = EvaluationTemplate.builder()
-                .name(name.trim())
-                .description(description != null ? description.trim() : null)
-                .createdAt(OffsetDateTime.now())
-                .updatedAt(OffsetDateTime.now())
-                .createdBy(adminId)
+                .name(cleanName)
+                .description(cleanDesc)
+                .position(cleanPosition)
+                .context(cleanContext)
+                .active(isActive)
+                .createdAt(now)
+                .updatedAt(now)
+                .createdBy(actorId)
                 .build();
 
         EvaluationTemplate saved = templateRepository.save(template);
 
         changeLogService.logChange("TEMPLATE", saved.getId(), "create", null,
-                String.format("name=%s, description=%s", name, description), adminId);
+                String.format("name=%s, context=%s, position=%s, active=%s",
+                        cleanName, cleanContext, cleanPosition, isActive),
+                actorId);
 
         return saved;
     }
 
     @Transactional
-    public EvaluationTemplate updateTemplate(UUID id, String name, String description, UUID adminId) {
+    public EvaluationTemplate updateTemplate(UUID id, String name, String description, UUID actorId) {
+        EvaluationTemplate current = getTemplateWithCriteria(id);
+        return updateTemplate(id, name, description, current.getPosition(), current.getContext(), current.getActive(), actorId);
+    }
+
+    @Transactional
+    public EvaluationTemplate updateTemplate(
+            UUID id,
+            String name,
+            String description,
+            String position,
+            String context,
+            Boolean active,
+            UUID actorId) {
         EvaluationTemplate template = getTemplateWithCriteria(id);
 
-        String oldName = template.getName();
-        String oldDescription = template.getDescription();
+        String oldSnapshot = String.format("name=%s, context=%s, position=%s, active=%s, description=%s",
+                template.getName(), template.getContext(), template.getPosition(), template.getActive(), template.getDescription());
 
-        if (name == null || name.trim().isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên mẫu phiếu là bắt buộc");
-        }
-        if (name.trim().length() > 200) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên mẫu phiếu không được vượt quá 200 ký tự");
+        String cleanName = validateAndTrimName(name);
+        String cleanContext = context != null && !context.isBlank()
+                ? normalizeContext(context)
+                : template.getContext();
+        String cleanPosition = normalizeOptional(position, 120);
+        String cleanDesc = normalizeOptional(description, 2000);
+        boolean nextActive = active != null ? active : Boolean.TRUE.equals(template.getActive());
+
+        if (nextActive && !Boolean.TRUE.equals(template.getActive())
+                && (template.getCriteria() == null || template.getCriteria().isEmpty())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Mẫu đánh giá phải có ít nhất 1 tiêu chí trước khi bật trạng thái hoạt động");
         }
 
-        template.setName(name.trim());
-        template.setDescription(description != null ? description.trim() : null);
+        template.setName(cleanName);
+        template.setDescription(cleanDesc);
+        template.setPosition(cleanPosition);
+        template.setContext(cleanContext);
+        template.setActive(nextActive);
         template.setUpdatedAt(OffsetDateTime.now());
 
         EvaluationTemplate saved = templateRepository.save(template);
 
-        changeLogService.logChange("TEMPLATE", saved.getId(), "update",
-                String.format("name=%s, description=%s", oldName, oldDescription),
-                String.format("name=%s, description=%s", name, description), adminId);
+        String newSnapshot = String.format("name=%s, context=%s, position=%s, active=%s, description=%s",
+                cleanName, cleanContext, cleanPosition, nextActive, cleanDesc);
+        changeLogService.logChange("TEMPLATE", saved.getId(), "update", oldSnapshot, newSnapshot, actorId);
 
         return saved;
     }
 
     @Transactional
-    public void deleteTemplate(UUID id, UUID adminId) {
+    public EvaluationTemplate setTemplateActive(UUID id, boolean active, UUID actorId) {
+        EvaluationTemplate template = getTemplateWithCriteria(id);
+        if (active && (template.getCriteria() == null || template.getCriteria().isEmpty())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Mẫu đánh giá phải có ít nhất 1 tiêu chí trước khi bật trạng thái hoạt động");
+        }
+        boolean oldActive = Boolean.TRUE.equals(template.getActive());
+        template.setActive(active);
+        template.setUpdatedAt(OffsetDateTime.now());
+        EvaluationTemplate saved = templateRepository.save(template);
+
+        changeLogService.logChange("TEMPLATE", saved.getId(), "toggle_active",
+                String.valueOf(oldActive), String.valueOf(active), actorId);
+        return saved;
+    }
+
+    @Transactional
+    public void deleteTemplate(UUID id, UUID actorId) {
+        deleteTemplate(id, actorId, true);
+    }
+
+    @Transactional
+    public void deleteTemplate(UUID id, UUID actorId, boolean isAdmin) {
         EvaluationTemplate template = getTemplateWithCriteria(id);
 
+        if (!isAdmin) {
+            if (template.getCreatedBy() == null || !actorId.equals(template.getCreatedBy())) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Staff chỉ được xóa mẫu đánh giá do chính mình tạo; không thể xóa mẫu hệ thống chuẩn");
+            }
+        }
+
+        if (evaluationRepository != null && evaluationRepository.existsByTemplateId(id)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Mẫu phiếu này đã được sử dụng trong phiếu đánh giá nên không thể xóa. Vui lòng tắt trạng thái hoạt động thay thế.");
+        }
+
         changeLogService.logChange("TEMPLATE", id, "delete",
-                String.format("name=%s", template.getName()), null, adminId);
+                String.format("name=%s", template.getName()), null, actorId);
 
         templateRepository.delete(template);
     }
 
     @Transactional
-    public EvaluationCriteria addCriteria(UUID templateId, UUID skillId, java.math.BigDecimal weight,
-                                          Short minScore, Boolean required, UUID adminId) {
+    public EvaluationCriteria addCriteria(UUID templateId, UUID skillId, BigDecimal weight,
+                                          Short minScore, Boolean required, UUID actorId) {
+        return addCriteria(templateId, skillId, null, null, weight, minScore, required, actorId);
+    }
+
+    @Transactional
+    public EvaluationCriteria addCriteria(
+            UUID templateId,
+            UUID skillId,
+            String category,
+            String description,
+            BigDecimal weight,
+            Short minScore,
+            Boolean required,
+            UUID actorId) {
         EvaluationTemplate template = getTemplateWithCriteria(templateId);
 
         Skill skill = skillRepository.findById(skillId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy kỹ năng"));
 
-        if (!skill.getActive()) {
+        if (!Boolean.TRUE.equals(skill.getActive())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Kỹ năng đã bị vô hiệu hóa");
         }
 
@@ -116,9 +217,16 @@ public class AdminEvaluationTemplateService {
 
         validateCriteriaInput(weight, minScore);
 
+        String resolvedCategory = (category != null && !category.isBlank())
+                ? normalizeOptional(category, 80)
+                : inferCategoryFromGroup(skill.getGroup());
+        String cleanDesc = normalizeOptional(description, 1000);
+
         EvaluationCriteria criteria = EvaluationCriteria.builder()
                 .template(template)
                 .skill(skill)
+                .category(resolvedCategory)
+                .description(cleanDesc)
                 .weight(weight)
                 .minScore(minScore)
                 .required(required != null ? required : true)
@@ -126,17 +234,35 @@ public class AdminEvaluationTemplateService {
                 .build();
 
         EvaluationCriteria saved = criteriaRepository.save(criteria);
+        template.setUpdatedAt(OffsetDateTime.now());
+        templateRepository.save(template);
 
         changeLogService.logChange("TEMPLATE", templateId, "add_criteria", null,
-                String.format("skill=%s, weight=%s, minScore=%s, required=%s",
-                        skill.getCode(), weight, minScore, required), adminId);
+                String.format("skill=%s, category=%s, weight=%s, minScore=%s, required=%s",
+                        skill.getCode(), resolvedCategory, weight, minScore, saved.getRequired()),
+                actorId);
 
         return saved;
     }
 
     @Transactional
-    public EvaluationCriteria updateCriteria(UUID templateId, UUID criteriaId, java.math.BigDecimal weight,
-                                             Short minScore, Boolean required, UUID adminId) {
+    public EvaluationCriteria updateCriteria(UUID templateId, UUID criteriaId, BigDecimal weight,
+                                             Short minScore, Boolean required, UUID actorId) {
+        EvaluationCriteria current = criteriaRepository.findById(criteriaId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tiêu chí"));
+        return updateCriteria(templateId, criteriaId, current.getCategory(), current.getDescription(), weight, minScore, required, actorId);
+    }
+
+    @Transactional
+    public EvaluationCriteria updateCriteria(
+            UUID templateId,
+            UUID criteriaId,
+            String category,
+            String description,
+            BigDecimal weight,
+            Short minScore,
+            Boolean required,
+            UUID actorId) {
         EvaluationCriteria criteria = criteriaRepository.findById(criteriaId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tiêu chí"));
 
@@ -144,12 +270,17 @@ public class AdminEvaluationTemplateService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tiêu chí không thuộc mẫu phiếu này");
         }
 
-        java.math.BigDecimal oldWeight = criteria.getWeight();
-        Short oldMinScore = criteria.getMinScore();
-        Boolean oldRequired = criteria.getRequired();
+        String oldSnapshot = String.format("skill=%s, category=%s, weight=%s, minScore=%s, required=%s",
+                criteria.getSkill().getCode(), criteria.getCategory(), criteria.getWeight(), criteria.getMinScore(), criteria.getRequired());
 
         validateCriteriaInput(weight, minScore);
 
+        if (category != null && !category.isBlank()) {
+            criteria.setCategory(normalizeOptional(category, 80));
+        }
+        if (description != null) {
+            criteria.setDescription(normalizeOptional(description, 1000));
+        }
         criteria.setWeight(weight);
         criteria.setMinScore(minScore);
         if (required != null) {
@@ -158,17 +289,15 @@ public class AdminEvaluationTemplateService {
 
         EvaluationCriteria saved = criteriaRepository.save(criteria);
 
-        changeLogService.logChange("TEMPLATE", templateId, "update_criteria",
-                String.format("skill=%s, weight=%s, minScore=%s, required=%s",
-                        criteria.getSkill().getCode(), oldWeight, oldMinScore, oldRequired),
-                String.format("skill=%s, weight=%s, minScore=%s, required=%s",
-                        criteria.getSkill().getCode(), weight, minScore, required), adminId);
+        String newSnapshot = String.format("skill=%s, category=%s, weight=%s, minScore=%s, required=%s",
+                criteria.getSkill().getCode(), saved.getCategory(), saved.getWeight(), saved.getMinScore(), saved.getRequired());
+        changeLogService.logChange("TEMPLATE", templateId, "update_criteria", oldSnapshot, newSnapshot, actorId);
 
         return saved;
     }
 
     @Transactional
-    public void deleteCriteria(UUID templateId, UUID criteriaId, UUID adminId) {
+    public void deleteCriteria(UUID templateId, UUID criteriaId, UUID actorId) {
         EvaluationCriteria criteria = criteriaRepository.findById(criteriaId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tiêu chí"));
 
@@ -176,20 +305,67 @@ public class AdminEvaluationTemplateService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tiêu chí không thuộc mẫu phiếu này");
         }
 
+        if (scoreRepository != null && scoreRepository.existsByCriterionId(criteriaId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Tiêu chí này đã được chấm điểm trong phiếu đánh giá nên không thể xóa");
+        }
+
         changeLogService.logChange("TEMPLATE", templateId, "delete_criteria",
-                String.format("skill=%s, weight=%s, minScore=%s, required=%s",
-                        criteria.getSkill().getCode(), criteria.getWeight(), criteria.getMinScore(), criteria.getRequired()),
-                null, adminId);
+                String.format("skill=%s, category=%s, weight=%s, minScore=%s, required=%s",
+                        criteria.getSkill().getCode(), criteria.getCategory(), criteria.getWeight(), criteria.getMinScore(), criteria.getRequired()),
+                null, actorId);
 
         criteriaRepository.delete(criteria);
     }
 
-    private void validateCriteriaInput(java.math.BigDecimal weight, Short minScore) {
-        if (weight == null || weight.compareTo(java.math.BigDecimal.ZERO) <= 0 || weight.compareTo(java.math.BigDecimal.valueOf(100)) > 0) {
+    private String validateAndTrimName(String name) {
+        if (name == null || name.trim().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên mẫu phiếu là bắt buộc");
+        }
+        String trimmed = name.trim();
+        if (trimmed.length() > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên mẫu phiếu không được vượt quá 200 ký tự");
+        }
+        return trimmed;
+    }
+
+    private String normalizeContext(String context) {
+        if (context == null || context.isBlank()) {
+            return "INTERNSHIP";
+        }
+        String upper = context.trim().toUpperCase(Locale.ROOT);
+        if (!"INTERNSHIP".equals(upper) && !"INTERVIEW".equals(upper)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bối cảnh chỉ chấp nhận INTERNSHIP hoặc INTERVIEW");
+        }
+        return upper;
+    }
+
+    private String normalizeOptional(String value, int maxLen) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.length() > maxLen ? trimmed.substring(0, maxLen) : trimmed;
+    }
+
+    private void validateCriteriaInput(BigDecimal weight, Short minScore) {
+        if (weight == null || weight.compareTo(BigDecimal.ZERO) <= 0 || weight.compareTo(BigDecimal.valueOf(100)) > 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Trọng số phải lớn hơn 0 và không vượt quá 100");
         }
         if (minScore == null || minScore < 0 || minScore > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Điểm tối thiểu phải nằm trong khoảng 0-100");
         }
+    }
+
+    private static String inferCategoryFromGroup(String group) {
+        if (group == null || group.isBlank()) {
+            return "Kiến thức chuyên môn";
+        }
+        String upper = group.trim().toUpperCase(Locale.ROOT);
+        if (upper.contains("SOFT")) return "Kỹ năng mềm";
+        if (upper.contains("ATTITUDE")) return "Thái độ làm việc";
+        if (upper.contains("TOOL") || upper.contains("QUALITY") || upper.contains("PRACTICAL")) return "Kỹ năng thực hành";
+        return "Kiến thức chuyên môn";
     }
 }

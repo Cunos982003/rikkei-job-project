@@ -431,6 +431,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: GraduationCap,
           },
           {
+            title: "Quản lý mẫu đánh giá",
+            description: "Soạn thảo khung tiêu chí Thực tập IOC và Phỏng vấn cho Mentor",
+            path: "/staff/evaluation-templates",
+            icon: ClipboardCheck,
+          },
+          {
             title: "Đồng bộ dữ liệu LMS/EXAM/PM",
             description: "Kéo dữ liệu học tập, thi cử và can thiệp sửa tay",
             path: "/staff/sync",
