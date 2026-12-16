@@ -439,6 +439,7 @@ services:
       JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
       AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
+      LEARNING_SERVICE_URL: ${LEARNING_SERVICE_URL:-http://learning-service:8089}
       SPRING_FLYWAY_ENABLED: "true"
     depends_on:
       postgres:

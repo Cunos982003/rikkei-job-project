@@ -171,6 +171,11 @@ spring:
               order: -1
               predicates:
                 - Path=/api/v1/mentor/internal-proposals,/api/v1/mentor/internal-proposals/**,/api/v1/hr/internal-proposals,/api/v1/hr/internal-proposals/**,/api/v1/internal-proposals,/api/v1/internal-proposals/**,/api/v1/hr/mentors,/api/v1/hr/mentors/**
+            - id: assessment-self-assessment
+              uri: ${GATEWAY_ASSESSMENT_URL:http://localhost:8084}
+              order: -1
+              predicates:
+                - Path=/api/v1/me/self-assessment/**,/api/v1/me/self-assessments,/api/v1/me/self-assessments/**,/api/v1/me/skill-comparison,/me/self-assessment/**,/me/self-assessments,/me/self-assessments/**,/me/skill-comparison
               filters: *cors-response-filters
             - id: assessment
               uri: ${GATEWAY_ASSESSMENT_URL:http://localhost:8084}

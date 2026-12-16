@@ -1,0 +1,321 @@
+openapi: 3.0.3
+info:
+  title: Rikkei Jobs - Assessment Service Self-Assessment & Comparison API (DG-02)
+  description: >
+    API cho chức năng Ứng viên tự đánh giá năng lực theo khung tiêu chí DG-01 (gắn với mục tiêu DT-01)
+    và đối chiếu với kết quả đo đã xác thực (Task DG-02). Yêu cầu vai trò CANDIDATE.
+  version: 1.0.0
+  contact:
+    name: Rikkei Jobs Team - Assessment Module
+    email: dev@rikkei.vn
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: API Gateway (Cổng chính thức)
+  - url: http://localhost:8084/api/v1
+    description: Local Assessment Service (Nội bộ)
+
+paths:
+  /me/self-assessment/template:
+    get:
+      tags:
+        - Self-Assessment (DG-02)
+      summary: Lấy khung tiêu chí tự đánh giá cho ứng viên
+      description: >
+        Lấy khung tiêu chí của DG-01 khớp theo vị trí mục tiêu (DT-01) từ learning-service;
+        nếu ứng viên chưa chọn mục tiêu hoặc không khớp mẫu riêng, hệ thống dùng mẫu mặc định.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Lấy khung tiêu chí tự đánh giá thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SelfAssessmentTemplateApiResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /me/self-assessments:
+    post:
+      tags:
+        - Self-Assessment (DG-02)
+      summary: Gửi bản tự đánh giá năng lực
+      description: >
+        Lưu bản tự đánh giá vào self_assessments & self_assessment_scores, đồng thời cập nhật
+        skill_scores.self_score và skill_evidences (source=SELF). Mỗi ứng viên chỉ được gửi
+        tối đa 1 lần trong 7 ngày.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitSelfAssessmentRequest'
+      responses:
+        '201':
+          description: Gửi bản tự đánh giá thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SelfAssessmentSubmitApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Gửi lại trong vòng 7 ngày kể từ lần tự đánh giá gần nhất
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorApiResponse'
+
+  /me/skill-comparison:
+    get:
+      tags:
+        - Self-Assessment (DG-02)
+      summary: So sánh điểm tự đánh giá với kết quả đo thực tế
+      description: >
+        Trả về danh sách kỹ năng hợp nhất từ skill_scores và lần tự đánh giá mới nhất, gồm
+        measured (verified_score), self, gap = self - measured, flag OVER (>15) | UNDER (<-15) |
+        MATCH (-15..15) | NO_DATA (khi chưa có dữ liệu đo hoặc chưa tự đánh giá) và note.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Lấy kết quả so sánh năng lực thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillComparisonListApiResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Dữ liệu đầu vào không hợp lệ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApiResponse'
+    Unauthorized:
+      description: Chưa đăng nhập hoặc token không hợp lệ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApiResponse'
+    Forbidden:
+      description: Không có quyền truy cập (chỉ dành cho CANDIDATE)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApiResponse'
+    NotFound:
+      description: Không tìm thấy tài nguyên
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApiResponse'
+
+  schemas:
+    SelfAssessmentTemplateSkill:
+      type: object
+      properties:
+        skillId:
+          type: string
+          format: uuid
+        skillName:
+          type: string
+        description:
+          type: string
+          nullable: true
+
+    SelfAssessmentTemplate:
+      type: object
+      properties:
+        templateId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/SelfAssessmentTemplateSkill'
+
+    SelfAssessmentScoreInput:
+      type: object
+      required:
+        - skillId
+        - score
+      properties:
+        skillId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        note:
+          type: string
+          nullable: true
+
+    SubmitSelfAssessmentRequest:
+      type: object
+      required:
+        - templateId
+        - scores
+      properties:
+        templateId:
+          type: string
+          format: uuid
+        scores:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SelfAssessmentScoreInput'
+
+    SelfAssessmentScoreResponse:
+      type: object
+      properties:
+        skillId:
+          type: string
+          format: uuid
+        skillName:
+          type: string
+        score:
+          type: integer
+        note:
+          type: string
+          nullable: true
+
+    SelfAssessmentSubmitResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        templateId:
+          type: string
+          format: uuid
+        templateName:
+          type: string
+        submittedAt:
+          type: string
+          format: date-time
+        nextAllowedAt:
+          type: string
+          format: date-time
+        scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/SelfAssessmentScoreResponse'
+
+    SkillComparisonItem:
+      type: object
+      properties:
+        skillId:
+          type: string
+          format: uuid
+        skillName:
+          type: string
+        measured:
+          type: integer
+          nullable: true
+        self:
+          type: integer
+          nullable: true
+        gap:
+          type: integer
+          nullable: true
+        flag:
+          type: string
+          enum:
+            - OVER
+            - UNDER
+            - MATCH
+            - NO_DATA
+        note:
+          type: string
+          nullable: true
+
+    SelfAssessmentTemplateApiResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/SelfAssessmentTemplate'
+        timestamp:
+          type: string
+          format: date-time
+
+    SelfAssessmentSubmitApiResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/SelfAssessmentSubmitResponse'
+        timestamp:
+          type: string
+          format: date-time
+
+    SkillComparisonListApiResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SkillComparisonItem'
+        timestamp:
+          type: string
+          format: date-time
+
+    ErrorApiResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          nullable: true
+        timestamp:
+          type: string
+          format: date-time

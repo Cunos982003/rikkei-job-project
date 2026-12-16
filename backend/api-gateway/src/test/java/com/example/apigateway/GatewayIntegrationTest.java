@@ -333,6 +333,22 @@ class GatewayIntegrationTest {
                 .containsExactly("http://localhost:5173");
     }
 
+    @Test
+    void routesSelfAssessmentEndpointsToAssessmentServiceInsteadOfProfileService() throws Exception {
+        String token = tokenWithRole("user-123", "CANDIDATE", Instant.now().plusSeconds(60));
+        for (String path : List.of(
+                "/api/v1/me/self-assessment/template",
+                "/api/v1/me/self-assessments",
+                "/api/v1/me/skill-comparison",
+                "/me/self-assessment/template",
+                "/me/skill-comparison")) {
+            String method = path.endsWith("self-assessments") ? "POST" : "GET";
+            HttpResponse<String> response = send(method, path, token);
+            assertThat(response.statusCode()).as(path).isEqualTo(200);
+            assertThat(response.headers().firstValue("X-Test-Upstream")).as(path).contains("assessment");
+        }
+    }
+
     private HttpResponse<String> send(String method, String path, String token) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
         if (token != null) {

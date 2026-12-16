@@ -845,10 +845,30 @@ async function requestHandler(req, res) {
 
   // 1.25.2 POST /api/v1/me/self-assessments
   if (method === 'POST' && (pathname === '/api/v1/me/self-assessments' || pathname === '/me/self-assessments')) {
-    return sendJson(res, 200, {
+    const userId = getCandidateStorageKey(req);
+    const now = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    if (!globalThis.__mockSelfAssessmentSubmittedAt) {
+      globalThis.__mockSelfAssessmentSubmittedAt = new Map();
+    }
+    const lastAt = globalThis.__mockSelfAssessmentSubmittedAt.get(userId);
+    if (lastAt && (now - lastAt) < sevenDaysMs) {
+      return sendJson(res, 409, {
+        success: false,
+        statusCode: 409,
+        message: "Bạn chỉ được gửi tự đánh giá tối đa 1 lần mỗi 7 ngày.",
+        data: null
+      });
+    }
+    globalThis.__mockSelfAssessmentSubmittedAt.set(userId, now);
+    return sendJson(res, 201, {
       success: true,
-      statusCode: 200,
-      message: "Gửi bản tự đánh giá thành công"
+      statusCode: 201,
+      message: "Gửi bản tự đánh giá thành công",
+      data: {
+        submittedAt: new Date(now).toISOString(),
+        nextAllowedAt: new Date(now + sevenDaysMs).toISOString()
+      }
     });
   }
 
@@ -857,11 +877,13 @@ async function requestHandler(req, res) {
     return sendJson(res, 200, {
       success: true,
       statusCode: 200,
+      message: "Lấy kết quả so sánh năng lực thành công",
       data: [
-        { skillId: "sk-01", skillName: "REST API", measured: 74, self: 80, gap: 6, flag: "NORMAL" },
-        { skillId: "sk-02", skillName: "Git", measured: 82, self: 85, gap: 3, flag: "NORMAL" },
-        { skillId: "sk-03", skillName: "React", measured: 70, self: 88, gap: 18, flag: "OVERRATED" },
-        { skillId: "sk-04", skillName: "SQL", measured: 65, self: 60, gap: -5, flag: "UNDERRATED" }
+        { skillId: "sk-01", skillName: "REST API", measured: 74, self: 80, gap: 6, flag: "MATCH", note: "Đã làm nhiều API CRUD" },
+        { skillId: "sk-02", skillName: "Git", measured: 82, self: 85, gap: 3, flag: "MATCH", note: null },
+        { skillId: "sk-03", skillName: "React", measured: 60, self: 85, gap: 25, flag: "OVER", note: "Tự tin phần hooks" },
+        { skillId: "sk-04", skillName: "SQL", measured: 85, self: 60, gap: -25, flag: "UNDER", note: null },
+        { skillId: "sk-05", skillName: "Docker", measured: null, self: 72, gap: null, flag: "NO_DATA", note: "Chưa có bài kiểm tra" }
       ]
     });
   }
