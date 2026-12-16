@@ -31,6 +31,7 @@ public class AdminChangeLogController {
     public ResponseEntity<ApiResponse<PageData<ChangeLog>>> getChangeLogs(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
             @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
             @RequestParam(required = false) String entity,
             @RequestParam(required = false) UUID entityId,
             @RequestParam(required = false) UUID adminIdFilter,
@@ -52,7 +53,8 @@ public class AdminChangeLogController {
         OffsetDateTime toDate = parseDateParam(to, true, OffsetDateTime.of(9999, 12, 31, 23, 59, 59, 999999999, ZoneOffset.UTC));
         String effectiveAdminName = (adminNameFilter != null && !adminNameFilter.isBlank()) ? adminNameFilter : adminName;
 
-        Page<ChangeLog> result = adminChangeLogService.getChangeLogs(entity, entityId, adminIdFilter, effectiveAdminName, fromDate, toDate, pageable);
+        Page<ChangeLog> result = adminChangeLogService.getChangeLogs(
+                entity, entityId, adminIdFilter, effectiveAdminName, fromDate, toDate, authorizationHeader, pageable);
 
         PageData<ChangeLog> pageData = PageData.from(result);
 

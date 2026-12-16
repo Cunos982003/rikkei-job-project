@@ -31,14 +31,19 @@ public class SsoService {
     private final UserRepository userRepository;
     private final RoleMapper roleMapper;
     private final JwtTokenProvider jwtTokenProvider;
+    private LoginHistoryService loginHistoryService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLoginHistoryService(LoginHistoryService loginHistoryService) {
+        this.loginHistoryService = loginHistoryService;
+    }
 
     public SsoService(
-        LmsClient lmsClient,
-        UsedSsoTicketRepository usedSsoTicketRepository,
-        UserRepository userRepository,
-        RoleMapper roleMapper,
-        JwtTokenProvider jwtTokenProvider
-    ) {
+            LmsClient lmsClient,
+            UsedSsoTicketRepository usedSsoTicketRepository,
+            UserRepository userRepository,
+            RoleMapper roleMapper,
+            JwtTokenProvider jwtTokenProvider) {
         this.lmsClient = lmsClient;
         this.usedSsoTicketRepository = usedSsoTicketRepository;
         this.userRepository = userRepository;
@@ -80,7 +85,8 @@ public class SsoService {
 
         long ageInSeconds = Duration.between(issuedAt, now).getSeconds();
         if (ageInSeconds < -5 || ageInSeconds > TICKET_EXPIRATION_SECONDS) {
-            log.warn("Security audit: SSO ticket expired or invalid timestamp: issuedAt={}, ageSeconds={}, traceId={}", issuedAt, ageInSeconds, org.slf4j.MDC.get("traceId"));
+            log.warn("Security audit: SSO ticket expired or invalid timestamp: issuedAt={}, ageSeconds={}, traceId={}",
+                    issuedAt, ageInSeconds, org.slf4j.MDC.get("traceId"));
             throw new SsoException(ErrorCode.TICKET_EXPIRED, "SSO ticket has expired (valid for 60 seconds)");
         }
 
@@ -89,7 +95,8 @@ public class SsoService {
         try {
             usedSsoTicketRepository.saveAndFlush(new UsedSsoTicket(ticket, now));
         } catch (DataIntegrityViolationException ex) {
-            log.warn("Security audit: SSO ticket replay prevented in concurrent request. traceId={}", org.slf4j.MDC.get("traceId"));
+            log.warn("Security audit: SSO ticket replay prevented in concurrent request. traceId={}",
+                    org.slf4j.MDC.get("traceId"));
             throw new SsoException(ErrorCode.TICKET_ALREADY_USED, "SSO ticket has already been used");
         }
 
@@ -102,60 +109,65 @@ public class SsoService {
         String accessToken = jwtTokenProvider.generateToken(user);
 
         return new AuthResponse(
-            accessToken,
-            "Bearer",
-            jwtTokenProvider.getExpirationSeconds(),
-            UserDto.from(user)
-        );
+                accessToken,
+                "Bearer",
+                jwtTokenProvider.getExpirationSeconds(),
+                UserDto.from(user));
     }
 
     private User findOrCreateUser(LmsUserResponse lmsResponse, String role, Instant now) {
         return userRepository.findByLmsUserId(lmsResponse.lmsUserId())
-            .map(existingUser -> {
-                if (existingUser.getStatus() == com.example.authservice.entity.UserStatus.LOCKED) {
-                    throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Account is locked");
-                }
-                existingUser.setEmail(lmsResponse.email());
-                existingUser.setFullName(lmsResponse.fullName());
-                existingUser.setRole(role);
-                existingUser.setUpdatedAt(now);
-                existingUser.setFailedLoginCount(0);
-                if (existingUser.getPasswordHash() == null || existingUser.getPasswordHash().isBlank()) {
-                    existingUser.setMustChangePassword(false);
-                }
-                return userRepository.save(existingUser);
-            })
-            .orElseGet(() -> userRepository.findByEmail(lmsResponse.email())
-                .map(existingEmailUser -> {
-                    if (existingEmailUser.getStatus() == com.example.authservice.entity.UserStatus.LOCKED) {
+                .map(existingUser -> {
+                    if (existingUser.getStatus() == com.example.authservice.entity.UserStatus.LOCKED) {
+                        if (loginHistoryService != null) {
+                            loginHistoryService.recordFailure(existingUser.getId(), existingUser.getEmail(), "Account is locked", null);
+                        }
                         throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Account is locked");
                     }
-                    if (existingEmailUser.getPasswordHash() != null && !existingEmailUser.getPasswordHash().isBlank()) {
-                        throw new SsoException(ErrorCode.TICKET_INVALID, "Email is already associated with a password-protected account");
+                    existingUser.setEmail(lmsResponse.email());
+                    existingUser.setFullName(lmsResponse.fullName());
+                    existingUser.setRole(role);
+                    existingUser.setUpdatedAt(now);
+                    existingUser.setFailedLoginCount(0);
+                    if (existingUser.getPasswordHash() == null || existingUser.getPasswordHash().isBlank()) {
+                        existingUser.setMustChangePassword(false);
                     }
-                    existingEmailUser.setLmsUserId(lmsResponse.lmsUserId());
-                    existingEmailUser.setFullName(lmsResponse.fullName());
-                    existingEmailUser.setUpdatedAt(now);
-                    existingEmailUser.setFailedLoginCount(0);
-                    existingEmailUser.setMustChangePassword(false);
-                    return userRepository.save(existingEmailUser);
+                    return userRepository.save(existingUser);
                 })
-                .orElseGet(() -> {
-                    User newUser = new User(
-                        lmsResponse.lmsUserId(),
-                        lmsResponse.email(),
-                        lmsResponse.fullName(),
-                        role,
-                        null,
-                        now,
-                        now
-                    );
-                    newUser.setStatus(com.example.authservice.entity.UserStatus.ACTIVE);
-                    newUser.setMustChangePassword(false);
-                    newUser.setFailedLoginCount(0);
-                    newUser.setLockedUntil(null);
-                    return userRepository.save(newUser);
-                }));
+                .orElseGet(() -> userRepository.findByEmail(lmsResponse.email())
+                        .map(existingEmailUser -> {
+                            if (existingEmailUser.getStatus() == com.example.authservice.entity.UserStatus.LOCKED) {
+                                if (loginHistoryService != null) {
+                                    loginHistoryService.recordFailure(existingEmailUser.getId(), existingEmailUser.getEmail(), "Account is locked", null);
+                                }
+                                throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Account is locked");
+                            }
+                            if (existingEmailUser.getPasswordHash() != null
+                                    && !existingEmailUser.getPasswordHash().isBlank()) {
+                                throw new SsoException(ErrorCode.TICKET_INVALID,
+                                        "Email is already associated with a password-protected account");
+                            }
+                            existingEmailUser.setLmsUserId(lmsResponse.lmsUserId());
+                            existingEmailUser.setFullName(lmsResponse.fullName());
+                            existingEmailUser.setUpdatedAt(now);
+                            existingEmailUser.setFailedLoginCount(0);
+                            existingEmailUser.setMustChangePassword(false);
+                            return userRepository.save(existingEmailUser);
+                        })
+                        .orElseGet(() -> {
+                            User newUser = new User(
+                                    lmsResponse.lmsUserId(),
+                                    lmsResponse.email(),
+                                    lmsResponse.fullName(),
+                                    role,
+                                    null,
+                                    now,
+                                    now);
+                            newUser.setStatus(com.example.authservice.entity.UserStatus.ACTIVE);
+                            newUser.setMustChangePassword(false);
+                            newUser.setFailedLoginCount(0);
+                            newUser.setLockedUntil(null);
+                            return userRepository.save(newUser);
+                        }));
     }
 }
-

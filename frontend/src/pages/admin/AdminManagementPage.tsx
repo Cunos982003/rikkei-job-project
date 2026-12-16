@@ -1,6 +1,7 @@
 import {
     useCallback,
     useEffect,
+    useMemo,
     useState,
 } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -18,6 +19,10 @@ import {
     Scale,
     History,
     Loader2,
+    ArrowRight,
+    Copy,
+    Eye,
+    X,
 } from "lucide-react";
 
 import { toast } from "sonner";
@@ -39,6 +44,18 @@ import {
     type WeightUpdateRequest,
 } from "../../api/endpoints/admin-management.api";
 import { EvaluationTemplateManager } from "../../features/evaluation-templates/EvaluationTemplateManager";
+import {
+    ENTITY_FILTER_OPTIONS,
+    WEIGHT_SOURCE_META,
+    buildDiffRows,
+    formatActorDisplay,
+    formatChangeValue,
+    formatReadableReason,
+    getActionLabel,
+    getEntityMeta,
+} from "./utils/changeLogFormatter";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type TabType = "skills" | "weights" | "templates" | "logs";
 
@@ -115,11 +132,12 @@ export function AdminManagementPage() {
     const [logsTotal, setLogsTotal] = useState(0);
     const [logFilters, setLogFilters] = useState({
         entity: "",
-        entityId: "",
+        entityQuery: "",
         adminName: "",
         from: "",
         to: "",
     });
+    const [selectedLog, setSelectedLog] = useState<ChangeLog | null>(null);
 
     // =====================================
     // HELPERS
@@ -324,7 +342,10 @@ export function AdminManagementPage() {
         try {
             const params: Record<string, unknown> = { page, size: 20 };
             if (logFilters.entity.trim()) params.entity = logFilters.entity.trim();
-            if (logFilters.entityId.trim()) params.entityId = logFilters.entityId.trim();
+            const trimmedEntityQuery = logFilters.entityQuery.trim();
+            if (trimmedEntityQuery && UUID_REGEX.test(trimmedEntityQuery)) {
+                params.entityId = trimmedEntityQuery;
+            }
             if (logFilters.adminName.trim()) params.adminNameFilter = logFilters.adminName.trim();
             if (logFilters.from) params.from = `${logFilters.from}T00:00:00Z`;
             if (logFilters.to) params.to = `${logFilters.to}T23:59:59.999Z`;
@@ -337,11 +358,41 @@ export function AdminManagementPage() {
             setLogsPage(currentPage);
         } catch (error) {
             console.error("Load logs error:", error);
-            toast.error("Không thể tải nhật ký");
+            toast.error("Không thể tải nhật ký thay đổi");
         } finally {
             setLogsLoading(false);
         }
     }, [logFilters]);
+
+    const displayedLogs = useMemo(() => {
+        const q = logFilters.entityQuery.trim().toLowerCase();
+        if (!q || UUID_REGEX.test(q)) {
+            return logs;
+        }
+        return logs.filter((item) => {
+            const nameMatch = (item.entityName || "").toLowerCase().includes(q);
+            const idMatch = (item.entityId || "").toLowerCase().includes(q);
+            const reasonMatch = formatReadableReason(item).toLowerCase().includes(q);
+            return nameMatch || idMatch || reasonMatch;
+        });
+    }, [logs, logFilters.entityQuery]);
+
+    const hasActiveLogFilters = Boolean(
+        logFilters.entity ||
+        logFilters.entityQuery.trim() ||
+        logFilters.adminName.trim() ||
+        logFilters.from ||
+        logFilters.to
+    );
+
+    const handleCopyText = useCallback(async (text: string, label = "mã") => {
+        try {
+            await navigator.clipboard.writeText(text);
+            toast.success(`Đã sao chép ${label}`);
+        } catch {
+            toast.error("Không thể sao chép vào bộ nhớ tạm");
+        }
+    }, []);
 
     // =====================================
     // INITIAL LOAD
@@ -578,31 +629,43 @@ export function AdminManagementPage() {
                                             const weight = (weights || []).find(w => w.source === source);
                                             const currentValue = weightInputs[source] ?? weight?.weight ?? 0;
                                             const error = weightErrors[source];
+                                            const meta = WEIGHT_SOURCE_META[source];
                                             return (
-                                                <div key={source} className="flex items-center gap-4">
-                                                    <div className="w-36 font-medium text-sm">{source}</div>
+                                                <div key={source} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 py-1">
+                                                    <div className="sm:w-72">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-medium text-sm text-foreground">{meta?.label ?? source}</span>
+                                                            <Badge variant="outline" size="sm">{source}</Badge>
+                                                        </div>
+                                                        {meta?.description && (
+                                                            <p className="text-xs text-muted mt-0.5">{meta.description}</p>
+                                                        )}
+                                                    </div>
                                                     <div className="flex-1 max-w-xs">
-                                                        <input
-                                                            type="number"
-                                                            min="0"
-                                                            max="100"
-                                                            step="0.25"
-                                                            value={currentValue}
-                                                            onChange={e => handleWeightChange(source, parseFloat(e.target.value) || 0)}
-                                                            className={`w-full rounded-lg border bg-surface px-3 py-2 text-sm outline-none ${
-                                                                error ? "border-danger focus:border-danger" : "border-border focus:border-primary"
-                                                            }`}
-                                                            aria-invalid={!!error}
-                                                        />
+                                                        <div className="flex items-center gap-2">
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                max="100"
+                                                                step="0.25"
+                                                                value={currentValue}
+                                                                onChange={e => handleWeightChange(source, parseFloat(e.target.value) || 0)}
+                                                                className={`w-full rounded-lg border bg-surface px-3 py-2 text-sm outline-none ${
+                                                                    error ? "border-danger focus:border-danger" : "border-border focus:border-primary"
+                                                                }`}
+                                                                aria-invalid={!!error}
+                                                            />
+                                                            <span className="text-xs font-medium text-muted shrink-0">%</span>
+                                                        </div>
                                                         {error && <p className="mt-1 text-xs text-danger">{error}</p>}
                                                     </div>
                                                 </div>
                                             );
                                         })}
                                         <div className="flex items-center justify-between pt-3 border-t border-border">
-                                            <span className="font-semibold">Tổng:</span>
+                                            <span className="font-semibold">Tổng trọng số:</span>
                                             <span className={`font-bold text-lg ${weightSum === 100 ? "text-success" : "text-danger"}`}>
-                                                {weightSum.toFixed(2)} / 100
+                                                {weightSum.toFixed(2)}% / 100%
                                             </span>
                                         </div>
                                     </div>
@@ -634,42 +697,108 @@ export function AdminManagementPage() {
                     {/* TAB: LOGS */}
                     {activeTab === "logs" && (
                         <div className="space-y-4">
-                            <h2 className="font-semibold">Nhật ký thay đổi ({logsTotal})</h2>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="font-semibold text-foreground">
+                                        Nhật ký thay đổi cấu hình ({logsTotal})
+                                    </h2>
+                                    <p className="text-xs text-muted mt-0.5">
+                                        Theo dõi mọi thao tác tạo, chỉnh sửa, bật/tắt kỹ năng, trọng số và mẫu đánh giá của Admin &amp; Staff. Bấm vào từng dòng để xem chi tiết.
+                                    </p>
+                                </div>
+                                {hasActiveLogFilters && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        leftIcon={<X className="h-3.5 w-3.5" />}
+                                        onClick={() =>
+                                            setLogFilters({
+                                                entity: "",
+                                                entityQuery: "",
+                                                adminName: "",
+                                                from: "",
+                                                to: "",
+                                            })
+                                        }
+                                    >
+                                        Xóa bộ lọc
+                                    </Button>
+                                )}
+                            </div>
 
                             {/* Filters */}
                             <Card>
-                                <CardContent className="pt-0">
+                                <CardContent className="pt-4">
                                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                                        <Input
-                                            placeholder="Entity (PROFILE, EVIDENCE...)"
-                                            value={logFilters.entity}
-                                            onChange={e => setLogFilters(prev => ({ ...prev, entity: e.target.value }))}
-                                            leftIcon={<Search className="h-4 w-4" />}
-                                        />
-                                        <Input
-                                            placeholder="Entity ID"
-                                            value={logFilters.entityId}
-                                            onChange={e => setLogFilters(prev => ({ ...prev, entityId: e.target.value }))}
-                                            leftIcon={<Search className="h-4 w-4" />}
-                                        />
-                                        <Input
-                                            placeholder="Tên Admin"
-                                            value={logFilters.adminName}
-                                            onChange={e => setLogFilters(prev => ({ ...prev, adminName: e.target.value }))}
-                                            leftIcon={<Search className="h-4 w-4" />}
-                                        />
-                                        <Input
-                                            type="date"
-                                            value={logFilters.from}
-                                            onChange={e => setLogFilters(prev => ({ ...prev, from: e.target.value }))}
-                                            className="rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
-                                        />
-                                        <Input
-                                            type="date"
-                                            value={logFilters.to}
-                                            onChange={e => setLogFilters(prev => ({ ...prev, to: e.target.value }))}
-                                            className="rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
-                                        />
+                                        <div className="space-y-1">
+                                            <label htmlFor="log-filter-entity" className="block text-xs font-medium text-muted">
+                                                Loại đối tượng
+                                            </label>
+                                            <select
+                                                id="log-filter-entity"
+                                                value={logFilters.entity}
+                                                onChange={e => setLogFilters(prev => ({ ...prev, entity: e.target.value }))}
+                                                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                                            >
+                                                {ENTITY_FILTER_OPTIONS.map(opt => (
+                                                    <option key={opt.value || "ALL"} value={opt.value}>
+                                                        {opt.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+
+                                        <div className="space-y-1">
+                                            <label htmlFor="log-filter-target" className="block text-xs font-medium text-muted">
+                                                Tên hoặc mã đối tượng
+                                            </label>
+                                            <Input
+                                                id="log-filter-target"
+                                                placeholder="Tên mẫu, kỹ năng hoặc mã..."
+                                                value={logFilters.entityQuery}
+                                                onChange={e => setLogFilters(prev => ({ ...prev, entityQuery: e.target.value }))}
+                                                leftIcon={<Search className="h-4 w-4" />}
+                                            />
+                                        </div>
+
+                                        <div className="space-y-1">
+                                            <label htmlFor="log-filter-actor" className="block text-xs font-medium text-muted">
+                                                Người thực hiện
+                                            </label>
+                                            <Input
+                                                id="log-filter-actor"
+                                                placeholder="Tìm theo tên hoặc email..."
+                                                value={logFilters.adminName}
+                                                onChange={e => setLogFilters(prev => ({ ...prev, adminName: e.target.value }))}
+                                                leftIcon={<Search className="h-4 w-4" />}
+                                            />
+                                        </div>
+
+                                        <div className="space-y-1">
+                                            <label htmlFor="log-filter-from" className="block text-xs font-medium text-muted">
+                                                Từ ngày
+                                            </label>
+                                            <Input
+                                                id="log-filter-from"
+                                                type="date"
+                                                value={logFilters.from}
+                                                onChange={e => setLogFilters(prev => ({ ...prev, from: e.target.value }))}
+                                                className="rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
+                                            />
+                                        </div>
+
+                                        <div className="space-y-1">
+                                            <label htmlFor="log-filter-to" className="block text-xs font-medium text-muted">
+                                                Đến ngày
+                                            </label>
+                                            <Input
+                                                id="log-filter-to"
+                                                type="date"
+                                                value={logFilters.to}
+                                                onChange={e => setLogFilters(prev => ({ ...prev, to: e.target.value }))}
+                                                className="rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
+                                            />
+                                        </div>
                                     </div>
                                 </CardContent>
                             </Card>
@@ -677,41 +806,118 @@ export function AdminManagementPage() {
                             {logsLoading ? (
                                 <div className="py-8 text-center text-muted">
                                     <Loader2 className="mx-auto h-6 w-6 animate-spin" />
-                                    Đang tải...
+                                    Đang tải nhật ký thay đổi...
                                 </div>
                             ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[1000px] text-left text-sm">
+                                <div className="overflow-x-auto rounded-lg border border-border">
+                                    <table className="w-full min-w-[960px] text-left text-sm">
                                         <thead>
-                                            <tr className="border-b border-border text-xs text-muted">
-                                                <th className="px-3 py-3">Entity</th>
-                                                <th className="px-3 py-3">Entity ID</th>
-                                                <th className="px-3 py-3">Field</th>
-                                                <th className="px-3 py-3">Old Value</th>
-                                                <th className="px-3 py-3">New Value</th>
-                                                <th className="px-3 py-3">Reason</th>
-                                                <th className="px-3 py-3">Admin</th>
-                                                <th className="px-3 py-3">Time</th>
+                                            <tr className="border-b border-border bg-slate-50/80 text-xs font-semibold text-muted">
+                                                <th className="px-3.5 py-3">Thời gian</th>
+                                                <th className="px-3.5 py-3">Đối tượng</th>
+                                                <th className="px-3.5 py-3">Thao tác</th>
+                                                <th className="px-3.5 py-3">Thay đổi (Trước → Sau)</th>
+                                                <th className="px-3.5 py-3">Mô tả / Lý do</th>
+                                                <th className="px-3.5 py-3">Người thực hiện</th>
+                                                <th className="px-3.5 py-3 text-right">Chi tiết</th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {logs.map(log => (
-                                                <tr key={log.id} className="border-b border-border-subtle hover:bg-slate-50">
-                                                    <td className="px-3 py-3"><Badge variant="outline">{log.entity}</Badge></td>
-                                                    <td className="px-3 py-3 text-xs font-mono">{log.entityId.slice(0, 8)}...</td>
-                                                    <td className="px-3 py-3">{log.field}</td>
-                                                    <td className="px-3 py-3 max-w-[150px] truncate text-muted">{log.oldValue || "—"}</td>
-                                                    <td className="px-3 py-3 max-w-[150px] truncate text-primary">{log.newValue || "—"}</td>
-                                                    <td className="px-3 py-3 max-w-[200px] truncate text-muted">{log.reason}</td>
-                                                    <td className="px-3 py-3 text-xs font-mono">
-                                                        {log.adminName ? log.adminName : log.adminId.slice(0, 8) + "..."}
-                                                    </td>
-                                                    <td className="px-3 py-3 text-xs text-muted">{formatDate(log.createdAt)}</td>
-                                                </tr>
-                                            ))}
-                                            {logs.length === 0 && (
+                                            {displayedLogs.map(log => {
+                                                const entityMeta = getEntityMeta(log.entity);
+                                                const actionLabel = getActionLabel(log.entity, log.field);
+                                                const oldFormatted = formatChangeValue(log.entity, log.field, log.oldValue);
+                                                const newFormatted = formatChangeValue(log.entity, log.field, log.newValue);
+                                                const readableReason = formatReadableReason(log);
+                                                const actor = formatActorDisplay(log);
+
+                                                return (
+                                                    <tr
+                                                        key={log.id}
+                                                        onClick={() => setSelectedLog(log)}
+                                                        className="border-b border-border-subtle hover:bg-slate-50/80 cursor-pointer transition-colors"
+                                                    >
+                                                        <td className="px-3.5 py-3 text-xs text-muted whitespace-nowrap">
+                                                            {formatDate(log.createdAt)}
+                                                        </td>
+                                                        <td className="px-3.5 py-3">
+                                                            <div className="space-y-1">
+                                                                <Badge variant={entityMeta.variant} size="sm">
+                                                                    {entityMeta.label}
+                                                                </Badge>
+                                                                <div className="text-xs font-medium text-foreground max-w-[200px] truncate" title={log.entityName || log.entityId}>
+                                                                    {log.entityName || `Mã #${log.entityId.slice(0, 8)}`}
+                                                                </div>
+                                                            </div>
+                                                        </td>
+                                                        <td className="px-3.5 py-3 font-medium text-foreground whitespace-nowrap">
+                                                            {actionLabel}
+                                                        </td>
+                                                        <td className="px-3.5 py-3">
+                                                            <div className="flex flex-wrap items-center gap-1.5 max-w-[260px]">
+                                                                {oldFormatted.badgeVariant ? (
+                                                                    <Badge variant={oldFormatted.badgeVariant} size="sm">
+                                                                        {oldFormatted.text}
+                                                                    </Badge>
+                                                                ) : (
+                                                                    <span className="text-xs text-muted truncate max-w-[115px]" title={oldFormatted.text}>
+                                                                        {oldFormatted.text}
+                                                                    </span>
+                                                                )}
+                                                                <ArrowRight className="h-3.5 w-3.5 text-muted shrink-0" />
+                                                                {newFormatted.badgeVariant ? (
+                                                                    <Badge variant={newFormatted.badgeVariant} size="sm">
+                                                                        {newFormatted.text}
+                                                                    </Badge>
+                                                                ) : (
+                                                                    <span className="text-xs font-medium text-primary truncate max-w-[115px]" title={newFormatted.text}>
+                                                                        {newFormatted.text}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </td>
+                                                        <td className="px-3.5 py-3 text-xs text-muted max-w-[220px]">
+                                                            <span className="line-clamp-2" title={readableReason}>
+                                                                {readableReason}
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-3.5 py-3">
+                                                            <div className="space-y-0.5">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <span className="text-xs font-medium text-foreground whitespace-nowrap">
+                                                                        {actor.name}
+                                                                    </span>
+                                                                    {actor.roleLabel && (
+                                                                        <Badge variant={actor.roleVariant} size="sm">
+                                                                            {actor.roleLabel}
+                                                                        </Badge>
+                                                                    )}
+                                                                </div>
+                                                                {actor.email && (
+                                                                    <div className="text-[11px] text-muted truncate max-w-[160px]" title={actor.email}>
+                                                                        {actor.email}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        </td>
+                                                        <td className="px-3.5 py-3 text-right" onClick={e => e.stopPropagation()}>
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={() => setSelectedLog(log)}
+                                                                title="Xem chi tiết thay đổi"
+                                                            >
+                                                                <Eye className="h-3.5 w-3.5" />
+                                                            </Button>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                            {displayedLogs.length === 0 && (
                                                 <tr>
-                                                    <td colSpan={8} className="px-3 py-8 text-center text-muted">Không có nhật ký nào</td>
+                                                    <td colSpan={7} className="px-3.5 py-10 text-center text-muted">
+                                                        Không tìm thấy bản ghi lịch sử nào phù hợp
+                                                    </td>
                                                 </tr>
                                             )}
                                         </tbody>
@@ -723,11 +929,13 @@ export function AdminManagementPage() {
                             {logsTotal > 20 && (
                                 <div className="flex items-center justify-center gap-2">
                                     <Button variant="outline" size="sm" onClick={() => loadLogs(logsPage - 1)} disabled={logsPage <= 1 || logsLoading}>
-                                        Trước
+                                        Trang trước
                                     </Button>
-                                    <span className="text-sm text-muted">Trang {logsPage}</span>
+                                    <span className="text-sm text-muted">
+                                        Trang {logsPage} / {Math.max(1, Math.ceil(logsTotal / 20))}
+                                    </span>
                                     <Button variant="outline" size="sm" onClick={() => loadLogs(logsPage + 1)} disabled={logsPage * 20 >= logsTotal || logsLoading}>
-                                        Sau
+                                        Trang sau
                                     </Button>
                                 </div>
                             )}
@@ -793,6 +1001,104 @@ export function AdminManagementPage() {
                         {skillErrors.group && <p className="mt-1 text-xs text-danger" role="alert">{skillErrors.group}</p>}
                     </div>
                 </div>
+            </Modal>
+
+            {/* CHANGE LOG DETAIL MODAL */}
+            <Modal
+                isOpen={!!selectedLog}
+                onClose={() => setSelectedLog(null)}
+                title="Chi tiết bản ghi thay đổi"
+                footer={
+                    <Button variant="outline" onClick={() => setSelectedLog(null)}>
+                        Đóng
+                    </Button>
+                }
+            >
+                {selectedLog && (() => {
+                    const entityMeta = getEntityMeta(selectedLog.entity);
+                    const actor = formatActorDisplay(selectedLog);
+                    const diffRows = buildDiffRows(selectedLog);
+                    return (
+                        <div className="space-y-4 text-sm">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-border bg-slate-50/70 p-3.5">
+                                <div>
+                                    <div className="text-xs text-muted">Đối tượng</div>
+                                    <div className="mt-1 flex items-center gap-2">
+                                        <Badge variant={entityMeta.variant} size="sm">{entityMeta.label}</Badge>
+                                        <span className="font-medium text-foreground">
+                                            {selectedLog.entityName || "Không có tên hiển thị"}
+                                        </span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <div className="text-xs text-muted">Thao tác</div>
+                                    <div className="mt-1 font-medium text-foreground">
+                                        {getActionLabel(selectedLog.entity, selectedLog.field)}
+                                    </div>
+                                </div>
+                                <div>
+                                    <div className="text-xs text-muted">Người thực hiện</div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                        <span className="font-medium text-foreground">{actor.name}</span>
+                                        {actor.roleLabel && (
+                                            <Badge variant={actor.roleVariant} size="sm">{actor.roleLabel}</Badge>
+                                        )}
+                                    </div>
+                                    {actor.email && <div className="text-xs text-muted">{actor.email}</div>}
+                                </div>
+                                <div>
+                                    <div className="text-xs text-muted">Thời gian</div>
+                                    <div className="mt-1 font-medium text-foreground">{formatDate(selectedLog.createdAt)}</div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <div className="text-xs font-medium text-muted mb-1">Mô tả / Lý do</div>
+                                <div className="rounded-lg border border-border bg-surface p-3 text-sm text-foreground">
+                                    {formatReadableReason(selectedLog)}
+                                </div>
+                            </div>
+
+                            <div>
+                                <div className="text-xs font-medium text-muted mb-1.5">So sánh giá trị thay đổi</div>
+                                <div className="overflow-hidden rounded-lg border border-border">
+                                    <table className="w-full text-left text-xs">
+                                        <thead>
+                                            <tr className="border-b border-border bg-slate-50 text-muted">
+                                                <th className="px-3 py-2 font-semibold">Thông số</th>
+                                                <th className="px-3 py-2 font-semibold">Trước khi đổi</th>
+                                                <th className="px-3 py-2 font-semibold">Sau khi đổi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {diffRows.map((row) => (
+                                                <tr key={row.label} className="border-b border-border-subtle last:border-b-0">
+                                                    <td className="px-3 py-2 font-medium text-foreground">{row.label}</td>
+                                                    <td className="px-3 py-2 text-muted break-words">{row.before}</td>
+                                                    <td className={`px-3 py-2 break-words ${row.changed ? "font-semibold text-primary" : "text-foreground"}`}>
+                                                        {row.after}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-xs text-muted">
+                                <span className="font-mono break-all">Mã đối tượng: {selectedLog.entityId}</span>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    leftIcon={<Copy className="h-3.5 w-3.5" />}
+                                    onClick={() => void handleCopyText(selectedLog.entityId, "mã đối tượng")}
+                                >
+                                    Sao chép mã
+                                </Button>
+                            </div>
+                        </div>
+                    );
+                })()}
             </Modal>
         </div>
     );

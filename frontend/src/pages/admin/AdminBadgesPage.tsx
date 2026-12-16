@@ -22,6 +22,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Users,
+    X,
 } from "lucide-react";
 
 import { toast } from "sonner";
@@ -424,8 +425,25 @@ export function AdminBadgesPage() {
     // SELECT CANDIDATE
     // =====================================
 
+    const handleClearSelectedCandidate = useCallback(() => {
+        historyRequestId.current++;
+        setSelectedCandidate(null);
+        setHistory([]);
+        setCompetency(null);
+        setAdjustments([]);
+        setHistoryLoading(false);
+        setCompetencyLoading(false);
+        setRevokeTarget(null);
+        setAdjustTarget(null);
+        setRemoveTarget(null);
+        if (grantMode === "single") {
+            setGrantModalOpen(false);
+        }
+    }, [grantMode]);
+
     const handleSelectCandidate = (candidate: BadgeCandidate) => {
         if (selectedCandidate?.userId === candidate.userId) {
+            handleClearSelectedCandidate();
             return;
         }
 
@@ -781,7 +799,7 @@ export function AdminBadgesPage() {
                     leftIcon={<RefreshCw className="h-4 w-4" />}
                     onClick={() => void handleRefresh()}
                     disabled={loading || rulesLoading || submitting}
-                    className="border-white text-white hover:bg-white hover:text-red-600"
+                    className="border-white bg-white text-red-600 hover:border-red-100 hover:bg-red-50 hover:text-red-700"
                 >
                     Làm mới
                 </Button>
@@ -973,58 +991,69 @@ export function AdminBadgesPage() {
                         </thead>
 
                         <tbody>
-                        {paginatedCandidates.map((candidate) => (
-                            <tr
-                                key={candidate.userId}
-                                className={`border-b border-border-subtle ${
-                                    selectedCandidate?.userId === candidate.userId
-                                        ? "bg-primary-light"
-                                        : "hover:bg-slate-50"
-                                }`}
-                            >
-                                <td className="px-3 py-3">
-                                    <input
-                                        type="checkbox"
-                                        checked={checkedIdSet.has(candidate.userId)}
-                                        onChange={() =>
-                                            toggleCheckCandidate(candidate.userId)
-                                        }
-                                        aria-label={`Chọn ${candidate.fullName || candidate.email || candidate.userId}`}
-                                        className="h-4 w-4 cursor-pointer rounded border-border accent-primary"
-                                    />
-                                </td>
+                        {paginatedCandidates.map((candidate) => {
+                            const isSelected =
+                                selectedCandidate?.userId === candidate.userId;
 
-                                <td className="px-3 py-3 font-medium">
-                                    {candidate.fullName || "Chưa cập nhật"}
-                                </td>
+                            return (
+                                <tr
+                                    key={candidate.userId}
+                                    className={`border-b border-border-subtle ${
+                                        isSelected
+                                            ? "bg-primary-light"
+                                            : "hover:bg-slate-50"
+                                    }`}
+                                >
+                                    <td className="px-3 py-3">
+                                        <input
+                                            type="checkbox"
+                                            checked={checkedIdSet.has(candidate.userId)}
+                                            onChange={() =>
+                                                toggleCheckCandidate(candidate.userId)
+                                            }
+                                            aria-label={`Chọn ${candidate.fullName || candidate.email || candidate.userId}`}
+                                            className="h-4 w-4 cursor-pointer rounded border-border accent-primary"
+                                        />
+                                    </td>
 
-                                <td className="px-3 py-3 text-muted">
-                                    {candidate.email || "—"}
-                                </td>
+                                    <td className="px-3 py-3 font-medium">
+                                        {candidate.fullName || "Chưa cập nhật"}
+                                    </td>
 
-                                <td className="px-3 py-3">
-                                    {candidate.classCode || "—"}
-                                </td>
+                                    <td className="px-3 py-3 text-muted">
+                                        {candidate.email || "—"}
+                                    </td>
 
-                                <td className="px-3 py-3 text-right">
-                                    <Button
-                                        size="sm"
-                                        variant={
-                                            selectedCandidate?.userId === candidate.userId
-                                                ? "secondary"
-                                                : "outline"
-                                        }
-                                        onClick={() =>
-                                            handleSelectCandidate(candidate)
-                                        }
-                                    >
-                                        {selectedCandidate?.userId === candidate.userId
-                                            ? "Đang chọn"
-                                            : "Chọn ứng viên"}
-                                    </Button>
-                                </td>
-                            </tr>
-                        ))}
+                                    <td className="px-3 py-3">
+                                        {candidate.classCode || "—"}
+                                    </td>
+
+                                    <td className="px-3 py-3 text-right">
+                                        <Button
+                                            size="sm"
+                                            variant={
+                                                isSelected
+                                                    ? "secondary"
+                                                    : "outline"
+                                            }
+                                            onClick={() =>
+                                                handleSelectCandidate(candidate)
+                                            }
+                                            disabled={submitting}
+                                            title={
+                                                isSelected
+                                                    ? "Nhấn để bỏ chọn ứng viên này"
+                                                    : "Chọn ứng viên để xem huy hiệu"
+                                            }
+                                        >
+                                            {isSelected
+                                                ? "Đang chọn"
+                                                : "Chọn ứng viên"}
+                                        </Button>
+                                    </td>
+                                </tr>
+                            );
+                        })}
 
                         {!loading && filteredCandidates.length === 0 && (
                             <tr>
@@ -1126,25 +1155,37 @@ export function AdminBadgesPage() {
                             </p>
                         </div>
 
-                        <Button
-                            leftIcon={<Award className="h-4 w-4" />}
-                            onClick={() => {
-                                setSelectedRuleId("");
-                                setGrantMode("single");
-                                setGrantReason("");
-                                setGrantErrors({});
-                                setGrantModalOpen(true);
-                            }}
-                            disabled={
-                                rulesLoading ||
-                                rules.length === 0 ||
-                                availableRules.length === 0 ||
-                                historyLoading ||
-                                submitting
-                            }
-                        >
-                            Trao huy hiệu
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                                variant="outline"
+                                leftIcon={<X className="h-4 w-4" />}
+                                onClick={handleClearSelectedCandidate}
+                                disabled={submitting}
+                                title="Bỏ chọn và đóng chi tiết huy hiệu"
+                            >
+                                Đóng
+                            </Button>
+
+                            <Button
+                                leftIcon={<Award className="h-4 w-4" />}
+                                onClick={() => {
+                                    setSelectedRuleId("");
+                                    setGrantMode("single");
+                                    setGrantReason("");
+                                    setGrantErrors({});
+                                    setGrantModalOpen(true);
+                                }}
+                                disabled={
+                                    rulesLoading ||
+                                    rules.length === 0 ||
+                                    availableRules.length === 0 ||
+                                    historyLoading ||
+                                    submitting
+                                }
+                            >
+                                Trao huy hiệu
+                            </Button>
+                        </div>
                     </div>
 
                     {historyLoading ? (

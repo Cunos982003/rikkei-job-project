@@ -17,6 +17,7 @@ import com.example.authservice.metrics.AuthEndpoint;
 import com.example.authservice.metrics.AuthMetricsService;
 import com.example.authservice.repository.UserRepository;
 import com.example.authservice.service.HrAuthService;
+import com.example.authservice.service.LoginHistoryService;
 import com.example.authservice.service.SsoService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -39,17 +40,20 @@ public class AuthController {
     private final HrAuthService hrAuthService;
     private final UserRepository userRepository;
     private final AuthMetricsService authMetricsService;
+    private final LoginHistoryService loginHistoryService;
 
     public AuthController(
         SsoService ssoService,
         HrAuthService hrAuthService,
         UserRepository userRepository,
-        AuthMetricsService authMetricsService
+        AuthMetricsService authMetricsService,
+        LoginHistoryService loginHistoryService
     ) {
         this.ssoService = ssoService;
         this.hrAuthService = hrAuthService;
         this.userRepository = userRepository;
         this.authMetricsService = authMetricsService;
+        this.loginHistoryService = loginHistoryService;
     }
 
     @GetMapping("/internal/users/{userId}")
@@ -62,9 +66,15 @@ public class AuthController {
     }
 
     @PostMapping("/sso")
-    public ResponseEntity<ApiResponse<AuthResponse>> ssoLogin(@Valid @RequestBody SsoRequest request) {
+    public ResponseEntity<ApiResponse<AuthResponse>> ssoLogin(
+            @Valid @RequestBody SsoRequest request,
+            HttpServletRequest servletRequest
+    ) {
         String ticket = request.ticket() == null ? null : request.ticket().trim();
         AuthResponse response = ssoService.authenticateWithTicket(ticket);
+        if (response != null && response.user() != null) {
+            loginHistoryService.recordSuccess(response.user().id(), response.user().email(), servletRequest);
+        }
         authMetricsService.recordSuccess(AuthEndpoint.SSO);
         return ResponseEntity.ok(ApiResponse.success("Đăng nhập SSO thành công", response));
     }
@@ -74,10 +84,18 @@ public class AuthController {
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest servletRequest
     ) {
-        AuthResponse response = hrAuthService.login(request);
-        AuthEndpoint endpoint = AuthEndpoint.fromUri(servletRequest != null ? servletRequest.getRequestURI() : null);
-        authMetricsService.recordSuccess(endpoint != null ? endpoint : AuthEndpoint.LOGIN);
-        return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công", response));
+        try {
+            AuthResponse response = hrAuthService.login(request);
+            if (response != null && response.user() != null) {
+                loginHistoryService.recordSuccess(response.user().id(), response.user().email(), servletRequest);
+            }
+            AuthEndpoint endpoint = AuthEndpoint.fromUri(servletRequest != null ? servletRequest.getRequestURI() : null);
+            authMetricsService.recordSuccess(endpoint != null ? endpoint : AuthEndpoint.LOGIN);
+            return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công", response));
+        } catch (SsoException ex) {
+            loginHistoryService.recordFailure(request != null ? request.email() : null, ex.getMessage(), servletRequest);
+            throw ex;
+        }
     }
 
     @PostMapping("/forgot-password")

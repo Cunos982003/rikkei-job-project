@@ -15,13 +15,16 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
     Page<LoginHistory> findByEmailOrderByCreatedAtDesc(String email, Pageable pageable);
     List<LoginHistory> findByUserIdOrderByCreatedAtDesc(UUID userId);
     List<LoginHistory> findTop20ByUserIdOrderByCreatedAtDesc(UUID userId);
+    List<LoginHistory> findTop50ByUserIdOrEmailIgnoreCaseOrderByCreatedAtDesc(UUID userId, String email);
     java.util.Optional<LoginHistory> findFirstByUserIdOrderByCreatedAtDesc(UUID userId);
+    java.util.Optional<LoginHistory> findFirstByUserIdAndStatusOrderByCreatedAtDesc(UUID userId, String status);
     List<LoginHistory> findTop50ByOrderByCreatedAtDesc();
 
     @org.springframework.data.jpa.repository.Query("""
             SELECT lh.userId, MAX(lh.createdAt)
             FROM LoginHistory lh
             WHERE lh.userId IN :userIds
+              AND lh.status = 'SUCCESS'
             GROUP BY lh.userId
             """)
     List<Object[]> findLastLoginAtByUserIds(@org.springframework.data.repository.query.Param("userIds") java.util.Collection<UUID> userIds);
