@@ -59,6 +59,7 @@ app:
     meet-mode: ${MEET_MODE:internal}
     notification-service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
     auth-service-url: ${AUTH_SERVICE_URL:http://localhost:8081}
+    assessment-service-url: ${ASSESSMENT_SERVICE_URL:http://localhost:8084}
   interview:
     reminder-cron: ${INTERVIEW_REMINDER_CRON:0 */15 * * * *}
     expiration-cron: ${INTERVIEW_EXPIRATION_CRON:0 * * * * *}

@@ -32,6 +32,7 @@ interface AuthState {
   // Real API Actions
   login: (email: string, password: string) => Promise<AuthResponseData>;
   ssoLogin: (ticket: string) => Promise<AuthResponseData>;
+  setSession: (accessToken: string, user: UserProfile) => void;
   fetchMe: () => Promise<void>;
   logout: () => void;
   updateUser: (partial: Partial<UserProfile>) => void;
@@ -107,6 +108,21 @@ export const useAuthStore = create<AuthState>()(
           set({ isLoading: false });
           throw error;
         }
+      },
+
+      setSession: (token, rawUser) => {
+        clearAuthSession();
+        queryClient.clear();
+        const user = normalizeUser(rawUser);
+        setAccessToken(token);
+        setCurrentUserId(user.id);
+        syncMonitoringUserContext(user);
+        set({
+          user,
+          accessToken: token,
+          isAuthenticated: true,
+          isLoading: false,
+        });
       },
 
       fetchMe: async () => {

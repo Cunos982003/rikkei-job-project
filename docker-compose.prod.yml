@@ -268,6 +268,7 @@ services:
       AI_CAREER_SERVICE_URL: ${AI_CAREER_SERVICE_URL:-http://ai-career-service:8090}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
+      ASSESSMENT_SERVICE_URL: ${ASSESSMENT_SERVICE_URL:-http://assessment-service:8084}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-${PUBLIC_BASE_URL:-https://app.example.test}}
       MEET_MODE: ${MEET_MODE:-internal}
       INTERVIEW_STUN_URLS: ${INTERVIEW_STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}

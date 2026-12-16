@@ -9,12 +9,15 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,6 +28,7 @@ import com.example.authservice.entity.User;
 import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
+import com.example.authservice.security.JwtTokenProvider;
 
 @RestController
 @RequestMapping("/api/v1/auth/internal")
@@ -32,9 +36,15 @@ import com.example.authservice.repository.UserRepository;
 public class InternalUserLookupController {
 
     private final UserRepository userRepository;
+    private JwtTokenProvider jwtTokenProvider;
 
     public InternalUserLookupController(UserRepository userRepository) {
         this.userRepository = userRepository;
+    }
+
+    @Autowired(required = false)
+    public void setJwtTokenProvider(JwtTokenProvider jwtTokenProvider) {
+        this.jwtTokenProvider = jwtTokenProvider;
     }
 
     @GetMapping("/users/stats")
@@ -129,6 +139,83 @@ public class InternalUserLookupController {
     public ResponseEntity<ApiResponse<List<UUID>>> listActiveAdminIds() {
         List<UUID> adminIds = userRepository.findUserIdsByRoles(Set.of(UserRole.ADMIN));
         return ResponseEntity.ok(ApiResponse.ok("OK", adminIds));
+    }
+
+    @GetMapping("/users/by-lms-id")
+    public ResponseEntity<ApiResponse<InternalUserSummary>> getUserByLmsId(@RequestParam String lmsUserId) {
+        if (lmsUserId == null || lmsUserId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "lmsUserId is required");
+        }
+        String trimmed = lmsUserId.trim();
+        User user = userRepository.findByLmsUserId(trimmed).orElse(null);
+        if (user == null) {
+            try {
+                user = userRepository.findById(UUID.fromString(trimmed)).orElse(null);
+            } catch (IllegalArgumentException ignored) {
+                user = null;
+            }
+        }
+        if (user == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found for lmsUserId");
+        }
+        return ResponseEntity.ok(ApiResponse.ok("OK", new InternalUserSummary(
+                user.getId(),
+                user.getEmail(),
+                user.getFullName(),
+                user.getRole() != null ? user.getRole().name() : null)));
+    }
+
+    public record MentorSessionRequest(String email, String fullName) {}
+
+    public record MentorSessionResponse(
+            UUID userId,
+            String email,
+            String fullName,
+            String role,
+            String accessToken
+    ) {}
+
+    @PostMapping("/users/mentor-session")
+    public ResponseEntity<ApiResponse<MentorSessionResponse>> issueMentorSession(
+            @RequestBody MentorSessionRequest request) {
+        if (request == null || request.email() == null || request.email().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is required");
+        }
+        String cleanEmail = request.email().trim().toLowerCase();
+        User mentor = userRepository.findByEmailIgnoreCase(cleanEmail).orElse(null);
+        if (mentor == null) {
+            String displayName = (request.fullName() != null && !request.fullName().isBlank())
+                    ? request.fullName().trim()
+                    : cleanEmail.substring(0, cleanEmail.indexOf('@'));
+            mentor = new User(
+                    null,
+                    cleanEmail,
+                    displayName,
+                    UserRole.MENTOR,
+                    Instant.now(),
+                    Instant.now()
+            );
+            mentor = userRepository.save(mentor);
+        } else if (mentor.getRole() == null) {
+            mentor.setRole(UserRole.MENTOR);
+            mentor = userRepository.save(mentor);
+        }
+
+        if (mentor.getStatus() == UserStatus.LOCKED) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản Mentor đang bị khóa");
+        }
+        if (jwtTokenProvider == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "JwtTokenProvider unavailable");
+        }
+
+        String accessToken = jwtTokenProvider.generateToken(mentor);
+        return ResponseEntity.ok(ApiResponse.ok("OK", new MentorSessionResponse(
+                mentor.getId(),
+                mentor.getEmail(),
+                mentor.getFullName(),
+                mentor.getRole() != null ? mentor.getRole().name() : UserRole.MENTOR.name(),
+                accessToken
+        )));
     }
 
     public record InternalUserSummary(UUID id, String email, String fullName, String role) {

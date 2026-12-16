@@ -248,6 +248,7 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8081
       JOB_DETAILS_PATH: /api/v1/jobs/{jobId}
       PROFILE_SERVICE_URL: http://profile-service:8082
+      ASSESSMENT_SERVICE_URL: http://assessment-service:8084
       AI_CAREER_SERVICE_URL: http://ai-career-service:8090
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       NOTIFICATION_SERVICE_URL: http://notification-service:8087

@@ -18,6 +18,7 @@ const InterviewRoomPage = lazy(() => import("../pages/common/InterviewRoomPage")
 
 // HS-04 Public CV Page (no auth required)
 const PublicCVPage = lazy(() => import("../pages/public/PublicCVPage").then(m => ({ default: m.PublicCVPage })));
+const EvaluateTokenPage = lazy(() => import("../pages/public/EvaluateTokenPage").then(m => ({ default: m.EvaluateTokenPage })));
 const InterviewConfirmationPage = lazy(() => import("../pages/public/InterviewConfirmationPage").then(m => ({ default: m.InterviewConfirmationPage })));
 const isRumTestEnabled = import.meta.env.VITE_ENABLE_RUM_TEST === "true";
 const RumTestPage = isRumTestEnabled
@@ -168,6 +169,7 @@ export function AppRoutes() {
 
                 {/* Public CV Page - no auth required (HS-04) */}
                 <Route path="/p/:publicToken" element={<PublicCVPage />} />
+                <Route path="/evaluate/:token" element={<EvaluateTokenPage />} />
                 <Route path="/interviews/confirm" element={<InterviewConfirmationPage />} />
                 {RumTestPage && (
                     <Route path="/__rum-test" element={<RumTestPage />} />
