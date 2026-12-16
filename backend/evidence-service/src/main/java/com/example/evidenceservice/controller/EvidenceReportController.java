@@ -4,9 +4,11 @@ import com.example.evidenceservice.common.ApiResponse;
 import com.example.evidenceservice.common.PageData;
 import com.example.evidenceservice.dto.CreateEvidenceReportRequest;
 import com.example.evidenceservice.dto.CreateViolationReportRequest;
+import com.example.evidenceservice.dto.ForwardToMentorRequest;
 import com.example.evidenceservice.dto.ResolveReportRequest;
 import com.example.evidenceservice.entity.EvidenceReport;
 import com.example.evidenceservice.entity.ViolationReport;
+import com.example.evidenceservice.service.AuthServiceClient;
 import com.example.evidenceservice.service.EvidenceReportService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -22,6 +25,7 @@ import java.util.UUID;
 public class EvidenceReportController {
 
     private final EvidenceReportService reportService;
+    private final AuthServiceClient authServiceClient;
 
     @PostMapping("/reports")
     public ResponseEntity<ApiResponse<EvidenceReport>> createEvidenceReport(
@@ -94,6 +98,87 @@ public class EvidenceReportController {
         return ResponseEntity.ok(ApiResponse.success(
                 "Từ chối yêu cầu báo sai bằng chứng thành công",
                 reportService.handleEvidenceReport(id, "REJECTED", request, adminId)));
+    }
+
+    @GetMapping("/reports/mentors")
+    public ResponseEntity<ApiResponse<List<AuthServiceClient.UserSummary>>> listAvailableMentors(
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestParam(value = "q", required = false) String q
+    ) {
+        ResponseEntity<ApiResponse<List<AuthServiceClient.UserSummary>>> authError = requireRoles(userRole, "ADMIN", "STAFF");
+        if (authError != null) return authError;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách Mentor thành công",
+                authServiceClient.listMentors(q)));
+    }
+
+    @PostMapping("/reports/{id}/forward-mentor")
+    public ResponseEntity<ApiResponse<EvidenceReport>> forwardToMentor(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @Valid @RequestBody ForwardToMentorRequest request
+    ) {
+        ResponseEntity<ApiResponse<EvidenceReport>> authError = requireRoles(userRole, "ADMIN");
+        if (authError != null) return authError;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã chuyển yêu cầu báo sai cho Mentor kiểm tra",
+                reportService.forwardEvidenceReportToMentor(id, request, adminId)));
+    }
+
+    @GetMapping("/reports/mentor")
+    public ResponseEntity<ApiResponse<PageData<EvidenceReport>>> listMentorEvidenceReports(
+            @RequestHeader(value = "X-User-Id", required = false) UUID mentorId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size
+    ) {
+        if (mentorId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
+        }
+        ResponseEntity<ApiResponse<PageData<EvidenceReport>>> authError = requireRoles(userRole, "MENTOR", "ADMIN");
+        if (authError != null) return authError;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách báo sai được giao thành công",
+                reportService.listMentorEvidenceReports(mentorId, status, page, size)));
+    }
+
+    @PostMapping("/reports/{id}/mentor-resolve")
+    public ResponseEntity<ApiResponse<EvidenceReport>> mentorResolveEvidenceReport(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID mentorId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @Valid @RequestBody ResolveReportRequest request
+    ) {
+        if (mentorId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
+        }
+        ResponseEntity<ApiResponse<EvidenceReport>> authError = requireRoles(userRole, "MENTOR");
+        if (authError != null) return authError;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Mentor đã xử lý báo sai bằng chứng thành công",
+                reportService.handleMentorEvidenceReport(id, "RESOLVED", request, mentorId)));
+    }
+
+    @PostMapping("/reports/{id}/mentor-reject")
+    public ResponseEntity<ApiResponse<EvidenceReport>> mentorRejectEvidenceReport(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID mentorId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @Valid @RequestBody ResolveReportRequest request
+    ) {
+        if (mentorId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
+        }
+        ResponseEntity<ApiResponse<EvidenceReport>> authError = requireRoles(userRole, "MENTOR");
+        if (authError != null) return authError;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Mentor đã từ chối yêu cầu báo sai bằng chứng",
+                reportService.handleMentorEvidenceReport(id, "REJECTED", request, mentorId)));
     }
 
     @PostMapping("/violations")

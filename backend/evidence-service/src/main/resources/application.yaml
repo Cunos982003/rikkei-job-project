@@ -22,6 +22,8 @@ spring:
     enabled: ${SPRING_FLYWAY_ENABLED:true}
 
 app:
+  auth:
+    base-url: ${AUTH_SERVICE_URL:http://localhost:8081}
   audit:
     base-url: ${AUDIT_SERVICE_URL:http://localhost:8088}
   job:

@@ -63,6 +63,7 @@ const HrCandidatesPage = lazy(() => import("../pages/hr/HrCandidatesPage").then(
 const InterviewPracticeListPage = lazy(() => import("../pages/candidate/InterviewPracticeListPage").then(m => ({ default: m.InterviewPracticeListPage })));
 const InterviewPracticePage = lazy(() => import("../pages/candidate/InterviewPracticePage").then(m => ({ default: m.InterviewPracticePage })));
 const MentorStudentsPage = lazy(() => import("../pages/mentor/MentorStudentsPage").then(m => ({ default: m.MentorStudentsPage })));
+const MentorReportsPage = lazy(() => import("../pages/mentor/MentorReportsPage").then(m => ({ default: m.MentorReportsPage })));
 const StaffJobsPage = lazy(() => import("../pages/staff/StaffJobsPage").then(m => ({ default: m.StaffJobsPage })));
 const StaffCompaniesPage = lazy(() => import("../pages/staff/StaffCompaniesPage").then(m => ({ default: m.StaffCompaniesPage })));
 const StaffCompanyDetailPage = lazy(() => import("../pages/staff/StaffCompanyDetailPage").then(m => ({ default: m.StaffCompanyDetailPage })));
@@ -424,6 +425,11 @@ export function AppRoutes() {
                             <Route
                                 path="/mentor/evaluations/:id"
                                 element={<MentorEvaluationFormPage />}
+                            />
+
+                            <Route
+                                path="/mentor/reports"
+                                element={<MentorReportsPage />}
                             />
                         </Route>
 

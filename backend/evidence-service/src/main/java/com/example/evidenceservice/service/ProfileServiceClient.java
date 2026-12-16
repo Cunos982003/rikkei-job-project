@@ -1,7 +1,9 @@
 package com.example.evidenceservice.service;
 
+import com.example.evidenceservice.common.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -10,6 +12,7 @@ import org.springframework.web.client.RestClient;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -73,20 +76,27 @@ public class ProfileServiceClient {
         }
     }
 
-    public void resyncUserInternships(UUID userId) {
+    public record EvidenceMentorInfo(UUID evidenceId, String source, UUID mentorId) {}
+
+    public Optional<EvidenceMentorInfo> getEvidenceMentor(UUID evidenceId, UUID adminId) {
+        if (evidenceId == null || adminId == null) {
+            return Optional.empty();
+        }
         try {
-            var spec = restClient.get()
-                    .uri("/api/v1/profiles/me/internships")
-                    .header("X-User-Id", userId.toString())
-                    .header("X-User-Role", "CANDIDATE");
+            var spec = assessmentRestClient.get()
+                    .uri("/api/v1/admin/evidences/{evidenceId}/mentor", evidenceId)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .header("X-User-Id", adminId.toString())
+                    .header("X-User-Role", "ADMIN");
             if (!internalServiceToken.isBlank()) {
                 spec.header("X-Internal-Service-Token", internalServiceToken);
             }
-            spec.retrieve()
-                    .toBodilessEntity();
+            ApiResponse<EvidenceMentorInfo> res = spec.retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            return Optional.ofNullable(res != null ? res.data() : null);
         } catch (Exception ex) {
-            log.warn("Không thể đồng bộ lại thực tập IOC trên profile-service (userId={}): {}", userId, ex.getMessage());
-            throw new IllegalStateException("Không thể đồng bộ lại dữ liệu thực tập IOC từ profile-service: " + ex.getMessage(), ex);
+            log.warn("Không thể lấy thông tin Mentor của bằng chứng {} từ profile-service: {}", evidenceId, ex.getMessage());
+            return Optional.empty();
         }
     }
 }
