@@ -179,7 +179,7 @@ spring:
             - id: assessment-admin
               uri: ${GATEWAY_ASSESSMENT_URL:http://localhost:8084}
               predicates:
-                - Path=/api/v1/admin/skills/**,/api/v1/admin/score-weights/**,/api/v1/admin/evaluation-templates/**,/api/v1/admin/change-logs/**,/api/v1/admin/evidences/**,/api/v1/admin/badges/**
+                - Path=/api/v1/admin/skills/**,/api/v1/admin/score-weights/**,/api/v1/admin/evaluation-templates,/api/v1/admin/evaluation-templates/**,/api/v1/staff/evaluation-templates,/api/v1/staff/evaluation-templates/**,/api/v1/admin/change-logs/**,/api/v1/admin/evidences/**,/api/v1/admin/badges/**
               filters: *cors-response-filters
             - id: profile-admin
               uri: ${GATEWAY_PROFILE_URL:http://localhost:8082}

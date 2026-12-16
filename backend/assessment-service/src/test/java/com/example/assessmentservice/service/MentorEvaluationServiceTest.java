@@ -3,7 +3,6 @@ package com.example.assessmentservice.service;
 import com.example.assessmentservice.client.AssessmentNotificationClient;
 import com.example.assessmentservice.client.ProfileServiceClient;
 import com.example.assessmentservice.client.ProfileServiceClient.CandidateSummary;
-import com.example.assessmentservice.dto.EvaluationCriteriaDto;
 import com.example.assessmentservice.dto.EvaluationTemplateDto;
 import com.example.assessmentservice.dto.MentorEvaluationDto.*;
 import com.example.assessmentservice.entity.*;
@@ -45,10 +44,6 @@ class MentorEvaluationServiceTest {
     private SkillEvidenceRepository skillEvidenceRepository;
     @Mock
     private SkillRecomputeService skillRecomputeService;
-    @Mock
-    private SkillRepository skillRepository;
-    @Mock
-    private EvaluationScoreRepository scoreRepository;
     @Mock
     private AssessmentNotificationClient notificationClient;
 
@@ -115,8 +110,6 @@ class MentorEvaluationServiceTest {
 
         template.setCriteria(List.of(criterionJava, criterionSql));
 
-        ReflectionTestUtils.setField(service, "skillRepository", skillRepository);
-        ReflectionTestUtils.setField(service, "scoreRepository", scoreRepository);
         ReflectionTestUtils.setField(service, "notificationClient", notificationClient);
     }
 
@@ -274,18 +267,26 @@ class MentorEvaluationServiceTest {
     }
 
     @Test
-    void getTemplatesFiltersByContextAndPosition() {
+    void getTemplatesFiltersByContextPositionAndExcludesEmptyTemplates() {
         EvaluationTemplate interviewTemplate = EvaluationTemplate.builder()
                 .id(UUID.randomUUID())
                 .name("Phỏng vấn kỹ thuật chung")
                 .position(null)
                 .context("INTERVIEW")
                 .active(true)
+                .criteria(List.of(criterionJava))
+                .build();
+        EvaluationTemplate emptyTemplate = EvaluationTemplate.builder()
+                .id(UUID.randomUUID())
+                .name("Mẫu rỗng chưa cấu hình")
+                .position(null)
+                .context("INTERNSHIP")
+                .active(true)
                 .criteria(List.of())
                 .build();
 
         when(templateRepository.findAllActiveWithCriteriaOrderByNameAsc())
-                .thenReturn(List.of(template, interviewTemplate));
+                .thenReturn(List.of(template, interviewTemplate, emptyTemplate));
 
         List<EvaluationTemplateDto> internOnly = service.getTemplates("Java Backend", "INTERNSHIP");
         assertEquals(1, internOnly.size());
@@ -343,7 +344,7 @@ class MentorEvaluationServiceTest {
                 .name("Soft Skill – Thực tập")
                 .context("INTERNSHIP")
                 .active(true)
-                .criteria(new ArrayList<>())
+                .criteria(new ArrayList<>(List.of(criterionSql)))
                 .build();
 
         Evaluation draft = Evaluation.builder()
@@ -419,40 +420,5 @@ class MentorEvaluationServiceTest {
                 eq(90.0),
                 eq("INTERNSHIP")
         );
-    }
-
-    @Test
-    void addCriterionToTemplate_shouldCreateCustomSkillAndCriterionWhenNameProvided() {
-        EvaluationTemplate emptyTemplate = EvaluationTemplate.builder()
-                .id(templateId)
-                .name("Mẫu phiếu đánh giá Soft Skill")
-                .context("INTERNSHIP")
-                .active(true)
-                .criteria(new ArrayList<>())
-                .build();
-        when(templateRepository.findWithCriteriaById(templateId)).thenReturn(Optional.of(emptyTemplate));
-        when(skillRepository.findByActiveTrue()).thenReturn(List.of(javaSkill));
-        when(skillRepository.existsByCode(any())).thenReturn(false);
-        when(skillRepository.save(any(Skill.class))).thenAnswer(inv -> {
-            Skill s = inv.getArgument(0);
-            s.setId(UUID.randomUUID());
-            return s;
-        });
-        when(criteriaRepository.existsByTemplateIdAndSkillId(eq(templateId), any())).thenReturn(false);
-        when(criteriaRepository.save(any(EvaluationCriteria.class))).thenAnswer(inv -> {
-            EvaluationCriteria c = inv.getArgument(0);
-            c.setId(UUID.randomUUID());
-            return c;
-        });
-
-        EvaluationCriteriaDto created = service.addCriterionToTemplate(
-                mentor1Id,
-                templateId,
-                new AddCriterionRequest(null, "Giao tiếp & Thuyết trình", "Kỹ năng mềm", "Trình bày rõ ràng", BigDecimal.valueOf(25), (short) 0, true)
-        );
-
-        assertEquals("Giao tiếp & Thuyết trình", created.skillName());
-        assertEquals("Kỹ năng mềm", created.category());
-        assertEquals(BigDecimal.valueOf(25), created.weight());
     }
 }

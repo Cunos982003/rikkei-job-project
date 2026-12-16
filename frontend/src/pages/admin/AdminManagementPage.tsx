@@ -31,16 +31,14 @@ import { Badge } from "../../components/common/Badge";
 import {
     adminSkillApi,
     adminScoreWeightApi,
-    adminEvaluationTemplateApi,
     adminChangeLogApi,
     type AdminSkill,
     type ScoreWeight,
-    type EvaluationTemplate,
-    type EvaluationCriteria,
     type ChangeLog,
     type ChangeLogsResponse,
     type WeightUpdateRequest,
 } from "../../api/endpoints/admin-management.api";
+import { EvaluationTemplateManager } from "../../features/evaluation-templates/EvaluationTemplateManager";
 
 type TabType = "skills" | "weights" | "templates" | "logs";
 
@@ -106,24 +104,7 @@ export function AdminManagementPage() {
     // =====================================
     // TEMPLATES STATE
     // =====================================
-    const [templates, setTemplates] = useState<EvaluationTemplate[]>([]);
-    const [templatesLoading, setTemplatesLoading] = useState(true);
-    const [selectedTemplate, setSelectedTemplate] = useState<EvaluationTemplate | null>(null);
-    const [showTemplateModal, setShowTemplateModal] = useState(false);
-    const [editingTemplate, setEditingTemplate] = useState<EvaluationTemplate | null>(null);
-    const [templateForm, setTemplateForm] = useState({ name: "", description: "" });
-    const [templateErrors, setTemplateErrors] = useState<{ name?: string; description?: string }>({});
-
-    const [showCriteriaModal, setShowCriteriaModal] = useState(false);
-    const [editingCriteria, setEditingCriteria] = useState<EvaluationCriteria | null>(null);
-    const [criteriaForm, setCriteriaForm] = useState({
-        skillId: "",
-        weight: "",
-        minScore: "",
-        required: true,
-    });
-    const [criteriaErrors, setCriteriaErrors] = useState<{ skillId?: string; weight?: string; minScore?: string }>({});
-    const [availableSkills, setAvailableSkills] = useState<AdminSkill[]>([]);
+    const [templatesRefreshSignal, setTemplatesRefreshSignal] = useState(0);
 
     // =====================================
     // LOGS STATE
@@ -336,180 +317,6 @@ export function AdminManagementPage() {
     };
 
     // =====================================
-    // TEMPLATES FUNCTIONS
-    // =====================================
-    const loadTemplates = useCallback(async () => {
-        setTemplatesLoading(true);
-        try {
-            const data = await adminEvaluationTemplateApi.getAll();
-            setTemplates(Array.isArray(data) ? data : []);
-        } catch (error) {
-            console.error("Load templates error:", error);
-            toast.error("Không thể tải mẫu phiếu");
-        } finally {
-            setTemplatesLoading(false);
-        }
-    }, []);
-
-    const loadTemplateDetail = useCallback(async (id: string) => {
-        try {
-            const data = await adminEvaluationTemplateApi.getById(id);
-            if (data && data.id) {
-                setSelectedTemplate(data);
-            }
-        } catch (error) {
-            console.error("Load template detail error:", error);
-            toast.error("Không thể tải chi tiết mẫu phiếu");
-        }
-    }, []);
-
-    const loadAvailableSkills = useCallback(async () => {
-        try {
-            const data = await adminSkillApi.getAll(true);
-            setAvailableSkills((Array.isArray(data) ? data : []).filter(s => s.active));
-        } catch (error) {
-            console.error("Load skills error:", error);
-        }
-    }, []);
-
-    const handleTemplateSubmit = async () => {
-        const errors: { name?: string; description?: string } = {};
-        if (!templateForm.name.trim()) errors.name = "Tên mẫu phiếu là bắt buộc";
-        if (templateForm.name.trim().length > 200) errors.name = "Tên không quá 200 ký tự";
-
-        if (Object.keys(errors).length > 0) {
-            setTemplateErrors(errors);
-            return;
-        }
-
-        setTemplateErrors({});
-        setLoading(true);
-
-        try {
-            if (editingTemplate) {
-                await adminEvaluationTemplateApi.update(editingTemplate.id, templateForm);
-                toast.success("Cập nhật mẫu phiếu thành công");
-            } else {
-                await adminEvaluationTemplateApi.create(templateForm);
-                toast.success("Tạo mẫu phiếu thành công");
-            }
-            setShowTemplateModal(false);
-            await loadTemplates();
-        } catch (error: any) {
-            const msg = error.response?.data?.message || "Thao tác thất bại";
-            toast.error(msg);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleDeleteTemplate = async (template: EvaluationTemplate) => {
-        if (!confirm(`Bạn có chắc muốn xóa mẫu phiếu "${template.name}"?`)) return;
-
-        try {
-            await adminEvaluationTemplateApi.delete(template.id);
-            toast.success("Đã xóa mẫu phiếu");
-            if (selectedTemplate?.id === template.id) setSelectedTemplate(null);
-            await loadTemplates();
-        } catch (error: any) {
-            const msg = error.response?.data?.message || "Xóa thất bại";
-            toast.error(msg);
-        }
-    };
-
-    const handleNewTemplate = () => {
-        setEditingTemplate(null);
-        setTemplateForm({ name: "", description: "" });
-        setTemplateErrors({});
-        setShowTemplateModal(true);
-    };
-
-    const handleEditTemplate = (template: EvaluationTemplate) => {
-        setEditingTemplate(template);
-        setTemplateForm({ name: template.name, description: template.description || "" });
-        setTemplateErrors({});
-        setShowTemplateModal(true);
-    };
-
-    // Criteria functions
-    const handleCriteriaSubmit = async () => {
-        const errors: { skillId?: string; weight?: string; minScore?: string } = {};
-        if (!criteriaForm.skillId) errors.skillId = "Vui lòng chọn kỹ năng";
-        const weight = parseFloat(criteriaForm.weight);
-        if (isNaN(weight) || weight <= 0 || weight > 100) errors.weight = "Trọng số 0-100";
-        const minScore = parseInt(criteriaForm.minScore);
-        if (isNaN(minScore) || minScore < 0 || minScore > 100) errors.minScore = "Điểm tối thiểu 0-100";
-
-        if (Object.keys(errors).length > 0) {
-            setCriteriaErrors(errors);
-            return;
-        }
-
-        setCriteriaErrors({});
-        setLoading(true);
-
-        try {
-            if (editingCriteria && selectedTemplate) {
-                await adminEvaluationTemplateApi.updateCriteria(
-                    selectedTemplate.id,
-                    editingCriteria.id,
-                    { weight, minScore, required: criteriaForm.required }
-                );
-                toast.success("Cập nhật tiêu chí thành công");
-            } else if (selectedTemplate) {
-                await adminEvaluationTemplateApi.addCriteria(selectedTemplate.id, {
-                    skillId: criteriaForm.skillId,
-                    weight,
-                    minScore,
-                    required: criteriaForm.required,
-                });
-                toast.success("Thêm tiêu chí thành công");
-            }
-            setShowCriteriaModal(false);
-            if (selectedTemplate) await loadTemplateDetail(selectedTemplate.id);
-        } catch (error: any) {
-            const msg = error.response?.data?.message || "Thao tác thất bại";
-            toast.error(msg);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleDeleteCriteria = async (criteria: EvaluationCriteria) => {
-        if (!selectedTemplate) return;
-        if (!confirm(`Xóa tiêu chí cho kỹ năng này?`)) return;
-
-        try {
-            await adminEvaluationTemplateApi.deleteCriteria(selectedTemplate.id, criteria.id);
-            toast.success("Đã xóa tiêu chí");
-            await loadTemplateDetail(selectedTemplate.id);
-        } catch (error: any) {
-            const msg = error.response?.data?.message || "Xóa thất bại";
-            toast.error(msg);
-        }
-    };
-
-    const handleNewCriteria = () => {
-        if (!selectedTemplate) return;
-        setEditingCriteria(null);
-        setCriteriaForm({ skillId: "", weight: "", minScore: "", required: true });
-        setCriteriaErrors({});
-        setShowCriteriaModal(true);
-    };
-
-    const handleEditCriteria = (criteria: EvaluationCriteria) => {
-        setEditingCriteria(criteria);
-        setCriteriaForm({
-            skillId: criteria.skillId,
-            weight: criteria.weight.toString(),
-            minScore: criteria.minScore.toString(),
-            required: criteria.required,
-        });
-        setCriteriaErrors({});
-        setShowCriteriaModal(true);
-    };
-
-    // =====================================
     // LOGS FUNCTIONS
     // =====================================
     const loadLogs = useCallback(async (page = 1) => {
@@ -547,7 +354,6 @@ export function AdminManagementPage() {
                 if (!active) return;
                 const safeSkills = Array.isArray(data) ? data : [];
                 setSkills(safeSkills);
-                setAvailableSkills(safeSkills.filter((s) => s.active));
             })
             .catch((error) => {
                 if (!active) return;
@@ -570,20 +376,6 @@ export function AdminManagementPage() {
             })
             .finally(() => {
                 if (active) setWeightsLoading(false);
-            });
-
-        adminEvaluationTemplateApi
-            .getAll()
-            .then((data) => {
-                if (active) setTemplates(Array.isArray(data) ? data : []);
-            })
-            .catch((error) => {
-                if (!active) return;
-                console.error("Load templates error:", error);
-                toast.error("Không thể tải mẫu phiếu");
-            })
-            .finally(() => {
-                if (active) setTemplatesLoading(false);
             });
 
         return () => {
@@ -622,10 +414,10 @@ export function AdminManagementPage() {
                     onClick={() => {
                         if (activeTab === "skills") loadSkills(true);
                         if (activeTab === "weights") loadWeights();
-                        if (activeTab === "templates") { loadTemplates(); loadAvailableSkills(); }
+                        if (activeTab === "templates") setTemplatesRefreshSignal((n) => n + 1);
                         if (activeTab === "logs") loadLogs(logsPage);
                     }}
-                    disabled={loading || skillsLoading || weightsLoading || templatesLoading || logsLoading}
+                    disabled={loading || skillsLoading || weightsLoading || logsLoading}
                     className="border-red-600 bg-white text-red-600 hover:bg-red-50 hover:text-red-700"
                 >
                     Làm mới
@@ -830,110 +622,13 @@ export function AdminManagementPage() {
 
                     {/* TAB: TEMPLATES */}
                     {activeTab === "templates" && (
-                        <div className="space-y-4">
-                            <div className="flex items-center justify-between">
-                                <h2 className="font-semibold">Mẫu phiếu đánh giá ({templates.length})</h2>
-                                <Button leftIcon={<Plus className="h-4 w-4" />} onClick={handleNewTemplate} disabled={loading}>
-                                    Tạo mẫu phiếu
-                                </Button>
-                            </div>
-
-                            <div className="grid gap-4 lg:grid-cols-3">
-                                {/* Template List */}
-                                <div className="lg:col-span-1 space-y-2">
-                                    {templatesLoading ? (
-                                        <div className="py-8 text-center text-muted">
-                                            <Loader2 className="mx-auto h-6 w-6 animate-spin" />
-                                            Đang tải...
-                                        </div>
-                                    ) : (
-                                        <div className="space-y-2 max-h-[600px] overflow-y-auto">
-                                            {templates.map(template => (
-                                                <div
-                                                    key={template.id}
-                                                    className={`rounded-lg border p-3 cursor-pointer transition-colors ${
-                                                        selectedTemplate?.id === template.id
-                                                            ? "border-primary bg-primary/5"
-                                                            : "border-border hover:border-primary/50 hover:bg-slate-50"
-                                                    }`}
-                                                    onClick={() => { setSelectedTemplate(template); loadTemplateDetail(template.id); }}
-                                                >
-                                                    <h4 className="font-medium">{template.name}</h4>
-                                                    <p className="text-xs text-muted mt-1 line-clamp-2">{template.description || "Không có mô tả"}</p>
-                                                    <p className="text-xs text-muted mt-1">{template.criteria?.length || 0} tiêu chí</p>
-                                                    <div className="mt-2 flex gap-1">
-                                                        <Button variant="outline" size="sm" onClick={e => { e.stopPropagation(); handleEditTemplate(template); }} disabled={loading}>
-                                                            <Edit3 className="h-3.5 w-3.5" />
-                                                        </Button>
-                                                        <Button variant="danger" size="sm" onClick={e => { e.stopPropagation(); handleDeleteTemplate(template); }} disabled={loading}>
-                                                            <Trash2 className="h-3.5 w-3.5" />
-                                                        </Button>
-                                                    </div>
-                                                </div>
-                                            ))}
-                                            {templates.length === 0 && (
-                                                <div className="text-center text-muted py-8">Chưa có mẫu phiếu nào</div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* Template Detail */}
-                                <div className="lg:col-span-2">
-                                    {selectedTemplate ? (
-                                        <Card>
-                                            <CardHeader>
-                                                <div className="flex items-center justify-between">
-                                                    <div>
-                                                        <CardTitle>{selectedTemplate.name}</CardTitle>
-                                                        <CardDescription>{selectedTemplate.description || "Không có mô tả"}</CardDescription>
-                                                    </div>
-                                                    <Button leftIcon={<Plus className="h-4 w-4" />} onClick={handleNewCriteria} disabled={loading}>
-                                                        Thêm tiêu chí
-                                                    </Button>
-                                                </div>
-                                            </CardHeader>
-                                            <CardContent>
-                                                {selectedTemplate.criteria && selectedTemplate.criteria.length > 0 ? (
-                                                    <div className="space-y-3">
-                                                        {selectedTemplate.criteria.map(criteria => (
-                                                            <div key={criteria.id} className="rounded-lg border border-border p-4">
-                                                                <div className="flex items-start justify-between gap-2">
-                                                                    <div className="flex-1">
-                                                                        <h5 className="font-medium">{criteria.skillName} ({criteria.skillCode})</h5>
-                                                                        <div className="flex gap-4 mt-1 text-xs text-muted">
-                                                                            <span>Trọng số: <strong>{criteria.weight}</strong></span>
-                                                                            <span>Điểm tối thiểu: <strong>{criteria.minScore}</strong></span>
-                                                                            <span>{criteria.required ? "Bắt buộc" : "Tùy chọn"}</span>
-                                                                        </div>
-                                                                    </div>
-                                                                    <div className="flex gap-1">
-                                                                        <Button variant="outline" size="sm" onClick={() => handleEditCriteria(criteria)} disabled={loading}>
-                                                                            <Edit3 className="h-3.5 w-3.5" />
-                                                                        </Button>
-                                                                        <Button variant="danger" size="sm" onClick={() => handleDeleteCriteria(criteria)} disabled={loading}>
-                                                                            <Trash2 className="h-3.5 w-3.5" />
-                                                                        </Button>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                ) : (
-                                                    <div className="text-center text-muted py-8">Chưa có tiêu chí nào</div>
-                                                )}
-                                            </CardContent>
-                                        </Card>
-                                    ) : (
-                                        <Card>
-                                            <CardContent className="py-12 text-center text-muted">
-                                                Chọn một mẫu phiếu để xem chi tiết
-                                            </CardContent>
-                                        </Card>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
+                        <EvaluationTemplateManager
+                            mode="ADMIN"
+                            refreshSignal={templatesRefreshSignal}
+                            onDataChanged={() => {
+                                void loadLogs(1);
+                            }}
+                        />
                     )}
 
                     {/* TAB: LOGS */}
@@ -1096,129 +791,6 @@ export function AdminManagementPage() {
                             className={skillErrors.group ? "border-danger focus:border-danger" : ""}
                         />
                         {skillErrors.group && <p className="mt-1 text-xs text-danger" role="alert">{skillErrors.group}</p>}
-                    </div>
-                </div>
-            </Modal>
-
-            {/* TEMPLATE MODAL */}
-            <Modal
-                isOpen={showTemplateModal}
-                onClose={() => setShowTemplateModal(false)}
-                title={editingTemplate ? "Chỉnh sửa mẫu phiếu" : "Tạo mẫu phiếu mới"}
-                closeOnOverlayClick={!loading}
-                footer={
-                    <>
-                        <Button variant="outline" onClick={() => setShowTemplateModal(false)} disabled={loading}>
-                            Hủy
-                        </Button>
-                        <Button onClick={handleTemplateSubmit} isLoading={loading} disabled={loading}>
-                            {editingTemplate ? "Cập nhật" : "Tạo mới"}
-                        </Button>
-                    </>
-                }
-            >
-                <div className="space-y-4">
-                    <div>
-                        <label className="mb-2 block text-sm font-medium">Tên mẫu phiếu *</label>
-                        <Input
-                            value={templateForm.name}
-                            onChange={e => setTemplateForm(prev => ({ ...prev, name: e.target.value }))}
-                            placeholder="VD: Mẫu phiếu đánh giá kỹ năng kỹ thuật"
-                            maxLength={200}
-                            aria-invalid={!!templateErrors.name}
-                            className={templateErrors.name ? "border-danger focus:border-danger" : ""}
-                        />
-                        {templateErrors.name && <p className="mt-1 text-xs text-danger" role="alert">{templateErrors.name}</p>}
-                    </div>
-                    <div>
-                        <label className="mb-2 block text-sm font-medium">Mô tả</label>
-                        <textarea
-                            value={templateForm.description}
-                            onChange={e => setTemplateForm(prev => ({ ...prev, description: e.target.value }))}
-                            placeholder="Mô tả ngắn gọn về mẫu phiếu..."
-                            rows={3}
-                            className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
-                        />
-                    </div>
-                </div>
-            </Modal>
-
-            {/* CRITERIA MODAL */}
-            <Modal
-                isOpen={showCriteriaModal}
-                onClose={() => setShowCriteriaModal(false)}
-                title={editingCriteria ? "Chỉnh sửa tiêu chí" : "Thêm tiêu chí mới"}
-                closeOnOverlayClick={!loading}
-                footer={
-                    <>
-                        <Button variant="outline" onClick={() => setShowCriteriaModal(false)} disabled={loading}>
-                            Hủy
-                        </Button>
-                        <Button onClick={handleCriteriaSubmit} isLoading={loading} disabled={loading}>
-                            {editingCriteria ? "Cập nhật" : "Thêm mới"}
-                        </Button>
-                    </>
-                }
-            >
-                <div className="space-y-4">
-                    <div>
-                        <label className="mb-2 block text-sm font-medium">Kỹ năng *</label>
-                        <select
-                            value={criteriaForm.skillId}
-                            onChange={e => setCriteriaForm(prev => ({ ...prev, skillId: e.target.value }))}
-                            disabled={loading || !!editingCriteria}
-                            aria-invalid={!!criteriaErrors.skillId}
-                            className={`w-full rounded-lg border bg-surface px-3 py-2 text-sm outline-none ${criteriaErrors.skillId ? "border-danger focus:border-danger" : "border-border focus:border-primary"}`}
-                        >
-                            <option value="">-- Chọn kỹ năng --</option>
-                            {availableSkills.map(skill => (
-                                <option key={skill.id} value={skill.id}>
-                                    {skill.code} – {skill.name} ({skill.group})
-                                </option>
-                            ))}
-                        </select>
-                        {criteriaErrors.skillId && <p className="mt-1 text-xs text-danger" role="alert">{criteriaErrors.skillId}</p>}
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <div>
-                            <label className="mb-2 block text-sm font-medium">Trọng số *</label>
-                            <Input
-                                type="number"
-                                min="0.25"
-                                max="100"
-                                step="0.25"
-                                value={criteriaForm.weight}
-                                onChange={e => setCriteriaForm(prev => ({ ...prev, weight: e.target.value }))}
-                                placeholder="VD: 10"
-                                aria-invalid={!!criteriaErrors.weight}
-                                className={criteriaErrors.weight ? "border-danger focus:border-danger" : ""}
-                            />
-                            {criteriaErrors.weight && <p className="mt-1 text-xs text-danger" role="alert">{criteriaErrors.weight}</p>}
-                        </div>
-                        <div>
-                            <label className="mb-2 block text-sm font-medium">Điểm tối thiểu *</label>
-                            <Input
-                                type="number"
-                                min="0"
-                                max="100"
-                                value={criteriaForm.minScore}
-                                onChange={e => setCriteriaForm(prev => ({ ...prev, minScore: e.target.value }))}
-                                placeholder="VD: 70"
-                                aria-invalid={!!criteriaErrors.minScore}
-                                className={criteriaErrors.minScore ? "border-danger focus:border-danger" : ""}
-                            />
-                            {criteriaErrors.minScore && <p className="mt-1 text-xs text-danger" role="alert">{criteriaErrors.minScore}</p>}
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            id="criteria-required"
-                            checked={criteriaForm.required}
-                            onChange={e => setCriteriaForm(prev => ({ ...prev, required: e.target.checked }))}
-                            className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
-                        />
-                        <label htmlFor="criteria-required" className="text-sm">Bắt buộc</label>
                     </div>
                 </div>
             </Modal>

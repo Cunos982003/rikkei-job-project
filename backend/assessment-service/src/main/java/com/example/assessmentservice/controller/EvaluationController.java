@@ -1,7 +1,6 @@
 package com.example.assessmentservice.controller;
 
 import com.example.assessmentservice.common.ApiResponse;
-import com.example.assessmentservice.dto.EvaluationCriteriaDto;
 import com.example.assessmentservice.dto.EvaluationTemplateDto;
 import com.example.assessmentservice.dto.MentorEvaluationDto.*;
 import com.example.assessmentservice.service.MentorEvaluationService;
@@ -41,55 +40,6 @@ public class EvaluationController {
             @RequestParam(required = false) String context) {
         List<EvaluationTemplateDto> templates = mentorEvaluationService.getTemplates(position, context);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách mẫu phiếu đánh giá thành công", templates));
-    }
-
-    @PostMapping("/evaluation-templates")
-    @Operation(
-            summary = "Tạo mẫu phiếu đánh giá mới cho Mentor",
-            description = "Cho phép Mentor/Staff/Admin tạo nhanh mẫu khung đánh giá theo bối cảnh INTERNSHIP hoặc INTERVIEW"
-    )
-    public ResponseEntity<ApiResponse<EvaluationTemplateDto>> createEvaluationTemplate(
-            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
-            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
-            @Valid @RequestBody CreateTemplateRequest request) {
-        UUID mentorId = resolveUserId(userIdHeader);
-        requireMentorOrStaff(mentorId, roleHeader);
-        EvaluationTemplateDto created = mentorEvaluationService.createTemplate(mentorId, request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.created("Tạo mẫu phiếu đánh giá thành công", created));
-    }
-
-    @PostMapping("/evaluation-templates/{templateId}/criteria")
-    @Operation(
-            summary = "Thêm tiêu chí vào mẫu phiếu đánh giá",
-            description = "Mentor/Staff/Admin thêm kỹ năng từ danh mục hoặc tiêu chí mới vào mẫu phiếu đánh giá"
-    )
-    public ResponseEntity<ApiResponse<EvaluationCriteriaDto>> addCriterionToTemplate(
-            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
-            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
-            @PathVariable UUID templateId,
-            @Valid @RequestBody AddCriterionRequest request) {
-        UUID mentorId = resolveUserId(userIdHeader);
-        requireMentorOrStaff(mentorId, roleHeader);
-        EvaluationCriteriaDto created = mentorEvaluationService.addCriterionToTemplate(mentorId, templateId, request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.created("Thêm tiêu chí đánh giá thành công", created));
-    }
-
-    @DeleteMapping("/evaluation-templates/{templateId}/criteria/{criterionId}")
-    @Operation(
-            summary = "Xóa tiêu chí chưa được sử dụng khỏi mẫu phiếu đánh giá",
-            description = "Chỉ xóa được tiêu chí nếu chưa có phiếu đánh giá nào chấm điểm cho tiêu chí đó"
-    )
-    public ResponseEntity<ApiResponse<Void>> deleteCriterionFromTemplate(
-            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
-            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
-            @PathVariable UUID templateId,
-            @PathVariable UUID criterionId) {
-        UUID mentorId = resolveUserId(userIdHeader);
-        requireMentorOrStaff(mentorId, roleHeader);
-        mentorEvaluationService.deleteCriterionFromTemplate(mentorId, templateId, criterionId);
-        return ResponseEntity.ok(ApiResponse.success("Đã xóa tiêu chí khỏi mẫu phiếu", null));
     }
 
     @GetMapping("/evaluations/{id}")

@@ -58,6 +58,9 @@ export interface EvaluationTemplate {
   id: string;
   name: string;
   description: string | null;
+  position?: string | null;
+  context?: "INTERNSHIP" | "INTERVIEW";
+  active?: boolean;
   createdAt: string;
   updatedAt: string;
   createdBy: string | null;
@@ -70,20 +73,34 @@ export interface EvaluationCriteria {
   skillId: string;
   skillCode: string;
   skillName: string;
+  category?: string | null;
+  description?: string | null;
   weight: number;
   minScore: number;
   required: boolean;
   createdAt: string;
 }
 
+export interface TemplateUpsertRequest {
+  name: string;
+  description?: string;
+  position?: string;
+  context?: "INTERNSHIP" | "INTERVIEW";
+  active?: boolean;
+}
+
 export interface CriteriaCreateRequest {
   skillId: string;
+  category?: string;
+  description?: string;
   weight: number;
   minScore: number;
   required?: boolean;
 }
 
 export interface CriteriaUpdateRequest {
+  category?: string;
+  description?: string;
   weight: number;
   minScore: number;
   required?: boolean;
@@ -224,53 +241,78 @@ export const adminScoreWeightApi = {
   },
 };
 
-// Evaluation Templates
-export const adminEvaluationTemplateApi = {
-  getAll: async (): Promise<EvaluationTemplate[]> => {
-    const response = await api.get<EvaluationTemplate[]>("/admin/evaluation-templates");
-    return unwrapArray<EvaluationTemplate>(response);
-  },
+// Evaluation Templates (ADMIN toàn quyền & STAFF vận hành đào tạo)
+function createEvaluationTemplateApi(basePath: string) {
+  return {
+    getAll: async (): Promise<EvaluationTemplate[]> => {
+      const response = await api.get<EvaluationTemplate[]>(basePath);
+      return unwrapArray<EvaluationTemplate>(response);
+    },
 
-  getById: async (id: string): Promise<EvaluationTemplate> => {
-    const response = await api.get<EvaluationTemplate>(`/admin/evaluation-templates/${id}`);
-    return unwrapApiData(response, {} as EvaluationTemplate);
-  },
+    getById: async (id: string): Promise<EvaluationTemplate> => {
+      const response = await api.get<EvaluationTemplate>(`${basePath}/${id}`);
+      return unwrapApiData(response, {} as EvaluationTemplate);
+    },
 
-  create: async (data: { name: string; description?: string }): Promise<EvaluationTemplate> => {
-    const response = await api.post<EvaluationTemplate>("/admin/evaluation-templates", data);
-    return unwrapApiData(response, {} as EvaluationTemplate);
-  },
+    create: async (data: TemplateUpsertRequest): Promise<EvaluationTemplate> => {
+      const response = await api.post<EvaluationTemplate>(basePath, data, {
+        silentError: true,
+      });
+      return unwrapApiData(response, {} as EvaluationTemplate);
+    },
 
-  update: async (id: string, data: { name: string; description?: string }): Promise<EvaluationTemplate> => {
-    const response = await api.put<EvaluationTemplate>(`/admin/evaluation-templates/${id}`, data);
-    return unwrapApiData(response, {} as EvaluationTemplate);
-  },
+    update: async (id: string, data: TemplateUpsertRequest): Promise<EvaluationTemplate> => {
+      const response = await api.put<EvaluationTemplate>(`${basePath}/${id}`, data, {
+        silentError: true,
+      });
+      return unwrapApiData(response, {} as EvaluationTemplate);
+    },
 
-  delete: async (id: string): Promise<void> => {
-    await api.delete(`/admin/evaluation-templates/${id}`);
-  },
+    toggleActive: async (id: string, active: boolean): Promise<EvaluationTemplate> => {
+      const response = await api.patch<EvaluationTemplate>(
+        `${basePath}/${id}/active`,
+        { active },
+        { silentError: true }
+      );
+      return unwrapApiData(response, {} as EvaluationTemplate);
+    },
 
-  addCriteria: async (templateId: string, data: CriteriaCreateRequest): Promise<EvaluationCriteria> => {
-    const response = await api.post<EvaluationCriteria>(`/admin/evaluation-templates/${templateId}/criteria`, data);
-    return unwrapApiData(response, {} as EvaluationCriteria);
-  },
+    delete: async (id: string): Promise<void> => {
+      await api.delete(`${basePath}/${id}`, { silentError: true });
+    },
 
-  updateCriteria: async (
-    templateId: string,
-    criteriaId: string,
-    data: CriteriaUpdateRequest
-  ): Promise<EvaluationCriteria> => {
-    const response = await api.put<EvaluationCriteria>(
-      `/admin/evaluation-templates/${templateId}/criteria/${criteriaId}`,
-      data
-    );
-    return unwrapApiData(response, {} as EvaluationCriteria);
-  },
+    addCriteria: async (templateId: string, data: CriteriaCreateRequest): Promise<EvaluationCriteria> => {
+      const response = await api.post<EvaluationCriteria>(
+        `${basePath}/${templateId}/criteria`,
+        data,
+        { silentError: true }
+      );
+      return unwrapApiData(response, {} as EvaluationCriteria);
+    },
 
-  deleteCriteria: async (templateId: string, criteriaId: string): Promise<void> => {
-    await api.delete(`/admin/evaluation-templates/${templateId}/criteria/${criteriaId}`);
-  },
-};
+    updateCriteria: async (
+      templateId: string,
+      criteriaId: string,
+      data: CriteriaUpdateRequest
+    ): Promise<EvaluationCriteria> => {
+      const response = await api.put<EvaluationCriteria>(
+        `${basePath}/${templateId}/criteria/${criteriaId}`,
+        data,
+        { silentError: true }
+      );
+      return unwrapApiData(response, {} as EvaluationCriteria);
+    },
+
+    deleteCriteria: async (templateId: string, criteriaId: string): Promise<void> => {
+      await api.delete(`${basePath}/${templateId}/criteria/${criteriaId}`, {
+        silentError: true,
+      });
+    },
+  };
+}
+
+export const adminEvaluationTemplateApi = createEvaluationTemplateApi("/admin/evaluation-templates");
+export const staffEvaluationTemplateApi = createEvaluationTemplateApi("/staff/evaluation-templates");
 
 // Change Logs
 export const adminChangeLogApi = {
