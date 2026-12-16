@@ -442,7 +442,14 @@ export function HrCandidatesPage() {
                         <Button
                           size="sm"
                           variant="secondary"
-                          onClick={() => navigate(`/hr/jobs/${effectiveJobId}/candidates`)}
+                          onClick={() =>
+                            navigate(`/hr/candidates/${cand.userId}?jobId=${effectiveJobId}`, {
+                              state: {
+                                candidate: cand,
+                                jobTitle: jobsList.find((j) => j.id === effectiveJobId)?.title,
+                              },
+                            })
+                          }
                         >
                           Chi tiết & Mời ứng tuyển
                         </Button>
