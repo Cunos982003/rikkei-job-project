@@ -799,7 +799,7 @@ export function AdminBadgesPage() {
                     leftIcon={<RefreshCw className="h-4 w-4" />}
                     onClick={() => void handleRefresh()}
                     disabled={loading || rulesLoading || submitting}
-                    className="border-white text-white hover:bg-white hover:text-red-600"
+                    className="border-white bg-white text-red-600 hover:border-red-100 hover:bg-red-50 hover:text-red-700"
                 >
                     Làm mới
                 </Button>
