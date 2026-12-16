@@ -45,4 +45,13 @@ public class ChangeLog {
 
     @Transient
     private String adminName;
+
+    @Transient
+    private String adminEmail;
+
+    @Transient
+    private String adminRole;
+
+    @Transient
+    private String entityName;
 }

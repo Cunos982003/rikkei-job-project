@@ -110,12 +110,15 @@ export interface ChangeLog {
   id: string;
   entity: string;
   entityId: string;
+  entityName?: string;
   field: string;
   oldValue: string | null;
   newValue: string | null;
   reason: string;
   adminId: string;
   adminName?: string;
+  adminEmail?: string;
+  adminRole?: string;
   createdAt: string;
 }
 

@@ -30,14 +30,28 @@ public class AuthClient {
     }
 
     public AuthUserDto getUserById(UUID userId, String internalServiceToken) {
+        return getUserById(userId, internalServiceToken, null);
+    }
+
+    public AuthUserDto getUserById(UUID userId, String internalServiceToken, String authorizationHeader) {
         if (userId == null) {
             return null;
         }
         String trimmedToken = internalServiceToken != null ? internalServiceToken.trim() : "";
-        ApiResponse<AuthUserDto> response = restClient.get()
+        String trimmedAuth = authorizationHeader != null ? authorizationHeader.trim() : "";
+
+        RestClient.RequestHeadersSpec<?> request = restClient.get()
                 .uri("/api/v1/auth/internal/users/{userId}", userId)
-                .header("X-Internal-Service-Token", trimmedToken)
-                .accept(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON);
+
+        if (!trimmedToken.isEmpty()) {
+            request = request.header("X-Internal-Service-Token", trimmedToken);
+        }
+        if (!trimmedAuth.isEmpty()) {
+            request = request.header("Authorization", trimmedAuth);
+        }
+
+        ApiResponse<AuthUserDto> response = request
                 .retrieve()
                 .body(new ParameterizedTypeReference<>() {});
         return response != null ? response.data() : null;
