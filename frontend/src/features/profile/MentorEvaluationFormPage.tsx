@@ -4,10 +4,21 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
-import { UserCircle, ChevronDown, Loader2, Save, Lock, CheckCircle2, ArrowLeft, Award, Sparkles } from 'lucide-react';
+import {
+    UserCircle,
+    ChevronDown,
+    Loader2,
+    Save,
+    Lock,
+    CheckCircle2,
+    ArrowLeft,
+    Award,
+    Sparkles,
+} from 'lucide-react';
 import {
     evaluationApi,
     type EvaluationDetailResponse,
+    type EvaluationTemplateResponse,
     type MentorEvaluationTaskItem,
     type UpdateEvaluationRequest,
 } from '../../api/endpoints/evaluation.api';
@@ -114,32 +125,54 @@ export default function MentorEvaluationFormPage() {
         }
     }, [isExistingId, isCreateNewMode, selectedTask, navigate]);
 
-    // 3. Load templates for active context
+    // 3. Load active templates (with criteria) for active context
     const { data: templates = [], isLoading: templatesLoading } = useQuery({
         queryKey: ['evaluation-templates', activeContext],
         queryFn: () => evaluationApi.getTemplates(undefined, activeContext),
     });
 
-    const activeTemplate = useMemo(() => {
-        const targetId = existingEvaluation?.templateId || selectedTemplateId || selectedTask?.templateId || queryTemplateId;
+    const activeTemplate = useMemo<EvaluationTemplateResponse | undefined>(() => {
+        const targetId = selectedTemplateId || existingEvaluation?.templateId || selectedTask?.templateId || queryTemplateId;
         if (targetId) {
             const matched = templates.find((t) => t.id === targetId);
             if (matched) return matched;
         }
-        if (templates.length > 1 && activeContext === 'INTERNSHIP') {
+        // Preserve historical template snapshot for already-submitted evaluations even if template was later deactivated
+        if (isSubmitted && existingEvaluation && existingEvaluation.scores?.length > 0) {
+            return {
+                id: existingEvaluation.templateId,
+                name: existingEvaluation.templateName || 'Mẫu đánh giá đã lưu',
+                description: null,
+                position: null,
+                context: existingEvaluation.context,
+                active: false,
+                criteria: existingEvaluation.scores.map((s) => ({
+                    id: s.criterionId,
+                    skillId: s.skillId,
+                    skillCode: s.skillCode ?? undefined,
+                    skillName: s.skillName ?? undefined,
+                    category: s.category ?? null,
+                    description: s.description ?? null,
+                    weight: s.weight ?? 0,
+                })),
+            };
+        }
+        const populated = templates.filter((t) => t.criteria.length > 0);
+        const candidates = populated.length > 0 ? populated : templates;
+        if (candidates.length > 1 && activeContext === 'INTERNSHIP') {
             const hint = `${selectedTask?.topicOrPosition || ''} ${queryLabel}`.toLowerCase();
             if (/frontend|mobile|react|flutter|ui|ux|ios|android/.test(hint)) {
-                const feMatch = templates.find((t) => /frontend|mobile/i.test(t.name));
+                const feMatch = candidates.find((t) => /frontend|mobile/i.test(t.name));
                 if (feMatch) return feMatch;
             } else if (/java|spring|backend/.test(hint)) {
-                const javaMatch = templates.find((t) => /java/i.test(t.name));
+                const javaMatch = candidates.find((t) => /java/i.test(t.name));
                 if (javaMatch) return javaMatch;
             }
-            const specMatch = templates.find((t) => /4 nhóm năng lực|ioc/i.test(t.name));
+            const specMatch = candidates.find((t) => /4 nhóm năng lực|ioc/i.test(t.name));
             if (specMatch) return specMatch;
         }
-        return templates[0];
-    }, [existingEvaluation, selectedTemplateId, selectedTask, queryTemplateId, templates, activeContext, queryLabel]);
+        return candidates[0] ?? templates[0];
+    }, [selectedTemplateId, existingEvaluation, isSubmitted, selectedTask, queryTemplateId, templates, activeContext, queryLabel]);
 
     // 4. Load live candidate summary (skills & accepted internship tasks)
     const { data: candidateSummary, isLoading: summaryLoading } = useQuery({
@@ -260,18 +293,26 @@ export default function MentorEvaluationFormPage() {
             return;
         }
         saveDraftMutation.mutate({
+            templateId: activeTemplate.id,
             periodLabel: periodLabel.trim() || undefined,
             overallComment,
             scores: buildScoreInputs(),
         });
     }, [isDirty, isSubmitted, saveDraftMutation, activeUserId, activeTemplate, periodLabel, overallComment, buildScoreInputs]);
 
-    // Auto-save every 30s
+    const handleSaveDraftRef = useRef(handleSaveDraft);
+    useEffect(() => {
+        handleSaveDraftRef.current = handleSaveDraft;
+    }, [handleSaveDraft]);
+
+    // Auto-save every 30s (stable interval, not reset on keystrokes)
     useEffect(() => {
         if (isSubmitted) return;
-        const interval = setInterval(handleSaveDraft, 30000);
+        const interval = setInterval(() => {
+            handleSaveDraftRef.current();
+        }, 30000);
         return () => clearInterval(interval);
-    }, [handleSaveDraft, isSubmitted]);
+    }, [isSubmitted]);
 
     // Warn on browser reload/close when dirty
     useEffect(() => {
@@ -326,6 +367,10 @@ export default function MentorEvaluationFormPage() {
     const handleSubmit = async () => {
         if (isSubmitted) return;
         const criteriaList = activeTemplate?.criteria ?? [];
+        if (!activeTemplate || criteriaList.length === 0) {
+            toast.error('Chưa có mẫu khung đánh giá sẵn sàng. Vui lòng liên hệ Staff hoặc Admin.');
+            return;
+        }
         const missing = criteriaList.filter((c) => scores[c.id] === undefined);
         if (missing.length > 0) {
             toast.error(
@@ -340,6 +385,7 @@ export default function MentorEvaluationFormPage() {
         }
 
         const payload: UpdateEvaluationRequest = {
+            templateId: activeTemplate?.id,
             periodLabel: periodLabel.trim() || undefined,
             overallComment,
             scores: buildScoreInputs(),
@@ -577,34 +623,67 @@ export default function MentorEvaluationFormPage() {
                         )}
                     </div>
 
-                    {/* Chọn khung đánh giá (khi còn DRAFT hoặc tạo mới) */}
-                    {templates.length > 0 && (
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface p-4 rounded-xl border border-border">
-                            <div>
+                    {/* Chọn mẫu khung đánh giá (do Admin / Staff ban hành) */}
+                    <div className="bg-surface p-4 rounded-xl border border-border">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0">
                                 <p className="text-sm font-semibold text-foreground">Mẫu khung đánh giá</p>
-                                <p className="text-xs text-muted">
-                                    {activeTemplate?.description || 'Khung tiêu chí kỹ năng theo vị trí / bối cảnh'}
+                                <p className="text-xs text-muted truncate">
+                                    {activeTemplate?.description || 'Khung tiêu chí kỹ năng chuẩn do Admin / Staff ban hành'}
                                 </p>
                             </div>
-                            <select
-                                value={activeTemplate?.id || ''}
-                                disabled={isExistingId || isSubmitted}
-                                onChange={(e) => {
-                                    setSelectedTemplateId(e.target.value);
-                                    setScores({});
-                                    setComments({});
-                                    setIsDirty(true);
-                                }}
-                                className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-60"
-                            >
-                                {templates.map((tpl) => (
-                                    <option key={tpl.id} value={tpl.id}>
-                                        {tpl.name} ({tpl.context})
-                                    </option>
-                                ))}
-                            </select>
+                            <div className="shrink-0">
+                                <select
+                                    aria-label="Chọn mẫu khung đánh giá"
+                                    value={activeTemplate?.id || ''}
+                                    disabled={isSubmitted || templates.length === 0}
+                                    onChange={(e) => {
+                                        const nextId = e.target.value;
+                                        if (!nextId || nextId === activeTemplate?.id) return;
+                                        if (
+                                            Object.keys(scores).length > 0 &&
+                                            !window.confirm('Đổi mẫu khung đánh giá sẽ làm mới điểm của các tiêu chí đã nhập trên bản nháp này. Tiếp tục?')
+                                        ) {
+                                            return;
+                                        }
+                                        setSelectedTemplateId(nextId);
+                                        setScores({});
+                                        setComments({});
+                                        if (isExistingId && routeId && !isSubmitted) {
+                                            saveDraftMutation.mutate({
+                                                templateId: nextId,
+                                                periodLabel: periodLabel.trim() || undefined,
+                                                overallComment,
+                                                scores: [],
+                                            });
+                                        } else {
+                                            setIsDirty(true);
+                                        }
+                                    }}
+                                    className="max-w-full sm:max-w-[340px] rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-60"
+                                >
+                                    {templates.length === 0 ? (
+                                        <option value={activeTemplate?.id || ''}>
+                                            {activeTemplate?.name || 'Chưa có mẫu khung đánh giá sẵn sàng'}
+                                        </option>
+                                    ) : (
+                                        <>
+                                            {activeTemplate && !templates.some((t) => t.id === activeTemplate.id) && (
+                                                <option value={activeTemplate.id}>
+                                                    {activeTemplate.name} (Đã ngừng kích hoạt)
+                                                </option>
+                                            )}
+                                            {templates.map((tpl) => (
+                                                <option key={tpl.id} value={tpl.id}>
+                                                    {tpl.name} ({tpl.context}) — {tpl.criteria.length} tiêu chí
+                                                </option>
+                                            ))}
+                                        </>
+                                    )}
+                                </select>
+                            </div>
                         </div>
-                    )}
+                    </div>
 
                     {/* Tóm tắt ứng viên thật từ backend */}
                     <Card className="bg-slate-50/70 border-border">
@@ -669,8 +748,13 @@ export default function MentorEvaluationFormPage() {
                         <div className="py-8 text-center text-sm text-muted">Đang tải tiêu chí đánh giá...</div>
                     ) : !activeTemplate || activeTemplate.criteria.length === 0 ? (
                         <Card>
-                            <CardContent className="py-8 text-center text-sm text-muted">
-                                Mẫu đánh giá chưa có tiêu chí nào.
+                            <CardContent className="py-8 text-center space-y-2">
+                                <p className="text-sm font-medium text-foreground">
+                                    Chưa có mẫu khung đánh giá sẵn sàng cho bối cảnh {activeContext === 'INTERNSHIP' ? 'Thực tập IOC' : 'Phỏng vấn'}.
+                                </p>
+                                <p className="text-xs text-muted">
+                                    Vui lòng liên hệ Staff đào tạo hoặc Admin để kích hoạt và bổ sung tiêu chí cho mẫu đánh giá.
+                                </p>
                             </CardContent>
                         </Card>
                     ) : (
@@ -838,7 +922,7 @@ export default function MentorEvaluationFormPage() {
                                 <Button
                                     variant="outline"
                                     onClick={handleSaveDraft}
-                                    disabled={!isDirty || saveDraftMutation.isPending}
+                                    disabled={!isDirty || saveDraftMutation.isPending || !activeTemplate || activeTemplate.criteria.length === 0}
                                 >
                                     {saveDraftMutation.isPending ? (
                                         <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -850,7 +934,12 @@ export default function MentorEvaluationFormPage() {
                                 <Button
                                     variant="primary"
                                     onClick={() => void handleSubmit()}
-                                    disabled={submitMutation.isPending || saveDraftMutation.isPending}
+                                    disabled={
+                                        submitMutation.isPending ||
+                                        saveDraftMutation.isPending ||
+                                        !activeTemplate ||
+                                        activeTemplate.criteria.length === 0
+                                    }
                                 >
                                     {submitMutation.isPending ? 'Đang gửi...' : 'Gửi đánh giá'}
                                 </Button>

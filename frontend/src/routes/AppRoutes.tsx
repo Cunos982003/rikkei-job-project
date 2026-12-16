@@ -76,6 +76,7 @@ const StaffContactAccessLogsPage = lazy(() => import("../pages/staff/StaffContac
 
 // NT-05: Đồng bộ dữ liệu LMS, Khảo thí, LMS-PM
 const StaffSyncPage = lazy(() => import("../pages/staff/StaffSyncPage").then(m => ({ default: m.default || m.StaffSyncPage })));
+const StaffEvaluationTemplatesPage = lazy(() => import("../pages/staff/StaffEvaluationTemplatesPage").then(m => ({ default: m.StaffEvaluationTemplatesPage })));
 
 // Admin Pages
 const AdminSkillsPage = lazy(() => import("../pages/admin/AdminSkillsPage").then(m => ({ default: m.AdminSkillsPage })));
@@ -533,6 +534,12 @@ export function AppRoutes() {
                             <Route
                                 path="/staff/sync"
                                 element={<StaffSyncPage />}
+                            />
+
+                            {/* Quản lý mẫu khung đánh giá năng lực (mở rộng quyền vận hành cho Staff) */}
+                            <Route
+                                path="/staff/evaluation-templates"
+                                element={<StaffEvaluationTemplatesPage />}
                             />
 
                             {/* UT-05: BÁO CÁO TUYỂN DỤNG CỦA STAFF */}

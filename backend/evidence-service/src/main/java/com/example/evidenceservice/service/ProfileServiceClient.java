@@ -20,16 +20,19 @@ import java.util.UUID;
 public class ProfileServiceClient {
 
     private final RestClient restClient;
+    private final RestClient assessmentRestClient;
     private final String internalServiceToken;
 
     public ProfileServiceClient(
             @Value("${app.profile.base-url:${PROFILE_SERVICE_URL:http://localhost:8082}}") String profileBaseUrl,
+            @Value("${app.assessment.base-url:${ASSESSMENT_SERVICE_URL:http://localhost:8084}}") String assessmentBaseUrl,
             @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:rikkei-internal-dev-token}}") String internalServiceToken
     ) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(8000);
         this.restClient = RestClient.builder().requestFactory(factory).baseUrl(profileBaseUrl).build();
+        this.assessmentRestClient = RestClient.builder().requestFactory(factory).baseUrl(assessmentBaseUrl).build();
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
 
@@ -48,7 +51,7 @@ public class ProfileServiceClient {
         if (verified != null) body.put("verified", verified);
 
         try {
-            var spec = restClient.put()
+            var spec = assessmentRestClient.put()
                     .uri("/api/v1/admin/evidences/{evidenceId}", evidenceId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .header("X-User-Id", adminId.toString())

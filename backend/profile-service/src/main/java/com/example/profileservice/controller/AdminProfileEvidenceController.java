@@ -1,9 +1,7 @@
 package com.example.profileservice.controller;
 
 import com.example.profileservice.common.ApiResponse;
-import com.example.profileservice.common.domain.UserId;
 import com.example.profileservice.entity.CandidateProfile;
-import com.example.profileservice.entity.SkillEvidence;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.EvaluationRepository;
 import com.example.profileservice.repository.SkillEvidenceRepository;
@@ -11,19 +9,17 @@ import com.example.profileservice.service.AdminChangeLogService;
 import com.example.profileservice.service.SkillRecomputeService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/v1/admin")
 @RequiredArgsConstructor
@@ -117,8 +113,8 @@ public class AdminProfileEvidenceController {
 
         CandidateProfile saved = candidateProfileRepository.save(profile);
 
-        changeLogService.logChangeWithReason("PROFILE", userId, "update",
-                oldValues.toString(), newValues.toString(), request.reason, adminId);
+        log.info("Admin {} updated profile {} (reason={}): {} -> {}",
+                adminId, userId, request.reason, oldValues, newValues);
 
         return ResponseEntity.ok(ApiResponse.success("Cập nhật hồ sơ thành công", saved));
     }

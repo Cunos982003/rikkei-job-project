@@ -33,7 +33,7 @@ class ProfileReviewMetricsTest {
                 profileRepo,
                 mock(ProfileReviewRepository.class),
                 mock(ProfileEditRepository.class),
-                mock(SkillProfileService.class),
+                mock(com.example.profileservice.client.AssessmentServiceClient.class),
                 mock(ProfileQueryService.class),
                 mock(ContactAccessService.class),
                 registry);

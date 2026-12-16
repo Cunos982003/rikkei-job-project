@@ -32,18 +32,20 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
     private static final Logger log = LoggerFactory.getLogger(RestCandidateSkillClient.class);
 
     private final RestClient restClient;
+    private final RestClient assessmentRestClient;
     private final ObjectMapper objectMapper;
     private final String internalServiceToken;
 
     public RestCandidateSkillClient(
             String baseUrl,
             ObjectMapper objectMapper) {
-        this(baseUrl, objectMapper, "");
+        this(baseUrl, baseUrl, objectMapper, "");
     }
 
     @Autowired
     public RestCandidateSkillClient(
             @Value("${candidate.skills.base-url:${PROFILE_SERVICE_URL:http://localhost:8082}}") String baseUrl,
+            @Value("${candidate.skills.assessment-base-url:${ASSESSMENT_SERVICE_URL:${candidate.skills.base-url:${PROFILE_SERVICE_URL:http://localhost:8084}}}}") String assessmentBaseUrl,
             @Autowired(required = false) ObjectMapper objectMapper,
             @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         HttpClient httpClient = HttpClient.newBuilder()
@@ -55,6 +57,11 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
 
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .build();
+        this.assessmentRestClient = RestClient.builder()
+                .baseUrl(assessmentBaseUrl)
                 .requestFactory(requestFactory)
                 .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
@@ -77,7 +84,7 @@ public class RestCandidateSkillClient implements CandidateSkillClient {
     @Override
     public List<CandidateSkillScore> getSkills(UUID candidateUserId) {
         try {
-            RestClient.RequestHeadersSpec<?> spec = restClient.get()
+            RestClient.RequestHeadersSpec<?> spec = assessmentRestClient.get()
                     .uri("/api/v1/profiles/internal/{userId}/skill-scores", candidateUserId)
                     .accept(MediaType.APPLICATION_JSON);
 

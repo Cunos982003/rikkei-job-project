@@ -19,6 +19,9 @@ import {
     AlertCircle,
     SlidersHorizontal,
     Undo2,
+    ChevronLeft,
+    ChevronRight,
+    Users,
 } from "lucide-react";
 
 import { toast } from "sonner";
@@ -80,6 +83,11 @@ export function AdminBadgesPage() {
     const [history, setHistory] = useState<BadgeHistory[]>([]);
 
     const [keyword, setKeyword] = useState("");
+    const [classFilter, setClassFilter] = useState("ALL");
+    const [hideLoadTest, setHideLoadTest] = useState(true);
+    const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = useState(10);
+    const [checkedUserIds, setCheckedUserIds] = useState<string[]>([]);
 
     const [selectedCandidate, setSelectedCandidate] =
         useState<BadgeCandidate | null>(null);
@@ -92,6 +100,7 @@ export function AdminBadgesPage() {
     const [pageError, setPageError] = useState("");
 
     const [grantModalOpen, setGrantModalOpen] = useState(false);
+    const [grantMode, setGrantMode] = useState<"single" | "batch">("single");
 
     const [revokeTarget, setRevokeTarget] =
         useState<BadgeHistory | null>(null);
@@ -145,17 +154,81 @@ export function AdminBadgesPage() {
         [rules, selectedRuleId]
     );
 
-    // Không cho trao lại huy hiệu đang có hiệu lực.
+    // Không cho trao lại huy hiệu đang có hiệu lực (chỉ áp dụng khi trao đơn lẻ).
     const availableRules = useMemo(
         () =>
-            rules.filter(
-                (rule) =>
-                    !activeBadges.some(
-                        (badge) =>
-                            String(badge.badgeRuleId) === String(rule.id)
-                    )
-            ),
-        [rules, activeBadges]
+            grantMode === "batch"
+                ? rules
+                : rules.filter(
+                      (rule) =>
+                          !activeBadges.some(
+                              (badge) =>
+                                  String(badge.badgeRuleId) === String(rule.id)
+                          )
+                  ),
+        [rules, activeBadges, grantMode]
+    );
+
+    const classOptions = useMemo(() => {
+        const classes = new Set<string>();
+        let hasEmpty = false;
+        for (const c of candidates) {
+            if (hideLoadTest && c.email?.toLowerCase().endsWith("@rikkeijobs.loadtest")) {
+                continue;
+            }
+            const code = c.classCode?.trim();
+            if (code) {
+                classes.add(code);
+            } else {
+                hasEmpty = true;
+            }
+        }
+        const sorted = Array.from(classes).sort((a, b) => a.localeCompare(b));
+        return { sorted, hasEmpty };
+    }, [candidates, hideLoadTest]);
+
+    const filteredCandidates = useMemo(() => {
+        const kw = keyword.trim().toLowerCase();
+        return candidates.filter((c) => {
+            if (hideLoadTest && c.email?.toLowerCase().endsWith("@rikkeijobs.loadtest")) {
+                return false;
+            }
+            if (classFilter === "NONE") {
+                if (c.classCode?.trim()) return false;
+            } else if (classFilter !== "ALL") {
+                if ((c.classCode?.trim() ?? "") !== classFilter) return false;
+            }
+            if (kw) {
+                const name = (c.fullName ?? "").toLowerCase();
+                const email = (c.email ?? "").toLowerCase();
+                const cls = (c.classCode ?? "").toLowerCase();
+                if (!name.includes(kw) && !email.includes(kw) && !cls.includes(kw)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+    }, [candidates, hideLoadTest, classFilter, keyword]);
+
+    const totalPages = useMemo(
+        () => Math.max(1, Math.ceil(filteredCandidates.length / pageSize)),
+        [filteredCandidates.length, pageSize]
+    );
+
+    const safePage = Math.min(page, totalPages);
+
+    const paginatedCandidates = useMemo(() => {
+        const start = (safePage - 1) * pageSize;
+        return filteredCandidates.slice(start, start + pageSize);
+    }, [filteredCandidates, safePage, pageSize]);
+
+    const checkedIdSet = useMemo(() => new Set(checkedUserIds), [checkedUserIds]);
+
+    const allPageChecked = useMemo(
+        () =>
+            paginatedCandidates.length > 0 &&
+            paginatedCandidates.every((c) => checkedIdSet.has(c.userId)),
+        [paginatedCandidates, checkedIdSet]
     );
 
     // =====================================
@@ -164,6 +237,12 @@ export function AdminBadgesPage() {
 
     const applyCandidateResults = useCallback((result: BadgeCandidate[]) => {
         setCandidates(result);
+        setPage(1);
+        setCheckedUserIds((prev) => {
+            if (prev.length === 0) return prev;
+            const validIds = new Set(result.map((c) => c.userId));
+            return prev.filter((id) => validIds.has(id));
+        });
         setSelectedCandidate((current) => {
             if (!current) return null;
             return result.find((item) => item.userId === current.userId) ?? null;
@@ -372,12 +451,53 @@ export function AdminBadgesPage() {
         }
     };
 
+    const toggleCheckCandidate = (userId: string) => {
+        setCheckedUserIds((prev) =>
+            prev.includes(userId)
+                ? prev.filter((id) => id !== userId)
+                : [...prev, userId]
+        );
+    };
+
+    const toggleCheckCurrentPage = () => {
+        const pageIds = paginatedCandidates.map((c) => c.userId);
+        if (pageIds.length === 0) return;
+        setCheckedUserIds((prev) => {
+            const next = new Set(prev);
+            if (allPageChecked) {
+                for (const id of pageIds) next.delete(id);
+            } else {
+                for (const id of pageIds) next.add(id);
+            }
+            return Array.from(next);
+        });
+    };
+
+    const openBatchGrantModal = () => {
+        if (checkedUserIds.length === 0) {
+            toast.error("Vui lòng chọn ít nhất 1 ứng viên.");
+            return;
+        }
+        setGrantMode("batch");
+        setSelectedRuleId("");
+        setGrantReason("");
+        setGrantErrors({});
+        setGrantModalOpen(true);
+    };
+
     // =====================================
     // GRANT BADGE
     // =====================================
 
     const handleGrant = async () => {
-        if (!selectedCandidate) {
+        const targetIds =
+            grantMode === "batch"
+                ? checkedUserIds
+                : selectedCandidate
+                  ? [selectedCandidate.userId]
+                  : [];
+
+        if (targetIds.length === 0) {
             toast.error("Vui lòng chọn ứng viên.");
             return;
         }
@@ -391,13 +511,14 @@ export function AdminBadgesPage() {
             nextErrors.reason = "Lý do trao huy hiệu phải có ít nhất 5 ký tự.";
         }
 
-        const alreadyHasBadge = activeBadges.some(
-            (badge) =>
-                String(badge.badgeRuleId) === String(selectedRuleId)
-        );
-
-        if (alreadyHasBadge) {
-            nextErrors.ruleId = "Ứng viên đã sở hữu huy hiệu này.";
+        if (grantMode === "single") {
+            const alreadyHasBadge = activeBadges.some(
+                (badge) =>
+                    String(badge.badgeRuleId) === String(selectedRuleId)
+            );
+            if (alreadyHasBadge) {
+                nextErrors.ruleId = "Ứng viên đã sở hữu huy hiệu này.";
+            }
         }
 
         if (nextErrors.ruleId || nextErrors.reason) {
@@ -409,25 +530,74 @@ export function AdminBadgesPage() {
         setSubmitting(true);
 
         try {
-            const response = await adminBadgeApi.grantBadge({
-                userId: selectedCandidate.userId,
-                badgeRuleId: selectedRuleId,
-                reason: grantReason.trim(),
-            });
+            if (grantMode === "single" && selectedCandidate) {
+                const response = await adminBadgeApi.grantBadge({
+                    userId: selectedCandidate.userId,
+                    badgeRuleId: selectedRuleId,
+                    reason: grantReason.trim(),
+                });
 
-            if (!response.success) {
-                throw new Error(
-                    response.message || "Không thể trao huy hiệu."
-                );
+                if (!response.success) {
+                    throw new Error(
+                        response.message || "Không thể trao huy hiệu."
+                    );
+                }
+
+                toast.success("Đã trao huy hiệu thành công.");
+                setGrantModalOpen(false);
+                setSelectedRuleId("");
+                setGrantReason("");
+                await loadHistory(selectedCandidate.userId);
+            } else {
+                const reason = grantReason.trim();
+                const chunkSize = 5;
+                let successCount = 0;
+                let failedCount = 0;
+
+                for (let i = 0; i < targetIds.length; i += chunkSize) {
+                    const chunk = targetIds.slice(i, i + chunkSize);
+                    const results = await Promise.allSettled(
+                        chunk.map((userId) =>
+                            adminBadgeApi.grantBadge({
+                                userId,
+                                badgeRuleId: selectedRuleId,
+                                reason,
+                            })
+                        )
+                    );
+                    for (const r of results) {
+                        if (r.status === "fulfilled" && r.value.success) {
+                            successCount++;
+                        } else {
+                            failedCount++;
+                        }
+                    }
+                }
+
+                if (successCount > 0) {
+                    toast.success(
+                        failedCount > 0
+                            ? `Đã trao huy hiệu cho ${successCount}/${targetIds.length} ứng viên (${failedCount} ứng viên đã có hoặc lỗi).`
+                            : `Đã trao huy hiệu thành công cho ${successCount} ứng viên.`
+                    );
+                } else {
+                    toast.error(
+                        "Không thể trao huy hiệu (có thể các ứng viên đã sở hữu huy hiệu này)."
+                    );
+                }
+
+                setGrantModalOpen(false);
+                setSelectedRuleId("");
+                setGrantReason("");
+                setCheckedUserIds([]);
+
+                if (
+                    selectedCandidate &&
+                    targetIds.includes(selectedCandidate.userId)
+                ) {
+                    await loadHistory(selectedCandidate.userId);
+                }
             }
-
-            toast.success("Đã trao huy hiệu thành công.");
-
-            setGrantModalOpen(false);
-            setSelectedRuleId("");
-            setGrantReason("");
-
-            await loadHistory(selectedCandidate.userId);
         } catch (error) {
             console.error("Grant badge error:", error);
 
@@ -630,7 +800,7 @@ export function AdminBadgesPage() {
                             </p>
 
                             <p className="text-xl font-bold">
-                                {loading ? "..." : candidates.length}
+                                {loading ? "..." : filteredCandidates.length}
                             </p>
                         </div>
                     </div>
@@ -682,22 +852,63 @@ export function AdminBadgesPage() {
                 </div>
 
                 <form
-                    className="flex flex-col gap-3 sm:flex-row"
+                    className="flex flex-col gap-3 lg:flex-row lg:items-center"
                     onSubmit={(event) => {
                         event.preventDefault();
+                        setPage(1);
                         void searchCandidates(keyword);
                     }}
                 >
                     <div className="flex-1">
                         <Input
                             value={keyword}
-                            onChange={(event) =>
-                                setKeyword(event.target.value)
-                            }
-                            placeholder="Nhập tên hoặc email ứng viên..."
+                            onChange={(event) => {
+                                setKeyword(event.target.value);
+                                setPage(1);
+                            }}
+                            placeholder="Nhập tên, email hoặc mã lớp..."
                             leftIcon={<Search className="h-4 w-4" />}
                         />
                     </div>
+
+                    <select
+                        value={classFilter}
+                        onChange={(event) => {
+                            setClassFilter(event.target.value);
+                            setCheckedUserIds([]);
+                            setPage(1);
+                        }}
+                        aria-label="Lọc theo lớp"
+                        className="h-10 rounded-lg border border-border bg-surface px-3 text-sm"
+                    >
+                        <option value="ALL">Tất cả lớp</option>
+                        {classOptions.sorted.map((cls) => (
+                            <option key={cls} value={cls}>
+                                {cls}
+                            </option>
+                        ))}
+                        {classOptions.hasEmpty && (
+                            <option value="NONE">Chưa có lớp</option>
+                        )}
+                    </select>
+
+                    <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium select-none">
+                        <input
+                            type="checkbox"
+                            checked={hideLoadTest}
+                            onChange={(event) => {
+                                const nextHide = event.target.checked;
+                                setHideLoadTest(nextHide);
+                                if (nextHide) {
+                                    setClassFilter("ALL");
+                                }
+                                setCheckedUserIds([]);
+                                setPage(1);
+                            }}
+                            className="h-4 w-4 rounded border-border accent-primary"
+                        />
+                        <span>Ẩn dữ liệu load-test</span>
+                    </label>
 
                     <Button
                         type="submit"
@@ -707,6 +918,33 @@ export function AdminBadgesPage() {
                     </Button>
                 </form>
 
+                {checkedUserIds.length > 0 && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary-light px-4 py-2.5 text-sm">
+                        <div className="flex items-center gap-2 font-medium">
+                            <Users className="h-4 w-4 text-primary" />
+                            <span>Đã chọn {checkedUserIds.length} ứng viên</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setCheckedUserIds([])}
+                                disabled={submitting}
+                            >
+                                Bỏ chọn
+                            </Button>
+                            <Button
+                                size="sm"
+                                leftIcon={<Award className="h-4 w-4" />}
+                                onClick={openBatchGrantModal}
+                                disabled={submitting || rules.length === 0}
+                            >
+                                Trao huy hiệu hàng loạt
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
                 {pageError && (
                     <div className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-danger">
                         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -715,9 +953,18 @@ export function AdminBadgesPage() {
                 )}
 
                 <div className="mt-4 overflow-x-auto">
-                    <table className="w-full min-w-[600px] text-left text-sm">
+                    <table className="w-full min-w-[650px] text-left text-sm">
                         <thead>
                         <tr className="border-b border-border text-xs text-muted">
+                            <th className="w-10 px-3 py-3">
+                                <input
+                                    type="checkbox"
+                                    checked={allPageChecked}
+                                    onChange={toggleCheckCurrentPage}
+                                    aria-label="Chọn tất cả ứng viên trên trang"
+                                    className="h-4 w-4 cursor-pointer rounded border-border accent-primary"
+                                />
+                            </th>
                             <th className="px-3 py-3">Ứng viên</th>
                             <th className="px-3 py-3">Email</th>
                             <th className="px-3 py-3">Lớp</th>
@@ -726,7 +973,7 @@ export function AdminBadgesPage() {
                         </thead>
 
                         <tbody>
-                        {candidates.map((candidate) => (
+                        {paginatedCandidates.map((candidate) => (
                             <tr
                                 key={candidate.userId}
                                 className={`border-b border-border-subtle ${
@@ -735,6 +982,18 @@ export function AdminBadgesPage() {
                                         : "hover:bg-slate-50"
                                 }`}
                             >
+                                <td className="px-3 py-3">
+                                    <input
+                                        type="checkbox"
+                                        checked={checkedIdSet.has(candidate.userId)}
+                                        onChange={() =>
+                                            toggleCheckCandidate(candidate.userId)
+                                        }
+                                        aria-label={`Chọn ${candidate.fullName || candidate.email || candidate.userId}`}
+                                        className="h-4 w-4 cursor-pointer rounded border-border accent-primary"
+                                    />
+                                </td>
+
                                 <td className="px-3 py-3 font-medium">
                                     {candidate.fullName || "Chưa cập nhật"}
                                 </td>
@@ -767,10 +1026,10 @@ export function AdminBadgesPage() {
                             </tr>
                         ))}
 
-                        {!loading && candidates.length === 0 && (
+                        {!loading && filteredCandidates.length === 0 && (
                             <tr>
                                 <td
-                                    colSpan={4}
+                                    colSpan={5}
                                     className="px-3 py-8 text-center text-muted"
                                 >
                                     {pageError
@@ -783,7 +1042,7 @@ export function AdminBadgesPage() {
                         {loading && (
                             <tr>
                                 <td
-                                    colSpan={4}
+                                    colSpan={5}
                                     className="px-3 py-8 text-center text-muted"
                                 >
                                     <RefreshCw className="mr-2 inline h-4 w-4 animate-spin" />
@@ -794,6 +1053,60 @@ export function AdminBadgesPage() {
                         </tbody>
                     </table>
                 </div>
+
+                {!loading && filteredCandidates.length > 0 && (
+                    <div className="mt-4 flex flex-col items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted sm:flex-row">
+                        <div className="flex items-center gap-2">
+                            <span>
+                                Hiển thị {(safePage - 1) * pageSize + 1}–
+                                {Math.min(
+                                    safePage * pageSize,
+                                    filteredCandidates.length
+                                )}{" "}
+                                / {filteredCandidates.length} ứng viên
+                            </span>
+                            <select
+                                value={pageSize}
+                                onChange={(event) => {
+                                    setPageSize(Number(event.target.value));
+                                    setPage(1);
+                                }}
+                                aria-label="Số dòng mỗi trang"
+                                className="rounded border border-border bg-surface px-2 py-1 text-xs"
+                            >
+                                <option value={10}>10 / trang</option>
+                                <option value={20}>20 / trang</option>
+                                <option value={50}>50 / trang</option>
+                            </select>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                leftIcon={<ChevronLeft className="h-3.5 w-3.5" />}
+                                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                                disabled={safePage <= 1}
+                            >
+                                Trước
+                            </Button>
+                            <span className="px-2 font-medium text-foreground">
+                                Trang {safePage} / {totalPages}
+                            </span>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
+                                onClick={() =>
+                                    setPage((p) => Math.min(totalPages, p + 1))
+                                }
+                                disabled={safePage >= totalPages}
+                            >
+                                Sau
+                            </Button>
+                        </div>
+                    </div>
+                )}
             </section>
 
             {/* SELECTED CANDIDATE */}
@@ -817,6 +1130,7 @@ export function AdminBadgesPage() {
                             leftIcon={<Award className="h-4 w-4" />}
                             onClick={() => {
                                 setSelectedRuleId("");
+                                setGrantMode("single");
                                 setGrantReason("");
                                 setGrantErrors({});
                                 setGrantModalOpen(true);
@@ -1173,9 +1487,15 @@ export function AdminBadgesPage() {
                         setGrantModalOpen(false);
                     }
                 }}
-                title="Trao huy hiệu cho Candidate"
+                title={
+                    grantMode === "batch"
+                        ? "Trao huy hiệu hàng loạt"
+                        : "Trao huy hiệu cho Candidate"
+                }
                 description={
-                    selectedCandidate?.fullName || "Candidate được chọn"
+                    grantMode === "batch"
+                        ? `Áp dụng cho ${checkedUserIds.length} ứng viên đã chọn`
+                        : selectedCandidate?.fullName || "Candidate được chọn"
                 }
                 closeOnOverlayClick={!submitting}
                 footer={

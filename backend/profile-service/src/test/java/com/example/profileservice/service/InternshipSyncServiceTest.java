@@ -1,13 +1,12 @@
 package com.example.profileservice.service;
 
+import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.client.ExternalMockClient;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.ExternalRecord;
-import com.example.profileservice.entity.SkillMapping;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.ExternalRecordRepository;
 import com.example.profileservice.repository.ManualOverrideRepository;
-import com.example.profileservice.repository.SkillMappingRepository;
 import com.example.profileservice.skill.application.dto.ExternalRecordDto;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -40,11 +39,9 @@ class InternshipSyncServiceTest {
     @Mock
     private CandidateProfileRepository candidateProfileRepo;
     @Mock
-    private SkillMappingRepository skillMappingRepo;
-    @Mock
     private ExternalMockClient mockClient;
     @Mock
-    private SkillRecomputeService skillRecomputeService;
+    private AssessmentServiceClient assessmentServiceClient;
     @Mock
     private ManualOverrideRepository manualOverrideRepo;
 
@@ -57,9 +54,8 @@ class InternshipSyncServiceTest {
                 jdbc,
                 externalRecordRepo,
                 candidateProfileRepo,
-                skillMappingRepo,
                 mockClient,
-                skillRecomputeService,
+                assessmentServiceClient,
                 objectMapper);
         ReflectionTestUtils.setField(service, "manualOverrideRepo", manualOverrideRepo);
     }
@@ -75,8 +71,7 @@ class InternshipSyncServiceTest {
 
         when(candidateProfileRepo.findById(userId)).thenReturn(Optional.of(profile));
         when(mockClient.resolveStudentId(userId, "candidate1@rikkeijobs.test")).thenReturn("std-001");
-        when(skillMappingRepo.findBySource("PM")).thenReturn(List.of(
-                SkillMapping.builder().source("PM").sourceCode("JAVA_BACKEND").build()));
+        when(assessmentServiceClient.getPmSourceCodes()).thenReturn(List.of("JAVA_BACKEND"));
 
         JsonNode firstPayload = objectMapper.readTree("""
                 [
@@ -119,7 +114,7 @@ class InternshipSyncServiceTest {
                 eq(internshipId));
 
         ArgumentCaptor<List<ExternalRecordDto>> dtoCaptor = ArgumentCaptor.forClass(List.class);
-        verify(skillRecomputeService, times(1)).recomputeSkills(eq(userId), dtoCaptor.capture());
+        verify(assessmentServiceClient, times(1)).recomputeSkills(eq(userId), dtoCaptor.capture());
         assertEquals(1, dtoCaptor.getValue().size());
         assertEquals((short) 85, dtoCaptor.getValue().get(0).score());
         assertEquals("JAVA_BACKEND", dtoCaptor.getValue().get(0).sourceCode());
@@ -151,7 +146,7 @@ class InternshipSyncServiceTest {
 
         service.syncUserInternships(userId);
 
-        verify(skillRecomputeService, times(2)).recomputeSkills(eq(userId), dtoCaptor.capture());
+        verify(assessmentServiceClient, times(2)).recomputeSkills(eq(userId), dtoCaptor.capture());
         assertEquals((short) 95, dtoCaptor.getValue().get(0).score());
     }
 
@@ -176,7 +171,7 @@ class InternshipSyncServiceTest {
         service.syncUserInternships(userId);
 
         verifyNoInteractions(jdbc);
-        verifyNoInteractions(skillRecomputeService);
+        verifyNoInteractions(assessmentServiceClient);
     }
 
     @Test
@@ -211,12 +206,12 @@ class InternshipSyncServiceTest {
                         """)
                 .build();
         when(externalRecordRepo.findByUserIdAndSource(userId, "PM")).thenReturn(List.of(cached));
-        when(skillMappingRepo.findBySource("PM")).thenReturn(List.of());
+        when(assessmentServiceClient.getPmSourceCodes()).thenReturn(List.of());
         when(jdbc.queryForObject(anyString(), eq(UUID.class), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(internshipId);
 
         assertDoesNotThrow(() -> service.syncUserInternships(userId));
-        verify(skillRecomputeService, times(1)).recomputeSkills(eq(userId), anyList());
+        verify(assessmentServiceClient, times(1)).recomputeSkills(eq(userId), anyList());
     }
 
     @Test

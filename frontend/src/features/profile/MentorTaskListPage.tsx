@@ -50,7 +50,7 @@ export default function MentorTaskListPage() {
             ),
     });
 
-    const rawTasks = data?.items ?? [];
+    const rawTasks = useMemo(() => data?.items ?? [], [data?.items]);
     const batches = data?.batches ?? [];
 
     const filteredTasks = useMemo(() => {

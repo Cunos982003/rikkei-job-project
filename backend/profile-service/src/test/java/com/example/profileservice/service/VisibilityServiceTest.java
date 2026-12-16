@@ -42,7 +42,7 @@ class VisibilityServiceTest {
     ProfileEditRepository profileEditRepo;
 
     @Mock
-    SkillProfileService skillProfileService;
+    com.example.profileservice.client.AssessmentServiceClient assessmentServiceClient;
 
     @Mock
     ProfileQueryService profileQueryService;
@@ -54,7 +54,7 @@ class VisibilityServiceTest {
 
     @BeforeEach
     void setup() {
-        service = new VisibilityService(profileRepo, reviewRepo, profileEditRepo, skillProfileService, profileQueryService, contactAccessService);
+        service = new VisibilityService(profileRepo, reviewRepo, profileEditRepo, assessmentServiceClient, profileQueryService, contactAccessService);
     }
 
     private CandidateProfile profileWith(Visibility visibility) {

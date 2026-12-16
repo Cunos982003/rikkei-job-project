@@ -37,9 +37,17 @@ export interface CreateEvaluationRequest {
 }
 
 export interface UpdateEvaluationRequest {
+    templateId?: string;
     overallComment?: string;
     scores?: EvaluationScoreRequest[];
     periodLabel?: string;
+}
+
+export interface SkillCatalogOption {
+    id: string;
+    code: string;
+    name: string;
+    group: string;
 }
 
 export interface EvaluationDetailResponse {
@@ -155,6 +163,11 @@ export const evaluationApi = {
         return res.data ?? [];
     },
 
+    getSkillCatalog: async () => {
+        const res = await api.get<SkillCatalogOption[]>('/skills');
+        return res.data ?? [];
+    },
+
     getMentorEvaluationTasks: async (context?: 'INTERNSHIP' | 'INTERVIEW', batchId?: string) => {
         const res = await api.get<MentorEvaluationTasksResponse>('/mentor/evaluation-tasks', {
             params: {
@@ -188,17 +201,23 @@ export const evaluationApi = {
     },
 
     createEvaluation: async (data: CreateEvaluationRequest) => {
-        const res = await api.post<EvaluationDetailResponse>('/evaluations', data);
+        const res = await api.post<EvaluationDetailResponse>('/evaluations', data, {
+            silentError: true,
+        });
         return res.data;
     },
 
     updateEvaluation: async (id: string, data: UpdateEvaluationRequest) => {
-        const res = await api.put<EvaluationDetailResponse>(`/evaluations/${id}`, data);
+        const res = await api.put<EvaluationDetailResponse>(`/evaluations/${id}`, data, {
+            silentError: true,
+        });
         return res.data;
     },
 
     submitEvaluation: async (id: string) => {
-        const res = await api.post<EvaluationDetailResponse>(`/evaluations/${id}/submit`);
+        const res = await api.post<EvaluationDetailResponse>(`/evaluations/${id}/submit`, undefined, {
+            silentError: true,
+        });
         return res.data;
     },
 

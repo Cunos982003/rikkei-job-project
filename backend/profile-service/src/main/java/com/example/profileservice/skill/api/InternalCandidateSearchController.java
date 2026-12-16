@@ -1,13 +1,12 @@
 package com.example.profileservice.skill.api;
 
+import com.example.profileservice.client.AssessmentServiceClient;
+import com.example.profileservice.client.AssessmentServiceClient.SkillScoreSummaryItem;
+import com.example.profileservice.client.AssessmentServiceClient.UserAssessmentSummary;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.common.domain.Visibility;
 import com.example.profileservice.entity.CandidateProfile;
-import com.example.profileservice.entity.Skill;
-import com.example.profileservice.entity.SkillScore;
 import com.example.profileservice.repository.CandidateProfileRepository;
-import com.example.profileservice.repository.SkillRepository;
-import com.example.profileservice.repository.SkillScoreRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,8 +24,7 @@ import java.util.stream.Collectors;
 public class InternalCandidateSearchController {
 
     private final CandidateProfileRepository profiles;
-    private final SkillRepository skills;
-    private final SkillScoreRepository scores;
+    private final AssessmentServiceClient assessmentServiceClient;
 
     @org.springframework.beans.factory.annotation.Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
     private String internalServiceToken;
@@ -59,22 +57,16 @@ public class InternalCandidateSearchController {
             }
         }
 
-        // Dùng index candidate_profiles(visibility) thay vì findAll() toàn bảng
+        // Tải toàn bộ verified scores qua assessment-service batch API, loại bỏ N+1
         List<CandidateProfile> publicProfiles = profiles.findByVisibilityOrderByCreatedAtDesc(Visibility.PUBLIC);
-        Map<UUID, Skill> byId = skills.findAll().stream()
-                .collect(Collectors.toMap(Skill::getId, Function.identity(), (x, y) -> x));
-
-        // Tải toàn bộ verified scores chỉ với 1 truy vấn batch IN (...), loại bỏ N+1
         List<UUID> publicIds = publicProfiles.stream().map(CandidateProfile::getUserId).toList();
-        Map<UUID, List<SkillScore>> scoresByUser = publicIds.isEmpty()
+        Map<UUID, UserAssessmentSummary> assessments = publicIds.isEmpty()
                 ? Collections.emptyMap()
-                : scores.findByUserIdIn(publicIds).stream()
-                        .filter(sc -> sc.getVerifiedScore() != null)
-                        .collect(Collectors.groupingBy(SkillScore::getUserId));
+                : assessmentServiceClient.getBatchUserAssessments(publicIds);
 
         List<CandidateProfile> filtered = wanted.isEmpty()
                 ? publicProfiles
-                : publicProfiles.stream().filter(p -> hasAllSkillCodes(scoresByUser.get(p.getUserId()), byId, wanted)).toList();
+                : publicProfiles.stream().filter(p -> hasAllSkillCodes(assessments.get(p.getUserId()), wanted)).toList();
 
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 1500);
@@ -84,7 +76,7 @@ public class InternalCandidateSearchController {
 
         List<Map<String, Object>> items = new ArrayList<>(to - from);
         for (CandidateProfile p : filtered.subList(from, to)) {
-            items.add(toPublicCandidateItem(p, scoresByUser.getOrDefault(p.getUserId(), Collections.emptyList()), byId));
+            items.add(toPublicCandidateItem(p, assessments.get(p.getUserId())));
         }
 
         Map<String, Object> data = new LinkedHashMap<>();
@@ -117,17 +109,14 @@ public class InternalCandidateSearchController {
             return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên thành công", Collections.emptyList()));
         }
 
-        Map<UUID, Skill> byId = skills.findAll().stream()
-                .collect(Collectors.toMap(Skill::getId, Function.identity(), (x, y) -> x));
-        Map<UUID, List<SkillScore>> scoresByUser = scores.findByUserIdIn(new ArrayList<>(profileMap.keySet())).stream()
-                .filter(sc -> sc.getVerifiedScore() != null)
-                .collect(Collectors.groupingBy(SkillScore::getUserId));
+        Map<UUID, UserAssessmentSummary> assessments = assessmentServiceClient.getBatchUserAssessments(
+                new ArrayList<>(profileMap.keySet()));
 
         List<Map<String, Object>> items = new ArrayList<>(limitedIds.size());
         for (UUID uid : limitedIds) {
             CandidateProfile p = profileMap.get(uid);
             if (p != null) {
-                items.add(toPublicCandidateItem(p, scoresByUser.getOrDefault(uid, Collections.emptyList()), byId));
+                items.add(toPublicCandidateItem(p, assessments.get(uid)));
             }
         }
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên thành công", items));
@@ -160,31 +149,29 @@ public class InternalCandidateSearchController {
         return ResponseEntity.ok(ApiResponse.success("OK", names));
     }
 
-    private boolean hasAllSkillCodes(List<SkillScore> userScores, Map<UUID, Skill> byId, Set<String> wanted) {
-        if (userScores == null || userScores.isEmpty()) return false;
+    private boolean hasAllSkillCodes(UserAssessmentSummary summary, Set<String> wanted) {
+        if (summary == null || summary.skills() == null || summary.skills().isEmpty()) return false;
         Set<String> codes = new HashSet<>();
-        for (SkillScore sc : userScores) {
-            Skill sk = byId.get(sc.getSkillId());
-            if (sk != null && sk.getCode() != null) {
-                codes.add(sk.getCode().toUpperCase());
+        for (SkillScoreSummaryItem sc : summary.skills()) {
+            if (sc.verifiedScore() != null && sc.code() != null) {
+                codes.add(sc.code().toUpperCase());
             }
         }
         return codes.containsAll(wanted);
     }
 
-    private Map<String, Object> toPublicCandidateItem(
-            CandidateProfile p,
-            List<SkillScore> userScores,
-            Map<UUID, Skill> byId) {
+    private Map<String, Object> toPublicCandidateItem(CandidateProfile p, UserAssessmentSummary summary) {
+        List<SkillScoreSummaryItem> userScores = summary != null && summary.skills() != null
+                ? summary.skills()
+                : List.of();
         List<Map<String, Object>> skillItems = new ArrayList<>(userScores.size());
-        for (SkillScore sc : userScores) {
-            Skill sk = byId.get(sc.getSkillId());
-            if (sk != null) {
+        for (SkillScoreSummaryItem sc : userScores) {
+            if (sc.verifiedScore() != null) {
                 Map<String, Object> x = new LinkedHashMap<>();
-                x.put("id", sk.getId().toString());
-                x.put("code", sk.getCode());
-                x.put("name", sk.getName());
-                x.put("verifiedScore", sc.getVerifiedScore().intValue());
+                x.put("id", sc.skillId() != null ? sc.skillId().toString() : null);
+                x.put("code", sc.code());
+                x.put("name", sc.name());
+                x.put("verifiedScore", sc.verifiedScore().intValue());
                 skillItems.add(x);
             }
         }

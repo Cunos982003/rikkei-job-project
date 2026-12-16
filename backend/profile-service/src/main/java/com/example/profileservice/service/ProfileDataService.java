@@ -1,6 +1,8 @@
 package com.example.profileservice.service;
 
+import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.dto.CVDto;
+import com.example.profileservice.dto.SkillProfileResponse;
 import com.example.profileservice.entity.*;
 import com.example.profileservice.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -21,8 +23,7 @@ public class ProfileDataService {
     private final EducationRepository educationRepository;
     private final PortfolioProjectRepository portfolioProjectRepository;
     private final CertificateRepository certificateRepository;
-    private final SkillScoreRepository skillScoreRepository;
-    private final SkillRepository skillRepository;
+    private final AssessmentServiceClient assessmentServiceClient;
     private final JdbcTemplate jdbcTemplate;
 
     // Date formatter for Vietnamese format
@@ -79,8 +80,8 @@ public class ProfileDataService {
     }
 
     public List<String> getAllSkillIds(UUID userId) {
-        return skillScoreRepository.findByUserId(userId).stream()
-                .map(s -> s.getSkillId().toString())
+        return assessmentServiceClient.getUserSkills(userId).stream()
+                .map(s -> s.skillId().toString())
                 .collect(Collectors.toList());
     }
 
@@ -151,19 +152,13 @@ public class ProfileDataService {
     }
 
     public List<CVDto.SkillPreview> getSkills(UUID userId, List<UUID> itemIds) {
-        List<SkillScore> allSkillScores = skillScoreRepository.findByUserId(userId);
         if (itemIds == null || itemIds.isEmpty()) {
             return List.of();
         }
         Set<UUID> idSet = new HashSet<>(itemIds);
-
-        // Build skill name map
-        Map<UUID, String> skillNames = skillRepository.findAll().stream()
-                .collect(Collectors.toMap(Skill::getId, Skill::getName));
-
-        return allSkillScores.stream()
-                .filter(s -> idSet.contains(s.getSkillId()))
-                .map(ss -> toSkillPreview(ss, skillNames.get(ss.getSkillId())))
+        return assessmentServiceClient.getUserSkills(userId).stream()
+                .filter(s -> idSet.contains(s.skillId()))
+                .map(this::toSkillPreview)
                 .collect(Collectors.toList());
     }
 
@@ -251,14 +246,14 @@ public class ProfileDataService {
                 .build();
     }
 
-    private CVDto.SkillPreview toSkillPreview(SkillScore ss, String skillName) {
-        boolean hasVerified = ss.getVerifiedScore() != null;
+    private CVDto.SkillPreview toSkillPreview(SkillProfileResponse ss) {
+        boolean hasVerified = ss.verifiedScore() != null;
         return CVDto.SkillPreview.builder()
-                .skillId(ss.getSkillId())
-                .skillName(skillName)
-                .level(ss.getLevel().label())
-                .verifiedScore(ss.getVerifiedScore())
-                .selfScore(ss.getSelfScore())
+                .skillId(ss.skillId())
+                .skillName(ss.skillName())
+                .level(ss.level())
+                .verifiedScore(ss.verifiedScore())
+                .selfScore(ss.selfScore())
                 .verificationStatus(hasVerified ? "Đã xác thực" : "Tự khai")
                 .build();
     }
