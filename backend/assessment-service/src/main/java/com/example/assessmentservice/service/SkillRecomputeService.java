@@ -81,7 +81,6 @@ public class SkillRecomputeService {
     }
 
     private void doRecomputeSkills(UserId userId, List<ExternalRecordDto> externalRecords) {
-        // For each external record, find mappings and create evidences
         if (externalRecords != null) {
             for (ExternalRecordDto record : externalRecords) {
                 List<SkillMapping> mappings = mappingRepo.findBySourceAndSourceCode(record.source(), record.sourceCode());
@@ -96,7 +95,6 @@ public class SkillRecomputeService {
             return;
         }
 
-        // Fallback (standalone unit tests without CompositeScoreService)
         List<SkillEvidence> allEvidences = evidenceRepo.findByUserId(userId.value());
         Map<UUID, List<SkillEvidence>> evidencesBySkill = allEvidences.stream()
                 .collect(Collectors.groupingBy(e -> e.getSkill().getId()));
@@ -156,7 +154,6 @@ public class SkillRecomputeService {
 
         short evidenceScore = record.score();
 
-        // Upsert: delete existing then save new
         evidenceRepo.deleteByUserSkillSourceRef(userId.value(), skill.getId(), record.source(), record.sourceCode());
 
         SkillEvidence evidence = SkillEvidence.builder()
