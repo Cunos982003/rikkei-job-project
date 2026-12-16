@@ -33,24 +33,24 @@ export function InterviewConfirmationPage() {
 
   if (!token) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-        <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4">
+        <div className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-md">
           <div className="flex flex-col items-center py-4 text-center">
-            <XCircle className="h-12 w-12 text-red-500 mb-3" />
-            <h1 className="text-xl font-bold text-white">Không thể xác nhận</h1>
-            <p className="text-sm text-slate-300 mt-2">
+            <XCircle className="h-12 w-12 text-danger mb-3" />
+            <h1 className="text-xl font-bold text-foreground">Không thể xác nhận</h1>
+            <p className="text-sm text-muted mt-2">
               Liên kết xác nhận không hợp lệ hoặc thiếu mã xác nhận.
             </p>
             <div className="mt-6 flex gap-3">
               <Link
                 to="/candidate/interviews"
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-500 transition"
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover transition"
               >
                 Xem lịch phỏng vấn
               </Link>
               <Link
                 to="/login"
-                className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 transition"
+                className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground hover:bg-slate-50 transition"
               >
                 Đăng nhập
               </Link>
@@ -105,29 +105,29 @@ function InterviewConfirmationContent({
   const isConfirmed = result?.confirmationStatus === "CONFIRMED";
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
+    <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4">
+      <div className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-md">
         {loading ? (
           <div className="flex flex-col items-center py-8 text-center">
-            <Loader2 className="h-10 w-10 animate-spin text-red-500 mb-4" />
-            <h1 className="text-lg font-semibold">Đang xử lý xác nhận lịch phỏng vấn...</h1>
-            <p className="text-sm text-slate-400 mt-2">Vui lòng chờ trong giây lát.</p>
+            <Loader2 className="h-10 w-10 animate-spin text-primary mb-4" />
+            <h1 className="text-lg font-semibold text-foreground">Đang xử lý xác nhận lịch phỏng vấn...</h1>
+            <p className="text-sm text-muted mt-2">Vui lòng chờ trong giây lát.</p>
           </div>
         ) : errorMessage ? (
           <div className="flex flex-col items-center py-4 text-center">
-            <XCircle className="h-12 w-12 text-red-500 mb-3" />
-            <h1 className="text-xl font-bold text-white">Không thể xác nhận</h1>
-            <p className="text-sm text-slate-300 mt-2">{errorMessage}</p>
+            <XCircle className="h-12 w-12 text-danger mb-3" />
+            <h1 className="text-xl font-bold text-foreground">Không thể xác nhận</h1>
+            <p className="text-sm text-muted mt-2">{errorMessage}</p>
             <div className="mt-6 flex gap-3">
               <Link
                 to="/candidate/interviews"
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-500 transition"
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover transition"
               >
                 Xem lịch phỏng vấn
               </Link>
               <Link
                 to="/login"
-                className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 transition"
+                className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground hover:bg-slate-50 transition"
               >
                 Đăng nhập
               </Link>
@@ -136,27 +136,27 @@ function InterviewConfirmationContent({
         ) : result ? (
           <div className="flex flex-col items-center py-2 text-center">
             {isConfirmed ? (
-              <CheckCircle2 className="h-12 w-12 text-emerald-500 mb-3" />
+              <CheckCircle2 className="h-12 w-12 text-emerald-600 mb-3" />
             ) : (
-              <CalendarClock className="h-12 w-12 text-amber-500 mb-3" />
+              <CalendarClock className="h-12 w-12 text-amber-600 mb-3" />
             )}
-            <h1 className="text-xl font-bold text-white">
+            <h1 className="text-xl font-bold text-foreground">
               {isConfirmed ? "Đã xác nhận tham gia phỏng vấn" : "Đã từ chối tham gia phỏng vấn"}
             </h1>
-            <p className="text-sm text-slate-300 mt-2">{result.message}</p>
+            <p className="text-sm text-muted mt-2">{result.message}</p>
 
-            <div className="w-full mt-5 rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-left text-sm space-y-2">
+            <div className="w-full mt-5 rounded-xl border border-border bg-slate-50 p-4 text-left text-sm space-y-2">
               <div>
-                <span className="text-slate-400">Vị trí: </span>
-                <span className="font-medium text-white">{result.jobTitle}</span>
+                <span className="text-muted">Vị trí: </span>
+                <span className="font-medium text-foreground">{result.jobTitle}</span>
               </div>
               <div>
-                <span className="text-slate-400">Vòng phỏng vấn: </span>
-                <span className="font-medium text-white">{result.roundName}</span>
+                <span className="text-muted">Vòng phỏng vấn: </span>
+                <span className="font-medium text-foreground">{result.roundName}</span>
               </div>
               <div>
-                <span className="text-slate-400">Thời gian: </span>
-                <span className="font-medium text-white">
+                <span className="text-muted">Thời gian: </span>
+                <span className="font-medium text-foreground">
                   {formatVietnamTime(result.startAt)} - {formatVietnamTime(result.endAt)}
                 </span>
               </div>
@@ -166,14 +166,14 @@ function InterviewConfirmationContent({
               {isConfirmed && result.meetUrl ? (
                 <a
                   href={result.meetUrl}
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 transition"
+                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 transition"
                 >
                   Vào phòng phỏng vấn
                 </a>
               ) : null}
               <Link
                 to="/candidate/interviews"
-                className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 transition"
+                className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground hover:bg-slate-50 transition"
               >
                 Quản lý lịch phỏng vấn
               </Link>
