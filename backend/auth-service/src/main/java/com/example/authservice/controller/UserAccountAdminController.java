@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.authservice.dto.AdminUserResponse;
+import com.example.authservice.dto.AdminUserSummaryResponse;
 import com.example.authservice.dto.ApiResponse;
 import com.example.authservice.dto.ChangeUserRoleRequest;
 import com.example.authservice.dto.CreateInternalUserRequest;
@@ -40,6 +41,12 @@ public class UserAccountAdminController {
 
     public UserAccountAdminController(UserAccountAdminService userAccountAdminService) {
         this.userAccountAdminService = userAccountAdminService;
+    }
+
+    @GetMapping("/summary")
+    public ResponseEntity<ApiResponse<AdminUserSummaryResponse>> getSummary() {
+        AdminUserSummaryResponse summary = userAccountAdminService.getSummary();
+        return ResponseEntity.ok(ApiResponse.ok("Lấy thống kê tài khoản thành công", summary));
     }
 
     @GetMapping

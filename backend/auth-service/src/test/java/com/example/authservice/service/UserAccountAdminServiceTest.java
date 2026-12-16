@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,7 +22,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.example.authservice.client.AuditLogClient;
 import com.example.authservice.dto.AdminUserResponse;
+import com.example.authservice.dto.AdminUserSummaryResponse;
 import com.example.authservice.dto.CreateInternalUserRequest;
+import com.example.authservice.dto.LoginHistoryItemResponse;
+import com.example.authservice.entity.LoginHistory;
 import com.example.authservice.entity.User;
 import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
@@ -55,7 +59,8 @@ class UserAccountAdminServiceTest {
         when(redisProvider.getIfAvailable()).thenReturn(redisTemplate);
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
         when(passwordEncoder.encode(anyString())).thenReturn("encoded-pw");
-        when(loginHistoryRepository.findFirstByUserIdOrderByCreatedAtDesc(any())).thenReturn(Optional.empty());
+        when(loginHistoryRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(any(), eq("SUCCESS")))
+                .thenReturn(Optional.empty());
 
         service = new UserAccountAdminService(
                 userRepository,
@@ -154,6 +159,66 @@ class UserAccountAdminServiceTest {
         assertEquals(UserRole.STAFF, changed.role());
         verify(valueOps).set(eq("auth:revoked-before:" + targetId), anyString(), any(java.time.Duration.class));
         verify(auditLogClient).recordAdminAction(eq(actorIdOrNull(adminId)), eq("USER_ROLE_CHANGED"), eq("USER_ACCOUNT"), eq(targetId), any(Map.class));
+    }
+
+    @Test
+    void changeRole_blocksNoOpSameRole() {
+        UUID adminId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+        User target = new User();
+        target.setId(targetId);
+        target.setEmail("staff@rikkei.vn");
+        target.setRole(UserRole.STAFF);
+        target.setStatus(UserStatus.ACTIVE);
+        when(userRepository.findById(targetId)).thenReturn(Optional.of(target));
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> service.changeRole(targetId, UserRole.STAFF, "no change", adminId));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void getSummary_aggregatesRoleAndStatusCounts() {
+        when(userRepository.countUsersGroupByRole()).thenReturn(List.of(
+                new Object[]{UserRole.CANDIDATE, 10L},
+                new Object[]{UserRole.ADMIN, 2L},
+                new Object[]{UserRole.STAFF, 3L}
+        ));
+        when(userRepository.countUsersGroupByStatus()).thenReturn(List.of(
+                new Object[]{UserStatus.ACTIVE, 13L},
+                new Object[]{UserStatus.LOCKED, 2L}
+        ));
+
+        AdminUserSummaryResponse summary = service.getSummary();
+
+        assertEquals(15L, summary.totalUsers());
+        assertEquals(13L, summary.activeUsers());
+        assertEquals(2L, summary.lockedUsers());
+        assertEquals(10L, summary.byRole().get("CANDIDATE"));
+        assertEquals(2L, summary.byRole().get("ADMIN"));
+        assertEquals(3L, summary.byRole().get("STAFF"));
+        assertEquals(0L, summary.byRole().get("HR"));
+    }
+
+    @Test
+    void getLoginHistory_queriesByUserIdOrEmail() {
+        UUID userId = UUID.randomUUID();
+        User user = new User();
+        user.setId(userId);
+        user.setEmail("tungvntob@gmail.com");
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+
+        LoginHistory lh = new LoginHistory(userId, "tungvntob@gmail.com", "10.0.0.1", "Chrome", "SUCCESS", null);
+        lh.setId(UUID.randomUUID());
+        when(loginHistoryRepository.findTop50ByUserIdOrEmailIgnoreCaseOrderByCreatedAtDesc(userId, "tungvntob@gmail.com"))
+                .thenReturn(List.of(lh));
+
+        List<LoginHistoryItemResponse> items = service.getLoginHistory(userId);
+        assertEquals(1, items.size());
+        assertEquals("SUCCESS", items.get(0).status());
+        assertEquals("10.0.0.1", items.get(0).ipAddress());
     }
 
     private UUID actorIdOrNull(UUID id) {

@@ -28,6 +28,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.example.authservice.client.AuditLogClient;
 import com.example.authservice.dto.AdminUserResponse;
+import com.example.authservice.dto.AdminUserSummaryResponse;
 import com.example.authservice.dto.CreateInternalUserRequest;
 import com.example.authservice.dto.LoginHistoryItemResponse;
 import com.example.authservice.entity.LoginHistory;
@@ -104,11 +105,46 @@ public class UserAccountAdminService {
     }
 
     @Transactional(readOnly = true)
-    public List<LoginHistoryItemResponse> getLoginHistory(UUID userId) {
-        if (!userRepository.existsById(userId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản");
+    public AdminUserSummaryResponse getSummary() {
+        Map<String, Long> byRole = new LinkedHashMap<>();
+        for (UserRole r : UserRole.values()) {
+            byRole.put(r.name(), 0L);
         }
-        return loginHistoryRepository.findTop20ByUserIdOrderByCreatedAtDesc(userId).stream()
+        long totalFromRoles = 0L;
+        for (Object[] row : userRepository.countUsersGroupByRole()) {
+            if (row[0] instanceof UserRole role && row[1] instanceof Number count) {
+                long value = count.longValue();
+                byRole.put(role.name(), value);
+                totalFromRoles += value;
+            }
+        }
+
+        long activeUsers = 0L;
+        long lockedUsers = 0L;
+        for (Object[] row : userRepository.countUsersGroupByStatus()) {
+            if (row[0] instanceof UserStatus status && row[1] instanceof Number count) {
+                if (status == UserStatus.ACTIVE) {
+                    activeUsers = count.longValue();
+                } else if (status == UserStatus.LOCKED) {
+                    lockedUsers = count.longValue();
+                }
+            }
+        }
+
+        long totalUsers = Math.max(totalFromRoles, activeUsers + lockedUsers);
+        return new AdminUserSummaryResponse(totalUsers, activeUsers, lockedUsers, byRole);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LoginHistoryItemResponse> getLoginHistory(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
+        List<LoginHistory> entries = loginHistoryRepository
+                .findTop50ByUserIdOrEmailIgnoreCaseOrderByCreatedAtDesc(user.getId(), user.getEmail());
+        if (entries == null) {
+            entries = List.of();
+        }
+        return entries.stream()
                 .map(lh -> new LoginHistoryItemResponse(
                         lh.getId(),
                         lh.getEmail(),
@@ -264,6 +300,9 @@ public class UserAccountAdminService {
         }
 
         UserRole prevRole = user.getRole();
+        if (prevRole == newRole) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vai trò mới phải khác vai trò hiện tại");
+        }
         user.setRole(newRole);
         user.setUpdatedAt(Instant.now());
         User saved = userRepository.save(user);
@@ -355,7 +394,8 @@ public class UserAccountAdminService {
     }
 
     private AdminUserResponse toResponse(User user, String temporaryPassword, boolean emailSent) {
-        Instant lastLoginAt = loginHistoryRepository.findFirstByUserIdOrderByCreatedAtDesc(user.getId())
+        Instant lastLoginAt = loginHistoryRepository
+                .findFirstByUserIdAndStatusOrderByCreatedAtDesc(user.getId(), LoginHistoryService.STATUS_SUCCESS)
                 .map(LoginHistory::getCreatedAt)
                 .orElse(null);
         return toResponse(user, temporaryPassword, emailSent, lastLoginAt);

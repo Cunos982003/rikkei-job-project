@@ -30,6 +30,13 @@ export interface AdminUserPage {
   size: number;
 }
 
+export interface AdminUserSummary {
+  totalUsers: number;
+  activeUsers: number;
+  lockedUsers: number;
+  byRole: Record<string, number>;
+}
+
 export interface LoginHistoryItem {
   id: string;
   email: string;
@@ -41,6 +48,10 @@ export interface LoginHistoryItem {
 }
 
 export const adminUsersApi = {
+  getSummary: (): Promise<ApiResponse<AdminUserSummary>> => {
+    return api.get<AdminUserSummary>("/admin/users/summary");
+  },
+
   listUsers: (params: {
     role?: AdminUserRole | "";
     status?: AdminUserStatus | "";
@@ -67,19 +78,19 @@ export const adminUsersApi = {
     fullName: string;
     role: "STAFF" | "MENTOR" | "ADMIN";
   }): Promise<ApiResponse<AdminUserItem>> => {
-    return api.post<AdminUserItem>("/admin/users", payload);
+    return api.post<AdminUserItem>("/admin/users", payload, { silentError: true });
   },
 
   lockUser: (id: string, reason: string): Promise<ApiResponse<AdminUserItem>> => {
-    return api.patch<AdminUserItem>(`/admin/users/${id}/lock`, { reason });
+    return api.patch<AdminUserItem>(`/admin/users/${id}/lock`, { reason }, { silentError: true });
   },
 
   unlockUser: (id: string): Promise<ApiResponse<AdminUserItem>> => {
-    return api.patch<AdminUserItem>(`/admin/users/${id}/unlock`);
+    return api.patch<AdminUserItem>(`/admin/users/${id}/unlock`, undefined, { silentError: true });
   },
 
   resetPassword: (id: string): Promise<ApiResponse<AdminUserItem>> => {
-    return api.post<AdminUserItem>(`/admin/users/${id}/reset-password`);
+    return api.post<AdminUserItem>(`/admin/users/${id}/reset-password`, undefined, { silentError: true });
   },
 
   changeRole: (
@@ -87,6 +98,6 @@ export const adminUsersApi = {
     role: AdminUserRole,
     reason?: string
   ): Promise<ApiResponse<AdminUserItem>> => {
-    return api.patch<AdminUserItem>(`/admin/users/${id}/role`, { role, reason });
+    return api.patch<AdminUserItem>(`/admin/users/${id}/role`, { role, reason }, { silentError: true });
   },
 };
