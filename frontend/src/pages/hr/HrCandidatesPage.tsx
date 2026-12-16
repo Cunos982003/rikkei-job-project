@@ -20,8 +20,10 @@ import { jobCandidatesApi, type JobCandidateItem } from "../../api/endpoints/job
 import { useDebounce } from "../../hooks/useDebounce";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
+import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
 import { ListErrorState } from "../../components/feedback/ListErrorState";
+import { InternshipBlock } from "../../features/profile/components/InternshipBlock";
 
 export function HrCandidatesPage() {
   const navigate = useNavigate();
@@ -30,6 +32,10 @@ export function HrCandidatesPage() {
   const [page, setPage] = useState<number>(0);
   const [pageSize] = useState<number>(20);
   const [responseTimeMs, setResponseTimeMs] = useState<number | null>(null);
+  const [previewInternship, setPreviewInternship] = useState<{
+    userId: string;
+    fullName: string;
+  } | null>(null);
 
   // NT-16: Debounce 300ms
   const debouncedKeyword = useDebounce(searchInput, 300);
@@ -420,13 +426,27 @@ export function HrCandidatesPage() {
                       ) : (
                         <span />
                       )}
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => navigate(`/hr/jobs/${effectiveJobId}/candidates`)}
-                      >
-                        Chi tiết & Mời ứng tuyển
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setPreviewInternship({
+                              userId: cand.userId,
+                              fullName: cand.fullName,
+                            })
+                          }
+                        >
+                          Thực tập IOC
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => navigate(`/hr/jobs/${effectiveJobId}/candidates`)}
+                        >
+                          Chi tiết & Mời ứng tuyển
+                        </Button>
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
@@ -466,6 +486,22 @@ export function HrCandidatesPage() {
           </div>
         </div>
       )}
+
+      <Modal
+        isOpen={previewInternship !== null}
+        onClose={() => setPreviewInternship(null)}
+        title="Thông tin thực tập IOC"
+        description={previewInternship ? `Ứng viên: ${previewInternship.fullName}` : undefined}
+        size="lg"
+      >
+        {previewInternship && (
+          <InternshipBlock
+            userId={previewInternship.userId}
+            internName={previewInternship.fullName}
+            readOnly
+          />
+        )}
+      </Modal>
     </div>
   );
 }
