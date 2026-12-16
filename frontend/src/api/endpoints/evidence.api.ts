@@ -1,8 +1,8 @@
 import { api } from "../client";
 import type { ApiResponse, PaginatedData } from "../types/api";
 
-export type EvidenceReportStatus = "OPEN" | "RESOLVED" | "REJECTED";
-export type EvidenceReportTargetType = "SKILL_EVIDENCE" | "INTERNSHIP";
+export type EvidenceReportStatus = "OPEN" | "FORWARDED_TO_MENTOR" | "RESOLVED" | "REJECTED";
+export type EvidenceReportTargetType = "SKILL_EVIDENCE";
 export type ViolationReportStatus = "OPEN" | "RESOLVED" | "DISMISSED";
 export type ViolationTargetType = "JOB_POSTING" | "COMPANY" | "USER";
 
@@ -17,8 +17,20 @@ export interface EvidenceReportItem {
   status: EvidenceReportStatus;
   resolutionNote?: string | null;
   handledBy?: string | null;
+  assignedMentorId?: string | null;
+  assignedMentorEmail?: string | null;
+  forwardedBy?: string | null;
+  forwardedAt?: string | null;
+  adminNote?: string | null;
   createdAt: string;
   resolvedAt?: string | null;
+}
+
+export interface MentorAssigneeItem {
+  id: string;
+  email: string;
+  fullName: string | null;
+  role: string | null;
 }
 
 export interface ViolationReportItem {
@@ -32,8 +44,20 @@ export interface ViolationReportItem {
   status: ViolationReportStatus;
   resolutionNote?: string | null;
   handledBy?: string | null;
+  assignedMentorId?: string | null;
+  assignedMentorEmail?: string | null;
+  forwardedBy?: string | null;
+  forwardedAt?: string | null;
+  adminNote?: string | null;
   createdAt: string;
   resolvedAt?: string | null;
+}
+
+export interface MentorAssigneeItem {
+  id: string;
+  email: string;
+  fullName: string | null;
+  role: string | null;
 }
 
 const EVIDENCE_BASE = "/api/services/evidence";
@@ -88,7 +112,6 @@ export const evidenceApi = {
       updatedScore?: number;
       updatedTitle?: string;
       verified?: boolean;
-      resyncInternship?: boolean;
     }
   ): Promise<ApiResponse<EvidenceReportItem>> => {
     return api.post<EvidenceReportItem>(
@@ -101,6 +124,64 @@ export const evidenceApi = {
   rejectEvidenceReport: async (id: string, reason: string): Promise<ApiResponse<EvidenceReportItem>> => {
     return api.post<EvidenceReportItem>(
       `/reports/${id}/reject`,
+      { reason },
+      { baseURL: EVIDENCE_BASE }
+    );
+  },
+
+  getAvailableMentors: async (q?: string): Promise<ApiResponse<MentorAssigneeItem[]>> => {
+    const clean: Record<string, string> = {};
+    if (q?.trim()) clean.q = q.trim();
+    return api.get<MentorAssigneeItem[]>("/reports/mentors", {
+      baseURL: EVIDENCE_BASE,
+      params: clean,
+    });
+  },
+
+  forwardEvidenceReport: async (
+    id: string,
+    payload: { mentorId?: string; mentorEmail?: string; adminNote: string }
+  ): Promise<ApiResponse<EvidenceReportItem>> => {
+    return api.post<EvidenceReportItem>(
+      `/reports/${id}/forward-mentor`,
+      payload,
+      { baseURL: EVIDENCE_BASE }
+    );
+  },
+
+  getMentorEvidenceReports: async (params: {
+    status?: string;
+    page?: number;
+    size?: number;
+  } = {}): Promise<ApiResponse<PaginatedData<EvidenceReportItem>>> => {
+    const clean: Record<string, string | number> = {};
+    if (params.status && params.status !== "ALL") clean.status = params.status;
+    if (typeof params.page === "number") clean.page = params.page;
+    if (typeof params.size === "number") clean.size = params.size;
+    return api.get<PaginatedData<EvidenceReportItem>>("/reports/mentor", {
+      baseURL: EVIDENCE_BASE,
+      params: clean,
+    });
+  },
+
+  mentorResolveEvidenceReport: async (
+    id: string,
+    reason: string,
+    options?: { updatedScore?: number; updatedTitle?: string; verified?: boolean }
+  ): Promise<ApiResponse<EvidenceReportItem>> => {
+    return api.post<EvidenceReportItem>(
+      `/reports/${id}/mentor-resolve`,
+      { reason, ...options },
+      { baseURL: EVIDENCE_BASE }
+    );
+  },
+
+  mentorRejectEvidenceReport: async (
+    id: string,
+    reason: string
+  ): Promise<ApiResponse<EvidenceReportItem>> => {
+    return api.post<EvidenceReportItem>(
+      `/reports/${id}/mentor-reject`,
       { reason },
       { baseURL: EVIDENCE_BASE }
     );

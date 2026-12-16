@@ -1,5 +1,6 @@
 package com.example.evidenceservice;
 
+import com.example.evidenceservice.service.AuthServiceClient;
 import com.example.evidenceservice.service.NotificationClient;
 import com.example.evidenceservice.service.ProfileServiceClient;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -15,13 +16,18 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -40,6 +46,9 @@ class EvidenceReportControllerTest {
 
     @MockitoBean
     private NotificationClient notificationClient;
+
+    @MockitoBean
+    private AuthServiceClient authServiceClient;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -125,48 +134,128 @@ class EvidenceReportControllerTest {
     }
 
     @Test
-    void iocReportLifecycle_andMyHistory_worksWithLevel2Resync() throws Exception {
+    void createEvidenceReport_rejectsUnsupportedInternshipTargetType() throws Exception {
         UUID candidateId = UUID.randomUUID();
         UUID internshipId = UUID.randomUUID();
-        UUID adminId = UUID.randomUUID();
 
-        MvcResult createResult = mockMvc.perform(post("/reports")
+        mockMvc.perform(post("/reports")
                         .header("X-User-Id", candidateId.toString())
                         .header("X-User-Role", "CANDIDATE")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "evidenceId", internshipId.toString(),
                                 "targetType", "INTERNSHIP",
-                                "targetLabel", "Đợt thực tập IOC Q2/2026 - Dự án Rikkei",
-                                "reason", "Số task nghiệm thu chưa cập nhật đủ từ lms-pm"
+                                "reason", "Số task nghiệm thu chưa cập nhật đủ"
+                        ))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void methodB_forwardToMentor_andMentorResolve_notifiesAllParties() throws Exception {
+        UUID candidateId = UUID.randomUUID();
+        UUID evidenceId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        UUID mentorId = UUID.randomUUID();
+
+        when(authServiceClient.listAdminIds()).thenReturn(List.of(adminId));
+        when(authServiceClient.findById(mentorId)).thenReturn(Optional.of(
+                new AuthServiceClient.UserSummary(mentorId, "mentor@rikkei.edu.vn", "Mentor A", "MENTOR")
+        ));
+
+        MvcResult createResult = mockMvc.perform(post("/reports")
+                        .header("X-User-Id", candidateId.toString())
+                        .header("X-User-Role", "CANDIDATE")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "evidenceId", evidenceId.toString(),
+                                "targetType", "SKILL_EVIDENCE",
+                                "targetLabel", "Java Core",
+                                "reason", "Điểm bài đánh giá bị nhập thiếu"
                         ))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.targetType").value("INTERNSHIP"))
-                .andExpect(jsonPath("$.data.status").value("OPEN"))
                 .andReturn();
 
         String reportId = objectMapper.readTree(createResult.getResponse().getContentAsString())
                 .path("data").path("id").asText();
 
-        mockMvc.perform(get("/reports/me")
-                        .header("X-User-Id", candidateId.toString())
-                        .header("X-User-Role", "CANDIDATE"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[0].id").value(reportId))
-                .andExpect(jsonPath("$.data.items[0].targetType").value("INTERNSHIP"));
-
-        mockMvc.perform(post("/reports/{id}/resolve", reportId)
+        mockMvc.perform(post("/reports/{id}/forward-mentor", reportId)
                         .header("X-User-Id", adminId.toString())
                         .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "reason", "Đã đồng bộ lại dữ liệu thực tập IOC",
-                                "resyncInternship", true
+                                "mentorId", mentorId.toString(),
+                                "adminNote", "Nhờ Mentor đối chiếu lại bài chấm"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("FORWARDED_TO_MENTOR"))
+                .andExpect(jsonPath("$.data.assignedMentorId").value(mentorId.toString()));
+
+        mockMvc.perform(get("/reports/mentor")
+                        .header("X-User-Id", mentorId.toString())
+                        .header("X-User-Role", "MENTOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].id").value(reportId));
+
+        mockMvc.perform(post("/reports/{id}/mentor-resolve", reportId)
+                        .header("X-User-Id", mentorId.toString())
+                        .header("X-User-Role", "MENTOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "reason", "Đã kiểm tra và cập nhật điểm mới",
+                                "updatedScore", 90,
+                                "verified", true
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("RESOLVED"));
 
-        verify(profileServiceClient).resyncUserInternships(candidateId);
-        verify(notificationClient).sendInAppNotification(any(), anyString(), anyString(), anyString(), anyMap());
+        verify(profileServiceClient).updateSkillEvidence(
+                eq(evidenceId), eq(mentorId), eq("Đã kiểm tra và cập nhật điểm mới"),
+                eq((short) 90), eq(null), eq(true)
+        );
+        verify(notificationClient, atLeast(4)).sendInAppNotification(any(), anyString(), anyString(), any(), anyMap());
+    }
+
+    @Test
+    void methodB_forwardToMentor_autoResolvesOriginalMentorFromEvidence() throws Exception {
+        UUID candidateId = UUID.randomUUID();
+        UUID evidenceId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        UUID originalMentorId = UUID.randomUUID();
+
+        when(authServiceClient.listAdminIds()).thenReturn(List.of(adminId));
+        when(profileServiceClient.getEvidenceMentor(evidenceId, adminId)).thenReturn(Optional.of(
+                new ProfileServiceClient.EvidenceMentorInfo(evidenceId, "MENTOR", originalMentorId)
+        ));
+        when(authServiceClient.findById(originalMentorId)).thenReturn(Optional.of(
+                new AuthServiceClient.UserSummary(originalMentorId, "mentor.old@rikkei.edu.vn", "Mentor Cu", "MENTOR")
+        ));
+
+        MvcResult createResult = mockMvc.perform(post("/reports")
+                        .header("X-User-Id", candidateId.toString())
+                        .header("X-User-Role", "CANDIDATE")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "evidenceId", evidenceId.toString(),
+                                "targetType", "SKILL_EVIDENCE",
+                                "targetLabel", "Spring Boot",
+                                "reason", "Nhờ kiểm tra lại điểm đánh giá"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        String reportId = objectMapper.readTree(createResult.getResponse().getContentAsString())
+                .path("data").path("id").asText();
+
+        mockMvc.perform(post("/reports/{id}/forward-mentor", reportId)
+                        .header("X-User-Id", adminId.toString())
+                        .header("X-User-Role", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "adminNote", "Tự động chuyển lại cho Mentor đã chấm"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("FORWARDED_TO_MENTOR"))
+                .andExpect(jsonPath("$.data.assignedMentorId").value(originalMentorId.toString()))
+                .andExpect(jsonPath("$.data.assignedMentorEmail").value("mentor.old@rikkei.edu.vn"));
     }
 }

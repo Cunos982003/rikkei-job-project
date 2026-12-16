@@ -634,6 +634,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/mentor/evaluations",
             icon: ClipboardCheck,
           },
+          {
+            title: "Khiếu nại bằng chứng",
+            description: "Kiểm tra và xử lý các yêu cầu báo sai bằng chứng do Admin chuyển giao",
+            path: "/mentor/reports",
+            icon: AlertOctagon,
+          },
         ],
       },
     ],

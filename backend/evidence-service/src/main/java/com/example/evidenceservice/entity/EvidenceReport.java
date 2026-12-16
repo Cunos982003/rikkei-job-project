@@ -50,6 +50,21 @@ public class EvidenceReport {
     @Column(name = "handled_by", columnDefinition = "uuid")
     private UUID handledBy;
 
+    @Column(name = "assigned_mentor_id", columnDefinition = "uuid")
+    private UUID assignedMentorId;
+
+    @Column(name = "assigned_mentor_email", length = 200)
+    private String assignedMentorEmail;
+
+    @Column(name = "forwarded_by", columnDefinition = "uuid")
+    private UUID forwardedBy;
+
+    @Column(name = "forwarded_at")
+    private OffsetDateTime forwardedAt;
+
+    @Column(name = "admin_note", columnDefinition = "TEXT")
+    private String adminNote;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
