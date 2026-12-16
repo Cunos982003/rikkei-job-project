@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, type SetStateAction } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -110,7 +110,14 @@ function getDefaultDeadline(): string {
 export function HrJobFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const isEditing = Boolean(id);
+  const initialTypeParam = searchParams.get("type");
+  const initialJobType: "FULLTIME" | "PARTTIME" | "INTERNSHIP" =
+    !isEditing && (initialTypeParam === "INTERNSHIP" || initialTypeParam === "PARTTIME")
+      ? initialTypeParam
+      : "FULLTIME";
+  const initialBatchParam = !isEditing ? searchParams.get("preferredBatch") || "" : "";
 
   const [activeStep, setActiveStep] = useState<1 | 2>(1);
   const [createdJobId, setCreatedJobId] = useState<string | null>(null);
@@ -134,8 +141,8 @@ export function HrJobFormPage() {
     defaultValues: {
       title: "",
       position: "",
-      level: "JUNIOR",
-      type: "FULLTIME",
+      level: initialJobType === "INTERNSHIP" ? "INTERN" : "JUNIOR",
+      type: initialJobType,
       quantity: 1,
       city: "Hà Nội",
       address: "",
@@ -146,7 +153,7 @@ export function HrJobFormPage() {
       description: "",
       requirements: "",
       benefits: "",
-      preferredBatch: "",
+      preferredBatch: initialBatchParam,
       durationWeeks: undefined,
     },
   });
