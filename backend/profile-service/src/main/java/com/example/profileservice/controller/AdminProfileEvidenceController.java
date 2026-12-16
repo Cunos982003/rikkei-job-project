@@ -3,10 +3,6 @@ package com.example.profileservice.controller;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.repository.CandidateProfileRepository;
-import com.example.profileservice.repository.EvaluationRepository;
-import com.example.profileservice.repository.SkillEvidenceRepository;
-import com.example.profileservice.service.AdminChangeLogService;
-import com.example.profileservice.service.SkillRecomputeService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
@@ -26,20 +22,6 @@ import java.util.UUID;
 public class AdminProfileEvidenceController {
 
     private final CandidateProfileRepository candidateProfileRepository;
-    private final SkillEvidenceRepository skillEvidenceRepository;
-    private final AdminChangeLogService changeLogService;
-    private SkillRecomputeService skillRecomputeService;
-    private EvaluationRepository evaluationRepository;
-
-    @Autowired(required = false)
-    public void setSkillRecomputeService(SkillRecomputeService skillRecomputeService) {
-        this.skillRecomputeService = skillRecomputeService;
-    }
-
-    @Autowired(required = false)
-    public void setEvaluationRepository(EvaluationRepository evaluationRepository) {
-        this.evaluationRepository = evaluationRepository;
-    }
 
     // ========== PROFILE UPDATE ==========
 
@@ -119,100 +101,7 @@ public class AdminProfileEvidenceController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật hồ sơ thành công", saved));
     }
 
-    // ========== EVIDENCE UPDATE ==========
-
-    public record EvidenceUpdateRequest(
-            @NotBlank String reason,
-            Short score,
-            String title,
-            Boolean verified
-    ) {}
-
-    @PutMapping("/evidences/{evidenceId}")
-    @Transactional
-    public ResponseEntity<ApiResponse<SkillEvidence>> updateEvidence(
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestHeader(value = "X-User-Role", required = false) String role,
-            @PathVariable UUID evidenceId,
-            @Valid @RequestBody EvidenceUpdateRequest request) {
-
-        requireAdmin(adminId, role);
-
-        SkillEvidence evidence = skillEvidenceRepository.findByIdWithSkill(evidenceId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy bằng chứng"));
-
-        validateReason(request.reason);
-
-        StringBuilder oldValues = new StringBuilder();
-        StringBuilder newValues = new StringBuilder();
-
-        if (request.score != null && !request.score.equals(evidence.getScore())) {
-            if (request.score < 0 || request.score > 100) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Điểm phải nằm trong khoảng 0-100");
-            }
-            appendChange(oldValues, newValues, "score", evidence.getScore(), request.score);
-            evidence.setScore(request.score);
-        }
-        if (request.title != null && !request.title.equals(evidence.getTitle())) {
-            appendChange(oldValues, newValues, "title", evidence.getTitle(), request.title);
-            evidence.setTitle(request.title);
-        }
-        if (request.verified != null && !request.verified.equals(evidence.isVerified())) {
-            appendChange(oldValues, newValues, "verified", evidence.isVerified(), request.verified);
-            evidence.setVerified(request.verified);
-        }
-
-        if (oldValues.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Không có thay đổi nào");
-        }
-
-        SkillEvidence saved = skillEvidenceRepository.save(evidence);
-
-        changeLogService.logChangeWithReason("EVIDENCE", evidenceId, "update",
-                oldValues.toString(), newValues.toString(), request.reason, adminId);
-
-        if (skillRecomputeService != null && (request.score != null || request.verified != null)) {
-            skillRecomputeService.recomputeSkills(saved.getUserId(), List.of());
-        }
-
-        return ResponseEntity.ok(ApiResponse.success("Cập nhật bằng chứng thành công", saved));
-    }
-
     // ========== HELPERS ==========
-
-    public record EvidenceMentorInfo(UUID evidenceId, String source, UUID mentorId) {}
-
-    @GetMapping("/evidences/{evidenceId}/mentor")
-    @Transactional(readOnly = true)
-    public ResponseEntity<ApiResponse<EvidenceMentorInfo>> getEvidenceMentor(
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestHeader(value = "X-User-Role", required = false) String role,
-            @PathVariable UUID evidenceId) {
-        requireAdmin(adminId, role);
-
-        SkillEvidence evidence = skillEvidenceRepository.findById(evidenceId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy bằng chứng kỹ năng"));
-
-        UUID mentorId = null;
-        if ("MENTOR".equalsIgnoreCase(evidence.getSource())
-                && evidence.getSourceRef() != null
-                && !evidence.getSourceRef().isBlank()
-                && evaluationRepository != null) {
-            try {
-                UUID evaluationId = UUID.fromString(evidence.getSourceRef().trim());
-                mentorId = evaluationRepository.findById(evaluationId)
-                        .map(ev -> ev.getMentorId())
-                        .orElse(null);
-            } catch (IllegalArgumentException ignored) {
-                mentorId = null;
-            }
-        }
-
-        return ResponseEntity.ok(ApiResponse.success(
-                "OK",
-                new EvidenceMentorInfo(evidence.getId(), evidence.getSource(), mentorId)
-        ));
-    }
 
     private void requireAdmin(UUID adminId, String role) {
         if (adminId == null) {

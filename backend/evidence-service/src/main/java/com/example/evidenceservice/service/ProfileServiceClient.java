@@ -83,7 +83,7 @@ public class ProfileServiceClient {
             return Optional.empty();
         }
         try {
-            var spec = restClient.get()
+            var spec = assessmentRestClient.get()
                     .uri("/api/v1/admin/evidences/{evidenceId}/mentor", evidenceId)
                     .accept(MediaType.APPLICATION_JSON)
                     .header("X-User-Id", adminId.toString())

@@ -2,6 +2,7 @@ package com.example.assessmentservice.controller;
 
 import com.example.assessmentservice.common.ApiResponse;
 import com.example.assessmentservice.entity.SkillEvidence;
+import com.example.assessmentservice.repository.EvaluationRepository;
 import com.example.assessmentservice.repository.SkillEvidenceRepository;
 import com.example.assessmentservice.service.AdminChangeLogService;
 import com.example.assessmentservice.service.SkillRecomputeService;
@@ -26,10 +27,16 @@ public class AdminProfileEvidenceController {
     private final SkillEvidenceRepository skillEvidenceRepository;
     private final AdminChangeLogService changeLogService;
     private SkillRecomputeService skillRecomputeService;
+    private EvaluationRepository evaluationRepository;
 
     @Autowired(required = false)
     public void setSkillRecomputeService(SkillRecomputeService skillRecomputeService) {
         this.skillRecomputeService = skillRecomputeService;
+    }
+
+    @Autowired(required = false)
+    public void setEvaluationRepository(EvaluationRepository evaluationRepository) {
+        this.evaluationRepository = evaluationRepository;
     }
 
     public record EvidenceUpdateRequest(
@@ -87,6 +94,40 @@ public class AdminProfileEvidenceController {
         }
 
         return ResponseEntity.ok(ApiResponse.success("Cập nhật bằng chứng thành công", saved));
+    }
+
+    public record EvidenceMentorInfo(UUID evidenceId, String source, UUID mentorId) {}
+
+    @GetMapping("/evidences/{evidenceId}/mentor")
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<EvidenceMentorInfo>> getEvidenceMentor(
+            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @PathVariable UUID evidenceId) {
+        requireAdmin(adminId, role);
+
+        SkillEvidence evidence = skillEvidenceRepository.findById(evidenceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy bằng chứng kỹ năng"));
+
+        UUID mentorId = null;
+        if ("MENTOR".equalsIgnoreCase(evidence.getSource())
+                && evidence.getSourceRef() != null
+                && !evidence.getSourceRef().isBlank()
+                && evaluationRepository != null) {
+            try {
+                UUID evaluationId = UUID.fromString(evidence.getSourceRef().trim());
+                mentorId = evaluationRepository.findById(evaluationId)
+                        .map(ev -> ev.getMentorId())
+                        .orElse(null);
+            } catch (IllegalArgumentException ignored) {
+                mentorId = null;
+            }
+        }
+
+        return ResponseEntity.ok(ApiResponse.success(
+                "OK",
+                new EvidenceMentorInfo(evidence.getId(), evidence.getSource(), mentorId)
+        ));
     }
 
     private void requireAdmin(UUID adminId, String role) {
