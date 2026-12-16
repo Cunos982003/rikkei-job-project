@@ -8,6 +8,7 @@ import com.example.assessmentservice.entity.SkillEvidence;
 import com.example.assessmentservice.entity.SkillMapping;
 import com.example.assessmentservice.entity.SkillScore;
 import com.example.assessmentservice.entity.SkillScoreId;
+import com.example.assessmentservice.metrics.AssessmentMetrics;
 import com.example.assessmentservice.repository.SkillEvidenceRepository;
 import com.example.assessmentservice.repository.SkillMappingRepository;
 import com.example.assessmentservice.repository.SkillRepository;
@@ -36,6 +37,7 @@ public class SkillRecomputeService {
     private final EvidenceDecayCalculator decayCalculator;
     private JobMatchStaleClient jobMatchStaleClient;
     private CompositeScoreService compositeScoreService;
+    private AssessmentMetrics assessmentMetrics;
 
     @Autowired(required = false)
     public void setJobMatchStaleClient(JobMatchStaleClient jobMatchStaleClient) {
@@ -45,6 +47,11 @@ public class SkillRecomputeService {
     @Autowired(required = false)
     public void setCompositeScoreService(CompositeScoreService compositeScoreService) {
         this.compositeScoreService = compositeScoreService;
+    }
+
+    @Autowired(required = false)
+    public void setAssessmentMetrics(AssessmentMetrics assessmentMetrics) {
+        this.assessmentMetrics = assessmentMetrics;
     }
 
     public SkillRecomputeService(
@@ -65,6 +72,15 @@ public class SkillRecomputeService {
     }
 
     public void recomputeSkills(UserId userId, List<ExternalRecordDto> externalRecords) {
+        if (assessmentMetrics != null) {
+            assessmentMetrics.recordVoid(AssessmentMetrics.OperationType.SKILL_RECOMPUTE,
+                    () -> doRecomputeSkills(userId, externalRecords));
+        } else {
+            doRecomputeSkills(userId, externalRecords);
+        }
+    }
+
+    private void doRecomputeSkills(UserId userId, List<ExternalRecordDto> externalRecords) {
         // For each external record, find mappings and create evidences
         if (externalRecords != null) {
             for (ExternalRecordDto record : externalRecords) {
