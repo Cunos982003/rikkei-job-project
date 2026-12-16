@@ -1,8 +1,10 @@
 package com.example.auditservice.service;
 
+import com.example.auditservice.client.AuthUserClient;
 import com.example.auditservice.common.PageData;
 import com.example.auditservice.dto.AuditEventRequest;
 import com.example.auditservice.dto.AuditLogResponse;
+import com.example.auditservice.dto.AuditLogSummaryResponse;
 import com.example.auditservice.entity.AuditLog;
 import com.example.auditservice.metrics.AuditMetricsService;
 import com.example.auditservice.repository.AuditLogRepository;
@@ -12,6 +14,7 @@ import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -38,11 +41,23 @@ public class AuditLogService {
     private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private AuditMetricsService auditMetricsService;
+    private AuthUserClient authUserClient;
+    private String internalServiceToken = "";
     private Clock clock = Clock.systemUTC();
 
     @Autowired(required = false)
     public void setAuditMetricsService(AuditMetricsService auditMetricsService) {
         this.auditMetricsService = auditMetricsService;
+    }
+
+    @Autowired(required = false)
+    public void setAuthUserClient(AuthUserClient authUserClient) {
+        this.authUserClient = authUserClient;
+    }
+
+    @Value("${app.internal.service-token:}")
+    public void setInternalServiceToken(String internalServiceToken) {
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken : "";
     }
 
     public void setClock(Clock clock) {
@@ -104,6 +119,16 @@ public class AuditLogService {
     }
 
     @Transactional(readOnly = true)
+    public AuditLogSummaryResponse getSummary() {
+        long total = auditLogRepository.count();
+        OffsetDateTime last24hCutoff = OffsetDateTime.now(clock).minusHours(24);
+        long last24Hours = auditLogRepository.countByCreatedAtGreaterThanEqual(last24hCutoff);
+        long adminAndStaff = auditLogRepository.countByActorTypeIn(List.of("ADMIN", "STAFF"));
+        long system = auditLogRepository.countByActorType("SYSTEM");
+        return new AuditLogSummaryResponse(total, last24Hours, adminAndStaff, system);
+    }
+
+    @Transactional(readOnly = true)
     public PageData<AuditLogResponse> searchLogs(
             String actorType,
             UUID actorId,
@@ -117,12 +142,32 @@ public class AuditLogService {
             int page,
             int size
     ) {
+        return searchLogs(actorType, actorId, action, targetType, targetId, traceId, keyword, from, to, page, size, null);
+    }
+
+    @Transactional(readOnly = true)
+    public PageData<AuditLogResponse> searchLogs(
+            String actorType,
+            UUID actorId,
+            String action,
+            String targetType,
+            UUID targetId,
+            String traceId,
+            String keyword,
+            OffsetDateTime from,
+            OffsetDateTime to,
+            int page,
+            int size,
+            String authorizationHeader
+    ) {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
 
         Specification<AuditLog> spec = buildSpec(actorType, actorId, action, targetType, targetId, traceId, keyword, from, to);
-        Page<AuditLogResponse> mapped = auditLogRepository.findAll(spec, pageable).map(this::toResponse);
+        Page<AuditLog> rawPage = auditLogRepository.findAll(spec, pageable);
+        Map<UUID, AuthUserClient.AuthUserSummary> actorMap = resolveActors(rawPage.getContent(), authorizationHeader);
+        Page<AuditLogResponse> mapped = rawPage.map(entity -> toResponse(entity, actorMap.get(entity.getActorId())));
         return PageData.from(mapped);
     }
 
@@ -138,15 +183,33 @@ public class AuditLogService {
             OffsetDateTime from,
             OffsetDateTime to
     ) {
+        return exportLogs(actorType, actorId, action, targetType, targetId, traceId, keyword, from, to, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AuditLogResponse> exportLogs(
+            String actorType,
+            UUID actorId,
+            String action,
+            String targetType,
+            UUID targetId,
+            String traceId,
+            String keyword,
+            OffsetDateTime from,
+            OffsetDateTime to,
+            String authorizationHeader
+    ) {
         Pageable pageable = PageRequest.of(0, MAX_EXPORT_SIZE, Sort.by(Sort.Direction.DESC, "createdAt"));
         Specification<AuditLog> spec = buildSpec(actorType, actorId, action, targetType, targetId, traceId, keyword, from, to);
-        return auditLogRepository.findAll(spec, pageable).map(this::toResponse).getContent();
+        List<AuditLog> raw = auditLogRepository.findAll(spec, pageable).getContent();
+        Map<UUID, AuthUserClient.AuthUserSummary> actorMap = resolveActors(raw, authorizationHeader);
+        return raw.stream().map(entity -> toResponse(entity, actorMap.get(entity.getActorId()))).toList();
     }
 
     public byte[] exportCsvBytes(List<AuditLogResponse> logs) {
         StringBuilder sb = new StringBuilder();
         sb.append('\uFEFF');
-        sb.append("id,createdAt,actorType,actorId,action,targetType,targetId,sourceService,traceId,detail\n");
+        sb.append("id,createdAt,actorType,actorId,actorName,actorEmail,action,targetType,targetId,sourceService,traceId,detail\n");
         for (AuditLogResponse item : logs) {
             String detailStr = "";
             if (item.detail() != null && !item.detail().isEmpty()) {
@@ -160,6 +223,8 @@ public class AuditLogService {
                     .append(',').append(csvCell(item.createdAt()))
                     .append(',').append(csvCell(item.actorType()))
                     .append(',').append(csvCell(item.actorId()))
+                    .append(',').append(csvCell(item.actorName()))
+                    .append(',').append(csvCell(item.actorEmail()))
                     .append(',').append(csvCell(item.action()))
                     .append(',').append(csvCell(item.targetType()))
                     .append(',').append(csvCell(item.targetId()))
@@ -228,7 +293,39 @@ public class AuditLogService {
         };
     }
 
+    private Map<UUID, AuthUserClient.AuthUserSummary> resolveActors(List<AuditLog> logs, String authorizationHeader) {
+        if (authUserClient == null || logs == null || logs.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> actorIds = logs.stream()
+                .map(AuditLog::getActorId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (actorIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, AuthUserClient.AuthUserSummary> map = new HashMap<>();
+        actorIds.parallelStream().forEach(id -> {
+            try {
+                AuthUserClient.AuthUserSummary summary = authUserClient.getUserById(id, internalServiceToken, authorizationHeader);
+                if (summary != null) {
+                    synchronized (map) {
+                        map.put(id, summary);
+                    }
+                }
+            } catch (Exception ex) {
+                log.debug("Could not resolve actor info for actorId={}: {}", id, ex.getMessage());
+            }
+        });
+        return map;
+    }
+
     private AuditLogResponse toResponse(AuditLog entity) {
+        return toResponse(entity, null);
+    }
+
+    private AuditLogResponse toResponse(AuditLog entity, AuthUserClient.AuthUserSummary actorSummary) {
         Map<String, Object> detailMap = null;
         if (entity.getDetail() != null && !entity.getDetail().isBlank()) {
             try {
@@ -242,10 +339,21 @@ public class AuditLogService {
         String traceId = detailMap != null && detailMap.get("traceId") != null
                 ? String.valueOf(detailMap.get("traceId")) : null;
 
+        String actorName = null;
+        String actorEmail = null;
+        if (actorSummary != null) {
+            actorName = (actorSummary.fullName() != null && !actorSummary.fullName().isBlank())
+                    ? actorSummary.fullName().trim()
+                    : actorSummary.email();
+            actorEmail = actorSummary.email();
+        }
+
         return new AuditLogResponse(
                 entity.getId(),
                 entity.getActorType(),
                 entity.getActorId(),
+                actorName,
+                actorEmail,
                 entity.getAction(),
                 entity.getTargetType(),
                 entity.getTargetId(),
