@@ -24,6 +24,8 @@ spring:
 app:
   internal:
     service-token: ${INTERNAL_SERVICE_TOKEN:rikkei-internal-dev-token}
+  auth:
+    base-url: ${AUTH_SERVICE_URL:http://localhost:8081}
 
 # management:
 #   endpoints:

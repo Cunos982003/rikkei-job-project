@@ -7,6 +7,8 @@ export interface AuditLogItem {
   id: string;
   actorType: AuditActorType | string;
   actorId?: string | null;
+  actorName?: string | null;
+  actorEmail?: string | null;
   action: string;
   targetType: string;
   targetId?: string | null;
@@ -14,6 +16,13 @@ export interface AuditLogItem {
   traceId?: string | null;
   detail?: Record<string, unknown> | null;
   createdAt: string;
+}
+
+export interface AuditLogSummary {
+  totalLogs: number;
+  last24Hours: number;
+  adminAndStaffActions: number;
+  systemActions: number;
 }
 
 export interface AuditLogsQuery {
@@ -50,6 +59,12 @@ function buildCleanParams(query: AuditLogsQuery): Record<string, string | number
 }
 
 export const auditApi = {
+  getSummary: async (): Promise<ApiResponse<AuditLogSummary>> => {
+    return api.get<AuditLogSummary>("/logs/summary", {
+      baseURL: AUDIT_BASE,
+    });
+  },
+
   getLogs: async (query: AuditLogsQuery = {}): Promise<ApiResponse<PaginatedData<AuditLogItem>>> => {
     return api.get<PaginatedData<AuditLogItem>>("/logs", {
       baseURL: AUDIT_BASE,
