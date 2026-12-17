@@ -957,7 +957,7 @@ public class InterviewScheduleService {
                     HttpStatus.CONFLICT,
                     "Khung giờ bị trùng với lịch phỏng vấn khác của ứng viên ("
                             + conflict.getRound().getName() + ": "
-                            + conflict.getSlot().getStartAt() + " - " + conflict.getSlot().getEndAt() + ")",
+                            + formatConflictWindow(conflict.getSlot().getStartAt(), conflict.getSlot().getEndAt()) + ")",
                     "CANDIDATE_SCHEDULE_CONFLICT");
         }
 
@@ -974,11 +974,32 @@ public class InterviewScheduleService {
                             "Người phỏng vấn (" + round.getInterviewerEmail().trim()
                                     + ") đã có lịch phỏng vấn trùng khung giờ ở công ty khác ("
                                     + conflict.getRound().getName() + ": "
-                                    + conflict.getSlot().getStartAt() + " - " + conflict.getSlot().getEndAt() + ")",
+                                    + formatConflictWindow(conflict.getSlot().getStartAt(), conflict.getSlot().getEndAt()) + ")",
                             "INTERVIEWER_SCHEDULE_CONFLICT");
                 }
             }
         }
+    }
+
+    private String formatConflictWindow(Instant startAt, Instant endAt) {
+        if (startAt == null && endAt == null) {
+            return "";
+        }
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.format.DateTimeFormatter dateTimeFmt =
+                java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+        java.time.format.DateTimeFormatter timeFmt =
+                java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+        if (startAt != null && endAt != null) {
+            java.time.ZonedDateTime startVn = startAt.atZone(vnZone);
+            java.time.ZonedDateTime endVn = endAt.atZone(vnZone);
+            if (startVn.toLocalDate().equals(endVn.toLocalDate())) {
+                return startVn.format(dateTimeFmt) + " - " + endVn.format(timeFmt) + " (GMT+7)";
+            }
+            return startVn.format(dateTimeFmt) + " - " + endVn.format(dateTimeFmt) + " (GMT+7)";
+        }
+        Instant only = startAt != null ? startAt : endAt;
+        return only.atZone(vnZone).format(dateTimeFmt) + " (GMT+7)";
     }
 
     private List<String> resolveHrRecipients(InterviewRound round, Recruitment recruitment, String authorization, String userId, String userRole) {

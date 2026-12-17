@@ -18,6 +18,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import com.example.recruitment_service.entity.InterviewSchedule;
+import com.example.recruitment_service.enums.InterviewScheduleStatus;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,6 +55,22 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
         if (scheduleId == null || userId == null || !StringUtils.hasText(roleInRoom)) {
             closeQuietly(session, CloseStatus.POLICY_VIOLATION);
             return;
+        }
+
+        if (scheduleRepository != null) {
+            InterviewSchedule schedule = scheduleRepository.findById(scheduleId).orElse(null);
+            if (schedule != null && (schedule.getStatus() == InterviewScheduleStatus.DONE
+                    || schedule.getStatus() == InterviewScheduleStatus.CANCELLED)) {
+                sendToSession(session, Map.of(
+                        "type", "ROOM_ENDED",
+                        "endedBy", "system"));
+                try {
+                    session.close(new CloseStatus(4008, "Buổi phỏng vấn đã kết thúc"));
+                } catch (IOException ignored) {
+                    // ignore
+                }
+                return;
+            }
         }
 
         RoomState room = rooms.computeIfAbsent(scheduleId, this::hydrateRoomState);
@@ -437,6 +454,10 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
     }
 
     private void persistRoomState(UUID scheduleId, RoomState room) {
+        persistRoomState(scheduleId, room, false);
+    }
+
+    private void persistRoomState(UUID scheduleId, RoomState room, boolean markDone) {
         if (scheduleRepository == null) {
             return;
         }
@@ -452,6 +473,9 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
             scheduleRepository.findById(scheduleId).ifPresent(schedule -> {
                 schedule.setAdmittedUserIds(serialized);
                 schedule.setRecordingActive(recActive);
+                if (markDone && schedule.getStatus() != InterviewScheduleStatus.CANCELLED) {
+                    schedule.setStatus(InterviewScheduleStatus.DONE);
+                }
                 scheduleRepository.save(schedule);
             });
         } catch (Exception ex) {
@@ -460,14 +484,34 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
     }
 
     private void handleMediaState(RoomState room, ParticipantSession sender, Map<String, Object> payload) {
-        if (payload.containsKey("micOn")) {
-            sender.micOn = Boolean.TRUE.equals(payload.get("micOn"));
+        boolean rejectedScreenShare = false;
+        synchronized (room) {
+            if (payload.containsKey("micOn")) {
+                sender.micOn = Boolean.TRUE.equals(payload.get("micOn"));
+            }
+            if (payload.containsKey("camOn")) {
+                sender.camOn = Boolean.TRUE.equals(payload.get("camOn"));
+            }
+            if (payload.containsKey("screenSharing")) {
+                boolean wantsScreenShare = Boolean.TRUE.equals(payload.get("screenSharing"));
+                if (wantsScreenShare) {
+                    boolean anotherSharing = room.admittedParticipants.values().stream()
+                            .anyMatch(p -> !p.peerId.equals(sender.peerId) && p.screenSharing);
+                    if (anotherSharing) {
+                        sender.screenSharing = false;
+                        rejectedScreenShare = true;
+                    } else {
+                        sender.screenSharing = true;
+                    }
+                } else {
+                    sender.screenSharing = false;
+                }
+            }
         }
-        if (payload.containsKey("camOn")) {
-            sender.camOn = Boolean.TRUE.equals(payload.get("camOn"));
-        }
-        if (payload.containsKey("screenSharing")) {
-            sender.screenSharing = Boolean.TRUE.equals(payload.get("screenSharing"));
+        if (rejectedScreenShare) {
+            sendToSession(sender.session, Map.of(
+                    "type", "SCREEN_SHARE_REJECTED",
+                    "message", "Đang có người khác chia sẻ màn hình. Chỉ một người có thể chia sẻ cùng lúc."));
         }
         if (room.isAdmitted(sender.peerId)) {
             broadcastToAdmittedExcluding(room, sender.peerId, Map.of(
@@ -517,7 +561,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
             room.recordingActive = false;
             rooms.remove(scheduleId, room);
         }
-        persistRoomState(scheduleId, room);
+        persistRoomState(scheduleId, room, true);
 
         Map<String, Object> endedEvent = Map.of(
                 "type", "ROOM_ENDED",

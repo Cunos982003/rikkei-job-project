@@ -14,6 +14,9 @@ public interface NotificationClient {
             Map<String, Object> metadata) {
         // optional no-op for legacy test doubles
     }
-}
 
+    default void sendJobPendingNotification(UUID recipientId, UUID jobId, String companyName, String jobTitle) {
+        // optional no-op for legacy test doubles
+    }
+}
 

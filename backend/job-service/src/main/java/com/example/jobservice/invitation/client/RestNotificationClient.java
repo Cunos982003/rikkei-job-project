@@ -34,22 +34,19 @@ public class RestNotificationClient implements NotificationClient {
  }
 
  @Override
- public void sendJobInvitation(UUID candidateId, UUID invitationId, UUID jobId, String companyName, String jobTitle){
-  try{
-   Map<String,Object> req=new LinkedHashMap<>();
-   req.put("userId",candidateId.toString());
-   req.put("type","SYSTEM_ANNOUNCEMENT");
-   req.put("title","Lời mời ứng tuyển");
-   req.put("body","Công ty "+companyName+" đã mời bạn ứng tuyển vị trí "+jobTitle);
-   req.put("actionUrl","/candidate/invitations");
-   req.put("metadata",mapper.writeValueAsString(Map.of("kind","JOB_INVITATION","invitationId",invitationId.toString(),"jobId",jobId.toString())));
-   var spec = rest.post().uri("/api/v1/notifications/internal/send");
-   if (!internalServiceToken.isBlank()) {
-    spec.header("X-Internal-Service-Token", internalServiceToken);
-   }
-   spec.body(req).retrieve().toBodilessEntity();
-  }catch(Exception e){
-   log.warn("Gửi thông báo lời mời thất bại, nhưng lời mời vẫn được tạo: invitationId={}, error={}",invitationId,e.getMessage());
+ public void sendJobInvitation(UUID candidateId, UUID invitationId, UUID jobId, String companyName, String jobTitle) {
+  if (candidateId == null) return;
+  try {
+   Map<String, Object> req = new LinkedHashMap<>();
+   req.put("userId", candidateId.toString());
+   req.put("type", "SYSTEM_ANNOUNCEMENT");
+   req.put("title", "Lời mời ứng tuyển");
+   req.put("body", "Công ty " + companyName + " đã mời bạn ứng tuyển vị trí " + jobTitle);
+   req.put("actionUrl", "/candidate/invitations");
+   req.put("metadata", mapper.writeValueAsString(Map.of("kind", "JOB_INVITATION", "invitationId", invitationId.toString(), "jobId", jobId.toString())));
+   postInternalNotification(req);
+  } catch (Exception e) {
+   log.warn("Gửi thông báo lời mời thất bại, nhưng lời mời vẫn được tạo: invitationId={}, error={}", invitationId, e.getMessage());
   }
  }
 
@@ -68,14 +65,35 @@ public class RestNotificationClient implements NotificationClient {
    if (metadata != null && !metadata.isEmpty()) {
     req.put("metadata", mapper.writeValueAsString(metadata));
    }
-   var spec = rest.post().uri("/api/v1/notifications/internal/send");
-   if (!internalServiceToken.isBlank()) {
-    spec.header("X-Internal-Service-Token", internalServiceToken);
-   }
-   spec.body(req).retrieve().toBodilessEntity();
+   postInternalNotification(req);
   } catch (Exception e) {
    log.warn("Gửi thông báo hệ thống thất bại cho userId={}: {}", userId, e.getMessage());
   }
+ }
+
+ @Override
+ public void sendJobPendingNotification(UUID recipientId, UUID jobId, String companyName, String jobTitle) {
+  if (recipientId == null || jobId == null) return;
+  try {
+   Map<String, Object> req = new LinkedHashMap<>();
+   req.put("userId", recipientId.toString());
+   req.put("type", "SYSTEM_ANNOUNCEMENT");
+   req.put("title", "Có tin tuyển dụng mới chờ duyệt");
+   req.put("body", "Doanh nghiệp " + companyName + " vừa gửi duyệt tin tuyển dụng: " + jobTitle);
+   req.put("actionUrl", "/staff/jobs");
+   req.put("metadata", mapper.writeValueAsString(Map.of("kind", "JOB_PENDING_REVIEW", "jobId", jobId.toString())));
+   postInternalNotification(req);
+  } catch (Exception e) {
+   log.warn("Gửi thông báo duyệt JD thất bại: recipientId={}, jobId={}, error={}", recipientId, jobId, e.getMessage());
+  }
+ }
+
+ private void postInternalNotification(Map<String, Object> req) {
+  var spec = rest.post().uri("/api/v1/notifications/internal/send");
+  if (!internalServiceToken.isBlank()) {
+   spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+  }
+  spec.body(req).retrieve().toBodilessEntity();
  }
 }
 

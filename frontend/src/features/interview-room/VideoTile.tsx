@@ -11,6 +11,7 @@ interface VideoTileProps {
   muted?: boolean;
   mirrored?: boolean;
   isPinned?: boolean;
+  isSpeaking?: boolean;
   onTogglePin?: () => void;
   className?: string;
 }
@@ -25,6 +26,7 @@ export function VideoTile({
   muted = false,
   mirrored = false,
   isPinned = false,
+  isSpeaking = false,
   onTogglePin,
   className = "",
 }: VideoTileProps) {
@@ -45,7 +47,9 @@ export function VideoTile({
 
   return (
     <div
-      className={`group relative overflow-hidden rounded-2xl border border-white/10 bg-[#18191e] flex items-center justify-center ${className}`}
+      className={`group relative overflow-hidden rounded-2xl border bg-[#18191e] flex items-center justify-center transition-shadow ${
+        isSpeaking ? "border-emerald-400/70 ring-2 ring-emerald-400/70" : "border-white/10"
+      } ${className}`}
     >
       <video
         ref={videoRef}

@@ -1,6 +1,7 @@
 package com.example.jobservice.auth.client;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -27,6 +28,10 @@ public interface AuthClient {
 
     default AuthUserSummary getUserById(UUID userId) {
         return null;
+    }
+
+    default List<UUID> listReviewerUserIds() {
+        return Collections.emptyList();
     }
 }
 

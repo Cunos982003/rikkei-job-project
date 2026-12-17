@@ -8,6 +8,7 @@ import com.example.jobservice.company.domain.CompanyRepository;
 import com.example.jobservice.company.domain.CompanyStatus;
 import com.example.jobservice.internalproposal.client.InternalIocSyncClient;
 import com.example.jobservice.internalproposal.service.InternalProposalService;
+import com.example.jobservice.invitation.client.NotificationClient;
 import com.example.jobservice.job.catalog.CatalogSkill;
 import com.example.jobservice.job.catalog.SkillCatalogClient;
 import com.example.jobservice.job.domain.*;
@@ -47,6 +48,7 @@ class PrivateJdAndProposalServiceTest {
     @Mock private JobEnrolledCandidateRepository enrolledRepository;
     @Mock private InternalProposalService internalProposalService;
     @Mock private InternalIocSyncClient internalIocSyncClient;
+    @Mock private NotificationClient notificationClient;
 
     private JobService jobService;
     private final UUID companyId = UUID.randomUUID();
@@ -63,6 +65,7 @@ class PrivateJdAndProposalServiceTest {
         jobService.setEnrolledCandidateRepository(enrolledRepository);
         jobService.setInternalProposalService(internalProposalService);
         jobService.setInternalIocSyncClient(internalIocSyncClient);
+        jobService.setNotificationClient(notificationClient);
         jobService.setPrivateRequireStaffApproval(false);
     }
 
@@ -175,5 +178,81 @@ class PrivateJdAndProposalServiceTest {
 
         UserPrincipal mentor = new UserPrincipal(mentorId, "mentor1@rikkeijobs.test", "Mentor", "MENTOR", null, false, null);
         assertEquals(jobId, jobService.getJob(jobId, mentor).id());
+    }
+
+    @Test
+    void submitJob_publicNotifiesReviewers_privateActivatesWithoutReviewerNotification() {
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+        company.setStatus(CompanyStatus.ACTIVE);
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+
+        UUID publicJobId = UUID.randomUUID();
+        Job publicJob = new Job();
+        publicJob.setId(publicJobId);
+        publicJob.setCompanyId(companyId);
+        publicJob.setTitle("Java Backend Developer");
+        publicJob.setPosition("Backend");
+        publicJob.setLevel(JobLevel.JUNIOR);
+        publicJob.setType(JobType.FULLTIME);
+        publicJob.setVisibility(JobVisibility.PUBLIC);
+        publicJob.setStatus(JobStatus.DRAFT);
+        publicJob.setDeadline(LocalDate.of(2027, 1, 30));
+
+        JobSkill reqSkill = new JobSkill();
+        reqSkill.setJobId(publicJobId);
+        reqSkill.setSkillId("JAVA");
+        reqSkill.setSkillCode("JAVA");
+        reqSkill.setSkillName("Java");
+        reqSkill.setRequired(true);
+        reqSkill.setMinScore(70);
+
+        UUID reviewerId = UUID.randomUUID();
+        when(jobRepository.findByIdAndCompanyId(publicJobId, companyId)).thenReturn(Optional.of(publicJob));
+        when(jobSkillRepository.findByJobId(publicJobId)).thenReturn(List.of(reqSkill));
+        when(jobRepository.save(any(Job.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(authClient.listReviewerUserIds()).thenReturn(List.of(reviewerId));
+        when(enrolledRepository.findByJobIdAndStatusOrderByEnrolledAtAsc(publicJobId, JobEnrolledCandidate.STATUS_ACTIVE))
+                .thenReturn(List.of());
+
+        UserPrincipal hr = new UserPrincipal(hrId, "hr@rikkei.test", "HR", "HR", companyId, false, null);
+        JobResponse publicRes = jobService.submitJob(publicJobId, hr);
+        assertEquals(JobStatus.PENDING, publicRes.status());
+        verify(notificationClient, timeout(2000)).sendJobPendingNotification(reviewerId, publicJobId, "Rikkeisoft", "Java Backend Developer");
+
+        UUID privateJobId = UUID.randomUUID();
+        Job privateJob = new Job();
+        privateJob.setId(privateJobId);
+        privateJob.setCompanyId(companyId);
+        privateJob.setTitle("IOC Java Intern Private");
+        privateJob.setPosition("Intern");
+        privateJob.setLevel(JobLevel.INTERN);
+        privateJob.setType(JobType.INTERNSHIP);
+        privateJob.setVisibility(JobVisibility.PRIVATE);
+        privateJob.setStatus(JobStatus.DRAFT);
+        privateJob.setAssignedMentorId(mentorId);
+        privateJob.setAssignedMentorName("Phạm Minh Đức");
+        privateJob.setIocBatchId("IOC-2026-B1");
+        privateJob.setDeadline(LocalDate.of(2027, 1, 30));
+
+        JobSkill privateSkill = new JobSkill();
+        privateSkill.setJobId(privateJobId);
+        privateSkill.setSkillId("JAVA");
+        privateSkill.setSkillCode("JAVA");
+        privateSkill.setSkillName("Java");
+        privateSkill.setRequired(true);
+        privateSkill.setMinScore(60);
+
+        when(jobRepository.findByIdAndCompanyId(privateJobId, companyId)).thenReturn(Optional.of(privateJob));
+        when(jobSkillRepository.findByJobId(privateJobId)).thenReturn(List.of(privateSkill));
+        when(enrolledRepository.findByJobIdAndStatusOrderByEnrolledAtAsc(privateJobId, JobEnrolledCandidate.STATUS_ACTIVE))
+                .thenReturn(List.of());
+
+        JobResponse privateRes = jobService.submitJob(privateJobId, hr);
+        assertEquals(JobStatus.APPROVED, privateRes.status());
+        verify(notificationClient, timeout(2000)).sendSystemNotification(
+                eq(mentorId), any(), any(), eq("/mentor/evaluations/create"), any());
+        verify(notificationClient, never()).sendJobPendingNotification(any(), eq(privateJobId), any(), any());
     }
 }

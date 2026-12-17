@@ -1,4 +1,4 @@
--- V7: Dual-mode evaluations (TEMPLATE | JD_SKILL) & JD skill scores snapshot table
+-- V8: Dual-mode evaluations (TEMPLATE | JD_SKILL) & JD skill scores snapshot table
 
 ALTER TABLE evaluations
     ALTER COLUMN template_id DROP NOT NULL;

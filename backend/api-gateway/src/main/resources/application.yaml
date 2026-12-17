@@ -171,6 +171,7 @@ spring:
               order: -1
               predicates:
                 - Path=/api/v1/mentor/internal-proposals,/api/v1/mentor/internal-proposals/**,/api/v1/hr/internal-proposals,/api/v1/hr/internal-proposals/**,/api/v1/internal-proposals,/api/v1/internal-proposals/**,/api/v1/hr/mentors,/api/v1/hr/mentors/**
+              filters: *cors-response-filters
             - id: assessment-self-assessment
               uri: ${GATEWAY_ASSESSMENT_URL:http://localhost:8084}
               order: -1

@@ -30,6 +30,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -39,6 +41,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 @Transactional
@@ -352,6 +355,10 @@ public class JobService {
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
 
+        if (previousStatus != saved.getStatus() && saved.getStatus() == JobStatus.PENDING) {
+            notifyReviewersPendingJob(saved, company.getName());
+        }
+
         if (saved.getVisibility() == JobVisibility.PRIVATE && request.enrolledCandidateIds() != null) {
             upsertEnrolledCandidates(saved, request.enrolledCandidateIds(), principal.getId());
             if (saved.getStatus() == JobStatus.APPROVED) {
@@ -417,6 +424,10 @@ public class JobService {
             job.setRejectedReason(null);
             job = jobRepository.save(job);
             recordStatusTransition(previousStatus, JobStatus.PENDING, 1);
+            String companyName = companyRepository.findById(companyId)
+                    .map(Company::getName)
+                    .orElse("");
+            notifyReviewersPendingJob(job, companyName);
         }
 
         if (matchScoreRepository != null) {
@@ -466,6 +477,7 @@ public class JobService {
             job.setRejectedReason(null);
             saved = jobRepository.save(job);
             recordStatusTransition(previousStatus, JobStatus.PENDING, 1);
+            notifyReviewersPendingJob(saved, company.getName());
         }
 
         List<JobSkillResponse> skillResponses = jobSkills.stream()
@@ -478,6 +490,49 @@ public class JobService {
                 .toList();
 
         return mapToJobResponse(saved, company.getName(), skillResponses, Collections.emptyList());
+    }
+
+    private void runAfterCommitAsync(Runnable asyncBody) {
+        Runnable dispatchTask = () -> CompletableFuture.runAsync(asyncBody);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatchTask.run();
+                }
+            });
+        } else {
+            dispatchTask.run();
+        }
+    }
+
+    private void notifyReviewersPendingJob(Job job, String companyName) {
+        if (notificationClient == null || authClient == null || job == null) {
+            return;
+        }
+        UUID jobId = job.getId();
+        String jobTitle = job.getTitle();
+        String safeCompanyName = companyName != null ? companyName : "";
+        runAfterCommitAsync(() -> {
+            try {
+                List<UUID> reviewerIds = authClient.listReviewerUserIds();
+                if (reviewerIds == null || reviewerIds.isEmpty()) {
+                    return;
+                }
+                for (UUID reviewerId : reviewerIds) {
+                    if (reviewerId == null) {
+                        continue;
+                    }
+                    notificationClient.sendJobPendingNotification(
+                            reviewerId,
+                            jobId,
+                            safeCompanyName,
+                            jobTitle);
+                }
+            } catch (Exception ex) {
+                log.warn("Không thể gửi thông báo JD chờ duyệt cho Admin/Staff (jobId={}): {}", jobId, ex.getMessage());
+            }
+        });
     }
 
     @Transactional
@@ -836,9 +891,17 @@ public class JobService {
             companyActionRepository.save(action);
         }
 
-        String companyName = companyRepository.findById(saved.getCompanyId())
-                .map(Company::getName)
-                .orElse("Không xác định");
+        Company company = companyRepository.findById(saved.getCompanyId()).orElse(null);
+        String companyName = company != null ? company.getName() : "Không xác định";
+
+        if (saved.getVisibility() == JobVisibility.PRIVATE && company != null) {
+            if (saved.getProposalId() != null && internalProposalService != null) {
+                internalProposalService.markProposalAccepted(
+                        saved.getProposalId(), company.getId(), staff != null ? staff.getId() : null, saved.getId());
+            }
+            syncEnrolledCandidatesToDownstream(saved, company, staff != null ? staff.getId() : null);
+            notifyPrivateJobActivated(saved, company);
+        }
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
                 .map(s -> new JobSkillResponse(
@@ -891,9 +954,17 @@ public class JobService {
             companyActionRepository.save(action);
         }
 
-        String companyName = companyRepository.findById(saved.getCompanyId())
-                .map(Company::getName)
-                .orElse("Không xác định");
+        Company company = companyRepository.findById(saved.getCompanyId()).orElse(null);
+        String companyName = company != null ? company.getName() : "Không xác định";
+
+        if (saved.getVisibility() == JobVisibility.PRIVATE && company != null) {
+            if (saved.getProposalId() != null && internalProposalService != null) {
+                internalProposalService.markProposalAccepted(
+                        saved.getProposalId(), company.getId(), staff != null ? staff.getId() : null, saved.getId());
+            }
+            syncEnrolledCandidatesToDownstream(saved, company, staff != null ? staff.getId() : null);
+            notifyPrivateJobActivated(saved, company);
+        }
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
                 .map(s -> new JobSkillResponse(
@@ -1295,31 +1366,49 @@ public class JobService {
     }
 
     private void notifyPrivateJobActivated(Job job, Company company) {
-        if (notificationClient == null) return;
-        List<JobEnrolledCandidate> active = enrolledCandidateRepository != null
+        if (notificationClient == null || job == null) return;
+        List<UUID> activeCandidateIds = enrolledCandidateRepository != null
                 ? enrolledCandidateRepository.findByJobIdAndStatusOrderByEnrolledAtAsc(job.getId(), JobEnrolledCandidate.STATUS_ACTIVE)
+                        .stream()
+                        .map(JobEnrolledCandidate::getUserId)
+                        .filter(Objects::nonNull)
+                        .toList()
                 : List.of();
-        if (job.getAssignedMentorId() != null) {
-            notificationClient.sendSystemNotification(
-                    job.getAssignedMentorId(),
-                    "Bạn được gán phụ trách JD thực tập nội bộ",
-                    company.getName() + " đã kích hoạt JD nội bộ \"" + job.getTitle() + "\" (Đợt " + job.getIocBatchId()
-                            + ", " + active.size() + " ứng viên). Bạn có thể đánh giá kỹ năng theo JD ngay.",
-                    "/mentor/evaluations/create",
-                    Map.of("kind", "PRIVATE_JD_ASSIGNED", "jobId", job.getId().toString())
-            );
-        }
-        for (JobEnrolledCandidate cand : active) {
-            notificationClient.sendSystemNotification(
-                    cand.getUserId(),
-                    "Bạn đã được thêm vào đợt thực tập nội bộ IOC",
-                    "Bạn đã được ghi danh vào JD nội bộ \"" + job.getTitle() + "\" tại " + company.getName()
-                            + " (Đợt " + job.getIocBatchId() + ", Mentor: "
-                            + (StringUtils.hasText(job.getAssignedMentorName()) ? job.getAssignedMentorName() : "Mentor phụ trách") + ").",
-                    "/candidate/profile",
-                    Map.of("kind", "PRIVATE_JD_ENROLLED", "jobId", job.getId().toString(), "batchId", String.valueOf(job.getIocBatchId()))
-            );
-        }
+        UUID jobId = job.getId();
+        String jobTitle = job.getTitle();
+        String batchId = job.getIocBatchId();
+        UUID mentorId = job.getAssignedMentorId();
+        String mentorDisplayName = StringUtils.hasText(job.getAssignedMentorName())
+                ? job.getAssignedMentorName()
+                : "Mentor phụ trách";
+        String companyName = company != null && company.getName() != null ? company.getName() : "";
+
+        runAfterCommitAsync(() -> {
+            try {
+                if (mentorId != null) {
+                    notificationClient.sendSystemNotification(
+                            mentorId,
+                            "Bạn được gán phụ trách JD thực tập nội bộ",
+                            companyName + " đã kích hoạt JD nội bộ \"" + jobTitle + "\" (Đợt " + batchId
+                                    + ", " + activeCandidateIds.size() + " ứng viên). Bạn có thể đánh giá kỹ năng theo JD ngay.",
+                            "/mentor/evaluations/create",
+                            Map.of("kind", "PRIVATE_JD_ASSIGNED", "jobId", jobId.toString())
+                    );
+                }
+                for (UUID candidateId : activeCandidateIds) {
+                    notificationClient.sendSystemNotification(
+                            candidateId,
+                            "Bạn đã được thêm vào đợt thực tập nội bộ IOC",
+                            "Bạn đã được ghi danh vào JD nội bộ \"" + jobTitle + "\" tại " + companyName
+                                    + " (Đợt " + batchId + ", Mentor: " + mentorDisplayName + ").",
+                            "/candidate/profile",
+                            Map.of("kind", "PRIVATE_JD_ENROLLED", "jobId", jobId.toString(), "batchId", String.valueOf(batchId))
+                    );
+                }
+            } catch (Exception ex) {
+                log.warn("Không thể gửi thông báo kích hoạt JD nội bộ (jobId={}): {}", jobId, ex.getMessage());
+            }
+        });
     }
 
     private List<JobResponse.EnrolledCandidateItem> loadEnrolledCandidateItems(UUID jobId) {

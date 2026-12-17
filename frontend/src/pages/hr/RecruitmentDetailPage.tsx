@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
@@ -130,6 +130,12 @@ export function RecruitmentDetailPage() {
   const { user } = useAuthStore();
   const isHr = user?.role === "HR";
   const minDateTime = useMemo(() => toLocalDateTimeInput(), []);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const handleBack = () => {
     if (location.state && (location.state as any).from) {
@@ -858,14 +864,20 @@ export function RecruitmentDetailPage() {
                             Đổi lịch
                           </Button>
                         )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          leftIcon={<Edit2 className="h-3.5 w-3.5" />}
-                          onClick={() => handleOpenEditRound(round)}
-                        >
-                          Nhập kết quả
-                        </Button>
+                        {(isScored ||
+                          (Boolean(round.schedule) &&
+                            round.schedule!.status !== "CANCELLED" &&
+                            (round.schedule!.status === "DONE" ||
+                              new Date(round.schedule!.startAt).getTime() <= nowMs))) && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            leftIcon={<Edit2 className="h-3.5 w-3.5" />}
+                            onClick={() => handleOpenEditRound(round)}
+                          >
+                            Nhập kết quả
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="ghost"
