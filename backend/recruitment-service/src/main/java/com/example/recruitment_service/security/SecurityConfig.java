@@ -60,6 +60,7 @@ public class SecurityConfig {
                         .hasRole("CANDIDATE")
                         .requestMatchers(
                                 HttpMethod.GET,
+                                "/api/v1/me/active-internship",
                                 "/api/v1/me/recruitments",
                                 "/api/v1/me/recruitments/**",
                                 "/api/v1/me/interviews",
@@ -75,8 +76,11 @@ public class SecurityConfig {
                         .hasAnyRole("STAFF", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/staff/internship-batches",
                                 "/api/v1/staff/internship-placements",
-                                "/api/v1/staff/internship-placements/*/cancel")
+                                "/api/v1/staff/internship-placements/*/cancel",
+                                "/api/v1/staff/internship-placements/*/complete")
                         .hasAnyRole("STAFF", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/recruitments/candidates/active-internships/check")
+                        .hasAnyRole("HR", "STAFF", "MENTOR", "ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/staff/internship-batches/**")
                         .hasAnyRole("STAFF", "ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/staff/internship-batches/**")

@@ -66,7 +66,7 @@ public class JobService {
     private InternalIocSyncClient internalIocSyncClient;
     private ComplaintExecutionService complaintExecutionService;
     private NotificationClient notificationClient;
-    private boolean privateRequireStaffApproval = false;
+    private boolean privateRequireStaffApproval = true;
 
     @Autowired(required = false)
     public void setEnrolledCandidateRepository(JobEnrolledCandidateRepository enrolledCandidateRepository) {
@@ -93,7 +93,7 @@ public class JobService {
         this.notificationClient = notificationClient;
     }
 
-    @Value("${app.jobs.private-require-staff-approval:false}")
+    @Value("${app.jobs.private-require-staff-approval:true}")
     public void setPrivateRequireStaffApproval(boolean privateRequireStaffApproval) {
         this.privateRequireStaffApproval = privateRequireStaffApproval;
     }
@@ -264,9 +264,20 @@ public class JobService {
         if (visibility == JobVisibility.PRIVATE && Boolean.TRUE.equals(request.activateImmediately())) {
             boolean hasRequired = savedSkills.stream().anyMatch(JobSkillResponse::required);
             if (!hasRequired) {
-                throw new BadRequestException("Cần ít nhất 1 kỹ năng bắt buộc để kích hoạt JD nội bộ");
+                throw new BadRequestException("Cần ít nhất 1 kỹ năng bắt buộc để gửi duyệt JD nội bộ");
             }
-            saved = activatePrivateJob(saved, company, principal);
+            if (privateRequireStaffApproval) {
+                ensureDirectProposalLinked(saved, principal, false);
+                JobStatus prev = saved.getStatus();
+                saved.setStatus(JobStatus.PENDING);
+                saved.setRejectedReason(null);
+                saved = jobRepository.save(saved);
+                recordStatusTransition(prev, JobStatus.PENDING, 1);
+                notifyReviewersPendingJob(saved, company.getName());
+            } else {
+                ensureDirectProposalLinked(saved, principal, true);
+                saved = activatePrivateJob(saved, company, principal);
+            }
         }
 
         return mapToJobResponse(saved, company.getName(), savedSkills, Collections.emptyList());
@@ -499,8 +510,12 @@ public class JobService {
 
         Job saved;
         if (job.getVisibility() == JobVisibility.PRIVATE && !privateRequireStaffApproval) {
+            ensureDirectProposalLinked(job, principal, true);
             saved = activatePrivateJob(job, company, principal);
         } else {
+            if (job.getVisibility() == JobVisibility.PRIVATE) {
+                ensureDirectProposalLinked(job, principal, false);
+            }
             JobStatus previousStatus = job.getStatus();
             job.setStatus(JobStatus.PENDING);
             job.setRejectedReason(null);
@@ -923,14 +938,26 @@ public class JobService {
         Company company = companyRepository.findById(saved.getCompanyId()).orElse(null);
         String companyName = company != null ? company.getName() : "Không xác định";
 
-        if (saved.getVisibility() == JobVisibility.PRIVATE && company != null) {
+        if (saved.getVisibility() == JobVisibility.PRIVATE) {
+            if (saved.getProposalId() == null) {
+                ensureDirectProposalLinked(saved, staff, true);
+                if (saved.getProposalId() != null) {
+                    saved = jobRepository.save(saved);
+                }
+            }
             if (saved.getProposalId() != null && internalProposalService != null) {
                 internalProposalService.markProposalAccepted(
-                        saved.getProposalId(), company.getId(), staff != null ? staff.getId() : null, saved.getId());
+                        saved.getProposalId(),
+                        saved.getCompanyId(),
+                        staff != null ? staff.getId() : null,
+                        saved.getId());
             }
-            syncEnrolledCandidatesToDownstream(saved, company, staff != null ? staff.getId() : null);
-            notifyPrivateJobActivated(saved, company);
+            if (company != null) {
+                syncEnrolledCandidatesToDownstream(saved, company, staff != null ? staff.getId() : null);
+                notifyPrivateJobActivated(saved, company);
+            }
         }
+
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
                 .map(s -> new JobSkillResponse(
@@ -986,14 +1013,6 @@ public class JobService {
         Company company = companyRepository.findById(saved.getCompanyId()).orElse(null);
         String companyName = company != null ? company.getName() : "Không xác định";
 
-        if (saved.getVisibility() == JobVisibility.PRIVATE && company != null) {
-            if (saved.getProposalId() != null && internalProposalService != null) {
-                internalProposalService.markProposalAccepted(
-                        saved.getProposalId(), company.getId(), staff != null ? staff.getId() : null, saved.getId());
-            }
-            syncEnrolledCandidatesToDownstream(saved, company, staff != null ? staff.getId() : null);
-            notifyPrivateJobActivated(saved, company);
-        }
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
                 .map(s -> new JobSkillResponse(
@@ -1279,6 +1298,29 @@ public class JobService {
                 : (resolved != null && StringUtils.hasText(resolved.fullName()) ? resolved.fullName().trim() : email);
         job.setAssignedMentorEmail(email);
         job.setAssignedMentorName(name);
+    }
+
+    private void ensureDirectProposalLinked(Job job, UserPrincipal hr, boolean alreadyApproved) {
+        if (job == null || job.getVisibility() != JobVisibility.PRIVATE || internalProposalService == null) {
+            return;
+        }
+        if (job.getProposalId() != null) {
+            if (!alreadyApproved) {
+                internalProposalService.linkProposalToPendingJob(job.getProposalId(), job.getCompanyId(), job.getId());
+            }
+            return;
+        }
+        List<JobEnrolledCandidate> activeEnrolled = enrolledCandidateRepository != null
+                ? enrolledCandidateRepository.findByJobIdAndStatusOrderByEnrolledAtAsc(job.getId(), JobEnrolledCandidate.STATUS_ACTIVE)
+                : List.of();
+        String hrName = hr != null && StringUtils.hasText(hr.getFullName())
+                ? hr.getFullName()
+                : (hr != null ? hr.getEmail() : "HR doanh nghiệp");
+        UUID createdProposalId = internalProposalService.ensureProposalForDirectPrivateJob(
+                job, activeEnrolled, hr != null ? hr.getId() : null, hrName, alreadyApproved);
+        if (createdProposalId != null) {
+            job.setProposalId(createdProposalId);
+        }
     }
 
     private Job activatePrivateJob(Job job, Company company, UserPrincipal principal) {

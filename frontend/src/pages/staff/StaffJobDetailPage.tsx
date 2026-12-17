@@ -29,7 +29,11 @@ export function StaffJobDetailPage() {
   const approveMutation = useMutation({
     mutationFn: () => staffJobsApi.approveJob(id!),
     onSuccess: () => {
-      toast.success("Phê duyệt tin tuyển dụng thành công!");
+      toast.success(
+        response?.visibility === "PRIVATE"
+          ? "Đã phê duyệt JD Nội bộ và kích hoạt ghi danh học viên vào đợt IOC!"
+          : "Phê duyệt tin tuyển dụng thành công!"
+      );
       queryClient.invalidateQueries({ queryKey: ["staff", "jobs"] });
       navigate("/staff/jobs");
     },

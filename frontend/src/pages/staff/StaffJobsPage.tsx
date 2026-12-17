@@ -19,6 +19,9 @@ import {
   Clock,
   AlertTriangle,
   Kanban,
+  ShieldCheck,
+  Users,
+  Layers,
 } from "lucide-react";
 import { staffJobsApi } from "../../api/endpoints/staffJobs.api";
 import { staffCompaniesApi } from "../../api/endpoints/staffCompanies.api";
@@ -98,14 +101,19 @@ export function StaffJobsPage() {
 
   // Mutation phê duyệt
   const approveMutation = useMutation({
-    mutationFn: (jobId: string) => staffJobsApi.approveJob(jobId),
-    onSuccess: () => {
-      toast.success("Phê duyệt tin tuyển dụng thành công!");
+    mutationFn: (job: JobResponse) => staffJobsApi.approveJob(job.id),
+    onSuccess: (_res, job) => {
+      toast.success(
+        job.visibility === "PRIVATE"
+          ? "Đã phê duyệt JD Nội bộ và kích hoạt ghi danh học viên vào đợt IOC!"
+          : "Phê duyệt tin tuyển dụng thành công!"
+      );
       setRejectingJob(null);
       queryClient.invalidateQueries({ queryKey: ["staff", "jobs"] });
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.detail || err?.response?.data?.message || "Không thể phê duyệt tin";
+    onError: (err: unknown) => {
+      const apiErr = err as { response?: { data?: { detail?: string; message?: string } } };
+      const msg = apiErr?.response?.data?.detail || apiErr?.response?.data?.message || "Không thể phê duyệt tin";
       toast.error(msg);
     },
   });
@@ -127,7 +135,7 @@ export function StaffJobsPage() {
   });
 
   const handleApprove = (job: JobResponse) => {
-    approveMutation.mutate(job.id);
+    approveMutation.mutate(job);
   };
 
   const handleOpenReject = (job: JobResponse) => {
@@ -297,12 +305,20 @@ export function StaffJobsPage() {
                 <CardHeader>
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <CardTitle
-                        className="text-base cursor-pointer hover:text-primary transition-colors"
-                        onClick={() => navigate(`/staff/jobs/${job.id}`)}
-                      >
-                        <span>{job.title}</span>
-                      </CardTitle>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CardTitle
+                          className="text-base cursor-pointer hover:text-primary transition-colors"
+                          onClick={() => navigate(`/staff/jobs/${job.id}`)}
+                        >
+                          <span>{job.title}</span>
+                        </CardTitle>
+                        {job.visibility === "PRIVATE" && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            Nội bộ (Private • IOC)
+                          </span>
+                        )}
+                      </div>
                       <CardDescription className="flex flex-wrap items-center gap-2 mt-1">
                         <span>Doanh nghiệp: <strong>{job.companyName || "Chưa cập nhật"}</strong></span>
                         {job.city && (
@@ -322,6 +338,27 @@ export function StaffJobsPage() {
                 </CardHeader>
 
                 <CardContent className="space-y-4">
+                  {/* Thông tin thực tập nội bộ IOC nếu là JD Private */}
+                  {job.visibility === "PRIVATE" && (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-xs text-indigo-900">
+                      {(job.iocBatchName || job.iocBatchId) && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Layers className="h-3.5 w-3.5 text-indigo-600" />
+                          Đợt IOC: <strong>{job.iocBatchId}{job.iocBatchName && job.iocBatchName !== job.iocBatchId ? ` — ${job.iocBatchName}` : ""}</strong>
+                        </span>
+                      )}
+                      {(job.assignedMentorName || job.assignedMentorEmail) && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <UserCheck className="h-3.5 w-3.5 text-indigo-600" />
+                          Mentor: <strong>{job.assignedMentorName || job.assignedMentorEmail}</strong>
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5 text-indigo-600" />
+                        Ứng viên ghi danh: <strong>{job.enrolledCandidates?.length ?? 0} học viên</strong>
+                      </span>
+                    </div>
+                  )}
                   {/* Lý do từ chối nếu ở tab REJECTED hoặc tin có lý do từ chối */}
                   {(activeTab === "REJECTED" || job.status === "REJECTED") && job.rejectedReason && (
                     <div className="flex items-start gap-2 p-3 rounded-lg bg-danger-light border border-danger/20 text-xs text-danger">

@@ -188,9 +188,27 @@ export function MentorInternalProposalsPage() {
 
   const effectiveSelectedCandidates = useMemo(() => {
     if (selectedCandidates.length > 0 || !initialCandidateId) return selectedCandidates;
-    const pre = candidateOptions.find((c) => c.userId === initialCandidateId);
+    const pre = candidateOptions.find(
+      (c) => c.userId === initialCandidateId && c.eligible && !c.hasActiveInternship
+    );
     return pre ? [pre] : selectedCandidates;
   }, [selectedCandidates, initialCandidateId, candidateOptions]);
+
+  // Tự động lọc bỏ ứng viên đang tham gia thực tập hoặc không đủ điều kiện, chỉ hiển thị ứng viên khả dụng
+  const { availableCandidateOptions, hiddenIneligibleCount } = useMemo(() => {
+    const selectedIds = new Set(effectiveSelectedCandidates.map((x) => x.userId));
+    const available: CandidateEligibilityDto[] = [];
+    let hidden = 0;
+    for (const cand of candidateOptions) {
+      const isAvailable = cand.eligible && !cand.hasActiveInternship;
+      if (isAvailable || selectedIds.has(cand.userId)) {
+        available.push(cand);
+      } else {
+        hidden += 1;
+      }
+    }
+    return { availableCandidateOptions: available, hiddenIneligibleCount: hidden };
+  }, [candidateOptions, effectiveSelectedCandidates]);
 
   const toggleCandidate = (cand: CandidateLookupDto) => {
     const base = effectiveSelectedCandidates;
@@ -395,7 +413,7 @@ export function MentorInternalProposalsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {p.createdJobId && (
+                    {p.status === "ACCEPTED" && p.createdJobId && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -404,6 +422,11 @@ export function MentorInternalProposalsPage() {
                       >
                         Chấm kỹ năng JD
                       </Button>
+                    )}
+                    {p.status !== "ACCEPTED" && p.createdJobId && (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                        JD chờ Staff duyệt
+                      </span>
                     )}
                     <Button
                       variant="secondary"
@@ -542,11 +565,18 @@ export function MentorInternalProposalsPage() {
 
           {/* Candidate Multi-select */}
           <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-sm font-semibold text-slate-900">
                 Danh sách ứng viên tham gia <span className="text-danger">*</span> ({effectiveSelectedCandidates.length})
               </label>
-              {searchingCandidates && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
+              <div className="flex items-center gap-2">
+                {hiddenIneligibleCount > 0 && (
+                  <span className="text-[11px] font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-2 py-0.5">
+                    Đã tự động ẩn {hiddenIneligibleCount} ứng viên đang thực tập
+                  </span>
+                )}
+                {searchingCandidates && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
+              </div>
             </div>
 
             {effectiveSelectedCandidates.length > 0 && (
@@ -581,13 +611,19 @@ export function MentorInternalProposalsPage() {
             </div>
 
             <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-              {candidateOptions.length === 0 ? (
-                <p className="p-3 text-xs text-slate-500 text-center">Không tìm thấy ứng viên phù hợp</p>
+              {availableCandidateOptions.length === 0 ? (
+                <p className="p-3 text-xs text-slate-500 text-center">
+                  {candKeyword.trim()
+                    ? "Không tìm thấy ứng viên chưa tham gia thực tập khớp với từ khóa"
+                    : hiddenIneligibleCount > 0
+                      ? "Tất cả ứng viên hiện đã tham gia thực tập hoặc đang bị hạn chế"
+                      : "Không tìm thấy ứng viên phù hợp"}
+                </p>
               ) : (
-                candidateOptions.map((c) => {
+                availableCandidateOptions.map((c) => {
                   const checked = effectiveSelectedCandidates.some((x) => x.userId === c.userId);
-                  const disabled = !c.eligible && !checked;
                   const hasActive = Boolean(c.hasActiveInternship);
+                  const disabled = (!c.eligible || hasActive) && !checked;
                   return (
                     <label
                       key={c.userId}
