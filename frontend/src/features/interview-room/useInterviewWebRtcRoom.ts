@@ -614,14 +614,6 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
           break;
         }
 
-        case "SCREEN_SHARE_REJECTED": {
-          if (screenSharingRef.current) {
-            await stopScreenTrackOnly();
-          }
-          toast.error((data.message as string) || "Đang có người khác chia sẻ màn hình.");
-          break;
-        }
-
         case "MEDIA_STATE": {
           const peerId = data.peerId as string | undefined;
           if (!peerId) break;
@@ -940,10 +932,6 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       await stopScreenTrackOnly();
       return;
     }
-    if (Object.values(remotePeers).some((p) => p.info.screenSharing)) {
-      toast.error("Đang có người khác chia sẻ màn hình. Chỉ một người có thể chia sẻ cùng lúc.");
-      return;
-    }
     try {
       const displayStream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
@@ -968,7 +956,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     } catch {
       // User cancelled screen picker
     }
-  }, [attachTrackToPeerAndRenegotiate, remotePeers, stopScreenTrackOnly, syncMediaState]);
+  }, [attachTrackToPeerAndRenegotiate, stopScreenTrackOnly, syncMediaState]);
 
   const admitParticipant = useCallback(
     (targetPeerId: string) => {

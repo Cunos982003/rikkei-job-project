@@ -347,8 +347,14 @@ public class EvidenceReportService {
         ViolationReport saved = violationReportRepo.save(report);
 
         boolean targetClosed = false;
-        if ("RESOLVED".equals(nextStatus) && closeTarget && "JOB_POSTING".equalsIgnoreCase(saved.getTargetType())) {
-            targetClosed = jobServiceClient.closeViolatingJob(saved.getTargetId(), reason.trim());
+        if ("RESOLVED".equals(nextStatus) && closeTarget) {
+            String targetType = saved.getTargetType() != null ? saved.getTargetType().trim().toUpperCase() : "";
+            targetClosed = switch (targetType) {
+                case "JOB_POSTING" -> jobServiceClient.closeViolatingJob(saved.getTargetId(), reason.trim());
+                case "COMPANY" -> jobServiceClient.lockViolatingCompany(saved.getTargetId(), reason.trim(), adminId);
+                case "USER" -> authServiceClient.lockViolatingUser(saved.getTargetId(), reason.trim(), adminId);
+                default -> false;
+            };
         }
 
         String auditAction = "RESOLVED".equals(nextStatus) ? "VIOLATION_REPORT_RESOLVED" : "VIOLATION_REPORT_DISMISSED";

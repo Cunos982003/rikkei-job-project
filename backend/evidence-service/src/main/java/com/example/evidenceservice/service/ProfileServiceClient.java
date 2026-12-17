@@ -19,19 +19,16 @@ import java.util.UUID;
 @Component
 public class ProfileServiceClient {
 
-    private final RestClient restClient;
     private final RestClient assessmentRestClient;
     private final String internalServiceToken;
 
     public ProfileServiceClient(
-            @Value("${app.profile.base-url:${PROFILE_SERVICE_URL:http://localhost:8082}}") String profileBaseUrl,
             @Value("${app.assessment.base-url:${ASSESSMENT_SERVICE_URL:http://localhost:8084}}") String assessmentBaseUrl,
             @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:rikkei-internal-dev-token}}") String internalServiceToken
     ) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(8000);
-        this.restClient = RestClient.builder().requestFactory(factory).baseUrl(profileBaseUrl).build();
         this.assessmentRestClient = RestClient.builder().requestFactory(factory).baseUrl(assessmentBaseUrl).build();
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
@@ -68,11 +65,11 @@ public class ProfileServiceClient {
                 log.info("Bằng chứng evidenceId={} đã có giá trị khớp với yêu cầu cập nhật, bỏ qua bước ghi đè", evidenceId);
                 return;
             }
-            log.warn("Không thể cập nhật bằng chứng trên profile-service (evidenceId={}): {}", evidenceId, ex.getMessage());
-            throw new IllegalStateException("Không thể đồng bộ cập nhật bằng chứng sang profile-service: " + ex.getMessage(), ex);
+            log.warn("Không thể cập nhật bằng chứng trên assessment-service (evidenceId={}): {}", evidenceId, ex.getMessage());
+            throw new IllegalStateException("Không thể đồng bộ cập nhật bằng chứng sang assessment-service: " + ex.getMessage(), ex);
         } catch (Exception ex) {
-            log.warn("Không thể cập nhật bằng chứng trên profile-service (evidenceId={}): {}", evidenceId, ex.getMessage());
-            throw new IllegalStateException("Không thể đồng bộ cập nhật bằng chứng sang profile-service: " + ex.getMessage(), ex);
+            log.warn("Không thể cập nhật bằng chứng trên assessment-service (evidenceId={}): {}", evidenceId, ex.getMessage());
+            throw new IllegalStateException("Không thể đồng bộ cập nhật bằng chứng sang assessment-service: " + ex.getMessage(), ex);
         }
     }
 
@@ -95,7 +92,7 @@ public class ProfileServiceClient {
                     .body(new ParameterizedTypeReference<>() {});
             return Optional.ofNullable(res != null ? res.data() : null);
         } catch (Exception ex) {
-            log.warn("Không thể lấy thông tin Mentor của bằng chứng {} từ profile-service: {}", evidenceId, ex.getMessage());
+            log.warn("Không thể lấy thông tin Mentor của bằng chứng {} từ assessment-service: {}", evidenceId, ex.getMessage());
             return Optional.empty();
         }
     }

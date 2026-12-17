@@ -422,7 +422,11 @@ export const AdminOverridesPage: React.FC = () => {
                               onClick={() => {
                                 setActionModal({ kind: "violation", mode: "resolve", item });
                                 setReasonNote("");
-                                setCloseViolatingTarget(item.targetType === "JOB_POSTING");
+                                setCloseViolatingTarget(
+                                  item.targetType === "JOB_POSTING" ||
+                                  item.targetType === "COMPANY" ||
+                                  item.targetType === "USER"
+                                );
                               }}
                             >
                               Xử lý vi phạm
@@ -608,7 +612,9 @@ export const AdminOverridesPage: React.FC = () => {
           })()}
           {actionModal?.kind === "violation" &&
             actionModal.mode === "resolve" &&
-            (actionModal.item as ViolationReportItem).targetType === "JOB_POSTING" && (
+            ["JOB_POSTING", "COMPANY", "USER"].includes(
+              (actionModal.item as ViolationReportItem).targetType
+            ) && (
               <label className="flex items-center gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-foreground cursor-pointer">
                 <input
                   type="checkbox"
@@ -616,7 +622,13 @@ export const AdminOverridesPage: React.FC = () => {
                   onChange={(e) => setCloseViolatingTarget(e.target.checked)}
                   className="rounded border-border"
                 />
-                <span>Đóng tin tuyển dụng vi phạm ngay sau khi xác nhận</span>
+                <span>
+                  {(actionModal.item as ViolationReportItem).targetType === "JOB_POSTING"
+                    ? "Đóng tin tuyển dụng vi phạm ngay sau khi xác nhận"
+                    : (actionModal.item as ViolationReportItem).targetType === "COMPANY"
+                      ? "Khóa doanh nghiệp vi phạm ngay sau khi xác nhận"
+                      : "Khóa tài khoản người dùng vi phạm ngay sau khi xác nhận"}
+                </span>
               </label>
             )}
           <div>

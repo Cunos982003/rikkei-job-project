@@ -7,6 +7,7 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -40,6 +41,28 @@ public class JobServiceClient {
             return true;
         } catch (Exception ex) {
             log.warn("Không thể tự động đóng tin tuyển dụng jobId={}: {}", jobId, ex.getMessage());
+            return false;
+        }
+    }
+
+    public boolean lockViolatingCompany(UUID companyId, String reason, UUID actorId) {
+        if (companyId == null) return false;
+        try {
+            Map<String, String> body = new LinkedHashMap<>();
+            body.put("reason", reason != null && !reason.isBlank() ? reason.trim() : "Khóa doanh nghiệp do vi phạm");
+            if (actorId != null) {
+                body.put("actorId", actorId.toString());
+            }
+            restClient.post()
+                    .uri("/api/v1/jobs/internal/companies/{id}/lock", companyId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("X-Internal-Service-Token", serviceToken)
+                    .body(body)
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (Exception ex) {
+            log.warn("Không thể tự động khóa doanh nghiệp vi phạm companyId={}: {}", companyId, ex.getMessage());
             return false;
         }
     }
