@@ -78,7 +78,7 @@ export function closeMeetRoomOrNavigate(
           if (!window.closed) {
             navigate(backPath);
           }
-        }, 250);
+        }, 400);
         return;
       }
     } catch {

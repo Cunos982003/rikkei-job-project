@@ -392,12 +392,18 @@ export function InterviewRoomPage() {
 
   useEffect(() => {
     if (room.roomPhase !== "ended") return;
-    void queryClient.invalidateQueries({ queryKey: ["interview-room-access", scheduleId] });
     void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+    void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
     if (access?.recruitmentId) {
       void queryClient.invalidateQueries({ queryKey: ["recruitment", access.recruitmentId] });
     }
-  }, [access?.recruitmentId, queryClient, room.roomPhase, scheduleId]);
+    if (access && !isHost) {
+      const timer = window.setTimeout(() => {
+        closeMeetRoomOrNavigate(backPath, navigate);
+      }, 1000);
+      return () => window.clearTimeout(timer);
+    }
+  }, [access, backPath, isHost, navigate, queryClient, room.roomPhase]);
 
   const spotlightPeer = useMemo(() => {
     if (pinnedPeerId === "self") return { type: "self" as const };
@@ -450,7 +456,7 @@ export function InterviewRoomPage() {
           <p className="mt-2 text-sm text-white/65">{errMsg}</p>
           <button
             type="button"
-            onClick={() => navigate("/")}
+            onClick={() => closeMeetRoomOrNavigate("/", navigate)}
             className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#f05123] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#d9451b]"
           >
             <ArrowLeft className="h-4 w-4" />
