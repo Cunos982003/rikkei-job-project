@@ -15,4 +15,6 @@ public interface EmploymentRecordRepository extends JpaRepository<EmploymentReco
     Optional<EmploymentRecord> findByApplicationId(UUID applicationId);
 
     boolean existsByApplicationId(UUID applicationId);
+
+    List<EmploymentRecord> findByJobId(UUID jobId);
 }

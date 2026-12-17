@@ -100,6 +100,7 @@ public class SecurityConfig {
                                 "/api/v1/recruitments/*",
                                 "/api/v1/applications/*",
                                 "/api/v1/jobs/*/board",
+                                "/api/v1/hr/jobs/*/applicants",
                                 "/api/v1/rounds/*/slots",
                                 "/api/v1/reports/**",
                                 "/api/v1/reports")
