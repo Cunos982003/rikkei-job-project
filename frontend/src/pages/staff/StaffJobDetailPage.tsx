@@ -405,35 +405,29 @@ export function StaffJobDetailPage() {
         </CardContent>
       </Card>
 
-      {/* Khung trao đổi trực tiếp Staff ↔ HR (tự động cập nhật như Messenger) */}
-      <Card id="staff-hr-chat-panel" className="rounded-3xl border-amber-200/80 overflow-hidden">
-        <CardHeader className="bg-gradient-to-r from-amber-50/80 via-white to-white border-b border-amber-100">
-          <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <MessageSquare className="h-5 w-5 text-primary" />
-            Khung trao đổi Staff ↔ HR về JD Nội bộ
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-5">
-          {loadingDiscussion ? (
-            <div className="py-8 flex items-center justify-center gap-2 text-xs text-muted">
+      {/* Khung trao đổi trực tiếp Staff ↔ HR (phong cách Zalo, tự động cập nhật) */}
+      <div id="staff-hr-chat-panel">
+        {loadingDiscussion ? (
+          <Card className="rounded-2xl">
+            <CardContent className="py-10 flex items-center justify-center gap-2 text-xs text-muted">
               <Loader2 className="h-4 w-4 animate-spin" /> Đang tải cuộc trao đổi với HR...
-            </div>
-          ) : (
-            <ProposalChatPanel
-              messages={discussionProposal?.messages ?? []}
-              currentRole="STAFF"
-              title="Trao đổi Staff ↔ HR & Mentor"
-              canSend={
-                discussionProposal?.status !== "REJECTED" && discussionProposal?.status !== "CANCELLED"
-              }
-              isSending={sendMessageMutation.isPending}
-              isLiveSyncing={syncingDiscussion}
-              placeholder="Nhắn tin trao đổi với HR về mức lương, phúc lợi, yêu cầu hoặc danh sách ứng viên (Enter để gửi)..."
-              onSend={(content) => sendMessageMutation.mutate(content)}
-            />
-          )}
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+        ) : (
+          <ProposalChatPanel
+            messages={discussionProposal?.messages ?? []}
+            currentRole="STAFF"
+            title="Trao đổi Staff ↔ HR & Mentor (JD Nội bộ)"
+            canSend={
+              discussionProposal?.status !== "REJECTED" && discussionProposal?.status !== "CANCELLED"
+            }
+            isSending={sendMessageMutation.isPending}
+            isLiveSyncing={syncingDiscussion}
+            placeholder="Nhập tin nhắn trao đổi với HR về lương, phúc lợi, yêu cầu hoặc ứng viên..."
+            onSend={(content) => sendMessageMutation.mutate(content)}
+          />
+        )}
+      </div>
     </div>
   ) : undefined;
 

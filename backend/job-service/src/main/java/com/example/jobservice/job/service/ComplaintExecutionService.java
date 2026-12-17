@@ -375,22 +375,54 @@ public class ComplaintExecutionService {
             }
         }
 
-        // Check max 1 active IOC internship per (userId, batchId)
-        if (StringUtils.hasText(batchId)) {
-            List<JobEnrolledCandidate> existingActive = enrolledRepository.findByUserIdAndStatus(
-                    candidateId, JobEnrolledCandidate.STATUS_ACTIVE);
+        // Check max 1 active IOC internship across live jobs (ignoring CLOSED / REJECTED jobs)
+        List<JobEnrolledCandidate> existingActive = enrolledRepository.findByUserIdAndStatus(
+                candidateId, JobEnrolledCandidate.STATUS_ACTIVE);
+        if (!existingActive.isEmpty()) {
+            Set<UUID> enrolledJobIds = existingActive.stream()
+                    .map(JobEnrolledCandidate::getJobId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            Map<UUID, Job> jobsById = enrolledJobIds.isEmpty()
+                    ? Map.of()
+                    : jobRepository.findAllById(enrolledJobIds).stream()
+                            .collect(Collectors.toMap(Job::getId, j -> j, (a, b) -> a));
+
             for (JobEnrolledCandidate row : existingActive) {
-                if (batchId.equalsIgnoreCase(row.getBatchId())) {
-                    boolean sameComplaintRetry = allowedComplaintId != null
-                            && allowedComplaintId.equals(row.getSourceComplaintId())
-                            && Objects.equals(currentJobId, row.getJobId());
-                    if (!sameComplaintRetry) {
-                        if (Objects.equals(currentJobId, row.getJobId())) {
-                            throw new ConflictException("Học viên này hiện đã nằm trong danh sách thực tập của JD này");
-                        }
-                        throw new ConflictException("Học viên này đang tham gia 1 JD thực tập nội bộ khác trong đợt " + batchId);
-                    }
+                boolean sameComplaintRetry = allowedComplaintId != null
+                        && allowedComplaintId.equals(row.getSourceComplaintId())
+                        && Objects.equals(currentJobId, row.getJobId());
+                if (sameComplaintRetry) {
+                    continue;
                 }
+                Job parentJob = row.getJobId() != null ? jobsById.get(row.getJobId()) : null;
+                if (parentJob != null
+                        && (parentJob.getStatus() == JobStatus.CLOSED || parentJob.getStatus() == JobStatus.REJECTED)) {
+                    continue;
+                }
+                if (Objects.equals(currentJobId, row.getJobId())) {
+                    throw new ConflictException("Học viên này hiện đã nằm trong danh sách thực tập của JD này");
+                }
+                if (StringUtils.hasText(batchId) && batchId.equalsIgnoreCase(row.getBatchId())) {
+                    throw new ConflictException("Học viên này đang tham gia 1 JD thực tập nội bộ khác trong đợt " + batchId);
+                }
+                String otherLabel = parentJob != null && StringUtils.hasText(parentJob.getTitle())
+                        ? parentJob.getTitle()
+                        : (StringUtils.hasText(row.getBatchId()) ? "đợt " + row.getBatchId() : "khác");
+                throw new ConflictException("Học viên này hiện đang tham gia JD thực tập nội bộ (" + otherLabel + ")");
+            }
+        }
+
+        // Check global active internship placement from recruitment-service
+        if (iocSyncClient != null) {
+            Map<UUID, InternalIocSyncClient.ActiveInternshipMatch> activeMap =
+                    iocSyncClient.findActiveInternships(Set.of(candidateId));
+            InternalIocSyncClient.ActiveInternshipMatch active = activeMap != null ? activeMap.get(candidateId) : null;
+            if (active != null && !Objects.equals(currentJobId, active.jobId())) {
+                String label = StringUtils.hasText(active.jobTitle())
+                        ? active.jobTitle()
+                        : (StringUtils.hasText(active.batchId()) ? "đợt " + active.batchId() : "hiện tại");
+                throw new ConflictException("Học viên này hiện đang có vị trí thực tập đang hoạt động (" + label + ")");
             }
         }
     }
