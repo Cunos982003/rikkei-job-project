@@ -20,5 +20,15 @@ public interface InternshipPlacementRepository extends JpaRepository<InternshipP
 
     List<InternshipPlacement> findByUserIdAndStatusOrderByPlacedAtDesc(UUID userId, InternshipPlacement.Status status);
 
+    java.util.Optional<InternshipPlacement> findFirstByUserIdAndStatusOrderByPlacedAtDesc(
+            UUID userId, InternshipPlacement.Status status);
+
+    List<InternshipPlacement> findByUserIdOrderByPlacedAtDesc(UUID userId);
+
+    List<InternshipPlacement> findByUserIdInAndStatus(
+            Collection<UUID> userIds, InternshipPlacement.Status status);
+
+    List<InternshipPlacement> findByUserIdIn(Collection<UUID> userIds);
+
     List<InternshipPlacement> findAllByOrderByPlacedAtDesc();
 }

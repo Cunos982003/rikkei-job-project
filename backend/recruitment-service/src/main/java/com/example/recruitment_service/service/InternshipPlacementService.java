@@ -47,6 +47,12 @@ public class InternshipPlacementService {
     private final RestClient jobRestClient;
     private final RestClient profileRestClient;
     private final String internalServiceToken;
+    private CandidateInternshipEligibilityService eligibilityService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEligibilityService(CandidateInternshipEligibilityService eligibilityService) {
+        this.eligibilityService = eligibilityService;
+    }
 
     @Autowired(required = false)
     private InternshipBatchRepository internshipBatchRepository;
@@ -187,6 +193,13 @@ public class InternshipPlacementService {
                     HttpStatus.CONFLICT,
                     "Ứng viên đã được ghép vào đợt thực tập cho tin tuyển dụng này");
         }
+        if (eligibilityService != null
+                && !eligibilityService.isEligibleForInternship(request.userId(), request.jobId())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Ứng viên đã có vị trí thực tập đang hoạt động ở tin tuyển dụng hoặc đợt khác",
+                    "ACTIVE_INTERNSHIP_EXISTS");
+        }
 
         String lmsUserId = resolveLmsUserId(request.userId(), recruitment.getCandidate_email());
         // Call mock lms-pm BEFORE saving; throws ApiException on failure so DB is not modified
@@ -206,7 +219,8 @@ public class InternshipPlacementService {
         } catch (DataIntegrityViolationException ex) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
-                    "Ứng viên đã được ghép vào đợt thực tập cho tin tuyển dụng này");
+                    "Ứng viên đã có vị trí thực tập đang hoạt động",
+                    "ACTIVE_INTERNSHIP_EXISTS");
         }
 
         return PlacementResponse.from(saved, lmsUserId);
@@ -227,6 +241,23 @@ public class InternshipPlacementService {
         placement.setStatus(InternshipPlacement.Status.CANCELLED);
         placement.setCancelledBy(actorId);
         placement.setCancelledAt(Instant.now());
+        InternshipPlacement saved = placementRepository.save(placement);
+        return PlacementResponse.from(saved, null);
+    }
+
+    @Transactional
+    public PlacementResponse completePlacement(UUID placementId, UUID actorId) {
+        InternshipPlacement placement = placementRepository.findById(placementId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bản ghi ghép thực tập"));
+        if (placement.getStatus() == InternshipPlacement.Status.CANCELLED) {
+            throw new ApiException(HttpStatus.CONFLICT, "Không thể hoàn thành bản ghi thực tập đã bị hủy");
+        }
+        if (placement.getStatus() == InternshipPlacement.Status.COMPLETED) {
+            return PlacementResponse.from(placement, null);
+        }
+        placement.setStatus(InternshipPlacement.Status.COMPLETED);
+        placement.setCompletedBy(actorId);
+        placement.setCompletedAt(Instant.now());
         InternshipPlacement saved = placementRepository.save(placement);
         return PlacementResponse.from(saved, null);
     }
@@ -913,6 +944,12 @@ public class InternshipPlacementService {
         for (InternalEnrollCandidateItem c : candidates) {
             if (c == null || c.userId() == null) continue;
             UUID userId = c.userId();
+            if (eligibilityService != null && !eligibilityService.isEligibleForInternship(userId, request.jobId())) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Ứng viên đã có vị trí thực tập đang hoạt động ở tin tuyển dụng hoặc đợt khác",
+                        "ACTIVE_INTERNSHIP_EXISTS");
+            }
 
             List<Recruitment> existingRecs = recruitmentRepository.findByJobIdAndUserIdOrderByUpdatedAtDesc(request.jobId(), userId);
             Recruitment recruitment;
@@ -959,7 +996,15 @@ public class InternshipPlacementService {
             if (placement.getPlacedAt() == null) {
                 placement.setPlacedAt(Instant.now());
             }
-            InternshipPlacement savedPlacement = placementRepository.save(placement);
+            InternshipPlacement savedPlacement;
+            try {
+                savedPlacement = placementRepository.save(placement);
+            } catch (DataIntegrityViolationException ex) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Ứng viên đã có vị trí thực tập đang hoạt động ở tin tuyển dụng hoặc đợt khác",
+                        "ACTIVE_INTERNSHIP_EXISTS");
+            }
             placementIds.add(savedPlacement.getId());
 
             try {

@@ -86,6 +86,12 @@ public class RecruitmentService {
     // REC-01 Metrics
     private final Counter transitionCounter;
     private final Counter invalidTransitionCounter;
+    private CandidateInternshipEligibilityService eligibilityService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEligibilityService(CandidateInternshipEligibilityService eligibilityService) {
+        this.eligibilityService = eligibilityService;
+    }
 
     @Autowired(required = false)
     public void setInterviewMetricsService(InterviewMetricsService interviewMetricsService) {
@@ -187,6 +193,17 @@ public class RecruitmentService {
         if (recruitmentRepository.existsActiveByJobAndUser(
                 jobId, candidate.id(), RecruitmentStatus.WITHDRAWN)) {
             throw new ApiException(HttpStatus.CONFLICT, "You have already applied for this job");
+        }
+        if ("INTERNSHIP".equalsIgnoreCase(job.type()) && eligibilityService != null) {
+            eligibilityService.getActiveInternship(candidate.id()).ifPresent(active -> {
+                String label = StringUtils.hasText(active.jobTitle())
+                        ? active.jobTitle()
+                        : (StringUtils.hasText(active.batchId()) ? "đợt " + active.batchId() : "hiện tại");
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Bạn đang có vị trí thực tập đang hoạt động (" + label + "), không thể ứng tuyển thêm vị trí thực tập khác",
+                        "ACTIVE_INTERNSHIP_EXISTS");
+            });
         }
 
         byte[] pdf = request.cvId() != null

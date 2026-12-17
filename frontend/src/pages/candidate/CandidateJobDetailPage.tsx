@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { jobsApi, type JobPostingItem } from "../../api/endpoints/jobs.api";
 import { candidateJobsApi } from "../../api/endpoints/candidateJobs.api";
 import { recruitmentApi } from "../../api/endpoints/recruitment.api";
+import { internshipsApi } from "../../api/endpoints/internships.api";
 import { candidateKeys } from "../../api/queryKeys";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
@@ -191,6 +192,17 @@ export function CandidateJobDetailPage() {
     return false;
   }, [recruitmentsRes, job]);
 
+  const { data: activeInternshipRes } = useQuery({
+    queryKey: ["candidate", "active-internship"],
+    queryFn: () => internshipsApi.getMyActiveInternship().catch(() => null),
+    enabled: Boolean(user && user.role === "CANDIDATE"),
+    staleTime: 60 * 1000,
+  });
+
+  const activeInternship = activeInternshipRes?.data?.hasActiveInternship ? activeInternshipRes.data : null;
+  const isInternshipBlocked =
+    job?.jobType === "INTERNSHIP" && Boolean(activeInternship) && !isApplied;
+
   // 5. Thao tác Lưu / Bỏ lưu
   const toggleSaveMutation = useMutation({
     mutationFn: async () => {
@@ -243,6 +255,11 @@ export function CandidateJobDetailPage() {
       toast.success("Nộp đơn ứng tuyển thành công! HR doanh nghiệp sẽ liên hệ với bạn.");
       setIsApplyModalOpen(false);
       queryClient.invalidateQueries({ queryKey: candidateKeys.recruitments.all() });
+      queryClient.invalidateQueries({ queryKey: ["candidate", "active-internship"] });
+    },
+    onError: (err: unknown) => {
+      const e = err as { response?: { data?: { message?: string } }; message?: string };
+      toast.error(e?.response?.data?.message || "Không thể nộp đơn ứng tuyển. Vui lòng thử lại.");
     },
   });
 
@@ -380,13 +397,23 @@ export function CandidateJobDetailPage() {
               <Button
                 variant="primary"
                 size="md"
-                onClick={() => setIsApplyModalOpen(true)
+                disabled={isInternshipBlocked}
+                title={
+                  isInternshipBlocked
+                    ? `Bạn đang tham gia thực tập (${activeInternship?.jobTitle || activeInternship?.batchId || "hiện tại"})`
+                    : undefined
                 }
+                onClick={() => setIsApplyModalOpen(true)}
                 leftIcon={<Send className="h-4 w-4" />}
                 className="flex-1 md:w-48 justify-center shadow-md font-bold text-sm"
               >
-                Nộp đơn ứng tuyển
+                {isInternshipBlocked ? "Đang tham gia thực tập" : "Nộp đơn ứng tuyển"}
               </Button>
+            )}
+            {isInternshipBlocked && activeInternship && (
+              <p className="md:w-48 text-[11px] leading-snug text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                Bạn đang có vị trí thực tập ({activeInternship.jobTitle || activeInternship.batchId || "hiện tại"}), không thể ứng tuyển thêm vị trí thực tập khác.
+              </p>
             )}
 
             <Button

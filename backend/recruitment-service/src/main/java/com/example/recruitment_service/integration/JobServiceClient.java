@@ -125,12 +125,16 @@ public class JobServiceClient {
             UUID companyId,
             List<String> hrEmails,
             String companyName,
-            String title) {
+            String title,
+            String type) {
+        public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails, String companyName, String title) {
+            this(status, expiresAt, companyId, hrEmails, companyName, title, null);
+        }
         public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails, String companyName) {
-            this(status, expiresAt, companyId, hrEmails, companyName, null);
+            this(status, expiresAt, companyId, hrEmails, companyName, null, null);
         }
         public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails) {
-            this(status, expiresAt, companyId, hrEmails, null, null);
+            this(status, expiresAt, companyId, hrEmails, null, null, null);
         }
     }
 }

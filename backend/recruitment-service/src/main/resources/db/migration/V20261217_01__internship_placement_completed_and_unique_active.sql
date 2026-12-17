@@ -1,0 +1,17 @@
+ALTER TABLE internship_placements
+    ADD COLUMN IF NOT EXISTS completed_by UUID,
+    ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_internship_placements_status') THEN
+        ALTER TABLE internship_placements
+            ADD CONSTRAINT chk_internship_placements_status
+            CHECK (status IN ('PLACED', 'COMPLETED', 'CANCELLED'));
+    END IF;
+END $$;
+
+-- Đảm bảo mỗi ứng viên chỉ có tối đa 1 vị trí thực tập đang hoạt động (PLACED) tại một thời điểm
+CREATE UNIQUE INDEX IF NOT EXISTS uq_internship_placements_active_user
+    ON internship_placements (user_id)
+    WHERE status = 'PLACED';

@@ -35,6 +35,11 @@ public interface RecruitmentRepository
             @Param("userId") UUID userId,
             @Param("status") RecruitmentStatus status);
 
+    @Query("select r from Recruitment r where r.user_id in :userIds and r.status = :status order by r.created_at desc")
+    List<Recruitment> findForUsersAndStatus(
+            @Param("userIds") Collection<UUID> userIds,
+            @Param("status") RecruitmentStatus status);
+
     @Query("select r from Recruitment r where r.id = :id and r.user_id = :userId")
     Optional<Recruitment> findForUserById(@Param("id") UUID id, @Param("userId") UUID userId);
 
