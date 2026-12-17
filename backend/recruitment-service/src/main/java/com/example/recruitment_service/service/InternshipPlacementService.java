@@ -1,11 +1,13 @@
 package com.example.recruitment_service.service;
 
+import com.example.recruitment_service.entity.InternshipBatch;
 import com.example.recruitment_service.entity.InternshipPlacement;
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.PmBatchClient;
 import com.example.recruitment_service.integration.UserClient;
+import com.example.recruitment_service.repository.InternshipBatchRepository;
 import com.example.recruitment_service.repository.InternshipPlacementRepository;
 import com.example.recruitment_service.repository.RecruitmentRepository;
 import org.slf4j.Logger;
@@ -45,6 +47,9 @@ public class InternshipPlacementService {
     private final RestClient jobRestClient;
     private final RestClient profileRestClient;
     private final String internalServiceToken;
+
+    @Autowired(required = false)
+    private InternshipBatchRepository internshipBatchRepository;
 
     @Autowired
     public InternshipPlacementService(
@@ -325,6 +330,29 @@ public class InternshipPlacementService {
         Set<UUID> userIds = companyPlacements.stream().map(InternshipPlacement::getUserId).collect(Collectors.toSet());
         Map<UUID, String> userNames = userClient.getUserNamesByIds(userIds);
 
+        Map<UUID, JobSummaryPayload> jobSummaries = new HashMap<>();
+        for (InternshipPlacement p : companyPlacements) {
+            if (p.getJobId() != null && !jobSummaries.containsKey(p.getJobId())) {
+                JobSummaryPayload summary = fetchJobSummary(p.getJobId());
+                if (summary != null) {
+                    jobSummaries.put(p.getJobId(), summary);
+                }
+            }
+        }
+
+        Map<String, String> canonicalBatchNames = new HashMap<>();
+        if (internshipBatchRepository != null) {
+            try {
+                for (InternshipBatch b : internshipBatchRepository.findAll()) {
+                    if (b.getBatchCode() != null && StringUtils.hasText(b.getName())) {
+                        canonicalBatchNames.put(b.getBatchCode().trim().toLowerCase(Locale.ROOT), b.getName().trim());
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("Could not load canonical internship batch names: {}", ex.getMessage());
+            }
+        }
+
         List<CompanyInternDto> result = new ArrayList<>();
         for (InternshipPlacement p : companyPlacements) {
             Recruitment r = recruitmentById.get(p.getApplicationId());
@@ -333,15 +361,34 @@ public class InternshipPlacementService {
                     ? fetchedName
                     : (r != null && StringUtils.hasText(r.getCandidate_email()) ? r.getCandidate_email() : "Thực tập sinh");
             ProgressSnapshot progress = fetchInternProgress(p.getUserId(), p.getBatchId());
+            JobSummaryPayload jobSummary = p.getJobId() != null ? jobSummaries.get(p.getJobId()) : null;
+            String resolvedBatchName = progress.batchName();
+            if (StringUtils.hasText(p.getBatchId())) {
+                String fromDb = canonicalBatchNames.get(p.getBatchId().trim().toLowerCase(Locale.ROOT));
+                if (StringUtils.hasText(fromDb)) {
+                    resolvedBatchName = fromDb;
+                } else if (jobSummary != null && StringUtils.hasText(jobSummary.iocBatchName())
+                        && (!StringUtils.hasText(resolvedBatchName) || resolvedBatchName.equalsIgnoreCase(p.getBatchId()))) {
+                    resolvedBatchName = jobSummary.iocBatchName();
+                }
+            }
+            String resolvedMentorEmail = StringUtils.hasText(progress.mentorEmail())
+                    ? progress.mentorEmail()
+                    : (StringUtils.hasText(p.getMentorEmail())
+                            ? p.getMentorEmail()
+                            : (jobSummary != null ? jobSummary.assignedMentorEmail() : null));
             result.add(new CompanyInternDto(
                     p.getId(),
                     p.getUserId(),
                     p.getJobId(),
+                    jobSummary != null ? jobSummary.title() : null,
+                    jobSummary != null ? jobSummary.position() : null,
+                    jobSummary != null ? jobSummary.visibility() : ("PRIVATE_JD_ENROLL".equalsIgnoreCase(p.getSource()) ? "PRIVATE" : "PUBLIC"),
                     internName,
                     r != null ? r.getCandidate_email() : null,
                     p.getBatchId(),
-                    progress.batchName(),
-                    progress.mentorEmail(),
+                    resolvedBatchName,
+                    resolvedMentorEmail,
                     progress.acceptedTasksCount(),
                     progress.finalScore(),
                     progress.statusLabel(),
@@ -556,6 +603,21 @@ public class InternshipPlacementService {
         return new ProgressSnapshot(batchId, null, 0, null, "Đang thực tập");
     }
 
+    private JobSummaryPayload fetchJobSummary(UUID jobId) {
+        if (jobId == null) return null;
+        try {
+            var spec = jobRestClient.get().uri("/api/v1/jobs/internal/{jobId}/skills-detail", jobId);
+            if (StringUtils.hasText(internalServiceToken)) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            JobSummaryEnvelope envelope = spec.retrieve().body(JobSummaryEnvelope.class);
+            return envelope != null ? envelope.data() : null;
+        } catch (Exception ex) {
+            log.debug("Could not fetch job summary for jobId={}: {}", jobId, ex.getMessage());
+            return null;
+        }
+    }
+
     private List<JobDemandItem> fetchApprovedInternshipDemands() {
         try {
             var spec = jobRestClient.get().uri("/api/v1/jobs/internal/internship-demands");
@@ -744,10 +806,26 @@ public class InternshipPlacementService {
         }
     }
 
+    private record JobSummaryEnvelope(Boolean success, JobSummaryPayload data) {
+    }
+
+    private record JobSummaryPayload(
+            UUID jobId,
+            String title,
+            String position,
+            String visibility,
+            String assignedMentorEmail,
+            String iocBatchId,
+            String iocBatchName) {
+    }
+
     public record CompanyInternDto(
             UUID placementId,
             UUID userId,
             UUID jobId,
+            String jobTitle,
+            String jobPosition,
+            String jobVisibility,
             String internName,
             String candidateEmail,
             String batchId,
@@ -757,6 +835,22 @@ public class InternshipPlacementService {
             BigDecimal finalScore,
             String status,
             Instant placedAt) {
+        public CompanyInternDto(
+                UUID placementId,
+                UUID userId,
+                UUID jobId,
+                String internName,
+                String candidateEmail,
+                String batchId,
+                String batchName,
+                String mentorEmail,
+                int acceptedTasksCount,
+                BigDecimal finalScore,
+                String status,
+                Instant placedAt) {
+            this(placementId, userId, jobId, null, null, null, internName, candidateEmail,
+                    batchId, batchName, mentorEmail, acceptedTasksCount, finalScore, status, placedAt);
+        }
     }
 
     public record PlacementHistoryItem(

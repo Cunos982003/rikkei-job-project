@@ -59,6 +59,8 @@ public record JobResponse(
         String iocBatchId,
         String iocBatchName,
         UUID proposalId,
+        UUID evaluationTemplateId,
+        String evaluationTemplateName,
         String iocSyncStatus,
         String iocSyncError,
         List<EnrolledCandidateItem> enrolledCandidates
@@ -113,7 +115,7 @@ public record JobResponse(
                 rejectedReason, skills, jobSkills, requiredSkills, hrEmails, createdBy, createdAt, updatedAt,
                 experienceLevel, jobType, location, reviewedBy, reviewedAt, companyLogoUrl, companyWebsite,
                 companyAddress, companyDescription, null, null, JobVisibility.PUBLIC, null, null, null,
-                null, null, null, null, null, List.of());
+                null, null, null, null, null, null, null, List.of());
     }
 
     public JobResponse(
@@ -160,6 +162,6 @@ public record JobResponse(
                 rejectedReason, skills, jobSkills, requiredSkills, hrEmails, createdBy, createdAt, updatedAt,
                 experienceLevel, jobType, location, reviewedBy, reviewedAt, companyLogoUrl, companyWebsite,
                 companyAddress, companyDescription, preferredBatch, durationWeeks, JobVisibility.PUBLIC, null, null, null,
-                null, null, null, null, null, List.of());
+                null, null, null, null, null, null, null, List.of());
     }
 }

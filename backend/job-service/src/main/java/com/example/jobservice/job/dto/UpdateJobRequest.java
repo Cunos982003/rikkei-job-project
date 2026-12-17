@@ -65,7 +65,10 @@ public record UpdateJobRequest(
         String iocBatchId,
         @Size(max = 200)
         String iocBatchName,
-        List<UUID> enrolledCandidateIds
+        List<UUID> enrolledCandidateIds,
+        UUID evaluationTemplateId,
+        @Size(max = 200)
+        String evaluationTemplateName
 ) {
     public UpdateJobRequest(
             String title,
@@ -84,7 +87,7 @@ public record UpdateJobRequest(
             LocalDate deadline) {
         this(title, position, level, type, quantity, city, address, workMode,
                 salaryMin, salaryMax, description, requirements, benefits, deadline,
-                null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public UpdateJobRequest(
@@ -105,7 +108,7 @@ public record UpdateJobRequest(
             List<@Valid JobSkillItem> skills) {
         this(title, position, level, type, quantity, city, address, workMode,
                 salaryMin, salaryMax, description, requirements, benefits, deadline,
-                skills, null, null, null, null, null, null, null, null, null);
+                skills, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public UpdateJobRequest(
@@ -128,6 +131,38 @@ public record UpdateJobRequest(
             Integer durationWeeks) {
         this(title, position, level, type, quantity, city, address, workMode,
                 salaryMin, salaryMax, description, requirements, benefits, deadline,
-                skills, preferredBatch, durationWeeks, null, null, null, null, null, null, null);
+                skills, preferredBatch, durationWeeks, null, null, null, null, null, null, null, null, null);
+    }
+
+    public UpdateJobRequest(
+            String title,
+            String position,
+            JobLevel level,
+            JobType type,
+            Integer quantity,
+            String city,
+            String address,
+            WorkMode workMode,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String description,
+            String requirements,
+            String benefits,
+            LocalDate deadline,
+            List<@Valid JobSkillItem> skills,
+            String preferredBatch,
+            Integer durationWeeks,
+            JobVisibility visibility,
+            UUID assignedMentorId,
+            String assignedMentorEmail,
+            String assignedMentorName,
+            String iocBatchId,
+            String iocBatchName,
+            List<UUID> enrolledCandidateIds) {
+        this(title, position, level, type, quantity, city, address, workMode,
+                salaryMin, salaryMax, description, requirements, benefits, deadline,
+                skills, preferredBatch, durationWeeks, visibility, assignedMentorId,
+                assignedMentorEmail, assignedMentorName, iocBatchId, iocBatchName,
+                enrolledCandidateIds, null, null);
     }
 }

@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  CalendarDays,
   CheckCircle2,
+  Copy,
   Edit3,
   FileText,
+  FolderKanban,
+  Globe,
+  Layers,
   Loader2,
   Lock,
   Plus,
@@ -26,6 +31,7 @@ import {
   type EvaluationTemplate,
 } from "../../api/endpoints/admin-management.api";
 import { evaluationApi, type SkillCatalogOption } from "../../api/endpoints/evaluation.api";
+import { internshipsApi, type InternshipBatch } from "../../api/endpoints/internships.api";
 import { EVALUATION_CATEGORY_ORDER, groupCriteriaByCategory } from "../profile/utils/evaluationUtils";
 import { useAuthStore } from "../../store/useAuthStore";
 
@@ -37,6 +43,16 @@ interface EvaluationTemplateManagerProps {
 
 type StatusFilter = "ALL" | "READY" | "EMPTY" | "INACTIVE";
 type ContextFilter = "ALL" | "INTERNSHIP" | "INTERVIEW";
+type TemplateScope =
+  | { kind: "BATCH"; batchId: string; batchName: string; startDate?: string | null; endDate?: string | null; durationWeeks?: number | null }
+  | { kind: "GLOBAL" };
+
+function formatShortDate(value?: string | null): string {
+  if (!value) return "";
+  const d = new Date(value.slice(0, 10) + "T00:00:00");
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleDateString("vi-VN");
+}
 
 function extractErrorMessage(err: unknown, fallback: string): string {
   const e = err as { response?: { data?: { message?: string } }; message?: string };
@@ -49,14 +65,21 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
   const templateApi = isAdmin ? adminEvaluationTemplateApi : staffEvaluationTemplateApi;
 
   const [templates, setTemplates] = useState<EvaluationTemplate[]>([]);
+  const [batches, setBatches] = useState<InternshipBatch[]>([]);
   const [skills, setSkills] = useState<SkillCatalogOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const [selectedScope, setSelectedScope] = useState<TemplateScope | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [contextFilter, setContextFilter] = useState<ContextFilter>("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+
+  // Clone standard template modal
+  const [showCloneModal, setShowCloneModal] = useState(false);
+  const [cloneSourceId, setCloneSourceId] = useState<string>("");
+  const [cloneCustomName, setCloneCustomName] = useState<string>("");
 
   // Template create/edit modal
   const [showTemplateModal, setShowTemplateModal] = useState(false);
@@ -97,18 +120,20 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
   const loadData = useCallback(async (preferredId?: string) => {
     setLoading(true);
     try {
-      const [tplList, skillList] = await Promise.all([
+      const [tplList, skillList, batchRes] = await Promise.all([
         templateApi.getAll(),
         evaluationApi.getSkillCatalog(),
+        internshipsApi.getInternshipBatches().catch(() => ({ data: [] as InternshipBatch[] })),
       ]);
       setTemplates(tplList);
       setSkills(skillList);
+      setBatches(batchRes?.data ?? []);
       setSelectedId((prev) => {
         const target = preferredId ?? prev;
         if (target && tplList.some((t) => t.id === target)) {
           return target;
         }
-        return tplList[0]?.id ?? null;
+        return prev;
       });
     } catch (err) {
       toast.error(extractErrorMessage(err, "Không thể tải danh sách mẫu đánh giá"));
@@ -121,12 +146,40 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
     void loadData();
   }, [loadData, refreshSignal]);
 
+  const templateCountByBatch = useMemo(() => {
+    const map = new Map<string, number>();
+    let globalCount = 0;
+    for (const t of templates) {
+      if (t.batchId && t.batchId.trim()) {
+        const key = t.batchId.trim().toLowerCase();
+        map.set(key, (map.get(key) ?? 0) + 1);
+      } else {
+        globalCount++;
+      }
+    }
+    return { map, globalCount };
+  }, [templates]);
+
+  const globalTemplatesForClone = useMemo(
+    () => templates.filter((t) => (!t.batchId || !t.batchId.trim()) && (t.context ?? "INTERNSHIP") === "INTERNSHIP"),
+    [templates]
+  );
+
+  const scopedTemplates = useMemo(() => {
+    if (!selectedScope) return [];
+    if (selectedScope.kind === "GLOBAL") {
+      return templates.filter((t) => !t.batchId || !t.batchId.trim());
+    }
+    const target = selectedScope.batchId.trim().toLowerCase();
+    return templates.filter((t) => (t.batchId ?? "").trim().toLowerCase() === target);
+  }, [templates, selectedScope]);
+
   const filteredTemplates = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return templates.filter((t) => {
+    return scopedTemplates.filter((t) => {
       const criteriaCount = t.criteria?.length ?? 0;
       const isActive = t.active !== false;
-      if (contextFilter !== "ALL" && (t.context ?? "INTERNSHIP") !== contextFilter) {
+      if (selectedScope?.kind === "GLOBAL" && contextFilter !== "ALL" && (t.context ?? "INTERNSHIP") !== contextFilter) {
         return false;
       }
       if (statusFilter === "READY" && (!isActive || criteriaCount === 0)) {
@@ -144,11 +197,11 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
       }
       return true;
     });
-  }, [templates, search, contextFilter, statusFilter]);
+  }, [scopedTemplates, selectedScope, search, contextFilter, statusFilter]);
 
   const selectedTemplate = useMemo(
-    () => templates.find((t) => t.id === selectedId) ?? filteredTemplates[0] ?? null,
-    [templates, selectedId, filteredTemplates]
+    () => scopedTemplates.find((t) => t.id === selectedId) ?? filteredTemplates[0] ?? null,
+    [scopedTemplates, selectedId, filteredTemplates]
   );
 
   const groupedCriteria = useMemo(
@@ -172,6 +225,10 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
   };
 
   const openCreateTemplate = () => {
+    if (!selectedScope) {
+      toast.error("Vui lòng chọn một Đợt thực tập IOC trước khi tạo mẫu đánh giá");
+      return;
+    }
     setEditingTemplate(null);
     setTemplateForm({
       name: "",
@@ -181,6 +238,38 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
       active: true,
     });
     setShowTemplateModal(true);
+  };
+
+  const openCloneFromGlobalModal = () => {
+    if (!selectedScope || selectedScope.kind !== "BATCH") return;
+    const firstGlobal = globalTemplatesForClone[0];
+    setCloneSourceId(firstGlobal?.id ?? "");
+    setCloneCustomName(firstGlobal ? `${firstGlobal.name} (${selectedScope.batchId})` : "");
+    setShowCloneModal(true);
+  };
+
+  const handleCloneToBatch = async () => {
+    if (!selectedScope || selectedScope.kind !== "BATCH") return;
+    if (!cloneSourceId) {
+      toast.error("Vui lòng chọn một mẫu chuẩn để sao chép");
+      return;
+    }
+    setSaving(true);
+    try {
+      const cloned = await templateApi.cloneToBatch(cloneSourceId, {
+        batchId: selectedScope.batchId,
+        batchName: selectedScope.batchName,
+        name: cloneCustomName.trim() || undefined,
+      });
+      toast.success(`Đã sao chép mẫu sang đợt ${selectedScope.batchId} kèm toàn bộ tiêu chí`);
+      setShowCloneModal(false);
+      await loadData(cloned.id);
+      onDataChanged?.();
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Không thể sao chép mẫu đánh giá"));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const openEditTemplate = (tpl: EvaluationTemplate) => {
@@ -203,12 +292,23 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
     }
     setSaving(true);
     try {
+      const resolvedBatchId =
+        selectedScope?.kind === "BATCH" && templateForm.context !== "INTERVIEW"
+          ? selectedScope.batchId
+          : null;
+      const resolvedBatchName =
+        selectedScope?.kind === "BATCH" && templateForm.context !== "INTERVIEW"
+          ? selectedScope.batchName
+          : null;
+
       let savedId: string;
       if (editingTemplate) {
         const updated = await templateApi.update(editingTemplate.id, {
           name: cleanName,
           position: templateForm.position.trim() || undefined,
           context: templateForm.context,
+          batchId: editingTemplate.batchId ?? resolvedBatchId,
+          batchName: editingTemplate.batchName ?? resolvedBatchName,
           description: templateForm.description.trim() || undefined,
           active: templateForm.active,
         });
@@ -219,11 +319,13 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
           name: cleanName,
           position: templateForm.position.trim() || undefined,
           context: templateForm.context,
+          batchId: resolvedBatchId,
+          batchName: resolvedBatchName,
           description: templateForm.description.trim() || undefined,
           active: templateForm.active,
         });
         savedId = created.id;
-        toast.success("Đã tạo mẫu đánh giá mới. Hãy bổ sung tiêu chí để Mentor có thể sử dụng.");
+        toast.success("Đã tạo mẫu đánh giá mới. Hãy bổ sung tiêu chí để Mentor & HR có thể sử dụng.");
       }
       setShowTemplateModal(false);
       await loadData(savedId);
@@ -366,92 +468,269 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
     }
   };
 
-  const readyCount = templates.filter((t) => t.active !== false && (t.criteria?.length ?? 0) > 0).length;
-  const emptyCount = templates.filter((t) => (t.criteria?.length ?? 0) === 0).length;
-  const inactiveCount = templates.filter((t) => t.active === false).length;
+  const readyCount = scopedTemplates.filter((t) => t.active !== false && (t.criteria?.length ?? 0) > 0).length;
+  const emptyCount = scopedTemplates.filter((t) => (t.criteria?.length ?? 0) === 0).length;
+  const inactiveCount = scopedTemplates.filter((t) => t.active === false).length;
 
   return (
-    <div className="space-y-4">
-      {/* Header & Role Policy Summary */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-surface border border-border rounded-xl p-4">
-        <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-semibold text-foreground">
-              Quản lý mẫu khung đánh giá năng lực
-            </h2>
-            <Badge variant={isAdmin ? "primary" : "self"} size="sm">
-              {isAdmin ? "Admin — Toàn quyền" : "Staff — Vận hành đào tạo"}
-            </Badge>
+    <div className="space-y-5">
+      {/* Bước 1: Khung chọn Đợt thực tập IOC */}
+      <Card className="border-border">
+        <CardHeader className="pb-3 border-b border-border/70">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-white text-xs font-bold">
+                  1
+                </span>
+                <CardTitle className="text-base">
+                  Chọn Đợt thực tập IOC trước khi quản lý mẫu đánh giá
+                </CardTitle>
+                <Badge variant={isAdmin ? "primary" : "self"} size="sm">
+                  {isAdmin ? "Admin — Toàn quyền" : "Staff — Vận hành đào tạo"}
+                </Badge>
+              </div>
+              <CardDescription>
+                Mỗi Đợt thực tập IOC sở hữu khung mẫu đánh giá riêng để Mentor chấm điểm và HR chọn sẵn khi khởi tạo JD nội bộ.
+              </CardDescription>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void loadData()} disabled={loading}>
+              <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
+              Làm mới
+            </Button>
           </div>
-          <p className="text-xs text-muted">
-            {isAdmin
-              ? "Tạo, sửa, bật/tắt và cấu hình tiêu chí theo 4 nhóm năng lực. Mentor chỉ sử dụng các mẫu đang hoạt động và đã có ít nhất 1 tiêu chí."
-              : "Staff có thể tạo mẫu mới, chỉnh sửa, bật/tắt và cấu hình tiêu chí theo danh mục kỹ năng chuẩn. Mẫu hệ thống chuẩn được bảo vệ không cho xóa cứng."}
-          </p>
-        </div>
+        </CardHeader>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <Button variant="outline" size="sm" onClick={() => void loadData()} disabled={loading}>
-            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
-            Làm mới
-          </Button>
-          <Button variant="primary" size="sm" onClick={openCreateTemplate}>
-            <Plus className="h-3.5 w-3.5 mr-1.5" />
-            Tạo mẫu đánh giá
-          </Button>
-        </div>
-      </div>
+        <CardContent className="pt-4">
+          {loading && batches.length === 0 ? (
+            <div className="py-8 flex items-center justify-center gap-2 text-sm text-muted">
+              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              Đang tải danh sách đợt thực tập IOC...
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {batches.map((b) => {
+                const code = b.batchId || b.batchCode || "";
+                const count = templateCountByBatch.map.get(code.trim().toLowerCase()) ?? 0;
+                const isSelected =
+                  selectedScope?.kind === "BATCH" &&
+                  selectedScope.batchId.toLowerCase() === code.trim().toLowerCase();
+                const statusLabel =
+                  b.status === "CLOSED"
+                    ? "Đã đóng"
+                    : b.status === "IN_PROGRESS"
+                      ? "Đang diễn ra"
+                      : "Đang mở";
+                return (
+                  <button
+                    key={b.recordId || code}
+                    type="button"
+                    onClick={() => {
+                      setSelectedScope({
+                        kind: "BATCH",
+                        batchId: code,
+                        batchName: b.name || code,
+                        startDate: b.startDate,
+                        endDate: b.endDate,
+                        durationWeeks: b.durationWeeks,
+                      });
+                      setSelectedId(null);
+                      setSearch("");
+                      setStatusFilter("ALL");
+                    }}
+                    className={`text-left rounded-xl border p-4 transition-all cursor-pointer space-y-2.5 ${
+                      isSelected
+                        ? "border-primary bg-primary/5 ring-2 ring-primary/15 shadow-xs"
+                        : "border-border bg-surface hover:border-primary/40 hover:bg-slate-50/70"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <Layers className="h-4 w-4 text-primary shrink-0" />
+                          <span className="text-xs font-mono font-bold text-primary truncate">
+                            {code}
+                          </span>
+                        </div>
+                        <p className="text-sm font-semibold text-foreground mt-1 line-clamp-1">
+                          {b.name || code}
+                        </p>
+                      </div>
+                      <Badge
+                        variant={b.status === "CLOSED" ? "outline" : "verified"}
+                        size="sm"
+                      >
+                        {statusLabel}
+                      </Badge>
+                    </div>
 
-      {/* Filters */}
-      <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-        <div className="relative flex-1 max-w-md">
-          <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm theo tên mẫu, vị trí áp dụng..."
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary"
-          />
-        </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted pt-1 border-t border-border/60">
+                      <span className="inline-flex items-center gap-1">
+                        <CalendarDays className="h-3.5 w-3.5" />
+                        {b.startDate && b.endDate
+                          ? `${formatShortDate(b.startDate)} → ${formatShortDate(b.endDate)}`
+                          : "Chưa cấu hình ngày"}
+                        {b.durationWeeks ? ` (${b.durationWeeks} tuần)` : ""}
+                      </span>
+                      <span className="font-semibold text-foreground whitespace-nowrap">
+                        {count} mẫu phiếu
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Lọc theo bối cảnh"
-            value={contextFilter}
-            onChange={(e) => setContextFilter(e.target.value as ContextFilter)}
-            className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-primary"
-          >
-            <option value="ALL">Tất cả bối cảnh</option>
-            <option value="INTERNSHIP">Thực tập IOC</option>
-            <option value="INTERVIEW">Phỏng vấn</option>
-          </select>
-
-          <div className="inline-flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: "ALL", label: `Tất cả (${templates.length})` },
-                { id: "READY", label: `Sẵn sàng (${readyCount})` },
-                { id: "EMPTY", label: `Chưa có tiêu chí (${emptyCount})` },
-                { id: "INACTIVE", label: `Đang tắt (${inactiveCount})` },
-              ] as const
-            ).map((pill) => (
+              {/* Dedicated card for Global / Interview templates */}
               <button
-                key={pill.id}
                 type="button"
-                onClick={() => setStatusFilter(pill.id)}
-                className={`px-2.5 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap ${
-                  statusFilter === pill.id
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border bg-surface text-muted hover:text-foreground"
+                onClick={() => {
+                  setSelectedScope({ kind: "GLOBAL" });
+                  setSelectedId(null);
+                  setSearch("");
+                  setContextFilter("ALL");
+                  setStatusFilter("ALL");
+                }}
+                className={`text-left rounded-xl border p-4 transition-all cursor-pointer space-y-2.5 ${
+                  selectedScope?.kind === "GLOBAL"
+                    ? "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-500/20 shadow-xs"
+                    : "border-dashed border-slate-300 bg-slate-50/60 hover:border-indigo-400 hover:bg-indigo-50/30"
                 }`}
               >
-                {pill.label}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Globe className="h-4 w-4 text-indigo-600 shrink-0" />
+                      <span className="text-xs font-bold text-indigo-700">
+                        HỆ THỐNG / PHỎNG VẤN
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-foreground mt-1">
+                      Mẫu chuẩn chung &amp; Phỏng vấn
+                    </p>
+                  </div>
+                  <Badge variant="self" size="sm">
+                    Dùng chung
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs text-muted pt-1 border-t border-border/60">
+                  <span className="truncate">Khung chuẩn đa đợt &amp; phỏng vấn</span>
+                  <span className="font-semibold text-foreground whitespace-nowrap">
+                    {templateCountByBatch.globalCount} mẫu phiếu
+                  </span>
+                </div>
               </button>
-            ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Bước 2: Chỉ mở sau khi đã chọn Đợt thực tập hoặc Mẫu chuẩn chung */}
+      {!selectedScope ? (
+        <Card className="border-dashed border-2 border-slate-300 bg-slate-50/40">
+          <CardContent className="py-14 text-center space-y-2.5">
+            <FolderKanban className="h-10 w-10 text-slate-400 mx-auto" />
+            <p className="text-base font-semibold text-foreground">
+              Hãy chọn một Đợt thực tập IOC ở Bước 1 để bắt đầu
+            </p>
+            <p className="text-sm text-muted max-w-lg mx-auto">
+              Sau khi chọn đợt thực tập, khu vực quản lý mẫu đánh giá năng lực, sao chép từ mẫu chuẩn và cấu hình tiêu chí chấm điểm của đợt đó sẽ hiển thị tại đây.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {/* Header Bước 2 */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-surface border border-border rounded-xl p-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-white text-xs font-bold">
+                  2
+                </span>
+                <h2 className="text-base font-semibold text-foreground">
+                  {selectedScope.kind === "BATCH"
+                    ? `Quản lý phiếu đánh giá — ${selectedScope.batchName}`
+                    : "Quản lý mẫu chuẩn chung & Phỏng vấn"}
+                </h2>
+                {selectedScope.kind === "BATCH" && (
+                  <Badge variant="primary" size="sm">
+                    {selectedScope.batchId}
+                    {selectedScope.durationWeeks ? ` • ${selectedScope.durationWeeks} tuần` : ""}
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted">
+                {selectedScope.kind === "BATCH"
+                  ? "Các mẫu tạo tại đây sẽ gắn trực tiếp vào đợt thực tập này để HR chọn sẵn khi tạo JD nội bộ và Mentor sử dụng khi đánh giá."
+                  : "Các mẫu hệ thống dùng chung cho nhiều đợt thực tập và các mẫu đánh giá buổi phỏng vấn kỹ thuật."}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {selectedScope.kind === "BATCH" && globalTemplatesForClone.length > 0 && (
+                <Button variant="outline" size="sm" onClick={openCloneFromGlobalModal} disabled={saving}>
+                  <Copy className="h-3.5 w-3.5 mr-1.5" />
+                  Sao chép từ mẫu chuẩn
+                </Button>
+              )}
+              <Button variant="primary" size="sm" onClick={openCreateTemplate}>
+                <Plus className="h-3.5 w-3.5 mr-1.5" />
+                {selectedScope.kind === "BATCH" ? "Tạo mẫu cho đợt này" : "Tạo mẫu đánh giá"}
+              </Button>
+            </div>
           </div>
-        </div>
-      </div>
+
+          {/* Filters */}
+          <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+            <div className="relative flex-1 max-w-md">
+              <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm theo tên mẫu, vị trí áp dụng..."
+                className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedScope.kind === "GLOBAL" && (
+                <select
+                  aria-label="Lọc theo bối cảnh"
+                  value={contextFilter}
+                  onChange={(e) => setContextFilter(e.target.value as ContextFilter)}
+                  className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-primary"
+                >
+                  <option value="ALL">Tất cả bối cảnh</option>
+                  <option value="INTERNSHIP">Thực tập IOC</option>
+                  <option value="INTERVIEW">Phỏng vấn</option>
+                </select>
+              )}
+
+              <div className="inline-flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: "ALL", label: `Tất cả (${scopedTemplates.length})` },
+                    { id: "READY", label: `Sẵn sàng (${readyCount})` },
+                    { id: "EMPTY", label: `Chưa có tiêu chí (${emptyCount})` },
+                    { id: "INACTIVE", label: `Đang tắt (${inactiveCount})` },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setStatusFilter(pill.id)}
+                    className={`px-2.5 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap ${
+                      statusFilter === pill.id
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border bg-surface text-muted hover:text-foreground"
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
 
       {/* Main Split Content */}
       {loading ? (
@@ -467,8 +746,26 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
           <div className="lg:col-span-5 space-y-2.5">
             {filteredTemplates.length === 0 ? (
               <Card>
-                <CardContent className="py-10 text-center text-sm text-muted">
-                  Không tìm thấy mẫu đánh giá phù hợp bộ lọc.
+                <CardContent className="py-10 text-center space-y-3 text-sm text-muted">
+                  <p>
+                    {selectedScope.kind === "BATCH"
+                      ? `Đợt ${selectedScope.batchId} chưa có mẫu đánh giá nào phù hợp.`
+                      : "Không tìm thấy mẫu đánh giá phù hợp bộ lọc."}
+                  </p>
+                  {selectedScope.kind === "BATCH" && (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {globalTemplatesForClone.length > 0 && (
+                        <Button variant="outline" size="sm" onClick={openCloneFromGlobalModal}>
+                          <Copy className="h-3.5 w-3.5 mr-1.5" />
+                          Sao chép từ mẫu chuẩn
+                        </Button>
+                      )}
+                      <Button variant="primary" size="sm" onClick={openCreateTemplate}>
+                        <Plus className="h-3.5 w-3.5 mr-1.5" />
+                        Tạo mẫu mới
+                      </Button>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             ) : (
@@ -760,6 +1057,61 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
           </div>
         </div>
       )}
+        </div>
+      )}
+
+      {/* Clone Standard Template into Selected Batch Modal */}
+      <Modal
+        isOpen={showCloneModal}
+        onClose={() => setShowCloneModal(false)}
+        title={
+          selectedScope?.kind === "BATCH"
+            ? `Sao chép mẫu chuẩn sang đợt ${selectedScope.batchId}`
+            : "Sao chép mẫu chuẩn"
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-muted">
+            Toàn bộ kỹ năng, trọng số và điểm tối thiểu của mẫu chuẩn sẽ được nhân bản sang đợt thực tập này để bạn tùy chỉnh riêng mà không ảnh hưởng tới mẫu gốc.
+          </p>
+          <div className="space-y-1">
+            <label className="text-sm font-medium text-foreground block">Chọn mẫu chuẩn gốc *</label>
+            <select
+              value={cloneSourceId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setCloneSourceId(nextId);
+                const found = globalTemplatesForClone.find((t) => t.id === nextId);
+                if (found && selectedScope?.kind === "BATCH") {
+                  setCloneCustomName(`${found.name} (${selectedScope.batchId})`);
+                }
+              }}
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+            >
+              <option value="">-- Chọn mẫu chuẩn --</option>
+              {globalTemplatesForClone.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.criteria?.length ?? 0} tiêu chí)
+                </option>
+              ))}
+            </select>
+          </div>
+          <Input
+            label="Tên mẫu mới cho đợt này"
+            placeholder="VD: Java Backend – Thực tập (IOC-2026-B1)"
+            value={cloneCustomName}
+            onChange={(e) => setCloneCustomName(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2 border-t border-border">
+            <Button variant="outline" onClick={() => setShowCloneModal(false)}>
+              Hủy
+            </Button>
+            <Button variant="primary" onClick={() => void handleCloneToBatch()} disabled={saving || !cloneSourceId}>
+              {saving ? "Đang sao chép..." : "Sao chép vào đợt này"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Create / Edit Template Modal */}
       <Modal
@@ -768,6 +1120,18 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
         title={editingTemplate ? "Chỉnh sửa mẫu đánh giá" : "Tạo mẫu đánh giá mới"}
       >
         <div className="space-y-4">
+          {selectedScope?.kind === "BATCH" && (
+            <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-900 flex items-center gap-2">
+              <Layers className="h-4 w-4 text-indigo-600 shrink-0" />
+              <span>
+                Đợt thực tập áp dụng:{" "}
+                <strong>
+                  {selectedScope.batchId} • {selectedScope.batchName}
+                </strong>
+              </span>
+            </div>
+          )}
+
           <Input
             label="Tên mẫu đánh giá *"
             placeholder="VD: Java Backend – Thực tập IOC"
@@ -779,17 +1143,20 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
             <div className="space-y-1">
               <label className="text-sm font-medium text-foreground block">Bối cảnh áp dụng</label>
               <select
-                value={templateForm.context}
+                disabled={selectedScope?.kind === "BATCH"}
+                value={selectedScope?.kind === "BATCH" ? "INTERNSHIP" : templateForm.context}
                 onChange={(e) =>
                   setTemplateForm((f) => ({
                     ...f,
                     context: e.target.value === "INTERVIEW" ? "INTERVIEW" : "INTERNSHIP",
                   }))
                 }
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary disabled:opacity-60"
               >
                 <option value="INTERNSHIP">Thực tập IOC</option>
-                <option value="INTERVIEW">Phỏng vấn kỹ thuật</option>
+                {selectedScope?.kind !== "BATCH" && (
+                  <option value="INTERVIEW">Phỏng vấn kỹ thuật</option>
+                )}
               </select>
             </div>
 

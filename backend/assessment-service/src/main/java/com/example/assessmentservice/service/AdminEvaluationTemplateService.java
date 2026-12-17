@@ -38,7 +38,24 @@ public class AdminEvaluationTemplateService {
 
     @Transactional(readOnly = true)
     public List<EvaluationTemplate> getAllTemplates() {
-        return templateRepository.findAllWithCriteriaOrderByNameAsc();
+        return getAllTemplates(null, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<EvaluationTemplate> getAllTemplates(String batchId, boolean globalOnly) {
+        List<EvaluationTemplate> all = templateRepository.findAllWithCriteriaOrderByNameAsc();
+        if (globalOnly) {
+            return all.stream()
+                    .filter(t -> t.getBatchId() == null || t.getBatchId().isBlank())
+                    .toList();
+        }
+        if (batchId != null && !batchId.isBlank()) {
+            String target = batchId.trim();
+            return all.stream()
+                    .filter(t -> t.getBatchId() != null && target.equalsIgnoreCase(t.getBatchId().trim()))
+                    .toList();
+        }
+        return all;
     }
 
     @Transactional(readOnly = true)
@@ -60,10 +77,25 @@ public class AdminEvaluationTemplateService {
             String context,
             Boolean active,
             UUID actorId) {
+        return createTemplate(name, description, position, context, null, null, active, actorId);
+    }
+
+    @Transactional
+    public EvaluationTemplate createTemplate(
+            String name,
+            String description,
+            String position,
+            String context,
+            String batchId,
+            String batchName,
+            Boolean active,
+            UUID actorId) {
         String cleanName = validateAndTrimName(name);
         String cleanContext = normalizeContext(context);
         String cleanPosition = normalizeOptional(position, 120);
         String cleanDesc = normalizeOptional(description, 2000);
+        String cleanBatchId = "INTERVIEW".equals(cleanContext) ? null : normalizeOptional(batchId, 100);
+        String cleanBatchName = cleanBatchId == null ? null : normalizeOptional(batchName, 200);
         boolean isActive = active == null || active;
 
         OffsetDateTime now = OffsetDateTime.now();
@@ -72,6 +104,8 @@ public class AdminEvaluationTemplateService {
                 .description(cleanDesc)
                 .position(cleanPosition)
                 .context(cleanContext)
+                .batchId(cleanBatchId)
+                .batchName(cleanBatchName)
                 .active(isActive)
                 .createdAt(now)
                 .updatedAt(now)
@@ -81,8 +115,8 @@ public class AdminEvaluationTemplateService {
         EvaluationTemplate saved = templateRepository.save(template);
 
         changeLogService.logChange("TEMPLATE", saved.getId(), "create", null,
-                String.format("name=%s, context=%s, position=%s, active=%s",
-                        cleanName, cleanContext, cleanPosition, isActive),
+                String.format("name=%s, context=%s, batchId=%s, position=%s, active=%s",
+                        cleanName, cleanContext, cleanBatchId, cleanPosition, isActive),
                 actorId);
 
         return saved;
@@ -91,7 +125,8 @@ public class AdminEvaluationTemplateService {
     @Transactional
     public EvaluationTemplate updateTemplate(UUID id, String name, String description, UUID actorId) {
         EvaluationTemplate current = getTemplateWithCriteria(id);
-        return updateTemplate(id, name, description, current.getPosition(), current.getContext(), current.getActive(), actorId);
+        return updateTemplate(id, name, description, current.getPosition(), current.getContext(),
+                current.getBatchId(), current.getBatchName(), current.getActive(), actorId);
     }
 
     @Transactional
@@ -103,10 +138,26 @@ public class AdminEvaluationTemplateService {
             String context,
             Boolean active,
             UUID actorId) {
+        EvaluationTemplate current = getTemplateWithCriteria(id);
+        return updateTemplate(id, name, description, position, context,
+                current.getBatchId(), current.getBatchName(), active, actorId);
+    }
+
+    @Transactional
+    public EvaluationTemplate updateTemplate(
+            UUID id,
+            String name,
+            String description,
+            String position,
+            String context,
+            String batchId,
+            String batchName,
+            Boolean active,
+            UUID actorId) {
         EvaluationTemplate template = getTemplateWithCriteria(id);
 
-        String oldSnapshot = String.format("name=%s, context=%s, position=%s, active=%s, description=%s",
-                template.getName(), template.getContext(), template.getPosition(), template.getActive(), template.getDescription());
+        String oldSnapshot = String.format("name=%s, context=%s, batchId=%s, position=%s, active=%s, description=%s",
+                template.getName(), template.getContext(), template.getBatchId(), template.getPosition(), template.getActive(), template.getDescription());
 
         String cleanName = validateAndTrimName(name);
         String cleanContext = context != null && !context.isBlank()
@@ -114,6 +165,12 @@ public class AdminEvaluationTemplateService {
                 : template.getContext();
         String cleanPosition = normalizeOptional(position, 120);
         String cleanDesc = normalizeOptional(description, 2000);
+        String cleanBatchId = "INTERVIEW".equals(cleanContext)
+                ? null
+                : (batchId != null ? normalizeOptional(batchId, 100) : template.getBatchId());
+        String cleanBatchName = cleanBatchId == null
+                ? null
+                : (batchName != null ? normalizeOptional(batchName, 200) : template.getBatchName());
         boolean nextActive = active != null ? active : Boolean.TRUE.equals(template.getActive());
 
         if (nextActive && !Boolean.TRUE.equals(template.getActive())
@@ -127,14 +184,75 @@ public class AdminEvaluationTemplateService {
         template.setDescription(cleanDesc);
         template.setPosition(cleanPosition);
         template.setContext(cleanContext);
+        template.setBatchId(cleanBatchId);
+        template.setBatchName(cleanBatchName);
         template.setActive(nextActive);
         template.setUpdatedAt(OffsetDateTime.now());
 
         EvaluationTemplate saved = templateRepository.save(template);
 
-        String newSnapshot = String.format("name=%s, context=%s, position=%s, active=%s, description=%s",
-                cleanName, cleanContext, cleanPosition, nextActive, cleanDesc);
+        String newSnapshot = String.format("name=%s, context=%s, batchId=%s, position=%s, active=%s, description=%s",
+                cleanName, cleanContext, cleanBatchId, cleanPosition, nextActive, cleanDesc);
         changeLogService.logChange("TEMPLATE", saved.getId(), "update", oldSnapshot, newSnapshot, actorId);
+
+        return saved;
+    }
+
+    @Transactional
+    public EvaluationTemplate cloneTemplateToBatch(
+            UUID sourceTemplateId,
+            String targetBatchId,
+            String targetBatchName,
+            String customName,
+            UUID actorId) {
+        String cleanBatchId = normalizeOptional(targetBatchId, 100);
+        if (cleanBatchId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn đợt thực tập đích để sao chép mẫu");
+        }
+        EvaluationTemplate source = getTemplateWithCriteria(sourceTemplateId);
+        String cleanBatchName = normalizeOptional(targetBatchName, 200);
+        String clonedName = (customName != null && !customName.isBlank())
+                ? validateAndTrimName(customName)
+                : validateAndTrimName(source.getName());
+
+        OffsetDateTime now = OffsetDateTime.now();
+        EvaluationTemplate cloned = EvaluationTemplate.builder()
+                .name(clonedName)
+                .description(source.getDescription())
+                .position(source.getPosition())
+                .context("INTERNSHIP")
+                .batchId(cleanBatchId)
+                .batchName(cleanBatchName)
+                .active(source.getCriteria() != null && !source.getCriteria().isEmpty())
+                .createdAt(now)
+                .updatedAt(now)
+                .createdBy(actorId)
+                .build();
+        EvaluationTemplate saved = templateRepository.save(cloned);
+
+        if (source.getCriteria() != null) {
+            for (EvaluationCriteria c : source.getCriteria()) {
+                if (c == null || c.getSkill() == null) continue;
+                EvaluationCriteria copied = EvaluationCriteria.builder()
+                        .template(saved)
+                        .skill(c.getSkill())
+                        .category(c.getCategory())
+                        .description(c.getDescription())
+                        .weight(c.getWeight())
+                        .minScore(c.getMinScore())
+                        .required(c.getRequired())
+                        .createdAt(now)
+                        .build();
+                criteriaRepository.save(copied);
+                saved.getCriteria().add(copied);
+            }
+        }
+
+        changeLogService.logChange("TEMPLATE", saved.getId(), "clone_to_batch",
+                String.format("sourceId=%s", sourceTemplateId),
+                String.format("name=%s, batchId=%s, criteriaCount=%d",
+                        clonedName, cleanBatchId, saved.getCriteria().size()),
+                actorId);
 
         return saved;
     }

@@ -34,6 +34,12 @@ public class EvaluationTemplate {
     @Column(nullable = false, length = 20)
     private String context = "INTERNSHIP";
 
+    @Column(name = "batch_id", length = 100)
+    private String batchId;
+
+    @Column(name = "batch_name", length = 200)
+    private String batchName;
+
     @Builder.Default
     @Column(nullable = false)
     private Boolean active = true;

@@ -91,6 +91,12 @@ public class Job {
     @Column(name = "proposal_id")
     private UUID proposalId;
 
+    @Column(name = "evaluation_template_id")
+    private UUID evaluationTemplateId;
+
+    @Column(name = "evaluation_template_name", length = 200)
+    private String evaluationTemplateName;
+
     @Column(name = "ioc_sync_status", length = 30)
     private String iocSyncStatus;
 
@@ -397,6 +403,22 @@ public class Job {
 
     public void setProposalId(UUID proposalId) {
         this.proposalId = proposalId;
+    }
+
+    public UUID getEvaluationTemplateId() {
+        return evaluationTemplateId;
+    }
+
+    public void setEvaluationTemplateId(UUID evaluationTemplateId) {
+        this.evaluationTemplateId = evaluationTemplateId;
+    }
+
+    public String getEvaluationTemplateName() {
+        return evaluationTemplateName;
+    }
+
+    public void setEvaluationTemplateName(String evaluationTemplateName) {
+        this.evaluationTemplateName = evaluationTemplateName;
     }
 
     public String getIocSyncStatus() {
