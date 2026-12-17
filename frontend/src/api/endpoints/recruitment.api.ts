@@ -268,4 +268,70 @@ export const recruitmentApi = {
       throw err;
     }
   },
+
+  /**
+   * Danh sách toàn bộ ứng viên đã từng ứng tuyển / tham gia một JD (cho HR)
+   */
+  listJobApplicants: (
+    jobId: string,
+    params?: {
+      keyword?: string;
+      workPhase?: ApplicantWorkPhase;
+      status?: RecruitmentStatus | "";
+      page?: number;
+      size?: number;
+    }
+  ): Promise<ApiResponse<HrJobApplicantsPage>> => {
+    return api.get<HrJobApplicantsPage>(`/hr/jobs/${jobId}/applicants`, {
+      params: {
+        keyword: params?.keyword?.trim() || undefined,
+        workPhase: params?.workPhase || "ALL",
+        status: params?.status || undefined,
+        page: params?.page ?? 0,
+        size: params?.size ?? 15,
+      },
+    });
+  },
 };
+
+export type ApplicantWorkPhase =
+  | "ALL"
+  | "WORKING"
+  | "COMPLETED"
+  | "PASSED"
+  | "IN_PROGRESS"
+  | "FAILED";
+
+export interface HrJobApplicantItem {
+  applicationId: string;
+  jobId: string;
+  candidateId: string;
+  candidateName: string;
+  candidateEmail?: string | null;
+  recruitmentStatus: RecruitmentStatus;
+  workPhase: Exclude<ApplicantWorkPhase, "ALL">;
+  source?: string | null;
+  batchId?: string | null;
+  placementStatus?: string | null;
+  onboardStartDate?: string | null;
+  confirmedAt?: string | null;
+  nextInterviewAt?: string | null;
+  appliedAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface HrJobApplicantsPage {
+  items: HrJobApplicantItem[];
+  page: number;
+  size: number;
+  totalItems: number;
+  totalPages: number;
+  counts: {
+    all: number;
+    working: number;
+    completed: number;
+    passed: number;
+    inProgress: number;
+    failed: number;
+  };
+}

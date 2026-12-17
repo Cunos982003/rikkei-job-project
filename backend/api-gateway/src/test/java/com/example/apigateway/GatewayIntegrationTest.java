@@ -110,6 +110,7 @@ class GatewayIntegrationTest {
         String token = token(Instant.now().plusSeconds(60));
         for (String path : List.of(
                 "/api/v1/hr/applications",
+                "/api/v1/hr/jobs/123/applicants",
                 "/api/v1/applications/123",
                 "/api/v1/me/offers",
                 "/api/v1/me/offers/456",

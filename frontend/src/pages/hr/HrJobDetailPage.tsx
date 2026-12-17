@@ -30,6 +30,7 @@ import {
   type ViolationType,
 } from "../../api/endpoints/internComplaints.api";
 import { JobDetailView } from "../../components/job/JobDetailView";
+import { JobApplicantsSection } from "../../components/hr/JobApplicantsSection";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
@@ -500,7 +501,12 @@ export function HrJobDetailPage() {
         job={response}
         viewer="hr"
         backTo={{ label: "Quay lại danh sách", onClick: () => navigate("/hr/jobs") }}
-        extraContent={privateExtraContent}
+        extraContent={
+          <div className="space-y-6">
+            {privateExtraContent}
+            {id && <JobApplicantsSection jobId={id} />}
+          </div>
+        }
         actions={
           <>
             {isPrivateJob && (
