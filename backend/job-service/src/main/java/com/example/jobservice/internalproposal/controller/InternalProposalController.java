@@ -71,8 +71,8 @@ public class InternalProposalController {
     }
 
     @PostMapping("/api/v1/internal-proposals/{id}/messages")
-    @PreAuthorize("hasAnyRole('MENTOR', 'HR')")
-    @Operation(summary = "Gửi tin nhắn trao đổi giữa Mentor và HR trên đề xuất")
+    @PreAuthorize("hasAnyRole('MENTOR', 'HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Gửi tin nhắn trao đổi giữa Mentor, HR và Staff trên đề xuất / JD nội bộ")
     public ResponseEntity<ApiResponse<ProposalResponse>> postMessage(
             @PathVariable UUID id,
             @AuthenticationPrincipal UserPrincipal principal,
@@ -80,6 +80,29 @@ public class InternalProposalController {
         return ResponseEntity.ok(ApiResponse.success(
                 "Gửi phản hồi thành công",
                 proposalService.postMessage(id, principal, request)));
+    }
+
+    @GetMapping("/api/v1/internal-proposals/by-job/{jobId}")
+    @PreAuthorize("hasAnyRole('MENTOR', 'HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Lấy (hoặc khởi tạo) luồng trao đổi gắn với JD nội bộ theo jobId")
+    public ResponseEntity<ApiResponse<ProposalResponse>> getProposalByJob(
+            @PathVariable UUID jobId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy thông tin trao đổi JD nội bộ thành công",
+                proposalService.getOrCreateProposalByJobId(jobId, principal)));
+    }
+
+    @PostMapping("/api/v1/internal-proposals/by-job/{jobId}/messages")
+    @PreAuthorize("hasAnyRole('MENTOR', 'HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Gửi tin nhắn trao đổi trực tiếp theo jobId của JD nội bộ (Staff ↔ HR ↔ Mentor)")
+    public ResponseEntity<ApiResponse<ProposalResponse>> postMessageByJob(
+            @PathVariable UUID jobId,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody ProposalMessageRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Gửi tin nhắn trao đổi thành công",
+                proposalService.postMessageByJobId(jobId, principal, request)));
     }
 
     @PostMapping("/api/v1/hr/internal-proposals/{id}/reject")

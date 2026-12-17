@@ -6,7 +6,8 @@ import { cn } from "../../utils/cn";
 
 export interface ProposalChatPanelProps {
   messages: ProposalMessageDto[];
-  currentRole: "HR" | "MENTOR";
+  currentRole: "HR" | "MENTOR" | "STAFF" | "ADMIN";
+  title?: string;
   canSend: boolean;
   isSending: boolean;
   isLiveSyncing?: boolean;
@@ -14,9 +15,25 @@ export interface ProposalChatPanelProps {
   onSend: (content: string) => void;
 }
 
+function getRoleDisplayLabel(role: string): string {
+  switch (role?.toUpperCase()) {
+    case "STAFF":
+      return "Cán bộ vận hành (Staff)";
+    case "ADMIN":
+      return "Quản trị viên";
+    case "HR":
+      return "HR doanh nghiệp";
+    case "MENTOR":
+      return "Mentor";
+    default:
+      return role || "Thành viên";
+  }
+}
+
 export function ProposalChatPanel({
   messages,
   currentRole,
+  title = "Trao đổi Mentor ↔ HR",
   canSend,
   isSending,
   isLiveSyncing = false,
@@ -77,7 +94,7 @@ export function ProposalChatPanel({
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-          Trao đổi Mentor ↔ HR ({messages.length})
+          {title} ({messages.length})
         </span>
         <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
           <span
@@ -94,7 +111,7 @@ export function ProposalChatPanel({
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="space-y-2.5 max-h-64 min-h-[160px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/80 p-3"
+          className="space-y-2.5 max-h-72 min-h-[160px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/80 p-3"
         >
           {messages.length === 0 ? (
             <p className="text-xs text-slate-400 text-center py-8">
@@ -102,7 +119,12 @@ export function ProposalChatPanel({
             </p>
           ) : (
             messages.map((m) => {
-              const isOwn = m.senderRole === currentRole;
+              const normalizedSenderRole = (m.senderRole || "").toUpperCase();
+              const isOwn =
+                normalizedSenderRole === currentRole ||
+                (currentRole === "STAFF" && normalizedSenderRole === "ADMIN");
+              const isStaffBubble =
+                !isOwn && (normalizedSenderRole === "STAFF" || normalizedSenderRole === "ADMIN");
               return (
                 <div
                   key={m.id}
@@ -113,17 +135,23 @@ export function ProposalChatPanel({
                       "max-w-[85%] rounded-2xl px-3.5 py-2 text-xs shadow-2xs border",
                       isOwn
                         ? "bg-primary text-white border-primary rounded-br-sm"
-                        : "bg-white text-slate-800 border-slate-200 rounded-bl-sm"
+                        : isStaffBubble
+                          ? "bg-amber-50 text-amber-950 border-amber-200 rounded-bl-sm"
+                          : "bg-white text-slate-800 border-slate-200 rounded-bl-sm"
                     )}
                   >
                     <div
                       className={cn(
                         "flex items-center justify-between gap-3 mb-1 text-[10px]",
-                        isOwn ? "text-white/80" : "text-slate-500"
+                        isOwn
+                          ? "text-white/80"
+                          : isStaffBubble
+                            ? "text-amber-800"
+                            : "text-slate-500"
                       )}
                     >
                       <span className="font-semibold">
-                        {m.senderName || m.senderRole} ({m.senderRole})
+                        {m.senderName || getRoleDisplayLabel(normalizedSenderRole)} • {getRoleDisplayLabel(normalizedSenderRole)}
                       </span>
                       <span>{new Date(m.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</span>
                     </div>

@@ -135,6 +135,14 @@ export const internalProposalsApi = {
     return api.post<ProposalResponse>(`/internal-proposals/${id}/messages`, { content });
   },
 
+  getProposalByJob(jobId: string): Promise<ApiResponse<ProposalResponse>> {
+    return api.get<ProposalResponse>(`/internal-proposals/by-job/${jobId}`);
+  },
+
+  postMessageByJob(jobId: string, content: string): Promise<ApiResponse<ProposalResponse>> {
+    return api.post<ProposalResponse>(`/internal-proposals/by-job/${jobId}/messages`, { content });
+  },
+
   rejectProposal(id: string, reason: string): Promise<ApiResponse<ProposalResponse>> {
     return api.post<ProposalResponse>(`/hr/internal-proposals/${id}/reject`, { reason });
   },
