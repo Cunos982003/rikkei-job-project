@@ -179,8 +179,12 @@ public class CandidateInternshipEligibilityService {
 
     private boolean isClosedByPlacement(Recruitment r, List<InternshipPlacement> placements) {
         for (InternshipPlacement p : placements) {
-            boolean matches = (p.getApplicationId() != null && p.getApplicationId().equals(r.getId()))
-                    || (p.getJobId() != null && p.getJobId().equals(r.getJob_id()));
+            boolean matches;
+            if (p.getApplicationId() != null && r.getId() != null) {
+                matches = p.getApplicationId().equals(r.getId());
+            } else {
+                matches = p.getJobId() != null && p.getJobId().equals(r.getJob_id());
+            }
             if (matches && (p.getStatus() == InternshipPlacement.Status.COMPLETED
                     || p.getStatus() == InternshipPlacement.Status.CANCELLED)) {
                 return true;

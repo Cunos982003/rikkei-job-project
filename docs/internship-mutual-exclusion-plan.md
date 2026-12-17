@@ -49,11 +49,11 @@
 - [x] Xây dựng `CandidateInternshipEligibilityService` + DTO `ActiveInternshipInfo`.
 - [x] Bổ sung endpoint đánh dấu `COMPLETED` (`POST /api/v1/staff/internship-placements/{id}/complete`) và 2 Internal API kiểm tra đơn lẻ / hàng loạt.
 
-### Giai đoạn 2 — Gắn chặn chéo tại Backend (`recruitment-service` & `job-service`)
-- [ ] Chặn trong luồng tự ứng tuyển (`RecruitmentController` / `RecruitmentService.apply`) khi `job.type == INTERNSHIP` (trả `409 ACTIVE_INTERNSHIP_EXISTS`).
-- [ ] Chặn trong `InternshipPlacementService.placeIntern` và `InternalIocEnrollmentController` (`/internal/ioc-enroll`).
-- [ ] Mở rộng `InternalIocSyncClient` (hoặc client trong `job-service`) gọi `/internal/candidates/active-internships/check` khi HR tạo/kích hoạt Private JD và cập nhật `job_enrolled_candidates` (giữ idempotent cho cùng `jobId`).
-- [ ] Bổ sung endpoint công khai cho Candidate đang đăng nhập tra cứu trạng thái thực tập hiện tại (`GET /api/v1/me/active-internship`) và cho Mentor/HR tra cứu cờ `hasActiveInternship` khi chọn ứng viên.
+### Giai đoạn 2 — Gắn chặn chéo tại Backend (`recruitment-service` & `job-service`) *(Đã hoàn thành)*
+- [x] Chặn trong luồng tự ứng tuyển (`RecruitmentController` / `RecruitmentService.apply`) khi `job.type == INTERNSHIP` (trả `409 ACTIVE_INTERNSHIP_EXISTS`).
+- [x] Chặn trong `InternshipPlacementService.placeIntern` và `InternalIocEnrollmentController` (`/internal/ioc-enroll`).
+- [x] Mở rộng `InternalIocSyncClient` (hoặc client trong `job-service`) gọi `/internal/candidates/active-internships/check` khi HR tạo/kích hoạt Private JD và cập nhật `job_enrolled_candidates` (giữ idempotent cho cùng `jobId`).
+- [x] Bổ sung endpoint công khai cho Candidate đang đăng nhập tra cứu trạng thái thực tập hiện tại (`GET /api/v1/me/active-internship`) và cho Mentor/HR tra cứu cờ `hasActiveInternship` khi chọn ứng viên.
 
 ### Giai đoạn 3 — Cập nhật Frontend (UX cho Ứng viên, Mentor, HR, Staff)
 - [ ] **Ứng viên (`JobDetailPage` / `CandidateJobsPage`):**
