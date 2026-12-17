@@ -55,14 +55,14 @@
 - [x] Mở rộng `InternalIocSyncClient` (hoặc client trong `job-service`) gọi `/internal/candidates/active-internships/check` khi HR tạo/kích hoạt Private JD và cập nhật `job_enrolled_candidates` (giữ idempotent cho cùng `jobId`).
 - [x] Bổ sung endpoint công khai cho Candidate đang đăng nhập tra cứu trạng thái thực tập hiện tại (`GET /api/v1/me/active-internship`) và cho Mentor/HR tra cứu cờ `hasActiveInternship` khi chọn ứng viên.
 
-### Giai đoạn 3 — Cập nhật Frontend (UX cho Ứng viên, Mentor, HR, Staff)
-- [ ] **Ứng viên (`JobDetailPage` / `CandidateJobsPage`):**
-  - [ ] Gọi `GET /api/v1/me/active-internship`; nếu có vị trí thực tập đang hoạt động, hiển thị banner thông tin vị trí/đợt hiện tại và disable nút **Ứng tuyển** trên các JD `INTERNSHIP` (giữ nguyên ứng tuyển với `FULLTIME`/`PARTTIME`).
-- [ ] **Mentor (`MentorInternalProposalsPage`):**
-  - [ ] Hiển thị badge **"Đang thực tập"** trên danh sách chọn ứng viên (vẫn tham khảo được trạng thái; không khóa nếu ứng viên chỉ mới nằm trong đề xuất chưa kích hoạt).
-- [ ] **HR (`HrJobFormPage` / `HrJobsPage`) & Staff (`StaffInternshipDemandsPage` / `HrInternDetailPage`):**
-  - [ ] Hiển thị badge **"Đang thực tập"** và chặn chọn trùng ứng viên đã có chỗ khi tạo/cập nhật Private JD hoặc ghép đợt IOC.
-  - [ ] Thêm nút **"Hoàn thành thực tập"** (chuyển `COMPLETED`) để mở khóa ứng viên sau khi kết thúc đợt.
+### Giai đoạn 3 — Cập nhật Frontend (UX cho Ứng viên, Mentor, HR, Staff) *(Đã hoàn thành)*
+- [x] **Ứng viên (`JobDetailPage` / `CandidateJobsPage`):**
+  - [x] Gọi `GET /api/v1/me/active-internship`; nếu có vị trí thực tập đang hoạt động, hiển thị banner thông tin vị trí/đợt hiện tại và disable nút **Ứng tuyển** trên các JD `INTERNSHIP` (giữ nguyên ứng tuyển với `FULLTIME`/`PARTTIME`).
+- [x] **Mentor (`MentorInternalProposalsPage`):**
+  - [x] Hiển thị badge **"Đang thực tập"** trên danh sách chọn ứng viên (vẫn tham khảo được trạng thái; không khóa nếu ứng viên chỉ mới nằm trong đề xuất chưa kích hoạt).
+- [x] **HR (`HrJobFormPage` / `HrJobsPage`) & Staff (`StaffInternshipDemandsPage` / `HrInternDetailPage`):**
+  - [x] Hiển thị badge **"Đang thực tập"** và chặn chọn trùng ứng viên đã có chỗ khi tạo/cập nhật Private JD hoặc ghép đợt IOC.
+  - [x] Thêm nút **"Hoàn thành thực tập"** (chuyển `COMPLETED`) để mở khóa ứng viên sau khi kết thúc đợt.
 
 ### Giai đoạn 4 — Kiểm thử & Rà soát
 - [ ] **TC-01:** Ứng viên đã được ghép Private JD (`PLACED`) → tự ứng tuyển Public JD `INTERNSHIP` bị chặn `409`, nhưng vẫn ứng tuyển được `FULLTIME`.

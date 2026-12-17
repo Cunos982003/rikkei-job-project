@@ -141,9 +141,41 @@ export const internshipsApi = {
   },
 
   /**
+   * Đánh dấu hoàn thành đợt thực tập (mở khóa ứng viên cho đợt mới)
+   */
+  completePlacement(placementId: string): Promise<ApiResponse<AssignPlacementResponse>> {
+    return api.post<AssignPlacementResponse>(`/staff/internship-placements/${placementId}/complete`);
+  },
+
+  /**
    * Lịch sử phê duyệt / ghép đợt thực tập
    */
   getPlacementHistory(): Promise<ApiResponse<PlacementHistoryItem[]>> {
     return api.get<PlacementHistoryItem[]>("/staff/internship-placements/history");
   },
+
+  /**
+   * Kiểm tra vị trí thực tập đang hoạt động của ứng viên hiện tại
+   */
+  getMyActiveInternship(): Promise<ApiResponse<ActiveInternshipInfo>> {
+    return api.get<ActiveInternshipInfo>("/me/active-internship");
+  },
+
+  /**
+   * Kiểm tra hàng loạt ứng viên nào đang có vị trí thực tập hoạt động
+   */
+  checkCandidatesActiveInternships(userIds: string[]): Promise<ApiResponse<ActiveInternshipInfo[]>> {
+    return api.post<ActiveInternshipInfo[]>("/recruitments/candidates/active-internships/check", { userIds });
+  },
 };
+
+export interface ActiveInternshipInfo {
+  userId: string;
+  hasActiveInternship: boolean;
+  source?: "PLACEMENT" | "HIRED_RECRUITMENT" | string | null;
+  jobId?: string | null;
+  jobTitle?: string | null;
+  applicationId?: string | null;
+  batchId?: string | null;
+  status?: string | null;
+}
