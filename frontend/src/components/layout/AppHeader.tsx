@@ -321,6 +321,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: FileEdit,
             badge: "Private JD",
           },
+          {
+            title: "Khiếu nại học viên IOC",
+            description: "Gửi báo cáo vi phạm học viên qua Staff & Mentor và theo dõi kết quả xử lý",
+            path: "/hr/intern-complaints",
+            icon: AlertOctagon,
+          },
         ],
       },
       {
@@ -426,10 +432,17 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: Layers,
           },
           {
-            title: "Ghép thực tập",
-            description: "Ghép nối sinh viên thực tập vào các doanh nghiệp",
+            title: "Ghép thực tập & Đợt IOC",
+            description: "Quản lý danh mục đợt thực tập IOC và ghép nối sinh viên vào doanh nghiệp",
             path: "/staff/placements",
             icon: UserCheck,
+          },
+          {
+            title: "Khiếu nại học viên IOC",
+            description: "Thẩm định đơn khiếu nại từ HR, chuyển Mentor và phê duyệt thực thi phương án",
+            path: "/staff/intern-complaints",
+            icon: AlertOctagon,
+            badge: "Mới",
           },
           {
             title: "Đào tạo bổ sung",
@@ -564,6 +577,12 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             icon: BarChart3,
           },
           {
+            title: "Khiếu nại học viên IOC",
+            description: "Theo dõi và xử lý khiếu nại học viên thực tập nội bộ cùng Staff & Mentor",
+            path: "/staff/intern-complaints",
+            icon: AlertOctagon,
+          },
+          {
             title: "Nhật ký truy cập PII",
             description: "Tra cứu lịch sử truy cập thông tin liên hệ nhạy cảm",
             path: "/staff/contact-access-logs",
@@ -639,6 +658,13 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Trao đổi với HR và gửi danh sách ứng viên tham gia thực tập IOC nội bộ",
             path: "/mentor/internal-proposals",
             icon: Send,
+            badge: "Mới",
+          },
+          {
+            title: "Khiếu nại học viên từ HR",
+            description: "Xử lý khiếu nại đã được Staff duyệt và đề xuất phương án loại bỏ / thay thế học viên",
+            path: "/mentor/intern-complaints",
+            icon: AlertOctagon,
             badge: "Mới",
           },
         ],

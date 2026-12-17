@@ -19,6 +19,11 @@ import com.example.jobservice.internalproposal.repository.InternalInternshipProp
 import com.example.jobservice.internalproposal.repository.InternalInternshipProposalMessageRepository;
 import com.example.jobservice.internalproposal.repository.InternalInternshipProposalRepository;
 import com.example.jobservice.invitation.client.NotificationClient;
+import com.example.jobservice.job.domain.InternDisciplinaryRestriction;
+import com.example.jobservice.job.domain.InternDisciplinaryRestrictionRepository;
+import com.example.jobservice.job.domain.JobEnrolledCandidate;
+import com.example.jobservice.job.domain.JobEnrolledCandidateRepository;
+import com.example.jobservice.job.service.ComplaintExecutionService;
 import com.example.jobservice.security.UserPrincipal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +32,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
@@ -46,6 +52,24 @@ public class InternalProposalService {
     private final AuthClient authClient;
     private final InternalIocSyncClient iocSyncClient;
     private final NotificationClient notificationClient;
+    private JobEnrolledCandidateRepository enrolledCandidateRepository;
+    private InternDisciplinaryRestrictionRepository restrictionRepository;
+    private ComplaintExecutionService complaintExecutionService;
+
+    @Autowired(required = false)
+    public void setEnrolledCandidateRepository(JobEnrolledCandidateRepository enrolledCandidateRepository) {
+        this.enrolledCandidateRepository = enrolledCandidateRepository;
+    }
+
+    @Autowired(required = false)
+    public void setRestrictionRepository(InternDisciplinaryRestrictionRepository restrictionRepository) {
+        this.restrictionRepository = restrictionRepository;
+    }
+
+    @Autowired(required = false)
+    public void setComplaintExecutionService(ComplaintExecutionService complaintExecutionService) {
+        this.complaintExecutionService = complaintExecutionService;
+    }
 
     @Autowired
     public InternalProposalService(
@@ -78,6 +102,38 @@ public class InternalProposalService {
             throw new BadRequestException("Ngày kết thúc không được trước ngày bắt đầu");
         }
 
+        String normalizedBatchId = request.iocBatchId().trim();
+        IocBatchOptionDto matchedBatch = null;
+        for (IocBatchOptionDto b : listIocBatches()) {
+            if (b != null && normalizedBatchId.equalsIgnoreCase(b.id())) {
+                matchedBatch = b;
+                break;
+            }
+        }
+        LocalDate resolvedStart = request.startDate();
+        LocalDate resolvedEnd = request.endDate();
+        Integer resolvedWeeks = request.durationWeeks();
+        String resolvedBatchName = StringUtils.hasText(request.iocBatchName()) ? request.iocBatchName().trim() : normalizedBatchId;
+        if (matchedBatch != null) {
+            if (StringUtils.hasText(matchedBatch.name())) {
+                resolvedBatchName = matchedBatch.name();
+            }
+            if (StringUtils.hasText(matchedBatch.startDate()) && StringUtils.hasText(matchedBatch.endDate())) {
+                try {
+                    resolvedStart = LocalDate.parse(matchedBatch.startDate());
+                    resolvedEnd = LocalDate.parse(matchedBatch.endDate());
+                } catch (Exception ignored) {
+                }
+            }
+            if (matchedBatch.durationWeeks() != null) {
+                resolvedWeeks = matchedBatch.durationWeeks();
+            } else if (resolvedStart != null && resolvedEnd != null) {
+                resolvedWeeks = IocBatchOptionDto.computeDurationWeeks(resolvedStart.toString(), resolvedEnd.toString());
+            }
+        } else if (resolvedStart != null && resolvedEnd != null) {
+            resolvedWeeks = IocBatchOptionDto.computeDurationWeeks(resolvedStart.toString(), resolvedEnd.toString());
+        }
+
         InternalInternshipProposal proposal = new InternalInternshipProposal();
         proposal.setMentorId(mentor.getId());
         proposal.setMentorEmail(StringUtils.hasText(mentor.getEmail()) ? mentor.getEmail().trim() : mentor.getId().toString());
@@ -85,17 +141,15 @@ public class InternalProposalService {
         proposal.setCompanyId(company.getId());
         proposal.setTitle(request.title().trim());
         proposal.setPosition(request.position().trim());
-        proposal.setIocBatchId(request.iocBatchId().trim());
-        proposal.setIocBatchName(StringUtils.hasText(request.iocBatchName()) ? request.iocBatchName().trim() : request.iocBatchId().trim());
+        proposal.setIocBatchId(normalizedBatchId);
+        proposal.setIocBatchName(resolvedBatchName);
         proposal.setGroupName(StringUtils.hasText(request.groupName()) ? request.groupName().trim() : null);
         proposal.setTopicName(StringUtils.hasText(request.topicName()) ? request.topicName().trim() : request.title().trim());
-        proposal.setDurationWeeks(request.durationWeeks());
-        proposal.setStartDate(request.startDate());
-        proposal.setEndDate(request.endDate());
+        proposal.setDurationWeeks(resolvedWeeks);
+        proposal.setStartDate(resolvedStart);
+        proposal.setEndDate(resolvedEnd);
         proposal.setMessage(StringUtils.hasText(request.message()) ? request.message().trim() : null);
         proposal.setStatus(ProposalStatus.PENDING);
-
-        InternalInternshipProposal saved = proposalRepository.save(proposal);
 
         Set<UUID> uniqueCandidateIds = new LinkedHashSet<>();
         Map<UUID, ProposalCandidateInput> inputByUserId = new LinkedHashMap<>();
@@ -107,6 +161,14 @@ public class InternalProposalService {
         if (uniqueCandidateIds.isEmpty()) {
             throw new BadRequestException("Vui lòng chọn ít nhất 1 ứng viên tham gia");
         }
+
+        if (complaintExecutionService != null) {
+            for (UUID uid : uniqueCandidateIds) {
+                complaintExecutionService.validateCandidateEligibility(uid, normalizedBatchId, null, null);
+            }
+        }
+
+        InternalInternshipProposal saved = proposalRepository.save(proposal);
 
         Map<UUID, CandidateLookupDto> profileById = iocSyncClient.getCandidatesBatch(uniqueCandidateIds);
         List<InternalInternshipProposalCandidate> savedCandidates = new ArrayList<>();
@@ -288,7 +350,75 @@ public class InternalProposalService {
 
     @Transactional(readOnly = true)
     public List<CandidateLookupDto> searchCandidates(String keyword) {
-        return iocSyncClient.searchCandidates(keyword);
+        List<CandidateLookupDto> raw = iocSyncClient.searchCandidates(keyword);
+        Map<String, CandidateLookupDto> deduped = new LinkedHashMap<>();
+        for (CandidateLookupDto c : raw) {
+            if (c == null || c.userId() == null) continue;
+            String key = StringUtils.hasText(c.email())
+                    ? "email:" + c.email().trim().toLowerCase(Locale.ROOT)
+                    : "id:" + c.userId();
+            deduped.putIfAbsent(key, c);
+        }
+        return new ArrayList<>(deduped.values());
+    }
+
+    @Transactional(readOnly = true)
+    public List<CandidateEligibilityDto> listCandidatesWithEligibility(String batchId, UUID excludeJobId, String keyword) {
+        List<CandidateLookupDto> candidates = searchCandidates(keyword);
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> userIds = candidates.stream().map(CandidateLookupDto::userId).toList();
+
+        Set<UUID> activeInBatch = new HashSet<>();
+        if (StringUtils.hasText(batchId) && enrolledCandidateRepository != null) {
+            for (JobEnrolledCandidate row : enrolledCandidateRepository.findByBatchIdAndStatus(batchId.trim(), JobEnrolledCandidate.STATUS_ACTIVE)) {
+                activeInBatch.add(row.getUserId());
+            }
+        }
+
+        Map<UUID, List<InternDisciplinaryRestriction>> restrictionsByUser = new HashMap<>();
+        if (restrictionRepository != null) {
+            for (InternDisciplinaryRestriction r : restrictionRepository.findByUserIdInAndActiveTrue(userIds)) {
+                restrictionsByUser.computeIfAbsent(r.getUserId(), k -> new ArrayList<>()).add(r);
+            }
+        }
+
+        List<CandidateEligibilityDto> result = new ArrayList<>(candidates.size());
+        for (CandidateLookupDto c : candidates) {
+            boolean alreadyActive = activeInBatch.contains(c.userId());
+            boolean batchSuspended = false;
+            boolean globalRevoked = false;
+            for (InternDisciplinaryRestriction r : restrictionsByUser.getOrDefault(c.userId(), List.of())) {
+                if (InternDisciplinaryRestriction.TYPE_GLOBAL_INTERNAL_REVOKED.equals(r.getRestrictionType())) {
+                    globalRevoked = true;
+                } else if (InternDisciplinaryRestriction.TYPE_BATCH_SUSPENDED.equals(r.getRestrictionType())
+                        && StringUtils.hasText(batchId)
+                        && batchId.trim().equalsIgnoreCase(r.getScopeBatchId())) {
+                    batchSuspended = true;
+                }
+            }
+            String reason = null;
+            if (globalRevoked) {
+                reason = "Đã bị thu hồi quyền tham gia thực tập nội bộ (vi phạm đạo đức nghề nghiệp)";
+            } else if (batchSuspended) {
+                reason = "Đang bị đình chỉ thực tập nội bộ trong đợt " + batchId;
+            } else if (alreadyActive) {
+                reason = "Đang tham gia 1 JD thực tập nội bộ trong đợt " + batchId;
+            }
+            result.add(new CandidateEligibilityDto(
+                    c.userId(),
+                    c.fullName(),
+                    c.email(),
+                    c.classCode(),
+                    reason == null,
+                    alreadyActive,
+                    batchSuspended,
+                    globalRevoked,
+                    reason
+            ));
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)

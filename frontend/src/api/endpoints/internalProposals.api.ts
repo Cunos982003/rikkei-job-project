@@ -93,6 +93,19 @@ export interface IocBatchOptionDto {
   status?: string | null;
   startDate?: string | null;
   endDate?: string | null;
+  durationWeeks?: number | null;
+}
+
+export interface CandidateEligibilityDto {
+  userId: string;
+  fullName?: string | null;
+  email?: string | null;
+  classCode?: string | null;
+  eligible: boolean;
+  alreadyActiveInBatch: boolean;
+  batchSuspended: boolean;
+  globalRevoked: boolean;
+  ineligibleReason?: string | null;
 }
 
 export const internalProposalsApi = {
@@ -133,6 +146,20 @@ export const internalProposalsApi = {
   lookupCandidates(keyword?: string): Promise<ApiResponse<CandidateLookupDto[]>> {
     return api.get<CandidateLookupDto[]>("/internal-proposals/candidates/lookup", {
       params: { keyword: keyword || "" },
+    });
+  },
+
+  listCandidateEligibility(params: {
+    batchId?: string;
+    jobId?: string;
+    keyword?: string;
+  }): Promise<ApiResponse<CandidateEligibilityDto[]>> {
+    return api.get<CandidateEligibilityDto[]>("/internal-proposals/candidates/eligibility", {
+      params: {
+        batchId: params.batchId || undefined,
+        jobId: params.jobId || undefined,
+        keyword: params.keyword || "",
+      },
     });
   },
 

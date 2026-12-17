@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -16,12 +16,105 @@ import {
   Layers,
   History,
   XCircle,
+  Plus,
+  Pencil,
 } from "lucide-react";
-import { internshipsApi } from "@/api/endpoints/internships.api";
+import { internshipsApi, type InternshipBatch } from "@/api/endpoints/internships.api";
+import { calcInclusiveWeeks } from "@/api/endpoints/internComplaints.api";
+import { Modal } from "@/components/common/Modal";
+import { Button } from "@/components/common/Button";
 
 export default function StaffPlacementPage() {
   const queryClient = useQueryClient();
   const [selections, setSelections] = useState<Record<string, string>>({});
+  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+  const [editingBatch, setEditingBatch] = useState<InternshipBatch | null>(null);
+  const [batchCode, setBatchCode] = useState("");
+  const [batchName, setBatchName] = useState("");
+  const [batchStartDate, setBatchStartDate] = useState("");
+  const [batchEndDate, setBatchEndDate] = useState("");
+  const [batchStatus, setBatchStatus] = useState<"OPEN" | "IN_PROGRESS" | "CLOSED">("OPEN");
+  const [batchDescription, setBatchDescription] = useState("");
+
+  const previewWeeks = useMemo(
+    () => calcInclusiveWeeks(batchStartDate, batchEndDate),
+    [batchStartDate, batchEndDate]
+  );
+
+  const openCreateBatch = () => {
+    setEditingBatch(null);
+    setBatchCode("");
+    setBatchName("");
+    setBatchStartDate("");
+    setBatchEndDate("");
+    setBatchStatus("OPEN");
+    setBatchDescription("");
+    setIsBatchModalOpen(true);
+  };
+
+  const openEditBatch = (b: InternshipBatch) => {
+    setEditingBatch(b);
+    setBatchCode(b.batchCode || b.batchId);
+    setBatchName(b.name);
+    setBatchStartDate(b.startDate ? b.startDate.slice(0, 10) : "");
+    setBatchEndDate(b.endDate ? b.endDate.slice(0, 10) : "");
+    setBatchStatus((b.status as "OPEN" | "IN_PROGRESS" | "CLOSED") || "OPEN");
+    setBatchDescription(b.description || "");
+    setIsBatchModalOpen(true);
+  };
+
+  const saveBatchMutation = useMutation({
+    mutationFn: async () => {
+      if (!batchName.trim() || !batchStartDate || !batchEndDate) {
+        throw new Error("Vui lòng nhập đầy đủ tên đợt, ngày bắt đầu và ngày kết thúc");
+      }
+      if (editingBatch?.recordId) {
+        return internshipsApi.updateInternshipBatch(editingBatch.recordId, {
+          name: batchName.trim(),
+          startDate: batchStartDate,
+          endDate: batchEndDate,
+          status: batchStatus,
+          description: batchDescription.trim() || undefined,
+        });
+      }
+      if (!batchCode.trim()) {
+        throw new Error("Vui lòng nhập mã đợt thực tập (VD: IOC-2027-B1)");
+      }
+      return internshipsApi.createInternshipBatch({
+        batchCode: batchCode.trim().toUpperCase(),
+        name: batchName.trim(),
+        startDate: batchStartDate,
+        endDate: batchEndDate,
+        status: batchStatus,
+        description: batchDescription.trim() || undefined,
+      });
+    },
+    onSuccess: () => {
+      toast.success(editingBatch ? "Đã cập nhật đợt thực tập IOC" : "Đã tạo đợt thực tập IOC mới");
+      setIsBatchModalOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["staff", "placements", "batches"] });
+      queryClient.invalidateQueries({ queryKey: ["internal-proposal-batches"] });
+      queryClient.invalidateQueries({ queryKey: ["hr-ioc-batches-lookup"] });
+    },
+    onError: (err: unknown) => {
+      const e = err as { response?: { data?: { message?: string } }; message?: string };
+      toast.error(e?.response?.data?.message || e?.message || "Không thể lưu đợt thực tập IOC");
+    },
+  });
+
+  const toggleBatchStatusMutation = useMutation({
+    mutationFn: ({ recordId, nextStatus }: { recordId: string; nextStatus: "OPEN" | "IN_PROGRESS" | "CLOSED" }) =>
+      internshipsApi.updateInternshipBatchStatus(recordId, nextStatus),
+    onSuccess: () => {
+      toast.success("Đã cập nhật trạng thái đợt thực tập");
+      queryClient.invalidateQueries({ queryKey: ["staff", "placements", "batches"] });
+      queryClient.invalidateQueries({ queryKey: ["internal-proposal-batches"] });
+    },
+    onError: (err: unknown) => {
+      const e = err as { response?: { data?: { message?: string } }; message?: string };
+      toast.error(e?.response?.data?.message || "Không thể đổi trạng thái đợt thực tập");
+    },
+  });
 
   const {
     data: demandsResponse,
@@ -119,10 +212,118 @@ export default function StaffPlacementPage() {
           </div>
         </div>
 
-        <Badge variant="outline" className="bg-primary-light text-primary border-primary-border px-3 py-1 text-xs self-start sm:self-auto">
-          {totalPendingCandidates} ứng viên đang chờ ghép đợt
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <Badge variant="outline" className="bg-primary-light text-primary border-primary-border px-3 py-1 text-xs">
+            {totalPendingCandidates} ứng viên đang chờ ghép đợt
+          </Badge>
+          <Button size="sm" variant="primary" leftIcon={<Plus className="w-4 h-4" />} onClick={openCreateBatch}>
+            Tạo đợt thực tập IOC
+          </Button>
+        </div>
       </div>
+
+      {/* Quản lý Đợt thực tập IOC (Staff/Admin) */}
+      <Card className="shadow-2xs border-border overflow-hidden bg-surface">
+        <CardHeader className="bg-slate-50 border-b border-border py-3.5 px-5 flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-base font-semibold text-foreground flex items-center gap-2">
+              <CalendarDays className="w-4 h-4 text-primary" />
+              Danh mục Đợt thực tập IOC ({batches.length})
+            </CardTitle>
+            <p className="text-xs text-muted mt-0.5">
+              Mentor & HR chọn từ danh sách đợt này; hệ thống tự động quy đổi thời lượng sang số tuần dựa trên ngày bắt đầu – kết thúc.
+            </p>
+          </div>
+          <Button size="sm" variant="outline" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={openCreateBatch}>
+            Thêm đợt mới
+          </Button>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50/80 border-b border-border text-xs text-muted uppercase tracking-wider">
+                <tr>
+                  <th className="py-2.5 px-4 font-semibold">Mã đợt</th>
+                  <th className="py-2.5 px-4 font-semibold">Tên đợt thực tập</th>
+                  <th className="py-2.5 px-4 font-semibold">Thời gian</th>
+                  <th className="py-2.5 px-4 font-semibold text-center">Thời lượng</th>
+                  <th className="py-2.5 px-4 font-semibold">Trạng thái</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {batches.map((b) => {
+                  const wks = b.durationWeeks ?? calcInclusiveWeeks(b.startDate, b.endDate);
+                  const isClosed = b.status === "CLOSED";
+                  return (
+                    <tr key={b.recordId || b.batchId} className="hover:bg-slate-50/60">
+                      <td className="py-3 px-4 font-mono text-xs font-semibold text-indigo-700">
+                        {b.batchCode || b.batchId}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-foreground">{b.name}</div>
+                        {b.description && <div className="text-xs text-muted line-clamp-1">{b.description}</div>}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-muted whitespace-nowrap">
+                        {b.startDate && b.endDate
+                          ? `${new Date(b.startDate).toLocaleDateString("vi-VN")} → ${new Date(b.endDate).toLocaleDateString("vi-VN")}`
+                          : "Chưa thiết lập ngày"}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold">
+                          {wks ? `${wks} tuần` : "—"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <Badge
+                          variant="outline"
+                          className={
+                            isClosed
+                              ? "bg-slate-100 text-slate-600 border-slate-200 text-xs"
+                              : b.status === "IN_PROGRESS"
+                                ? "bg-blue-50 text-blue-700 border-blue-200 text-xs"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200 text-xs"
+                          }
+                        >
+                          {isClosed ? "Đã đóng" : b.status === "IN_PROGRESS" ? "Đang diễn ra" : "Đang mở"}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {b.recordId ? (
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditBatch(b)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-primary cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Sửa
+                            </button>
+                            <button
+                              type="button"
+                              disabled={toggleBatchStatusMutation.isPending}
+                              onClick={() =>
+                                toggleBatchStatusMutation.mutate({
+                                  recordId: b.recordId!,
+                                  nextStatus: isClosed ? "OPEN" : "CLOSED",
+                                })
+                              }
+                              className={`text-xs font-medium cursor-pointer ${isClosed ? "text-emerald-600 hover:underline" : "text-rose-600 hover:underline"}`}
+                            >
+                              {isClosed ? "Mở lại" : "Đóng đợt"}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted">Mặc định</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
 
       {isLoading ? (
         <div className="space-y-4">
@@ -382,6 +583,114 @@ export default function StaffPlacementPage() {
           )}
         </CardContent>
       </Card>
+      {/* Create/Edit IOC Batch Modal */}
+      <Modal
+        isOpen={isBatchModalOpen}
+        onClose={() => setIsBatchModalOpen(false)}
+        title={editingBatch ? `Chỉnh sửa đợt thực tập (${editingBatch.batchCode || editingBatch.batchId})` : "Tạo Đợt thực tập IOC mới"}
+        size="md"
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-foreground">
+                Mã đợt thực tập <span className="text-danger">*</span>
+              </label>
+              <input
+                type="text"
+                value={batchCode}
+                disabled={Boolean(editingBatch)}
+                onChange={(e) => setBatchCode(e.target.value.toUpperCase())}
+                placeholder="VD: IOC-2027-S1"
+                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white disabled:bg-slate-100 font-mono"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-foreground">Trạng thái</label>
+              <select
+                value={batchStatus}
+                onChange={(e) => setBatchStatus(e.target.value as "OPEN" | "IN_PROGRESS" | "CLOSED")}
+                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white"
+              >
+                <option value="OPEN">Đang mở đăng ký (OPEN)</option>
+                <option value="IN_PROGRESS">Đang diễn ra (IN_PROGRESS)</option>
+                <option value="CLOSED">Đã đóng (CLOSED)</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-foreground">
+              Tên đợt thực tập <span className="text-danger">*</span>
+            </label>
+            <input
+              type="text"
+              value={batchName}
+              onChange={(e) => setBatchName(e.target.value)}
+              placeholder="VD: Đợt thực tập IOC Mùa Xuân 2027"
+              className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-foreground">
+                Ngày bắt đầu <span className="text-danger">*</span>
+              </label>
+              <input
+                type="date"
+                value={batchStartDate}
+                onChange={(e) => setBatchStartDate(e.target.value)}
+                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-foreground">
+                Ngày kết thúc <span className="text-danger">*</span>
+              </label>
+              <input
+                type="date"
+                value={batchEndDate}
+                min={batchStartDate || undefined}
+                onChange={(e) => setBatchEndDate(e.target.value)}
+                className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-white"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-xs flex items-center justify-between">
+            <span className="text-indigo-900 font-medium">Thời lượng quy đổi tự động cho Mentor & HR:</span>
+            <span className="font-bold text-indigo-700 text-sm">
+              {previewWeeks != null ? `${previewWeeks} tuần` : "Chọn đủ 2 ngày để tính"}
+            </span>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-foreground">Mô tả / Ghi chú đợt</label>
+            <textarea
+              rows={2}
+              value={batchDescription}
+              onChange={(e) => setBatchDescription(e.target.value)}
+              placeholder="Thông tin phạm vi, đối tượng học viên hoặc lịch nghiệm thu dự kiến..."
+              className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-white"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-border">
+            <Button variant="ghost" size="sm" onClick={() => setIsBatchModalOpen(false)}>
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={saveBatchMutation.isPending}
+              onClick={() => saveBatchMutation.mutate()}
+            >
+              {editingBatch ? "Lưu cập nhật" : "Tạo đợt thực tập"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

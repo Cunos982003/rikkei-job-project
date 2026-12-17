@@ -211,6 +211,11 @@ public class InternshipPlacementService {
     public PlacementResponse cancelPlacement(UUID placementId, UUID actorId) {
         InternshipPlacement placement = placementRepository.findById(placementId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bản ghi ghép thực tập"));
+        if ("PRIVATE_JD_ENROLL".equalsIgnoreCase(placement.getSource())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Bản ghi thuộc JD thực tập nội bộ không thể hủy ghép thủ công. Vui lòng xử lý qua luồng Khiếu nại học viên vi phạm.");
+        }
         if (placement.getStatus() == InternshipPlacement.Status.CANCELLED) {
             return PlacementResponse.from(placement, null);
         }
@@ -873,6 +878,47 @@ public class InternshipPlacementService {
         }
 
         return new InternalIocEnrollResponse(placementIds.size(), placementIds, warnings);
+    }
+
+    public record InternalIocUnenrollRequest(
+            UUID jobId,
+            UUID userId,
+            UUID actorId,
+            String reason
+    ) {}
+
+    public record InternalIocUnenrollResponse(
+            boolean placementCancelled,
+            boolean recruitmentWithdrawn
+    ) {}
+
+    @Transactional
+    public InternalIocUnenrollResponse unenrollInternalIoc(InternalIocUnenrollRequest request) {
+        if (request == null || request.jobId() == null || request.userId() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Thiếu jobId hoặc userId để gỡ thực tập nội bộ");
+        }
+        boolean placementCancelled = false;
+        Optional<InternshipPlacement> activePlacement = placementRepository
+                .findFirstByJobIdAndUserIdAndStatus(request.jobId(), request.userId(), InternshipPlacement.Status.PLACED);
+        if (activePlacement.isPresent()) {
+            InternshipPlacement p = activePlacement.get();
+            p.setStatus(InternshipPlacement.Status.CANCELLED);
+            p.setCancelledBy(request.actorId());
+            p.setCancelledAt(Instant.now());
+            placementRepository.save(p);
+            placementCancelled = true;
+        }
+
+        boolean recruitmentWithdrawn = false;
+        List<Recruitment> recs = recruitmentRepository.findByJobIdAndUserIdOrderByUpdatedAtDesc(request.jobId(), request.userId());
+        for (Recruitment rec : recs) {
+            if (rec.getStatus() == RecruitmentStatus.HIRED) {
+                rec.setStatus(RecruitmentStatus.WITHDRAWN);
+                recruitmentRepository.save(rec);
+                recruitmentWithdrawn = true;
+            }
+        }
+        return new InternalIocUnenrollResponse(placementCancelled, recruitmentWithdrawn);
     }
 
     @Transactional(readOnly = true)

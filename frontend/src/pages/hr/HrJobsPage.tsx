@@ -309,14 +309,16 @@ export function HrJobsPage() {
                           Chi tiết
                         </Button>
 
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          leftIcon={<Eye className="h-3.5 w-3.5" />}
-                          onClick={() => navigate(`/hr/jobs/${job.id}/edit`)}
-                        >
-                          {job.status === "PENDING" || job.status === "CLOSED" || job.status === "EXPIRED" ? "Xem" : "Sửa"}
-                        </Button>
+                        {!(job.visibility === "PRIVATE" && job.status === "APPROVED") && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            leftIcon={<Eye className="h-3.5 w-3.5" />}
+                            onClick={() => navigate(`/hr/jobs/${job.id}/edit`)}
+                          >
+                            {job.status === "PENDING" || job.status === "CLOSED" || job.status === "EXPIRED" ? "Xem" : "Sửa"}
+                          </Button>
+                        )}
 
                         {job.visibility === "PRIVATE" && job.iocSyncStatus === "PARTIAL_FAILED" && (
                           <Button

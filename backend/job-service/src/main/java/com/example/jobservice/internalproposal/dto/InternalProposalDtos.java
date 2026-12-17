@@ -129,6 +129,38 @@ public final class InternalProposalDtos {
             String name,
             String status,
             String startDate,
-            String endDate
+            String endDate,
+            Integer durationWeeks
+    ) {
+        public IocBatchOptionDto(String id, String name, String status, String startDate, String endDate) {
+            this(id, name, status, startDate, endDate, computeDurationWeeks(startDate, endDate));
+        }
+
+        public static Integer computeDurationWeeks(String startDateStr, String endDateStr) {
+            if (startDateStr == null || startDateStr.isBlank() || endDateStr == null || endDateStr.isBlank()) {
+                return null;
+            }
+            try {
+                LocalDate start = LocalDate.parse(startDateStr.trim());
+                LocalDate end = LocalDate.parse(endDateStr.trim());
+                if (end.isBefore(start)) return 1;
+                long inclusiveDays = java.time.temporal.ChronoUnit.DAYS.between(start, end) + 1L;
+                return (int) Math.max(1L, (inclusiveDays + 6L) / 7L);
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+    }
+
+    public record CandidateEligibilityDto(
+            UUID userId,
+            String fullName,
+            String email,
+            String classCode,
+            boolean eligible,
+            boolean alreadyActiveInBatch,
+            boolean batchSuspended,
+            boolean globalRevoked,
+            String ineligibleReason
     ) {}
 }

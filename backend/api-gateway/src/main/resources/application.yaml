@@ -166,11 +166,17 @@ spring:
               predicates:
                 - Path=/admin/ai-config,/admin/ai-logs,/admin/ai-usage/**
               filters: *cors-response-filters
+            - id: evidence-intern-complaints
+              uri: ${GATEWAY_EVIDENCE_URL:http://localhost:8083}
+              order: -1
+              predicates:
+                - Path=/api/v1/hr/intern-complaints,/api/v1/hr/intern-complaints/**,/api/v1/staff/intern-complaints,/api/v1/staff/intern-complaints/**,/api/v1/mentor/intern-complaints,/api/v1/mentor/intern-complaints/**,/api/v1/intern-complaints,/api/v1/intern-complaints/**
+              filters: *cors-response-filters
             - id: job-internal-proposals
               uri: ${GATEWAY_JOB_URL:http://localhost:8085}
               order: -1
               predicates:
-                - Path=/api/v1/mentor/internal-proposals,/api/v1/mentor/internal-proposals/**,/api/v1/hr/internal-proposals,/api/v1/hr/internal-proposals/**,/api/v1/internal-proposals,/api/v1/internal-proposals/**,/api/v1/hr/mentors,/api/v1/hr/mentors/**
+                - Path=/api/v1/mentor/internal-proposals,/api/v1/mentor/internal-proposals/**,/api/v1/hr/internal-proposals,/api/v1/hr/internal-proposals/**,/api/v1/internal-proposals,/api/v1/internal-proposals/**,/api/v1/hr/mentors,/api/v1/hr/mentors/**,/api/v1/staff/intern-restrictions,/api/v1/staff/intern-restrictions/**
               filters: *cors-response-filters
             - id: assessment-self-assessment
               uri: ${GATEWAY_ASSESSMENT_URL:http://localhost:8084}
@@ -241,7 +247,7 @@ spring:
             - id: recruitment
               uri: ${GATEWAY_RECRUITMENT_URL:http://localhost:8086}
               predicates:
-                - Path=/api/v1/jobs/*/recruit,/api/v1/jobs/*/apply,/api/v1/jobs/*/board,/api/v1/me/recruitments,/api/v1/me/recruitments/**,/api/v1/recruitments/**,/api/v1/staff/recruitments/**,/api/v1/staff/applications/**,/api/v1/staff/internship-batches,/api/v1/staff/internship-demands,/api/v1/staff/internship-placements,/api/v1/staff/internship-placements/**,/api/v1/applications,/api/v1/applications/**,/api/v1/rounds/**,/api/v1/interviews/**,/api/v1/me/interviews,/api/v1/me/interviews/**,/api/v1/companies/me/interviews,/api/v1/companies/me/interview-invitations,/api/v1/companies/me/interview-history,/api/v1/companies/me/interns,/api/v1/companies/me/interns/**,/api/v1/hr/applications,/api/v1/hr/applications/**,/api/v1/me/offers,/api/v1/me/offers/**,/api/v1/me/employment-records,/api/v1/reports/**,/api/v1/reports
+                - Path=/api/v1/jobs/*/recruit,/api/v1/jobs/*/apply,/api/v1/jobs/*/board,/api/v1/me/recruitments,/api/v1/me/recruitments/**,/api/v1/recruitments/**,/api/v1/staff/recruitments/**,/api/v1/staff/applications/**,/api/v1/staff/internship-batches,/api/v1/staff/internship-batches/**,/api/v1/staff/internship-demands,/api/v1/staff/internship-placements,/api/v1/staff/internship-placements/**,/api/v1/applications,/api/v1/applications/**,/api/v1/rounds/**,/api/v1/interviews/**,/api/v1/me/interviews,/api/v1/me/interviews/**,/api/v1/companies/me/interviews,/api/v1/companies/me/interview-invitations,/api/v1/companies/me/interview-history,/api/v1/companies/me/interns,/api/v1/companies/me/interns/**,/api/v1/hr/applications,/api/v1/hr/applications/**,/api/v1/me/offers,/api/v1/me/offers/**,/api/v1/me/employment-records,/api/v1/reports/**,/api/v1/reports
               filters: *cors-response-filters
             - id: assessment-skills
               uri: ${GATEWAY_ASSESSMENT_URL:http://localhost:8084}

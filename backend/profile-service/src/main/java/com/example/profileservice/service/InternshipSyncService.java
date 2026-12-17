@@ -182,7 +182,7 @@ public class InternshipSyncService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getInternshipsWithTasks(UUID userId) {
         List<Map<String, Object>> result = jdbc.queryForList(
-                "SELECT i.* FROM internships i WHERE i.user_id=? ORDER BY i.start_date DESC NULLS LAST, i.batch_id",
+                "SELECT i.* FROM internships i WHERE i.user_id=? AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE' ORDER BY i.start_date DESC NULLS LAST, i.batch_id",
                 userId);
         if (result.isEmpty()) {
             return result;
@@ -488,6 +488,9 @@ public class InternshipSyncService {
                             start_date = COALESCE(?, start_date),
                             end_date = COALESCE(?, end_date),
                             source = 'PRIVATE_JD',
+                            status = 'ACTIVE',
+                            removed_at = NULL,
+                            removal_reason = NULL,
                             synced_at = CURRENT_TIMESTAMP
                         WHERE id = ?
                         """,
@@ -516,7 +519,7 @@ public class InternshipSyncService {
             if (existingPortfolio != null && existingPortfolio > 0) {
                 jdbc.update("""
                         UPDATE portfolio_projects
-                        SET name = ?, role = ?, internship_id = ?,
+                        SET name = ?, role = ?, internship_id = ?, visible = true,
                             start_date = COALESCE(?, start_date), end_date = COALESCE(?, end_date)
                         WHERE user_id = ? AND source = 'IOC' AND source_ref = ?
                         """,
@@ -559,6 +562,82 @@ public class InternshipSyncService {
             synced++;
         }
         return synced;
+    }
+
+    public record UnenrollPrivateJobInternshipCommand(
+            UUID jobId,
+            UUID userId,
+            String batchId,
+            String reason
+    ) {}
+
+    @Transactional
+    public boolean unenrollPrivateJobInternship(UnenrollPrivateJobInternshipCommand cmd) {
+        if (cmd == null || cmd.userId() == null) {
+            return false;
+        }
+        UUID userId = cmd.userId();
+        String batchId = cmd.batchId() != null ? cmd.batchId().trim() : null;
+        String reason = cmd.reason() != null ? cmd.reason().trim() : "Đã gỡ khỏi đợt thực tập nội bộ theo quyết định xử lý vi phạm";
+
+        List<UUID> internshipIds = new ArrayList<>();
+        if (cmd.jobId() != null) {
+            internshipIds.addAll(jdbc.queryForList(
+                    "SELECT id FROM internships WHERE user_id = ? AND job_id = ?",
+                    UUID.class, userId, cmd.jobId()));
+        }
+        if (internshipIds.isEmpty() && batchId != null && !batchId.isBlank()) {
+            internshipIds.addAll(jdbc.queryForList(
+                    "SELECT id FROM internships WHERE user_id = ? AND batch_id = ?",
+                    UUID.class, userId, batchId));
+        }
+
+        boolean updated = false;
+        for (UUID iid : internshipIds) {
+            int count = jdbc.update("""
+                    UPDATE internships
+                    SET status = 'REMOVED',
+                        removed_at = CURRENT_TIMESTAMP,
+                        removal_reason = ?
+                    WHERE id = ?
+                    """, reason, iid);
+            if (count > 0) {
+                updated = true;
+            }
+            jdbc.update("""
+                    UPDATE portfolio_projects
+                    SET visible = false
+                    WHERE user_id = ? AND source = 'IOC' AND internship_id = ?
+                    """, userId, iid);
+        }
+
+        if (batchId != null && !batchId.isBlank()) {
+            jdbc.update("""
+                    UPDATE portfolio_projects
+                    SET visible = false
+                    WHERE user_id = ? AND source = 'IOC' AND source_ref = ?
+                    """, userId, batchId);
+        }
+
+        try {
+            if (cmd.jobId() != null) {
+                jdbc.update("""
+                        UPDATE mentor_candidate_assignments
+                        SET status = 'REMOVED', updated_at = CURRENT_TIMESTAMP
+                        WHERE candidate_user_id = ? AND job_id = ?
+                        """, userId, cmd.jobId());
+            } else if (batchId != null && !batchId.isBlank()) {
+                jdbc.update("""
+                        UPDATE mentor_candidate_assignments
+                        SET status = 'REMOVED', updated_at = CURRENT_TIMESTAMP
+                        WHERE candidate_user_id = ? AND batch_id = ?
+                        """, userId, batchId);
+            }
+        } catch (Exception ignored) {
+            // optional in minimal H2 test schemas
+        }
+
+        return updated;
     }
 
     private static UUID parseUuid(String raw) {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -7,7 +7,6 @@ import {
   MessageSquare,
   Users,
   Layers,
-  Send,
   Clock,
   RefreshCw,
   Loader2,
@@ -20,6 +19,7 @@ import {
   type ProposalResponse,
   type ProposalStatus,
 } from "../../api/endpoints/internalProposals.api";
+import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
@@ -38,24 +38,45 @@ export function HrInternalProposalsPage() {
   const queryClient = useQueryClient();
 
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const [selectedProposal, setSelectedProposal] = useState<ProposalResponse | null>(null);
-  const [replyText, setReplyText] = useState("");
+  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [rejectingProposal, setRejectingProposal] = useState<ProposalResponse | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const lastSeenMsgCountRef = useRef<number>(0);
 
   const { data: proposals = [], isLoading, isFetching, refetch } = useQuery({
     queryKey: ["hr-internal-proposals", statusFilter],
     queryFn: async () => (await internalProposalsApi.listHrProposals(statusFilter)).data ?? [],
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
   });
+
+  const { data: liveProposalDetail, isFetching: isLiveChatFetching } = useQuery({
+    queryKey: ["internal-proposal-detail", selectedProposalId],
+    queryFn: async () => (await internalProposalsApi.getProposalDetail(selectedProposalId!)).data ?? null,
+    enabled: Boolean(selectedProposalId),
+    refetchInterval: 2_500,
+    refetchIntervalInBackground: false,
+  });
+
+  const selectedProposal: ProposalResponse | null =
+    liveProposalDetail ?? (selectedProposalId ? proposals.find((p) => p.id === selectedProposalId) ?? null : null);
+
+  useEffect(() => {
+    const count = selectedProposal?.messages?.length ?? 0;
+    if (selectedProposalId && count > lastSeenMsgCountRef.current && lastSeenMsgCountRef.current > 0) {
+      queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+    }
+    lastSeenMsgCountRef.current = count;
+  }, [selectedProposal?.messages?.length, selectedProposalId, queryClient]);
 
   const replyMutation = useMutation({
     mutationFn: ({ id, content }: { id: string; content: string }) =>
       internalProposalsApi.postMessage(id, content),
     onSuccess: (res) => {
-      setReplyText("");
-      if (res.data) setSelectedProposal(res.data);
+      if (res.data) {
+        queryClient.setQueryData(["internal-proposal-detail", res.data.id], res.data);
+      }
       queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
-      toast.success("Đã gửi phản hồi tới Mentor");
     },
     onError: () => toast.error("Không thể gửi tin nhắn trao đổi"),
   });
@@ -67,7 +88,7 @@ export function HrInternalProposalsPage() {
       toast.success("Đã từ chối đề xuất và thông báo cho Mentor");
       setRejectingProposal(null);
       setRejectReason("");
-      setSelectedProposal(null);
+      setSelectedProposalId(null);
       queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
     },
     onError: () => toast.error("Không thể từ chối đề xuất"),
@@ -205,7 +226,10 @@ export function HrInternalProposalsPage() {
                       variant="secondary"
                       size="sm"
                       leftIcon={<MessageSquare className="h-3.5 w-3.5" />}
-                      onClick={() => setSelectedProposal(p)}
+                      onClick={() => {
+                        lastSeenMsgCountRef.current = p.messages.length;
+                        setSelectedProposalId(p.id);
+                      }}
                     >
                       Trao đổi ({p.messages.length})
                     </Button>
@@ -235,7 +259,7 @@ export function HrInternalProposalsPage() {
                         variant="outline"
                         size="sm"
                         leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
-                        onClick={() => navigate(`/hr/jobs/${p.createdJobId}/edit`)}
+                        onClick={() => navigate(`/hr/jobs/${p.createdJobId}`)}
                       >
                         Xem JD Nội bộ
                       </Button>
@@ -251,7 +275,10 @@ export function HrInternalProposalsPage() {
       {/* Discussion Modal */}
       <Modal
         isOpen={Boolean(selectedProposal)}
-        onClose={() => setSelectedProposal(null)}
+        onClose={() => {
+          setSelectedProposalId(null);
+          lastSeenMsgCountRef.current = 0;
+        }}
         title={selectedProposal?.title || "Trao đổi với Mentor"}
         size="lg"
       >
@@ -268,76 +295,39 @@ export function HrInternalProposalsPage() {
                 <span className="text-slate-500">Đợt thực tập IOC:</span>
                 <p className="font-semibold text-indigo-700 mt-0.5">
                   {selectedProposal.iocBatchId} {selectedProposal.iocBatchName ? `• ${selectedProposal.iocBatchName}` : ""}
+                  {selectedProposal.durationWeeks ? ` (${selectedProposal.durationWeeks} tuần)` : ""}
                 </p>
               </div>
             </div>
 
-            <div className="space-y-2 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-              {selectedProposal.messages.map((m) => (
-                <div
-                  key={m.id}
-                  className={cn(
-                    "rounded-lg px-3 py-2 text-xs border",
-                    m.senderRole === "HR"
-                      ? "bg-red-50/70 border-red-100 ml-6"
-                      : "bg-white border-slate-200 mr-6"
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="font-bold text-slate-800">
-                      {m.senderName || m.senderRole} ({m.senderRole})
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                      {new Date(m.createdAt).toLocaleString("vi-VN")}
-                    </span>
-                  </div>
-                  <p className="text-slate-700 whitespace-pre-wrap">{m.content}</p>
-                </div>
-              ))}
-            </div>
+            <ProposalChatPanel
+              messages={selectedProposal.messages}
+              currentRole="HR"
+              canSend={selectedProposal.status === "PENDING" || selectedProposal.status === "IN_DISCUSSION"}
+              isSending={replyMutation.isPending}
+              isLiveSyncing={isLiveChatFetching}
+              placeholder="Nhắn tin phản hồi cho Mentor (nhấn Enter để gửi)..."
+              onSend={(content) => replyMutation.mutate({ id: selectedProposal.id, content })}
+            />
 
             {(selectedProposal.status === "PENDING" || selectedProposal.status === "IN_DISCUSSION") && (
-              <div className="space-y-3">
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Phản hồi lại cho Mentor..."
-                    className="flex-1 h-9 px-3 text-sm rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
-                  />
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    isLoading={replyMutation.isPending}
-                    disabled={!replyText.trim()}
-                    leftIcon={<Send className="h-3.5 w-3.5" />}
-                    onClick={() =>
-                      replyMutation.mutate({ id: selectedProposal.id, content: replyText.trim() })
-                    }
-                  >
-                    Gửi
-                  </Button>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-rose-600 border-rose-200"
-                    onClick={() => setRejectingProposal(selectedProposal)}
-                  >
-                    Từ chối
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    leftIcon={<CheckCircle2 className="h-4 w-4" />}
-                    onClick={() => handleAcceptAndCreatePrivateJd(selectedProposal)}
-                  >
-                    Chấp nhận & Tạo JD Private
-                  </Button>
-                </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-rose-600 border-rose-200"
+                  onClick={() => setRejectingProposal(selectedProposal)}
+                >
+                  Từ chối
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                  onClick={() => handleAcceptAndCreatePrivateJd(selectedProposal)}
+                >
+                  Chấp nhận & Tạo JD Private
+                </Button>
               </div>
             )}
           </div>

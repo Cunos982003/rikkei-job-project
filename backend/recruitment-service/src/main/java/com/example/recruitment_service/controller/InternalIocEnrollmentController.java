@@ -1,11 +1,13 @@
 package com.example.recruitment_service.controller;
 
 import com.example.recruitment_service.dto.ApiResponse;
-import com.example.recruitment_service.integration.PmBatchClient;
+import com.example.recruitment_service.service.InternshipBatchService;
 import com.example.recruitment_service.service.InternshipPlacementService;
-import com.example.recruitment_service.service.InternshipPlacementService.CandidatePlacementSummary;
 import com.example.recruitment_service.service.InternshipPlacementService.InternalIocEnrollRequest;
 import com.example.recruitment_service.service.InternshipPlacementService.InternalIocEnrollResponse;
+import com.example.recruitment_service.service.InternshipPlacementService.InternalIocUnenrollRequest;
+import com.example.recruitment_service.service.InternshipPlacementService.InternalIocUnenrollResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,12 +26,18 @@ public class InternalIocEnrollmentController {
 
     private final InternshipPlacementService placementService;
     private final String internalServiceToken;
+    private InternshipBatchService batchService;
 
     public InternalIocEnrollmentController(
             InternshipPlacementService placementService,
             @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}") String internalServiceToken) {
         this.placementService = placementService;
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+    }
+
+    @Autowired(required = false)
+    public void setBatchService(InternshipBatchService batchService) {
+        this.batchService = batchService;
     }
 
     @PostMapping("/ioc-enroll")
@@ -42,6 +50,18 @@ public class InternalIocEnrollmentController {
         }
         InternalIocEnrollResponse response = placementService.bulkEnrollInternalIoc(request);
         return ResponseEntity.ok(ApiResponse.success("Ghi danh thực tập nội bộ IOC thành công", response));
+    }
+
+    @PostMapping("/ioc-unenroll")
+    public ResponseEntity<ApiResponse<?>> unenrollIoc(
+            @RequestBody InternalIocUnenrollRequest request,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        InternalIocUnenrollResponse response = placementService.unenrollInternalIoc(request);
+        return ResponseEntity.ok(ApiResponse.success("Đã gỡ thực tập sinh khỏi đợt thực tập IOC", response));
     }
 
     @GetMapping("/candidates/{userId}/placements")
@@ -57,10 +77,14 @@ public class InternalIocEnrollmentController {
 
     @GetMapping("/ioc-batches")
     public ResponseEntity<ApiResponse<?>> getIocBatches(
+            @RequestParam(defaultValue = "false") boolean includeClosed,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
         if (!isAuthorized(requestToken)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        if (batchService != null) {
+            return ResponseEntity.ok(ApiResponse.success("OK", batchService.listBatches(includeClosed)));
         }
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getAvailableBatches()));
     }

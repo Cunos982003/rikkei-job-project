@@ -794,3 +794,5 @@ Khi HR tạo Private JD cần gọi sang `recruitment-service` và `profile-serv
 | **TC-08** | Ứng viên D (không nằm trong danh sách ghi danh) thử gọi trực tiếp `GET /api/v1/jobs/{privateJobId}` hoặc `POST /api/v1/jobs/{privateJobId}/apply` | Hệ thống trả `404 Not Found` (không lộ tồn tại của Private JD). |
 | **TC-09** | Mentor 2 thử gọi `GET /api/v1/mentor/assigned-candidates/{candidateOfMentor1}/jds` | Hệ thống trả `403 Forbidden` (chặn truy cập chéo ứng viên không được phân công). |
 | **TC-10** | HR bấm "Đồng bộ lại IOC" hoặc gọi `ioc-enroll` 2 lần cho cùng Private JD | Dữ liệu `recruitments`, `internship_placements`, `internships`, `portfolio_projects` không bị nhân đôi (đảm bảo idempotent). |
+
+tức là HR sẽ có 1 chức năng khiếu nại về thực tập sinh trong JD nội bộ. mentor nắm quyền quản lý chúng nó, đơn khiếu lại sẽ được hr gửi tới mentor và mentor sẽ là người quyểt định loại bỏ và bổ sung thêm ứng viên thay thế.

@@ -2,11 +2,18 @@ package com.example.recruitment_service.controller;
 
 import com.example.recruitment_service.dto.ApiResponse;
 import com.example.recruitment_service.security.UserPrincipal;
+import com.example.recruitment_service.service.InternshipBatchService;
+import com.example.recruitment_service.service.InternshipBatchService.CreateBatchRequest;
+import com.example.recruitment_service.service.InternshipBatchService.InternshipBatchDto;
+import com.example.recruitment_service.service.InternshipBatchService.UpdateBatchRequest;
+import com.example.recruitment_service.service.InternshipBatchService.UpdateBatchStatusRequest;
 import com.example.recruitment_service.service.InternshipPlacementService;
 import com.example.recruitment_service.service.InternshipPlacementService.CompanyInternDto;
 import com.example.recruitment_service.service.InternshipPlacementService.InternshipDemandDto;
 import com.example.recruitment_service.service.InternshipPlacementService.PlaceInternRequest;
 import com.example.recruitment_service.service.InternshipPlacementService.PlacementResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -20,15 +27,56 @@ import java.util.UUID;
 public class InternshipPlacementController {
 
     private final InternshipPlacementService placementService;
+    private InternshipBatchService batchService;
 
     public InternshipPlacementController(InternshipPlacementService placementService) {
         this.placementService = placementService;
     }
 
+    @Autowired(required = false)
+    public void setBatchService(InternshipBatchService batchService) {
+        this.batchService = batchService;
+    }
+
     @GetMapping("/staff/internship-batches")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
-    public ResponseEntity<ApiResponse<List<com.example.recruitment_service.integration.PmBatchClient.BatchItem>>> getInternshipBatches() {
+    public ResponseEntity<ApiResponse<?>> getInternshipBatches() {
+        if (batchService != null) {
+            return ResponseEntity.ok(ApiResponse.success("OK", batchService.listAllBatches()));
+        }
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getAvailableBatches()));
+    }
+
+    @PostMapping("/staff/internship-batches")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    public ResponseEntity<ApiResponse<InternshipBatchDto>> createInternshipBatch(
+            @RequestBody CreateBatchRequest request,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        UUID actorId = actor != null ? actor.id() : null;
+        InternshipBatchDto created = batchService.createBatch(request, actorId);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Tạo đợt thực tập IOC thành công", created));
+    }
+
+    @PutMapping("/staff/internship-batches/{id}")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    public ResponseEntity<ApiResponse<InternshipBatchDto>> updateInternshipBatch(
+            @PathVariable UUID id,
+            @RequestBody UpdateBatchRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Cập nhật đợt thực tập IOC thành công",
+                batchService.updateBatch(id, request)));
+    }
+
+    @PatchMapping("/staff/internship-batches/{id}/status")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    public ResponseEntity<ApiResponse<InternshipBatchDto>> updateInternshipBatchStatus(
+            @PathVariable UUID id,
+            @RequestBody UpdateBatchStatusRequest request) {
+        String status = request != null ? request.status() : null;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Cập nhật trạng thái đợt thực tập IOC thành công",
+                batchService.updateStatus(id, status)));
     }
 
     @GetMapping("/staff/internship-demands")

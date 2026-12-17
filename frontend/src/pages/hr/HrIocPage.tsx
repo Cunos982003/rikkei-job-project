@@ -15,6 +15,7 @@ import {
   AlertCircle,
   ArrowRight,
   GraduationCap,
+  Lock,
 } from "lucide-react";
 import { hrJobsApi, type JobListItem } from "@/api/endpoints/hrJobs.api";
 import { internshipsApi } from "@/api/endpoints/internships.api";
@@ -244,10 +245,20 @@ export default function HrIocPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {internshipJobs.map((job) => (
+                  {internshipJobs.map((job) => {
+                    const isLockedPrivate = job.visibility === "PRIVATE" && job.status === "APPROVED";
+                    return (
                     <tr key={job.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-foreground">{job.title}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-foreground">{job.title}</span>
+                          {job.visibility === "PRIVATE" && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
+                              {isLockedPrivate && <Lock className="w-2.5 h-2.5" />}
+                              Nội bộ
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-muted">{job.position}</div>
                       </td>
                       <td className="py-3 px-4 text-muted">
@@ -269,25 +280,27 @@ export default function HrIocPage() {
                           <button
                             type="button"
                             onClick={() => navigate(`/hr/jobs/${job.id}`)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface hover:bg-slate-50 text-foreground"
-                            title="Xem chi tiết JD"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface hover:bg-slate-50 text-foreground cursor-pointer"
+                            title="Xem chi tiết JD & học viên thực tập"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             Chi tiết
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/hr/jobs/${job.id}/edit`)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface hover:bg-slate-50 text-foreground"
-                            title="Chỉnh sửa JD"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            Sửa
-                          </button>
+                          {!isLockedPrivate && (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/hr/jobs/${job.id}/edit`)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface hover:bg-slate-50 text-foreground cursor-pointer"
+                              title="Chỉnh sửa JD"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              Sửa
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => navigate(`/hr/jobs/${job.id}/board`)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-primary-border bg-primary-light text-primary hover:bg-primary/10"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-primary-border bg-primary-light text-primary hover:bg-primary/10 cursor-pointer"
                             title="Mở bảng tuyển dụng"
                           >
                             <Kanban className="w-3.5 h-3.5" />
@@ -296,7 +309,7 @@ export default function HrIocPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  );})}
                 </tbody>
               </table>
             </div>

@@ -3,8 +3,34 @@ import type { ApiResponse } from "../types/api";
 import type { InternshipDemand, CompanyIntern, PlacementHistoryItem } from "../types/internship";
 
 export interface InternshipBatch {
+  recordId?: string | null;
+  id?: string;
   batchId: string;
+  batchCode?: string;
   name: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  durationWeeks?: number | null;
+  status?: "OPEN" | "IN_PROGRESS" | "CLOSED" | string;
+  description?: string | null;
+  createdAt?: string | null;
+}
+
+export interface CreateInternshipBatchRequest {
+  batchCode: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  status?: "OPEN" | "IN_PROGRESS" | "CLOSED";
+  description?: string;
+}
+
+export interface UpdateInternshipBatchRequest {
+  name: string;
+  startDate: string;
+  endDate: string;
+  status?: "OPEN" | "IN_PROGRESS" | "CLOSED";
+  description?: string;
 }
 
 export interface InternTaskItem {
@@ -77,6 +103,18 @@ export const internshipsApi = {
    */
   getInternshipBatches(): Promise<ApiResponse<InternshipBatch[]>> {
     return api.get<InternshipBatch[]>("/staff/internship-batches");
+  },
+
+  createInternshipBatch(data: CreateInternshipBatchRequest): Promise<ApiResponse<InternshipBatch>> {
+    return api.post<InternshipBatch>("/staff/internship-batches", data);
+  },
+
+  updateInternshipBatch(id: string, data: UpdateInternshipBatchRequest): Promise<ApiResponse<InternshipBatch>> {
+    return api.put<InternshipBatch>(`/staff/internship-batches/${id}`, data);
+  },
+
+  updateInternshipBatchStatus(id: string, status: "OPEN" | "IN_PROGRESS" | "CLOSED"): Promise<ApiResponse<InternshipBatch>> {
+    return api.patch<InternshipBatch>(`/staff/internship-batches/${id}/status`, { status });
   },
 
   /**

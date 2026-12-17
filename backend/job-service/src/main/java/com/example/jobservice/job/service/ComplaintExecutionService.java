@@ -1,0 +1,614 @@
+package com.example.jobservice.job.service;
+
+import com.example.jobservice.common.exception.BadRequestException;
+import com.example.jobservice.common.exception.ConflictException;
+import com.example.jobservice.common.exception.ResourceNotFoundException;
+import com.example.jobservice.company.domain.Company;
+import com.example.jobservice.company.domain.CompanyRepository;
+import com.example.jobservice.internalproposal.client.InternalIocSyncClient;
+import com.example.jobservice.internalproposal.dto.InternalProposalDtos.CandidateLookupDto;
+import com.example.jobservice.internalproposal.dto.InternalProposalDtos.IocBatchOptionDto;
+import com.example.jobservice.job.domain.*;
+import com.example.jobservice.match.client.CandidateSkillClient;
+import com.example.jobservice.match.client.CandidateSkillScore;
+import com.example.jobservice.match.dto.CandidateSummaryDto;
+import com.example.jobservice.security.UserPrincipal;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+public class ComplaintExecutionService {
+
+    private static final Logger log = LoggerFactory.getLogger(ComplaintExecutionService.class);
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
+    public static final String ACTION_REMOVE_ONLY = "REMOVE_ONLY";
+    public static final String ACTION_REMOVE_AND_REPLACE = "REMOVE_AND_REPLACE";
+    public static final String ACTION_KEEP_INTERN = "KEEP_INTERN";
+
+    public static final String VIOLATION_POLICY = "POLICY_VIOLATION";
+    public static final String VIOLATION_SERIOUS = "SERIOUS_VIOLATION";
+    public static final String VIOLATION_ETHICS = "ETHICS_VIOLATION";
+
+    public record EnrollmentContextDto(
+            UUID jobId,
+            String jobTitle,
+            UUID companyId,
+            String companyName,
+            String iocBatchId,
+            String iocBatchName,
+            UUID mentorId,
+            String mentorName,
+            String mentorEmail,
+            UUID candidateUserId,
+            String candidateName,
+            String candidateEmail,
+            boolean activeEnrolled
+    ) {}
+
+    public record ExecuteComplaintActionRequest(
+            UUID complaintId,
+            String actionType,
+            String violationType,
+            UUID violatingUserId,
+            UUID replacementUserId,
+            UUID actorId,
+            String reason
+    ) {}
+
+    public record ExecuteComplaintActionResponse(
+            UUID complaintId,
+            String syncStatus,
+            List<String> warnings,
+            boolean idempotentReplay,
+            String appliedRestrictionType,
+            String replacementCandidateName,
+            String replacementCandidateEmail
+    ) {}
+
+    public record EnrolledInternSkillItem(
+            String name,
+            Integer score,
+            String level,
+            Boolean verified
+    ) {}
+
+    public record EnrolledInternDetailItem(
+            UUID userId,
+            String fullName,
+            String email,
+            String classCode,
+            String headline,
+            String avatarUrl,
+            Integer overallScore,
+            String status,
+            OffsetDateTime enrolledAt,
+            OffsetDateTime removedAt,
+            String removalReason,
+            List<EnrolledInternSkillItem> skills
+    ) {}
+
+    public record EnrolledInternsResponse(
+            UUID jobId,
+            String jobTitle,
+            String visibility,
+            String status,
+            String iocBatchId,
+            String iocBatchName,
+            String batchStartDate,
+            String batchEndDate,
+            Integer durationWeeks,
+            UUID mentorId,
+            String mentorName,
+            String mentorEmail,
+            List<EnrolledInternDetailItem> interns
+    ) {}
+
+    public record DisciplinaryRestrictionDto(
+            UUID id,
+            UUID userId,
+            UUID sourceComplaintId,
+            String restrictionType,
+            String scopeBatchId,
+            String reason,
+            boolean active,
+            OffsetDateTime createdAt,
+            OffsetDateTime liftedAt
+    ) {}
+
+    private final JobRepository jobRepository;
+    private final CompanyRepository companyRepository;
+    private final JobEnrolledCandidateRepository enrolledRepository;
+    private final ComplaintExecutionLogRepository executionLogRepository;
+    private final InternDisciplinaryRestrictionRepository restrictionRepository;
+    private final InternalIocSyncClient iocSyncClient;
+    private final CandidateSkillClient candidateSkillClient;
+
+    @Autowired
+    public ComplaintExecutionService(
+            JobRepository jobRepository,
+            CompanyRepository companyRepository,
+            JobEnrolledCandidateRepository enrolledRepository,
+            ComplaintExecutionLogRepository executionLogRepository,
+            InternDisciplinaryRestrictionRepository restrictionRepository,
+            @Autowired(required = false) InternalIocSyncClient iocSyncClient,
+            @Autowired(required = false) CandidateSkillClient candidateSkillClient) {
+        this.jobRepository = jobRepository;
+        this.companyRepository = companyRepository;
+        this.enrolledRepository = enrolledRepository;
+        this.executionLogRepository = executionLogRepository;
+        this.restrictionRepository = restrictionRepository;
+        this.iocSyncClient = iocSyncClient;
+        this.candidateSkillClient = candidateSkillClient;
+    }
+
+    @Transactional(readOnly = true)
+    public EnrollmentContextDto getEnrollmentContext(UUID jobId, UUID candidateUserId) {
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+        if (job.getVisibility() != JobVisibility.PRIVATE || job.getStatus() != JobStatus.APPROVED) {
+            throw new ConflictException("Chỉ hỗ trợ khiếu nại học viên trên JD Nội bộ (Private) đang hoạt động");
+        }
+        JobEnrolledCandidate enrolled = enrolledRepository.findByJobIdAndUserId(jobId, candidateUserId)
+                .filter(e -> JobEnrolledCandidate.STATUS_ACTIVE.equalsIgnoreCase(e.getStatus()))
+                .orElseThrow(() -> new ConflictException("Ứng viên này hiện không nằm trong danh sách thực tập đang hoạt động của JD"));
+
+        Company company = companyRepository.findById(job.getCompanyId()).orElse(null);
+        String companyName = company != null ? company.getName() : "Doanh nghiệp";
+
+        String candName = enrolled.getCandidateName();
+        String candEmail = enrolled.getCandidateEmail();
+        if ((!StringUtils.hasText(candName) || !StringUtils.hasText(candEmail)) && iocSyncClient != null) {
+            CandidateLookupDto info = iocSyncClient.getCandidatesBatch(Set.of(candidateUserId)).get(candidateUserId);
+            if (info != null) {
+                if (!StringUtils.hasText(candName)) candName = info.fullName();
+                if (!StringUtils.hasText(candEmail)) candEmail = info.email();
+            }
+        }
+
+        return new EnrollmentContextDto(
+                job.getId(),
+                job.getTitle(),
+                job.getCompanyId(),
+                companyName,
+                StringUtils.hasText(enrolled.getBatchId()) ? enrolled.getBatchId() : job.getIocBatchId(),
+                job.getIocBatchName(),
+                job.getAssignedMentorId(),
+                job.getAssignedMentorName(),
+                job.getAssignedMentorEmail(),
+                candidateUserId,
+                candName,
+                candEmail,
+                true
+        );
+    }
+
+    @Transactional
+    public ExecuteComplaintActionResponse executeComplaintAction(UUID jobId, ExecuteComplaintActionRequest request) {
+        if (request == null || request.complaintId() == null || request.violatingUserId() == null
+                || !StringUtils.hasText(request.actionType())) {
+            throw new BadRequestException("Thiếu thông tin thực thi khiếu nại (complaintId, actionType, violatingUserId)");
+        }
+        UUID complaintId = request.complaintId();
+        String actionType = request.actionType().trim().toUpperCase(Locale.ROOT);
+        String violationType = normalizeViolationType(request.violationType());
+
+        // 1. Idempotency check
+        Optional<ComplaintExecutionLog> existingOpt = executionLogRepository.findById(complaintId);
+        if (existingOpt.isPresent() && "SYNCED".equalsIgnoreCase(existingOpt.get().getSyncStatus())) {
+            ComplaintExecutionLog done = existingOpt.get();
+            String repName = null;
+            String repEmail = null;
+            if (done.getReplacementUserId() != null) {
+                Optional<JobEnrolledCandidate> rep = enrolledRepository.findByJobIdAndUserId(jobId, done.getReplacementUserId());
+                if (rep.isPresent()) {
+                    repName = rep.get().getCandidateName();
+                    repEmail = rep.get().getCandidateEmail();
+                }
+            }
+            return new ExecuteComplaintActionResponse(
+                    complaintId,
+                    "SYNCED",
+                    List.of(),
+                    true,
+                    resolveRestrictionType(actionType, violationType),
+                    repName,
+                    repEmail
+            );
+        }
+
+        // 2. Validate job & action preconditions (409 non-retryable conflicts)
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+        if (job.getVisibility() != JobVisibility.PRIVATE || job.getStatus() != JobStatus.APPROVED) {
+            throw new ConflictException("JD nội bộ không còn ở trạng thái Đã phê duyệt, không thể thực thi thay đổi học viên");
+        }
+        if (!ACTION_KEEP_INTERN.equals(actionType)
+                && !ACTION_REMOVE_ONLY.equals(actionType)
+                && !ACTION_REMOVE_AND_REPLACE.equals(actionType)) {
+            throw new BadRequestException("Phương án xử lý không hợp lệ: " + actionType);
+        }
+
+        Company company = companyRepository.findById(job.getCompanyId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
+
+        // KEEP_INTERN: record execution log, no roster mutation or restriction
+        if (ACTION_KEEP_INTERN.equals(actionType)) {
+            saveExecutionLog(complaintId, jobId, actionType, violationType, request.violatingUserId(), null, "SYNCED", List.of(), request.actorId());
+            return new ExecuteComplaintActionResponse(complaintId, "SYNCED", List.of(), false, null, null, null);
+        }
+
+        String batchId = job.getIocBatchId();
+        UUID replacementId = request.replacementUserId();
+        if (ACTION_REMOVE_AND_REPLACE.equals(actionType)) {
+            if (replacementId == null) {
+                throw new BadRequestException("Phương án thay thế bắt buộc phải chọn học viên mới");
+            }
+            if (replacementId.equals(request.violatingUserId())) {
+                throw new ConflictException("Học viên thay thế không thể trùng với học viên vi phạm");
+            }
+            validateCandidateEligibility(replacementId, batchId, jobId, complaintId);
+        }
+
+        // 3. Mutate job_enrolled_candidates + restrictions atomically inside job_db
+        JobEnrolledCandidate violating = enrolledRepository.findByJobIdAndUserId(jobId, request.violatingUserId())
+                .orElseThrow(() -> new ConflictException("Không tìm thấy bản ghi học viên vi phạm trong JD này"));
+        if (JobEnrolledCandidate.STATUS_ACTIVE.equalsIgnoreCase(violating.getStatus())) {
+            violating.setStatus(JobEnrolledCandidate.STATUS_REMOVED);
+            violating.setRemovedAt(OffsetDateTime.now(ZoneOffset.UTC));
+            violating.setRemovalReason(StringUtils.hasText(request.reason()) ? request.reason().trim() : "Vi phạm theo khiếu nại từ HR");
+            violating.setSourceComplaintId(complaintId);
+            enrolledRepository.save(violating);
+        } else if (!complaintId.equals(violating.getSourceComplaintId())) {
+            throw new ConflictException("Học viên vi phạm đã rời khỏi JD trước đó bởi một thao tác khác");
+        }
+
+        String appliedRestriction = applyDisciplinaryRestriction(
+                request.violatingUserId(), complaintId, violationType, batchId, request.reason(), request.actorId());
+
+        String replacementName = null;
+        String replacementEmail = null;
+        if (ACTION_REMOVE_AND_REPLACE.equals(actionType) && replacementId != null) {
+            CandidateLookupDto repInfo = iocSyncClient != null
+                    ? iocSyncClient.getCandidatesBatch(Set.of(replacementId)).get(replacementId)
+                    : null;
+            JobEnrolledCandidate repRow = enrolledRepository.findByJobIdAndUserId(jobId, replacementId)
+                    .orElseGet(JobEnrolledCandidate::new);
+            repRow.setJobId(jobId);
+            repRow.setUserId(replacementId);
+            repRow.setBatchId(batchId);
+            repRow.setStatus(JobEnrolledCandidate.STATUS_ACTIVE);
+            repRow.setRemovedAt(null);
+            repRow.setRemovalReason(null);
+            repRow.setSourceComplaintId(complaintId);
+            if (repRow.getEnrolledBy() == null) {
+                repRow.setEnrolledBy(request.actorId());
+            }
+            if (repInfo != null) {
+                if (StringUtils.hasText(repInfo.fullName())) repRow.setCandidateName(repInfo.fullName());
+                if (StringUtils.hasText(repInfo.email())) repRow.setCandidateEmail(repInfo.email());
+            }
+            enrolledRepository.save(repRow);
+            replacementName = repRow.getCandidateName();
+            replacementEmail = repRow.getCandidateEmail();
+        }
+
+        // 4. Downstream IOC sync (recruitment-service + profile-service) via InternalIocSyncClient
+        List<String> warnings = new ArrayList<>();
+        boolean syncOk = true;
+        if (iocSyncClient != null) {
+            InternalIocSyncClient.SyncOutcome unenrollOutcome = iocSyncClient.unenrollPrivateJobIntern(
+                    jobId, request.violatingUserId(), batchId, request.actorId(), request.reason());
+            if (!"SYNCED".equalsIgnoreCase(unenrollOutcome.status())) {
+                syncOk = false;
+                warnings.addAll(unenrollOutcome.warnings());
+            }
+
+            if (ACTION_REMOVE_AND_REPLACE.equals(actionType) && replacementId != null) {
+                LocalDate[] batchDates = resolveBatchDates(batchId, job.getDurationWeeks(), job.getDeadline());
+                InternalIocSyncClient.SyncOutcome enrollOutcome = iocSyncClient.syncPrivateJobEnrollment(
+                        new InternalIocSyncClient.PrivateJobIocSyncCommand(
+                                job.getId(),
+                                company.getId(),
+                                company.getName(),
+                                job.getTitle(),
+                                job.getPosition(),
+                                batchId,
+                                job.getIocBatchName(),
+                                "Nhóm " + company.getName(),
+                                job.getTitle(),
+                                job.getAssignedMentorId(),
+                                job.getAssignedMentorEmail(),
+                                batchDates[0],
+                                batchDates[1],
+                                request.actorId(),
+                                List.of(new InternalIocSyncClient.EnrolledCandidatePayload(
+                                        replacementId, replacementEmail, replacementName))
+                        )
+                );
+                if (!"SYNCED".equalsIgnoreCase(enrollOutcome.status())) {
+                    syncOk = false;
+                    warnings.addAll(enrollOutcome.warnings());
+                }
+            }
+        }
+
+        String syncStatus = syncOk ? "SYNCED" : "PARTIAL_FAILED";
+        saveExecutionLog(complaintId, jobId, actionType, violationType, request.violatingUserId(),
+                replacementId, syncStatus, warnings, request.actorId());
+
+        return new ExecuteComplaintActionResponse(
+                complaintId,
+                syncStatus,
+                warnings,
+                false,
+                appliedRestriction,
+                replacementName,
+                replacementEmail
+        );
+    }
+
+    public void validateCandidateEligibility(UUID candidateId, String batchId, UUID currentJobId, UUID allowedComplaintId) {
+        if (candidateId == null) return;
+
+        // Check active disciplinary restrictions
+        List<InternDisciplinaryRestriction> activeRestrictions = restrictionRepository.findByUserIdAndActiveTrue(candidateId);
+        for (InternDisciplinaryRestriction r : activeRestrictions) {
+            if (InternDisciplinaryRestriction.TYPE_GLOBAL_INTERNAL_REVOKED.equals(r.getRestrictionType())) {
+                throw new ConflictException("Học viên này đã bị thu hồi quyền tham gia thực tập nội bộ do vi phạm đạo đức nghề nghiệp");
+            }
+            if (InternDisciplinaryRestriction.TYPE_BATCH_SUSPENDED.equals(r.getRestrictionType())
+                    && StringUtils.hasText(batchId)
+                    && batchId.equalsIgnoreCase(r.getScopeBatchId())) {
+                throw new ConflictException("Học viên này đang bị đình chỉ tham gia thực tập nội bộ trong đợt " + batchId);
+            }
+        }
+
+        // Check max 1 active IOC internship per (userId, batchId)
+        if (StringUtils.hasText(batchId)) {
+            List<JobEnrolledCandidate> existingActive = enrolledRepository.findByUserIdAndStatus(
+                    candidateId, JobEnrolledCandidate.STATUS_ACTIVE);
+            for (JobEnrolledCandidate row : existingActive) {
+                if (batchId.equalsIgnoreCase(row.getBatchId())) {
+                    boolean sameComplaintRetry = allowedComplaintId != null
+                            && allowedComplaintId.equals(row.getSourceComplaintId())
+                            && Objects.equals(currentJobId, row.getJobId());
+                    if (!sameComplaintRetry) {
+                        if (Objects.equals(currentJobId, row.getJobId())) {
+                            throw new ConflictException("Học viên này hiện đã nằm trong danh sách thực tập của JD này");
+                        }
+                        throw new ConflictException("Học viên này đang tham gia 1 JD thực tập nội bộ khác trong đợt " + batchId);
+                    }
+                }
+            }
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public EnrolledInternsResponse getEnrolledInternsDetail(UUID jobId, UserPrincipal principal) {
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+
+        String role = principal != null && principal.getRole() != null ? principal.getRole() : "";
+        if (role.startsWith("ROLE_")) role = role.substring(5);
+
+        if ("HR".equalsIgnoreCase(role)) {
+            if (principal.getCompanyId() == null || !job.getCompanyId().equals(principal.getCompanyId())) {
+                throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
+            }
+        } else if ("MENTOR".equalsIgnoreCase(role)) {
+            boolean assigned = principal.getId() != null && principal.getId().equals(job.getAssignedMentorId())
+                    || (StringUtils.hasText(principal.getEmail()) && StringUtils.hasText(job.getAssignedMentorEmail())
+                    && principal.getEmail().trim().equalsIgnoreCase(job.getAssignedMentorEmail().trim()));
+            if (!assigned) {
+                throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
+            }
+        } else if (!"STAFF".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+            throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
+        }
+
+        List<JobEnrolledCandidate> enrolledRows = enrolledRepository.findByJobIdOrderByEnrolledAtAsc(jobId);
+        List<UUID> userIds = enrolledRows.stream().map(JobEnrolledCandidate::getUserId).distinct().toList();
+
+        Map<UUID, CandidateLookupDto> basicById = (!userIds.isEmpty() && iocSyncClient != null)
+                ? iocSyncClient.getCandidatesBatch(userIds)
+                : Map.of();
+
+        Map<UUID, CandidateSummaryDto> summaryById = new HashMap<>();
+        if (!userIds.isEmpty() && candidateSkillClient != null) {
+            try {
+                for (CandidateSummaryDto s : candidateSkillClient.getBatchSummaries(userIds)) {
+                    if (s != null && s.userId() != null) {
+                        summaryById.put(s.userId(), s);
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("Không tải được batch summary kỹ năng học viên cho job {}: {}", jobId, ex.getMessage());
+            }
+        }
+
+        List<EnrolledInternDetailItem> items = new ArrayList<>();
+        for (JobEnrolledCandidate row : enrolledRows) {
+            UUID uid = row.getUserId();
+            CandidateLookupDto basic = basicById.get(uid);
+            CandidateSummaryDto summary = summaryById.get(uid);
+
+            String fullName = StringUtils.hasText(row.getCandidateName()) ? row.getCandidateName()
+                    : (summary != null && StringUtils.hasText(summary.fullName()) ? summary.fullName()
+                    : (basic != null && StringUtils.hasText(basic.fullName()) ? basic.fullName() : row.getCandidateEmail()));
+            String email = StringUtils.hasText(row.getCandidateEmail()) ? row.getCandidateEmail()
+                    : (basic != null ? basic.email() : null);
+            String classCode = basic != null ? basic.classCode() : (summary != null ? summary.program() : null);
+
+            List<EnrolledInternSkillItem> skills = new ArrayList<>();
+            if (summary != null && summary.skills() != null && !summary.skills().isEmpty()) {
+                for (CandidateSummaryDto.SkillItemDto sk : summary.skills()) {
+                    skills.add(new EnrolledInternSkillItem(sk.name(), sk.score(), sk.level(), sk.verified()));
+                }
+            } else if (candidateSkillClient != null) {
+                try {
+                    for (CandidateSkillScore sk : candidateSkillClient.getSkills(uid)) {
+                        Integer score = sk.verifiedScore() != null ? sk.verifiedScore() : sk.selfScore();
+                        skills.add(new EnrolledInternSkillItem(
+                                StringUtils.hasText(sk.skillName()) ? sk.skillName() : sk.skillCode(),
+                                score,
+                                null,
+                                sk.verifiedScore() != null
+                        ));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
+            items.add(new EnrolledInternDetailItem(
+                    uid,
+                    fullName,
+                    email,
+                    classCode,
+                    summary != null ? summary.headline() : null,
+                    summary != null ? summary.avatarUrl() : null,
+                    summary != null ? summary.overallScore() : null,
+                    row.getStatus(),
+                    row.getEnrolledAt(),
+                    row.getRemovedAt(),
+                    row.getRemovalReason(),
+                    skills
+            ));
+        }
+
+        String batchStart = null;
+        String batchEnd = null;
+        Integer durationWeeks = job.getDurationWeeks();
+        if (StringUtils.hasText(job.getIocBatchId()) && iocSyncClient != null) {
+            for (IocBatchOptionDto b : iocSyncClient.fetchIocBatches()) {
+                if (job.getIocBatchId().equalsIgnoreCase(b.id())) {
+                    batchStart = b.startDate();
+                    batchEnd = b.endDate();
+                    if (b.durationWeeks() != null) {
+                        durationWeeks = b.durationWeeks();
+                    }
+                    break;
+                }
+            }
+        }
+
+        return new EnrolledInternsResponse(
+                job.getId(),
+                job.getTitle(),
+                job.getVisibility() != null ? job.getVisibility().name() : JobVisibility.PUBLIC.name(),
+                job.getStatus() != null ? job.getStatus().name() : JobStatus.DRAFT.name(),
+                job.getIocBatchId(),
+                job.getIocBatchName(),
+                batchStart,
+                batchEnd,
+                durationWeeks,
+                job.getAssignedMentorId(),
+                job.getAssignedMentorName(),
+                job.getAssignedMentorEmail(),
+                items
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<DisciplinaryRestrictionDto> listActiveRestrictions() {
+        return restrictionRepository.findByActiveTrueOrderByCreatedAtDesc().stream()
+                .map(r -> new DisciplinaryRestrictionDto(
+                        r.getId(), r.getUserId(), r.getSourceComplaintId(), r.getRestrictionType(),
+                        r.getScopeBatchId(), r.getReason(), r.isActive(), r.getCreatedAt(), r.getLiftedAt()))
+                .toList();
+    }
+
+    @Transactional
+    public DisciplinaryRestrictionDto liftRestriction(UUID restrictionId, UUID staffId) {
+        InternDisciplinaryRestriction r = restrictionRepository.findById(restrictionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bản ghi hạn chế kỷ luật"));
+        r.setActive(false);
+        r.setLiftedBy(staffId);
+        r.setLiftedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        InternDisciplinaryRestriction saved = restrictionRepository.save(r);
+        return new DisciplinaryRestrictionDto(
+                saved.getId(), saved.getUserId(), saved.getSourceComplaintId(), saved.getRestrictionType(),
+                saved.getScopeBatchId(), saved.getReason(), saved.isActive(), saved.getCreatedAt(), saved.getLiftedAt());
+    }
+
+    private String applyDisciplinaryRestriction(
+            UUID userId, UUID complaintId, String violationType, String batchId, String reason, UUID actorId) {
+        String restrictionType = resolveRestrictionType(ACTION_REMOVE_ONLY, violationType);
+        if (restrictionType == null) {
+            return null;
+        }
+        InternDisciplinaryRestriction row = restrictionRepository.findBySourceComplaintId(complaintId)
+                .orElseGet(InternDisciplinaryRestriction::new);
+        row.setUserId(userId);
+        row.setSourceComplaintId(complaintId);
+        row.setRestrictionType(restrictionType);
+        row.setScopeBatchId(InternDisciplinaryRestriction.TYPE_BATCH_SUSPENDED.equals(restrictionType) ? batchId : null);
+        row.setReason(StringUtils.hasText(reason) ? reason.trim() : null);
+        row.setActive(true);
+        row.setCreatedBy(actorId);
+        restrictionRepository.save(row);
+        return restrictionType;
+    }
+
+    private void saveExecutionLog(
+            UUID complaintId, UUID jobId, String actionType, String violationType,
+            UUID violatingUserId, UUID replacementUserId, String syncStatus,
+            List<String> warnings, UUID actorId) {
+        ComplaintExecutionLog logRow = executionLogRepository.findById(complaintId)
+                .orElseGet(ComplaintExecutionLog::new);
+        logRow.setComplaintId(complaintId);
+        logRow.setJobId(jobId);
+        logRow.setActionType(actionType);
+        logRow.setViolationType(violationType);
+        logRow.setViolatingUserId(violatingUserId);
+        logRow.setReplacementUserId(replacementUserId);
+        logRow.setSyncStatus(syncStatus);
+        logRow.setSyncWarnings(warnings == null || warnings.isEmpty() ? null : String.join(" | ", warnings));
+        logRow.setExecutedBy(actorId);
+        logRow.setExecutedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        executionLogRepository.save(logRow);
+    }
+
+    private LocalDate[] resolveBatchDates(String batchId, Integer durationWeeks, LocalDate fallbackDeadline) {
+        if (StringUtils.hasText(batchId) && iocSyncClient != null) {
+            for (IocBatchOptionDto b : iocSyncClient.fetchIocBatches()) {
+                if (batchId.equalsIgnoreCase(b.id()) && StringUtils.hasText(b.startDate()) && StringUtils.hasText(b.endDate())) {
+                    try {
+                        return new LocalDate[]{LocalDate.parse(b.startDate()), LocalDate.parse(b.endDate())};
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        LocalDate start = LocalDate.now(VIETNAM_ZONE);
+        LocalDate end = (durationWeeks != null && durationWeeks > 0) ? start.plusWeeks(durationWeeks) : fallbackDeadline;
+        return new LocalDate[]{start, end};
+    }
+
+    private static String normalizeViolationType(String raw) {
+        if (!StringUtils.hasText(raw)) return VIOLATION_POLICY;
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        if (VIOLATION_SERIOUS.equals(upper) || VIOLATION_ETHICS.equals(upper) || VIOLATION_POLICY.equals(upper)) {
+            return upper;
+        }
+        return VIOLATION_POLICY;
+    }
+
+    private static String resolveRestrictionType(String actionType, String violationType) {
+        if (ACTION_KEEP_INTERN.equals(actionType)) return null;
+        if (VIOLATION_ETHICS.equals(violationType)) return InternDisciplinaryRestriction.TYPE_GLOBAL_INTERNAL_REVOKED;
+        if (VIOLATION_SERIOUS.equals(violationType)) return InternDisciplinaryRestriction.TYPE_BATCH_SUSPENDED;
+        return null; // POLICY_VIOLATION -> keeps eligibility for other internal JDs
+    }
+}

@@ -35,7 +35,7 @@ app:
   notification:
     base-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
   internal:
-    service-token: ${INTERNAL_SERVICE_TOKEN:rikkei-internal-dev-token}
+    service-token: ${INTERNAL_SERVICE_TOKEN:local-internal-token}
 
 # management:
 #   endpoints:

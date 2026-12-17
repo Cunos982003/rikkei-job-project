@@ -30,8 +30,10 @@ import {
 } from "../../api/endpoints/hrJobs.api";
 import {
   internalProposalsApi,
+  type CandidateEligibilityDto,
   type CandidateLookupDto,
 } from "../../api/endpoints/internalProposals.api";
+import { calcInclusiveWeeks } from "../../api/endpoints/internComplaints.api";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Card, CardHeader, CardTitle, CardContent } from "../../components/common/Card";
@@ -188,6 +190,7 @@ export function HrJobFormPage() {
     },
   });
   const jobType = useWatch({ control, name: "type" });
+  const watchedPreferredBatch = useWatch({ control, name: "preferredBatch" });
 
   // Tải danh sách Mentor, đợt IOC, và ứng viên khi chọn chế độ Private JD
   const { data: mentorOptions = [] } = useQuery({
@@ -202,11 +205,34 @@ export function HrJobFormPage() {
     enabled: visibility === "PRIVATE" || jobType === "INTERNSHIP",
   });
 
-  const { data: candidateLookupList = [] } = useQuery({
-    queryKey: ["hr-candidate-lookup", candidateSearch],
-    queryFn: async () => (await internalProposalsApi.lookupCandidates(candidateSearch)).data ?? [],
+  const selectedIocBatchObj = useMemo(
+    () => iocBatchOptions.find((b) => b.id === watchedPreferredBatch) ?? null,
+    [iocBatchOptions, watchedPreferredBatch]
+  );
+
+  const { data: rawCandidateEligibility = [] } = useQuery({
+    queryKey: ["hr-candidate-eligibility", watchedPreferredBatch, id, candidateSearch],
+    queryFn: async () =>
+      (
+        await internalProposalsApi.listCandidateEligibility({
+          batchId: watchedPreferredBatch || undefined,
+          jobId: id || undefined,
+          keyword: candidateSearch,
+        })
+      ).data ?? [],
     enabled: visibility === "PRIVATE",
   });
+
+  const candidateLookupList = useMemo<CandidateEligibilityDto[]>(() => {
+    const deduped = new Map<string, CandidateEligibilityDto>();
+    for (const c of rawCandidateEligibility) {
+      const key = c.email?.trim().toLowerCase() || c.userId;
+      if (!deduped.has(key)) {
+        deduped.set(key, c);
+      }
+    }
+    return Array.from(deduped.values());
+  }, [rawCandidateEligibility]);
 
   // Tải thông tin đề xuất thực tập nội bộ từ Mentor (nếu đi từ /hr/internal-proposals)
   const { data: proposalDetail } = useQuery({
@@ -338,8 +364,9 @@ export function HrJobFormPage() {
     }
   }, [job, isDirty, reset]);
 
-  // Kiểm tra trạng thái chỉ đọc
-  const isReadOnly = job?.status === "PENDING" || job?.status === "CLOSED";
+  // Kiểm tra trạng thái chỉ đọc (khóa sửa riêng đối với JD Nội bộ đã phê duyệt)
+  const isLockedPrivateApproved = job?.visibility === "PRIVATE" && job?.status === "APPROVED";
+  const isReadOnly = job?.status === "PENDING" || job?.status === "CLOSED" || isLockedPrivateApproved;
 
   // Hàm lưu dữ liệu chung (tạo mới hoặc sửa + replace skills)
   const saveJobData = async (
@@ -585,7 +612,29 @@ export function HrJobFormPage() {
         </div>
       )}
 
-      {job?.status === "APPROVED" && (
+      {job?.status === "APPROVED" && isLockedPrivateApproved && (
+        <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-indigo-900">
+          <div className="flex items-start gap-3 text-sm">
+            <Lock className="h-5 w-5 shrink-0 mt-0.5 text-indigo-600" />
+            <div>
+              <p className="font-bold">JD Nội bộ đã được phê duyệt — Khóa chỉnh sửa</p>
+              <p className="mt-1 text-xs text-indigo-800 leading-relaxed">
+                Sau khi phê duyệt, thông tin JD nội bộ và danh sách học viên không thể chỉnh sửa trực tiếp. Bạn có thể xem thông tin học viên, kỹ năng hoặc gửi đơn khiếu nại vi phạm tại trang chi tiết JD.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            className="shrink-0"
+            onClick={() => navigate(`/hr/jobs/${job.id}`)}
+          >
+            Xem chi tiết &amp; học viên
+          </Button>
+        </div>
+      )}
+
+      {job?.status === "APPROVED" && !isLockedPrivateApproved && (
         <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50 flex items-start gap-3 text-emerald-800">
           <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5" />
           <div className="text-sm">
@@ -749,22 +798,50 @@ export function HrJobFormPage() {
                       </label>
                       <select
                         disabled={isReadOnly}
-                        value={getValues("preferredBatch") || ""}
+                        value={watchedPreferredBatch || ""}
                         onChange={(e) => {
                           const val = e.target.value;
                           setValue("preferredBatch", val, { shouldDirty: true });
                           const found = iocBatchOptions.find((b) => b.id === val);
                           setIocBatchName(found ? found.name : val);
+                          if (found) {
+                            const wks = found.durationWeeks ?? calcInclusiveWeeks(found.startDate, found.endDate);
+                            if (wks) {
+                              setValue("durationWeeks", wks, { shouldDirty: true });
+                            }
+                            if (!isEditing && found.endDate) {
+                              setValue("deadline", found.endDate.slice(0, 10), { shouldDirty: true });
+                            }
+                          }
                         }}
                         className="w-full h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary disabled:bg-slate-50"
                       >
                         <option value="">-- Chọn đợt thực tập IOC --</option>
-                        {iocBatchOptions.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.id} — {b.name}
-                          </option>
-                        ))}
+                        {iocBatchOptions.map((b) => {
+                          const wks = b.durationWeeks ?? calcInclusiveWeeks(b.startDate, b.endDate);
+                          return (
+                            <option key={b.id} value={b.id}>
+                              {b.id} — {b.name}
+                              {wks ? ` (${wks} tuần)` : ""}
+                            </option>
+                          );
+                        })}
                       </select>
+                      {selectedIocBatchObj && (
+                        <p className="text-[11px] text-indigo-700 font-medium">
+                          Thời gian đợt:{" "}
+                          {selectedIocBatchObj.startDate && selectedIocBatchObj.endDate
+                            ? `${new Date(selectedIocBatchObj.startDate).toLocaleDateString("vi-VN")} → ${new Date(selectedIocBatchObj.endDate).toLocaleDateString("vi-VN")}`
+                            : "Đang cập nhật"}{" "}
+                          • Thời lượng tự động:{" "}
+                          <strong>
+                            {selectedIocBatchObj.durationWeeks ??
+                              calcInclusiveWeeks(selectedIocBatchObj.startDate, selectedIocBatchObj.endDate) ??
+                              12}{" "}
+                            tuần
+                          </strong>
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -814,36 +891,61 @@ export function HrJobFormPage() {
                         <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
                           {candidateLookupList.slice(0, 25).map((cand) => {
                             const checked = enrolledCandidates.some((x) => x.userId === cand.userId);
+                            const disabled = !cand.eligible && !checked;
                             return (
                               <label
                                 key={cand.userId}
-                                className="flex items-center justify-between px-3 py-2 text-xs hover:bg-slate-50 cursor-pointer"
+                                className={cn(
+                                  "flex items-center justify-between px-3 py-2 text-xs gap-2",
+                                  disabled ? "bg-slate-50/80 opacity-65 cursor-not-allowed" : "hover:bg-slate-50 cursor-pointer"
+                                )}
+                                title={cand.ineligibleReason || undefined}
                               >
                                 <div className="flex items-center gap-2 min-w-0">
                                   <input
                                     type="checkbox"
                                     checked={checked}
+                                    disabled={disabled}
                                     onChange={() => {
+                                      if (disabled) return;
                                       setEnrolledCandidates((prev) =>
                                         checked
                                           ? prev.filter((x) => x.userId !== cand.userId)
                                           : [...prev, cand]
                                       );
                                     }}
-                                    className="rounded border-slate-300 text-indigo-600"
+                                    className="rounded border-slate-300 text-indigo-600 disabled:opacity-50"
                                   />
-                                  <span className="font-semibold text-slate-800 truncate">
-                                    {cand.fullName || cand.email}
-                                  </span>
-                                  {cand.email && (
-                                    <span className="text-slate-500 truncate">{cand.email}</span>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2 truncate">
+                                      <span className="font-semibold text-slate-800 truncate">
+                                        {cand.fullName || cand.email}
+                                      </span>
+                                      {cand.email && (
+                                        <span className="text-slate-500 truncate">{cand.email}</span>
+                                      )}
+                                    </div>
+                                    {!cand.eligible && cand.ineligibleReason && (
+                                      <p className="text-[10px] text-rose-600 truncate">{cand.ineligibleReason}</p>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {!cand.eligible && (
+                                    <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">
+                                      {cand.globalRevoked
+                                        ? "Thu hồi quyền"
+                                        : cand.batchSuspended
+                                          ? "Đình chỉ đợt"
+                                          : "Đang thực tập"}
+                                    </span>
+                                  )}
+                                  {cand.classCode && (
+                                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                                      {cand.classCode}
+                                    </span>
                                   )}
                                 </div>
-                                {cand.classCode && (
-                                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
-                                    {cand.classCode}
-                                  </span>
-                                )}
                               </label>
                             );
                           })}

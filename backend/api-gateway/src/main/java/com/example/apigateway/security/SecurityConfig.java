@@ -88,6 +88,8 @@ public class SecurityConfig {
                                 "/api/v1/interviews/confirmation",
                                 "/api/services/recruitment/api/v1/interviews/confirmation",
                                 "/integrations/pm/evaluation-links").permitAll()
+                        // Require authentication for enrolled-interns detail before public jobs wildcard
+                        .requestMatchers(HttpMethod.GET, "/api/v1/jobs/*/enrolled-interns", "/jobs/*/enrolled-interns").authenticated()
                         // Public GET APIs cho khách chưa đăng nhập tra cứu thông tin
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/jobs", "/api/v1/jobs/**", "/jobs", "/jobs/**",
