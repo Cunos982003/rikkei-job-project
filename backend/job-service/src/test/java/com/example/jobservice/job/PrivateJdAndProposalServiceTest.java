@@ -67,7 +67,6 @@ class PrivateJdAndProposalServiceTest {
         jobService.setInternalProposalService(internalProposalService);
         jobService.setInternalIocSyncClient(internalIocSyncClient);
         jobService.setNotificationClient(notificationClient);
-        jobService.setPrivateRequireStaffApproval(false);
     }
 
     @Test
@@ -133,11 +132,75 @@ class PrivateJdAndProposalServiceTest {
 
         JobResponse res = jobService.createJob(hr, req);
         assertEquals(JobVisibility.PRIVATE, res.visibility());
-        assertEquals(JobStatus.APPROVED, res.status());
+        assertEquals(JobStatus.PENDING, res.status(), "Private JD must wait for Staff approval by default");
         assertEquals(mentorId, res.assignedMentorId());
         assertEquals("IOC-2026-B1", res.iocBatchId());
-        verify(internalProposalService).markProposalAccepted(eq(proposalId), eq(companyId), eq(hrId), eq(jobId));
+        verify(internalIocSyncClient, never()).syncPrivateJobEnrollment(any());
+
+        // When Staff approves the PENDING Private JD -> APPROVED, proposal ACCEPTED, and IOC sync runs
+        Job pendingJob = new Job();
+        pendingJob.setId(jobId);
+        pendingJob.setCompanyId(companyId);
+        pendingJob.setTitle("Thực tập Java Banking");
+        pendingJob.setPosition("Java Intern");
+        pendingJob.setLevel(JobLevel.INTERN);
+        pendingJob.setType(JobType.INTERNSHIP);
+        pendingJob.setWorkMode(WorkMode.HYBRID);
+        pendingJob.setQuantity(2);
+        pendingJob.setDeadline(LocalDate.of(2027, 1, 30));
+        pendingJob.setVisibility(JobVisibility.PRIVATE);
+        pendingJob.setStatus(JobStatus.PENDING);
+        pendingJob.setAssignedMentorId(mentorId);
+        pendingJob.setAssignedMentorEmail("mentor1@rikkeijobs.test");
+        pendingJob.setIocBatchId("IOC-2026-B1");
+        pendingJob.setProposalId(proposalId);
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(pendingJob));
+        when(jobSkillRepository.findByJobId(jobId)).thenReturn(List.of());
+
+        UUID staffId = UUID.randomUUID();
+        UserPrincipal staff = new UserPrincipal(staffId, "staff@rikkei.test", "Staff", "STAFF", null, false, null);
+        JobResponse approved = jobService.approveJob(jobId, staff);
+        assertEquals(JobStatus.APPROVED, approved.status());
+        verify(internalProposalService).markProposalAccepted(eq(proposalId), eq(companyId), eq(staffId), eq(jobId));
         verify(internalIocSyncClient).syncPrivateJobEnrollment(any());
+    }
+
+    @Test
+    void rejectPendingPrivateJob_doesNotActivateOrSyncDownstream() {
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+
+        UUID jobId = UUID.randomUUID();
+        Job pendingJob = new Job();
+        pendingJob.setId(jobId);
+        pendingJob.setCompanyId(companyId);
+        pendingJob.setTitle("Private JD chờ duyệt");
+        pendingJob.setPosition("Intern");
+        pendingJob.setLevel(JobLevel.INTERN);
+        pendingJob.setType(JobType.INTERNSHIP);
+        pendingJob.setWorkMode(WorkMode.HYBRID);
+        pendingJob.setQuantity(1);
+        pendingJob.setDeadline(LocalDate.of(2027, 1, 30));
+        pendingJob.setVisibility(JobVisibility.PRIVATE);
+        pendingJob.setStatus(JobStatus.PENDING);
+        pendingJob.setAssignedMentorId(mentorId);
+        pendingJob.setIocBatchId("IOC-2026-B1");
+        pendingJob.setProposalId(proposalId);
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(pendingJob));
+        when(jobRepository.save(any(Job.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(jobSkillRepository.findByJobId(jobId)).thenReturn(List.of());
+
+        UUID staffId = UUID.randomUUID();
+        UserPrincipal staff = new UserPrincipal(staffId, "staff@rikkei.test", "Staff", "STAFF", null, false, null);
+        JobResponse rejected = jobService.rejectJob(jobId, "Thiếu mô tả công việc", staff);
+
+        assertEquals(JobStatus.REJECTED, rejected.status());
+        assertEquals("Thiếu mô tả công việc", rejected.rejectedReason());
+        verify(internalProposalService, never()).markProposalAccepted(any(), any(), any(), any());
+        verify(internalIocSyncClient, never()).syncPrivateJobEnrollment(any());
     }
 
     @Test
@@ -249,12 +312,19 @@ class PrivateJdAndProposalServiceTest {
         when(jobSkillRepository.findByJobId(privateJobId)).thenReturn(List.of(privateSkill));
         when(enrolledRepository.findByJobIdAndStatusOrderByEnrolledAtAsc(privateJobId, JobEnrolledCandidate.STATUS_ACTIVE))
                 .thenReturn(List.of());
+        UUID directProposalId = UUID.randomUUID();
+        when(internalProposalService.ensureProposalForDirectPrivateJob(
+                eq(privateJob), any(), eq(hrId), any(), eq(false)))
+                .thenReturn(directProposalId);
 
         JobResponse privateRes = jobService.submitJob(privateJobId, hr);
-        assertEquals(JobStatus.APPROVED, privateRes.status());
-        verify(notificationClient, timeout(2000)).sendSystemNotification(
-                eq(mentorId), any(), any(), eq("/mentor/evaluations/create"), any());
-        verify(notificationClient, never()).sendJobPendingNotification(any(), eq(privateJobId), any(), any());
+        assertEquals(JobStatus.PENDING, privateRes.status());
+        assertEquals(directProposalId, privateRes.proposalId());
+        verify(internalProposalService).ensureProposalForDirectPrivateJob(
+                eq(privateJob), any(), eq(hrId), any(), eq(false));
+        verify(notificationClient, timeout(2000)).sendJobPendingNotification(
+                reviewerId, privateJobId, "Rikkeisoft", "IOC Java Intern Private");
+        verify(internalIocSyncClient, never()).syncPrivateJobEnrollment(any());
     }
 
     @Test

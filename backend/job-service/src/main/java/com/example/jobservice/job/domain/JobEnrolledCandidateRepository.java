@@ -19,6 +19,8 @@ public interface JobEnrolledCandidateRepository extends JpaRepository<JobEnrolle
 
     List<JobEnrolledCandidate> findByUserIdAndStatus(UUID userId, String status);
 
+    List<JobEnrolledCandidate> findByUserIdInAndStatus(Collection<UUID> userIds, String status);
+
     List<JobEnrolledCandidate> findByBatchIdAndStatus(String batchId, String status);
 
     boolean existsByUserIdAndBatchIdAndStatusAndJobIdNot(UUID userId, String batchId, String status, UUID jobId);

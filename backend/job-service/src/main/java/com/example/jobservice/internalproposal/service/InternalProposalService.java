@@ -21,8 +21,11 @@ import com.example.jobservice.internalproposal.repository.InternalInternshipProp
 import com.example.jobservice.invitation.client.NotificationClient;
 import com.example.jobservice.job.domain.InternDisciplinaryRestriction;
 import com.example.jobservice.job.domain.InternDisciplinaryRestrictionRepository;
+import com.example.jobservice.job.domain.Job;
 import com.example.jobservice.job.domain.JobEnrolledCandidate;
 import com.example.jobservice.job.domain.JobEnrolledCandidateRepository;
+import com.example.jobservice.job.domain.JobRepository;
+import com.example.jobservice.job.domain.JobStatus;
 import com.example.jobservice.job.service.ComplaintExecutionService;
 import com.example.jobservice.security.UserPrincipal;
 import org.slf4j.Logger;
@@ -55,6 +58,12 @@ public class InternalProposalService {
     private JobEnrolledCandidateRepository enrolledCandidateRepository;
     private InternDisciplinaryRestrictionRepository restrictionRepository;
     private ComplaintExecutionService complaintExecutionService;
+    private JobRepository jobRepository;
+
+    @Autowired(required = false)
+    public void setJobRepository(JobRepository jobRepository) {
+        this.jobRepository = jobRepository;
+    }
 
     @Autowired(required = false)
     public void setEnrolledCandidateRepository(JobEnrolledCandidateRepository enrolledCandidateRepository) {
@@ -341,6 +350,88 @@ public class InternalProposalService {
         proposalRepository.save(proposal);
     }
 
+    public void linkProposalToPendingJob(UUID proposalId, UUID companyId, UUID jobId) {
+        if (proposalId == null || jobId == null) return;
+        proposalRepository.findById(proposalId).ifPresent(proposal -> {
+            if (companyId != null && !companyId.equals(proposal.getCompanyId())) {
+                return;
+            }
+            if (proposal.getStatus() == ProposalStatus.REJECTED || proposal.getStatus() == ProposalStatus.CANCELLED) {
+                return;
+            }
+            proposal.setCreatedJobId(jobId);
+            if (proposal.getStatus() == ProposalStatus.PENDING) {
+                proposal.setStatus(ProposalStatus.IN_DISCUSSION);
+            }
+            proposalRepository.save(proposal);
+        });
+    }
+
+    public UUID ensureProposalForDirectPrivateJob(
+            com.example.jobservice.job.domain.Job job,
+            List<JobEnrolledCandidate> activeEnrolled,
+            UUID hrUserId,
+            String hrDisplayName,
+            boolean alreadyApproved) {
+        if (job == null || job.getCompanyId() == null || job.getAssignedMentorId() == null) {
+            return null;
+        }
+        if (job.getProposalId() != null) {
+            return job.getProposalId();
+        }
+
+        InternalInternshipProposal proposal = new InternalInternshipProposal();
+        proposal.setMentorId(job.getAssignedMentorId());
+        proposal.setMentorEmail(StringUtils.hasText(job.getAssignedMentorEmail())
+                ? job.getAssignedMentorEmail().trim()
+                : job.getAssignedMentorId().toString());
+        proposal.setMentorName(StringUtils.hasText(job.getAssignedMentorName())
+                ? job.getAssignedMentorName().trim()
+                : proposal.getMentorEmail());
+        proposal.setCompanyId(job.getCompanyId());
+        proposal.setTitle(job.getTitle());
+        proposal.setPosition(job.getPosition());
+        proposal.setIocBatchId(StringUtils.hasText(job.getIocBatchId())
+                ? job.getIocBatchId().trim()
+                : (StringUtils.hasText(job.getPreferredBatch()) ? job.getPreferredBatch().trim() : ""));
+        proposal.setIocBatchName(StringUtils.hasText(job.getIocBatchName())
+                ? job.getIocBatchName().trim()
+                : proposal.getIocBatchId());
+        proposal.setTopicName(job.getTitle());
+        proposal.setDurationWeeks(job.getDurationWeeks());
+        proposal.setCreatedJobId(job.getId());
+        proposal.setStatus(alreadyApproved ? ProposalStatus.ACCEPTED : ProposalStatus.IN_DISCUSSION);
+        proposal.setMessage("HR đã khởi tạo JD Nội bộ trực tiếp và gửi Cán bộ vận hành (Staff) chờ phê duyệt.");
+        if (alreadyApproved) {
+            proposal.setReviewedBy(hrUserId);
+            proposal.setReviewedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        }
+
+        InternalInternshipProposal saved = proposalRepository.save(proposal);
+        if (activeEnrolled != null) {
+            for (JobEnrolledCandidate ec : activeEnrolled) {
+                if (ec == null || ec.getUserId() == null) continue;
+                InternalInternshipProposalCandidate pc = new InternalInternshipProposalCandidate();
+                pc.setProposalId(saved.getId());
+                pc.setUserId(ec.getUserId());
+                pc.setCandidateEmail(ec.getCandidateEmail());
+                pc.setCandidateName(ec.getCandidateName());
+                candidateRepository.save(pc);
+            }
+        }
+
+        InternalInternshipProposalMessage initMsg = new InternalInternshipProposalMessage();
+        initMsg.setProposalId(saved.getId());
+        initMsg.setSenderId(hrUserId != null ? hrUserId : job.getCompanyId());
+        initMsg.setSenderRole("HR");
+        initMsg.setSenderName(StringUtils.hasText(hrDisplayName) ? hrDisplayName : "HR doanh nghiệp");
+        initMsg.setContent("HR đã tạo JD Nội bộ \"" + job.getTitle() + "\" (đợt " + proposal.getIocBatchId()
+                + ") và gửi Staff phê duyệt. Mentor có thể trao đổi trực tiếp tại đây.");
+        messageRepository.save(initMsg);
+
+        return saved.getId();
+    }
+
     @Transactional(readOnly = true)
     public List<MentorLookupDto> listMentors(String query) {
         return authClient.listMentors(query).stream()
@@ -370,10 +461,32 @@ public class InternalProposalService {
         }
         List<UUID> userIds = candidates.stream().map(CandidateLookupDto::userId).toList();
 
-        Set<UUID> activeInBatch = new HashSet<>();
-        if (StringUtils.hasText(batchId) && enrolledCandidateRepository != null) {
-            for (JobEnrolledCandidate row : enrolledCandidateRepository.findByBatchIdAndStatus(batchId.trim(), JobEnrolledCandidate.STATUS_ACTIVE)) {
-                activeInBatch.add(row.getUserId());
+        Map<UUID, String> activeEnrolledBatchByUser = new HashMap<>();
+        if (enrolledCandidateRepository != null) {
+            List<JobEnrolledCandidate> activeRows = enrolledCandidateRepository.findByUserIdInAndStatus(
+                    userIds, JobEnrolledCandidate.STATUS_ACTIVE);
+            Set<UUID> otherJobIds = activeRows.stream()
+                    .map(JobEnrolledCandidate::getJobId)
+                    .filter(jid -> jid != null && (excludeJobId == null || !excludeJobId.equals(jid)))
+                    .collect(Collectors.toSet());
+            Set<UUID> liveJobIds = otherJobIds.isEmpty() || jobRepository == null
+                    ? otherJobIds
+                    : jobRepository.findAllById(otherJobIds).stream()
+                            .filter(j -> j.getStatus() != JobStatus.CLOSED && j.getStatus() != JobStatus.REJECTED)
+                            .map(Job::getId)
+                            .collect(Collectors.toSet());
+            for (JobEnrolledCandidate row : activeRows) {
+                if (excludeJobId != null && excludeJobId.equals(row.getJobId())) {
+                    continue;
+                }
+                if (row.getJobId() != null && !liveJobIds.contains(row.getJobId())) {
+                    continue;
+                }
+                activeEnrolledBatchByUser.putIfAbsent(
+                        row.getUserId(),
+                        StringUtils.hasText(row.getBatchId())
+                                ? row.getBatchId().trim()
+                                : (StringUtils.hasText(batchId) ? batchId.trim() : "IOC"));
             }
         }
 
@@ -384,9 +497,23 @@ public class InternalProposalService {
             }
         }
 
+        Map<UUID, InternalIocSyncClient.ActiveInternshipMatch> activeInternships = iocSyncClient != null
+                ? iocSyncClient.findActiveInternships(userIds)
+                : Map.of();
+
         List<CandidateEligibilityDto> result = new ArrayList<>(candidates.size());
         for (CandidateLookupDto c : candidates) {
-            boolean alreadyActive = activeInBatch.contains(c.userId());
+            InternalIocSyncClient.ActiveInternshipMatch activeMatch = activeInternships.get(c.userId());
+            boolean activeElsewhere = activeMatch != null
+                    && (excludeJobId == null || !excludeJobId.equals(activeMatch.jobId()));
+            String enrolledBatch = activeEnrolledBatchByUser.get(c.userId());
+            boolean alreadyActive = enrolledBatch != null || activeElsewhere;
+            boolean hasActiveInternship = activeElsewhere || enrolledBatch != null;
+            String activeLabel = activeElsewhere
+                    ? (StringUtils.hasText(activeMatch.jobTitle())
+                            ? activeMatch.jobTitle()
+                            : (StringUtils.hasText(activeMatch.batchId()) ? "đợt " + activeMatch.batchId() : "hiện tại"))
+                    : (enrolledBatch != null ? "đợt " + enrolledBatch : null);
             boolean batchSuspended = false;
             boolean globalRevoked = false;
             for (InternDisciplinaryRestriction r : restrictionsByUser.getOrDefault(c.userId(), List.of())) {
@@ -403,8 +530,10 @@ public class InternalProposalService {
                 reason = "Đã bị thu hồi quyền tham gia thực tập nội bộ (vi phạm đạo đức nghề nghiệp)";
             } else if (batchSuspended) {
                 reason = "Đang bị đình chỉ thực tập nội bộ trong đợt " + batchId;
-            } else if (alreadyActive) {
-                reason = "Đang tham gia 1 JD thực tập nội bộ trong đợt " + batchId;
+            } else if (activeElsewhere) {
+                reason = "Đang có vị trí thực tập (" + activeLabel + ")";
+            } else if (enrolledBatch != null) {
+                reason = "Đang tham gia 1 JD thực tập nội bộ trong đợt " + enrolledBatch;
             }
             result.add(new CandidateEligibilityDto(
                     c.userId(),
@@ -415,7 +544,9 @@ public class InternalProposalService {
                     alreadyActive,
                     batchSuspended,
                     globalRevoked,
-                    reason
+                    reason,
+                    hasActiveInternship,
+                    activeLabel
             ));
         }
         return result;

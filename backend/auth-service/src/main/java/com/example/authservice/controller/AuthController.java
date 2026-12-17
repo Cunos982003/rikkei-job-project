@@ -26,7 +26,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -54,15 +53,6 @@ public class AuthController {
         this.userRepository = userRepository;
         this.authMetricsService = authMetricsService;
         this.loginHistoryService = loginHistoryService;
-    }
-
-    @GetMapping("/internal/users/{userId}")
-    public ResponseEntity<ApiResponse<UserDto>> getUserById(@PathVariable UUID userId) {
-        User user = userRepository.findById(userId).orElse(null);
-        if (user == null) {
-            return ResponseEntity.notFound().build();
-        }
-        return ResponseEntity.ok(ApiResponse.success("Lấy thông tin người dùng thành công", UserDto.from(user)));
     }
 
     @PostMapping("/sso")
