@@ -11,7 +11,9 @@ import {
   ExternalLink,
   Eye,
   Kanban,
+  Loader2,
   Lock,
+  MessageSquare,
   Pencil,
   ShieldAlert,
   UserCheck,
@@ -19,6 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { hrJobsApi, type EnrolledInternDetailItem } from "../../api/endpoints/hrJobs.api";
+import { internalProposalsApi } from "../../api/endpoints/internalProposals.api";
 import {
   COMPLAINT_STATUS_META,
   VIOLATION_META,
@@ -27,6 +30,7 @@ import {
   type ViolationType,
 } from "../../api/endpoints/internComplaints.api";
 import { JobDetailView } from "../../components/job/JobDetailView";
+import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
@@ -71,6 +75,33 @@ export function HrJobDetailPage() {
     queryKey: ["hr", "jobs", "enrolled-interns", id],
     queryFn: async () => (await hrJobsApi.getEnrolledInterns(id!)).data ?? null,
     enabled: Boolean(id) && isPrivateJob,
+  });
+
+  const {
+    data: discussionProposal,
+    isLoading: loadingDiscussion,
+    isFetching: syncingDiscussion,
+  } = useQuery({
+    queryKey: ["internal-proposal-by-job", id],
+    queryFn: async () => (await internalProposalsApi.getProposalByJob(id!)).data ?? null,
+    enabled: Boolean(id) && isPrivateJob,
+    refetchInterval: 2_500,
+    refetchIntervalInBackground: false,
+  });
+
+  const sendMessageMutation = useMutation({
+    mutationFn: (content: string) => internalProposalsApi.postMessageByJob(id!, content),
+    onSuccess: (res) => {
+      if (res.data) {
+        queryClient.setQueryData(["internal-proposal-by-job", id], res.data);
+      }
+      queryClient.invalidateQueries({ queryKey: ["internal-proposal-by-job", id] });
+      queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+    },
+    onError: (err: unknown) => {
+      const apiErr = err as { response?: { data?: { message?: string; detail?: string } } };
+      toast.error(apiErr?.response?.data?.message || apiErr?.response?.data?.detail || "Không thể gửi tin nhắn trao đổi");
+    },
   });
 
   const { data: jobComplaints = [] } = useQuery({
@@ -420,15 +451,68 @@ export function HrJobDetailPage() {
     </Card>
   ) : null;
 
+  const messageCount = discussionProposal?.messages?.length ?? 0;
+
+  const scrollToChat = () => {
+    const el = document.getElementById("hr-staff-chat-panel");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  };
+
+  const privateExtraContent = isPrivateJob ? (
+    <div className="space-y-6">
+      {privateInternsPanel}
+      <Card id="hr-staff-chat-panel" className="rounded-3xl border-amber-200/80 overflow-hidden">
+        <CardHeader className="bg-gradient-to-r from-amber-50/80 via-white to-white border-b border-amber-100">
+          <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <MessageSquare className="h-5 w-5 text-primary" />
+            Khung trao đổi HR ↔ Cán bộ vận hành (Staff) &amp; Mentor
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-5">
+          {loadingDiscussion ? (
+            <div className="py-8 flex items-center justify-center gap-2 text-xs text-muted">
+              <Loader2 className="h-4 w-4 animate-spin" /> Đang tải lịch sử trao đổi...
+            </div>
+          ) : (
+            <ProposalChatPanel
+              messages={discussionProposal?.messages ?? []}
+              currentRole="HR"
+              title="Trao đổi HR ↔ Staff & Mentor"
+              canSend={
+                discussionProposal?.status !== "REJECTED" && discussionProposal?.status !== "CANCELLED"
+              }
+              isSending={sendMessageMutation.isPending}
+              isLiveSyncing={syncingDiscussion}
+              placeholder="Nhắn tin phản hồi cho Staff hoặc Mentor về thông tin JD nội bộ (Enter để gửi)..."
+              onSend={(content) => sendMessageMutation.mutate(content)}
+            />
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  ) : null;
+
   return (
     <>
       <JobDetailView
         job={response}
         viewer="hr"
         backTo={{ label: "Quay lại danh sách", onClick: () => navigate("/hr/jobs") }}
-        extraContent={privateInternsPanel}
+        extraContent={privateExtraContent}
         actions={
           <>
+            {isPrivateJob && (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<MessageSquare className="h-4 w-4" />}
+                onClick={scrollToChat}
+              >
+                Trao đổi Staff ({messageCount})
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"

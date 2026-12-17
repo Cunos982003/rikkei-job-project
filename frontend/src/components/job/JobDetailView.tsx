@@ -126,16 +126,135 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
 
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm font-extrabold text-emerald-700">
-                  {formatSalaryVND(job.salaryMin, job.salaryMax)}
+                  Mức lương / Trợ cấp: {formatSalaryVND(job.salaryMin, job.salaryMax)}
                 </span>
-                {level && <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{level}</span>}
-                {type && <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{type}</span>}
-                {workMode && <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{workMode}</span>}
+                {level && (
+                  <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                    Cấp bậc: {level}
+                  </span>
+                )}
+                {type && (
+                  <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                    Hình thức: {type}
+                  </span>
+                )}
+                {workMode && (
+                  <span className="rounded-lg border border-border bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                    Chế độ: {workMode}
+                  </span>
+                )}
                 <JobStatusBadge status={job.status} />
               </div>
             </div>
           </div>
           {actions && <div className="flex shrink-0 flex-wrap items-center gap-2 md:w-auto md:flex-col md:items-end">{actions}</div>}
+        </div>
+
+        {/* Mục trên: Tổng quan đầy đủ các hạng mục JD cần có (lương, phúc lợi, mô tả, yêu cầu, địa điểm, kỹ năng...) */}
+        <div className="mt-6 pt-5 border-t border-border space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-3">
+              <p className="text-[11px] font-medium text-emerald-700 flex items-center gap-1.5">
+                <BadgeDollarSign className="h-3.5 w-3.5" />
+                Mức lương / Trợ cấp
+              </p>
+              <p className="mt-1 font-bold text-slate-900">
+                {formatSalaryVND(job.salaryMin, job.salaryMax)}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-slate-50/70 p-3">
+              <p className="text-[11px] font-medium text-muted flex items-center gap-1.5">
+                <BriefcaseBusiness className="h-3.5 w-3.5" />
+                Vị trí &amp; Số lượng
+              </p>
+              <p className="mt-1 font-bold text-slate-900">
+                {job.position || "Chưa cập nhật"} • {job.quantity != null ? `${job.quantity} người` : "—"}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-slate-50/70 p-3">
+              <p className="text-[11px] font-medium text-muted flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5" />
+                Địa điểm &amp; Làm việc
+              </p>
+              <p className="mt-1 font-bold text-slate-900 truncate" title={locationText || "Chưa cập nhật"}>
+                {locationText || "Chưa cập nhật"}
+                {workMode ? ` (${workMode})` : ""}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-indigo-200/70 bg-indigo-50/40 p-3">
+              <p className="text-[11px] font-medium text-indigo-700 flex items-center gap-1.5">
+                <CalendarDays className="h-3.5 w-3.5" />
+                {job.visibility === "PRIVATE" ? "Đợt IOC & Thời lượng" : "Hạn nộp hồ sơ"}
+              </p>
+              <p className="mt-1 font-bold text-slate-900">
+                {job.visibility === "PRIVATE"
+                  ? `${job.iocBatchId || job.preferredBatch || "Chưa gắn đợt"}${job.durationWeeks ? ` • ${job.durationWeeks} tuần` : ""}`
+                  : job.deadline
+                    ? formatDate(job.deadline)
+                    : "Chưa cập nhật"}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="rounded-2xl border border-border bg-slate-50/60 p-3.5 space-y-1.5">
+              <p className="font-bold text-foreground">Mô tả công việc</p>
+              {job.description?.trim() ? (
+                <p className="text-slate-700 whitespace-pre-line line-clamp-3 leading-relaxed">
+                  {job.description.trim()}
+                </p>
+              ) : (
+                <p className="text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-[11px] font-medium">
+                  Chưa bổ sung mô tả công việc
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-border bg-slate-50/60 p-3.5 space-y-1.5">
+              <p className="font-bold text-foreground">Yêu cầu ứng viên</p>
+              {job.requirements?.trim() ? (
+                <p className="text-slate-700 whitespace-pre-line line-clamp-3 leading-relaxed">
+                  {job.requirements.trim()}
+                </p>
+              ) : (
+                <p className="text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-[11px] font-medium">
+                  Chưa bổ sung yêu cầu ứng viên
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-emerald-200/70 bg-emerald-50/40 p-3.5 space-y-1.5">
+              <p className="font-bold text-emerald-900">Phúc lợi &amp; Quyền lợi được hưởng</p>
+              {job.benefits?.trim() ? (
+                <p className="text-slate-700 whitespace-pre-line line-clamp-3 leading-relaxed">
+                  {job.benefits.trim()}
+                </p>
+              ) : (
+                <p className="text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-[11px] font-medium">
+                  Chưa bổ sung phúc lợi / đãi ngộ
+                </p>
+              )}
+            </div>
+          </div>
+
+          {skills.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-xs font-semibold text-foreground mr-1">Kỹ năng yêu cầu ({skills.length}):</span>
+              {skills.map((skill) => (
+                <span
+                  key={skill.skillId || skill.skillCode || skill.skillName}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+                    skill.required
+                      ? "border-rose-200 bg-rose-50 text-rose-700"
+                      : "border-blue-200 bg-blue-50 text-blue-700"
+                  }`}
+                >
+                  {skill.skillName || skill.skillCode}
+                  <span className="opacity-75">≥{skill.minScore}đ</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -154,61 +273,6 @@ export function JobDetailView({ job, actions, backTo, viewer, extraContent }: Jo
           )}
         </div>
       ) : null}
-
-      {viewer === "staff" && job.visibility === "PRIVATE" && (
-        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 sm:p-5 space-y-3 text-xs text-indigo-950">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold flex items-center gap-2 text-indigo-900">
-              <ShieldCheck className="h-4 w-4 text-indigo-600" />
-              Thông tin Thực tập Nội bộ (Private JD &amp; IOC)
-            </h2>
-            {job.evaluationTemplateName && (
-              <span className="rounded-full border border-indigo-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
-                Mẫu đánh giá: {job.evaluationTemplateName}
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="rounded-xl bg-white/80 border border-indigo-100 p-3">
-              <p className="text-[11px] text-indigo-600 font-medium">Đợt thực tập IOC</p>
-              <p className="mt-0.5 font-bold text-slate-900">
-                {job.iocBatchId || job.preferredBatch || "—"}
-                {job.iocBatchName && job.iocBatchName !== job.iocBatchId ? ` — ${job.iocBatchName}` : ""}
-              </p>
-            </div>
-            <div className="rounded-xl bg-white/80 border border-indigo-100 p-3">
-              <p className="text-[11px] text-indigo-600 font-medium">Mentor phụ trách</p>
-              <p className="mt-0.5 font-bold text-slate-900">
-                {job.assignedMentorName || job.assignedMentorEmail || "Chưa gán"}
-              </p>
-              {job.assignedMentorEmail && job.assignedMentorName && (
-                <p className="text-[11px] text-slate-500">{job.assignedMentorEmail}</p>
-              )}
-            </div>
-            <div className="rounded-xl bg-white/80 border border-indigo-100 p-3">
-              <p className="text-[11px] text-indigo-600 font-medium">Học viên ghi danh</p>
-              <p className="mt-0.5 font-bold text-slate-900">
-                {job.enrolledCandidates?.length ?? 0} ứng viên
-              </p>
-            </div>
-          </div>
-          {job.enrolledCandidates && job.enrolledCandidates.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {job.enrolledCandidates.map((cand) => (
-                <span
-                  key={cand.userId}
-                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-900"
-                >
-                  {cand.candidateName || cand.candidateEmail || cand.userId.slice(0, 8)}
-                  {cand.candidateEmail && cand.candidateName && (
-                    <span className="text-[11px] text-slate-500">({cand.candidateEmail})</span>
-                  )}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
 
       {extraContent}
 
