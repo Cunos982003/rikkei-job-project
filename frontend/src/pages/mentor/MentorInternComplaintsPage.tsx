@@ -91,33 +91,48 @@ export function MentorInternComplaintsPage() {
       "mentor",
       "complaint-replacement-candidates",
       resolvingComplaint?.iocBatchId,
-      resolvingComplaint?.jobId,
       candidateKeyword,
     ],
     queryFn: async () =>
       (
         await internalProposalsApi.listCandidateEligibility({
           batchId: resolvingComplaint?.iocBatchId,
-          jobId: resolvingComplaint?.jobId,
+          // Không truyền jobId để hệ thống KHÔNG bỏ qua các học viên đã nằm trong chính JD hiện tại
           keyword: candidateKeyword.trim() || undefined,
         })
       ).data ?? [],
     enabled: Boolean(resolvingComplaint) && proposedAction === "REMOVE_AND_REPLACE",
   });
 
-  // Deduplicate by email/userId and exclude violating intern
-  const replacementCandidates = useMemo(() => {
+  // Deduplicate, loại bỏ học viên vi phạm và TỰ ĐỘNG ẨN toàn bộ học viên đang thực tập / không đủ điều kiện
+  const { replacementCandidates, hiddenIneligibleCount, eligibilityByUserId } = useMemo(() => {
     const seen = new Set<string>();
-    const list: CandidateEligibilityDto[] = [];
+    const byId = new Map<string, CandidateEligibilityDto>();
+    const available: CandidateEligibilityDto[] = [];
+    let hidden = 0;
     for (const c of rawCandidates) {
       if (resolvingComplaint && c.userId === resolvingComplaint.violatingUserId) continue;
       const key = (c.email || c.userId).trim().toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      list.push(c);
+      byId.set(c.userId, c);
+      if (c.eligible && !c.hasActiveInternship) {
+        available.push(c);
+      } else {
+        hidden += 1;
+      }
     }
-    return list;
+    return { replacementCandidates: available, hiddenIneligibleCount: hidden, eligibilityByUserId: byId };
   }, [rawCandidates, resolvingComplaint]);
+
+  const selectedReplacementEligibility = selectedReplacement
+    ? eligibilityByUserId.get(selectedReplacement.userId)
+    : undefined;
+  const selectedReplacementInvalidReason =
+    selectedReplacement && selectedReplacementEligibility && (!selectedReplacementEligibility.eligible || selectedReplacementEligibility.hasActiveInternship)
+      ? selectedReplacementEligibility.ineligibleReason ||
+        "Học viên này hiện đang tham gia thực tập hoặc không đủ điều kiện thay thế"
+      : null;
 
   const counts = useMemo(() => {
     let actionRequired = 0;
@@ -197,7 +212,8 @@ export function MentorInternComplaintsPage() {
 
   const canSubmitProposal =
     resolutionNote.trim().length >= 5 &&
-    (proposedAction !== "REMOVE_AND_REPLACE" || Boolean(selectedReplacement?.userId));
+    (proposedAction !== "REMOVE_AND_REPLACE" ||
+      (Boolean(selectedReplacement?.userId) && !selectedReplacementInvalidReason));
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -558,31 +574,57 @@ export function MentorInternComplaintsPage() {
             {/* Replacement Intern Picker when REMOVE_AND_REPLACE */}
             {proposedAction === "REMOVE_AND_REPLACE" && (
               <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-sm font-semibold text-indigo-950 flex items-center gap-1.5">
                     <UserPlus className="h-4 w-4 text-indigo-600" />
                     2. Chọn học viên mới thay thế <span className="text-rose-500">*</span>
                   </label>
-                  <span className="text-[11px] text-muted">
-                    Đợt {resolvingComplaint.iocBatchId}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {hiddenIneligibleCount > 0 && (
+                      <span className="text-[11px] font-medium text-indigo-700 bg-white border border-indigo-200 rounded-full px-2 py-0.5">
+                        Đã lọc bỏ {hiddenIneligibleCount} HV đang thực tập / không đủ ĐK
+                      </span>
+                    )}
+                    <span className="text-[11px] text-muted">
+                      Đợt {resolvingComplaint.iocBatchId}
+                    </span>
+                  </div>
                 </div>
 
                 {selectedReplacement && (
-                  <div className="flex items-center justify-between rounded-lg bg-white border border-emerald-300 px-3 py-2 text-sm">
-                    <div>
-                      <span className="text-xs text-emerald-700 font-semibold block">Đã chọn thay thế:</span>
+                  <div
+                    className={cn(
+                      "flex items-center justify-between rounded-lg bg-white border px-3 py-2 text-sm",
+                      selectedReplacementInvalidReason ? "border-rose-300 bg-rose-50/60" : "border-emerald-300"
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <span
+                        className={cn(
+                          "text-xs font-semibold block",
+                          selectedReplacementInvalidReason ? "text-rose-700" : "text-emerald-700"
+                        )}
+                      >
+                        {selectedReplacementInvalidReason
+                          ? "Học viên đã chọn trước đó không đủ điều kiện thay thế:"
+                          : "Đã chọn thay thế:"}
+                      </span>
                       <span className="font-semibold text-foreground">
                         {selectedReplacement.fullName || selectedReplacement.email || selectedReplacement.userId}
                       </span>
                       {selectedReplacement.email && (
                         <span className="text-xs text-muted ml-2">({selectedReplacement.email})</span>
                       )}
+                      {selectedReplacementInvalidReason && (
+                        <p className="text-xs text-rose-700 mt-0.5">
+                          {selectedReplacementInvalidReason}. Vui lòng chọn học viên khác bên dưới.
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
                       onClick={() => setSelectedReplacement(null)}
-                      className="p-1 text-muted hover:text-foreground rounded-lg hover:bg-slate-100 cursor-pointer"
+                      className="p-1 text-muted hover:text-foreground rounded-lg hover:bg-slate-100 cursor-pointer shrink-0"
                       aria-label="Bỏ chọn học viên thay thế"
                     >
                       <X className="h-4 w-4" />
@@ -609,7 +651,11 @@ export function MentorInternComplaintsPage() {
                     </div>
                   ) : replacementCandidates.length === 0 ? (
                     <p className="p-4 text-xs text-muted text-center">
-                      Không tìm thấy học viên nào phù hợp.
+                      {candidateKeyword.trim()
+                        ? "Không tìm thấy học viên chưa tham gia thực tập khớp với từ khóa."
+                        : hiddenIneligibleCount > 0
+                          ? "Tất cả học viên trong danh sách hiện đã tham gia thực tập hoặc đang bị hạn chế."
+                          : "Không tìm thấy học viên nào phù hợp."}
                     </p>
                   ) : (
                     replacementCandidates.map((cand) => {

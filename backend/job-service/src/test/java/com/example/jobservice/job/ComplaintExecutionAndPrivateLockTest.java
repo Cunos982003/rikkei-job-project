@@ -264,4 +264,27 @@ class ComplaintExecutionAndPrivateLockTest {
                 )
         ));
     }
+
+    @Test
+    void validateCandidateEligibility_ignoresStaleEnrollmentOnClosedOrRejectedJobs() {
+        UUID closedJobId = UUID.randomUUID();
+        Job closedJob = new Job();
+        closedJob.setId(closedJobId);
+        closedJob.setStatus(JobStatus.CLOSED);
+
+        JobEnrolledCandidate staleRow = new JobEnrolledCandidate();
+        staleRow.setJobId(closedJobId);
+        staleRow.setUserId(replacementUserId);
+        staleRow.setBatchId("IOC-2026-B1");
+        staleRow.setStatus(JobEnrolledCandidate.STATUS_ACTIVE);
+
+        when(restrictionRepository.findByUserIdAndActiveTrue(replacementUserId)).thenReturn(List.of());
+        when(enrolledRepository.findByUserIdAndStatus(replacementUserId, JobEnrolledCandidate.STATUS_ACTIVE))
+                .thenReturn(List.of(staleRow));
+        when(jobRepository.findAllById(Set.of(closedJobId))).thenReturn(List.of(closedJob));
+        when(iocSyncClient.findActiveInternships(Set.of(replacementUserId))).thenReturn(Map.of());
+
+        assertDoesNotThrow(() -> executionService.validateCandidateEligibility(
+                replacementUserId, "IOC-2026-B1", jobId, null));
+    }
 }

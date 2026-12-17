@@ -463,34 +463,28 @@ export function HrJobDetailPage() {
   const privateExtraContent = isPrivateJob ? (
     <div className="space-y-6">
       {privateInternsPanel}
-      <Card id="hr-staff-chat-panel" className="rounded-3xl border-amber-200/80 overflow-hidden">
-        <CardHeader className="bg-gradient-to-r from-amber-50/80 via-white to-white border-b border-amber-100">
-          <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <MessageSquare className="h-5 w-5 text-primary" />
-            Khung trao đổi HR ↔ Cán bộ vận hành (Staff) &amp; Mentor
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-5">
-          {loadingDiscussion ? (
-            <div className="py-8 flex items-center justify-center gap-2 text-xs text-muted">
+      <div id="hr-staff-chat-panel">
+        {loadingDiscussion ? (
+          <Card className="rounded-2xl">
+            <CardContent className="py-10 flex items-center justify-center gap-2 text-xs text-muted">
               <Loader2 className="h-4 w-4 animate-spin" /> Đang tải lịch sử trao đổi...
-            </div>
-          ) : (
-            <ProposalChatPanel
-              messages={discussionProposal?.messages ?? []}
-              currentRole="HR"
-              title="Trao đổi HR ↔ Staff & Mentor"
-              canSend={
-                discussionProposal?.status !== "REJECTED" && discussionProposal?.status !== "CANCELLED"
-              }
-              isSending={sendMessageMutation.isPending}
-              isLiveSyncing={syncingDiscussion}
-              placeholder="Nhắn tin phản hồi cho Staff hoặc Mentor về thông tin JD nội bộ (Enter để gửi)..."
-              onSend={(content) => sendMessageMutation.mutate(content)}
-            />
-          )}
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+        ) : (
+          <ProposalChatPanel
+            messages={discussionProposal?.messages ?? []}
+            currentRole="HR"
+            title="Trao đổi HR ↔ Cán bộ vận hành (Staff) & Mentor"
+            canSend={
+              discussionProposal?.status !== "REJECTED" && discussionProposal?.status !== "CANCELLED"
+            }
+            isSending={sendMessageMutation.isPending}
+            isLiveSyncing={syncingDiscussion}
+            placeholder="Nhập tin nhắn phản hồi cho Staff hoặc Mentor về thông tin JD nội bộ..."
+            onSend={(content) => sendMessageMutation.mutate(content)}
+          />
+        )}
+      </div>
     </div>
   ) : null;
 
