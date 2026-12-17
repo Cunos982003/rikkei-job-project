@@ -384,6 +384,10 @@ public class InternalProposalService {
             }
         }
 
+        Map<UUID, InternalIocSyncClient.ActiveInternshipMatch> activeInternships = iocSyncClient != null
+                ? iocSyncClient.findActiveInternships(userIds)
+                : Map.of();
+
         List<CandidateEligibilityDto> result = new ArrayList<>(candidates.size());
         for (CandidateLookupDto c : candidates) {
             boolean alreadyActive = activeInBatch.contains(c.userId());
@@ -398,6 +402,14 @@ public class InternalProposalService {
                     batchSuspended = true;
                 }
             }
+            InternalIocSyncClient.ActiveInternshipMatch activeMatch = activeInternships.get(c.userId());
+            boolean hasActiveInternship = activeMatch != null
+                    && (excludeJobId == null || !excludeJobId.equals(activeMatch.jobId()));
+            String activeLabel = activeMatch != null
+                    ? (StringUtils.hasText(activeMatch.jobTitle())
+                            ? activeMatch.jobTitle()
+                            : (StringUtils.hasText(activeMatch.batchId()) ? "đợt " + activeMatch.batchId() : "hiện tại"))
+                    : null;
             String reason = null;
             if (globalRevoked) {
                 reason = "Đã bị thu hồi quyền tham gia thực tập nội bộ (vi phạm đạo đức nghề nghiệp)";
@@ -405,6 +417,8 @@ public class InternalProposalService {
                 reason = "Đang bị đình chỉ thực tập nội bộ trong đợt " + batchId;
             } else if (alreadyActive) {
                 reason = "Đang tham gia 1 JD thực tập nội bộ trong đợt " + batchId;
+            } else if (hasActiveInternship) {
+                reason = "Đang có vị trí thực tập (" + activeLabel + ")";
             }
             result.add(new CandidateEligibilityDto(
                     c.userId(),
@@ -415,7 +429,9 @@ public class InternalProposalService {
                     alreadyActive,
                     batchSuspended,
                     globalRevoked,
-                    reason
+                    reason,
+                    hasActiveInternship,
+                    activeLabel
             ));
         }
         return result;

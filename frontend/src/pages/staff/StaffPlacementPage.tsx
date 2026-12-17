@@ -538,6 +538,7 @@ export default function StaffPlacementPage() {
                   {historyItems.map((item) => {
                     const isCancelled = item.status === "CANCELLED";
                     const isCompleted = item.status === "COMPLETED";
+                    const isPrivateEnroll = item.source === "PRIVATE_JD_ENROLL";
                     const actionTime = isCancelled && item.cancelledAt ? item.cancelledAt : item.placedAt;
                     const actorName = isCancelled && item.cancelledByName ? item.cancelledByName : item.placedByName;
                     return (
@@ -589,14 +590,16 @@ export default function StaffPlacementPage() {
                               >
                                 Hoàn thành
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => cancelMutation.mutate(item.id)}
-                                disabled={cancelMutation.isPending || completeMutation.isPending}
-                                className="text-xs text-danger hover:underline font-medium disabled:opacity-50"
-                              >
-                                Hủy ghép
-                              </button>
+                              {!isPrivateEnroll && (
+                                <button
+                                  type="button"
+                                  onClick={() => cancelMutation.mutate(item.id)}
+                                  disabled={cancelMutation.isPending || completeMutation.isPending}
+                                  className="text-xs text-danger hover:underline font-medium disabled:opacity-50"
+                                >
+                                  Hủy ghép
+                                </button>
+                              )}
                             </div>
                           ) : (
                             <span className="text-xs text-muted">—</span>
