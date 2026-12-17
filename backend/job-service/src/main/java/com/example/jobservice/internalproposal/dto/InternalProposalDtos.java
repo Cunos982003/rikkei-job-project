@@ -161,6 +161,22 @@ public final class InternalProposalDtos {
             boolean alreadyActiveInBatch,
             boolean batchSuspended,
             boolean globalRevoked,
-            String ineligibleReason
-    ) {}
+            String ineligibleReason,
+            boolean hasActiveInternship,
+            String activeInternshipLabel
+    ) {
+        public CandidateEligibilityDto(
+                UUID userId,
+                String fullName,
+                String email,
+                String classCode,
+                boolean eligible,
+                boolean alreadyActiveInBatch,
+                boolean batchSuspended,
+                boolean globalRevoked,
+                String ineligibleReason
+        ) {
+            this(userId, fullName, email, classCode, eligible, alreadyActiveInBatch, batchSuspended, globalRevoked, ineligibleReason, false, null);
+        }
+    }
 }

@@ -62,7 +62,8 @@ export interface PlacementHistoryItem {
     candidateEmail?: string;
     applicationId: string;
     batchId: string;
-    status: "PLACED" | "CANCELLED" | string;
+    status: "PLACED" | "COMPLETED" | "CANCELLED" | string;
+    source?: string | null;
     placedBy?: string;
     placedByName?: string;
     placedAt: string;

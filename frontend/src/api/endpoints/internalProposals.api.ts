@@ -106,6 +106,8 @@ export interface CandidateEligibilityDto {
   batchSuspended: boolean;
   globalRevoked: boolean;
   ineligibleReason?: string | null;
+  hasActiveInternship?: boolean;
+  activeInternshipLabel?: string | null;
 }
 
 export const internalProposalsApi = {
