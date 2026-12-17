@@ -66,7 +66,10 @@ public record CreateJobRequest(
         UUID proposalId,
         List<UUID> enrolledCandidateIds,
         List<@Valid JobSkillItem> skills,
-        Boolean activateImmediately
+        Boolean activateImmediately,
+        UUID evaluationTemplateId,
+        @Size(max = 200)
+        String evaluationTemplateName
 ) {
     public CreateJobRequest(
             String title,
@@ -85,7 +88,7 @@ public record CreateJobRequest(
             LocalDate deadline) {
         this(title, position, level, type, quantity, city, address, workMode,
                 salaryMin, salaryMax, description, requirements, benefits, deadline,
-                null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public CreateJobRequest(
@@ -107,6 +110,40 @@ public record CreateJobRequest(
             Integer durationWeeks) {
         this(title, position, level, type, quantity, city, address, workMode,
                 salaryMin, salaryMax, description, requirements, benefits, deadline,
-                preferredBatch, durationWeeks, null, null, null, null, null, null, null, null, null, null);
+                preferredBatch, durationWeeks, null, null, null, null, null, null, null, null, null, null, null, null);
+    }
+
+    public CreateJobRequest(
+            String title,
+            String position,
+            JobLevel level,
+            JobType type,
+            Integer quantity,
+            String city,
+            String address,
+            WorkMode workMode,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String description,
+            String requirements,
+            String benefits,
+            LocalDate deadline,
+            String preferredBatch,
+            Integer durationWeeks,
+            JobVisibility visibility,
+            UUID assignedMentorId,
+            String assignedMentorEmail,
+            String assignedMentorName,
+            String iocBatchId,
+            String iocBatchName,
+            UUID proposalId,
+            List<UUID> enrolledCandidateIds,
+            List<@Valid JobSkillItem> skills,
+            Boolean activateImmediately) {
+        this(title, position, level, type, quantity, city, address, workMode,
+                salaryMin, salaryMax, description, requirements, benefits, deadline,
+                preferredBatch, durationWeeks, visibility, assignedMentorId, assignedMentorEmail,
+                assignedMentorName, iocBatchId, iocBatchName, proposalId, enrolledCandidateIds,
+                skills, activateImmediately, null, null);
     }
 }

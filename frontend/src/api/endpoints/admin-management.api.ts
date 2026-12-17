@@ -60,6 +60,8 @@ export interface EvaluationTemplate {
   description: string | null;
   position?: string | null;
   context?: "INTERNSHIP" | "INTERVIEW";
+  batchId?: string | null;
+  batchName?: string | null;
   active?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -86,7 +88,15 @@ export interface TemplateUpsertRequest {
   description?: string;
   position?: string;
   context?: "INTERNSHIP" | "INTERVIEW";
+  batchId?: string | null;
+  batchName?: string | null;
   active?: boolean;
+}
+
+export interface CloneTemplateToBatchRequest {
+  batchId: string;
+  batchName?: string;
+  name?: string;
 }
 
 export interface CriteriaCreateRequest {
@@ -247,8 +257,13 @@ export const adminScoreWeightApi = {
 // Evaluation Templates (ADMIN toàn quyền & STAFF vận hành đào tạo)
 function createEvaluationTemplateApi(basePath: string) {
   return {
-    getAll: async (): Promise<EvaluationTemplate[]> => {
-      const response = await api.get<EvaluationTemplate[]>(basePath);
+    getAll: async (params?: { batchId?: string; globalOnly?: boolean }): Promise<EvaluationTemplate[]> => {
+      const response = await api.get<EvaluationTemplate[]>(basePath, {
+        params: {
+          batchId: params?.batchId || undefined,
+          globalOnly: params?.globalOnly ? true : undefined,
+        },
+      });
       return unwrapArray<EvaluationTemplate>(response);
     },
 
@@ -282,6 +297,18 @@ function createEvaluationTemplateApi(basePath: string) {
 
     delete: async (id: string): Promise<void> => {
       await api.delete(`${basePath}/${id}`, { silentError: true });
+    },
+
+    cloneToBatch: async (
+      id: string,
+      data: CloneTemplateToBatchRequest
+    ): Promise<EvaluationTemplate> => {
+      const response = await api.post<EvaluationTemplate>(
+        `${basePath}/${id}/clone-to-batch`,
+        data,
+        { silentError: true }
+      );
+      return unwrapApiData(response, {} as EvaluationTemplate);
     },
 
     addCriteria: async (templateId: string, data: CriteriaCreateRequest): Promise<EvaluationCriteria> => {

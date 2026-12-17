@@ -36,6 +36,9 @@ export interface CompanyIntern {
     id?: string;
     userId?: string;
     jobId?: string;
+    jobTitle?: string | null;
+    jobPosition?: string | null;
+    jobVisibility?: string | null;
     internName?: string;
     candidateName?: string;
     candidateEmail?: string;

@@ -35,10 +35,16 @@ public class AdminEvaluationTemplateController {
             String description,
             String position,
             String context,
+            String batchId,
+            String batchName,
             Boolean active
     ) {
         public TemplateCreateRequest(String name, String description) {
-            this(name, description, null, "INTERNSHIP", true);
+            this(name, description, null, "INTERNSHIP", null, null, true);
+        }
+
+        public TemplateCreateRequest(String name, String description, String position, String context, Boolean active) {
+            this(name, description, position, context, null, null, active);
         }
     }
 
@@ -47,12 +53,24 @@ public class AdminEvaluationTemplateController {
             String description,
             String position,
             String context,
+            String batchId,
+            String batchName,
             Boolean active
     ) {
         public TemplateUpdateRequest(String name, String description) {
-            this(name, description, null, null, null);
+            this(name, description, null, null, null, null, null);
+        }
+
+        public TemplateUpdateRequest(String name, String description, String position, String context, Boolean active) {
+            this(name, description, position, context, null, null, active);
         }
     }
+
+    public record CloneTemplateToBatchRequest(
+            @NotBlank String batchId,
+            String batchName,
+            String name
+    ) {}
 
     public record TemplateActiveRequest(
             @NotNull Boolean active
@@ -88,10 +106,12 @@ public class AdminEvaluationTemplateController {
     @GetMapping
     public ResponseEntity<ApiResponse<List<EvaluationTemplateDto>>> getAllTemplates(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
-            @RequestHeader(value = "X-User-Role", required = false) String headerRole) {
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
+            @RequestParam(required = false) String batchId,
+            @RequestParam(required = false, defaultValue = "false") boolean globalOnly) {
 
         requireAdminOrStaff(headerUserId, headerRole);
-        List<EvaluationTemplateDto> templates = adminEvaluationTemplateService.getAllTemplates().stream()
+        List<EvaluationTemplateDto> templates = adminEvaluationTemplateService.getAllTemplates(batchId, globalOnly).stream()
                 .map(EvaluationTemplateDto::from)
                 .toList();
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách mẫu phiếu thành công", templates));
@@ -120,6 +140,8 @@ public class AdminEvaluationTemplateController {
                 request.description(),
                 request.position(),
                 request.context(),
+                request.batchId(),
+                request.batchName(),
                 request.active(),
                 actor.userId());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -140,9 +162,29 @@ public class AdminEvaluationTemplateController {
                 request.description(),
                 request.position(),
                 request.context(),
+                request.batchId(),
+                request.batchName(),
                 request.active(),
                 actor.userId());
         return ResponseEntity.ok(ApiResponse.success("Cập nhật mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
+    }
+
+    @PostMapping("/{id}/clone-to-batch")
+    public ResponseEntity<ApiResponse<EvaluationTemplateDto>> cloneTemplateToBatch(
+            @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String headerRole,
+            @PathVariable UUID id,
+            @Valid @RequestBody CloneTemplateToBatchRequest request) {
+
+        Actor actor = requireAdminOrStaff(headerUserId, headerRole);
+        EvaluationTemplate cloned = adminEvaluationTemplateService.cloneTemplateToBatch(
+                id,
+                request.batchId(),
+                request.batchName(),
+                request.name(),
+                actor.userId());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.created("Đã sao chép mẫu đánh giá sang đợt thực tập", EvaluationTemplateDto.from(cloned)));
     }
 
     @PatchMapping("/{id}/active")

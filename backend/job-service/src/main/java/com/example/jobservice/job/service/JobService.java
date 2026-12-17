@@ -242,6 +242,9 @@ public class JobService {
         if (visibility == JobVisibility.PRIVATE) {
             applyMentorAssignment(job, request.assignedMentorId(), request.assignedMentorEmail(), request.assignedMentorName());
             job.setProposalId(request.proposalId());
+            job.setEvaluationTemplateId(request.evaluationTemplateId());
+            job.setEvaluationTemplateName(StringUtils.hasText(request.evaluationTemplateName())
+                    ? request.evaluationTemplateName().trim() : null);
         }
 
         job.setStatus(JobStatus.DRAFT);
@@ -333,6 +336,11 @@ public class JobService {
             job.setIocBatchName(StringUtils.hasText(request.iocBatchName()) ? request.iocBatchName().trim() : resolvedBatchId);
             job.setPreferredBatch(resolvedBatchId);
             job.setDurationWeeks(request.durationWeeks());
+            if (request.evaluationTemplateId() != null) {
+                job.setEvaluationTemplateId(request.evaluationTemplateId());
+                job.setEvaluationTemplateName(StringUtils.hasText(request.evaluationTemplateName())
+                        ? request.evaluationTemplateName().trim() : null);
+            }
         } else {
             job.setVisibility(JobVisibility.PUBLIC);
             job.setAssignedMentorId(null);
@@ -1214,6 +1222,8 @@ public class JobService {
                 job.getIocBatchId(),
                 job.getIocBatchName(),
                 job.getProposalId(),
+                job.getEvaluationTemplateId(),
+                job.getEvaluationTemplateName(),
                 job.getIocSyncStatus(),
                 job.getIocSyncError(),
                 loadEnrolledCandidateItems(job.getId()));

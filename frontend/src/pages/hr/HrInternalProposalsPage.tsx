@@ -303,7 +303,7 @@ export function HrInternalProposalsPage() {
             <ProposalChatPanel
               messages={selectedProposal.messages}
               currentRole="HR"
-              canSend={selectedProposal.status === "PENDING" || selectedProposal.status === "IN_DISCUSSION"}
+              canSend={selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED"}
               isSending={replyMutation.isPending}
               isLiveSyncing={isLiveChatFetching}
               placeholder="Nhắn tin phản hồi cho Mentor (nhấn Enter để gửi)..."

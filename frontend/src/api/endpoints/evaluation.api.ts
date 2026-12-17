@@ -6,6 +6,8 @@ export interface EvaluationTemplateResponse {
     description?: string | null;
     position: string | null;
     context: 'INTERNSHIP' | 'INTERVIEW';
+    batchId?: string | null;
+    batchName?: string | null;
     active?: boolean;
     criteria: {
         id: string;
@@ -15,6 +17,8 @@ export interface EvaluationTemplateResponse {
         category?: string | null;
         description: string | null;
         weight: number;
+        minScore?: number | null;
+        required?: boolean | null;
     }[];
 }
 
@@ -277,9 +281,19 @@ export interface MentorStudentItemDto {
 }
 
 export const evaluationApi = {
-    getTemplates: async (position?: string, context?: string) => {
+    getTemplates: async (
+        position?: string,
+        context?: string,
+        batchId?: string,
+        includeGlobal?: boolean
+    ) => {
         const res = await api.get<EvaluationTemplateResponse[]>('/evaluation-templates', {
-            params: { position: position || undefined, context: context || undefined }
+            params: {
+                position: position || undefined,
+                context: context || undefined,
+                batchId: batchId || undefined,
+                includeGlobal: includeGlobal !== undefined ? includeGlobal : undefined,
+            }
         });
         return res.data ?? [];
     },
