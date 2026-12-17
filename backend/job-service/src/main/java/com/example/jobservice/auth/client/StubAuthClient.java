@@ -197,6 +197,42 @@ public class StubAuthClient implements AuthClient {
         return result;
     }
 
+    private final List<AuthUserSummary> stubMentors = List.of(
+            new AuthUserSummary(
+                    UUID.fromString("6d92183c-1eff-4ce5-9896-de3d1b9b364c"),
+                    "mentor1@rikkeijobs.test",
+                    "Phạm Minh Đức",
+                    "MENTOR"
+            ),
+            new AuthUserSummary(
+                    UUID.fromString("3670bafc-9fef-40b2-a8b2-9cbab0804253"),
+                    "mentor2@rikkeijobs.test",
+                    "Vũ Hoàng Nam",
+                    "MENTOR"
+            )
+    );
+
+    @Override
+    public List<AuthUserSummary> listMentors(String query) {
+        if (query == null || query.isBlank()) {
+            return stubMentors;
+        }
+        String q = query.trim().toLowerCase(Locale.ROOT);
+        return stubMentors.stream()
+                .filter(m -> (m.fullName() != null && m.fullName().toLowerCase(Locale.ROOT).contains(q))
+                        || (m.email() != null && m.email().toLowerCase(Locale.ROOT).contains(q)))
+                .toList();
+    }
+
+    @Override
+    public AuthUserSummary getUserById(UUID userId) {
+        if (userId == null) return null;
+        return stubMentors.stream()
+                .filter(m -> userId.equals(m.id()))
+                .findFirst()
+                .orElse(new AuthUserSummary(userId, "mentor@rikkeijobs.test", "Mentor", "MENTOR"));
+    }
+
     private String generateTempPassword() {
         String upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
         String lower = "abcdefghijkmnopqrstuvwxyz";

@@ -111,14 +111,37 @@ public class JobController {
 
     @GetMapping({ "/api/v1/companies/me/jobs", "/companies/me/jobs", "/api/v1/hr/jobs", "/hr/jobs" })
     @PreAuthorize("hasRole('HR')")
-    @Operation(summary = "Danh sách tin tuyển dụng của công ty tôi", description = "HR xem danh sách các tin tuyển dụng của công ty mình có phân trang và lọc trạng thái.")
+    @Operation(summary = "Danh sách tin tuyển dụng của công ty tôi", description = "HR xem danh sách các tin tuyển dụng của công ty mình có phân trang, lọc trạng thái và phạm vi PUBLIC/PRIVATE.")
     public ResponseEntity<ApiResponse<PageResult<JobListItemResponse>>> listMyJobs(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "visibility", required = false) String visibility,
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "10") int size) {
-        PageResult<JobListItemResponse> response = jobService.listMyJobs(principal, status, page, size);
+        PageResult<JobListItemResponse> response = jobService.listMyJobs(principal, status, visibility, page, size);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách tin tuyển dụng thành công", response));
+    }
+
+    @PutMapping({ "/api/v1/jobs/{id}/enrolled-candidates", "/jobs/{id}/enrolled-candidates" })
+    @PreAuthorize("hasRole('HR')")
+    @Operation(summary = "Cập nhật danh sách ứng viên ghi danh vào JD nội bộ (Private)")
+    public ResponseEntity<ApiResponse<JobResponse>> updateEnrolledCandidates(
+            @PathVariable("id") UUID id,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestBody Map<String, List<UUID>> body) {
+        List<UUID> candidateIds = body != null ? body.getOrDefault("candidateIds", List.of()) : List.of();
+        JobResponse response = jobService.updateEnrolledCandidates(id, principal, candidateIds);
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật danh sách ứng viên thực tập nội bộ thành công", response));
+    }
+
+    @PostMapping({ "/api/v1/jobs/{id}/resync-ioc", "/jobs/{id}/resync-ioc" })
+    @PreAuthorize("hasRole('HR')")
+    @Operation(summary = "Đồng bộ lại ứng viên của JD nội bộ sang Recruitment & Profile IOC")
+    public ResponseEntity<ApiResponse<JobResponse>> resyncPrivateJobIoc(
+            @PathVariable("id") UUID id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        JobResponse response = jobService.resyncPrivateJobIoc(id, principal);
+        return ResponseEntity.ok(ApiResponse.success("Đã chạy đồng bộ ứng viên IOC", response));
     }
 
     @GetMapping({ "/api/v1/jobs/{id}", "/jobs/{id}" })

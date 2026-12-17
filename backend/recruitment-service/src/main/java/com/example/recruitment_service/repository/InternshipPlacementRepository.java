@@ -11,6 +11,9 @@ public interface InternshipPlacementRepository extends JpaRepository<InternshipP
 
     boolean existsByJobIdAndUserIdAndStatus(UUID jobId, UUID userId, InternshipPlacement.Status status);
 
+    java.util.Optional<InternshipPlacement> findFirstByJobIdAndUserIdAndStatus(
+            UUID jobId, UUID userId, InternshipPlacement.Status status);
+
     List<InternshipPlacement> findByJobIdInAndStatus(Collection<UUID> jobIds, InternshipPlacement.Status status);
 
     List<InternshipPlacement> findByStatusOrderByPlacedAtDesc(InternshipPlacement.Status status);

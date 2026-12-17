@@ -141,6 +141,11 @@ public interface RecruitmentRepository
             @Param("userId") UUID userId,
             @Param("status") RecruitmentStatus status);
 
+    @Query("select r from Recruitment r where r.job_id = :jobId and r.user_id = :userId order by r.updated_at desc")
+    List<Recruitment> findByJobIdAndUserIdOrderByUpdatedAtDesc(
+            @Param("jobId") UUID jobId,
+            @Param("userId") UUID userId);
+
     @Query("select r from Recruitment r where r.company_id = :companyId and r.id in :ids")
     List<Recruitment> findByCompanyIdAndIdIn(
             @Param("companyId") UUID companyId,

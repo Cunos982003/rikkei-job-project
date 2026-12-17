@@ -28,6 +28,7 @@ export function HrJobsPage() {
   const queryClient = useQueryClient();
 
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
+  const [selectedVisibility, setSelectedVisibility] = useState<string>("ALL");
   const [currentPage, setCurrentPage] = useState(0);
   const pageSize = 10;
 
@@ -41,15 +42,25 @@ export function HrJobsPage() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ["hr", "jobs", { status: selectedStatus, page: currentPage, size: pageSize }],
+    queryKey: ["hr", "jobs", { status: selectedStatus, visibility: selectedVisibility, page: currentPage, size: pageSize }],
     queryFn: async () => {
       const res = await hrJobsApi.getMyJobs({
         status: selectedStatus === "ALL" ? undefined : selectedStatus,
+        visibility: selectedVisibility === "ALL" ? undefined : selectedVisibility,
         page: currentPage,
         size: pageSize,
       });
       return res.data;
     },
+  });
+
+  const resyncMutation = useMutation({
+    mutationFn: (id: string) => hrJobsApi.resyncPrivateJobIoc(id),
+    onSuccess: () => {
+      toast.success("Đã đồng bộ lại ứng viên IOC thành công");
+      queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
+    },
+    onError: () => toast.error("Đồng bộ IOC chưa hoàn tất, vui lòng thử lại sau"),
   });
 
   const jobs: JobListItem[] = response?.items ?? [];
@@ -96,36 +107,71 @@ export function HrJobsPage() {
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          leftIcon={<Plus className="h-4 w-4" />}
-          onClick={() => navigate("/hr/jobs/new")}
-        >
-          Tạo tin mới
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => navigate("/hr/internal-proposals")}
+          >
+            Đề xuất từ Mentor
+          </Button>
+          <Button
+            variant="primary"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => navigate("/hr/jobs/new")}
+          >
+            Tạo tin mới
+          </Button>
+        </div>
       </div>
 
-      {/* Thanh lọc trạng thái */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        <Filter className="h-4 w-4 text-muted shrink-0 ml-1 mr-1" />
-        {statusOptions.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            onClick={() => {
-              setSelectedStatus(opt.value);
-              setCurrentPage(0);
-            }}
-            className={cn(
-              "px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap cursor-pointer",
-              selectedStatus === opt.value
-                ? "bg-primary text-white border-primary shadow-xs"
-                : "bg-surface text-muted hover:text-foreground border-border hover:bg-slate-50"
-            )}
-          >
-            {opt.label}
-          </button>
-        ))}
+      {/* Thanh lọc trạng thái & phạm vi hiển thị */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <Filter className="h-4 w-4 text-muted shrink-0 ml-1 mr-1" />
+          {statusOptions.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => {
+                setSelectedStatus(opt.value);
+                setCurrentPage(0);
+              }}
+              className={cn(
+                "px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap cursor-pointer",
+                selectedStatus === opt.value
+                  ? "bg-primary text-white border-primary shadow-xs"
+                  : "bg-surface text-muted hover:text-foreground border-border hover:bg-slate-50"
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="inline-flex rounded-lg border border-border bg-slate-100 p-0.5 shrink-0">
+          {[
+            { value: "ALL", label: "Tất cả" },
+            { value: "PUBLIC", label: "Công khai" },
+            { value: "PRIVATE", label: "Nội bộ (Private)" },
+          ].map((v) => (
+            <button
+              key={v.value}
+              type="button"
+              onClick={() => {
+                setSelectedVisibility(v.value);
+                setCurrentPage(0);
+              }}
+              className={cn(
+                "px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer",
+                selectedVisibility === v.value
+                  ? "bg-white text-foreground shadow-xs"
+                  : "text-muted hover:text-foreground"
+              )}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Nội dung danh sách */}
@@ -198,12 +244,30 @@ export function HrJobsPage() {
                 {jobs.map((job) => (
                   <tr key={job.id} className="hover:bg-slate-50/60 transition-colors">
                     <td
-                      className="px-5 py-4 font-semibold text-foreground max-w-xs truncate cursor-pointer hover:text-primary transition-colors"
+                      className="px-5 py-4 font-semibold text-foreground max-w-xs cursor-pointer hover:text-primary transition-colors"
                       onClick={() => navigate(`/hr/jobs/${job.id}`)}
                     >
-                      <span className="block max-w-[220px] truncate" title={job.title}>
+                      <span className="block max-w-[240px] truncate" title={job.title}>
                         {job.title}
                       </span>
+                      {job.visibility === "PRIVATE" && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            Nội bộ (Private)
+                          </span>
+                          {job.iocBatchId && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              {job.iocBatchId}
+                            </span>
+                          )}
+                          {job.assignedMentorName && (
+                            <span className="text-slate-500">Mentor: {job.assignedMentorName}</span>
+                          )}
+                          {(job.enrolledCandidateCount ?? 0) > 0 && (
+                            <span className="text-slate-500">• {job.enrolledCandidateCount} UV</span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-muted">
                       <span className="block max-w-[150px] truncate" title={job.position}>
@@ -253,6 +317,19 @@ export function HrJobsPage() {
                         >
                           {job.status === "PENDING" || job.status === "CLOSED" || job.status === "EXPIRED" ? "Xem" : "Sửa"}
                         </Button>
+
+                        {job.visibility === "PRIVATE" && job.iocSyncStatus === "PARTIAL_FAILED" && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="text-amber-700 border-amber-300 bg-amber-50 hover:bg-amber-100"
+                            isLoading={resyncMutation.isPending}
+                            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                            onClick={() => resyncMutation.mutate(job.id)}
+                          >
+                            Đồng bộ IOC
+                          </Button>
+                        )}
 
                         {job.status !== "CLOSED" && job.status !== "EXPIRED" && (
                           <Button

@@ -1,0 +1,32 @@
+[
+  {
+    "mentor": "6d92183c-1eff-4ce5-9896-de3d1b9b364c",
+    "mentorEmail": "mentor1@rikkeijobs.test",
+    "mentorName": "Phạm Minh Đức",
+    "assign": [
+      "ed854c07-f3eb-48f1-a186-4e7135f54645",
+      "797c5663-386b-4e96-9112-6d3e414b4449",
+      "4a09b051-d7ab-40a5-8322-963ec9ebdbd7",
+      "f848319f-9e6e-4815-a697-2fe2400fd32f"
+    ],
+    "assignLmsIds": [
+      "std-001",
+      "std-002",
+      "std-003",
+      "std-004"
+    ]
+  },
+  {
+    "mentor": "3670bafc-9fef-40b2-a8b2-9cbab0804253",
+    "mentorEmail": "mentor2@rikkeijobs.test",
+    "mentorName": "Vũ Hoàng Nam",
+    "assign": [
+      "6257a31f-e618-4ec1-ad25-67574b41a04e",
+      "c633fa6f-51e7-4257-a13b-9bc051acab55"
+    ],
+    "assignLmsIds": [
+      "std-005",
+      "std-006"
+    ]
+  }
+]

@@ -5,6 +5,15 @@ export type JobStatus = "DRAFT" | "PENDING" | "APPROVED" | "REJECTED" | "CLOSED"
 export type JobLevel = "INTERN" | "FRESHER" | "JUNIOR" | "MIDDLE" | "SENIOR";
 export type JobType = "FULLTIME" | "PARTTIME" | "INTERNSHIP";
 export type WorkMode = "ONSITE" | "REMOTE" | "HYBRID";
+export type JobVisibility = "PUBLIC" | "PRIVATE";
+
+export interface EnrolledCandidateItem {
+  userId: string;
+  candidateEmail?: string | null;
+  candidateName?: string | null;
+  batchId?: string | null;
+  enrolledAt?: string | null;
+}
 
 export interface JobSkillResponse {
   skillId: string;
@@ -46,6 +55,16 @@ export interface JobResponse {
   updatedAt: string;
   preferredBatch?: string | null;
   durationWeeks?: number | null;
+  visibility?: JobVisibility;
+  assignedMentorId?: string | null;
+  assignedMentorEmail?: string | null;
+  assignedMentorName?: string | null;
+  iocBatchId?: string | null;
+  iocBatchName?: string | null;
+  proposalId?: string | null;
+  iocSyncStatus?: string | null;
+  iocSyncError?: string | null;
+  enrolledCandidates?: EnrolledCandidateItem[];
 }
 
 export interface JobListItem {
@@ -61,6 +80,14 @@ export interface JobListItem {
   rejectedReason?: string | null;
   requiredSkillCount: number;
   updatedAt: string;
+  visibility?: JobVisibility;
+  assignedMentorId?: string | null;
+  assignedMentorName?: string | null;
+  assignedMentorEmail?: string | null;
+  iocBatchId?: string | null;
+  iocBatchName?: string | null;
+  enrolledCandidateCount?: number;
+  iocSyncStatus?: string | null;
 }
 
 export interface CreateJobDto {
@@ -80,6 +107,16 @@ export interface CreateJobDto {
   deadline: string;
   preferredBatch?: string;
   durationWeeks?: number;
+  visibility?: JobVisibility;
+  assignedMentorId?: string;
+  assignedMentorEmail?: string;
+  assignedMentorName?: string;
+  iocBatchId?: string;
+  iocBatchName?: string;
+  proposalId?: string;
+  enrolledCandidateIds?: string[];
+  skills?: JobSkillItemDto[];
+  activateImmediately?: boolean;
 }
 
 export interface UpdateJobDto extends CreateJobDto {
@@ -94,6 +131,7 @@ export interface JobSkillItemDto {
 
 export interface JobFilterParams {
   status?: string;
+  visibility?: string;
   page?: number;
   size?: number;
 }
@@ -125,6 +163,14 @@ export const hrJobsApi = {
 
   getMyJobs(params?: JobFilterParams): Promise<ApiResponse<PaginatedData<JobListItem>>> {
     return api.get<PaginatedData<JobListItem>>("/companies/me/jobs", { params });
+  },
+
+  updateEnrolledCandidates(id: string, candidateIds: string[]): Promise<ApiResponse<JobResponse>> {
+    return api.put<JobResponse>(`/jobs/${id}/enrolled-candidates`, { candidateIds });
+  },
+
+  resyncPrivateJobIoc(id: string): Promise<ApiResponse<JobResponse>> {
+    return api.post<JobResponse>(`/jobs/${id}/resync-ioc`);
   },
 };
 

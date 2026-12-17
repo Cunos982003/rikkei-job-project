@@ -70,6 +70,34 @@ public class Job {
     private Integer durationWeeks;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "visibility", nullable = false, length = 20)
+    private JobVisibility visibility = JobVisibility.PUBLIC;
+
+    @Column(name = "assigned_mentor_id")
+    private UUID assignedMentorId;
+
+    @Column(name = "assigned_mentor_email", length = 200)
+    private String assignedMentorEmail;
+
+    @Column(name = "assigned_mentor_name", length = 200)
+    private String assignedMentorName;
+
+    @Column(name = "ioc_batch_id", length = 100)
+    private String iocBatchId;
+
+    @Column(name = "ioc_batch_name", length = 200)
+    private String iocBatchName;
+
+    @Column(name = "proposal_id")
+    private UUID proposalId;
+
+    @Column(name = "ioc_sync_status", length = 30)
+    private String iocSyncStatus;
+
+    @Column(name = "ioc_sync_error", columnDefinition = "TEXT")
+    private String iocSyncError;
+
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private JobStatus status = JobStatus.DRAFT;
 
@@ -104,6 +132,9 @@ public class Job {
         }
         if (status == null) {
             status = JobStatus.DRAFT;
+        }
+        if (visibility == null) {
+            visibility = JobVisibility.PUBLIC;
         }
     }
 
@@ -310,6 +341,78 @@ public class Job {
 
     public void setUpdatedAt(OffsetDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public JobVisibility getVisibility() {
+        return visibility != null ? visibility : JobVisibility.PUBLIC;
+    }
+
+    public void setVisibility(JobVisibility visibility) {
+        this.visibility = visibility != null ? visibility : JobVisibility.PUBLIC;
+    }
+
+    public UUID getAssignedMentorId() {
+        return assignedMentorId;
+    }
+
+    public void setAssignedMentorId(UUID assignedMentorId) {
+        this.assignedMentorId = assignedMentorId;
+    }
+
+    public String getAssignedMentorEmail() {
+        return assignedMentorEmail;
+    }
+
+    public void setAssignedMentorEmail(String assignedMentorEmail) {
+        this.assignedMentorEmail = assignedMentorEmail;
+    }
+
+    public String getAssignedMentorName() {
+        return assignedMentorName;
+    }
+
+    public void setAssignedMentorName(String assignedMentorName) {
+        this.assignedMentorName = assignedMentorName;
+    }
+
+    public String getIocBatchId() {
+        return iocBatchId;
+    }
+
+    public void setIocBatchId(String iocBatchId) {
+        this.iocBatchId = iocBatchId;
+    }
+
+    public String getIocBatchName() {
+        return iocBatchName;
+    }
+
+    public void setIocBatchName(String iocBatchName) {
+        this.iocBatchName = iocBatchName;
+    }
+
+    public UUID getProposalId() {
+        return proposalId;
+    }
+
+    public void setProposalId(UUID proposalId) {
+        this.proposalId = proposalId;
+    }
+
+    public String getIocSyncStatus() {
+        return iocSyncStatus;
+    }
+
+    public void setIocSyncStatus(String iocSyncStatus) {
+        this.iocSyncStatus = iocSyncStatus;
+    }
+
+    public String getIocSyncError() {
+        return iocSyncError;
+    }
+
+    public void setIocSyncError(String iocSyncError) {
+        this.iocSyncError = iocSyncError;
     }
 }
 

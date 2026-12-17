@@ -13,7 +13,7 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, UUID> {
 
     @Query("""
             SELECT DISTINCT e FROM Evaluation e
-            JOIN FETCH e.template t
+            LEFT JOIN FETCH e.template t
             LEFT JOIN FETCH e.scores s
             LEFT JOIN FETCH s.criterion c
             LEFT JOIN FETCH c.skill
@@ -23,7 +23,7 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, UUID> {
 
     @Query("""
             SELECT DISTINCT e FROM Evaluation e
-            JOIN FETCH e.template t
+            LEFT JOIN FETCH e.template t
             LEFT JOIN FETCH e.scores s
             LEFT JOIN FETCH s.criterion c
             LEFT JOIN FETCH c.skill
@@ -38,7 +38,7 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, UUID> {
 
     @Query("""
             SELECT DISTINCT e FROM Evaluation e
-            JOIN FETCH e.template t
+            LEFT JOIN FETCH e.template t
             LEFT JOIN FETCH e.scores s
             LEFT JOIN FETCH s.criterion c
             LEFT JOIN FETCH c.skill
@@ -49,6 +49,12 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, UUID> {
 
     Optional<Evaluation> findFirstByMentorIdAndUserIdAndContextAndBatchIdOrderByUpdatedAtDesc(
             UUID mentorId, UUID userId, String context, String batchId);
+
+    Optional<Evaluation> findFirstByMentorIdAndUserIdAndJobIdAndBatchIdOrderByUpdatedAtDesc(
+            UUID mentorId, UUID userId, UUID jobId, String batchId);
+
+    Optional<Evaluation> findFirstByMentorIdAndUserIdAndJobIdOrderByUpdatedAtDesc(
+            UUID mentorId, UUID userId, UUID jobId);
 
     Optional<Evaluation> findFirstByMentorIdAndInterviewRoundIdOrderByUpdatedAtDesc(
             UUID mentorId, UUID interviewRoundId);

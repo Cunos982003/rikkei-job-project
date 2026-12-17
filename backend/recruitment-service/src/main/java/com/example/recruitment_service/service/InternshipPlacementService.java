@@ -772,4 +772,122 @@ public class InternshipPlacementService {
             String cancelledByName,
             Instant cancelledAt) {
     }
+
+    public record InternalEnrollCandidateItem(UUID userId, String email, String fullName) {}
+
+    public record InternalIocEnrollRequest(
+            UUID jobId,
+            UUID companyId,
+            String batchId,
+            UUID mentorId,
+            String mentorEmail,
+            UUID actorId,
+            List<InternalEnrollCandidateItem> candidates
+    ) {}
+
+    public record InternalIocEnrollResponse(
+            int enrolledCount,
+            List<UUID> placementIds,
+            List<String> warnings
+    ) {}
+
+    public record CandidatePlacementSummary(
+            UUID placementId,
+            UUID jobId,
+            String batchId,
+            UUID mentorId,
+            String mentorEmail,
+            String source,
+            Instant placedAt
+    ) {}
+
+    @Transactional
+    public InternalIocEnrollResponse bulkEnrollInternalIoc(InternalIocEnrollRequest request) {
+        if (request == null || request.jobId() == null || !StringUtils.hasText(request.batchId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Thiếu jobId hoặc batchId để ghi danh thực tập nội bộ");
+        }
+        String batchId = request.batchId().trim();
+        List<InternalEnrollCandidateItem> candidates = request.candidates() != null ? request.candidates() : List.of();
+        List<UUID> placementIds = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+
+        for (InternalEnrollCandidateItem c : candidates) {
+            if (c == null || c.userId() == null) continue;
+            UUID userId = c.userId();
+
+            List<Recruitment> existingRecs = recruitmentRepository.findByJobIdAndUserIdOrderByUpdatedAtDesc(request.jobId(), userId);
+            Recruitment recruitment;
+            if (!existingRecs.isEmpty()) {
+                recruitment = existingRecs.get(0);
+                recruitment.setStatus(RecruitmentStatus.HIRED);
+                if (request.companyId() != null && recruitment.getCompany_id() == null) {
+                    recruitment.setCompany_id(request.companyId());
+                }
+                if (StringUtils.hasText(c.email()) && !StringUtils.hasText(recruitment.getCandidate_email())) {
+                    recruitment.setCandidate_email(c.email().trim());
+                }
+                recruitment.setIocBatchId(batchId);
+                if (!StringUtils.hasText(recruitment.getSource())) {
+                    recruitment.setSource("INTERNAL_IOC");
+                }
+                recruitment = recruitmentRepository.save(recruitment);
+            } else {
+                Recruitment created = new Recruitment();
+                created.setJob_id(request.jobId());
+                created.setCompany_id(request.companyId());
+                created.setUser_id(userId);
+                created.setCandidate_email(StringUtils.hasText(c.email()) ? c.email().trim() : null);
+                created.setStatus(RecruitmentStatus.HIRED);
+                created.setSource("INTERNAL_IOC");
+                created.setIocBatchId(batchId);
+                recruitment = recruitmentRepository.save(created);
+            }
+
+            InternshipPlacement placement = placementRepository
+                    .findFirstByJobIdAndUserIdAndStatus(request.jobId(), userId, InternshipPlacement.Status.PLACED)
+                    .orElseGet(InternshipPlacement::new);
+            placement.setJobId(request.jobId());
+            placement.setUserId(userId);
+            placement.setApplicationId(recruitment.getId());
+            placement.setBatchId(batchId);
+            placement.setStatus(InternshipPlacement.Status.PLACED);
+            placement.setSource("PRIVATE_JD_ENROLL");
+            placement.setMentorId(request.mentorId());
+            placement.setMentorEmail(StringUtils.hasText(request.mentorEmail()) ? request.mentorEmail().trim() : null);
+            if (placement.getPlacedBy() == null) {
+                placement.setPlacedBy(request.actorId());
+            }
+            if (placement.getPlacedAt() == null) {
+                placement.setPlacedAt(Instant.now());
+            }
+            InternshipPlacement savedPlacement = placementRepository.save(placement);
+            placementIds.add(savedPlacement.getId());
+
+            try {
+                String lmsUserId = resolveLmsUserId(userId, recruitment.getCandidate_email());
+                pmBatchClient.addBatchMember(batchId, lmsUserId);
+            } catch (Exception ex) {
+                log.warn("Không đồng bộ được PM batch {} cho user {}: {}", batchId, userId, ex.getMessage());
+                warnings.add("PM batch sync warning cho user " + userId + ": " + ex.getMessage());
+            }
+        }
+
+        return new InternalIocEnrollResponse(placementIds.size(), placementIds, warnings);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CandidatePlacementSummary> getCandidateActivePlacements(UUID userId) {
+        if (userId == null) return List.of();
+        return placementRepository.findByUserIdAndStatusOrderByPlacedAtDesc(userId, InternshipPlacement.Status.PLACED)
+                .stream()
+                .map(p -> new CandidatePlacementSummary(
+                        p.getId(),
+                        p.getJobId(),
+                        p.getBatchId(),
+                        p.getMentorId(),
+                        p.getMentorEmail(),
+                        p.getSource(),
+                        p.getPlacedAt()))
+                .toList();
+    }
 }

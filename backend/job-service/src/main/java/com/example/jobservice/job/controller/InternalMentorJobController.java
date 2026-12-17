@@ -1,0 +1,257 @@
+package com.example.jobservice.job.controller;
+
+import com.example.jobservice.common.ApiResponse;
+import com.example.jobservice.company.domain.Company;
+import com.example.jobservice.company.domain.CompanyRepository;
+import com.example.jobservice.job.domain.*;
+import com.example.jobservice.job.dto.JobSkillResponse;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.*;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@RestController
+@RequestMapping("/api/v1/jobs/internal")
+public class InternalMentorJobController {
+
+    public record MentorEnrolledCandidateRow(
+            UUID userId,
+            String candidateEmail,
+            String candidateName,
+            UUID jobId,
+            String jobTitle,
+            String companyName,
+            String iocBatchId,
+            String iocBatchName
+    ) {}
+
+    public record CandidateJobSummaryRow(
+            UUID jobId,
+            String title,
+            String position,
+            UUID companyId,
+            String companyName,
+            String visibility,
+            String status,
+            UUID assignedMentorId,
+            String assignedMentorEmail,
+            String assignedMentorName,
+            String iocBatchId,
+            String iocBatchName,
+            int skillCount,
+            List<JobSkillResponse> skills
+    ) {}
+
+    public record JobSkillsDetailRow(
+            UUID jobId,
+            String title,
+            String position,
+            UUID companyId,
+            String companyName,
+            String visibility,
+            String status,
+            UUID assignedMentorId,
+            String assignedMentorEmail,
+            String assignedMentorName,
+            String iocBatchId,
+            String iocBatchName,
+            List<UUID> enrolledCandidateIds,
+            List<JobSkillResponse> skills
+    ) {}
+
+    private final JobRepository jobRepository;
+    private final JobSkillRepository jobSkillRepository;
+    private final JobEnrolledCandidateRepository enrolledRepository;
+    private final CompanyRepository companyRepository;
+    private final String internalServiceToken;
+
+    public InternalMentorJobController(
+            JobRepository jobRepository,
+            JobSkillRepository jobSkillRepository,
+            JobEnrolledCandidateRepository enrolledRepository,
+            CompanyRepository companyRepository,
+            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:${internal.service.token:local-internal-token}}}") String internalServiceToken) {
+        this.jobRepository = jobRepository;
+        this.jobSkillRepository = jobSkillRepository;
+        this.enrolledRepository = enrolledRepository;
+        this.companyRepository = companyRepository;
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+    }
+
+    @GetMapping("/mentor/{mentorId}/enrolled-candidates")
+    public ResponseEntity<ApiResponse<List<MentorEnrolledCandidateRow>>> getMentorEnrolledCandidates(
+            @PathVariable UUID mentorId,
+            @RequestParam(required = false) String mentorEmail,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        List<Job> mentorJobs = findJobsAssignedToMentor(mentorId, mentorEmail);
+        if (mentorJobs.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.success("OK", List.of()));
+        }
+        Map<UUID, Job> jobMap = mentorJobs.stream().collect(Collectors.toMap(Job::getId, j -> j));
+        Map<UUID, String> companyNames = loadCompanyNames(mentorJobs);
+        List<JobEnrolledCandidate> enrolled = enrolledRepository.findByJobIdInAndStatus(
+                jobMap.keySet(), JobEnrolledCandidate.STATUS_ACTIVE);
+
+        List<MentorEnrolledCandidateRow> rows = enrolled.stream()
+                .map(e -> {
+                    Job j = jobMap.get(e.getJobId());
+                    return new MentorEnrolledCandidateRow(
+                            e.getUserId(),
+                            e.getCandidateEmail(),
+                            e.getCandidateName(),
+                            e.getJobId(),
+                            j != null ? j.getTitle() : "",
+                            j != null ? companyNames.getOrDefault(j.getCompanyId(), "Doanh nghiệp") : "Doanh nghiệp",
+                            StringUtils.hasText(e.getBatchId()) ? e.getBatchId() : (j != null ? j.getIocBatchId() : null),
+                            j != null ? j.getIocBatchName() : null
+                    );
+                })
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success("OK", rows));
+    }
+
+    @GetMapping("/candidates/{userId}/jds")
+    public ResponseEntity<ApiResponse<List<CandidateJobSummaryRow>>> getCandidateJds(
+            @PathVariable UUID userId,
+            @RequestParam(required = false) List<UUID> extraJobIds,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        Set<UUID> jobIds = new LinkedHashSet<>();
+        for (JobEnrolledCandidate enrolled : enrolledRepository.findByUserIdAndStatus(userId, JobEnrolledCandidate.STATUS_ACTIVE)) {
+            if (enrolled.getJobId() != null) {
+                jobIds.add(enrolled.getJobId());
+            }
+        }
+        if (extraJobIds != null) {
+            extraJobIds.stream().filter(Objects::nonNull).forEach(jobIds::add);
+        }
+        if (jobIds.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.success("OK", List.of()));
+        }
+
+        List<Job> jobs = jobRepository.findByIdIn(new ArrayList<>(jobIds));
+        Map<UUID, String> companyNames = loadCompanyNames(jobs);
+        List<CandidateJobSummaryRow> result = jobs.stream()
+                .sorted(Comparator.comparing(Job::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(j -> {
+                    List<JobSkillResponse> skills = toSkillResponses(jobSkillRepository.findByJobId(j.getId()));
+                    return new CandidateJobSummaryRow(
+                            j.getId(),
+                            j.getTitle(),
+                            j.getPosition(),
+                            j.getCompanyId(),
+                            companyNames.getOrDefault(j.getCompanyId(), "Doanh nghiệp"),
+                            j.getVisibility() != null ? j.getVisibility().name() : JobVisibility.PUBLIC.name(),
+                            j.getStatus() != null ? j.getStatus().name() : JobStatus.DRAFT.name(),
+                            j.getAssignedMentorId(),
+                            j.getAssignedMentorEmail(),
+                            j.getAssignedMentorName(),
+                            StringUtils.hasText(j.getIocBatchId()) ? j.getIocBatchId() : j.getPreferredBatch(),
+                            j.getIocBatchName(),
+                            skills.size(),
+                            skills
+                    );
+                })
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success("OK", result));
+    }
+
+    @GetMapping("/{jobId}/skills-detail")
+    public ResponseEntity<ApiResponse<JobSkillsDetailRow>> getJobSkillsDetail(
+            @PathVariable UUID jobId,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        Job job = jobRepository.findById(jobId).orElse(null);
+        if (job == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy tin tuyển dụng", (JobSkillsDetailRow) null));
+        }
+        String companyName = companyRepository.findById(job.getCompanyId())
+                .map(Company::getName)
+                .orElse("Doanh nghiệp");
+        List<JobSkillResponse> skills = toSkillResponses(jobSkillRepository.findByJobId(job.getId()));
+        List<UUID> enrolledIds = enrolledRepository
+                .findByJobIdAndStatusOrderByEnrolledAtAsc(job.getId(), JobEnrolledCandidate.STATUS_ACTIVE)
+                .stream()
+                .map(JobEnrolledCandidate::getUserId)
+                .toList();
+
+        JobSkillsDetailRow row = new JobSkillsDetailRow(
+                job.getId(),
+                job.getTitle(),
+                job.getPosition(),
+                job.getCompanyId(),
+                companyName,
+                job.getVisibility() != null ? job.getVisibility().name() : JobVisibility.PUBLIC.name(),
+                job.getStatus() != null ? job.getStatus().name() : JobStatus.DRAFT.name(),
+                job.getAssignedMentorId(),
+                job.getAssignedMentorEmail(),
+                job.getAssignedMentorName(),
+                StringUtils.hasText(job.getIocBatchId()) ? job.getIocBatchId() : job.getPreferredBatch(),
+                job.getIocBatchName(),
+                enrolledIds,
+                skills
+        );
+        return ResponseEntity.ok(ApiResponse.success("OK", row));
+    }
+
+    private List<Job> findJobsAssignedToMentor(UUID mentorId, String mentorEmail) {
+        Map<UUID, Job> byId = new LinkedHashMap<>();
+        if (mentorId != null) {
+            for (Job j : jobRepository.findByAssignedMentorIdOrderByCreatedAtDesc(mentorId)) {
+                byId.put(j.getId(), j);
+            }
+        }
+        if (StringUtils.hasText(mentorEmail)) {
+            for (Job j : jobRepository.findByAssignedMentorEmailIgnoreCaseOrderByCreatedAtDesc(mentorEmail.trim())) {
+                byId.putIfAbsent(j.getId(), j);
+            }
+        }
+        return new ArrayList<>(byId.values());
+    }
+
+    private Map<UUID, String> loadCompanyNames(Collection<Job> jobs) {
+        Set<UUID> companyIds = jobs.stream().map(Job::getCompanyId).filter(Objects::nonNull).collect(Collectors.toSet());
+        if (companyIds.isEmpty()) return Map.of();
+        return companyRepository.findAllById(companyIds).stream()
+                .collect(Collectors.toMap(Company::getId, Company::getName, (a, b) -> a));
+    }
+
+    private List<JobSkillResponse> toSkillResponses(List<JobSkill> list) {
+        return list.stream()
+                .map(s -> new JobSkillResponse(s.getSkillId(), s.getSkillCode(), s.getSkillName(), s.isRequired(), s.getMinScore()))
+                .toList();
+    }
+
+    private boolean isAuthorized(String requestToken) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+            return true;
+        }
+        return !internalServiceToken.isBlank()
+                && requestToken != null
+                && MessageDigest.isEqual(
+                        internalServiceToken.getBytes(StandardCharsets.UTF_8),
+                        requestToken.trim().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private <T> ResponseEntity<ApiResponse<T>> unauthorized() {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ", (T) null));
+    }
+}

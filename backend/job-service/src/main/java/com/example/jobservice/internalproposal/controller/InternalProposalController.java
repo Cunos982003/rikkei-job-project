@@ -1,0 +1,134 @@
+package com.example.jobservice.internalproposal.controller;
+
+import com.example.jobservice.common.ApiResponse;
+import com.example.jobservice.internalproposal.dto.InternalProposalDtos.*;
+import com.example.jobservice.internalproposal.service.InternalProposalService;
+import com.example.jobservice.security.UserPrincipal;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@Tag(name = "Internal Internship Proposals", description = "API phối hợp Mentor - HR cho đề xuất thực tập nội bộ và JD Private")
+public class InternalProposalController {
+
+    private final InternalProposalService proposalService;
+
+    public InternalProposalController(InternalProposalService proposalService) {
+        this.proposalService = proposalService;
+    }
+
+    @PostMapping("/api/v1/mentor/internal-proposals")
+    @PreAuthorize("hasRole('MENTOR')")
+    @Operation(summary = "Mentor tạo đề xuất thực tập nội bộ gửi HR")
+    public ResponseEntity<ApiResponse<ProposalResponse>> createProposal(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody CreateProposalRequest request) {
+        ProposalResponse response = proposalService.createProposal(principal, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.created("Gửi đề xuất thực tập nội bộ thành công", response));
+    }
+
+    @GetMapping("/api/v1/mentor/internal-proposals")
+    @PreAuthorize("hasRole('MENTOR')")
+    @Operation(summary = "Danh sách đề xuất thực tập nội bộ của Mentor")
+    public ResponseEntity<ApiResponse<List<ProposalResponse>>> listMentorProposals(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(required = false) String status) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách đề xuất thành công",
+                proposalService.listMentorProposals(principal, status)));
+    }
+
+    @GetMapping("/api/v1/hr/internal-proposals")
+    @PreAuthorize("hasRole('HR')")
+    @Operation(summary = "Danh sách đề xuất thực tập nội bộ gửi đến công ty của HR")
+    public ResponseEntity<ApiResponse<List<ProposalResponse>>> listHrProposals(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(required = false) String status) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách đề xuất thực tập nội bộ thành công",
+                proposalService.listHrProposals(principal, status)));
+    }
+
+    @GetMapping("/api/v1/internal-proposals/{id}")
+    @PreAuthorize("hasAnyRole('MENTOR', 'HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Chi tiết đề xuất thực tập nội bộ kèm danh sách ứng viên và trao đổi")
+    public ResponseEntity<ApiResponse<ProposalResponse>> getProposalDetail(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy chi tiết đề xuất thành công",
+                proposalService.getProposalDetail(id, principal)));
+    }
+
+    @PostMapping("/api/v1/internal-proposals/{id}/messages")
+    @PreAuthorize("hasAnyRole('MENTOR', 'HR')")
+    @Operation(summary = "Gửi tin nhắn trao đổi giữa Mentor và HR trên đề xuất")
+    public ResponseEntity<ApiResponse<ProposalResponse>> postMessage(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody ProposalMessageRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Gửi phản hồi thành công",
+                proposalService.postMessage(id, principal, request)));
+    }
+
+    @PostMapping("/api/v1/hr/internal-proposals/{id}/reject")
+    @PreAuthorize("hasRole('HR')")
+    @Operation(summary = "HR từ chối đề xuất thực tập nội bộ")
+    public ResponseEntity<ApiResponse<ProposalResponse>> rejectProposal(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody RejectProposalRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã từ chối đề xuất thực tập nội bộ",
+                proposalService.rejectProposal(id, principal, request)));
+    }
+
+    @GetMapping("/api/v1/hr/mentors")
+    @PreAuthorize("hasAnyRole('HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Danh sách Mentor hoạt động để HR assign vào JD nội bộ")
+    public ResponseEntity<ApiResponse<List<MentorLookupDto>>> listMentors(
+            @RequestParam(required = false) String q) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách Mentor thành công",
+                proposalService.listMentors(q)));
+    }
+
+    @GetMapping("/api/v1/internal-proposals/candidates/lookup")
+    @PreAuthorize("hasAnyRole('MENTOR', 'HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Tra cứu ứng viên để thêm vào đề xuất hoặc JD nội bộ")
+    public ResponseEntity<ApiResponse<List<CandidateLookupDto>>> lookupCandidates(
+            @RequestParam(required = false, defaultValue = "") String keyword) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Tra cứu ứng viên thành công",
+                proposalService.searchCandidates(keyword)));
+    }
+
+    @GetMapping("/api/v1/internal-proposals/companies/active")
+    @PreAuthorize("hasAnyRole('MENTOR', 'HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Danh sách doanh nghiệp đang hoạt động để Mentor chọn gửi đề xuất")
+    public ResponseEntity<ApiResponse<List<ActiveCompanyOptionDto>>> listActiveCompanies() {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách doanh nghiệp thành công",
+                proposalService.listActiveCompanies()));
+    }
+
+    @GetMapping("/api/v1/internal-proposals/ioc-batches")
+    @PreAuthorize("hasAnyRole('MENTOR', 'HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Danh sách đợt thực tập IOC hiện hành")
+    public ResponseEntity<ApiResponse<List<IocBatchOptionDto>>> listIocBatches() {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách đợt thực tập IOC thành công",
+                proposalService.listIocBatches()));
+    }
+}

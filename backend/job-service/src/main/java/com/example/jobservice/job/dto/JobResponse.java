@@ -3,6 +3,7 @@ package com.example.jobservice.job.dto;
 import com.example.jobservice.job.domain.JobLevel;
 import com.example.jobservice.job.domain.JobStatus;
 import com.example.jobservice.job.domain.JobType;
+import com.example.jobservice.job.domain.JobVisibility;
 import com.example.jobservice.job.domain.WorkMode;
 
 import java.math.BigDecimal;
@@ -50,8 +51,26 @@ public record JobResponse(
         String companyAddress,
         String companyDescription,
         String preferredBatch,
-        Integer durationWeeks
+        Integer durationWeeks,
+        JobVisibility visibility,
+        UUID assignedMentorId,
+        String assignedMentorEmail,
+        String assignedMentorName,
+        String iocBatchId,
+        String iocBatchName,
+        UUID proposalId,
+        String iocSyncStatus,
+        String iocSyncError,
+        List<EnrolledCandidateItem> enrolledCandidates
 ) {
+    public record EnrolledCandidateItem(
+            UUID userId,
+            String candidateEmail,
+            String candidateName,
+            String batchId,
+            OffsetDateTime enrolledAt
+    ) {}
+
     public JobResponse(
             UUID id,
             UUID companyId,
@@ -93,6 +112,54 @@ public record JobResponse(
                 salaryMin, salaryMax, description, requirements, benefits, deadline, expiresAt, status,
                 rejectedReason, skills, jobSkills, requiredSkills, hrEmails, createdBy, createdAt, updatedAt,
                 experienceLevel, jobType, location, reviewedBy, reviewedAt, companyLogoUrl, companyWebsite,
-                companyAddress, companyDescription, null, null);
+                companyAddress, companyDescription, null, null, JobVisibility.PUBLIC, null, null, null,
+                null, null, null, null, null, List.of());
+    }
+
+    public JobResponse(
+            UUID id,
+            UUID companyId,
+            String companyName,
+            String title,
+            String position,
+            JobLevel level,
+            JobType type,
+            Integer quantity,
+            String city,
+            String address,
+            WorkMode workMode,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String description,
+            String requirements,
+            String benefits,
+            LocalDate deadline,
+            Instant expiresAt,
+            JobStatus status,
+            String rejectedReason,
+            List<JobSkillResponse> skills,
+            List<JobSkillResponse> jobSkills,
+            List<String> requiredSkills,
+            List<String> hrEmails,
+            String createdBy,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            String experienceLevel,
+            String jobType,
+            String location,
+            String reviewedBy,
+            OffsetDateTime reviewedAt,
+            String companyLogoUrl,
+            String companyWebsite,
+            String companyAddress,
+            String companyDescription,
+            String preferredBatch,
+            Integer durationWeeks) {
+        this(id, companyId, companyName, title, position, level, type, quantity, city, address, workMode,
+                salaryMin, salaryMax, description, requirements, benefits, deadline, expiresAt, status,
+                rejectedReason, skills, jobSkills, requiredSkills, hrEmails, createdBy, createdAt, updatedAt,
+                experienceLevel, jobType, location, reviewedBy, reviewedAt, companyLogoUrl, companyWebsite,
+                companyAddress, companyDescription, preferredBatch, durationWeeks, JobVisibility.PUBLIC, null, null, null,
+                null, null, null, null, null, List.of());
     }
 }
