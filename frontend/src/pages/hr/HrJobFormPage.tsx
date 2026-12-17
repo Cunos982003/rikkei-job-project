@@ -156,6 +156,11 @@ export function HrJobFormPage() {
   const [enrolledCandidates, setEnrolledCandidates] = useState<CandidateLookupDto[]>([]);
   const [candidateSearch, setCandidateSearch] = useState<string>("");
   const [proposalHydrated, setProposalHydrated] = useState(false);
+  const [privateFieldErrors, setPrivateFieldErrors] = useState<{
+    batch?: string;
+    mentor?: string;
+    candidates?: string;
+  }>({});
 
   const [activeStep, setActiveStep] = useState<1 | 2>(1);
   const [createdJobId, setCreatedJobId] = useState<string | null>(null);
@@ -207,6 +212,9 @@ export function HrJobFormPage() {
         const next = updater(prev);
         if (visibility === "PRIVATE") {
           setValue("quantity", Math.max(1, next.length), { shouldDirty: true, shouldValidate: true });
+          if (next.length > 0) {
+            setPrivateFieldErrors((curr) => (curr.candidates ? { ...curr, candidates: undefined } : curr));
+          }
         }
         return next;
       });
@@ -315,6 +323,21 @@ export function HrJobFormPage() {
       return cand;
     });
   }, [activeInternshipsRes, baseCandidateLookupList, id]);
+
+  // Tự động lọc bỏ ứng viên đã tham gia thực tập / không đủ điều kiện, chỉ giữ lại ứng viên khả dụng (và ứng viên đang được tích trong bản nháp)
+  const { availableCandidateList, hiddenIneligibleCount } = useMemo(() => {
+    const selectedIds = new Set(enrolledCandidates.map((x) => x.userId));
+    const available: CandidateEligibilityDto[] = [];
+    let hidden = 0;
+    for (const cand of candidateLookupList) {
+      if (cand.eligible || selectedIds.has(cand.userId)) {
+        available.push(cand);
+      } else {
+        hidden += 1;
+      }
+    }
+    return { availableCandidateList: available, hiddenIneligibleCount: hidden };
+  }, [candidateLookupList, enrolledCandidates]);
 
   // Tải thông tin đề xuất thực tập nội bộ từ Mentor (nếu đi từ /hr/internal-proposals)
   const { data: proposalDetail } = useQuery({
@@ -569,12 +592,128 @@ export function HrJobFormPage() {
     return targetJobId || null;
   };
 
+  // Tự động cuộn mượt và focus vào trường bắt buộc đầu tiên còn thiếu/lỗi
+  const scrollToAndFocusField = useCallback(
+    (elementId: string, focusId?: string, delayMs = 0) => {
+      const run = () => {
+        window.requestAnimationFrame(() => {
+          const container = document.getElementById(elementId);
+          if (container) {
+            container.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+          const target = (focusId ? document.getElementById(focusId) : container) as HTMLElement | null;
+          if (target && typeof target.focus === "function") {
+            window.setTimeout(() => {
+              target.focus({ preventScroll: true });
+            }, 220);
+          }
+        });
+      };
+      if (delayMs > 0) {
+        window.setTimeout(run, delayMs);
+      } else {
+        run();
+      }
+    },
+    []
+  );
+
+  // Kiểm tra toàn bộ trường bắt buộc Bước 1 và nhảy tới trường thiếu đầu tiên
+  const validateStep1AndFocusFirstError = useCallback(
+    async (options?: { requireCandidates?: boolean }): Promise<boolean> => {
+      const requireCandidates = options?.requireCandidates ?? true;
+      const nextPrivateErrors: { batch?: string; mentor?: string; candidates?: string } = {};
+      const orderedErrors: Array<{ elementId: string; focusId?: string; message: string }> = [];
+
+      if (visibility === "PRIVATE") {
+        const currentBatch = (selectedBatchId || getValues("preferredBatch") || "").trim();
+        if (!currentBatch) {
+          const msg = "JD nội bộ (Private) bắt buộc phải chọn Đợt thực tập IOC";
+          nextPrivateErrors.batch = msg;
+          orderedErrors.push({ elementId: "job-field-batch", message: msg });
+        }
+        if (!assignedMentorId) {
+          const msg = "JD nội bộ (Private) bắt buộc phải chọn Mentor phụ trách";
+          nextPrivateErrors.mentor = msg;
+          orderedErrors.push({ elementId: "job-field-mentor", message: msg });
+        }
+        if (requireCandidates && enrolledCandidates.length === 0) {
+          const msg = "JD nội bộ (Private) cần chọn ít nhất 1 ứng viên tham gia";
+          nextPrivateErrors.candidates = msg;
+          orderedErrors.push({
+            elementId: "job-field-candidates",
+            focusId: "job-field-candidates-search",
+            message: msg,
+          });
+        }
+      }
+      setPrivateFieldErrors(nextPrivateErrors);
+
+      // Kích hoạt thông báo lỗi UI của react-hook-form và đọc danh sách lỗi tức thời từ Zod
+      const zodValid = await trigger();
+      if (!zodValid) {
+        const parsed = jobFormSchema.safeParse(getValues());
+        if (!parsed.success) {
+          const fieldOrder: Array<keyof JobFormValues> = [
+            "title",
+            "position",
+            "level",
+            "type",
+            "quantity",
+            "preferredBatch",
+            "durationWeeks",
+            "city",
+            "address",
+            "workMode",
+            "salaryMin",
+            "salaryMax",
+            "deadline",
+          ];
+          const issueByField = new Map<string, string>();
+          for (const issue of parsed.error.issues) {
+            const key = String(issue.path[0] ?? "");
+            if (key && !issueByField.has(key)) {
+              issueByField.set(key, issue.message);
+            }
+          }
+          for (const field of fieldOrder) {
+            const msg = issueByField.get(field);
+            if (msg) {
+              orderedErrors.push({ elementId: `job-field-${field}`, message: msg });
+            }
+          }
+        }
+      }
+
+      if (orderedErrors.length > 0) {
+        const first = orderedErrors[0];
+        const switchingStep = activeStep !== 1;
+        if (switchingStep) {
+          setActiveStep(1);
+        }
+        scrollToAndFocusField(first.elementId, first.focusId, switchingStep ? 80 : 0);
+        toast.error(first.message);
+        return false;
+      }
+
+      return true;
+    },
+    [
+      visibility,
+      selectedBatchId,
+      assignedMentorId,
+      enrolledCandidates.length,
+      getValues,
+      trigger,
+      activeStep,
+      scrollToAndFocusField,
+    ]
+  );
+
   // Nút "Lưu nháp"
   const handleSaveDraft = async () => {
-    const isValid = await trigger();
+    const isValid = await validateStep1AndFocusFirstError({ requireCandidates: false });
     if (!isValid) {
-      setActiveStep(1);
-      toast.error("Vui lòng kiểm tra lại thông tin chung");
       return;
     }
 
@@ -614,30 +753,9 @@ export function HrJobFormPage() {
 
   // Nút "Gửi duyệt"
   const handleSubmitForReview = async () => {
-    const isValid = await trigger();
+    const isValid = await validateStep1AndFocusFirstError({ requireCandidates: true });
     if (!isValid) {
-      setActiveStep(1);
-      toast.error("Vui lòng điền đầy đủ thông tin hợp lệ ở Bước 1");
       return;
-    }
-
-    // Chặn tại client nếu là PRIVATE nhưng thiếu Mentor / Đợt IOC / Ứng viên
-    if (visibility === "PRIVATE") {
-      if (!assignedMentorId) {
-        setActiveStep(1);
-        toast.error("JD nội bộ (Private) bắt buộc phải chọn Mentor phụ trách");
-        return;
-      }
-      if (!(selectedBatchId || getValues("preferredBatch") || "").trim()) {
-        setActiveStep(1);
-        toast.error("JD nội bộ (Private) bắt buộc phải chọn Đợt thực tập IOC");
-        return;
-      }
-      if (enrolledCandidates.length === 0) {
-        setActiveStep(1);
-        toast.error("JD nội bộ (Private) cần thêm ít nhất 1 ứng viên tham gia");
-        return;
-      }
     }
 
     // Chặn tại client nếu chưa có >= 1 kỹ năng bắt buộc
@@ -657,7 +775,7 @@ export function HrJobFormPage() {
         await hrJobsApi.submitJob(savedId);
         toast.success(
           visibility === "PRIVATE"
-            ? "Đã kích hoạt JD Nội bộ (Private), gán Mentor và đồng bộ ứng viên vào đợt thực tập IOC!"
+            ? "Đã gửi JD Nội bộ tới Cán bộ vận hành (Staff) chờ phê duyệt. Sau khi Staff duyệt, hệ thống sẽ tự động ghi danh ứng viên vào đợt IOC!"
             : "Đã gửi duyệt tin tuyển dụng thành công"
         );
         navigate("/hr/jobs");
@@ -673,11 +791,12 @@ export function HrJobFormPage() {
     }
   };
 
-  // Điều hướng chuyển bước có kiểm tra validation bước 1
+  // Điều hướng chuyển bước có kiểm tra validation bước 1 & tự động cuộn tới mục còn thiếu
   const handleNextStep = async () => {
-    const isValid = await trigger();
+    const isValid = await validateStep1AndFocusFirstError({ requireCandidates: true });
     if (isValid) {
       setActiveStep(2);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
@@ -847,7 +966,10 @@ export function HrJobFormPage() {
                   <button
                     type="button"
                     disabled={isReadOnly}
-                    onClick={() => setVisibility("PUBLIC")}
+                    onClick={() => {
+                      setVisibility("PUBLIC");
+                      setPrivateFieldErrors({});
+                    }}
                     className={cn(
                       "rounded-xl border p-3.5 text-left transition-all flex items-start gap-3 cursor-pointer disabled:opacity-60",
                       visibility === "PUBLIC"
@@ -886,7 +1008,7 @@ export function HrJobFormPage() {
                     <div>
                       <p className="text-sm font-bold text-foreground">Nội bộ (Private — Thực tập IOC)</p>
                       <p className="text-xs text-muted mt-0.5">
-                        Ẩn khỏi tìm kiếm công khai; gán Mentor phụ trách, đợt IOC &amp; ghi danh trực tiếp ứng viên.
+                        Ẩn khỏi tìm kiếm công khai; gán Mentor, đợt IOC &amp; gửi Cán bộ vận hành (Staff) phê duyệt trước khi ghi danh học viên.
                       </p>
                     </div>
                   </button>
@@ -914,16 +1036,20 @@ export function HrJobFormPage() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {/* 1. Chọn Đợt thực tập IOC trước */}
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-foreground">
+                      <label htmlFor="job-field-batch" className="block text-sm font-medium text-foreground">
                         1. Đợt thực tập IOC <span className="text-danger">*</span>
                       </label>
                       <select
+                        id="job-field-batch"
                         disabled={isReadOnly}
                         value={activeBatchId}
                         onChange={(e) => {
                           const val = e.target.value;
                           setSelectedBatchId(val);
                           setValue("preferredBatch", val, { shouldDirty: true });
+                          if (val.trim()) {
+                            setPrivateFieldErrors((curr) => (curr.batch ? { ...curr, batch: undefined } : curr));
+                          }
                           const found = iocBatchOptions.find((b) => b.id === val);
                           setIocBatchName(found ? found.name : val);
                           setSelectedTemplateId("");
@@ -938,7 +1064,12 @@ export function HrJobFormPage() {
                             }
                           }
                         }}
-                        className="w-full h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary disabled:bg-slate-50"
+                        className={cn(
+                          "w-full h-10 px-3 text-sm rounded-lg border bg-white text-foreground outline-none disabled:bg-slate-50",
+                          privateFieldErrors.batch
+                            ? "border-danger ring-2 ring-danger/20 focus:border-danger"
+                            : "border-border focus:border-primary"
+                        )}
                       >
                         <option value="">-- Chọn đợt thực tập IOC trước --</option>
                         {iocBatchOptions.map((b) => {
@@ -951,6 +1082,9 @@ export function HrJobFormPage() {
                           );
                         })}
                       </select>
+                      {privateFieldErrors.batch && (
+                        <p className="text-xs text-danger font-medium">{privateFieldErrors.batch}</p>
+                      )}
                       {selectedIocBatchObj && (
                         <p className="text-[11px] text-indigo-700 font-medium">
                           Thời gian đợt:{" "}
@@ -970,14 +1104,26 @@ export function HrJobFormPage() {
 
                     {/* 2. Assign Mentor phụ trách */}
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-foreground">
+                      <label htmlFor="job-field-mentor" className="block text-sm font-medium text-foreground">
                         2. Assign Mentor phụ trách <span className="text-danger">*</span>
                       </label>
                       <select
+                        id="job-field-mentor"
                         disabled={isReadOnly}
                         value={assignedMentorId}
-                        onChange={(e) => setAssignedMentorId(e.target.value)}
-                        className="w-full h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary disabled:bg-slate-50"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setAssignedMentorId(val);
+                          if (val) {
+                            setPrivateFieldErrors((curr) => (curr.mentor ? { ...curr, mentor: undefined } : curr));
+                          }
+                        }}
+                        className={cn(
+                          "w-full h-10 px-3 text-sm rounded-lg border bg-white text-foreground outline-none disabled:bg-slate-50",
+                          privateFieldErrors.mentor
+                            ? "border-danger ring-2 ring-danger/20 focus:border-danger"
+                            : "border-border focus:border-primary"
+                        )}
                       >
                         <option value="">-- Chọn Mentor phụ trách --</option>
                         {mentorOptions.map((m) => (
@@ -986,6 +1132,9 @@ export function HrJobFormPage() {
                           </option>
                         ))}
                       </select>
+                      {privateFieldErrors.mentor && (
+                        <p className="text-xs text-danger font-medium">{privateFieldErrors.mentor}</p>
+                      )}
                     </div>
                   </div>
 
@@ -1111,11 +1260,24 @@ export function HrJobFormPage() {
                   </div>
 
                   {/* Multi-select Ứng viên ghi danh vào JD Private */}
-                  <div className="space-y-2">
-                    <label className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-                      <Users className="h-4 w-4 text-indigo-600" />
-                      Ứng viên tham gia JD &amp; Đợt thực tập ({enrolledCandidates.length}) <span className="text-danger">*</span>
-                    </label>
+                  <div
+                    id="job-field-candidates"
+                    className={cn(
+                      "space-y-2 rounded-xl transition-all",
+                      privateFieldErrors.candidates && "p-2.5 -m-2.5 border border-danger bg-rose-50/40 ring-2 ring-danger/15"
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label htmlFor="job-field-candidates-search" className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                        <Users className="h-4 w-4 text-indigo-600" />
+                        Ứng viên tham gia JD &amp; Đợt thực tập ({enrolledCandidates.length}) <span className="text-danger">*</span>
+                      </label>
+                      {hiddenIneligibleCount > 0 && (
+                        <span className="text-[11px] font-medium text-indigo-700 bg-white border border-indigo-200 rounded-full px-2.5 py-0.5">
+                          Đã tự động lọc bỏ {hiddenIneligibleCount} ứng viên đã tham gia thực tập
+                        </span>
+                      )}
+                    </div>
 
                     {enrolledCandidates.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
@@ -1146,76 +1308,90 @@ export function HrJobFormPage() {
                         <div className="relative">
                           <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
+                            id="job-field-candidates-search"
                             type="text"
                             value={candidateSearch}
                             onChange={(e) => setCandidateSearch(e.target.value)}
-                            placeholder="Tìm kiếm và thêm ứng viên theo tên hoặc email..."
+                            placeholder="Tìm kiếm ứng viên chưa tham gia thực tập theo tên hoặc email..."
                             className="w-full h-9 pl-9 pr-3 text-sm rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
                           />
                         </div>
-                        <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-                          {candidateLookupList.slice(0, 25).map((cand) => {
-                            const checked = enrolledCandidates.some((x) => x.userId === cand.userId);
-                            const disabled = !cand.eligible && !checked;
-                            return (
-                              <label
-                                key={cand.userId}
-                                className={cn(
-                                  "flex items-center justify-between px-3 py-2 text-xs gap-2",
-                                  disabled ? "bg-slate-50/80 opacity-65 cursor-not-allowed" : "hover:bg-slate-50 cursor-pointer"
-                                )}
-                                title={cand.ineligibleReason || undefined}
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    disabled={disabled}
-                                    onChange={() => {
-                                      if (disabled) return;
-                                      updateEnrolledCandidates((prev) =>
-                                        checked
-                                          ? prev.filter((x) => x.userId !== cand.userId)
-                                          : [...prev, cand]
-                                      );
-                                    }}
-                                    className="rounded border-slate-300 text-indigo-600 disabled:opacity-50"
-                                  />
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-2 truncate">
-                                      <span className="font-semibold text-slate-800 truncate">
-                                        {cand.fullName || cand.email}
-                                      </span>
-                                      {cand.email && (
-                                        <span className="text-slate-500 truncate">{cand.email}</span>
+                        <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                          {availableCandidateList.length === 0 ? (
+                            <p className="p-3 text-xs text-slate-500 text-center">
+                              {candidateSearch.trim()
+                                ? "Không tìm thấy ứng viên chưa tham gia thực tập phù hợp với từ khóa."
+                                : hiddenIneligibleCount > 0
+                                  ? "Tất cả ứng viên hiện đã tham gia thực tập hoặc đang bị hạn chế."
+                                  : "Chưa có ứng viên khả dụng."}
+                            </p>
+                          ) : (
+                            availableCandidateList.slice(0, 50).map((cand) => {
+                              const checked = enrolledCandidates.some((x) => x.userId === cand.userId);
+                              const disabled = !cand.eligible && !checked;
+                              return (
+                                <label
+                                  key={cand.userId}
+                                  className={cn(
+                                    "flex items-center justify-between px-3 py-2 text-xs gap-2",
+                                    disabled ? "bg-slate-50/80 opacity-65 cursor-not-allowed" : "hover:bg-slate-50 cursor-pointer"
+                                  )}
+                                  title={cand.ineligibleReason || undefined}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      disabled={disabled}
+                                      onChange={() => {
+                                        if (disabled) return;
+                                        updateEnrolledCandidates((prev) =>
+                                          checked
+                                            ? prev.filter((x) => x.userId !== cand.userId)
+                                            : [...prev, cand]
+                                        );
+                                      }}
+                                      className="rounded border-slate-300 text-indigo-600 disabled:opacity-50"
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-2 truncate">
+                                        <span className="font-semibold text-slate-800 truncate">
+                                          {cand.fullName || cand.email}
+                                        </span>
+                                        {cand.email && (
+                                          <span className="text-slate-500 truncate">{cand.email}</span>
+                                        )}
+                                      </div>
+                                      {!cand.eligible && cand.ineligibleReason && (
+                                        <p className="text-[10px] text-rose-600 truncate">{cand.ineligibleReason}</p>
                                       )}
                                     </div>
-                                    {!cand.eligible && cand.ineligibleReason && (
-                                      <p className="text-[10px] text-rose-600 truncate">{cand.ineligibleReason}</p>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {!cand.eligible && (
+                                      <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">
+                                        {cand.globalRevoked
+                                          ? "Thu hồi quyền"
+                                          : cand.batchSuspended
+                                            ? "Đình chỉ đợt"
+                                            : "Đang thực tập"}
+                                      </span>
+                                    )}
+                                    {cand.classCode && (
+                                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                                        {cand.classCode}
+                                      </span>
                                     )}
                                   </div>
-                                </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  {!cand.eligible && (
-                                    <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">
-                                      {cand.globalRevoked
-                                        ? "Thu hồi quyền"
-                                        : cand.batchSuspended
-                                          ? "Đình chỉ đợt"
-                                          : "Đang thực tập"}
-                                    </span>
-                                  )}
-                                  {cand.classCode && (
-                                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                                      {cand.classCode}
-                                    </span>
-                                  )}
-                                </div>
-                              </label>
-                            );
-                          })}
+                                </label>
+                              );
+                            })
+                          )}
                         </div>
                       </>
+                    )}
+                    {privateFieldErrors.candidates && (
+                      <p className="text-xs text-danger font-medium">{privateFieldErrors.candidates}</p>
                     )}
                   </div>
                 </div>
@@ -1224,6 +1400,7 @@ export function HrJobFormPage() {
               {/* Tiêu đề & Vị trí */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
+                  id="job-field-title"
                   label="Tiêu đề tin tuyển dụng"
                   required
                   disabled={isReadOnly}
@@ -1233,6 +1410,7 @@ export function HrJobFormPage() {
                 />
 
                 <Input
+                  id="job-field-position"
                   label="Vị trí tuyển dụng"
                   required
                   disabled={isReadOnly}
@@ -1245,12 +1423,16 @@ export function HrJobFormPage() {
               {/* Cấp bậc, Hình thức, Số lượng */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-foreground">
+                  <label htmlFor="job-field-level" className="block text-sm font-medium text-foreground">
                     Cấp bậc <span className="text-danger">*</span>
                   </label>
                   <select
+                    id="job-field-level"
                     disabled={isReadOnly}
-                    className="w-full h-10 px-3 py-2 text-sm rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary disabled:bg-slate-50 disabled:cursor-not-allowed"
+                    className={cn(
+                      "w-full h-10 px-3 py-2 text-sm rounded-lg border bg-surface text-foreground outline-none disabled:bg-slate-50 disabled:cursor-not-allowed",
+                      errors.level ? "border-danger focus:border-danger" : "border-border focus:border-primary"
+                    )}
                     {...register("level")}
                   >
                     <option value="INTERN">Thực tập (Intern)</option>
@@ -1265,12 +1447,16 @@ export function HrJobFormPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-foreground">
+                  <label htmlFor="job-field-type" className="block text-sm font-medium text-foreground">
                     Hình thức làm việc <span className="text-danger">*</span>
                   </label>
                   <select
+                    id="job-field-type"
                     disabled={isReadOnly || visibility === "PRIVATE"}
-                    className="w-full h-10 px-3 py-2 text-sm rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary disabled:bg-slate-50 disabled:cursor-not-allowed"
+                    className={cn(
+                      "w-full h-10 px-3 py-2 text-sm rounded-lg border bg-surface text-foreground outline-none disabled:bg-slate-50 disabled:cursor-not-allowed",
+                      errors.type ? "border-danger focus:border-danger" : "border-border focus:border-primary"
+                    )}
                     {...register("type")}
                   >
                     <option value="FULLTIME">Toàn thời gian (Full-time)</option>
@@ -1289,6 +1475,7 @@ export function HrJobFormPage() {
 
                 <div className="space-y-1">
                   <Input
+                    id="job-field-quantity"
                     label="Số lượng tuyển"
                     type="number"
                     required
@@ -1311,6 +1498,7 @@ export function HrJobFormPage() {
               {visibility === "PUBLIC" && jobType === "INTERNSHIP" && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
                   <Input
+                    id="job-field-preferredBatch"
                     label="Đợt thực tập ưu tiên (IOC)"
                     disabled={isReadOnly}
                     placeholder="Ví dụ: IOC-2026-B1"
@@ -1318,6 +1506,7 @@ export function HrJobFormPage() {
                     {...register("preferredBatch")}
                   />
                   <Input
+                    id="job-field-durationWeeks"
                     label="Thời lượng thực tập (tuần)"
                     type="number"
                     disabled={isReadOnly}
@@ -1332,6 +1521,7 @@ export function HrJobFormPage() {
               {/* Địa điểm, Chế độ làm việc */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <Input
+                  id="job-field-city"
                   label="Tỉnh / Thành phố"
                   disabled={isReadOnly}
                   placeholder="Hà Nội, Đà Nẵng, TP. HCM..."
@@ -1340,6 +1530,7 @@ export function HrJobFormPage() {
                 />
 
                 <Input
+                  id="job-field-address"
                   label="Địa chỉ làm việc"
                   disabled={isReadOnly}
                   placeholder="Tòa nhà, số nhà, tên đường..."
@@ -1348,12 +1539,16 @@ export function HrJobFormPage() {
                 />
 
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-foreground">
+                  <label htmlFor="job-field-workMode" className="block text-sm font-medium text-foreground">
                     Chế độ làm việc <span className="text-danger">*</span>
                   </label>
                   <select
+                    id="job-field-workMode"
                     disabled={isReadOnly}
-                    className="w-full h-10 px-3 py-2 text-sm rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary disabled:bg-slate-50 disabled:cursor-not-allowed"
+                    className={cn(
+                      "w-full h-10 px-3 py-2 text-sm rounded-lg border bg-surface text-foreground outline-none disabled:bg-slate-50 disabled:cursor-not-allowed",
+                      errors.workMode ? "border-danger focus:border-danger" : "border-border focus:border-primary"
+                    )}
                     {...register("workMode")}
                   >
                     <option value="ONSITE">Làm việc tại văn phòng (On-site)</option>
@@ -1369,6 +1564,7 @@ export function HrJobFormPage() {
               {/* Mức lương, Hạn nộp */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <Input
+                  id="job-field-salaryMin"
                   label="Lương tối thiểu (VNĐ)"
                   type="number"
                   disabled={isReadOnly}
@@ -1378,6 +1574,7 @@ export function HrJobFormPage() {
                 />
 
                 <Input
+                  id="job-field-salaryMax"
                   label="Lương tối đa (VNĐ)"
                   type="number"
                   disabled={isReadOnly}
@@ -1387,6 +1584,7 @@ export function HrJobFormPage() {
                 />
 
                 <Input
+                  id="job-field-deadline"
                   label="Hạn nộp hồ sơ"
                   type="date"
                   required
@@ -1501,7 +1699,7 @@ export function HrJobFormPage() {
                     isLoading={isSaving}
                     leftIcon={<Send className="h-4 w-4" />}
                   >
-                    {visibility === "PRIVATE" ? "Kích hoạt JD Nội bộ & Ghi danh IOC" : "Gửi duyệt"}
+                    {visibility === "PRIVATE" ? "Gửi Staff phê duyệt JD Nội bộ" : "Gửi duyệt"}
                   </Button>
                 )}
               </div>
@@ -1529,7 +1727,7 @@ export function HrJobFormPage() {
               isLoading={isSaving}
               leftIcon={<Send className="h-4 w-4" />}
             >
-              {visibility === "PRIVATE" ? "Kích hoạt JD Nội bộ & Ghi danh IOC" : "Gửi duyệt"}
+              {visibility === "PRIVATE" ? "Gửi Staff phê duyệt JD Nội bộ" : "Gửi duyệt"}
             </Button>
           )}
         </div>
