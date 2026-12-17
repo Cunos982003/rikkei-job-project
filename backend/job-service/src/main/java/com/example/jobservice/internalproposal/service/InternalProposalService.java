@@ -26,6 +26,7 @@ import com.example.jobservice.job.domain.JobEnrolledCandidate;
 import com.example.jobservice.job.domain.JobEnrolledCandidateRepository;
 import com.example.jobservice.job.domain.JobRepository;
 import com.example.jobservice.job.domain.JobStatus;
+import com.example.jobservice.job.domain.JobVisibility;
 import com.example.jobservice.job.service.ComplaintExecutionService;
 import com.example.jobservice.security.UserPrincipal;
 import org.slf4j.Logger;
@@ -250,6 +251,60 @@ public class InternalProposalService {
         return toResponse(proposal, companyName, candidates, messages);
     }
 
+    public ProposalResponse getOrCreateProposalByJobId(UUID jobId, UserPrincipal principal) {
+        if (jobRepository == null) {
+            throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng nội bộ");
+        }
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+        if (job.getVisibility() != JobVisibility.PRIVATE) {
+            throw new BadRequestException("Khung trao đổi nội bộ chỉ áp dụng cho JD Nội bộ (Private)");
+        }
+        verifyJobDiscussionAccess(job, principal);
+
+        InternalInternshipProposal proposal = null;
+        if (job.getProposalId() != null) {
+            proposal = proposalRepository.findById(job.getProposalId()).orElse(null);
+        }
+        if (proposal == null) {
+            proposal = proposalRepository.findFirstByCreatedJobIdOrderByCreatedAtDesc(jobId).orElse(null);
+        }
+        if (proposal == null) {
+            List<JobEnrolledCandidate> activeEnrolled = enrolledCandidateRepository != null
+                    ? enrolledCandidateRepository.findByJobIdAndStatusOrderByEnrolledAtAsc(job.getId(), JobEnrolledCandidate.STATUS_ACTIVE)
+                    : List.of();
+            UUID actorId = principal != null ? principal.getId() : null;
+            String actorName = principal != null && StringUtils.hasText(principal.getFullName())
+                    ? principal.getFullName()
+                    : (principal != null ? principal.getEmail() : "Hệ thống");
+            UUID createdId = ensureProposalForDirectPrivateJob(
+                    job,
+                    activeEnrolled,
+                    actorId,
+                    actorName,
+                    job.getStatus() == JobStatus.APPROVED);
+            if (createdId == null) {
+                throw new ResourceNotFoundException("Không thể khởi tạo luồng trao đổi cho JD nội bộ này");
+            }
+            job.setProposalId(createdId);
+            jobRepository.save(job);
+            proposal = proposalRepository.findById(createdId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy luồng trao đổi JD nội bộ"));
+        }
+
+        String companyName = companyRepository.findById(proposal.getCompanyId())
+                .map(Company::getName)
+                .orElse("Doanh nghiệp");
+        List<InternalInternshipProposalCandidate> candidates = candidateRepository.findByProposalId(proposal.getId());
+        List<InternalInternshipProposalMessage> messages = messageRepository.findByProposalIdOrderByCreatedAtAsc(proposal.getId());
+        return toResponse(proposal, companyName, candidates, messages);
+    }
+
+    public ProposalResponse postMessageByJobId(UUID jobId, UserPrincipal principal, ProposalMessageRequest request) {
+        ProposalResponse proposal = getOrCreateProposalByJobId(jobId, principal);
+        return postMessage(proposal.id(), principal, request);
+    }
+
     public ProposalResponse postMessage(UUID proposalId, UserPrincipal principal, ProposalMessageRequest request) {
         InternalInternshipProposal proposal = proposalRepository.findById(proposalId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ"));
@@ -262,19 +317,20 @@ public class InternalProposalService {
             if (principal.getCompanyId() == null || !proposal.getCompanyId().equals(principal.getCompanyId())) {
                 throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
             }
-        } else {
-            throw new ForbiddenException("Chỉ Mentor hoặc HR của doanh nghiệp mới có thể trao đổi trên đề xuất này");
+        } else if (!"STAFF".equals(role) && !"ADMIN".equals(role)) {
+            throw new ForbiddenException("Chỉ Mentor, HR hoặc Cán bộ vận hành (Staff) mới có thể trao đổi trên đề xuất này");
         }
 
         if (proposal.getStatus() == ProposalStatus.REJECTED || proposal.getStatus() == ProposalStatus.CANCELLED) {
             throw new ConflictException("Đề xuất đã đóng, không thể gửi thêm trao đổi");
         }
 
+        String senderName = StringUtils.hasText(principal.getFullName()) ? principal.getFullName() : principal.getEmail();
         InternalInternshipProposalMessage msg = new InternalInternshipProposalMessage();
         msg.setProposalId(proposal.getId());
         msg.setSenderId(principal.getId());
         msg.setSenderRole(role);
-        msg.setSenderName(StringUtils.hasText(principal.getFullName()) ? principal.getFullName() : principal.getEmail());
+        msg.setSenderName(senderName);
         msg.setContent(request.content().trim());
         messageRepository.save(msg);
 
@@ -286,13 +342,32 @@ public class InternalProposalService {
         Company company = companyRepository.findById(proposal.getCompanyId()).orElse(null);
         if (notificationClient != null) {
             if ("HR".equals(role)) {
-                notificationClient.sendSystemNotification(
-                        proposal.getMentorId(),
-                        "HR đã phản hồi đề xuất thực tập nội bộ",
-                        "HR công ty " + (company != null ? company.getName() : "") + " đã phản hồi đề xuất \"" + proposal.getTitle() + "\"",
-                        "/mentor/internal-proposals",
-                        Map.of("kind", "INTERNAL_PROPOSAL_MESSAGE", "proposalId", proposal.getId().toString())
-                );
+                if (proposal.getMentorId() != null) {
+                    notificationClient.sendSystemNotification(
+                            proposal.getMentorId(),
+                            "HR đã phản hồi đề xuất thực tập nội bộ",
+                            "HR công ty " + (company != null ? company.getName() : "") + " đã phản hồi đề xuất \"" + proposal.getTitle() + "\"",
+                            "/mentor/internal-proposals",
+                            Map.of("kind", "INTERNAL_PROPOSAL_MESSAGE", "proposalId", proposal.getId().toString())
+                    );
+                }
+                if (proposal.getCreatedJobId() != null) {
+                    notifyReviewersHrMessage(company, proposal, senderName);
+                }
+            } else if ("STAFF".equals(role) || "ADMIN".equals(role)) {
+                if (company != null) {
+                    notifyCompanyHrsStaffMessage(company, proposal, senderName);
+                }
+                if (proposal.getMentorId() != null) {
+                    notificationClient.sendSystemNotification(
+                            proposal.getMentorId(),
+                            "Cán bộ vận hành (Staff) đã gửi trao đổi về JD nội bộ",
+                            (StringUtils.hasText(senderName) ? senderName : "Staff")
+                                    + " đã nhắn tin trong luồng JD nội bộ \"" + proposal.getTitle() + "\".",
+                            "/mentor/internal-proposals",
+                            Map.of("kind", "INTERNAL_PROPOSAL_MESSAGE", "proposalId", proposal.getId().toString())
+                    );
+                }
             } else if (company != null) {
                 notifyCompanyHrsMessage(company, proposal);
             }
@@ -631,6 +706,19 @@ public class InternalProposalService {
         throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
     }
 
+    private void verifyJobDiscussionAccess(Job job, UserPrincipal principal) {
+        String role = normalizeRole(principal);
+        if ("STAFF".equals(role) || "ADMIN".equals(role)) return;
+        if ("HR".equals(role) && principal.getCompanyId() != null && job.getCompanyId().equals(principal.getCompanyId())) return;
+        if ("MENTOR".equals(role) && principal != null) {
+            boolean assigned = (principal.getId() != null && principal.getId().equals(job.getAssignedMentorId()))
+                    || (StringUtils.hasText(principal.getEmail()) && StringUtils.hasText(job.getAssignedMentorEmail())
+                            && principal.getEmail().trim().equalsIgnoreCase(job.getAssignedMentorEmail().trim()));
+            if (assigned) return;
+        }
+        throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng nội bộ");
+    }
+
     private ProposalStatus parseOptionalStatus(String statusFilter) {
         if (!StringUtils.hasText(statusFilter) || "ALL".equalsIgnoreCase(statusFilter.trim())) {
             return null;
@@ -672,19 +760,69 @@ public class InternalProposalService {
     private void notifyCompanyHrsMessage(Company company, InternalInternshipProposal proposal) {
         try {
             List<AuthHrAccount> hrs = authClient.listHrAccounts(company.getId());
+            String link = proposal.getCreatedJobId() != null
+                    ? "/hr/jobs/" + proposal.getCreatedJobId()
+                    : "/hr/internal-proposals";
             for (AuthHrAccount hr : hrs) {
                 if (hr != null && hr.id() != null) {
                     notificationClient.sendSystemNotification(
                             hr.id(),
                             "Tin nhắn mới từ Mentor về đề xuất thực tập nội bộ",
                             "Mentor " + proposal.getMentorName() + " vừa gửi trao đổi trong đề xuất \"" + proposal.getTitle() + "\".",
-                            "/hr/internal-proposals",
+                            link,
                             Map.of("kind", "INTERNAL_PROPOSAL_MESSAGE", "proposalId", proposal.getId().toString())
                     );
                 }
             }
         } catch (Exception ex) {
             log.warn("Không gửi được thông báo tin nhắn tới HR công ty {}: {}", company.getId(), ex.getMessage());
+        }
+    }
+
+    private void notifyCompanyHrsStaffMessage(Company company, InternalInternshipProposal proposal, String staffName) {
+        try {
+            List<AuthHrAccount> hrs = authClient.listHrAccounts(company.getId());
+            String link = proposal.getCreatedJobId() != null
+                    ? "/hr/jobs/" + proposal.getCreatedJobId()
+                    : "/hr/internal-proposals";
+            String senderLabel = StringUtils.hasText(staffName) ? staffName : "Cán bộ vận hành (Staff)";
+            for (AuthHrAccount hr : hrs) {
+                if (hr != null && hr.id() != null) {
+                    notificationClient.sendSystemNotification(
+                            hr.id(),
+                            "Cán bộ vận hành (Staff) nhắn tin về JD nội bộ",
+                            senderLabel + " vừa gửi trao đổi về JD nội bộ \"" + proposal.getTitle() + "\".",
+                            link,
+                            Map.of("kind", "INTERNAL_PROPOSAL_STAFF_MESSAGE", "proposalId", proposal.getId().toString())
+                    );
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo Staff nhắn tin tới HR công ty {}: {}", company.getId(), ex.getMessage());
+        }
+    }
+
+    private void notifyReviewersHrMessage(Company company, InternalInternshipProposal proposal, String hrName) {
+        try {
+            List<UUID> reviewerIds = authClient.listReviewerUserIds();
+            if (reviewerIds == null || reviewerIds.isEmpty()) return;
+            String link = proposal.getCreatedJobId() != null
+                    ? "/staff/jobs/" + proposal.getCreatedJobId()
+                    : "/staff/jobs";
+            String senderLabel = StringUtils.hasText(hrName) ? hrName : "HR";
+            String compName = company != null && StringUtils.hasText(company.getName()) ? " (" + company.getName() + ")" : "";
+            for (UUID reviewerId : reviewerIds) {
+                if (reviewerId == null) continue;
+                notificationClient.sendSystemNotification(
+                        reviewerId,
+                        "HR phản hồi trao đổi JD nội bộ",
+                        senderLabel + compName + " vừa phản hồi trao đổi trên JD nội bộ \"" + proposal.getTitle() + "\".",
+                        link,
+                        Map.of("kind", "INTERNAL_PROPOSAL_HR_MESSAGE", "proposalId", proposal.getId().toString())
+                );
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo HR phản hồi tới Staff (proposalId={}): {}", proposal.getId(), ex.getMessage());
         }
     }
 }

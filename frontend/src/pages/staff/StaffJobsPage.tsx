@@ -22,9 +22,13 @@ import {
   ShieldCheck,
   Users,
   Layers,
+  MessageSquare,
+  Loader2,
 } from "lucide-react";
 import { staffJobsApi } from "../../api/endpoints/staffJobs.api";
 import { staffCompaniesApi } from "../../api/endpoints/staffCompanies.api";
+import { internalProposalsApi } from "../../api/endpoints/internalProposals.api";
+import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import type { JobResponse } from "../../api/endpoints/hrJobs.api";
 import { useNavigate } from "react-router-dom";
 
@@ -66,6 +70,36 @@ export function StaffJobsPage() {
   const [rejectingJob, setRejectingJob] = useState<JobResponse | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [rejectError, setRejectError] = useState("");
+
+  // Modal trao đổi Staff ↔ HR cho JD Nội bộ (Private)
+  const [chatJob, setChatJob] = useState<JobResponse | null>(null);
+
+  const {
+    data: chatProposal,
+    isLoading: loadingChatProposal,
+    isFetching: syncingChatProposal,
+  } = useQuery({
+    queryKey: ["internal-proposal-by-job", chatJob?.id],
+    queryFn: async () => (await internalProposalsApi.getProposalByJob(chatJob!.id)).data ?? null,
+    enabled: Boolean(chatJob?.id),
+    refetchInterval: 2_500,
+    refetchIntervalInBackground: false,
+  });
+
+  const sendChatMutation = useMutation({
+    mutationFn: ({ jobId, content }: { jobId: string; content: string }) =>
+      internalProposalsApi.postMessageByJob(jobId, content),
+    onSuccess: (res, vars) => {
+      if (res.data) {
+        queryClient.setQueryData(["internal-proposal-by-job", vars.jobId], res.data);
+      }
+      queryClient.invalidateQueries({ queryKey: ["internal-proposal-by-job", vars.jobId] });
+    },
+    onError: (err: unknown) => {
+      const apiErr = err as { response?: { data?: { message?: string; detail?: string } } };
+      toast.error(apiErr?.response?.data?.message || apiErr?.response?.data?.detail || "Không thể gửi tin nhắn trao đổi");
+    },
+  });
 
   // Query danh sách doanh nghiệp cho dropdown lọc
   const { data: companiesData } = useQuery({
@@ -372,7 +406,13 @@ export function StaffJobsPage() {
 
                   <div className="text-xs text-muted leading-relaxed space-y-1.5">
                     <p>
-                      Mức lương: <strong>{formatSalary(Number(job.salaryMin), Number(job.salaryMax))}</strong>
+                      Mức lương:{" "}
+                      <strong>
+                        {formatSalary(
+                          job.salaryMin != null ? Number(job.salaryMin) : null,
+                          job.salaryMax != null ? Number(job.salaryMax) : null
+                        )}
+                      </strong>
                       {job.quantity && (
                         <span> • Số lượng: <strong>{job.quantity} người</strong></span>
                       )}
@@ -431,7 +471,17 @@ export function StaffJobsPage() {
                       <div />
                     )}
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {job.visibility === "PRIVATE" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          leftIcon={<MessageSquare className="h-4 w-4" />}
+                          onClick={() => setChatJob(job)}
+                        >
+                          Trao đổi với HR
+                        </Button>
+                      )}
                       <Button
                         variant="outline"
                         size="sm"
@@ -481,6 +531,99 @@ export function StaffJobsPage() {
           })
         )}
       </div>
+
+      {/* Modal trao đổi trực tiếp Staff ↔ HR cho JD Nội bộ */}
+      <Modal
+        isOpen={Boolean(chatJob)}
+        onClose={() => setChatJob(null)}
+        title={chatJob ? `Trao đổi với HR — ${chatJob.title}` : "Trao đổi với HR"}
+        size="lg"
+      >
+        {chatJob && (
+          <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl bg-indigo-50/70 border border-indigo-200 p-3.5 text-xs">
+              <div>
+                <span className="text-indigo-700 font-medium">Doanh nghiệp:</span>
+                <p className="font-bold text-slate-900 mt-0.5">{chatJob.companyName || "Chưa cập nhật"}</p>
+              </div>
+              <div>
+                <span className="text-indigo-700 font-medium">Đợt IOC &amp; Mentor:</span>
+                <p className="font-bold text-slate-900 mt-0.5">
+                  {chatJob.iocBatchId || "—"} • {chatJob.assignedMentorName || chatJob.assignedMentorEmail || "Chưa gán"}
+                </p>
+              </div>
+              <div>
+                <span className="text-indigo-700 font-medium">Học viên ghi danh:</span>
+                <p className="font-bold text-slate-900 mt-0.5">
+                  {chatJob.enrolledCandidates?.length ?? 0} học viên
+                </p>
+              </div>
+            </div>
+
+            {loadingChatProposal ? (
+              <div className="py-10 flex items-center justify-center gap-2 text-xs text-muted">
+                <Loader2 className="h-4 w-4 animate-spin" /> Đang tải lịch sử trao đổi với HR...
+              </div>
+            ) : (
+              <ProposalChatPanel
+                messages={chatProposal?.messages ?? []}
+                currentRole="STAFF"
+                title="Trao đổi Staff ↔ HR & Mentor"
+                canSend={chatProposal?.status !== "REJECTED" && chatProposal?.status !== "CANCELLED"}
+                isSending={sendChatMutation.isPending}
+                isLiveSyncing={syncingChatProposal}
+                placeholder="Nhắn tin cho HR về thông tin JD (lương, phúc lợi, yêu cầu, ứng viên)... Nhấn Enter để gửi"
+                onSend={(content) => sendChatMutation.mutate({ jobId: chatJob.id, content })}
+              />
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Eye className="h-4 w-4" />}
+                onClick={() => {
+                  const targetId = chatJob.id;
+                  setChatJob(null);
+                  navigate(`/staff/jobs/${targetId}`);
+                }}
+              >
+                Mở trang chi tiết JD
+              </Button>
+              {chatJob.status === "PENDING" && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-danger border-rose-200 hover:bg-rose-50"
+                    leftIcon={<X className="h-4 w-4" />}
+                    onClick={() => {
+                      const target = chatJob;
+                      setChatJob(null);
+                      handleOpenReject(target);
+                    }}
+                  >
+                    Từ chối
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Check className="h-4 w-4" />}
+                    disabled={approveMutation.isPending}
+                    onClick={() => {
+                      const target = chatJob;
+                      setChatJob(null);
+                      handleApprove(target);
+                    }}
+                  >
+                    Phê duyệt tin JD
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Modal từ chối kèm lý do */}
       <Modal

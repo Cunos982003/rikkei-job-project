@@ -5,6 +5,7 @@ import com.example.jobservice.internalproposal.domain.ProposalStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface InternalInternshipProposalRepository extends JpaRepository<InternalInternshipProposal, UUID> {
@@ -16,4 +17,6 @@ public interface InternalInternshipProposalRepository extends JpaRepository<Inte
     List<InternalInternshipProposal> findByCompanyIdOrderByCreatedAtDesc(UUID companyId);
 
     List<InternalInternshipProposal> findByCompanyIdAndStatusOrderByCreatedAtDesc(UUID companyId, ProposalStatus status);
+
+    Optional<InternalInternshipProposal> findFirstByCreatedJobIdOrderByCreatedAtDesc(UUID createdJobId);
 }
