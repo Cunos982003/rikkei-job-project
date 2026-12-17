@@ -61,6 +61,36 @@ const STATUS_META: Record<
   },
 };
 
+function getMentorLiveStatusMeta(p: ProposalResponse): { label: string; className: string } {
+  if (p.createdJobId) {
+    switch (p.createdJobStatus) {
+      case "APPROVED":
+        return {
+          label: "Đã được Staff phê duyệt",
+          className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+        };
+      case "PENDING":
+        return {
+          label: "JD Nội bộ chờ Staff duyệt",
+          className: "bg-amber-50 text-amber-800 border-amber-200",
+        };
+      case "REJECTED":
+        return {
+          label: "JD bị Staff trả lại",
+          className: "bg-rose-50 text-rose-700 border-rose-200",
+        };
+      case "CLOSED":
+        return {
+          label: "JD Nội bộ đã đóng",
+          className: "bg-slate-100 text-slate-700 border-slate-200",
+        };
+      default:
+        break;
+    }
+  }
+  return STATUS_META[p.status] ?? STATUS_META.PENDING;
+}
+
 export function MentorInternalProposalsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -91,8 +121,9 @@ export function MentorInternalProposalsPage() {
       const res = await internalProposalsApi.listMentorProposals(statusFilter);
       return res.data ?? [];
     },
-    refetchInterval: 10_000,
+    refetchInterval: 5_000,
     refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
 
   const { data: liveProposalDetail, isFetching: isLiveChatFetching } = useQuery({
@@ -360,7 +391,9 @@ export function MentorInternalProposalsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4">
           {proposals.map((p) => {
-            const meta = STATUS_META[p.status] ?? STATUS_META.PENDING;
+            const meta = getMentorLiveStatusMeta(p);
+            const isApprovedJob =
+              p.createdJobStatus === "APPROVED" || (!p.createdJobStatus && p.status === "ACCEPTED");
             return (
               <Card key={p.id} className="hover:border-primary/40 transition-colors">
                 <CardContent className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -381,7 +414,7 @@ export function MentorInternalProposalsPage() {
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <Users className="h-3.5 w-3.5 text-slate-400" />
-                        {p.candidates.length} ứng viên đề xuất
+                        {p.candidates.length} ứng viên đang tham gia
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <MessageSquare className="h-3.5 w-3.5 text-slate-400" />
@@ -405,6 +438,11 @@ export function MentorInternalProposalsPage() {
                         <span className="text-xs text-slate-500">+{p.candidates.length - 6} khác</span>
                       )}
                     </div>
+                    {p.createdJobStatus === "REJECTED" && p.createdJobRejectedReason && (
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                        <strong>Lý do Staff trả lại JD:</strong> {p.createdJobRejectedReason}
+                      </div>
+                    )}
                     {p.status === "REJECTED" && p.hrNote && (
                       <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                         <strong>Lý do HR từ chối:</strong> {p.hrNote}
@@ -413,7 +451,7 @@ export function MentorInternalProposalsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {p.status === "ACCEPTED" && p.createdJobId && (
+                    {isApprovedJob && p.createdJobId && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -423,7 +461,7 @@ export function MentorInternalProposalsPage() {
                         Chấm kỹ năng JD
                       </Button>
                     )}
-                    {p.status !== "ACCEPTED" && p.createdJobId && (
+                    {!isApprovedJob && p.createdJobId && p.createdJobStatus === "PENDING" && (
                       <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                         JD chờ Staff duyệt
                       </span>
@@ -739,14 +777,14 @@ export function MentorInternalProposalsPage() {
               <div>
                 <span className="text-slate-500">Trạng thái:</span>
                 <p className="mt-0.5 font-semibold">
-                  {(STATUS_META[selectedProposal.status] ?? STATUS_META.PENDING).label}
+                  {getMentorLiveStatusMeta(selectedProposal).label}
                 </p>
               </div>
             </div>
 
             <div>
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                Danh sách ứng viên đề xuất ({selectedProposal.candidates.length})
+                Danh sách ứng viên đang tham gia ({selectedProposal.candidates.length})
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {selectedProposal.candidates.map((c) => (

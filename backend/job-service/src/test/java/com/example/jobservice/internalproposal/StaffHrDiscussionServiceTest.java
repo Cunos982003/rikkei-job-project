@@ -17,6 +17,7 @@ import com.example.jobservice.internalproposal.repository.InternalInternshipProp
 import com.example.jobservice.internalproposal.service.InternalProposalService;
 import com.example.jobservice.invitation.client.NotificationClient;
 import com.example.jobservice.job.domain.Job;
+import com.example.jobservice.job.domain.JobEnrolledCandidate;
 import com.example.jobservice.job.domain.JobEnrolledCandidateRepository;
 import com.example.jobservice.job.domain.JobRepository;
 import com.example.jobservice.job.domain.JobStatus;
@@ -154,5 +155,76 @@ class StaffHrDiscussionServiceTest {
 
         UserPrincipal staff = new UserPrincipal(UUID.randomUUID(), "staff@rikkei.test", "Staff", "STAFF", null, false, null);
         assertThrows(BadRequestException.class, () -> service.getOrCreateProposalByJobId(jobId, staff));
+    }
+
+    @Test
+    void listHrProposals_reflectsLiveApprovedStatusAndUpdatedEnrolledMembers() {
+        UUID companyId = UUID.randomUUID();
+        UUID hrId = UUID.randomUUID();
+        UUID mentorId = UUID.randomUUID();
+        UUID proposalId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        UUID removedUserId = UUID.randomUUID();
+        UUID replacementUserId = UUID.randomUUID();
+
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+
+        InternalInternshipProposal proposal = new InternalInternshipProposal();
+        proposal.setId(proposalId);
+        proposal.setCompanyId(companyId);
+        proposal.setMentorId(mentorId);
+        proposal.setMentorEmail("mentor1@rikkeijobs.test");
+        proposal.setMentorName("Phạm Minh Đức");
+        proposal.setTitle("henshin");
+        proposal.setPosition("Java Backend");
+        proposal.setIocBatchId("1212");
+        proposal.setStatus(ProposalStatus.ACCEPTED);
+        proposal.setCreatedJobId(jobId);
+        proposal.setMessage("HR đã khởi tạo JD Nội bộ trực tiếp và gửi Cán bộ vận hành (Staff) chờ phê duyệt.");
+
+        Job approvedJob = new Job();
+        approvedJob.setId(jobId);
+        approvedJob.setCompanyId(companyId);
+        approvedJob.setTitle("henshin");
+        approvedJob.setPosition("Java Backend");
+        approvedJob.setIocBatchId("1212");
+        approvedJob.setStatus(JobStatus.APPROVED);
+        approvedJob.setReviewedBy("Cán bộ Staff A");
+
+        JobEnrolledCandidate removedRow = new JobEnrolledCandidate();
+        removedRow.setJobId(jobId);
+        removedRow.setUserId(removedUserId);
+        removedRow.setCandidateName("Mai Thị Uyên");
+        removedRow.setCandidateEmail("uyen@test.com");
+        removedRow.setStatus(JobEnrolledCandidate.STATUS_REMOVED);
+
+        JobEnrolledCandidate activeReplacement = new JobEnrolledCandidate();
+        activeReplacement.setJobId(jobId);
+        activeReplacement.setUserId(replacementUserId);
+        activeReplacement.setCandidateName("Trần Văn Mới");
+        activeReplacement.setCandidateEmail("moi@test.com");
+        activeReplacement.setStatus(JobEnrolledCandidate.STATUS_ACTIVE);
+
+        when(proposalRepository.findByCompanyIdOrderByCreatedAtDesc(companyId)).thenReturn(List.of(proposal));
+        when(companyRepository.findAllById(any())).thenReturn(List.of(company));
+        when(candidateRepository.findByProposalIdIn(List.of(proposalId))).thenReturn(List.of());
+        when(jobRepository.findAllById(any())).thenReturn(List.of(approvedJob));
+        when(enrolledCandidateRepository.findByJobIdInOrderByEnrolledAtAsc(any()))
+                .thenReturn(List.of(removedRow, activeReplacement));
+        when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposalId)).thenReturn(List.of());
+
+        UserPrincipal hr = new UserPrincipal(hrId, "hr@rikkei.test", "HR One", "HR", companyId, false, null);
+        List<ProposalResponse> list = service.listHrProposals(hr, "ALL");
+
+        assertEquals(1, list.size());
+        ProposalResponse item = list.get(0);
+        assertEquals("APPROVED", item.createdJobStatus());
+        assertEquals("Cán bộ Staff A", item.createdJobReviewedBy());
+        assertTrue(item.message().contains("phê duyệt"), "Auto-generated pending message must reflect live approval");
+        assertEquals(1, item.candidates().size());
+        assertEquals(replacementUserId, item.candidates().get(0).userId());
+        assertEquals("Trần Văn Mới", item.candidates().get(0).candidateName());
     }
 }
