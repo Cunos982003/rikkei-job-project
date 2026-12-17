@@ -28,6 +28,7 @@ export interface JobDetailViewProps {
   actions?: React.ReactNode;
   backTo?: { label: string; onClick: () => void };
   viewer: "hr" | "staff";
+  extraContent?: React.ReactNode;
 }
 
 function getInitials(name?: string) {
@@ -73,7 +74,7 @@ function SectionTitle({ title, emerald = false }: { title: string; emerald?: boo
   );
 }
 
-export function JobDetailView({ job, actions, backTo, viewer }: JobDetailViewProps) {
+export function JobDetailView({ job, actions, backTo, viewer, extraContent }: JobDetailViewProps) {
   const deadlineInfo = deadlineStatus(job.deadline);
   const locationText = [job.address, job.city].filter((value): value is string => Boolean(value?.trim())).join(", ");
   const skills = job.skills?.length ? job.skills : (job.jobSkills || []);
@@ -147,6 +148,8 @@ export function JobDetailView({ job, actions, backTo, viewer }: JobDetailViewPro
           )}
         </div>
       ) : null}
+
+      {extraContent}
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
         <Card className="rounded-3xl lg:col-span-2">

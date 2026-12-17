@@ -69,6 +69,9 @@ const MentorStudentsPage = lazy(() => import("../pages/mentor/MentorStudentsPage
 const MentorReportsPage = lazy(() => import("../pages/mentor/MentorReportsPage").then(m => ({ default: m.MentorReportsPage })));
 const MentorInternalProposalsPage = lazy(() => import("../pages/mentor/MentorInternalProposalsPage").then(m => ({ default: m.MentorInternalProposalsPage })));
 const HrInternalProposalsPage = lazy(() => import("../pages/hr/HrInternalProposalsPage").then(m => ({ default: m.HrInternalProposalsPage })));
+const HrInternComplaintsPage = lazy(() => import("../pages/hr/HrInternComplaintsPage").then(m => ({ default: m.HrInternComplaintsPage })));
+const StaffInternComplaintsPage = lazy(() => import("../pages/staff/StaffInternComplaintsPage").then(m => ({ default: m.StaffInternComplaintsPage })));
+const MentorInternComplaintsPage = lazy(() => import("../pages/mentor/MentorInternComplaintsPage").then(m => ({ default: m.MentorInternComplaintsPage })));
 const StaffJobsPage = lazy(() => import("../pages/staff/StaffJobsPage").then(m => ({ default: m.StaffJobsPage })));
 const StaffCompaniesPage = lazy(() => import("../pages/staff/StaffCompaniesPage").then(m => ({ default: m.StaffCompaniesPage })));
 const StaffCompanyDetailPage = lazy(() => import("../pages/staff/StaffCompanyDetailPage").then(m => ({ default: m.StaffCompanyDetailPage })));
@@ -399,6 +402,10 @@ export function AppRoutes() {
                                 path="/hr/internal-proposals"
                                 element={<HrInternalProposalsPage />}
                             />
+                            <Route
+                                path="/hr/intern-complaints"
+                                element={<HrInternComplaintsPage />}
+                            />
 
                             {/* UT-05: BÁO CÁO TUYỂN DỤNG CỦA HR */}
                             <Route
@@ -439,6 +446,11 @@ export function AppRoutes() {
                             <Route
                                 path="/mentor/internal-proposals"
                                 element={<MentorInternalProposalsPage />}
+                            />
+
+                            <Route
+                                path="/mentor/intern-complaints"
+                                element={<MentorInternComplaintsPage />}
                             />
 
                             <Route
@@ -541,6 +553,11 @@ export function AppRoutes() {
                             <Route
                                 path="/staff/placements"
                                 element={<StaffPlacementPage />}
+                            />
+
+                            <Route
+                                path="/staff/intern-complaints"
+                                element={<StaffInternComplaintsPage />}
                             />
 
                             {/* UT-03: Contact Access Control */}

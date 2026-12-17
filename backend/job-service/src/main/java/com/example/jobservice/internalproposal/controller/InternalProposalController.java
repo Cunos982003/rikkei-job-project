@@ -114,6 +114,18 @@ public class InternalProposalController {
                 proposalService.searchCandidates(keyword)));
     }
 
+    @GetMapping("/api/v1/internal-proposals/candidates/eligibility")
+    @PreAuthorize("hasAnyRole('MENTOR', 'HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Tra cứu ứng viên kèm trạng thái đủ điều kiện tham gia đợt thực tập IOC")
+    public ResponseEntity<ApiResponse<List<CandidateEligibilityDto>>> listCandidateEligibility(
+            @RequestParam(required = false) String batchId,
+            @RequestParam(required = false) UUID jobId,
+            @RequestParam(required = false, defaultValue = "") String keyword) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Tra cứu điều kiện tham gia đợt IOC thành công",
+                proposalService.listCandidatesWithEligibility(batchId, jobId, keyword)));
+    }
+
     @GetMapping("/api/v1/internal-proposals/companies/active")
     @PreAuthorize("hasAnyRole('MENTOR', 'HR', 'STAFF', 'ADMIN')")
     @Operation(summary = "Danh sách doanh nghiệp đang hoạt động để Mentor chọn gửi đề xuất")

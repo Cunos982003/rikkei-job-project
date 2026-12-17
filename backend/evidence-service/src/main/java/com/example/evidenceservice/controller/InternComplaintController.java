@@ -1,0 +1,187 @@
+package com.example.evidenceservice.controller;
+
+import com.example.evidenceservice.common.ApiResponse;
+import com.example.evidenceservice.dto.InternComplaintDtos.*;
+import com.example.evidenceservice.service.InternComplaintService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+@RestController
+@RequiredArgsConstructor
+public class InternComplaintController {
+
+    private final InternComplaintService complaintService;
+
+    @PostMapping("/api/v1/hr/intern-complaints")
+    public ResponseEntity<ApiResponse<InternComplaintResponse>> createComplaint(
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestHeader(value = "X-Company-Id", required = false) UUID companyId,
+            @RequestHeader(value = "X-User-Email", required = false) String userEmail,
+            @Valid @RequestBody CreateInternComplaintRequest request
+    ) {
+        ResponseEntity<ApiResponse<InternComplaintResponse>> authErr = requireRoles(userId, userRole, "HR");
+        if (authErr != null) return authErr;
+        InternComplaintResponse created = complaintService.createComplaint(userId, companyId, userEmail, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.created("Gửi đơn khiếu nại học viên vi phạm thành công", created));
+    }
+
+    @GetMapping("/api/v1/hr/intern-complaints")
+    public ResponseEntity<ApiResponse<List<InternComplaintResponse>>> listHrComplaints(
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestHeader(value = "X-Company-Id", required = false) UUID companyId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) UUID jobId
+    ) {
+        ResponseEntity<ApiResponse<List<InternComplaintResponse>>> authErr = requireRoles(userId, userRole, "HR");
+        if (authErr != null) return authErr;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách khiếu nại học viên thành công",
+                complaintService.listForHr(companyId, status, jobId)));
+    }
+
+    @GetMapping("/api/v1/staff/intern-complaints")
+    public ResponseEntity<ApiResponse<List<InternComplaintResponse>>> listStaffComplaints(
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) UUID companyId,
+            @RequestParam(required = false) UUID jobId
+    ) {
+        ResponseEntity<ApiResponse<List<InternComplaintResponse>>> authErr = requireRoles(userId, userRole, "STAFF", "ADMIN");
+        if (authErr != null) return authErr;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách khiếu nại học viên thành công",
+                complaintService.listForStaff(status, companyId, jobId)));
+    }
+
+    @PostMapping("/api/v1/staff/intern-complaints/{id}/review")
+    public ResponseEntity<ApiResponse<InternComplaintResponse>> staffReviewStep1(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestHeader(value = "X-User-Email", required = false) String userEmail,
+            @Valid @RequestBody StaffStep1ReviewRequest request
+    ) {
+        ResponseEntity<ApiResponse<InternComplaintResponse>> authErr = requireRoles(userId, userRole, "STAFF", "ADMIN");
+        if (authErr != null) return authErr;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Cập nhật kết quả duyệt đơn khiếu nại thành công",
+                complaintService.staffReviewStep1(id, userId, userEmail, request)));
+    }
+
+    @PostMapping("/api/v1/staff/intern-complaints/{id}/resolution-decision")
+    public ResponseEntity<ApiResponse<InternComplaintResponse>> staffResolutionDecision(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestHeader(value = "X-User-Email", required = false) String userEmail,
+            @Valid @RequestBody StaffStep2DecisionRequest request
+    ) {
+        ResponseEntity<ApiResponse<InternComplaintResponse>> authErr = requireRoles(userId, userRole, "STAFF", "ADMIN");
+        if (authErr != null) return authErr;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Xử lý quyết định phê duyệt phương án thành công",
+                complaintService.staffResolutionDecision(id, userId, userEmail, request)));
+    }
+
+    @PostMapping("/api/v1/staff/intern-complaints/{id}/retry-execution")
+    public ResponseEntity<ApiResponse<InternComplaintResponse>> retryExecution(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestHeader(value = "X-User-Email", required = false) String userEmail
+    ) {
+        ResponseEntity<ApiResponse<InternComplaintResponse>> authErr = requireRoles(userId, userRole, "STAFF", "ADMIN");
+        if (authErr != null) return authErr;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã thực hiện thử thực thi lại phương án xử lý",
+                complaintService.retryExecution(id, userId, userEmail)));
+    }
+
+    @GetMapping("/api/v1/mentor/intern-complaints")
+    public ResponseEntity<ApiResponse<List<InternComplaintResponse>>> listMentorComplaints(
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestParam(required = false) String status
+    ) {
+        ResponseEntity<ApiResponse<List<InternComplaintResponse>>> authErr = requireRoles(userId, userRole, "MENTOR");
+        if (authErr != null) return authErr;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách khiếu nại học viên được phân công thành công",
+                complaintService.listForMentor(userId, status)));
+    }
+
+    @PostMapping("/api/v1/mentor/intern-complaints/{id}/propose-resolution")
+    public ResponseEntity<ApiResponse<InternComplaintResponse>> mentorProposeResolution(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestHeader(value = "X-User-Email", required = false) String userEmail,
+            @Valid @RequestBody MentorResolutionRequest request
+    ) {
+        ResponseEntity<ApiResponse<InternComplaintResponse>> authErr = requireRoles(userId, userRole, "MENTOR");
+        if (authErr != null) return authErr;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã gửi phương án xử lý lên Cán bộ vận hành phê duyệt",
+                complaintService.mentorProposeResolution(id, userId, userEmail, request)));
+    }
+
+    @PostMapping("/api/v1/intern-complaints/{id}/cancel")
+    public ResponseEntity<ApiResponse<InternComplaintResponse>> cancelComplaint(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestHeader(value = "X-Company-Id", required = false) UUID companyId,
+            @RequestHeader(value = "X-User-Email", required = false) String userEmail,
+            @RequestBody(required = false) CancelComplaintRequest request
+    ) {
+        ResponseEntity<ApiResponse<InternComplaintResponse>> authErr = requireRoles(userId, userRole, "HR", "STAFF", "ADMIN");
+        if (authErr != null) return authErr;
+        String reason = request != null ? request.reason() : null;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã hủy đơn khiếu nại",
+                complaintService.cancelComplaint(id, userId, userRole, companyId, userEmail, reason)));
+    }
+
+    @GetMapping("/api/v1/intern-complaints/{id}")
+    public ResponseEntity<ApiResponse<InternComplaintResponse>> getDetail(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @RequestHeader(value = "X-Company-Id", required = false) UUID companyId
+    ) {
+        ResponseEntity<ApiResponse<InternComplaintResponse>> authErr = requireRoles(userId, userRole, "HR", "MENTOR", "STAFF", "ADMIN");
+        if (authErr != null) return authErr;
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy chi tiết đơn khiếu nại thành công",
+                complaintService.getDetail(id, userId, userRole, companyId)));
+    }
+
+    private <T> ResponseEntity<ApiResponse<T>> requireRoles(UUID userId, String roleHeader, String... allowedRoles) {
+        if (userId == null || roleHeader == null || roleHeader.isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
+        }
+        String normalized = roleHeader.trim().toUpperCase(Locale.ROOT);
+        if (normalized.startsWith("ROLE_")) {
+            normalized = normalized.substring(5);
+        }
+        for (String allowed : allowedRoles) {
+            if (allowed.equalsIgnoreCase(normalized)) {
+                return null;
+            }
+        }
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Bạn không có quyền thực hiện thao tác này"));
+    }
+}

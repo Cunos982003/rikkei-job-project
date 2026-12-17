@@ -7,6 +7,7 @@ import com.example.jobservice.job.domain.Job;
 import com.example.jobservice.job.domain.JobRepository;
 import com.example.jobservice.job.domain.JobStatus;
 import com.example.jobservice.job.domain.JobType;
+import com.example.jobservice.job.domain.JobVisibility;
 import com.example.jobservice.security.UserPrincipal;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -55,7 +56,10 @@ public class InternalInternshipDemandController {
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ", null));
         }
 
-        List<Job> jobs = jobRepository.findByTypeAndStatusOrderByCreatedAtDesc(JobType.INTERNSHIP, JobStatus.APPROVED);
+        List<Job> jobs = jobRepository.findByTypeAndStatusOrderByCreatedAtDesc(JobType.INTERNSHIP, JobStatus.APPROVED)
+                .stream()
+                .filter(j -> j.getVisibility() != JobVisibility.PRIVATE)
+                .toList();
         Set<UUID> companyIds = new HashSet<>();
         for (Job job : jobs) {
             if (job.getCompanyId() != null) {

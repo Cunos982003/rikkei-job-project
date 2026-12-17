@@ -15,6 +15,44 @@ export interface EnrolledCandidateItem {
   enrolledAt?: string | null;
 }
 
+export interface EnrolledInternSkillItem {
+  name: string;
+  score?: number | null;
+  level?: string | null;
+  verified?: boolean | null;
+}
+
+export interface EnrolledInternDetailItem {
+  userId: string;
+  fullName?: string | null;
+  email?: string | null;
+  classCode?: string | null;
+  headline?: string | null;
+  avatarUrl?: string | null;
+  overallScore?: number | null;
+  status: "ACTIVE" | "REMOVED" | string;
+  enrolledAt?: string | null;
+  removedAt?: string | null;
+  removalReason?: string | null;
+  skills: EnrolledInternSkillItem[];
+}
+
+export interface EnrolledInternsResponse {
+  jobId: string;
+  jobTitle: string;
+  visibility: JobVisibility;
+  status: JobStatus;
+  iocBatchId?: string | null;
+  iocBatchName?: string | null;
+  batchStartDate?: string | null;
+  batchEndDate?: string | null;
+  durationWeeks?: number | null;
+  mentorId?: string | null;
+  mentorName?: string | null;
+  mentorEmail?: string | null;
+  interns: EnrolledInternDetailItem[];
+}
+
 export interface JobSkillResponse {
   skillId: string;
   skillCode?: string;
@@ -171,6 +209,10 @@ export const hrJobsApi = {
 
   resyncPrivateJobIoc(id: string): Promise<ApiResponse<JobResponse>> {
     return api.post<JobResponse>(`/jobs/${id}/resync-ioc`);
+  },
+
+  getEnrolledInterns(id: string): Promise<ApiResponse<EnrolledInternsResponse>> {
+    return api.get<EnrolledInternsResponse>(`/jobs/${id}/enrolled-interns`);
   },
 };
 

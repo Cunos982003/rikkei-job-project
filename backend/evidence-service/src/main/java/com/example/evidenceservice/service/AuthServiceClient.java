@@ -26,7 +26,7 @@ public class AuthServiceClient {
 
     public AuthServiceClient(
             @Value("${app.auth.base-url:${AUTH_SERVICE_URL:http://localhost:8081}}") String authBaseUrl,
-            @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:rikkei-internal-dev-token}}") String internalServiceToken
+            @Value("${app.internal-service-token:${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}}") String internalServiceToken
     ) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
@@ -92,6 +92,20 @@ public class AuthServiceClient {
             log.warn("Không thể lấy danh sách admin từ auth-service: {}", ex.getMessage());
             return List.of();
         }
+    }
+
+    public List<UUID> listReviewerIds() {
+        try {
+            ApiResponse<List<UUID>> res = withInternalToken(
+                    restClient.get().uri("/api/v1/auth/internal/users/reviewers")
+            ).retrieve().body(new ParameterizedTypeReference<>() {});
+            if (res != null && res.data() != null && !res.data().isEmpty()) {
+                return res.data();
+            }
+        } catch (Exception ex) {
+            log.warn("Không thể lấy danh sách Staff/Admin từ auth-service: {}", ex.getMessage());
+        }
+        return listAdminIds();
     }
 
     public boolean lockViolatingUser(UUID userId, String reason, UUID actorId) {

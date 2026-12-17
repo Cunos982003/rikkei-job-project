@@ -124,6 +124,32 @@ public class InternalIocSyncClient {
         return new SyncOutcome(status, warnings);
     }
 
+    public SyncOutcome unenrollPrivateJobIntern(UUID jobId, UUID userId, String batchId, UUID actorId, String reason) {
+        if (jobId == null || userId == null) {
+            return new SyncOutcome("SYNCED", List.of());
+        }
+        List<String> warnings = new ArrayList<>();
+
+        Map<String, Object> recBody = new LinkedHashMap<>();
+        recBody.put("jobId", jobId);
+        recBody.put("userId", userId);
+        recBody.put("actorId", actorId);
+        recBody.put("reason", reason != null ? reason : "Đã gỡ học viên vi phạm theo quyết định phê duyệt");
+        boolean recOk = postWithRetry(recruitmentClient, "/api/v1/recruitments/internal/ioc-unenroll", recBody,
+                "recruitment-service", warnings);
+
+        Map<String, Object> profBody = new LinkedHashMap<>();
+        profBody.put("jobId", jobId);
+        profBody.put("userId", userId);
+        profBody.put("batchId", batchId);
+        profBody.put("reason", reason != null ? reason : "Đã gỡ học viên vi phạm theo quyết định phê duyệt");
+        boolean profOk = postWithRetry(profileClient, "/api/v1/profiles/internal/internships/unenroll", profBody,
+                "profile-service", warnings);
+
+        String status = (recOk && profOk) ? "SYNCED" : "PARTIAL_FAILED";
+        return new SyncOutcome(status, warnings);
+    }
+
     private boolean postWithRetry(RestClient client, String uri, Map<String, Object> body, String serviceName, List<String> warnings) {
         int maxAttempts = 2;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -232,12 +258,18 @@ public class InternalIocSyncClient {
                         if (!StringUtils.hasText(id)) id = text(n, "batchId");
                         if (!StringUtils.hasText(id)) continue;
                         String name = text(n, "name");
+                        String startDate = text(n, "startDate");
+                        String endDate = text(n, "endDate");
+                        Integer durationWeeks = n.hasNonNull("durationWeeks")
+                                ? n.get("durationWeeks").asInt()
+                                : IocBatchOptionDto.computeDurationWeeks(startDate, endDate);
                         result.add(new IocBatchOptionDto(
                                 id,
                                 StringUtils.hasText(name) ? name : id,
                                 text(n, "status"),
-                                text(n, "startDate"),
-                                text(n, "endDate")
+                                startDate,
+                                endDate,
+                                durationWeeks
                         ));
                     }
                     if (!result.isEmpty()) {
@@ -249,8 +281,8 @@ public class InternalIocSyncClient {
             log.warn("Fallback danh sách đợt IOC mặc định do recruitment-service chưa phản hồi: {}", ex.getMessage());
         }
         return List.of(
-                new IocBatchOptionDto("IOC-2026-B1", "Đợt thực tập IOC Mùa Thu 2026", "IN_PROGRESS", "2026-09-15", "2026-11-30"),
-                new IocBatchOptionDto("IOC-2026-B2", "Đợt thực tập IOC Mùa Đông 2026", "UPCOMING", "2026-12-01", "2027-02-28")
+                new IocBatchOptionDto("IOC-2026-B1", "Đợt thực tập IOC Mùa Thu 2026", "IN_PROGRESS", "2026-09-15", "2026-12-07", 12),
+                new IocBatchOptionDto("IOC-2026-B2", "Đợt thực tập IOC Mùa Đông 2026", "OPEN", "2026-12-15", "2027-03-08", 12)
         );
     }
 

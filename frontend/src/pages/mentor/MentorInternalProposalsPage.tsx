@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -16,15 +16,19 @@ import {
   Loader2,
   ExternalLink,
   RefreshCw,
+  CalendarDays,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   internalProposalsApi,
+  type CandidateEligibilityDto,
   type CandidateLookupDto,
   type ProposalResponse,
   type ProposalStatus,
 } from "../../api/endpoints/internalProposals.api";
+import { calcInclusiveWeeks } from "../../api/endpoints/internComplaints.api";
 import { evaluationApi } from "../../api/endpoints/evaluation.api";
+import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Card, CardContent } from "../../components/common/Card";
@@ -66,8 +70,8 @@ export function MentorInternalProposalsPage() {
 
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [isCreateOpen, setIsCreateOpen] = useState(Boolean(initialCandidateId));
-  const [selectedProposal, setSelectedProposal] = useState<ProposalResponse | null>(null);
-  const [replyText, setReplyText] = useState("");
+  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
+  const lastSeenMsgCountRef = useRef<number>(0);
 
   // Create form state
   const [companyId, setCompanyId] = useState("");
@@ -77,7 +81,6 @@ export function MentorInternalProposalsPage() {
   const [iocBatchName, setIocBatchName] = useState("Đợt thực tập IOC Mùa Thu 2026");
   const [groupName, setGroupName] = useState("");
   const [topicName, setTopicName] = useState("");
-  const [durationWeeks, setDurationWeeks] = useState<string>("12");
   const [message, setMessage] = useState("");
   const [candKeyword, setCandKeyword] = useState("");
   const [selectedCandidates, setSelectedCandidates] = useState<CandidateLookupDto[]>([]);
@@ -88,7 +91,28 @@ export function MentorInternalProposalsPage() {
       const res = await internalProposalsApi.listMentorProposals(statusFilter);
       return res.data ?? [];
     },
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
   });
+
+  const { data: liveProposalDetail, isFetching: isLiveChatFetching } = useQuery({
+    queryKey: ["internal-proposal-detail", selectedProposalId],
+    queryFn: async () => (await internalProposalsApi.getProposalDetail(selectedProposalId!)).data ?? null,
+    enabled: Boolean(selectedProposalId),
+    refetchInterval: 2_500,
+    refetchIntervalInBackground: false,
+  });
+
+  const selectedProposal: ProposalResponse | null =
+    liveProposalDetail ?? (selectedProposalId ? proposals.find((p) => p.id === selectedProposalId) ?? null : null);
+
+  useEffect(() => {
+    const count = selectedProposal?.messages?.length ?? 0;
+    if (selectedProposalId && count > lastSeenMsgCountRef.current && lastSeenMsgCountRef.current > 0) {
+      queryClient.invalidateQueries({ queryKey: ["mentor-internal-proposals"] });
+    }
+    lastSeenMsgCountRef.current = count;
+  }, [selectedProposal?.messages?.length, selectedProposalId, queryClient]);
 
   const { data: companies = [] } = useQuery({
     queryKey: ["internal-proposal-companies"],
@@ -102,32 +126,55 @@ export function MentorInternalProposalsPage() {
     enabled: isCreateOpen,
   });
 
+  const selectedBatch = useMemo(
+    () => batches.find((b) => b.id === iocBatchId) ?? batches[0] ?? null,
+    [batches, iocBatchId]
+  );
+
+  const effectiveBatchId = selectedBatch?.id || iocBatchId;
+  const effectiveBatchName = selectedBatch?.name || iocBatchName || effectiveBatchId;
+  const autoDurationWeeks = useMemo(() => {
+    if (selectedBatch?.durationWeeks) return selectedBatch.durationWeeks;
+    const computed = calcInclusiveWeeks(selectedBatch?.startDate, selectedBatch?.endDate);
+    return computed ?? 12;
+  }, [selectedBatch]);
+
   const { data: assignedCandidates = [] } = useQuery({
     queryKey: ["mentor-assigned-candidates-for-proposal"],
     queryFn: () => evaluationApi.getAssignedCandidates(),
     enabled: isCreateOpen,
   });
 
-  const { data: lookupResults = [], isFetching: searchingCandidates } = useQuery({
-    queryKey: ["internal-proposal-candidate-lookup", candKeyword],
-    queryFn: async () => (await internalProposalsApi.lookupCandidates(candKeyword)).data ?? [],
+  const { data: eligibilityList = [], isFetching: searchingCandidates } = useQuery({
+    queryKey: ["internal-proposal-candidate-eligibility", effectiveBatchId, candKeyword],
+    queryFn: async () =>
+      (await internalProposalsApi.listCandidateEligibility({ batchId: effectiveBatchId, keyword: candKeyword })).data ?? [],
     enabled: isCreateOpen,
   });
 
-  const candidateOptions = useMemo(() => {
-    const map = new Map<string, CandidateLookupDto>();
+  const candidateOptions = useMemo<CandidateEligibilityDto[]>(() => {
+    const byKey = new Map<string, CandidateEligibilityDto>();
+    for (const c of eligibilityList) {
+      const key = c.email?.trim().toLowerCase() || c.userId;
+      if (!byKey.has(key)) byKey.set(key, c);
+    }
     for (const ac of assignedCandidates) {
-      map.set(ac.userId, {
-        userId: ac.userId,
-        fullName: ac.fullName,
-        email: ac.email,
-        classCode: ac.classCode,
-      });
+      const key = ac.email?.trim().toLowerCase() || ac.userId;
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          userId: ac.userId,
+          fullName: ac.fullName,
+          email: ac.email,
+          classCode: ac.classCode,
+          eligible: true,
+          alreadyActiveInBatch: false,
+          batchSuspended: false,
+          globalRevoked: false,
+          ineligibleReason: null,
+        });
+      }
     }
-    for (const c of lookupResults) {
-      if (!map.has(c.userId)) map.set(c.userId, c);
-    }
-    const list = Array.from(map.values());
+    const list = Array.from(byKey.values());
     if (!candKeyword.trim()) return list.slice(0, 30);
     const q = candKeyword.trim().toLowerCase();
     return list
@@ -137,7 +184,7 @@ export function MentorInternalProposalsPage() {
           (c.email && c.email.toLowerCase().includes(q))
       )
       .slice(0, 30);
-  }, [assignedCandidates, lookupResults, candKeyword]);
+  }, [assignedCandidates, eligibilityList, candKeyword]);
 
   const effectiveSelectedCandidates = useMemo(() => {
     if (selectedCandidates.length > 0 || !initialCandidateId) return selectedCandidates;
@@ -161,11 +208,13 @@ export function MentorInternalProposalsPage() {
         companyId,
         title: title.trim(),
         position: position.trim(),
-        iocBatchId: iocBatchId.trim(),
-        iocBatchName: iocBatchName.trim() || iocBatchId.trim(),
+        iocBatchId: effectiveBatchId.trim(),
+        iocBatchName: effectiveBatchName.trim() || effectiveBatchId.trim(),
         groupName: groupName.trim() || undefined,
         topicName: topicName.trim() || title.trim(),
-        durationWeeks: durationWeeks ? Number(durationWeeks) : undefined,
+        durationWeeks: autoDurationWeeks,
+        startDate: selectedBatch?.startDate || undefined,
+        endDate: selectedBatch?.endDate || undefined,
         message: message.trim() || undefined,
         candidates: effectiveSelectedCandidates.map((c) => ({
           userId: c.userId,
@@ -194,12 +243,10 @@ export function MentorInternalProposalsPage() {
     mutationFn: ({ id, content }: { id: string; content: string }) =>
       internalProposalsApi.postMessage(id, content),
     onSuccess: (res) => {
-      setReplyText("");
       if (res.data) {
-        setSelectedProposal(res.data);
+        queryClient.setQueryData(["internal-proposal-detail", res.data.id], res.data);
       }
       queryClient.invalidateQueries({ queryKey: ["mentor-internal-proposals"] });
-      toast.success("Đã gửi phản hồi tới HR");
     },
     onError: () => toast.error("Không gửi được tin nhắn trao đổi"),
   });
@@ -362,7 +409,10 @@ export function MentorInternalProposalsPage() {
                       variant="secondary"
                       size="sm"
                       leftIcon={<MessageSquare className="h-3.5 w-3.5" />}
-                      onClick={() => setSelectedProposal(p)}
+                      onClick={() => {
+                        lastSeenMsgCountRef.current = p.messages.length;
+                        setSelectedProposalId(p.id);
+                      }}
                     >
                       Chi tiết & Trao đổi
                     </Button>
@@ -406,7 +456,7 @@ export function MentorInternalProposalsPage() {
                 Đợt thực tập IOC <span className="text-danger">*</span>
               </label>
               <select
-                value={iocBatchId}
+                value={effectiveBatchId}
                 onChange={(e) => {
                   const val = e.target.value;
                   setIocBatchId(val);
@@ -417,15 +467,25 @@ export function MentorInternalProposalsPage() {
               >
                 {batches.length === 0 ? (
                   <>
-                    <option value="IOC-2026-B1">IOC-2026-B1 — Đợt thực tập IOC Mùa Thu 2026</option>
-                    <option value="IOC-2026-B2">IOC-2026-B2 — Đợt thực tập IOC Mùa Đông 2026</option>
+                    <option value="IOC-2026-B1">IOC-2026-B1 — Đợt thực tập IOC Mùa Thu 2026 (12 tuần)</option>
+                    <option value="IOC-2026-B2">IOC-2026-B2 — Đợt thực tập IOC Mùa Đông 2026 (12 tuần)</option>
                   </>
                 ) : (
-                  batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.id} — {b.name}
-                    </option>
-                  ))
+                  batches.map((b) => {
+                    const wks = b.durationWeeks ?? calcInclusiveWeeks(b.startDate, b.endDate);
+                    const datePart =
+                      b.startDate && b.endDate
+                        ? ` (${new Date(b.startDate).toLocaleDateString("vi-VN")} – ${new Date(b.endDate).toLocaleDateString("vi-VN")}${wks ? ` • ${wks} tuần` : ""})`
+                        : wks
+                          ? ` (${wks} tuần)`
+                          : "";
+                    return (
+                      <option key={b.id} value={b.id}>
+                        {b.id} — {b.name}
+                        {datePart}
+                      </option>
+                    );
+                  })
                 )}
               </select>
             </div>
@@ -461,13 +521,23 @@ export function MentorInternalProposalsPage() {
               onChange={(e) => setTopicName(e.target.value)}
               placeholder="VD: Cổng thanh toán tài chính"
             />
-            <Input
-              label="Thời lượng (tuần)"
-              type="number"
-              min={1}
-              value={durationWeeks}
-              onChange={(e) => setDurationWeeks(e.target.value)}
-            />
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-foreground">
+                Thời lượng tự động (theo đợt IOC)
+              </label>
+              <div className="h-10 px-3 rounded-lg border border-indigo-200 bg-indigo-50/70 flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold text-indigo-800">
+                  <CalendarDays className="h-3.5 w-3.5 text-indigo-600" />
+                  {autoDurationWeeks} tuần
+                </span>
+                {selectedBatch?.startDate && selectedBatch?.endDate && (
+                  <span className="text-[11px] text-indigo-600">
+                    {new Date(selectedBatch.startDate).toLocaleDateString("vi-VN")} →{" "}
+                    {new Date(selectedBatch.endDate).toLocaleDateString("vi-VN")}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Candidate Multi-select */}
@@ -516,26 +586,46 @@ export function MentorInternalProposalsPage() {
               ) : (
                 candidateOptions.map((c) => {
                   const checked = effectiveSelectedCandidates.some((x) => x.userId === c.userId);
+                  const disabled = !c.eligible && !checked;
                   return (
                     <label
                       key={c.userId}
-                      className="flex items-center justify-between px-3 py-2 text-xs hover:bg-slate-50 cursor-pointer"
+                      className={cn(
+                        "flex items-center justify-between px-3 py-2 text-xs gap-2",
+                        disabled ? "bg-slate-50/80 opacity-65 cursor-not-allowed" : "hover:bg-slate-50 cursor-pointer"
+                      )}
+                      title={c.ineligibleReason || undefined}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <input
                           type="checkbox"
                           checked={checked}
-                          onChange={() => toggleCandidate(c)}
-                          className="rounded border-slate-300 text-primary focus:ring-primary"
+                          disabled={disabled}
+                          onChange={() => !disabled && toggleCandidate(c)}
+                          className="rounded border-slate-300 text-primary focus:ring-primary disabled:opacity-50"
                         />
                         <div className="truncate">
                           <span className="font-semibold text-slate-800">{c.fullName || c.email}</span>
                           {c.email && <span className="text-slate-500 ml-2">{c.email}</span>}
+                          {!c.eligible && c.ineligibleReason && (
+                            <p className="text-[11px] text-rose-600 mt-0.5 truncate">{c.ineligibleReason}</p>
+                          )}
                         </div>
                       </div>
-                      {c.classCode && (
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{c.classCode}</span>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!c.eligible && (
+                          <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">
+                            {c.globalRevoked
+                              ? "Thu hồi quyền"
+                              : c.batchSuspended
+                                ? "Đình chỉ đợt"
+                                : "Đang thực tập"}
+                          </span>
+                        )}
+                        {c.classCode && (
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600">{c.classCode}</span>
+                        )}
+                      </div>
                     </label>
                   );
                 })
@@ -573,7 +663,10 @@ export function MentorInternalProposalsPage() {
       {/* Detail & Discussion Modal */}
       <Modal
         isOpen={Boolean(selectedProposal)}
-        onClose={() => setSelectedProposal(null)}
+        onClose={() => {
+          setSelectedProposalId(null);
+          lastSeenMsgCountRef.current = 0;
+        }}
         title={selectedProposal?.title || "Chi tiết đề xuất"}
         size="lg"
       >
@@ -588,6 +681,7 @@ export function MentorInternalProposalsPage() {
                 <span className="text-slate-500">Đợt thực tập IOC:</span>
                 <p className="font-semibold text-indigo-700 mt-0.5">
                   {selectedProposal.iocBatchId} {selectedProposal.iocBatchName ? `• ${selectedProposal.iocBatchName}` : ""}
+                  {selectedProposal.durationWeeks ? ` (${selectedProposal.durationWeeks} tuần)` : ""}
                 </p>
               </div>
               <div>
@@ -621,65 +715,15 @@ export function MentorInternalProposalsPage() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Trao đổi Mentor ↔ HR ({selectedProposal.messages.length})
-              </h4>
-              <div className="space-y-2 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                {selectedProposal.messages.length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-4">Chưa có tin nhắn trao đổi.</p>
-                ) : (
-                  selectedProposal.messages.map((m) => {
-                    const isMentor = m.senderRole === "MENTOR";
-                    return (
-                      <div
-                        key={m.id}
-                        className={cn(
-                          "rounded-lg px-3 py-2 text-xs border",
-                          isMentor
-                            ? "bg-red-50/70 border-red-100 ml-6"
-                            : "bg-white border-slate-200 mr-6"
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="font-bold text-slate-800">
-                            {m.senderName || m.senderRole} ({m.senderRole})
-                          </span>
-                          <span className="text-[11px] text-slate-400">
-                            {new Date(m.createdAt).toLocaleString("vi-VN")}
-                          </span>
-                        </div>
-                        <p className="text-slate-700 whitespace-pre-wrap">{m.content}</p>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-              {selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED" && (
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Nhập nội dung trao đổi thêm với HR..."
-                    className="flex-1 h-9 px-3 text-sm rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
-                  />
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    isLoading={replyMutation.isPending}
-                    disabled={!replyText.trim()}
-                    leftIcon={<Send className="h-3.5 w-3.5" />}
-                    onClick={() =>
-                      replyMutation.mutate({ id: selectedProposal.id, content: replyText.trim() })
-                    }
-                  >
-                    Gửi
-                  </Button>
-                </div>
-              )}
-            </div>
+            <ProposalChatPanel
+              messages={selectedProposal.messages}
+              currentRole="MENTOR"
+              canSend={selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED"}
+              isSending={replyMutation.isPending}
+              isLiveSyncing={isLiveChatFetching}
+              placeholder="Nhập nội dung trao đổi với HR (nhấn Enter để gửi)..."
+              onSend={(content) => replyMutation.mutate({ id: selectedProposal.id, content })}
+            />
 
             {selectedProposal.status === "ACCEPTED" && selectedProposal.createdJobId && (
               <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">

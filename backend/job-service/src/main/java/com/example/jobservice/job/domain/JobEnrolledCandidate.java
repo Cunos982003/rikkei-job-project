@@ -46,6 +46,12 @@ public class JobEnrolledCandidate {
     @Column(name = "removed_at")
     private OffsetDateTime removedAt;
 
+    @Column(name = "removal_reason", columnDefinition = "TEXT")
+    private String removalReason;
+
+    @Column(name = "source_complaint_id")
+    private UUID sourceComplaintId;
+
     @PrePersist
     public void prePersist() {
         if (enrolledAt == null) {
@@ -85,4 +91,10 @@ public class JobEnrolledCandidate {
 
     public OffsetDateTime getRemovedAt() { return removedAt; }
     public void setRemovedAt(OffsetDateTime removedAt) { this.removedAt = removedAt; }
+
+    public String getRemovalReason() { return removalReason; }
+    public void setRemovalReason(String removalReason) { this.removalReason = removalReason; }
+
+    public UUID getSourceComplaintId() { return sourceComplaintId; }
+    public void setSourceComplaintId(UUID sourceComplaintId) { this.sourceComplaintId = sourceComplaintId; }
 }

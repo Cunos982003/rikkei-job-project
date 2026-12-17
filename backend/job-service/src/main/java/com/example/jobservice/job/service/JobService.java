@@ -12,6 +12,7 @@ import com.example.jobservice.company.dto.PageResponse;
 import com.example.jobservice.company.dto.PaginationMeta;
 import com.example.jobservice.internalproposal.client.InternalIocSyncClient;
 import com.example.jobservice.internalproposal.dto.InternalProposalDtos.CandidateLookupDto;
+import com.example.jobservice.internalproposal.dto.InternalProposalDtos.IocBatchOptionDto;
 import com.example.jobservice.internalproposal.service.InternalProposalService;
 import com.example.jobservice.invitation.client.NotificationClient;
 import com.example.jobservice.job.catalog.CatalogSkill;
@@ -63,6 +64,7 @@ public class JobService {
     private JobEnrolledCandidateRepository enrolledCandidateRepository;
     private InternalProposalService internalProposalService;
     private InternalIocSyncClient internalIocSyncClient;
+    private ComplaintExecutionService complaintExecutionService;
     private NotificationClient notificationClient;
     private boolean privateRequireStaffApproval = false;
 
@@ -79,6 +81,11 @@ public class JobService {
     @Autowired(required = false)
     public void setInternalIocSyncClient(InternalIocSyncClient internalIocSyncClient) {
         this.internalIocSyncClient = internalIocSyncClient;
+    }
+
+    @Autowired(required = false)
+    public void setComplaintExecutionService(ComplaintExecutionService complaintExecutionService) {
+        this.complaintExecutionService = complaintExecutionService;
     }
 
     @Autowired(required = false)
@@ -215,12 +222,16 @@ public class JobService {
             String resolvedBatchId = StringUtils.hasText(request.iocBatchId())
                     ? request.iocBatchId().trim()
                     : (StringUtils.hasText(request.preferredBatch()) ? request.preferredBatch().trim() : null);
+            IocBatchOptionDto batchOpt = resolveBatchOption(resolvedBatchId);
             job.setPreferredBatch(resolvedBatchId);
             job.setIocBatchId(resolvedBatchId);
             job.setIocBatchName(StringUtils.hasText(request.iocBatchName())
                     ? request.iocBatchName().trim()
-                    : resolvedBatchId);
-            job.setDurationWeeks(request.durationWeeks());
+                    : (batchOpt != null && StringUtils.hasText(batchOpt.name()) ? batchOpt.name() : resolvedBatchId));
+            Integer resolvedWeeks = (batchOpt != null && batchOpt.durationWeeks() != null)
+                    ? batchOpt.durationWeeks()
+                    : request.durationWeeks();
+            job.setDurationWeeks(resolvedWeeks);
         } else {
             job.setPreferredBatch(null);
             job.setIocBatchId(null);
@@ -277,6 +288,11 @@ public class JobService {
 
         if (job.getStatus() == JobStatus.CLOSED) {
             throw new ConflictException("Tin đã đóng, không thể chỉnh sửa");
+        }
+
+        if (job.getVisibility() == JobVisibility.PRIVATE && job.getStatus() == JobStatus.APPROVED) {
+            throw new ConflictException(
+                    "JD nội bộ đã được phê duyệt nên không thể chỉnh sửa trực tiếp. Để xử lý thực tập sinh vi phạm, vui lòng gửi đơn khiếu nại tới Cán bộ vận hành.");
         }
 
         validateSalary(request.salaryMin(), request.salaryMax());
@@ -411,6 +427,11 @@ public class JobService {
 
         if (job.getStatus() == JobStatus.CLOSED) {
             throw new ConflictException("Tin đã đóng, không thể chỉnh sửa");
+        }
+
+        if (job.getVisibility() == JobVisibility.PRIVATE && job.getStatus() == JobStatus.APPROVED) {
+            throw new ConflictException(
+                    "JD nội bộ đã được phê duyệt nên không thể chỉnh sửa danh sách kỹ năng.");
         }
 
         jobSkillRepository.deleteByJobId(job.getId());
@@ -1210,6 +1231,10 @@ public class JobService {
         if (job.getStatus() == JobStatus.CLOSED) {
             throw new ConflictException("Tin đã đóng, không thể cập nhật danh sách ứng viên");
         }
+        if (job.getStatus() == JobStatus.APPROVED) {
+            throw new ConflictException(
+                    "JD nội bộ đã được phê duyệt nên không thể tự ý chỉnh sửa danh sách học viên. Vui lòng tạo đơn khiếu nại nếu học viên vi phạm.");
+        }
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
 
@@ -1303,12 +1328,19 @@ public class JobService {
                 : Map.of();
 
         for (UUID uid : targetIds) {
-            JobEnrolledCandidate entity = existingByUser.getOrDefault(uid, new JobEnrolledCandidate());
+            JobEnrolledCandidate existingRow = existingByUser.get(uid);
+            boolean alreadyActiveHere = existingRow != null
+                    && JobEnrolledCandidate.STATUS_ACTIVE.equalsIgnoreCase(existingRow.getStatus());
+            if (!alreadyActiveHere && complaintExecutionService != null) {
+                complaintExecutionService.validateCandidateEligibility(uid, job.getIocBatchId(), job.getId(), null);
+            }
+            JobEnrolledCandidate entity = existingRow != null ? existingRow : new JobEnrolledCandidate();
             entity.setJobId(job.getId());
             entity.setUserId(uid);
             entity.setBatchId(job.getIocBatchId());
             entity.setStatus(JobEnrolledCandidate.STATUS_ACTIVE);
             entity.setRemovedAt(null);
+            entity.setRemovalReason(null);
             if (entity.getEnrolledBy() == null) {
                 entity.setEnrolledBy(actorId);
             }
@@ -1337,6 +1369,14 @@ public class JobService {
         LocalDate end = job.getDurationWeeks() != null && job.getDurationWeeks() > 0
                 ? start.plusWeeks(job.getDurationWeeks())
                 : job.getDeadline();
+        IocBatchOptionDto batchOpt = resolveBatchOption(job.getIocBatchId());
+        if (batchOpt != null && StringUtils.hasText(batchOpt.startDate()) && StringUtils.hasText(batchOpt.endDate())) {
+            try {
+                start = LocalDate.parse(batchOpt.startDate());
+                end = LocalDate.parse(batchOpt.endDate());
+            } catch (Exception ignored) {
+            }
+        }
 
         InternalIocSyncClient.SyncOutcome outcome = internalIocSyncClient.syncPrivateJobEnrollment(
                 new InternalIocSyncClient.PrivateJobIocSyncCommand(
@@ -1421,5 +1461,22 @@ public class JobService {
                 .map(e -> new JobResponse.EnrolledCandidateItem(
                         e.getUserId(), e.getCandidateEmail(), e.getCandidateName(), e.getBatchId(), e.getEnrolledAt()))
                 .toList();
+    }
+
+    private IocBatchOptionDto resolveBatchOption(String batchId) {
+        if (!StringUtils.hasText(batchId) || internalIocSyncClient == null) {
+            return null;
+        }
+        try {
+            List<IocBatchOptionDto> batches = internalIocSyncClient.fetchIocBatches();
+            if (batches == null) return null;
+            for (IocBatchOptionDto b : batches) {
+                if (b != null && batchId.trim().equalsIgnoreCase(b.id())) {
+                    return b;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 }

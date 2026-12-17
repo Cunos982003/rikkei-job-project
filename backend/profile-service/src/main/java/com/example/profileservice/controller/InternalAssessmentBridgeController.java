@@ -172,7 +172,7 @@ public class InternalAssessmentBridgeController {
             return unauthorized();
         }
         String normalized = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
-        List<CandidateSummary> result = jdbcTemplate.query("""
+        List<CandidateSummary> rawRows = jdbcTemplate.query("""
                 SELECT user_id, full_name, email, class_code, visibility
                 FROM candidate_profiles
                 WHERE (? = ''
@@ -180,6 +180,7 @@ public class InternalAssessmentBridgeController {
                     OR LOWER(COALESCE(email, '')) LIKE CONCAT('%', ?, '%')
                     OR LOWER(COALESCE(class_code, '')) LIKE CONCAT('%', ?, '%'))
                 ORDER BY CASE WHEN LOWER(COALESCE(email, '')) LIKE '%@rikkeijobs.loadtest' THEN 1 ELSE 0 END ASC,
+                         CASE WHEN COALESCE(TRIM(class_code), '') <> '' THEN 0 ELSE 1 END ASC,
                          COALESCE(full_name, '') ASC,
                          created_at DESC
                 LIMIT ?
@@ -191,9 +192,20 @@ public class InternalAssessmentBridgeController {
                         rs.getString("class_code"),
                         rs.getString("visibility")
                 ),
-                normalized, normalized, normalized, normalized, SEARCH_LIMIT
+                normalized, normalized, normalized, normalized, SEARCH_LIMIT * 2
         );
-        return ResponseEntity.ok(ApiResponse.success("OK", result));
+        Map<String, CandidateSummary> deduped = new LinkedHashMap<>();
+        for (CandidateSummary row : rawRows) {
+            if (row == null || row.userId() == null) continue;
+            String emailKey = StringUtils.hasText(row.email())
+                    ? "email:" + row.email().trim().toLowerCase(Locale.ROOT)
+                    : "id:" + row.userId();
+            deduped.putIfAbsent(emailKey, row);
+            if (deduped.size() >= SEARCH_LIMIT) {
+                break;
+            }
+        }
+        return ResponseEntity.ok(ApiResponse.success("OK", new ArrayList<>(deduped.values())));
     }
 
     @GetMapping("/internships/user/{userId}/summary")
@@ -346,6 +358,17 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("Đồng bộ thực tập IOC thành công", Map.of("syncedCount", synced)));
     }
 
+    @PostMapping("/internships/unenroll")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> unenrollPrivateJobInternship(
+            @RequestBody InternshipSyncService.UnenrollPrivateJobInternshipCommand command,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        boolean removed = internshipSyncService != null && internshipSyncService.unenrollPrivateJobInternship(command);
+        return ResponseEntity.ok(ApiResponse.success("Đã cập nhật gỡ thực tập IOC", Map.of("removed", removed)));
+    }
+
     @GetMapping("/internships/user/{userId}")
     public ResponseEntity<ApiResponse<List<CandidateInternshipDetailRow>>> getCandidateInternships(
             @PathVariable UUID userId,
@@ -373,6 +396,7 @@ public class InternalAssessmentBridgeController {
                 FROM internships i
                 LEFT JOIN internship_tasks t ON t.internship_id = i.id
                 WHERE i.user_id = ?
+                  AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
                 GROUP BY i.id, i.user_id, i.batch_id, i.batch_name, i.group_name, i.topic_name,
                          i.job_id, i.job_title, i.company_name, i.mentor_id, i.mentor_email,
                          i.start_date, i.end_date, i.final_score
@@ -428,8 +452,9 @@ public class InternalAssessmentBridgeController {
                 SELECT i.user_id, i.batch_id, i.job_id, COUNT(t.id) AS task_count
                 FROM internships i
                 LEFT JOIN internship_tasks t ON t.internship_id = i.id
-                WHERE (? IS NOT NULL AND i.mentor_id = ?)
-                   OR (? <> '' AND LOWER(TRIM(COALESCE(i.mentor_email, ''))) = ?)
+                WHERE COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
+                  AND ((? IS NOT NULL AND i.mentor_id = ?)
+                       OR (? <> '' AND LOWER(TRIM(COALESCE(i.mentor_email, ''))) = ?))
                 GROUP BY i.id, i.user_id, i.batch_id, i.job_id
                 """,
                 mentorId, mentorId, normalizedEmail, normalizedEmail);

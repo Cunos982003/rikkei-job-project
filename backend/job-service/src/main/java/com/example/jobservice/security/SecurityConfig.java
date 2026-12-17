@@ -53,6 +53,8 @@ public class SecurityConfig {
                                                                 "/jobs/internal/match-scores/mark-stale/*",
                                                                 "/api/v1/jobs/internal/*/close",
                                                                 "/jobs/internal/*/close",
+                                                                "/api/v1/jobs/internal/*/execute-complaint-action",
+                                                                "/jobs/internal/*/execute-complaint-action",
                                                                 "/api/v1/jobs/internal/companies/*/lock",
                                                                 "/jobs/internal/companies/*/lock")
                                                 .permitAll()
@@ -65,6 +67,7 @@ public class SecurityConfig {
                                                                 "/api/v1/jobs/internal/mentor/*/enrolled-candidates",
                                                                 "/api/v1/jobs/internal/candidates/*/jds",
                                                                 "/api/v1/jobs/internal/*/skills-detail",
+                                                                "/api/v1/jobs/internal/*/enrollment-context/*",
                                                                 "/internal/job-views/stats",
                                                                 "/api/v1/jobs/internal/job-views/stats")
                                                 .permitAll()
@@ -89,6 +92,10 @@ public class SecurityConfig {
                                                 .requestMatchers(org.springframework.http.HttpMethod.DELETE,
                                                                 "/api/v1/jobs/*/shortlist/*")
                                                 .hasRole("HR")
+                                                .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                                                "/api/v1/jobs/*/enrolled-interns",
+                                                                "/jobs/*/enrolled-interns")
+                                                .hasAnyRole("HR", "MENTOR", "STAFF", "ADMIN")
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
                                                                 "/jobs", "/jobs/**", "/api/v1/jobs", "/api/v1/jobs/**")
                                                 .permitAll()
