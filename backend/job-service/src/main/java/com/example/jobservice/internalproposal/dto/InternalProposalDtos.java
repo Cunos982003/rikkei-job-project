@@ -101,8 +101,43 @@ public final class InternalProposalDtos {
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt,
             List<ProposalCandidateDto> candidates,
-            List<ProposalMessageDto> messages
-    ) {}
+            List<ProposalMessageDto> messages,
+            String createdJobStatus,
+            String createdJobRejectedReason,
+            String createdJobReviewedBy,
+            OffsetDateTime createdJobReviewedAt
+    ) {
+        public ProposalResponse(
+                UUID id,
+                UUID mentorId,
+                String mentorEmail,
+                String mentorName,
+                UUID companyId,
+                String companyName,
+                String title,
+                String position,
+                String iocBatchId,
+                String iocBatchName,
+                String groupName,
+                String topicName,
+                Integer durationWeeks,
+                LocalDate startDate,
+                LocalDate endDate,
+                String message,
+                String hrNote,
+                ProposalStatus status,
+                UUID createdJobId,
+                OffsetDateTime createdAt,
+                OffsetDateTime updatedAt,
+                List<ProposalCandidateDto> candidates,
+                List<ProposalMessageDto> messages
+        ) {
+            this(id, mentorId, mentorEmail, mentorName, companyId, companyName, title, position,
+                    iocBatchId, iocBatchName, groupName, topicName, durationWeeks, startDate, endDate,
+                    message, hrNote, status, createdJobId, createdAt, updatedAt, candidates, messages,
+                    null, null, null, null);
+        }
+    }
 
     public record MentorLookupDto(
             UUID id,

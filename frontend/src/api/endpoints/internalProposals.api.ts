@@ -61,6 +61,10 @@ export interface ProposalResponse {
   hrNote?: string | null;
   status: ProposalStatus;
   createdJobId?: string | null;
+  createdJobStatus?: string | null;
+  createdJobRejectedReason?: string | null;
+  createdJobReviewedBy?: string | null;
+  createdJobReviewedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   candidates: ProposalCandidateDto[];

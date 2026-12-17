@@ -238,6 +238,11 @@ public class InternalProposalService {
         return mapProposalList(list);
     }
 
+    private static final String DIRECT_PENDING_MESSAGE =
+            "HR đã khởi tạo JD Nội bộ trực tiếp và gửi Cán bộ vận hành (Staff) chờ phê duyệt.";
+    private static final String DIRECT_APPROVED_MESSAGE =
+            "JD Nội bộ đã được Cán bộ vận hành (Staff) phê duyệt và kích hoạt ghi danh học viên vào đợt IOC.";
+
     @Transactional(readOnly = true)
     public ProposalResponse getProposalDetail(UUID proposalId, UserPrincipal principal) {
         InternalInternshipProposal proposal = proposalRepository.findById(proposalId)
@@ -248,7 +253,13 @@ public class InternalProposalService {
                 .orElse("Doanh nghiệp");
         List<InternalInternshipProposalCandidate> candidates = candidateRepository.findByProposalId(proposal.getId());
         List<InternalInternshipProposalMessage> messages = messageRepository.findByProposalIdOrderByCreatedAtAsc(proposal.getId());
-        return toResponse(proposal, companyName, candidates, messages);
+        Job linkedJob = (proposal.getCreatedJobId() != null && jobRepository != null)
+                ? jobRepository.findById(proposal.getCreatedJobId()).orElse(null)
+                : null;
+        List<JobEnrolledCandidate> liveEnrolled = (proposal.getCreatedJobId() != null && enrolledCandidateRepository != null)
+                ? enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(proposal.getCreatedJobId())
+                : List.of();
+        return toResponse(proposal, companyName, candidates, messages, linkedJob, liveEnrolled);
     }
 
     public ProposalResponse getOrCreateProposalByJobId(UUID jobId, UserPrincipal principal) {
@@ -297,7 +308,10 @@ public class InternalProposalService {
                 .orElse("Doanh nghiệp");
         List<InternalInternshipProposalCandidate> candidates = candidateRepository.findByProposalId(proposal.getId());
         List<InternalInternshipProposalMessage> messages = messageRepository.findByProposalIdOrderByCreatedAtAsc(proposal.getId());
-        return toResponse(proposal, companyName, candidates, messages);
+        List<JobEnrolledCandidate> liveEnrolled = enrolledCandidateRepository != null
+                ? enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(job.getId())
+                : List.of();
+        return toResponse(proposal, companyName, candidates, messages, job, liveEnrolled);
     }
 
     public ProposalResponse postMessageByJobId(UUID jobId, UserPrincipal principal, ProposalMessageRequest request) {
@@ -422,6 +436,9 @@ public class InternalProposalService {
         proposal.setCreatedJobId(createdJobId);
         proposal.setReviewedBy(hrUserId);
         proposal.setReviewedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        if (DIRECT_PENDING_MESSAGE.equals(proposal.getMessage())) {
+            proposal.setMessage(DIRECT_APPROVED_MESSAGE);
+        }
         proposalRepository.save(proposal);
     }
 
@@ -652,12 +669,27 @@ public class InternalProposalService {
                 .findByProposalIdIn(proposalIds).stream()
                 .collect(Collectors.groupingBy(InternalInternshipProposalCandidate::getProposalId));
 
+        Set<UUID> linkedJobIds = list.stream()
+                .map(InternalInternshipProposal::getCreatedJobId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, Job> jobsById = (!linkedJobIds.isEmpty() && jobRepository != null)
+                ? jobRepository.findAllById(linkedJobIds).stream()
+                        .collect(Collectors.toMap(Job::getId, j -> j, (a, b) -> a))
+                : Map.of();
+        Map<UUID, List<JobEnrolledCandidate>> liveEnrolledByJob = (!linkedJobIds.isEmpty() && enrolledCandidateRepository != null)
+                ? enrolledCandidateRepository.findByJobIdInOrderByEnrolledAtAsc(linkedJobIds).stream()
+                        .collect(Collectors.groupingBy(JobEnrolledCandidate::getJobId))
+                : Map.of();
+
         return list.stream()
                 .map(p -> toResponse(
                         p,
                         companyNames.getOrDefault(p.getCompanyId(), "Doanh nghiệp"),
                         candidatesByProposal.getOrDefault(p.getId(), List.of()),
-                        messageRepository.findByProposalIdOrderByCreatedAtAsc(p.getId())
+                        messageRepository.findByProposalIdOrderByCreatedAtAsc(p.getId()),
+                        p.getCreatedJobId() != null ? jobsById.get(p.getCreatedJobId()) : null,
+                        p.getCreatedJobId() != null ? liveEnrolledByJob.getOrDefault(p.getCreatedJobId(), List.of()) : List.of()
                 ))
                 .toList();
     }
@@ -667,6 +699,66 @@ public class InternalProposalService {
             String companyName,
             List<InternalInternshipProposalCandidate> candidates,
             List<InternalInternshipProposalMessage> messages) {
+        return toResponse(p, companyName, candidates, messages, null, List.of());
+    }
+
+    private ProposalResponse toResponse(
+            InternalInternshipProposal p,
+            String companyName,
+            List<InternalInternshipProposalCandidate> candidates,
+            List<InternalInternshipProposalMessage> messages,
+            Job linkedJob,
+            List<JobEnrolledCandidate> liveEnrolledRows) {
+        // Nếu đã có JD nội bộ và bảng job_enrolled_candidates có dữ liệu, luôn hiển thị danh sách học viên ACTIVE thực tế mới nhất
+        List<ProposalCandidateDto> effectiveCandidates;
+        if (p.getCreatedJobId() != null && liveEnrolledRows != null && !liveEnrolledRows.isEmpty()) {
+            Map<UUID, InternalInternshipProposalCandidate> snapshotByUser = candidates.stream()
+                    .collect(Collectors.toMap(InternalInternshipProposalCandidate::getUserId, c -> c, (a, b) -> a));
+            effectiveCandidates = liveEnrolledRows.stream()
+                    .filter(row -> JobEnrolledCandidate.STATUS_ACTIVE.equalsIgnoreCase(row.getStatus()))
+                    .map(row -> {
+                        InternalInternshipProposalCandidate snap = snapshotByUser.get(row.getUserId());
+                        String email = StringUtils.hasText(row.getCandidateEmail())
+                                ? row.getCandidateEmail()
+                                : (snap != null ? snap.getCandidateEmail() : null);
+                        String name = StringUtils.hasText(row.getCandidateName())
+                                ? row.getCandidateName()
+                                : (snap != null ? snap.getCandidateName() : null);
+                        return new ProposalCandidateDto(
+                                row.getUserId(),
+                                email,
+                                name,
+                                snap != null ? snap.getNote() : null);
+                    })
+                    .toList();
+        } else {
+            effectiveCandidates = candidates.stream()
+                    .map(c -> new ProposalCandidateDto(c.getUserId(), c.getCandidateEmail(), c.getCandidateName(), c.getNote()))
+                    .toList();
+        }
+
+        String effectiveMessage = p.getMessage();
+        String jobStatus = linkedJob != null && linkedJob.getStatus() != null ? linkedJob.getStatus().name() : null;
+        if (linkedJob != null && linkedJob.getStatus() != null && DIRECT_PENDING_MESSAGE.equals(effectiveMessage)) {
+            effectiveMessage = switch (linkedJob.getStatus()) {
+                case APPROVED -> DIRECT_APPROVED_MESSAGE;
+                case REJECTED -> "JD Nội bộ đã bị Cán bộ vận hành (Staff) trả lại để chỉnh sửa.";
+                case CLOSED -> "JD Nội bộ đã được đóng.";
+                default -> effectiveMessage;
+            };
+        }
+
+        String effectiveTitle = linkedJob != null && StringUtils.hasText(linkedJob.getTitle())
+                ? linkedJob.getTitle() : p.getTitle();
+        String effectivePosition = linkedJob != null && StringUtils.hasText(linkedJob.getPosition())
+                ? linkedJob.getPosition() : p.getPosition();
+        String effectiveBatchId = linkedJob != null && StringUtils.hasText(linkedJob.getIocBatchId())
+                ? linkedJob.getIocBatchId() : p.getIocBatchId();
+        String effectiveBatchName = linkedJob != null && StringUtils.hasText(linkedJob.getIocBatchName())
+                ? linkedJob.getIocBatchName() : p.getIocBatchName();
+        Integer effectiveWeeks = linkedJob != null && linkedJob.getDurationWeeks() != null
+                ? linkedJob.getDurationWeeks() : p.getDurationWeeks();
+
         return new ProposalResponse(
                 p.getId(),
                 p.getMentorId(),
@@ -674,27 +766,29 @@ public class InternalProposalService {
                 p.getMentorName(),
                 p.getCompanyId(),
                 companyName,
-                p.getTitle(),
-                p.getPosition(),
-                p.getIocBatchId(),
-                p.getIocBatchName(),
+                effectiveTitle,
+                effectivePosition,
+                effectiveBatchId,
+                effectiveBatchName,
                 p.getGroupName(),
                 p.getTopicName(),
-                p.getDurationWeeks(),
+                effectiveWeeks,
                 p.getStartDate(),
                 p.getEndDate(),
-                p.getMessage(),
+                effectiveMessage,
                 p.getHrNote(),
                 p.getStatus(),
                 p.getCreatedJobId(),
                 p.getCreatedAt(),
                 p.getUpdatedAt(),
-                candidates.stream()
-                        .map(c -> new ProposalCandidateDto(c.getUserId(), c.getCandidateEmail(), c.getCandidateName(), c.getNote()))
-                        .toList(),
+                effectiveCandidates,
                 messages.stream()
                         .map(m -> new ProposalMessageDto(m.getId(), m.getSenderId(), m.getSenderRole(), m.getSenderName(), m.getContent(), m.getCreatedAt()))
-                        .toList()
+                        .toList(),
+                jobStatus,
+                linkedJob != null ? linkedJob.getRejectedReason() : null,
+                linkedJob != null ? linkedJob.getReviewedBy() : null,
+                linkedJob != null ? linkedJob.getReviewedAt() : null
         );
     }
 
