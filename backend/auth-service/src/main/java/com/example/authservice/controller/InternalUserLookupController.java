@@ -29,6 +29,7 @@ import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
 import com.example.authservice.security.JwtTokenProvider;
+import com.example.authservice.service.UserAccountAdminService;
 
 @RestController
 @RequestMapping("/api/v1/auth/internal")
@@ -37,6 +38,7 @@ public class InternalUserLookupController {
 
     private final UserRepository userRepository;
     private JwtTokenProvider jwtTokenProvider;
+    private UserAccountAdminService userAccountAdminService;
 
     public InternalUserLookupController(UserRepository userRepository) {
         this.userRepository = userRepository;
@@ -45,6 +47,11 @@ public class InternalUserLookupController {
     @Autowired(required = false)
     public void setJwtTokenProvider(JwtTokenProvider jwtTokenProvider) {
         this.jwtTokenProvider = jwtTokenProvider;
+    }
+
+    @Autowired(required = false)
+    public void setUserAccountAdminService(UserAccountAdminService userAccountAdminService) {
+        this.userAccountAdminService = userAccountAdminService;
     }
 
     @GetMapping("/users/stats")
@@ -277,6 +284,36 @@ public class InternalUserLookupController {
         List<UUID> userIds = userRepository.findUserIdsByRoles(roles);
         List<String> userIdStrings = userIds.stream().map(UUID::toString).toList();
         return ResponseEntity.ok(ApiResponse.ok("OK", userIdStrings));
+    }
+
+    @PostMapping("/users/{id}/lock")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> lockUserInternal(
+            @PathVariable UUID id,
+            @RequestBody(required = false) Map<String, String> body) {
+        String reason = body != null && body.get("reason") != null && !body.get("reason").isBlank()
+                ? body.get("reason").trim()
+                : "Khóa tài khoản do vi phạm";
+        UUID actorId = null;
+        if (body != null && body.get("actorId") != null && !body.get("actorId").isBlank()) {
+            try {
+                actorId = UUID.fromString(body.get("actorId").trim());
+            } catch (IllegalArgumentException ignored) {
+                actorId = null;
+            }
+        }
+        if (userAccountAdminService != null) {
+            userAccountAdminService.lockUser(id, reason, actorId);
+        } else {
+            User user = userRepository.findById(id)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
+            user.setStatus(UserStatus.LOCKED);
+            user.setLockedReason(reason);
+            user.setLockedAt(Instant.now());
+            user.setLockedUntil(Instant.parse("9999-12-31T23:59:59Z"));
+            user.setUpdatedAt(Instant.now());
+            userRepository.save(user);
+        }
+        return ResponseEntity.ok(ApiResponse.ok("Đã khóa tài khoản vi phạm", Map.of("userId", id.toString(), "status", UserStatus.LOCKED.name())));
     }
 
     @GetMapping("/active-users-by-roles")
