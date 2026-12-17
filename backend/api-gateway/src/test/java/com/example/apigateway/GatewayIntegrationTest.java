@@ -179,6 +179,28 @@ class GatewayIntegrationTest {
     }
 
     @Test
+    void rateLimitsDistinctClientsBehindTrustedProxyByForwardedIp() throws Exception {
+        HttpRequest req1 = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/jobs"))
+                .header("X-Forwarded-For", "203.0.113.10")
+                .GET().build();
+        HttpRequest req2 = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/jobs"))
+                .header("X-Forwarded-For", "203.0.113.11")
+                .GET().build();
+
+        assertThat(CLIENT.send(req1, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+        assertThat(CLIENT.send(req2, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+
+        ArgumentCaptor<List<String>> keys = ArgumentCaptor.captor();
+        verify(redis, times(2)).execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                keys.capture(), anyString());
+        String key1 = keys.getAllValues().get(0).get(0);
+        String key2 = keys.getAllValues().get(1).get(0);
+        assertThat(key1).startsWith("gateway:rate:ip:");
+        assertThat(key2).startsWith("gateway:rate:ip:");
+        assertThat(key1).isNotEqualTo(key2);
+    }
+
+    @Test
     void blocksUnsafeInternshipImportOnBothProfileRoutes() throws Exception {
         String token = token(Instant.now().plusSeconds(60));
         assertThat(send("GET", "/api/v1/profiles/me/internships", token).statusCode()).isEqualTo(403);
