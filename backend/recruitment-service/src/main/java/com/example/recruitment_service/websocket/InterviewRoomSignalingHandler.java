@@ -484,34 +484,14 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
     }
 
     private void handleMediaState(RoomState room, ParticipantSession sender, Map<String, Object> payload) {
-        boolean rejectedScreenShare = false;
-        synchronized (room) {
-            if (payload.containsKey("micOn")) {
-                sender.micOn = Boolean.TRUE.equals(payload.get("micOn"));
-            }
-            if (payload.containsKey("camOn")) {
-                sender.camOn = Boolean.TRUE.equals(payload.get("camOn"));
-            }
-            if (payload.containsKey("screenSharing")) {
-                boolean wantsScreenShare = Boolean.TRUE.equals(payload.get("screenSharing"));
-                if (wantsScreenShare) {
-                    boolean anotherSharing = room.admittedParticipants.values().stream()
-                            .anyMatch(p -> !p.peerId.equals(sender.peerId) && p.screenSharing);
-                    if (anotherSharing) {
-                        sender.screenSharing = false;
-                        rejectedScreenShare = true;
-                    } else {
-                        sender.screenSharing = true;
-                    }
-                } else {
-                    sender.screenSharing = false;
-                }
-            }
+        if (payload.containsKey("micOn")) {
+            sender.micOn = Boolean.TRUE.equals(payload.get("micOn"));
         }
-        if (rejectedScreenShare) {
-            sendToSession(sender.session, Map.of(
-                    "type", "SCREEN_SHARE_REJECTED",
-                    "message", "Đang có người khác chia sẻ màn hình. Chỉ một người có thể chia sẻ cùng lúc."));
+        if (payload.containsKey("camOn")) {
+            sender.camOn = Boolean.TRUE.equals(payload.get("camOn"));
+        }
+        if (payload.containsKey("screenSharing")) {
+            sender.screenSharing = Boolean.TRUE.equals(payload.get("screenSharing"));
         }
         if (room.isAdmitted(sender.peerId)) {
             broadcastToAdmittedExcluding(room, sender.peerId, Map.of(

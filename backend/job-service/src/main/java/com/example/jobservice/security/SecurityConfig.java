@@ -53,7 +53,10 @@ public class SecurityConfig {
                                                                 "/jobs/internal/match-scores/mark-stale/*",
                                                                 "/api/v1/jobs/internal/*/close",
                                                                 "/jobs/internal/*/close",
-                                                                "/api/v1/jobs/internal/*/execute-complaint-action")
+                                                                "/api/v1/jobs/internal/*/execute-complaint-action",
+                                                                "/jobs/internal/*/execute-complaint-action",
+                                                                "/api/v1/jobs/internal/companies/*/lock",
+                                                                "/jobs/internal/companies/*/lock")
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
                                                                 "/api/v1/jobs/internal/*/match/*",

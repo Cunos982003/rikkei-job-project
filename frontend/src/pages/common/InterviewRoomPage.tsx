@@ -392,17 +392,18 @@ export function InterviewRoomPage() {
 
   useEffect(() => {
     if (room.roomPhase !== "ended") return;
-    void queryClient.invalidateQueries({ queryKey: ["interview-room-access", scheduleId] });
     void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+    void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
     if (access?.recruitmentId) {
       void queryClient.invalidateQueries({ queryKey: ["recruitment", access.recruitmentId] });
     }
-  }, [access?.recruitmentId, queryClient, room.roomPhase, scheduleId]);
-
-  const anotherPeerSharing = useMemo(
-    () => room.remotePeers.some((p) => p.info.screenSharing),
-    [room.remotePeers]
-  );
+    if (access && !isHost) {
+      const timer = window.setTimeout(() => {
+        closeMeetRoomOrNavigate(backPath, navigate);
+      }, 1000);
+      return () => window.clearTimeout(timer);
+    }
+  }, [access, backPath, isHost, navigate, queryClient, room.roomPhase]);
 
   const spotlightPeer = useMemo(() => {
     if (pinnedPeerId === "self") return { type: "self" as const };
@@ -455,7 +456,7 @@ export function InterviewRoomPage() {
           <p className="mt-2 text-sm text-white/65">{errMsg}</p>
           <button
             type="button"
-            onClick={() => navigate("/")}
+            onClick={() => closeMeetRoomOrNavigate("/", navigate)}
             className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#f05123] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#d9451b]"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -1334,19 +1335,11 @@ export function InterviewRoomPage() {
 
         <button
           type="button"
-          disabled={!room.screenSharing && anotherPeerSharing}
-          title={
-            !room.screenSharing && anotherPeerSharing
-              ? "Đang có người khác chia sẻ màn hình"
-              : undefined
-          }
           onClick={() => void room.toggleScreenShare()}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-medium transition ${
             room.screenSharing
               ? "bg-emerald-600 text-white hover:bg-emerald-500"
-              : anotherPeerSharing
-                ? "cursor-not-allowed bg-white/5 text-white/40"
-                : "bg-white/10 text-white hover:bg-white/15"
+              : "bg-white/10 text-white hover:bg-white/15"
           }`}
         >
           {room.screenSharing ? <MonitorOff className="h-4 w-4" /> : <MonitorUp className="h-4 w-4" />}

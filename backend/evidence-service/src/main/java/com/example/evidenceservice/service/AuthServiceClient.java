@@ -9,7 +9,9 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -104,6 +106,30 @@ public class AuthServiceClient {
             log.warn("Không thể lấy danh sách Staff/Admin từ auth-service: {}", ex.getMessage());
         }
         return listAdminIds();
+    }
+
+    public boolean lockViolatingUser(UUID userId, String reason, UUID actorId) {
+        if (userId == null) return false;
+        try {
+            Map<String, String> body = new LinkedHashMap<>();
+            body.put("reason", reason != null && !reason.isBlank() ? reason.trim() : "Khóa tài khoản do vi phạm");
+            if (actorId != null) {
+                body.put("actorId", actorId.toString());
+            }
+            var spec = restClient.post()
+                    .uri("/api/v1/auth/internal/users/{id}/lock", userId)
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (!internalServiceToken.isBlank()) {
+                spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            spec.body(body)
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (Exception ex) {
+            log.warn("Không thể tự động khóa tài khoản vi phạm userId={}: {}", userId, ex.getMessage());
+            return false;
+        }
     }
 
     private RestClient.RequestHeadersSpec<?> withInternalToken(RestClient.RequestHeadersSpec<?> spec) {

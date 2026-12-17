@@ -2,12 +2,15 @@ package com.example.jobservice.job.controller;
 
 import com.example.jobservice.common.ApiResponse;
 import com.example.jobservice.common.PageResult;
+import com.example.jobservice.company.dto.CompanyResponse;
+import com.example.jobservice.company.service.CompanyService;
 import com.example.jobservice.job.dto.*;
 import com.example.jobservice.job.service.JobService;
 import com.example.jobservice.security.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -27,6 +30,12 @@ public class JobController {
 
     private final JobService jobService;
     private final String internalServiceToken;
+    private CompanyService companyService;
+
+    @Autowired(required = false)
+    public void setCompanyService(CompanyService companyService) {
+        this.companyService = companyService;
+    }
 
     public JobController(
             JobService jobService,
@@ -107,6 +116,41 @@ public class JobController {
         String reason = body != null ? body.get("reason") : null;
         JobResponse response = jobService.forceCloseJobByViolation(id, reason);
         return ResponseEntity.ok(ApiResponse.success("Đã đóng tin tuyển dụng vi phạm", response));
+    }
+
+    @PostMapping({ "/api/v1/jobs/internal/companies/{id}/lock", "/jobs/internal/companies/{id}/lock" })
+    @Operation(summary = "Khóa doanh nghiệp nội bộ (Internal)", description = "Dùng cho evidence-service khóa doanh nghiệp vi phạm khi Admin xác nhận xử lý.")
+    public ResponseEntity<ApiResponse<CompanyResponse>> lockCompanyInternal(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken,
+            @RequestBody(required = false) Map<String, String> body) {
+        boolean validToken = !internalServiceToken.isBlank()
+                && requestToken != null
+                && MessageDigest.isEqual(
+                        internalServiceToken.getBytes(StandardCharsets.UTF_8),
+                        requestToken.getBytes(StandardCharsets.UTF_8));
+        if (!validToken) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Token dịch vụ nội bộ không hợp lệ", (CompanyResponse) null));
+        }
+        if (companyService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ApiResponse.error(HttpStatus.SERVICE_UNAVAILABLE, "CompanyService chưa sẵn sàng", (CompanyResponse) null));
+        }
+        String reason = body != null && body.get("reason") != null && !body.get("reason").isBlank()
+                ? body.get("reason").trim()
+                : "Khóa doanh nghiệp do vi phạm";
+        UUID actorId = null;
+        if (body != null && body.get("actorId") != null && !body.get("actorId").isBlank()) {
+            try {
+                actorId = UUID.fromString(body.get("actorId").trim());
+            } catch (IllegalArgumentException ignored) {
+                actorId = null;
+            }
+        }
+        UserPrincipal actor = new UserPrincipal(actorId, null, "ADMIN", "ADMIN", null, false, null);
+        CompanyResponse response = companyService.lockCompany(id, reason, actor);
+        return ResponseEntity.ok(ApiResponse.success("Đã khóa doanh nghiệp vi phạm", response));
     }
 
     @GetMapping({ "/api/v1/companies/me/jobs", "/companies/me/jobs", "/api/v1/hr/jobs", "/hr/jobs" })
