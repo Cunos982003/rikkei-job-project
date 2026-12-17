@@ -51,6 +51,14 @@ public class InternalIocSyncClient {
             List<String> warnings
     ) {}
 
+    public record ActiveInternshipMatch(
+            UUID userId,
+            UUID jobId,
+            String jobTitle,
+            String batchId,
+            String source
+    ) {}
+
     private final RestClient recruitmentClient;
     private final RestClient profileClient;
     private final ObjectMapper objectMapper;
@@ -284,6 +292,55 @@ public class InternalIocSyncClient {
                 new IocBatchOptionDto("IOC-2026-B1", "Đợt thực tập IOC Mùa Thu 2026", "IN_PROGRESS", "2026-09-15", "2026-12-07", 12),
                 new IocBatchOptionDto("IOC-2026-B2", "Đợt thực tập IOC Mùa Đông 2026", "OPEN", "2026-12-15", "2027-03-08", 12)
         );
+    }
+
+    public Map<UUID, ActiveInternshipMatch> findActiveInternships(Collection<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> distinctIds = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinctIds.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            var spec = recruitmentClient.post()
+                    .uri("/api/v1/recruitments/internal/candidates/active-internships/check")
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (StringUtils.hasText(internalServiceToken)) {
+                spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            String raw = spec.body(Map.of("userIds", distinctIds))
+                    .retrieve()
+                    .body(String.class);
+            if (!StringUtils.hasText(raw)) {
+                return Map.of();
+            }
+            JsonNode root = objectMapper.readTree(raw);
+            JsonNode data = root.has("data") ? root.get("data") : root;
+            if (data == null || !data.isArray()) {
+                return Map.of();
+            }
+            Map<UUID, ActiveInternshipMatch> result = new LinkedHashMap<>();
+            for (JsonNode n : data) {
+                String uidStr = text(n, "userId");
+                if (!StringUtils.hasText(uidStr)) {
+                    continue;
+                }
+                UUID uid = UUID.fromString(uidStr);
+                String jobIdStr = text(n, "jobId");
+                UUID jobId = StringUtils.hasText(jobIdStr) ? UUID.fromString(jobIdStr) : null;
+                result.put(uid, new ActiveInternshipMatch(
+                        uid,
+                        jobId,
+                        text(n, "jobTitle"),
+                        text(n, "batchId"),
+                        text(n, "source")));
+            }
+            return result;
+        } catch (Exception ex) {
+            log.warn("Không thể kiểm tra danh sách thực tập đang hoạt động từ recruitment-service: {}", ex.getMessage());
+            return Map.of();
+        }
     }
 
     private static String text(JsonNode node, String field) {

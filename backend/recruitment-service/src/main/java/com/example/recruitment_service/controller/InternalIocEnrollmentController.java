@@ -1,6 +1,8 @@
 package com.example.recruitment_service.controller;
 
 import com.example.recruitment_service.dto.ApiResponse;
+import com.example.recruitment_service.service.CandidateInternshipEligibilityService;
+import com.example.recruitment_service.service.CandidateInternshipEligibilityService.ActiveInternshipInfo;
 import com.example.recruitment_service.service.InternshipBatchService;
 import com.example.recruitment_service.service.InternshipPlacementService;
 import com.example.recruitment_service.service.InternshipPlacementService.InternalIocEnrollRequest;
@@ -27,6 +29,7 @@ public class InternalIocEnrollmentController {
     private final InternshipPlacementService placementService;
     private final String internalServiceToken;
     private InternshipBatchService batchService;
+    private CandidateInternshipEligibilityService eligibilityService;
 
     public InternalIocEnrollmentController(
             InternshipPlacementService placementService,
@@ -38,6 +41,11 @@ public class InternalIocEnrollmentController {
     @Autowired(required = false)
     public void setBatchService(InternshipBatchService batchService) {
         this.batchService = batchService;
+    }
+
+    @Autowired(required = false)
+    public void setEligibilityService(CandidateInternshipEligibilityService eligibilityService) {
+        this.eligibilityService = eligibilityService;
     }
 
     @PostMapping("/ioc-enroll")
@@ -87,6 +95,37 @@ public class InternalIocEnrollmentController {
             return ResponseEntity.ok(ApiResponse.success("OK", batchService.listBatches(includeClosed)));
         }
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getAvailableBatches()));
+    }
+
+    @GetMapping("/candidates/{userId}/active-internship")
+    public ResponseEntity<ApiResponse<?>> getCandidateActiveInternship(
+            @PathVariable UUID userId,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        ActiveInternshipInfo info = eligibilityService != null
+                ? eligibilityService.getActiveInternship(userId).orElse(ActiveInternshipInfo.none(userId))
+                : ActiveInternshipInfo.none(userId);
+        return ResponseEntity.ok(ApiResponse.success("OK", info));
+    }
+
+    public record ActiveInternshipBatchCheckRequest(List<UUID> userIds) {}
+
+    @PostMapping("/candidates/active-internships/check")
+    public ResponseEntity<ApiResponse<?>> checkCandidatesActiveInternships(
+            @RequestBody ActiveInternshipBatchCheckRequest request,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        List<UUID> ids = request != null && request.userIds() != null ? request.userIds() : List.of();
+        List<ActiveInternshipInfo> active = eligibilityService != null
+                ? eligibilityService.findActiveInternships(ids)
+                : List.of();
+        return ResponseEntity.ok(ApiResponse.success("OK", active));
     }
 
     private boolean isAuthorized(String requestToken) {

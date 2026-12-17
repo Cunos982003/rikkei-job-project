@@ -2,6 +2,8 @@ package com.example.recruitment_service.controller;
 
 import com.example.recruitment_service.dto.ApiResponse;
 import com.example.recruitment_service.security.UserPrincipal;
+import com.example.recruitment_service.service.CandidateInternshipEligibilityService;
+import com.example.recruitment_service.service.CandidateInternshipEligibilityService.ActiveInternshipInfo;
 import com.example.recruitment_service.service.InternshipBatchService;
 import com.example.recruitment_service.service.InternshipBatchService.CreateBatchRequest;
 import com.example.recruitment_service.service.InternshipBatchService.InternshipBatchDto;
@@ -28,6 +30,7 @@ public class InternshipPlacementController {
 
     private final InternshipPlacementService placementService;
     private InternshipBatchService batchService;
+    private CandidateInternshipEligibilityService eligibilityService;
 
     public InternshipPlacementController(InternshipPlacementService placementService) {
         this.placementService = placementService;
@@ -36,6 +39,11 @@ public class InternshipPlacementController {
     @Autowired(required = false)
     public void setBatchService(InternshipBatchService batchService) {
         this.batchService = batchService;
+    }
+
+    @Autowired(required = false)
+    public void setEligibilityService(CandidateInternshipEligibilityService eligibilityService) {
+        this.eligibilityService = eligibilityService;
     }
 
     @GetMapping("/staff/internship-batches")
@@ -111,6 +119,16 @@ public class InternshipPlacementController {
                 placementService.cancelPlacement(id, actorId)));
     }
 
+    @PostMapping("/staff/internship-placements/{id}/complete")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    public ResponseEntity<ApiResponse<PlacementResponse>> completePlacement(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        UUID actorId = actor != null ? actor.id() : null;
+        return ResponseEntity.ok(ApiResponse.success("Đã đánh dấu hoàn thành thực tập",
+                placementService.completePlacement(id, actorId)));
+    }
+
     @GetMapping("/companies/me/interns")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<List<CompanyInternDto>>> getCompanyInterns(
@@ -126,5 +144,29 @@ public class InternshipPlacementController {
             @AuthenticationPrincipal UserPrincipal actor) {
         UUID companyId = actor != null ? actor.companyId() : null;
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInternDetail(companyId, userId)));
+    }
+
+    @GetMapping("/me/active-internship")
+    @PreAuthorize("hasRole('CANDIDATE')")
+    public ResponseEntity<ApiResponse<ActiveInternshipInfo>> getMyActiveInternship(
+            @AuthenticationPrincipal UserPrincipal actor) {
+        UUID userId = actor != null ? actor.id() : null;
+        ActiveInternshipInfo info = eligibilityService != null && userId != null
+                ? eligibilityService.getActiveInternship(userId).orElse(ActiveInternshipInfo.none(userId))
+                : ActiveInternshipInfo.none(userId);
+        return ResponseEntity.ok(ApiResponse.success("OK", info));
+    }
+
+    public record CheckCandidatesActiveInternshipRequest(List<UUID> userIds) {}
+
+    @PostMapping("/recruitments/candidates/active-internships/check")
+    @PreAuthorize("hasAnyRole('HR', 'STAFF', 'MENTOR', 'ADMIN')")
+    public ResponseEntity<ApiResponse<List<ActiveInternshipInfo>>> checkCandidatesActiveInternships(
+            @RequestBody CheckCandidatesActiveInternshipRequest request) {
+        List<UUID> userIds = request != null && request.userIds() != null ? request.userIds() : List.of();
+        List<ActiveInternshipInfo> active = eligibilityService != null
+                ? eligibilityService.findActiveInternships(userIds)
+                : List.of();
+        return ResponseEntity.ok(ApiResponse.success("OK", active));
     }
 }

@@ -28,6 +28,7 @@ import {
 } from "../../api/endpoints/internalProposals.api";
 import { calcInclusiveWeeks } from "../../api/endpoints/internComplaints.api";
 import { evaluationApi } from "../../api/endpoints/evaluation.api";
+import { internshipsApi, type ActiveInternshipInfo } from "../../api/endpoints/internships.api";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
@@ -185,6 +186,29 @@ export function MentorInternalProposalsPage() {
       )
       .slice(0, 30);
   }, [assignedCandidates, eligibilityList, candKeyword]);
+
+  const candidateOptionIds = useMemo(
+    () => candidateOptions.map((c) => c.userId).filter(Boolean),
+    [candidateOptions]
+  );
+
+  const { data: activeInternshipsRes = [] } = useQuery({
+    queryKey: ["mentor-candidate-active-internships", candidateOptionIds],
+    queryFn: async () =>
+      (await internshipsApi.checkCandidatesActiveInternships(candidateOptionIds).catch(() => null))?.data ?? [],
+    enabled: isCreateOpen && candidateOptionIds.length > 0,
+    staleTime: 30 * 1000,
+  });
+
+  const activeInternshipByUser = useMemo(() => {
+    const map = new Map<string, ActiveInternshipInfo>();
+    for (const item of activeInternshipsRes) {
+      if (item?.userId && item.hasActiveInternship) {
+        map.set(item.userId, item);
+      }
+    }
+    return map;
+  }, [activeInternshipsRes]);
 
   const effectiveSelectedCandidates = useMemo(() => {
     if (selectedCandidates.length > 0 || !initialCandidateId) return selectedCandidates;
@@ -587,6 +611,7 @@ export function MentorInternalProposalsPage() {
                 candidateOptions.map((c) => {
                   const checked = effectiveSelectedCandidates.some((x) => x.userId === c.userId);
                   const disabled = !c.eligible && !checked;
+                  const activeInternship = activeInternshipByUser.get(c.userId);
                   return (
                     <label
                       key={c.userId}
@@ -594,7 +619,12 @@ export function MentorInternalProposalsPage() {
                         "flex items-center justify-between px-3 py-2 text-xs gap-2",
                         disabled ? "bg-slate-50/80 opacity-65 cursor-not-allowed" : "hover:bg-slate-50 cursor-pointer"
                       )}
-                      title={c.ineligibleReason || undefined}
+                      title={
+                        c.ineligibleReason ||
+                        (activeInternship
+                          ? `Đang có vị trí thực tập (${activeInternship.jobTitle || activeInternship.batchId || "hiện tại"})`
+                          : undefined)
+                      }
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <input
@@ -613,13 +643,22 @@ export function MentorInternalProposalsPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {!c.eligible && (
-                          <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">
-                            {c.globalRevoked
-                              ? "Thu hồi quyền"
-                              : c.batchSuspended
-                                ? "Đình chỉ đợt"
-                                : "Đang thực tập"}
+                        {(!c.eligible || activeInternship) && (
+                          <span
+                            className={cn(
+                              "px-2 py-0.5 rounded border text-[10px] font-semibold",
+                              !c.eligible
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-amber-50 text-amber-700 border-amber-200"
+                            )}
+                          >
+                            {!c.eligible
+                              ? c.globalRevoked
+                                ? "Thu hồi quyền"
+                                : c.batchSuspended
+                                  ? "Đình chỉ đợt"
+                                  : "Đang thực tập"
+                              : "Đang thực tập"}
                           </span>
                         )}
                         {c.classCode && (

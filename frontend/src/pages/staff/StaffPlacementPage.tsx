@@ -182,6 +182,19 @@ export default function StaffPlacementPage() {
     },
   });
 
+  const completeMutation = useMutation({
+    mutationFn: (placementId: string) => internshipsApi.completePlacement(placementId),
+    onSuccess: (res) => {
+      toast.success(res.message || "Đã đánh dấu hoàn thành thực tập");
+      queryClient.invalidateQueries({ queryKey: ["staff", "placements"] });
+      queryClient.invalidateQueries({ queryKey: ["staff", "placements", "history"] });
+    },
+    onError: (err: unknown) => {
+      const e = err as { response?: { data?: { message?: string } }; message?: string };
+      toast.error(e?.response?.data?.message || e?.message || "Không thể đánh dấu hoàn thành");
+    },
+  });
+
   const handlePlace = (userId: string, jobId: string, candidateName: string) => {
     const batchId = selections[`${jobId}:${userId}`];
     if (!batchId) {
@@ -524,6 +537,7 @@ export default function StaffPlacementPage() {
                 <tbody className="divide-y divide-border/60">
                   {historyItems.map((item) => {
                     const isCancelled = item.status === "CANCELLED";
+                    const isCompleted = item.status === "COMPLETED";
                     const actionTime = isCancelled && item.cancelledAt ? item.cancelledAt : item.placedAt;
                     const actorName = isCancelled && item.cancelledByName ? item.cancelledByName : item.placedByName;
                     return (
@@ -554,6 +568,10 @@ export default function StaffPlacementPage() {
                             <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200 gap-1 text-xs">
                               <XCircle className="w-3 h-3" /> Đã hủy
                             </Badge>
+                          ) : isCompleted ? (
+                            <Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200 gap-1 text-xs">
+                              <CheckCircle2 className="w-3 h-3" /> Đã hoàn thành
+                            </Badge>
                           ) : (
                             <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 gap-1 text-xs">
                               <CheckCircle2 className="w-3 h-3" /> Đã ghép
@@ -561,15 +579,25 @@ export default function StaffPlacementPage() {
                           )}
                         </td>
                         <td className="py-3 px-4 text-right">
-                          {!isCancelled ? (
-                            <button
-                              type="button"
-                              onClick={() => cancelMutation.mutate(item.id)}
-                              disabled={cancelMutation.isPending}
-                              className="text-xs text-danger hover:underline font-medium disabled:opacity-50"
-                            >
-                              Hủy ghép
-                            </button>
+                          {!isCancelled && !isCompleted ? (
+                            <div className="inline-flex items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => completeMutation.mutate(item.id)}
+                                disabled={completeMutation.isPending || cancelMutation.isPending}
+                                className="text-xs text-primary hover:underline font-medium disabled:opacity-50"
+                              >
+                                Hoàn thành
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => cancelMutation.mutate(item.id)}
+                                disabled={cancelMutation.isPending || completeMutation.isPending}
+                                className="text-xs text-danger hover:underline font-medium disabled:opacity-50"
+                              >
+                                Hủy ghép
+                              </button>
+                            </div>
                           ) : (
                             <span className="text-xs text-muted">—</span>
                           )}

@@ -1336,6 +1336,9 @@ public class JobService {
         Map<UUID, CandidateLookupDto> profiles = internalIocSyncClient != null
                 ? internalIocSyncClient.getCandidatesBatch(targetIds)
                 : Map.of();
+        Map<UUID, InternalIocSyncClient.ActiveInternshipMatch> activeInternships = internalIocSyncClient != null
+                ? internalIocSyncClient.findActiveInternships(targetIds)
+                : Map.of();
 
         for (UUID uid : targetIds) {
             JobEnrolledCandidate existingRow = existingByUser.get(uid);
@@ -1343,6 +1346,18 @@ public class JobService {
                     && JobEnrolledCandidate.STATUS_ACTIVE.equalsIgnoreCase(existingRow.getStatus());
             if (!alreadyActiveHere && complaintExecutionService != null) {
                 complaintExecutionService.validateCandidateEligibility(uid, job.getIocBatchId(), job.getId(), null);
+            }
+            InternalIocSyncClient.ActiveInternshipMatch active = activeInternships.get(uid);
+            if (!alreadyActiveHere && active != null && !Objects.equals(active.jobId(), job.getId())) {
+                CandidateLookupDto info = profiles.get(uid);
+                String label = info != null && StringUtils.hasText(info.fullName())
+                        ? info.fullName()
+                        : (info != null && StringUtils.hasText(info.email()) ? info.email() : uid.toString());
+                String conflictTarget = StringUtils.hasText(active.jobTitle())
+                        ? active.jobTitle()
+                        : (StringUtils.hasText(active.batchId()) ? "đợt " + active.batchId() : "khác");
+                throw new ConflictException(
+                        "Ứng viên " + label + " đã có vị trí thực tập đang hoạt động (" + conflictTarget + "), không thể ghi danh thêm");
             }
             JobEnrolledCandidate entity = existingRow != null ? existingRow : new JobEnrolledCandidate();
             entity.setJobId(job.getId());
