@@ -28,7 +28,6 @@ import {
 } from "../../api/endpoints/internalProposals.api";
 import { calcInclusiveWeeks } from "../../api/endpoints/internComplaints.api";
 import { evaluationApi } from "../../api/endpoints/evaluation.api";
-import { internshipsApi, type ActiveInternshipInfo } from "../../api/endpoints/internships.api";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
@@ -187,36 +186,13 @@ export function MentorInternalProposalsPage() {
       .slice(0, 30);
   }, [assignedCandidates, eligibilityList, candKeyword]);
 
-  const candidateOptionIds = useMemo(
-    () => candidateOptions.map((c) => c.userId).filter(Boolean),
-    [candidateOptions]
-  );
-
-  const { data: activeInternshipsRes = [] } = useQuery({
-    queryKey: ["mentor-candidate-active-internships", candidateOptionIds],
-    queryFn: async () =>
-      (await internshipsApi.checkCandidatesActiveInternships(candidateOptionIds).catch(() => null))?.data ?? [],
-    enabled: isCreateOpen && candidateOptionIds.length > 0,
-    staleTime: 30 * 1000,
-  });
-
-  const activeInternshipByUser = useMemo(() => {
-    const map = new Map<string, ActiveInternshipInfo>();
-    for (const item of activeInternshipsRes) {
-      if (item?.userId && item.hasActiveInternship) {
-        map.set(item.userId, item);
-      }
-    }
-    return map;
-  }, [activeInternshipsRes]);
-
   const effectiveSelectedCandidates = useMemo(() => {
     if (selectedCandidates.length > 0 || !initialCandidateId) return selectedCandidates;
     const pre = candidateOptions.find(
-      (c) => c.userId === initialCandidateId && c.eligible && !activeInternshipByUser.has(c.userId)
+      (c) => c.userId === initialCandidateId && c.eligible && !c.hasActiveInternship
     );
     return pre ? [pre] : selectedCandidates;
-  }, [selectedCandidates, initialCandidateId, candidateOptions, activeInternshipByUser]);
+  }, [selectedCandidates, initialCandidateId, candidateOptions]);
 
   // Tự động lọc bỏ ứng viên đang tham gia thực tập hoặc không đủ điều kiện, chỉ hiển thị ứng viên khả dụng
   const { availableCandidateOptions, hiddenIneligibleCount } = useMemo(() => {
@@ -224,7 +200,7 @@ export function MentorInternalProposalsPage() {
     const available: CandidateEligibilityDto[] = [];
     let hidden = 0;
     for (const cand of candidateOptions) {
-      const isAvailable = cand.eligible && !activeInternshipByUser.has(cand.userId);
+      const isAvailable = cand.eligible && !cand.hasActiveInternship;
       if (isAvailable || selectedIds.has(cand.userId)) {
         available.push(cand);
       } else {
@@ -232,7 +208,7 @@ export function MentorInternalProposalsPage() {
       }
     }
     return { availableCandidateOptions: available, hiddenIneligibleCount: hidden };
-  }, [candidateOptions, activeInternshipByUser, effectiveSelectedCandidates]);
+  }, [candidateOptions, effectiveSelectedCandidates]);
 
   const toggleCandidate = (cand: CandidateLookupDto) => {
     const base = effectiveSelectedCandidates;
@@ -646,8 +622,8 @@ export function MentorInternalProposalsPage() {
               ) : (
                 availableCandidateOptions.map((c) => {
                   const checked = effectiveSelectedCandidates.some((x) => x.userId === c.userId);
-                  const activeInternship = activeInternshipByUser.get(c.userId);
-                  const disabled = (!c.eligible || Boolean(activeInternship)) && !checked;
+                  const hasActive = Boolean(c.hasActiveInternship);
+                  const disabled = (!c.eligible || hasActive) && !checked;
                   return (
                     <label
                       key={c.userId}
@@ -655,12 +631,7 @@ export function MentorInternalProposalsPage() {
                         "flex items-center justify-between px-3 py-2 text-xs gap-2",
                         disabled ? "bg-slate-50/80 opacity-65 cursor-not-allowed" : "hover:bg-slate-50 cursor-pointer"
                       )}
-                      title={
-                        c.ineligibleReason ||
-                        (activeInternship
-                          ? `Đang có vị trí thực tập (${activeInternship.jobTitle || activeInternship.batchId || "hiện tại"})`
-                          : undefined)
-                      }
+                      title={c.ineligibleReason || undefined}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <input
@@ -679,7 +650,7 @@ export function MentorInternalProposalsPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {(!c.eligible || activeInternship) && (
+                        {(!c.eligible || hasActive) && (
                           <span
                             className={cn(
                               "px-2 py-0.5 rounded border text-[10px] font-semibold",

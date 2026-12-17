@@ -490,10 +490,6 @@ public class InternalProposalService {
             }
         }
 
-        Map<UUID, InternalIocSyncClient.ActiveInternshipMatch> activeInternshipsGlobal = iocSyncClient != null
-                ? iocSyncClient.findActiveInternships(userIds)
-                : Map.of();
-
         Map<UUID, List<InternDisciplinaryRestriction>> restrictionsByUser = new HashMap<>();
         if (restrictionRepository != null) {
             for (InternDisciplinaryRestriction r : restrictionRepository.findByUserIdInAndActiveTrue(userIds)) {
@@ -501,13 +497,23 @@ public class InternalProposalService {
             }
         }
 
+        Map<UUID, InternalIocSyncClient.ActiveInternshipMatch> activeInternships = iocSyncClient != null
+                ? iocSyncClient.findActiveInternships(userIds)
+                : Map.of();
+
         List<CandidateEligibilityDto> result = new ArrayList<>(candidates.size());
         for (CandidateLookupDto c : candidates) {
-            InternalIocSyncClient.ActiveInternshipMatch activeMatch = activeInternshipsGlobal.get(c.userId());
+            InternalIocSyncClient.ActiveInternshipMatch activeMatch = activeInternships.get(c.userId());
             boolean activeElsewhere = activeMatch != null
                     && (excludeJobId == null || !excludeJobId.equals(activeMatch.jobId()));
             String enrolledBatch = activeEnrolledBatchByUser.get(c.userId());
             boolean alreadyActive = enrolledBatch != null || activeElsewhere;
+            boolean hasActiveInternship = activeElsewhere || enrolledBatch != null;
+            String activeLabel = activeElsewhere
+                    ? (StringUtils.hasText(activeMatch.jobTitle())
+                            ? activeMatch.jobTitle()
+                            : (StringUtils.hasText(activeMatch.batchId()) ? "đợt " + activeMatch.batchId() : "hiện tại"))
+                    : (enrolledBatch != null ? "đợt " + enrolledBatch : null);
             boolean batchSuspended = false;
             boolean globalRevoked = false;
             for (InternDisciplinaryRestriction r : restrictionsByUser.getOrDefault(c.userId(), List.of())) {
@@ -525,11 +531,8 @@ public class InternalProposalService {
             } else if (batchSuspended) {
                 reason = "Đang bị đình chỉ thực tập nội bộ trong đợt " + batchId;
             } else if (activeElsewhere) {
-                String label = StringUtils.hasText(activeMatch.jobTitle())
-                        ? activeMatch.jobTitle()
-                        : (StringUtils.hasText(activeMatch.batchId()) ? "đợt " + activeMatch.batchId() : "hiện tại");
-                reason = "Đang tham gia thực tập (" + label + ")";
-            } else if (alreadyActive) {
+                reason = "Đang có vị trí thực tập (" + activeLabel + ")";
+            } else if (enrolledBatch != null) {
                 reason = "Đang tham gia 1 JD thực tập nội bộ trong đợt " + enrolledBatch;
             }
             result.add(new CandidateEligibilityDto(
@@ -541,7 +544,9 @@ public class InternalProposalService {
                     alreadyActive,
                     batchSuspended,
                     globalRevoked,
-                    reason
+                    reason,
+                    hasActiveInternship,
+                    activeLabel
             ));
         }
         return result;

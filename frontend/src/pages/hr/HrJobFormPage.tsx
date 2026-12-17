@@ -35,7 +35,6 @@ import {
   type CandidateEligibilityDto,
   type CandidateLookupDto,
 } from "../../api/endpoints/internalProposals.api";
-import { internshipsApi, type ActiveInternshipInfo } from "../../api/endpoints/internships.api";
 import { calcInclusiveWeeks } from "../../api/endpoints/internComplaints.api";
 import { evaluationApi, type EvaluationTemplateResponse } from "../../api/endpoints/evaluation.api";
 import { Button } from "../../components/common/Button";
@@ -279,7 +278,7 @@ export function HrJobFormPage() {
     enabled: visibility === "PRIVATE",
   });
 
-  const baseCandidateLookupList = useMemo<CandidateEligibilityDto[]>(() => {
+  const candidateLookupList = useMemo<CandidateEligibilityDto[]>(() => {
     const deduped = new Map<string, CandidateEligibilityDto>();
     for (const c of rawCandidateEligibility) {
       const key = c.email?.trim().toLowerCase() || c.userId;
@@ -290,47 +289,14 @@ export function HrJobFormPage() {
     return Array.from(deduped.values());
   }, [rawCandidateEligibility]);
 
-  const baseCandidateIds = useMemo(
-    () => baseCandidateLookupList.map((c) => c.userId).filter(Boolean),
-    [baseCandidateLookupList]
-  );
-
-  const { data: activeInternshipsRes = [] } = useQuery({
-    queryKey: ["hr-candidate-active-internships", baseCandidateIds],
-    queryFn: async () =>
-      (await internshipsApi.checkCandidatesActiveInternships(baseCandidateIds).catch(() => null))?.data ?? [],
-    enabled: visibility === "PRIVATE" && baseCandidateIds.length > 0,
-    staleTime: 30 * 1000,
-  });
-
-  const candidateLookupList = useMemo<CandidateEligibilityDto[]>(() => {
-    const activeByUser = new Map<string, ActiveInternshipInfo>();
-    for (const item of activeInternshipsRes) {
-      if (item?.userId && item.hasActiveInternship) {
-        activeByUser.set(item.userId, item);
-      }
-    }
-    return baseCandidateLookupList.map((cand) => {
-      const active = activeByUser.get(cand.userId);
-      if (active && active.jobId !== id) {
-        const label = active.jobTitle || active.batchId || "hiện tại";
-        return {
-          ...cand,
-          eligible: false,
-          ineligibleReason: cand.ineligibleReason || `Đang có vị trí thực tập (${label})`,
-        };
-      }
-      return cand;
-    });
-  }, [activeInternshipsRes, baseCandidateLookupList, id]);
-
   // Tự động lọc bỏ ứng viên đã tham gia thực tập / không đủ điều kiện, chỉ giữ lại ứng viên khả dụng (và ứng viên đang được tích trong bản nháp)
   const { availableCandidateList, hiddenIneligibleCount } = useMemo(() => {
     const selectedIds = new Set(enrolledCandidates.map((x) => x.userId));
     const available: CandidateEligibilityDto[] = [];
     let hidden = 0;
     for (const cand of candidateLookupList) {
-      if (cand.eligible || selectedIds.has(cand.userId)) {
+      const isAvailable = cand.eligible && !cand.hasActiveInternship;
+      if (isAvailable || selectedIds.has(cand.userId)) {
         available.push(cand);
       } else {
         hidden += 1;
@@ -338,7 +304,6 @@ export function HrJobFormPage() {
     }
     return { availableCandidateList: available, hiddenIneligibleCount: hidden };
   }, [candidateLookupList, enrolledCandidates]);
-
   // Tải thông tin đề xuất thực tập nội bộ từ Mentor (nếu đi từ /hr/internal-proposals)
   const { data: proposalDetail } = useQuery({
     queryKey: ["hr-proposal-prefill", proposalIdParam],
