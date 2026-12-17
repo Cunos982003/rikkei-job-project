@@ -2,6 +2,7 @@ package com.example.jobservice.job;
 
 import com.example.jobservice.auth.client.AuthClient;
 import com.example.jobservice.common.exception.BadRequestException;
+import com.example.jobservice.common.exception.ConflictException;
 import com.example.jobservice.common.exception.ResourceNotFoundException;
 import com.example.jobservice.company.domain.Company;
 import com.example.jobservice.company.domain.CompanyRepository;
@@ -254,5 +255,39 @@ class PrivateJdAndProposalServiceTest {
         verify(notificationClient, timeout(2000)).sendSystemNotification(
                 eq(mentorId), any(), any(), eq("/mentor/evaluations/create"), any());
         verify(notificationClient, never()).sendJobPendingNotification(any(), eq(privateJobId), any(), any());
+    }
+
+    @Test
+    void tc02_updateEnrolledCandidates_rejectsCandidateWithActiveInternshipElsewhere() {
+        UUID privateJobId = UUID.randomUUID();
+        UUID otherJobId = UUID.randomUUID();
+        UUID candId = UUID.randomUUID();
+        UserPrincipal hr = new UserPrincipal(hrId, "hr@rikkei.vn", "HR", "HR", companyId, false, null);
+
+        Job privateJob = new Job();
+        privateJob.setId(privateJobId);
+        privateJob.setCompanyId(companyId);
+        privateJob.setTitle("Private IOC Intern");
+        privateJob.setPosition("Intern");
+        privateJob.setLevel(JobLevel.INTERN);
+        privateJob.setType(JobType.INTERNSHIP);
+        privateJob.setVisibility(JobVisibility.PRIVATE);
+        privateJob.setStatus(JobStatus.DRAFT);
+        privateJob.setIocBatchId("IOC-2026-B1");
+
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkei");
+        company.setStatus(CompanyStatus.ACTIVE);
+
+        when(jobRepository.findByIdAndCompanyId(privateJobId, companyId)).thenReturn(Optional.of(privateJob));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+        when(enrolledRepository.findByJobId(privateJobId)).thenReturn(List.of());
+        when(internalIocSyncClient.getCandidatesBatch(any())).thenReturn(Map.of());
+        when(internalIocSyncClient.findActiveInternships(any())).thenReturn(Map.of(
+                candId, new InternalIocSyncClient.ActiveInternshipMatch(candId, otherJobId, "Other Intern", "IOC-2026-B1", "PLACEMENT")));
+
+        assertThrows(ConflictException.class,
+                () -> jobService.updateEnrolledCandidates(privateJobId, hr, List.of(candId)));
     }
 }

@@ -305,6 +305,19 @@ export const CandidateJobsPage: React.FC = () => {
         </Button>
       </div>
 
+      {isCandidate && activeInternship && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+          <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            Bạn đang tham gia vị trí thực tập{" "}
+            <strong className="font-semibold">
+              {activeInternship.jobTitle || activeInternship.batchId || "hiện tại"}
+            </strong>
+            . Bạn vẫn có thể ứng tuyển các vị trí Full-time / Part-time, nhưng không thể ứng tuyển thêm vị trí Thực tập khác.
+          </span>
+        </div>
+      )}
+
       {/* AI Recommendations Strip (nếu có) */}
       {isCandidate && aiRecommendations.length > 0 && (
         <div className="bg-gradient-to-r from-primary/5 via-surface to-surface border border-primary/20 rounded-2xl p-4">
