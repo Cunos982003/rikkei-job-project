@@ -10,6 +10,7 @@ public class InternshipPlacement {
 
     public enum Status {
         PLACED,
+        COMPLETED,
         CANCELLED
     }
 
@@ -44,6 +45,12 @@ public class InternshipPlacement {
 
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
+
+    @Column(name = "completed_by")
+    private UUID completedBy;
+
+    @Column(name = "completed_at")
+    private Instant completedAt;
 
     @Column(name = "source", length = 30)
     private String source = "STAFF_PLACED";
@@ -83,6 +90,12 @@ public class InternshipPlacement {
 
     public Instant getCancelledAt() { return cancelledAt; }
     public void setCancelledAt(Instant cancelledAt) { this.cancelledAt = cancelledAt; }
+
+    public UUID getCompletedBy() { return completedBy; }
+    public void setCompletedBy(UUID completedBy) { this.completedBy = completedBy; }
+
+    public Instant getCompletedAt() { return completedAt; }
+    public void setCompletedAt(Instant completedAt) { this.completedAt = completedAt; }
 
     public String getSource() { return source; }
     public void setSource(String source) { this.source = source; }

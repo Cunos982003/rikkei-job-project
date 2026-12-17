@@ -111,6 +111,16 @@ public class InternshipPlacementController {
                 placementService.cancelPlacement(id, actorId)));
     }
 
+    @PostMapping("/staff/internship-placements/{id}/complete")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    public ResponseEntity<ApiResponse<PlacementResponse>> completePlacement(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal actor) {
+        UUID actorId = actor != null ? actor.id() : null;
+        return ResponseEntity.ok(ApiResponse.success("Đã đánh dấu hoàn thành thực tập",
+                placementService.completePlacement(id, actorId)));
+    }
+
     @GetMapping("/companies/me/interns")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<List<CompanyInternDto>>> getCompanyInterns(

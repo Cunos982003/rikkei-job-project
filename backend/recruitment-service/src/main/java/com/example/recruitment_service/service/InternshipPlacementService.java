@@ -226,6 +226,23 @@ public class InternshipPlacementService {
         return PlacementResponse.from(saved, null);
     }
 
+    @Transactional
+    public PlacementResponse completePlacement(UUID placementId, UUID actorId) {
+        InternshipPlacement placement = placementRepository.findById(placementId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bản ghi ghép thực tập"));
+        if (placement.getStatus() == InternshipPlacement.Status.CANCELLED) {
+            throw new ApiException(HttpStatus.CONFLICT, "Không thể hoàn thành bản ghi thực tập đã bị hủy");
+        }
+        if (placement.getStatus() == InternshipPlacement.Status.COMPLETED) {
+            return PlacementResponse.from(placement, null);
+        }
+        placement.setStatus(InternshipPlacement.Status.COMPLETED);
+        placement.setCompletedBy(actorId);
+        placement.setCompletedAt(Instant.now());
+        InternshipPlacement saved = placementRepository.save(placement);
+        return PlacementResponse.from(saved, null);
+    }
+
     @Transactional(readOnly = true)
     public List<PlacementHistoryItem> getPlacementHistory() {
         List<InternshipPlacement> all = placementRepository.findAllByOrderByPlacedAtDesc();
