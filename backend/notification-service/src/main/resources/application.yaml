@@ -35,10 +35,9 @@ app:
   auth-service:
     base-url: ${AUTH_SERVICE_URL:http://localhost:8081}
   internal-service-token: ${INTERNAL_SERVICE_TOKEN:}
-
-jwt:
-  secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
-  expiration-seconds: ${JWT_EXPIRATION_SECONDS:86400}
+  jwt:
+    secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:86400}
 
 management:
   endpoints:
@@ -80,6 +79,9 @@ spring:
   config:
     activate:
       on-profile: prod
+app:
+  jwt:
+    secret: ${JWT_SECRET}
 management:
   tracing:
     sampling:
