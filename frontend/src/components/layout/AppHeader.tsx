@@ -314,6 +314,13 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/hr/interns",
             icon: UserCheck,
           },
+          {
+            title: "Đề xuất thực tập nội bộ (Mentor)",
+            description: "Tiếp nhận đề xuất từ Mentor và khởi tạo JD Private gắn IOC",
+            path: "/hr/internal-proposals",
+            icon: FileEdit,
+            badge: "Private JD",
+          },
         ],
       },
       {
@@ -626,6 +633,13 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             description: "Theo dõi KPI, tiến độ task IOC, hạn đánh giá và lịch sử phiếu",
             path: "/mentor/students",
             icon: Users,
+          },
+          {
+            title: "Đề xuất JD nội bộ với HR",
+            description: "Trao đổi với HR và gửi danh sách ứng viên tham gia thực tập IOC nội bộ",
+            path: "/mentor/internal-proposals",
+            icon: Send,
+            badge: "Mới",
           },
         ],
       },

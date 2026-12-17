@@ -45,6 +45,15 @@ public class InternshipPlacement {
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
 
+    @Column(name = "source", length = 30)
+    private String source = "STAFF_PLACED";
+
+    @Column(name = "mentor_id")
+    private UUID mentorId;
+
+    @Column(name = "mentor_email", length = 200)
+    private String mentorEmail;
+
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
 
@@ -74,4 +83,13 @@ public class InternshipPlacement {
 
     public Instant getCancelledAt() { return cancelledAt; }
     public void setCancelledAt(Instant cancelledAt) { this.cancelledAt = cancelledAt; }
+
+    public String getSource() { return source; }
+    public void setSource(String source) { this.source = source; }
+
+    public UUID getMentorId() { return mentorId; }
+    public void setMentorId(UUID mentorId) { this.mentorId = mentorId; }
+
+    public String getMentorEmail() { return mentorEmail; }
+    public void setMentorEmail(String mentorEmail) { this.mentorEmail = mentorEmail; }
 }

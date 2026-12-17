@@ -1,0 +1,429 @@
+package com.example.jobservice.internalproposal.service;
+
+import com.example.jobservice.auth.client.AuthClient;
+import com.example.jobservice.auth.client.AuthHrAccount;
+import com.example.jobservice.common.exception.BadRequestException;
+import com.example.jobservice.common.exception.ConflictException;
+import com.example.jobservice.common.exception.ForbiddenException;
+import com.example.jobservice.common.exception.ResourceNotFoundException;
+import com.example.jobservice.company.domain.Company;
+import com.example.jobservice.company.domain.CompanyRepository;
+import com.example.jobservice.company.domain.CompanyStatus;
+import com.example.jobservice.internalproposal.client.InternalIocSyncClient;
+import com.example.jobservice.internalproposal.domain.InternalInternshipProposal;
+import com.example.jobservice.internalproposal.domain.InternalInternshipProposalCandidate;
+import com.example.jobservice.internalproposal.domain.InternalInternshipProposalMessage;
+import com.example.jobservice.internalproposal.domain.ProposalStatus;
+import com.example.jobservice.internalproposal.dto.InternalProposalDtos.*;
+import com.example.jobservice.internalproposal.repository.InternalInternshipProposalCandidateRepository;
+import com.example.jobservice.internalproposal.repository.InternalInternshipProposalMessageRepository;
+import com.example.jobservice.internalproposal.repository.InternalInternshipProposalRepository;
+import com.example.jobservice.invitation.client.NotificationClient;
+import com.example.jobservice.security.UserPrincipal;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+@Transactional
+public class InternalProposalService {
+
+    private static final Logger log = LoggerFactory.getLogger(InternalProposalService.class);
+
+    private final InternalInternshipProposalRepository proposalRepository;
+    private final InternalInternshipProposalCandidateRepository candidateRepository;
+    private final InternalInternshipProposalMessageRepository messageRepository;
+    private final CompanyRepository companyRepository;
+    private final AuthClient authClient;
+    private final InternalIocSyncClient iocSyncClient;
+    private final NotificationClient notificationClient;
+
+    @Autowired
+    public InternalProposalService(
+            InternalInternshipProposalRepository proposalRepository,
+            InternalInternshipProposalCandidateRepository candidateRepository,
+            InternalInternshipProposalMessageRepository messageRepository,
+            CompanyRepository companyRepository,
+            AuthClient authClient,
+            InternalIocSyncClient iocSyncClient,
+            @Autowired(required = false) NotificationClient notificationClient) {
+        this.proposalRepository = proposalRepository;
+        this.candidateRepository = candidateRepository;
+        this.messageRepository = messageRepository;
+        this.companyRepository = companyRepository;
+        this.authClient = authClient;
+        this.iocSyncClient = iocSyncClient;
+        this.notificationClient = notificationClient;
+    }
+
+    public ProposalResponse createProposal(UserPrincipal mentor, CreateProposalRequest request) {
+        if (mentor == null || mentor.getId() == null) {
+            throw new ForbiddenException("Không xác định được tài khoản Mentor");
+        }
+        Company company = companyRepository.findById(request.companyId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp tiếp nhận"));
+        if (company.getStatus() == CompanyStatus.LOCKED) {
+            throw new BadRequestException("Doanh nghiệp đang bị khóa, không thể gửi đề xuất");
+        }
+        if (request.startDate() != null && request.endDate() != null && request.endDate().isBefore(request.startDate())) {
+            throw new BadRequestException("Ngày kết thúc không được trước ngày bắt đầu");
+        }
+
+        InternalInternshipProposal proposal = new InternalInternshipProposal();
+        proposal.setMentorId(mentor.getId());
+        proposal.setMentorEmail(StringUtils.hasText(mentor.getEmail()) ? mentor.getEmail().trim() : mentor.getId().toString());
+        proposal.setMentorName(StringUtils.hasText(mentor.getFullName()) ? mentor.getFullName().trim() : proposal.getMentorEmail());
+        proposal.setCompanyId(company.getId());
+        proposal.setTitle(request.title().trim());
+        proposal.setPosition(request.position().trim());
+        proposal.setIocBatchId(request.iocBatchId().trim());
+        proposal.setIocBatchName(StringUtils.hasText(request.iocBatchName()) ? request.iocBatchName().trim() : request.iocBatchId().trim());
+        proposal.setGroupName(StringUtils.hasText(request.groupName()) ? request.groupName().trim() : null);
+        proposal.setTopicName(StringUtils.hasText(request.topicName()) ? request.topicName().trim() : request.title().trim());
+        proposal.setDurationWeeks(request.durationWeeks());
+        proposal.setStartDate(request.startDate());
+        proposal.setEndDate(request.endDate());
+        proposal.setMessage(StringUtils.hasText(request.message()) ? request.message().trim() : null);
+        proposal.setStatus(ProposalStatus.PENDING);
+
+        InternalInternshipProposal saved = proposalRepository.save(proposal);
+
+        Set<UUID> uniqueCandidateIds = new LinkedHashSet<>();
+        Map<UUID, ProposalCandidateInput> inputByUserId = new LinkedHashMap<>();
+        for (ProposalCandidateInput c : request.candidates()) {
+            if (c != null && c.userId() != null && uniqueCandidateIds.add(c.userId())) {
+                inputByUserId.put(c.userId(), c);
+            }
+        }
+        if (uniqueCandidateIds.isEmpty()) {
+            throw new BadRequestException("Vui lòng chọn ít nhất 1 ứng viên tham gia");
+        }
+
+        Map<UUID, CandidateLookupDto> profileById = iocSyncClient.getCandidatesBatch(uniqueCandidateIds);
+        List<InternalInternshipProposalCandidate> savedCandidates = new ArrayList<>();
+        for (UUID uid : uniqueCandidateIds) {
+            ProposalCandidateInput input = inputByUserId.get(uid);
+            CandidateLookupDto resolved = profileById.get(uid);
+            InternalInternshipProposalCandidate entity = new InternalInternshipProposalCandidate();
+            entity.setProposalId(saved.getId());
+            entity.setUserId(uid);
+            entity.setCandidateEmail(StringUtils.hasText(input.candidateEmail())
+                    ? input.candidateEmail().trim()
+                    : (resolved != null ? resolved.email() : null));
+            entity.setCandidateName(StringUtils.hasText(input.candidateName())
+                    ? input.candidateName().trim()
+                    : (resolved != null ? resolved.fullName() : null));
+            entity.setNote(StringUtils.hasText(input.note()) ? input.note().trim() : null);
+            savedCandidates.add(candidateRepository.save(entity));
+        }
+
+        List<InternalInternshipProposalMessage> savedMessages = new ArrayList<>();
+        if (StringUtils.hasText(saved.getMessage())) {
+            InternalInternshipProposalMessage initialMsg = new InternalInternshipProposalMessage();
+            initialMsg.setProposalId(saved.getId());
+            initialMsg.setSenderId(mentor.getId());
+            initialMsg.setSenderRole("MENTOR");
+            initialMsg.setSenderName(saved.getMentorName());
+            initialMsg.setContent(saved.getMessage());
+            savedMessages.add(messageRepository.save(initialMsg));
+        }
+
+        notifyCompanyHrs(company, saved, savedCandidates.size());
+
+        return toResponse(saved, company.getName(), savedCandidates, savedMessages);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProposalResponse> listMentorProposals(UserPrincipal mentor, String statusFilter) {
+        if (mentor == null || mentor.getId() == null) {
+            return List.of();
+        }
+        ProposalStatus parsedStatus = parseOptionalStatus(statusFilter);
+        List<InternalInternshipProposal> list = parsedStatus != null
+                ? proposalRepository.findByMentorIdAndStatusOrderByCreatedAtDesc(mentor.getId(), parsedStatus)
+                : proposalRepository.findByMentorIdOrderByCreatedAtDesc(mentor.getId());
+        return mapProposalList(list);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProposalResponse> listHrProposals(UserPrincipal hr, String statusFilter) {
+        if (hr == null || hr.getCompanyId() == null) {
+            throw new BadRequestException("Tài khoản HR chưa được liên kết với doanh nghiệp");
+        }
+        ProposalStatus parsedStatus = parseOptionalStatus(statusFilter);
+        List<InternalInternshipProposal> list = parsedStatus != null
+                ? proposalRepository.findByCompanyIdAndStatusOrderByCreatedAtDesc(hr.getCompanyId(), parsedStatus)
+                : proposalRepository.findByCompanyIdOrderByCreatedAtDesc(hr.getCompanyId());
+        return mapProposalList(list);
+    }
+
+    @Transactional(readOnly = true)
+    public ProposalResponse getProposalDetail(UUID proposalId, UserPrincipal principal) {
+        InternalInternshipProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ"));
+        verifyProposalReadAccess(proposal, principal);
+        String companyName = companyRepository.findById(proposal.getCompanyId())
+                .map(Company::getName)
+                .orElse("Doanh nghiệp");
+        List<InternalInternshipProposalCandidate> candidates = candidateRepository.findByProposalId(proposal.getId());
+        List<InternalInternshipProposalMessage> messages = messageRepository.findByProposalIdOrderByCreatedAtAsc(proposal.getId());
+        return toResponse(proposal, companyName, candidates, messages);
+    }
+
+    public ProposalResponse postMessage(UUID proposalId, UserPrincipal principal, ProposalMessageRequest request) {
+        InternalInternshipProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ"));
+        String role = normalizeRole(principal);
+        if ("MENTOR".equals(role)) {
+            if (!proposal.getMentorId().equals(principal.getId())) {
+                throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
+            }
+        } else if ("HR".equals(role)) {
+            if (principal.getCompanyId() == null || !proposal.getCompanyId().equals(principal.getCompanyId())) {
+                throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
+            }
+        } else {
+            throw new ForbiddenException("Chỉ Mentor hoặc HR của doanh nghiệp mới có thể trao đổi trên đề xuất này");
+        }
+
+        if (proposal.getStatus() == ProposalStatus.REJECTED || proposal.getStatus() == ProposalStatus.CANCELLED) {
+            throw new ConflictException("Đề xuất đã đóng, không thể gửi thêm trao đổi");
+        }
+
+        InternalInternshipProposalMessage msg = new InternalInternshipProposalMessage();
+        msg.setProposalId(proposal.getId());
+        msg.setSenderId(principal.getId());
+        msg.setSenderRole(role);
+        msg.setSenderName(StringUtils.hasText(principal.getFullName()) ? principal.getFullName() : principal.getEmail());
+        msg.setContent(request.content().trim());
+        messageRepository.save(msg);
+
+        if (proposal.getStatus() == ProposalStatus.PENDING) {
+            proposal.setStatus(ProposalStatus.IN_DISCUSSION);
+            proposalRepository.save(proposal);
+        }
+
+        Company company = companyRepository.findById(proposal.getCompanyId()).orElse(null);
+        if (notificationClient != null) {
+            if ("HR".equals(role)) {
+                notificationClient.sendSystemNotification(
+                        proposal.getMentorId(),
+                        "HR đã phản hồi đề xuất thực tập nội bộ",
+                        "HR công ty " + (company != null ? company.getName() : "") + " đã phản hồi đề xuất \"" + proposal.getTitle() + "\"",
+                        "/mentor/internal-proposals",
+                        Map.of("kind", "INTERNAL_PROPOSAL_MESSAGE", "proposalId", proposal.getId().toString())
+                );
+            } else if (company != null) {
+                notifyCompanyHrsMessage(company, proposal);
+            }
+        }
+
+        return getProposalDetail(proposalId, principal);
+    }
+
+    public ProposalResponse rejectProposal(UUID proposalId, UserPrincipal hr, RejectProposalRequest request) {
+        if (hr == null || hr.getCompanyId() == null) {
+            throw new BadRequestException("Tài khoản HR chưa được liên kết với doanh nghiệp");
+        }
+        InternalInternshipProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ"));
+        if (!proposal.getCompanyId().equals(hr.getCompanyId())) {
+            throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
+        }
+        if (proposal.getStatus() == ProposalStatus.ACCEPTED) {
+            throw new ConflictException("Đề xuất đã được chấp nhận tạo JD, không thể từ chối");
+        }
+
+        proposal.setStatus(ProposalStatus.REJECTED);
+        proposal.setHrNote(request.reason().trim());
+        proposal.setReviewedBy(hr.getId());
+        proposal.setReviewedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        proposalRepository.save(proposal);
+
+        if (notificationClient != null) {
+            notificationClient.sendSystemNotification(
+                    proposal.getMentorId(),
+                    "Đề xuất thực tập nội bộ chưa được chấp nhận",
+                    "Đề xuất \"" + proposal.getTitle() + "\" bị từ chối với lý do: " + proposal.getHrNote(),
+                    "/mentor/internal-proposals",
+                    Map.of("kind", "INTERNAL_PROPOSAL_REJECTED", "proposalId", proposal.getId().toString())
+            );
+        }
+
+        return getProposalDetail(proposalId, hr);
+    }
+
+    public void markProposalAccepted(UUID proposalId, UUID companyId, UUID hrUserId, UUID createdJobId) {
+        if (proposalId == null) return;
+        InternalInternshipProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ"));
+        if (companyId != null && !companyId.equals(proposal.getCompanyId())) {
+            throw new ForbiddenException("Đề xuất này không thuộc doanh nghiệp của bạn");
+        }
+        if (proposal.getStatus() == ProposalStatus.REJECTED || proposal.getStatus() == ProposalStatus.CANCELLED) {
+            throw new ConflictException("Đề xuất đã bị từ chối hoặc hủy");
+        }
+        proposal.setStatus(ProposalStatus.ACCEPTED);
+        proposal.setCreatedJobId(createdJobId);
+        proposal.setReviewedBy(hrUserId);
+        proposal.setReviewedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        proposalRepository.save(proposal);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MentorLookupDto> listMentors(String query) {
+        return authClient.listMentors(query).stream()
+                .map(m -> new MentorLookupDto(m.id(), m.email(), m.fullName()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CandidateLookupDto> searchCandidates(String keyword) {
+        return iocSyncClient.searchCandidates(keyword);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ActiveCompanyOptionDto> listActiveCompanies() {
+        return companyRepository.findAll().stream()
+                .filter(c -> c.getStatus() != CompanyStatus.LOCKED)
+                .sorted(Comparator.comparing(Company::getName, Comparator.nullsLast(String::compareToIgnoreCase)))
+                .map(c -> new ActiveCompanyOptionDto(c.getId(), c.getName(), c.getAddress(), c.getLogoUrl()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<IocBatchOptionDto> listIocBatches() {
+        return iocSyncClient.fetchIocBatches();
+    }
+
+    private List<ProposalResponse> mapProposalList(List<InternalInternshipProposal> list) {
+        if (list.isEmpty()) return List.of();
+        Set<UUID> companyIds = list.stream().map(InternalInternshipProposal::getCompanyId).collect(Collectors.toSet());
+        Map<UUID, String> companyNames = companyRepository.findAllById(companyIds).stream()
+                .collect(Collectors.toMap(Company::getId, Company::getName, (a, b) -> a));
+
+        List<UUID> proposalIds = list.stream().map(InternalInternshipProposal::getId).toList();
+        Map<UUID, List<InternalInternshipProposalCandidate>> candidatesByProposal = candidateRepository
+                .findByProposalIdIn(proposalIds).stream()
+                .collect(Collectors.groupingBy(InternalInternshipProposalCandidate::getProposalId));
+
+        return list.stream()
+                .map(p -> toResponse(
+                        p,
+                        companyNames.getOrDefault(p.getCompanyId(), "Doanh nghiệp"),
+                        candidatesByProposal.getOrDefault(p.getId(), List.of()),
+                        messageRepository.findByProposalIdOrderByCreatedAtAsc(p.getId())
+                ))
+                .toList();
+    }
+
+    private ProposalResponse toResponse(
+            InternalInternshipProposal p,
+            String companyName,
+            List<InternalInternshipProposalCandidate> candidates,
+            List<InternalInternshipProposalMessage> messages) {
+        return new ProposalResponse(
+                p.getId(),
+                p.getMentorId(),
+                p.getMentorEmail(),
+                p.getMentorName(),
+                p.getCompanyId(),
+                companyName,
+                p.getTitle(),
+                p.getPosition(),
+                p.getIocBatchId(),
+                p.getIocBatchName(),
+                p.getGroupName(),
+                p.getTopicName(),
+                p.getDurationWeeks(),
+                p.getStartDate(),
+                p.getEndDate(),
+                p.getMessage(),
+                p.getHrNote(),
+                p.getStatus(),
+                p.getCreatedJobId(),
+                p.getCreatedAt(),
+                p.getUpdatedAt(),
+                candidates.stream()
+                        .map(c -> new ProposalCandidateDto(c.getUserId(), c.getCandidateEmail(), c.getCandidateName(), c.getNote()))
+                        .toList(),
+                messages.stream()
+                        .map(m -> new ProposalMessageDto(m.getId(), m.getSenderId(), m.getSenderRole(), m.getSenderName(), m.getContent(), m.getCreatedAt()))
+                        .toList()
+        );
+    }
+
+    private void verifyProposalReadAccess(InternalInternshipProposal proposal, UserPrincipal principal) {
+        String role = normalizeRole(principal);
+        if ("STAFF".equals(role) || "ADMIN".equals(role)) return;
+        if ("MENTOR".equals(role) && proposal.getMentorId().equals(principal.getId())) return;
+        if ("HR".equals(role) && principal.getCompanyId() != null && proposal.getCompanyId().equals(principal.getCompanyId())) return;
+        throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
+    }
+
+    private ProposalStatus parseOptionalStatus(String statusFilter) {
+        if (!StringUtils.hasText(statusFilter) || "ALL".equalsIgnoreCase(statusFilter.trim())) {
+            return null;
+        }
+        try {
+            return ProposalStatus.valueOf(statusFilter.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequestException("Trạng thái đề xuất không hợp lệ: " + statusFilter);
+        }
+    }
+
+    private String normalizeRole(UserPrincipal principal) {
+        if (principal == null || principal.getRole() == null) return "";
+        String r = principal.getRole().trim().toUpperCase(Locale.ROOT);
+        return r.startsWith("ROLE_") ? r.substring(5) : r;
+    }
+
+    private void notifyCompanyHrs(Company company, InternalInternshipProposal proposal, int candidateCount) {
+        if (notificationClient == null) return;
+        try {
+            List<AuthHrAccount> hrs = authClient.listHrAccounts(company.getId());
+            for (AuthHrAccount hr : hrs) {
+                if (hr != null && hr.id() != null) {
+                    notificationClient.sendSystemNotification(
+                            hr.id(),
+                            "Đề xuất thực tập nội bộ mới từ Mentor",
+                            "Mentor " + proposal.getMentorName() + " đã đề xuất mở JD nội bộ \"" + proposal.getTitle()
+                                    + "\" (Đợt " + proposal.getIocBatchId() + ", " + candidateCount + " ứng viên).",
+                            "/hr/internal-proposals",
+                            Map.of("kind", "INTERNAL_PROPOSAL_CREATED", "proposalId", proposal.getId().toString())
+                    );
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo đề xuất mới tới HR công ty {}: {}", company.getId(), ex.getMessage());
+        }
+    }
+
+    private void notifyCompanyHrsMessage(Company company, InternalInternshipProposal proposal) {
+        try {
+            List<AuthHrAccount> hrs = authClient.listHrAccounts(company.getId());
+            for (AuthHrAccount hr : hrs) {
+                if (hr != null && hr.id() != null) {
+                    notificationClient.sendSystemNotification(
+                            hr.id(),
+                            "Tin nhắn mới từ Mentor về đề xuất thực tập nội bộ",
+                            "Mentor " + proposal.getMentorName() + " vừa gửi trao đổi trong đề xuất \"" + proposal.getTitle() + "\".",
+                            "/hr/internal-proposals",
+                            Map.of("kind", "INTERNAL_PROPOSAL_MESSAGE", "proposalId", proposal.getId().toString())
+                    );
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo tin nhắn tới HR công ty {}: {}", company.getId(), ex.getMessage());
+        }
+    }
+}

@@ -1,82 +1,75 @@
 [
   {
-    "jobId": "job-1",
-    "jobTitle": "Thực tập sinh Java Backend",
+    "jobId": "d0000000-0000-4000-8000-000000000091",
+    "jobTitle": "Thực tập sinh Java Banking Gateway — Nội bộ IOC B1",
     "companyName": "Công ty Cổ phần Rikkeisoft",
-    "preferredBatch": "Đợt thực tập Java K20",
+    "preferredBatch": "IOC-2026-B1",
+    "batchName": "Đợt thực tập IOC Mùa Thu 2026",
     "durationWeeks": 12,
+    "visibility": "PRIVATE",
+    "mentorId": "6d92183c-1eff-4ce5-9896-de3d1b9b364c",
+    "mentorEmail": "mentor1@rikkeijobs.test",
     "hiredCandidates": [
       {
-        "userId": "u-2",
-        "candidateName": "Trần Thị B",
-        "applicationId": "app-002"
+        "userId": "ed854c07-f3eb-48f1-a186-4e7135f54645",
+        "candidateName": "Nguyễn Văn An",
+        "applicationId": "app-ioc-001"
       },
       {
-        "userId": "u-3",
+        "userId": "4a09b051-d7ab-40a5-8322-963ec9ebdbd7",
         "candidateName": "Lê Hoàng Cường",
-        "applicationId": "app-003"
+        "applicationId": "app-ioc-003"
       },
       {
-        "userId": "u-4",
-        "candidateName": "Phạm Minh Dũng",
-        "applicationId": "app-004"
+        "userId": "f848319f-9e6e-4815-a697-2fe2400fd32f",
+        "candidateName": "Phạm Thu Dung",
+        "applicationId": "app-ioc-004"
       }
     ]
   },
   {
-    "jobId": "job-2",
-    "jobTitle": "Thực tập sinh Frontend React",
-    "companyName": "Công ty Cổ phần Rikkeisoft",
-    "preferredBatch": "Đợt thực tập FE K21",
-    "durationWeeks": 10,
-    "hiredCandidates": [
-      {
-        "userId": "u-5",
-        "candidateName": "Vũ Thị Hương",
-        "applicationId": "app-005"
-      },
-      {
-        "userId": "u-6",
-        "candidateName": "Hoàng Anh Tuấn",
-        "applicationId": "app-006"
-      }
-    ]
-  },
-  {
-    "jobId": "job-3",
-    "jobTitle": "Thực tập sinh DevOps",
+    "jobId": "d0000000-0000-4000-8000-000000000092",
+    "jobTitle": "Thực tập sinh Frontend React E-Commerce — Nội bộ IOC B1",
     "companyName": "Rikkei Digital Solutions",
-    "preferredBatch": "Đợt thực tập DevOps K20",
-    "durationWeeks": 8,
+    "preferredBatch": "IOC-2026-B1",
+    "batchName": "Đợt thực tập IOC Mùa Thu 2026",
+    "durationWeeks": 12,
+    "visibility": "PRIVATE",
+    "mentorId": "6d92183c-1eff-4ce5-9896-de3d1b9b364c",
+    "mentorEmail": "mentor1@rikkeijobs.test",
     "hiredCandidates": [
       {
-        "userId": "u-7",
-        "candidateName": "Đặng Thu Thảo",
-        "applicationId": "app-007"
+        "userId": "797c5663-386b-4e96-9112-6d3e414b4449",
+        "candidateName": "Trần Thị Bình",
+        "applicationId": "app-ioc-002"
       },
       {
-        "userId": "u-8",
-        "candidateName": "Bùi Văn Nam",
-        "applicationId": "app-008"
+        "userId": "6257a31f-e618-4ec1-ad25-67574b41a04e",
+        "candidateName": "Vũ Đức Giang",
+        "applicationId": "app-ioc-005"
+      },
+      {
+        "userId": "c633fa6f-51e7-4257-a13b-9bc051acab55",
+        "candidateName": "Đỗ Thị Hương",
+        "applicationId": "app-ioc-006"
       }
     ]
   },
   {
-    "jobId": "job-4",
-    "jobTitle": "Thực tập sinh Data Analyst",
-    "companyName": "VNG Cloud & Digital Hub",
-    "preferredBatch": "Đợt thực tập Data K22",
-    "durationWeeks": 14,
+    "jobId": "d0000000-0000-4000-8000-000000000003",
+    "jobTitle": "Thực tập sinh Fullstack (Dự án IOC)",
+    "companyName": "Công ty Cổ phần Rikkeisoft",
+    "preferredBatch": "IOC-2026-B1",
+    "batchName": "Đợt thực tập IOC Mùa Thu 2026",
+    "durationWeeks": 12,
+    "visibility": "PUBLIC",
+    "mentorId": "6d92183c-1eff-4ce5-9896-de3d1b9b364c",
+    "mentorEmail": "mentor1@rikkeijobs.test",
     "hiredCandidates": [
       {
-        "userId": "u-9",
-        "candidateName": "Ngô Thị Mai",
-        "applicationId": "app-009"
-      },
-      {
-        "userId": "u-10",
-        "candidateName": "Đỗ Quang Huy",
-        "applicationId": "app-010"
+        "userId": "ed854c07-f3eb-48f1-a186-4e7135f54645",
+        "candidateName": "Nguyễn Văn An",
+        "applicationId": "app-pub-001"
       }
     ]
   }

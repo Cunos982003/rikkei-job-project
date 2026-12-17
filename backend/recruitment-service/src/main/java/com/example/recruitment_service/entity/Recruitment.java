@@ -64,6 +64,12 @@ public class Recruitment {
     @Column(name = "interview_expired_count", nullable = false)
     private int interviewExpiredCount = 0;
 
+    @Column(name = "source", length = 30)
+    private String source = "DIRECT_APPLY";
+
+    @Column(name = "ioc_batch_id", length = 100)
+    private String iocBatchId;
+
     @Column(name = "created_at")
     @CreationTimestamp 
     private java.time.LocalDateTime created_at;
@@ -142,4 +148,10 @@ public class Recruitment {
 
     public List<InterviewRound> getInterviewRounds() { return interviewRounds; }
     public void setInterviewRounds(List<InterviewRound> interviewRounds) { this.interviewRounds = interviewRounds; }
+
+    public String getSource() { return source; }
+    public void setSource(String source) { this.source = source; }
+
+    public String getIocBatchId() { return iocBatchId; }
+    public void setIocBatchId(String iocBatchId) { this.iocBatchId = iocBatchId; }
 }

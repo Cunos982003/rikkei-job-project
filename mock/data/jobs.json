@@ -36,6 +36,7 @@
     "requirements": "• Thành thạo JAVA_CORE, SPRING_BOOT, SQL. Cấp độ mong muốn: FRESHER.\n• Tư duy giải quyết vấn đề tốt và chủ động trong công việc.",
     "benefits": "• Lương thưởng cạnh tranh theo năng lực, đóng BHXH đầy đủ, hỗ trợ thiết bị làm việc và đào tạo nâng cao.",
     "status": "APPROVED",
+    "visibility": "PUBLIC",
     "createdAt": "2026-11-17T08:00:00Z"
   },
   {
@@ -87,6 +88,7 @@
     "requirements": "• Tốt nghiệp hoặc sắp tốt nghiệp Đại học/Học viện chuyên ngành CNTT, Phần mềm hoặc liên quan.\n• Nắm vững kiến thức nền tảng Java Core, OOP, Collection, Concurrency cơ bản.\n• Đã từng làm việc với Spring Boot, Spring Data JPA, Hibernate và RESTful API.\n• Hiểu biết về cơ sở dữ liệu quan hệ (PostgreSQL, MySQL), có khả năng viết truy vấn SQL tối ưu.\n• Kỹ năng sử dụng Git cơ bản, tinh thần trách nhiệm cao, ham học hỏi và sẵn sàng nghiên cứu công nghệ mới.",
     "benefits": "• Mức lương cạnh tranh từ 12 - 18 triệu theo năng lực thực tế, xét tăng lương định kỳ 2 lần/năm.\n• Thưởng dự án hấp dẫn, thưởng tháng lương thứ 13, thưởng các ngày lễ Tết.\n• Được Mentor Senior dày dặn kinh nghiệm kèm cặp 1-1 trong suốt thời gian làm việc.\n• Công ty tài trợ 100% học phí và lệ phí thi các chứng chỉ quốc tế (AWS, Oracle Java...).\n• Gói bảo hiểm sức khỏe Rikkei Care cao cấp, khám sức khỏe định kỳ hàng năm.\n• Du lịch nghỉ mát 1-2 lần/năm, teambuilding hàng quý, môi trường trẻ trung, cởi mở.",
     "status": "APPROVED",
+    "visibility": "PUBLIC",
     "createdAt": "2026-10-15T08:00:00Z"
   },
   {
@@ -138,6 +140,7 @@
     "requirements": "• Tốt nghiệp hoặc sắp tốt nghiệp Đại học/Học viện chuyên ngành CNTT, Phần mềm hoặc liên quan.\n• Nắm vững kiến thức nền tảng Java Core, OOP, Collection, Concurrency cơ bản.\n• Đã từng làm việc với Spring Boot, Spring Data JPA, Hibernate và RESTful API.\n• Hiểu biết về cơ sở dữ liệu quan hệ (PostgreSQL, MySQL), có khả năng viết truy vấn SQL tối ưu.\n• Kỹ năng sử dụng Git cơ bản, tinh thần trách nhiệm cao, ham học hỏi và sẵn sàng nghiên cứu công nghệ mới.",
     "benefits": "• Mức lương cạnh tranh từ 12 - 18 triệu theo năng lực thực tế, xét tăng lương định kỳ 2 lần/năm.\n• Thưởng dự án hấp dẫn, thưởng tháng lương thứ 13, thưởng các ngày lễ Tết.\n• Được Mentor Senior dày dặn kinh nghiệm kèm cặp 1-1 trong suốt thời gian làm việc.\n• Công ty tài trợ 100% học phí và lệ phí thi các chứng chỉ quốc tế (AWS, Oracle Java...).\n• Gói bảo hiểm sức khỏe Rikkei Care cao cấp, khám sức khỏe định kỳ hàng năm.\n• Du lịch nghỉ mát 1-2 lần/năm, teambuilding hàng quý, môi trường trẻ trung, cởi mở.",
     "status": "APPROVED",
+    "visibility": "PUBLIC",
     "createdAt": "2026-10-15T08:00:00Z"
   },
   {
@@ -189,6 +192,7 @@
     "requirements": "• Nắm vững kiến thức HTML5, CSS3, JavaScript (ES6+), ReactJS (Hooks, State Management).\n• Có kinh nghiệm làm việc với TypeScript và Tailwind CSS là một lợi thế lớn.\n• Hiểu cách tương tác với REST API thông qua Axios hoặc Fetch.\n• Tư duy thẩm mỹ UI/UX tốt, chú trọng chi tiết pixel-perfect và responsiveness.",
     "benefits": "• Thu nhập từ 10 - 16 triệu/tháng, đánh giá năng lực xét thưởng rõ ràng.\n• Thưởng tháng lương thứ 13, thưởng hiệu quả công việc.\n• Tham gia vào các dự án chuyển đổi số công nghệ cao tại Đà Nẵng.\n• Văn phòng hiện đại view sông Hàn, trang thiết bị làm việc tân tiến (Macbook/Màn hình kép).",
     "status": "APPROVED",
+    "visibility": "PUBLIC",
     "createdAt": "2026-10-20T08:00:00Z"
   },
   {
@@ -240,6 +244,91 @@
     "requirements": "• Sinh viên năm cuối hoặc mới tốt nghiệp chuyên ngành CNTT, có thể làm việc tối thiểu 4 ngày/tuần.\n• Nắm cơ bản Java và ReactJS.\n• Thái độ tích cực, chủ động, ham học hỏi và có khả năng làm việc nhóm.",
     "benefits": "• Phụ cấp thực tập từ 5 - 8 triệu/tháng.\n• Cơ hội đặc cách lên nhân viên chính thức (Fresher) ngay sau kỳ thực tập mà không cần thi tuyển lại.\n• Xác nhận con dấu thực tập và hỗ trợ đồ án tốt nghiệp từ các chuyên gia Rikkei.",
     "status": "APPROVED",
+    "visibility": "PUBLIC",
+    "preferredBatch": "IOC-2026-B1",
+    "iocBatchId": "IOC-2026-B1",
+    "iocBatchName": "Đợt thực tập IOC Mùa Thu 2026",
+    "durationWeeks": 12,
     "createdAt": "2026-10-25T08:00:00Z"
+  },
+  {
+    "id": "d0000000-0000-4000-8000-000000000091",
+    "title": "Thực tập sinh Java Banking Gateway — Nội bộ IOC B1",
+    "position": "Java Backend Intern",
+    "companyId": "11111111-1111-4111-8111-111111111111",
+    "companyName": "Công ty Cổ phần Rikkeisoft",
+    "location": "Hà Nội",
+    "salaryMin": 6000000,
+    "salaryMax": 9000000,
+    "jobType": "INTERNSHIP",
+    "workMode": "HYBRID",
+    "experienceLevel": "INTERN",
+    "expiresAt": "2026-12-31T23:59:59Z",
+    "visibility": "PRIVATE",
+    "assignedMentorId": "6d92183c-1eff-4ce5-9896-de3d1b9b364c",
+    "assignedMentorEmail": "mentor1@rikkeijobs.test",
+    "assignedMentorName": "Phạm Minh Đức",
+    "preferredBatch": "IOC-2026-B1",
+    "iocBatchId": "IOC-2026-B1",
+    "iocBatchName": "Đợt thực tập IOC Mùa Thu 2026",
+    "durationWeeks": 12,
+    "proposalId": "a1b2c3d4-0000-4000-8000-000000000001",
+    "enrolledCandidateIds": [
+      "ed854c07-f3eb-48f1-a186-4e7135f54645",
+      "4a09b051-d7ab-40a5-8322-963ec9ebdbd7",
+      "f848319f-9e6e-4815-a697-2fe2400fd32f"
+    ],
+    "requiredSkills": ["Java Core", "Spring Boot", "SQL", "REST API", "Git"],
+    "jobSkills": [
+      { "skillId": "JAVA_CORE", "skillCode": "JAVA_CORE", "skillName": "Java Core", "minScore": 75, "isMandatory": true, "required": true },
+      { "skillId": "SPRING_BOOT", "skillCode": "SPRING_BOOT", "skillName": "Spring Boot", "minScore": 70, "isMandatory": true, "required": true },
+      { "skillId": "SQL", "skillCode": "SQL", "skillName": "SQL", "minScore": 70, "isMandatory": true, "required": true },
+      { "skillId": "REST_API", "skillCode": "REST_API", "skillName": "REST API", "minScore": 65, "isMandatory": true, "required": true },
+      { "skillId": "GIT", "skillCode": "GIT", "skillName": "Git", "minScore": 60, "isMandatory": false, "required": false }
+    ],
+    "description": "JD thực tập nội bộ IOC Mùa Thu 2026 cho nhóm phát triển cổng thanh toán Java Banking Gateway.",
+    "requirements": "• Tham gia đầy đủ các sprint thực tập IOC theo phân công Mentor.\n• Hoàn thành tối thiểu 80% task nghiệm thu.",
+    "benefits": "• Được Mentor Senior kèm 1-1 và đánh giá năng lực xác thực trực tiếp lên hồ sơ Rikkei Jobs.",
+    "status": "APPROVED",
+    "createdAt": "2026-09-11T09:30:00Z"
+  },
+  {
+    "id": "d0000000-0000-4000-8000-000000000092",
+    "title": "Thực tập sinh Frontend React E-Commerce — Nội bộ IOC B1",
+    "position": "Frontend React Intern",
+    "companyId": "22222222-2222-4222-8222-222222222222",
+    "companyName": "Rikkei Digital Solutions",
+    "location": "Hà Nội",
+    "salaryMin": 5500000,
+    "salaryMax": 8500000,
+    "jobType": "INTERNSHIP",
+    "workMode": "HYBRID",
+    "experienceLevel": "INTERN",
+    "expiresAt": "2026-12-31T23:59:59Z",
+    "visibility": "PRIVATE",
+    "assignedMentorId": "6d92183c-1eff-4ce5-9896-de3d1b9b364c",
+    "assignedMentorEmail": "mentor1@rikkeijobs.test",
+    "assignedMentorName": "Phạm Minh Đức",
+    "preferredBatch": "IOC-2026-B1",
+    "iocBatchId": "IOC-2026-B1",
+    "iocBatchName": "Đợt thực tập IOC Mùa Thu 2026",
+    "durationWeeks": 12,
+    "enrolledCandidateIds": [
+      "797c5663-386b-4e96-9112-6d3e414b4449",
+      "6257a31f-e618-4ec1-ad25-67574b41a04e",
+      "c633fa6f-51e7-4257-a13b-9bc051acab55"
+    ],
+    "requiredSkills": ["React", "TypeScript", "JavaScript", "Tailwind CSS"],
+    "jobSkills": [
+      { "skillId": "REACT", "skillCode": "REACT", "skillName": "React", "minScore": 70, "isMandatory": true, "required": true },
+      { "skillId": "TYPESCRIPT", "skillCode": "TYPESCRIPT", "skillName": "TypeScript", "minScore": 65, "isMandatory": true, "required": true },
+      { "skillId": "JAVASCRIPT", "skillCode": "JAVASCRIPT", "skillName": "JavaScript", "minScore": 70, "isMandatory": true, "required": true },
+      { "skillId": "TAILWIND_CSS", "skillCode": "TAILWIND_CSS", "skillName": "Tailwind CSS", "minScore": 60, "isMandatory": false, "required": false }
+    ],
+    "description": "JD thực tập nội bộ IOC phát triển giao diện thương mại điện tử và dashboard quản trị.",
+    "requirements": "• Nắm vững React Hooks, TypeScript và Tailwind CSS.",
+    "benefits": "• Đánh giá năng lực thực chiến theo kỹ năng JD bởi Mentor phụ trách.",
+    "status": "APPROVED",
+    "createdAt": "2026-09-12T08:00:00Z"
   }
 ]

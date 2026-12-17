@@ -60,10 +60,13 @@ public class SecurityConfig {
                                                                 "/api/v1/jobs/internal/*/match/*",
                                                                 "/jobs/internal/*/match/*",
                                                                 "/api/v1/jobs/internal/admin-stats",
-                                "/api/v1/jobs/internal/internship-demands",
-                                "/jobs/internal/internship-demands",
-                                "/internal/job-views/stats",
-                                "/api/v1/jobs/internal/job-views/stats")
+                                                                "/api/v1/jobs/internal/internship-demands",
+                                                                "/jobs/internal/internship-demands",
+                                                                "/api/v1/jobs/internal/mentor/*/enrolled-candidates",
+                                                                "/api/v1/jobs/internal/candidates/*/jds",
+                                                                "/api/v1/jobs/internal/*/skills-detail",
+                                                                "/internal/job-views/stats",
+                                                                "/api/v1/jobs/internal/job-views/stats")
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
                                                                 "/api/v1/companies/me/jobs/summary")

@@ -67,6 +67,8 @@ const InterviewPracticeListPage = lazy(() => import("../pages/candidate/Intervie
 const InterviewPracticePage = lazy(() => import("../pages/candidate/InterviewPracticePage").then(m => ({ default: m.InterviewPracticePage })));
 const MentorStudentsPage = lazy(() => import("../pages/mentor/MentorStudentsPage").then(m => ({ default: m.MentorStudentsPage })));
 const MentorReportsPage = lazy(() => import("../pages/mentor/MentorReportsPage").then(m => ({ default: m.MentorReportsPage })));
+const MentorInternalProposalsPage = lazy(() => import("../pages/mentor/MentorInternalProposalsPage").then(m => ({ default: m.MentorInternalProposalsPage })));
+const HrInternalProposalsPage = lazy(() => import("../pages/hr/HrInternalProposalsPage").then(m => ({ default: m.HrInternalProposalsPage })));
 const StaffJobsPage = lazy(() => import("../pages/staff/StaffJobsPage").then(m => ({ default: m.StaffJobsPage })));
 const StaffCompaniesPage = lazy(() => import("../pages/staff/StaffCompaniesPage").then(m => ({ default: m.StaffCompaniesPage })));
 const StaffCompanyDetailPage = lazy(() => import("../pages/staff/StaffCompanyDetailPage").then(m => ({ default: m.StaffCompanyDetailPage })));
@@ -393,6 +395,10 @@ export function AppRoutes() {
                                 path="/hr/interns/:userId"
                                 element={<HrInternDetailPage />}
                             />
+                            <Route
+                                path="/hr/internal-proposals"
+                                element={<HrInternalProposalsPage />}
+                            />
 
                             {/* UT-05: BÁO CÁO TUYỂN DỤNG CỦA HR */}
                             <Route
@@ -428,6 +434,11 @@ export function AppRoutes() {
                             <Route
                                 path="/mentor/students"
                                 element={<MentorStudentsPage />}
+                            />
+
+                            <Route
+                                path="/mentor/internal-proposals"
+                                element={<MentorInternalProposalsPage />}
                             />
 
                             <Route

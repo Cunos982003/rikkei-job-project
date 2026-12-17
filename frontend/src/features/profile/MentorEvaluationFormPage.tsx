@@ -14,7 +14,10 @@ import {
     ArrowLeft,
     Award,
     Sparkles,
+    Briefcase,
+    FileText,
 } from 'lucide-react';
+import { MentorJdEvaluationFlow } from './components/MentorJdEvaluationFlow';
 import {
     evaluationApi,
     type EvaluationDetailResponse,
@@ -47,12 +50,21 @@ export default function MentorEvaluationFormPage() {
 
     const queryContext = (searchParams.get('context')?.toUpperCase() === 'INTERVIEW' ? 'INTERVIEW' : 'INTERNSHIP') as 'INTERNSHIP' | 'INTERVIEW';
     const queryUserId = searchParams.get('userId') || '';
+    const queryJobId = searchParams.get('jobId') || '';
     const queryTemplateId = searchParams.get('templateId') || '';
     const queryBatchId = searchParams.get('batchId') || '';
     const queryInterviewRoundId = searchParams.get('interviewRoundId') || '';
     const queryCandidateName = searchParams.get('candidateName') || '';
     const queryLabel = searchParams.get('label') || '';
     const queryPeriodLabel = searchParams.get('periodLabel') || '';
+    const queryEvalMode = searchParams.get('evalMode')?.toUpperCase();
+
+    const [formMode, setFormMode] = useState<'JD_SKILL' | 'TEMPLATE'>(() => {
+        if (queryEvalMode === 'TEMPLATE' || queryContext === 'INTERVIEW' || Boolean(queryInterviewRoundId)) {
+            return 'TEMPLATE';
+        }
+        return 'JD_SKILL';
+    });
 
     const [selectedTaskKey, setSelectedTaskKey] = useState<string>('');
     const [selectedTemplateId, setSelectedTemplateId] = useState<string>(queryTemplateId);
@@ -140,7 +152,7 @@ export default function MentorEvaluationFormPage() {
         // Preserve historical template snapshot for already-submitted evaluations even if template was later deactivated
         if (isSubmitted && existingEvaluation && existingEvaluation.scores?.length > 0) {
             return {
-                id: existingEvaluation.templateId,
+                id: existingEvaluation.templateId || '',
                 name: existingEvaluation.templateName || 'Mẫu đánh giá đã lưu',
                 description: null,
                 position: null,
@@ -187,7 +199,7 @@ export default function MentorEvaluationFormPage() {
             return;
         }
         hydratedEvalIdRef.current = existingEvaluation.id;
-        setSelectedTemplateId(existingEvaluation.templateId);
+        setSelectedTemplateId(existingEvaluation.templateId || '');
         setPeriodLabel(existingEvaluation.periodLabel || '');
         setOverallComment(existingEvaluation.overallComment || '');
         const nextScores: Record<string, number> = {};
@@ -444,6 +456,58 @@ export default function MentorEvaluationFormPage() {
         );
     }
 
+    const isExistingJdSkill = isExistingId && existingEvaluation?.evaluationMode === 'JD_SKILL';
+    const shouldRenderJdSkillFlow = isExistingJdSkill || (!isExistingId && formMode === 'JD_SKILL');
+
+    if (shouldRenderJdSkillFlow) {
+        return (
+            <div className="container mx-auto py-8 px-4 max-w-4xl space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <button
+                            type="button"
+                            onClick={() => navigate('/mentor/evaluations')}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-primary mb-2 cursor-pointer"
+                        >
+                            <ArrowLeft className="w-3.5 h-3.5" /> Quay lại danh sách đánh giá
+                        </button>
+                        <h1 className="text-2xl font-bold text-slate-900">
+                            {isExistingJdSkill ? 'Chi tiết phiếu đánh giá kỹ năng JD' : 'Đánh giá kỹ năng ứng viên theo JD (IOC)'}
+                        </h1>
+                        <p className="text-sm text-slate-500 mt-1">
+                            Chọn ứng viên được phân công &rarr; chọn JD &amp; đợt thực tập IOC tham gia &rarr; chấm trực tiếp từng kỹ năng yêu cầu của JD.
+                        </p>
+                    </div>
+                    {!isExistingId && (
+                        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setFormMode('JD_SKILL')}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-primary shadow-xs cursor-pointer"
+                            >
+                                <Briefcase className="w-3.5 h-3.5" /> Theo kỹ năng JD (IOC)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setFormMode('TEMPLATE')}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                            >
+                                <FileText className="w-3.5 h-3.5" /> Theo mẫu / Phỏng vấn
+                            </button>
+                        </div>
+                    )}
+                </div>
+
+                <MentorJdEvaluationFlow
+                    initialUserId={queryUserId}
+                    initialJobId={queryJobId}
+                    initialBatchId={queryBatchId}
+                    existingEvaluation={isExistingJdSkill ? existingEvaluation : null}
+                />
+            </div>
+        );
+    }
+
     const displayCandidateName =
         candidateSummary?.fullName ||
         selectedTask?.candidateName ||
@@ -456,6 +520,26 @@ export default function MentorEvaluationFormPage() {
 
     return (
         <div className="container mx-auto py-8 px-4 max-w-3xl space-y-6">
+            {!isExistingId && (
+                <div className="flex justify-end">
+                    <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1">
+                        <button
+                            type="button"
+                            onClick={() => setFormMode('JD_SKILL')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                        >
+                            <Briefcase className="w-3.5 h-3.5" /> Theo kỹ năng JD (IOC)
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setFormMode('TEMPLATE')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-primary shadow-xs cursor-pointer"
+                        >
+                            <FileText className="w-3.5 h-3.5" /> Theo mẫu / Phỏng vấn
+                        </button>
+                    </div>
+                </div>
+            )}
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div className="space-y-1">
                     <button

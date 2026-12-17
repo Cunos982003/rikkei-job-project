@@ -4,6 +4,8 @@ import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.common.domain.Visibility;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.repository.CandidateProfileRepository;
+import com.example.profileservice.service.InternshipSyncService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,6 +38,12 @@ public class InternalAssessmentBridgeController {
     private final CandidateProfileRepository profileRepository;
     private final JdbcTemplate jdbcTemplate;
     private final String internalServiceToken;
+    private InternshipSyncService internshipSyncService;
+
+    @Autowired(required = false)
+    public void setInternshipSyncService(InternshipSyncService internshipSyncService) {
+        this.internshipSyncService = internshipSyncService;
+    }
 
     public InternalAssessmentBridgeController(
             CandidateProfileRepository profileRepository,
@@ -81,6 +89,36 @@ public class InternalAssessmentBridgeController {
             BigDecimal acceptedScore,
             OffsetDateTime acceptedAt,
             String batchName
+    ) {}
+
+    public record CandidateInternshipDetailRow(
+            UUID internshipId,
+            UUID userId,
+            String batchId,
+            String batchName,
+            String groupName,
+            String topicName,
+            UUID jobId,
+            String jobTitle,
+            String companyName,
+            UUID mentorId,
+            String mentorEmail,
+            LocalDate startDate,
+            LocalDate endDate,
+            BigDecimal finalScore,
+            long taskCount,
+            BigDecimal avgTaskScore
+    ) {}
+
+    public record MentorAssignedCandidateRow(
+            UUID userId,
+            String fullName,
+            String email,
+            String classCode,
+            List<String> batchIds,
+            List<UUID> jobIds,
+            int internshipCount,
+            long acceptedTaskCount
     ) {}
 
     @GetMapping("/visibility/{userId}")
@@ -253,6 +291,7 @@ public class InternalAssessmentBridgeController {
     public ResponseEntity<ApiResponse<List<InternshipTaskRow>>> getCandidateInternshipTasks(
             @PathVariable UUID userId,
             @RequestParam(required = false) String mentorEmail,
+            @RequestParam(required = false) String batchId,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
         if (!isAuthorized(requestToken)) {
             return unauthorized();
@@ -273,6 +312,10 @@ public class InternalAssessmentBridgeController {
             sql.append(" AND LOWER(TRIM(i.mentor_email)) = LOWER(TRIM(?))");
             params.add(mentorEmail.trim());
         }
+        if (StringUtils.hasText(batchId)) {
+            sql.append(" AND i.batch_id = ?");
+            params.add(batchId.trim());
+        }
         sql.append(" ORDER BY t.accepted_at DESC NULLS LAST, t.title ASC");
 
         List<InternshipTaskRow> rows = jdbcTemplate.query(
@@ -290,6 +333,168 @@ public class InternalAssessmentBridgeController {
                 params.toArray()
         );
         return ResponseEntity.ok(ApiResponse.success("OK", rows));
+    }
+
+    @PostMapping("/internships/enroll")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> enrollPrivateJobInternships(
+            @RequestBody InternshipSyncService.EnrollPrivateJobInternshipsCommand command,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        int synced = internshipSyncService != null ? internshipSyncService.enrollPrivateJobInternships(command) : 0;
+        return ResponseEntity.ok(ApiResponse.success("Đồng bộ thực tập IOC thành công", Map.of("syncedCount", synced)));
+    }
+
+    @GetMapping("/internships/user/{userId}")
+    public ResponseEntity<ApiResponse<List<CandidateInternshipDetailRow>>> getCandidateInternships(
+            @PathVariable UUID userId,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        List<CandidateInternshipDetailRow> rows = jdbcTemplate.query("""
+                SELECT i.id AS internship_id,
+                       i.user_id,
+                       i.batch_id,
+                       i.batch_name,
+                       i.group_name,
+                       i.topic_name,
+                       i.job_id,
+                       i.job_title,
+                       i.company_name,
+                       i.mentor_id,
+                       i.mentor_email,
+                       i.start_date,
+                       i.end_date,
+                       i.final_score,
+                       COUNT(t.id) AS task_count,
+                       AVG(t.accepted_score) AS avg_task_score
+                FROM internships i
+                LEFT JOIN internship_tasks t ON t.internship_id = i.id
+                WHERE i.user_id = ?
+                GROUP BY i.id, i.user_id, i.batch_id, i.batch_name, i.group_name, i.topic_name,
+                         i.job_id, i.job_title, i.company_name, i.mentor_id, i.mentor_email,
+                         i.start_date, i.end_date, i.final_score
+                ORDER BY i.end_date DESC NULLS LAST, i.batch_id ASC
+                """,
+                (rs, rowNum) -> {
+                    Date start = rs.getDate("start_date");
+                    Date end = rs.getDate("end_date");
+                    return new CandidateInternshipDetailRow(
+                            rs.getObject("internship_id", UUID.class),
+                            rs.getObject("user_id", UUID.class),
+                            rs.getString("batch_id"),
+                            rs.getString("batch_name"),
+                            rs.getString("group_name"),
+                            rs.getString("topic_name"),
+                            rs.getObject("job_id", UUID.class),
+                            rs.getString("job_title"),
+                            rs.getString("company_name"),
+                            rs.getObject("mentor_id", UUID.class),
+                            rs.getString("mentor_email"),
+                            start != null ? start.toLocalDate() : null,
+                            end != null ? end.toLocalDate() : null,
+                            rs.getBigDecimal("final_score"),
+                            rs.getLong("task_count"),
+                            rs.getBigDecimal("avg_task_score")
+                    );
+                },
+                userId
+        );
+        return ResponseEntity.ok(ApiResponse.success("OK", rows));
+    }
+
+    @GetMapping("/mentor/assigned-candidates")
+    public ResponseEntity<ApiResponse<List<MentorAssignedCandidateRow>>> getMentorAssignedCandidates(
+            @RequestParam(required = false) UUID mentorId,
+            @RequestParam(required = false) String mentorEmail,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        if (mentorId == null && !StringUtils.hasText(mentorEmail)) {
+            return ResponseEntity.ok(ApiResponse.success("OK", List.of()));
+        }
+        String normalizedEmail = StringUtils.hasText(mentorEmail) ? mentorEmail.trim().toLowerCase(Locale.ROOT) : "";
+
+        Map<UUID, Set<String>> batchesByUser = new LinkedHashMap<>();
+        Map<UUID, Set<UUID>> jobsByUser = new LinkedHashMap<>();
+        Map<UUID, Integer> internCountByUser = new HashMap<>();
+        Map<UUID, Long> taskCountByUser = new HashMap<>();
+
+        // 1. From internships table (PM sync + Private JD sync)
+        List<Map<String, Object>> internRows = jdbcTemplate.queryForList("""
+                SELECT i.user_id, i.batch_id, i.job_id, COUNT(t.id) AS task_count
+                FROM internships i
+                LEFT JOIN internship_tasks t ON t.internship_id = i.id
+                WHERE (? IS NOT NULL AND i.mentor_id = ?)
+                   OR (? <> '' AND LOWER(TRIM(COALESCE(i.mentor_email, ''))) = ?)
+                GROUP BY i.id, i.user_id, i.batch_id, i.job_id
+                """,
+                mentorId, mentorId, normalizedEmail, normalizedEmail);
+
+        for (Map<String, Object> r : internRows) {
+            UUID uid = (UUID) r.get("user_id");
+            if (uid == null) continue;
+            batchesByUser.computeIfAbsent(uid, k -> new LinkedHashSet<>());
+            jobsByUser.computeIfAbsent(uid, k -> new LinkedHashSet<>());
+            Object b = r.get("batch_id");
+            if (b != null && !b.toString().isBlank()) batchesByUser.get(uid).add(b.toString());
+            Object j = r.get("job_id");
+            if (j instanceof UUID jid) jobsByUser.get(uid).add(jid);
+            internCountByUser.merge(uid, 1, Integer::sum);
+            Object tc = r.get("task_count");
+            if (tc instanceof Number n) taskCountByUser.merge(uid, n.longValue(), Long::sum);
+        }
+
+        // 2. From mentor_candidate_assignments table
+        try {
+            List<Map<String, Object>> assignRows = jdbcTemplate.queryForList("""
+                    SELECT candidate_user_id, batch_id, job_id
+                    FROM mentor_candidate_assignments
+                    WHERE status = 'ACTIVE'
+                      AND ((? IS NOT NULL AND mentor_id = ?)
+                           OR (? <> '' AND LOWER(TRIM(COALESCE(mentor_email, ''))) = ?))
+                    """,
+                    mentorId, mentorId, normalizedEmail, normalizedEmail);
+            for (Map<String, Object> r : assignRows) {
+                UUID uid = (UUID) r.get("candidate_user_id");
+                if (uid == null) continue;
+                batchesByUser.computeIfAbsent(uid, k -> new LinkedHashSet<>());
+                jobsByUser.computeIfAbsent(uid, k -> new LinkedHashSet<>());
+                Object b = r.get("batch_id");
+                if (b != null && !b.toString().isBlank()) batchesByUser.get(uid).add(b.toString());
+                Object j = r.get("job_id");
+                if (j instanceof UUID jid) jobsByUser.get(uid).add(jid);
+            }
+        } catch (Exception ignored) {
+            // fallback if table not initialized in minimal test schema
+        }
+
+        if (batchesByUser.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.success("OK", List.of()));
+        }
+
+        Map<UUID, CandidateProfile> profiles = profileRepository.findAllById(batchesByUser.keySet()).stream()
+                .collect(java.util.stream.Collectors.toMap(CandidateProfile::getUserId, p -> p, (a, b) -> a));
+
+        List<MentorAssignedCandidateRow> result = new ArrayList<>();
+        for (UUID uid : batchesByUser.keySet()) {
+            CandidateProfile p = profiles.get(uid);
+            result.add(new MentorAssignedCandidateRow(
+                    uid,
+                    p != null && StringUtils.hasText(p.getFullName()) ? p.getFullName() : (p != null ? p.getEmail() : uid.toString()),
+                    p != null ? p.getEmail() : null,
+                    p != null ? p.getClassCode() : null,
+                    new ArrayList<>(batchesByUser.get(uid)),
+                    new ArrayList<>(jobsByUser.getOrDefault(uid, Set.of())),
+                    internCountByUser.getOrDefault(uid, 0),
+                    taskCountByUser.getOrDefault(uid, 0L)
+            ));
+        }
+        result.sort(Comparator.comparing(MentorAssignedCandidateRow::fullName, Comparator.nullsLast(String::compareToIgnoreCase)));
+        return ResponseEntity.ok(ApiResponse.success("OK", result));
     }
 
     private CandidateSummary toSummary(CandidateProfile p) {

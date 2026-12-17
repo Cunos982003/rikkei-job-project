@@ -1,0 +1,146 @@
+import { api } from "../client";
+import type { ApiResponse } from "../types/api";
+
+export type ProposalStatus = "PENDING" | "IN_DISCUSSION" | "ACCEPTED" | "REJECTED" | "CANCELLED";
+
+export interface ProposalCandidateInput {
+  userId: string;
+  candidateEmail?: string;
+  candidateName?: string;
+  note?: string;
+}
+
+export interface CreateProposalRequest {
+  companyId: string;
+  title: string;
+  position: string;
+  iocBatchId: string;
+  iocBatchName?: string;
+  groupName?: string;
+  topicName?: string;
+  durationWeeks?: number;
+  startDate?: string;
+  endDate?: string;
+  message?: string;
+  candidates: ProposalCandidateInput[];
+}
+
+export interface ProposalCandidateDto {
+  userId: string;
+  candidateEmail?: string | null;
+  candidateName?: string | null;
+  note?: string | null;
+}
+
+export interface ProposalMessageDto {
+  id: string;
+  senderId: string;
+  senderRole: string;
+  senderName?: string | null;
+  content: string;
+  createdAt: string;
+}
+
+export interface ProposalResponse {
+  id: string;
+  mentorId: string;
+  mentorEmail: string;
+  mentorName?: string | null;
+  companyId: string;
+  companyName: string;
+  title: string;
+  position: string;
+  iocBatchId: string;
+  iocBatchName?: string | null;
+  groupName?: string | null;
+  topicName?: string | null;
+  durationWeeks?: number | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  message?: string | null;
+  hrNote?: string | null;
+  status: ProposalStatus;
+  createdJobId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  candidates: ProposalCandidateDto[];
+  messages: ProposalMessageDto[];
+}
+
+export interface MentorLookupDto {
+  id: string;
+  email: string;
+  fullName: string;
+}
+
+export interface CandidateLookupDto {
+  userId: string;
+  fullName?: string | null;
+  email?: string | null;
+  classCode?: string | null;
+}
+
+export interface ActiveCompanyOptionDto {
+  id: string;
+  name: string;
+  city?: string | null;
+  logoUrl?: string | null;
+}
+
+export interface IocBatchOptionDto {
+  id: string;
+  name: string;
+  status?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+}
+
+export const internalProposalsApi = {
+  createProposal(body: CreateProposalRequest): Promise<ApiResponse<ProposalResponse>> {
+    return api.post<ProposalResponse>("/mentor/internal-proposals", body);
+  },
+
+  listMentorProposals(status?: string): Promise<ApiResponse<ProposalResponse[]>> {
+    return api.get<ProposalResponse[]>("/mentor/internal-proposals", {
+      params: { status: status && status !== "ALL" ? status : undefined },
+    });
+  },
+
+  listHrProposals(status?: string): Promise<ApiResponse<ProposalResponse[]>> {
+    return api.get<ProposalResponse[]>("/hr/internal-proposals", {
+      params: { status: status && status !== "ALL" ? status : undefined },
+    });
+  },
+
+  getProposalDetail(id: string): Promise<ApiResponse<ProposalResponse>> {
+    return api.get<ProposalResponse>(`/internal-proposals/${id}`);
+  },
+
+  postMessage(id: string, content: string): Promise<ApiResponse<ProposalResponse>> {
+    return api.post<ProposalResponse>(`/internal-proposals/${id}/messages`, { content });
+  },
+
+  rejectProposal(id: string, reason: string): Promise<ApiResponse<ProposalResponse>> {
+    return api.post<ProposalResponse>(`/hr/internal-proposals/${id}/reject`, { reason });
+  },
+
+  listMentors(q?: string): Promise<ApiResponse<MentorLookupDto[]>> {
+    return api.get<MentorLookupDto[]>("/hr/mentors", {
+      params: { q: q || undefined },
+    });
+  },
+
+  lookupCandidates(keyword?: string): Promise<ApiResponse<CandidateLookupDto[]>> {
+    return api.get<CandidateLookupDto[]>("/internal-proposals/candidates/lookup", {
+      params: { keyword: keyword || "" },
+    });
+  },
+
+  listActiveCompanies(): Promise<ApiResponse<ActiveCompanyOptionDto[]>> {
+    return api.get<ActiveCompanyOptionDto[]>("/internal-proposals/companies/active");
+  },
+
+  listIocBatches(): Promise<ApiResponse<IocBatchOptionDto[]>> {
+    return api.get<IocBatchOptionDto[]>("/internal-proposals/ioc-batches");
+  },
+};

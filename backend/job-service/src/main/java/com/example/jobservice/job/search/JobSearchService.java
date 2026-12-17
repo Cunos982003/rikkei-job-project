@@ -59,7 +59,8 @@ public class JobSearchService {
         StringBuilder where = new StringBuilder(" WHERE 1=1 ");
         List<Object> params = new ArrayList<>();
 
-        // Bảo mật: danh sách công khai LUÔN chỉ trả APPROVED, còn hạn (Asia/Ho_Chi_Minh), công ty không LOCKED
+        // Bảo mật: danh sách công khai LUÔN chỉ trả PUBLIC + APPROVED, còn hạn (Asia/Ho_Chi_Minh), công ty không LOCKED
+        where.append(" AND COALESCE(UPPER(j.visibility), 'PUBLIC') = 'PUBLIC' ");
         where.append(" AND UPPER(j.status) = 'APPROVED' ");
         where.append(" AND j.deadline >= ? ");
         params.add(java.sql.Date.valueOf(LocalDate.now(VIETNAM_ZONE)));

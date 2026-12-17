@@ -73,6 +73,36 @@ public class ProfileServiceClient {
             String batchName
     ) {}
 
+    public record CandidateInternshipDetailRow(
+            UUID internshipId,
+            UUID userId,
+            String batchId,
+            String batchName,
+            String groupName,
+            String topicName,
+            UUID jobId,
+            String jobTitle,
+            String companyName,
+            UUID mentorId,
+            String mentorEmail,
+            LocalDate startDate,
+            LocalDate endDate,
+            BigDecimal finalScore,
+            long taskCount,
+            BigDecimal avgTaskScore
+    ) {}
+
+    public record MentorAssignedCandidateRow(
+            UUID userId,
+            String fullName,
+            String email,
+            String classCode,
+            List<String> batchIds,
+            List<UUID> jobIds,
+            int internshipCount,
+            long acceptedTaskCount
+    ) {}
+
     public boolean canViewProfile(UUID requesterId, UUID targetUserId, String requesterRole) {
         if (requesterId == null || targetUserId == null) {
             return false;
@@ -190,6 +220,10 @@ public class ProfileServiceClient {
     }
 
     public List<InternshipTaskRow> getCandidateInternshipTasks(UUID candidateUserId, String mentorEmail) {
+        return getCandidateInternshipTasks(candidateUserId, mentorEmail, null);
+    }
+
+    public List<InternshipTaskRow> getCandidateInternshipTasks(UUID candidateUserId, String mentorEmail, String batchId) {
         if (candidateUserId == null) {
             return List.of();
         }
@@ -200,12 +234,46 @@ public class ProfileServiceClient {
                         if (StringUtils.hasText(mentorEmail)) {
                             builder.queryParam("mentorEmail", mentorEmail.trim());
                         }
+                        if (StringUtils.hasText(batchId)) {
+                            builder.queryParam("batchId", batchId.trim());
+                        }
                         return builder.build(candidateUserId);
                     })
             ).retrieve().body(new ParameterizedTypeReference<>() {});
             return res != null && res.data() != null ? res.data() : List.of();
         } catch (Exception ex) {
             log.debug("Failed to fetch internship tasks for {}: {}", candidateUserId, ex.getMessage());
+            return List.of();
+        }
+    }
+
+    public List<CandidateInternshipDetailRow> getCandidateInternships(UUID candidateUserId) {
+        if (candidateUserId == null) return List.of();
+        try {
+            ApiResponse<List<CandidateInternshipDetailRow>> res = withInternalToken(
+                    restClient.get().uri("/api/v1/profiles/internal/internships/user/{userId}", candidateUserId)
+            ).retrieve().body(new ParameterizedTypeReference<>() {});
+            return res != null && res.data() != null ? res.data() : List.of();
+        } catch (Exception ex) {
+            log.debug("Failed to fetch candidate internships for {}: {}", candidateUserId, ex.getMessage());
+            return List.of();
+        }
+    }
+
+    public List<MentorAssignedCandidateRow> getMentorAssignedCandidates(UUID mentorId, String mentorEmail) {
+        if (mentorId == null && !StringUtils.hasText(mentorEmail)) return List.of();
+        try {
+            ApiResponse<List<MentorAssignedCandidateRow>> res = withInternalToken(
+                    restClient.get().uri(uriBuilder -> {
+                        var b = uriBuilder.path("/api/v1/profiles/internal/mentor/assigned-candidates");
+                        if (mentorId != null) b.queryParam("mentorId", mentorId.toString());
+                        if (StringUtils.hasText(mentorEmail)) b.queryParam("mentorEmail", mentorEmail.trim());
+                        return b.build();
+                    })
+            ).retrieve().body(new ParameterizedTypeReference<>() {});
+            return res != null && res.data() != null ? res.data() : List.of();
+        } catch (Exception ex) {
+            log.warn("Failed to fetch mentor assigned candidates from profile-service: {}", ex.getMessage());
             return List.of();
         }
     }

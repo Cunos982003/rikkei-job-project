@@ -35,16 +35,16 @@ public class RestAuthClient implements AuthClient {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
-    private String internalServiceToken = "";
+    private String internalServiceToken;
 
-    @Autowired(required = false)
-    public void setInternalServiceToken(
-            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
+    public void setInternalServiceToken(String internalServiceToken) {
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
 
+    @Autowired
     public RestAuthClient(
             @Value("${auth.base-url:http://localhost:8081}") String baseUrl,
+            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:${internal.service.token:}}}") String internalServiceToken,
             @Autowired(required = false) ObjectMapper objectMapper) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
@@ -57,7 +57,12 @@ public class RestAuthClient implements AuthClient {
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
                 .build();
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
+    }
+
+    public RestAuthClient(String baseUrl, ObjectMapper objectMapper) {
+        this(baseUrl, "", objectMapper);
     }
 
     private String getAuthorizationHeader() {
@@ -78,6 +83,13 @@ public class RestAuthClient implements AuthClient {
             return spec.header(HttpHeaders.AUTHORIZATION, authHeader);
         }
         return spec;
+    }
+
+    private RestClient.RequestHeadersSpec<?> withInternalTokenOrAuth(RestClient.RequestHeadersSpec<?> spec) {
+        if (internalServiceToken != null && !internalServiceToken.isBlank()) {
+            return spec.header("X-Internal-Service-Token", internalServiceToken);
+        }
+        return withAuth(spec);
     }
 
     private <T> T execute(RestClient.RequestHeadersSpec<?> spec, ParameterizedTypeReference<AuthEnvelope<T>> typeRef,
@@ -246,14 +258,51 @@ public class RestAuthClient implements AuthClient {
     }
 
     @Override
+    public List<AuthUserSummary> listMentors(String query) {
+        try {
+            var spec = withInternalTokenOrAuth(
+                    restClient.get()
+                            .uri(uriBuilder -> {
+                                var b = uriBuilder.path("/api/v1/auth/internal/users/mentors");
+                                if (query != null && !query.isBlank()) {
+                                    b.queryParam("q", query.trim());
+                                }
+                                return b.build();
+                            })
+                            .accept(MediaType.APPLICATION_JSON));
+            AuthEnvelope<List<AuthUserSummary>> response = spec.retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            return response != null && response.data() != null ? response.data() : Collections.emptyList();
+        } catch (Exception ex) {
+            log.warn("Không lấy được danh sách Mentor từ auth-service: {}", ex.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public AuthUserSummary getUserById(UUID userId) {
+        if (userId == null) return null;
+        try {
+            var spec = withInternalTokenOrAuth(
+                    restClient.get()
+                            .uri("/api/v1/auth/internal/users/{userId}", userId)
+                            .accept(MediaType.APPLICATION_JSON));
+            AuthEnvelope<AuthUserSummary> response = spec.retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            return response != null ? response.data() : null;
+        } catch (Exception ex) {
+            log.warn("Không tra cứu được thông tin user {} từ auth-service: {}", userId, ex.getMessage());
+            return null;
+        }
+    }
+
+    @Override
     public List<UUID> listReviewerUserIds() {
         try {
-            var spec = restClient.get()
-                    .uri("/api/v1/auth/internal/users/reviewers")
-                    .accept(MediaType.APPLICATION_JSON);
-            if (!internalServiceToken.isBlank()) {
-                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
-            }
+            var spec = withInternalTokenOrAuth(
+                    restClient.get()
+                            .uri("/api/v1/auth/internal/users/reviewers")
+                            .accept(MediaType.APPLICATION_JSON));
             AuthEnvelope<List<UUID>> res = spec.retrieve()
                     .body(new ParameterizedTypeReference<>() {});
             return res != null && res.data() != null ? res.data() : Collections.emptyList();

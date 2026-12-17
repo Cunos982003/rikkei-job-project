@@ -24,8 +24,20 @@ export interface EvaluationScoreRequest {
     comment?: string;
 }
 
+export interface JdSkillScoreRequest {
+    jobSkillRef: string;
+    skillId?: string | null;
+    skillCode?: string | null;
+    skillName: string;
+    required?: boolean;
+    minScore?: number;
+    weight?: number;
+    score: number;
+    comment?: string;
+}
+
 export interface CreateEvaluationRequest {
-    templateId: string;
+    templateId?: string | null;
     userId: string;
     context: 'INTERNSHIP' | 'INTERVIEW';
     batchId?: string;
@@ -34,6 +46,9 @@ export interface CreateEvaluationRequest {
     scores?: EvaluationScoreRequest[];
     periodLabel?: string;
     allowDuplicate?: boolean;
+    evaluationMode?: 'TEMPLATE' | 'JD_SKILL';
+    jobId?: string;
+    jdSkillScores?: JdSkillScoreRequest[];
 }
 
 export interface UpdateEvaluationRequest {
@@ -41,6 +56,20 @@ export interface UpdateEvaluationRequest {
     overallComment?: string;
     scores?: EvaluationScoreRequest[];
     periodLabel?: string;
+    jdSkillScores?: JdSkillScoreRequest[];
+}
+
+export interface JdSkillScoreResponse {
+    id: string;
+    jobSkillRef: string;
+    skillId?: string | null;
+    skillCode?: string | null;
+    skillName: string;
+    required: boolean;
+    minScore: number;
+    weight?: number | null;
+    score: number;
+    comment?: string | null;
 }
 
 export interface SkillCatalogOption {
@@ -52,7 +81,7 @@ export interface SkillCatalogOption {
 
 export interface EvaluationDetailResponse {
     id: string;
-    templateId: string;
+    templateId: string | null;
     templateName: string | null;
     userId: string;
     mentorId: string;
@@ -66,6 +95,12 @@ export interface EvaluationDetailResponse {
     overallComment: string | null;
     submittedAt: string | null;
     createdAt: string;
+    evaluationMode?: 'TEMPLATE' | 'JD_SKILL';
+    jobId?: string | null;
+    jobTitle?: string | null;
+    companyName?: string | null;
+    jobVisibility?: string | null;
+    jdSkillScores?: JdSkillScoreResponse[];
     scores: {
         criterionId: string;
         skillId: string;
@@ -77,6 +112,92 @@ export interface EvaluationDetailResponse {
         score: number;
         comment: string | null;
     }[];
+}
+
+export interface AssignedCandidateItemDto {
+    userId: string;
+    fullName: string;
+    email?: string | null;
+    classCode?: string | null;
+    batchIds: string[];
+    jdCount: number;
+    iocBatchCount: number;
+    pendingEvalCount: number;
+    submittedEvalCount: number;
+}
+
+export interface CandidateJobEvaluationOptionDto {
+    jobId: string;
+    jobTitle: string;
+    position?: string | null;
+    companyId?: string | null;
+    companyName: string;
+    visibility: 'PUBLIC' | 'PRIVATE' | string;
+    assignedMentorId?: string | null;
+    assignedToCurrentMentor: boolean;
+    iocBatchId?: string | null;
+    iocBatchName?: string | null;
+    groupName?: string | null;
+    topicName?: string | null;
+    acceptedTasksCount: number;
+    finalScore?: number | null;
+    jdSkillCount: number;
+    latestEvaluationId?: string | null;
+    latestEvaluationStatus: 'PENDING' | 'DRAFT' | 'SUBMITTED' | string;
+    submittedCount: number;
+    latestAverageScore?: number | null;
+}
+
+export interface JdEvaluationContextResponse {
+    job: {
+        jobId: string;
+        title: string;
+        position?: string | null;
+        companyId?: string | null;
+        companyName: string;
+        visibility: string;
+        iocBatchId?: string | null;
+        iocBatchName?: string | null;
+        assignedMentorId?: string | null;
+        assignedMentorName?: string | null;
+    };
+    candidate: {
+        userId: string;
+        fullName: string;
+        email?: string | null;
+        classCode?: string | null;
+    };
+    iocSummary?: {
+        batchId: string;
+        batchName?: string | null;
+        groupName?: string | null;
+        topicName?: string | null;
+        startDate?: string | null;
+        endDate?: string | null;
+        finalScore?: number | null;
+        taskCount: number;
+        avgTaskScore?: number | null;
+        tasks: {
+            taskId?: string | null;
+            title: string;
+            acceptedScore?: number | null;
+            acceptedAt?: string | null;
+            batchName?: string | null;
+        }[];
+    } | null;
+    jdSkills: {
+        jobSkillRef: string;
+        catalogSkillId?: string | null;
+        skillCode?: string | null;
+        skillName: string;
+        required: boolean;
+        minScore: number;
+        mappedToCatalog: boolean;
+        candidateCurrentScore?: number | null;
+        candidateCurrentLevel?: string | null;
+    }[];
+    existingDraft?: EvaluationDetailResponse | null;
+    submittedEvaluations: EvaluationDetailResponse[];
 }
 
 export interface BatchOptionDto {
@@ -176,6 +297,25 @@ export const evaluationApi = {
             }
         });
         return res.data ?? { items: [], batches: [], remainingCount: 0, totalCount: 0 };
+    },
+
+    getAssignedCandidates: async (keyword?: string, batchId?: string) => {
+        const res = await api.get<AssignedCandidateItemDto[]>('/mentor/assigned-candidates', {
+            params: { keyword: keyword || undefined, batchId: batchId || undefined }
+        });
+        return res.data ?? [];
+    },
+
+    getCandidateJds: async (userId: string) => {
+        const res = await api.get<CandidateJobEvaluationOptionDto[]>(`/mentor/assigned-candidates/${userId}/jds`);
+        return res.data ?? [];
+    },
+
+    getJdEvaluationContext: async (jobId: string, userId: string, batchId?: string) => {
+        const res = await api.get<JdEvaluationContextResponse>(`/mentor/jds/${jobId}/evaluation-context`, {
+            params: { userId, batchId: batchId || undefined }
+        });
+        return res.data;
     },
 
     getMentorStudents: async () => {

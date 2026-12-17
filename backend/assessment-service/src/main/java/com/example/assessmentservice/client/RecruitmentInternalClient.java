@@ -1,5 +1,6 @@
 package com.example.assessmentservice.client;
 
+import com.example.assessmentservice.common.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
@@ -48,6 +49,16 @@ public class RecruitmentInternalClient {
             String candidateEmail
     ) {}
 
+    public record CandidatePlacementSummary(
+            UUID placementId,
+            UUID jobId,
+            String batchId,
+            UUID mentorId,
+            String mentorEmail,
+            String source,
+            Instant placedAt
+    ) {}
+
     public List<MentorInterviewRoundItem> getMentorInterviewRounds(String mentorEmail) {
         if (!StringUtils.hasText(mentorEmail)) {
             return List.of();
@@ -70,6 +81,29 @@ public class RecruitmentInternalClient {
         } catch (Exception ex) {
             log.warn("Không thể lấy vòng phỏng vấn của mentor {} từ recruitment-service: {}",
                     mentorEmail, ex.getMessage());
+            return List.of();
+        }
+    }
+
+    public List<CandidatePlacementSummary> getCandidatePlacements(UUID candidateUserId) {
+        if (candidateUserId == null) {
+            return List.of();
+        }
+        try {
+            RestClient.RequestHeadersSpec<?> spec = restClient.get()
+                    .uri("/api/v1/recruitments/internal/candidates/{userId}/placements", candidateUserId)
+                    .accept(MediaType.APPLICATION_JSON);
+
+            if (StringUtils.hasText(internalServiceToken)) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+
+            ApiResponse<List<CandidatePlacementSummary>> res = spec.retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            return res != null && res.data() != null ? res.data() : List.of();
+        } catch (Exception ex) {
+            log.debug("Không thể lấy danh sách placements của ứng viên {} từ recruitment-service: {}",
+                    candidateUserId, ex.getMessage());
             return List.of();
         }
     }

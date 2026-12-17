@@ -2,11 +2,15 @@ package com.example.jobservice.job.service;
 
 import com.example.jobservice.common.exception.ResourceNotFoundException;
 import com.example.jobservice.job.domain.Job;
+import com.example.jobservice.job.domain.JobEnrolledCandidate;
+import com.example.jobservice.job.domain.JobEnrolledCandidateRepository;
+import com.example.jobservice.job.domain.JobRepository;
 import com.example.jobservice.job.domain.JobStatus;
+import com.example.jobservice.job.domain.JobVisibility;
 import com.example.jobservice.job.domain.SavedJob;
 import com.example.jobservice.job.dto.SavedJobResponse;
-import com.example.jobservice.job.domain.JobRepository;
 import com.example.jobservice.job.repository.SavedJobRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +32,12 @@ public class SavedJobService {
     private final JobRepository jobRepository;
     private final JobService jobService;
     private final Clock clock;
+    private JobEnrolledCandidateRepository enrolledCandidateRepository;
+
+    @Autowired(required = false)
+    public void setEnrolledCandidateRepository(JobEnrolledCandidateRepository enrolledCandidateRepository) {
+        this.enrolledCandidateRepository = enrolledCandidateRepository;
+    }
 
     public SavedJobService(
             SavedJobRepository savedJobRepository,
@@ -68,6 +78,13 @@ public class SavedJobService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
         if (job.getStatus() != JobStatus.APPROVED) {
             throw new ResourceNotFoundException("Tin tuyển dụng chưa được công khai hoặc đã đóng");
+        }
+        if (job.getVisibility() == JobVisibility.PRIVATE) {
+            boolean enrolled = enrolledCandidateRepository != null
+                    && enrolledCandidateRepository.existsByJobIdAndUserIdAndStatus(jobId, userId, JobEnrolledCandidate.STATUS_ACTIVE);
+            if (!enrolled) {
+                throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
+            }
         }
         savedJobRepository.findByUserIdAndJobId(userId, jobId).orElseGet(() -> {
             SavedJob entity = new SavedJob();

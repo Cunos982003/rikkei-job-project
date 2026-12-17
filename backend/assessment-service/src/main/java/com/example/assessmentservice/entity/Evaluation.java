@@ -21,6 +21,8 @@ public class Evaluation {
     public static final String STATUS_SUBMITTED = "SUBMITTED";
     public static final String CONTEXT_INTERNSHIP = "INTERNSHIP";
     public static final String CONTEXT_INTERVIEW = "INTERVIEW";
+    public static final String MODE_TEMPLATE = "TEMPLATE";
+    public static final String MODE_JD_SKILL = "JD_SKILL";
 
     @Id
     @GeneratedValue
@@ -28,8 +30,24 @@ public class Evaluation {
     private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "template_id", nullable = false)
+    @JoinColumn(name = "template_id", nullable = true)
     private EvaluationTemplate template;
+
+    @Builder.Default
+    @Column(name = "evaluation_mode", nullable = false, length = 20)
+    private String evaluationMode = MODE_TEMPLATE;
+
+    @Column(name = "job_id", columnDefinition = "uuid")
+    private UUID jobId;
+
+    @Column(name = "job_title_snapshot", length = 255)
+    private String jobTitleSnapshot;
+
+    @Column(name = "company_name_snapshot", length = 255)
+    private String companyNameSnapshot;
+
+    @Column(name = "job_visibility_snapshot", length = 20)
+    private String jobVisibilitySnapshot;
 
     @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
     private UUID userId;
@@ -75,6 +93,7 @@ public class Evaluation {
         if (this.createdAt == null) this.createdAt = now;
         if (this.updatedAt == null) this.updatedAt = now;
         if (this.status == null) this.status = STATUS_DRAFT;
+        if (this.evaluationMode == null || this.evaluationMode.isBlank()) this.evaluationMode = MODE_TEMPLATE;
     }
 
     @PreUpdate

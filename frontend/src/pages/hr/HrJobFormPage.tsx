@@ -14,13 +14,24 @@ import {
   Lock,
   Layers,
   FileText,
+  Globe,
+  ShieldCheck,
+  Users,
+  Search,
+  X,
+  UserCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   hrJobsApi,
   type JobResponse,
   type CreateJobDto,
+  type JobVisibility,
 } from "../../api/endpoints/hrJobs.api";
+import {
+  internalProposalsApi,
+  type CandidateLookupDto,
+} from "../../api/endpoints/internalProposals.api";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Card, CardHeader, CardTitle, CardContent } from "../../components/common/Card";
@@ -112,12 +123,30 @@ export function HrJobFormPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const isEditing = Boolean(id);
+  const proposalIdParam = !isEditing ? searchParams.get("proposalId") || "" : "";
+  const initialVisibilityParam = !isEditing
+    ? (searchParams.get("visibility")?.toUpperCase() === "PRIVATE" || Boolean(proposalIdParam)
+        ? "PRIVATE"
+        : "PUBLIC")
+    : "PUBLIC";
   const initialTypeParam = searchParams.get("type");
   const initialJobType: "FULLTIME" | "PARTTIME" | "INTERNSHIP" =
-    !isEditing && (initialTypeParam === "INTERNSHIP" || initialTypeParam === "PARTTIME")
-      ? initialTypeParam
+    !isEditing &&
+    (initialVisibilityParam === "PRIVATE" ||
+      initialTypeParam === "INTERNSHIP" ||
+      initialTypeParam === "PARTTIME")
+      ? initialVisibilityParam === "PRIVATE"
+        ? "INTERNSHIP"
+        : (initialTypeParam as "INTERNSHIP" | "PARTTIME")
       : "FULLTIME";
   const initialBatchParam = !isEditing ? searchParams.get("preferredBatch") || "" : "";
+
+  const [visibility, setVisibility] = useState<JobVisibility>(initialVisibilityParam);
+  const [assignedMentorId, setAssignedMentorId] = useState<string>("");
+  const [iocBatchName, setIocBatchName] = useState<string>("");
+  const [enrolledCandidates, setEnrolledCandidates] = useState<CandidateLookupDto[]>([]);
+  const [candidateSearch, setCandidateSearch] = useState<string>("");
+  const [proposalHydrated, setProposalHydrated] = useState(false);
 
   const [activeStep, setActiveStep] = useState<1 | 2>(1);
   const [createdJobId, setCreatedJobId] = useState<string | null>(null);
@@ -133,6 +162,7 @@ export function HrJobFormPage() {
     register,
     reset,
     getValues,
+    setValue,
     control,
     trigger,
     formState: { errors, isDirty },
@@ -158,6 +188,69 @@ export function HrJobFormPage() {
     },
   });
   const jobType = useWatch({ control, name: "type" });
+
+  // Tải danh sách Mentor, đợt IOC, và ứng viên khi chọn chế độ Private JD
+  const { data: mentorOptions = [] } = useQuery({
+    queryKey: ["hr-mentors-lookup"],
+    queryFn: async () => (await internalProposalsApi.listMentors()).data ?? [],
+    enabled: visibility === "PRIVATE",
+  });
+
+  const { data: iocBatchOptions = [] } = useQuery({
+    queryKey: ["hr-ioc-batches-lookup"],
+    queryFn: async () => (await internalProposalsApi.listIocBatches()).data ?? [],
+    enabled: visibility === "PRIVATE" || jobType === "INTERNSHIP",
+  });
+
+  const { data: candidateLookupList = [] } = useQuery({
+    queryKey: ["hr-candidate-lookup", candidateSearch],
+    queryFn: async () => (await internalProposalsApi.lookupCandidates(candidateSearch)).data ?? [],
+    enabled: visibility === "PRIVATE",
+  });
+
+  // Tải thông tin đề xuất thực tập nội bộ từ Mentor (nếu đi từ /hr/internal-proposals)
+  const { data: proposalDetail } = useQuery({
+    queryKey: ["hr-proposal-prefill", proposalIdParam],
+    queryFn: async () => (await internalProposalsApi.getProposalDetail(proposalIdParam)).data ?? null,
+    enabled: Boolean(proposalIdParam) && !isEditing,
+  });
+
+  useEffect(() => {
+    if (proposalDetail && !proposalHydrated && !isEditing) {
+      setProposalHydrated(true);
+      setVisibility("PRIVATE");
+      setAssignedMentorId(proposalDetail.mentorId || "");
+      setIocBatchName(proposalDetail.iocBatchName || proposalDetail.iocBatchId || "");
+      setEnrolledCandidates(
+        (proposalDetail.candidates || []).map((c) => ({
+          userId: c.userId,
+          fullName: c.candidateName || c.candidateEmail || c.userId,
+          email: c.candidateEmail || "",
+          classCode: null,
+        }))
+      );
+      reset({
+        title: proposalDetail.title || "",
+        position: proposalDetail.position || "",
+        level: "INTERN",
+        type: "INTERNSHIP",
+        quantity: Math.max(1, proposalDetail.candidates?.length || 1),
+        city: "Hà Nội",
+        address: "",
+        workMode: "HYBRID",
+        salaryMin: undefined,
+        salaryMax: undefined,
+        deadline: getDefaultDeadline(),
+        description: proposalDetail.topicName
+          ? `Đề tài thực tập nội bộ IOC: ${proposalDetail.topicName}${proposalDetail.groupName ? ` (${proposalDetail.groupName})` : ""}.`
+          : "",
+        requirements: "• Thực hiện đầy đủ nhiệm vụ thực tập IOC theo phân công của Mentor phụ trách.",
+        benefits: "• Được Mentor hướng dẫn 1-1 và ghi nhận điểm đánh giá kỹ năng trực tiếp lên hồ sơ năng lực.",
+        preferredBatch: proposalDetail.iocBatchId || "IOC-2026-B1",
+        durationWeeks: proposalDetail.durationWeeks || 12,
+      });
+    }
+  }, [proposalDetail, proposalHydrated, isEditing, reset]);
 
   // Tải thông tin JD khi sửa
   const {
@@ -231,6 +324,17 @@ export function HrJobFormPage() {
         preferredBatch: job.preferredBatch || "",
         durationWeeks: job.durationWeeks != null ? Number(job.durationWeeks) : undefined,
       });
+      setVisibility(job.visibility === "PRIVATE" ? "PRIVATE" : "PUBLIC");
+      setAssignedMentorId(job.assignedMentorId || "");
+      setIocBatchName(job.iocBatchName || job.iocBatchId || job.preferredBatch || "");
+      setEnrolledCandidates(
+        (job.enrolledCandidates || []).map((c) => ({
+          userId: c.userId,
+          fullName: c.candidateName || c.candidateEmail || c.userId,
+          email: c.candidateEmail || "",
+          classCode: null,
+        }))
+      );
     }
   }, [job, isDirty, reset]);
 
@@ -241,11 +345,14 @@ export function HrJobFormPage() {
   const saveJobData = async (
     formValues: JobFormValues
   ): Promise<string | null> => {
+    const selectedMentor = mentorOptions.find((m) => m.id === assignedMentorId);
+    const resolvedBatchId =
+      formValues.type === "INTERNSHIP" ? formValues.preferredBatch?.trim() || undefined : undefined;
     const payload: CreateJobDto = {
       title: formValues.title.trim(),
       position: formValues.position.trim(),
       level: formValues.level,
-      type: formValues.type,
+      type: visibility === "PRIVATE" ? "INTERNSHIP" : formValues.type,
       quantity: formValues.quantity,
       city: formValues.city?.trim() || undefined,
       address: formValues.address?.trim() || undefined,
@@ -256,14 +363,22 @@ export function HrJobFormPage() {
       description: formValues.description?.trim() || undefined,
       requirements: formValues.requirements?.trim() || undefined,
       benefits: formValues.benefits?.trim() || undefined,
-      preferredBatch: formValues.type === "INTERNSHIP" ? formValues.preferredBatch?.trim() || undefined : undefined,
+      preferredBatch: resolvedBatchId,
       durationWeeks:
-        formValues.type === "INTERNSHIP" &&
+        (visibility === "PRIVATE" || formValues.type === "INTERNSHIP") &&
         formValues.durationWeeks != null &&
         !isNaN(formValues.durationWeeks) &&
         formValues.durationWeeks >= 1
           ? formValues.durationWeeks
           : undefined,
+      visibility,
+      assignedMentorId: visibility === "PRIVATE" && assignedMentorId ? assignedMentorId : undefined,
+      assignedMentorEmail: visibility === "PRIVATE" ? selectedMentor?.email || job?.assignedMentorEmail || undefined : undefined,
+      assignedMentorName: visibility === "PRIVATE" ? selectedMentor?.fullName || job?.assignedMentorName || undefined : undefined,
+      iocBatchId: visibility === "PRIVATE" ? resolvedBatchId : resolvedBatchId,
+      iocBatchName: visibility === "PRIVATE" ? iocBatchName.trim() || resolvedBatchId : undefined,
+      proposalId: !isEditing && proposalIdParam ? proposalIdParam : undefined,
+      enrolledCandidateIds: visibility === "PRIVATE" ? enrolledCandidates.map((c) => c.userId) : undefined,
     };
 
     const skillItems = selectedSkills.map((s) => ({
@@ -343,11 +458,30 @@ export function HrJobFormPage() {
       return;
     }
 
+    // Chặn tại client nếu là PRIVATE nhưng thiếu Mentor / Đợt IOC / Ứng viên
+    if (visibility === "PRIVATE") {
+      if (!assignedMentorId) {
+        setActiveStep(1);
+        toast.error("JD nội bộ (Private) bắt buộc phải chọn Mentor phụ trách");
+        return;
+      }
+      if (!getValues("preferredBatch")?.trim()) {
+        setActiveStep(1);
+        toast.error("JD nội bộ (Private) bắt buộc phải chọn Đợt thực tập IOC");
+        return;
+      }
+      if (enrolledCandidates.length === 0) {
+        setActiveStep(1);
+        toast.error("JD nội bộ (Private) cần thêm ít nhất 1 ứng viên tham gia");
+        return;
+      }
+    }
+
     // Chặn tại client nếu chưa có >= 1 kỹ năng bắt buộc
     const hasRequiredSkill = selectedSkills.some((s) => s.required);
     if (!hasRequiredSkill) {
       setActiveStep(2);
-      toast.error("Cần ít nhất 1 kỹ năng bắt buộc để gửi duyệt");
+      toast.error("Cần ít nhất 1 kỹ năng bắt buộc để tiếp tục");
       return;
     }
 
@@ -358,7 +492,11 @@ export function HrJobFormPage() {
 
       if (savedId) {
         await hrJobsApi.submitJob(savedId);
-        toast.success("Đã gửi duyệt tin tuyển dụng thành công");
+        toast.success(
+          visibility === "PRIVATE"
+            ? "Đã kích hoạt JD Nội bộ (Private), gán Mentor và đồng bộ ứng viên vào đợt thực tập IOC!"
+            : "Đã gửi duyệt tin tuyển dụng thành công"
+        );
         navigate("/hr/jobs");
       }
     } catch (err: unknown) {
@@ -515,6 +653,207 @@ export function HrJobFormPage() {
             </CardHeader>
 
             <CardContent className="space-y-5">
+              {/* Chọn phạm vi hiển thị: Công khai vs Nội bộ (Private JD) */}
+              <div className="space-y-2">
+                <label className="block text-sm font-semibold text-foreground">
+                  Phạm vi hiển thị JD
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    disabled={isReadOnly}
+                    onClick={() => setVisibility("PUBLIC")}
+                    className={cn(
+                      "rounded-xl border p-3.5 text-left transition-all flex items-start gap-3 cursor-pointer disabled:opacity-60",
+                      visibility === "PUBLIC"
+                        ? "border-primary bg-red-50/50 ring-2 ring-primary/15"
+                        : "border-border bg-surface hover:bg-slate-50"
+                    )}
+                  >
+                    <Globe className={cn("h-5 w-5 shrink-0 mt-0.5", visibility === "PUBLIC" ? "text-primary" : "text-slate-400")} />
+                    <div>
+                      <p className="text-sm font-bold text-foreground">Công khai (Public)</p>
+                      <p className="text-xs text-muted mt-0.5">
+                        Hiển thị trên sàn việc làm sau khi Cán bộ duyệt để ứng viên tự ứng tuyển.
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isReadOnly}
+                    onClick={() => {
+                      setVisibility("PRIVATE");
+                      setValue("type", "INTERNSHIP", { shouldDirty: true });
+                      setValue("level", "INTERN", { shouldDirty: true });
+                    }}
+                    className={cn(
+                      "rounded-xl border p-3.5 text-left transition-all flex items-start gap-3 cursor-pointer disabled:opacity-60",
+                      visibility === "PRIVATE"
+                        ? "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-500/20"
+                        : "border-border bg-surface hover:bg-slate-50"
+                    )}
+                  >
+                    <ShieldCheck className={cn("h-5 w-5 shrink-0 mt-0.5", visibility === "PRIVATE" ? "text-indigo-600" : "text-slate-400")} />
+                    <div>
+                      <p className="text-sm font-bold text-foreground">Nội bộ (Private — Thực tập IOC)</p>
+                      <p className="text-xs text-muted mt-0.5">
+                        Ẩn khỏi tìm kiếm công khai; gán Mentor phụ trách, đợt IOC &amp; ghi danh trực tiếp ứng viên.
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {proposalDetail && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs text-indigo-900 flex items-center justify-between gap-2">
+                  <span>
+                    Đang tạo JD nội bộ từ đề xuất của Mentor{" "}
+                    <strong>{proposalDetail.mentorName || proposalDetail.mentorEmail}</strong> • Đợt{" "}
+                    <strong>{proposalDetail.iocBatchId}</strong> ({proposalDetail.candidates.length} ứng viên).
+                  </span>
+                </div>
+              )}
+
+              {/* Cấu hình riêng cho JD Nội bộ (Private): Assign Mentor + Đợt IOC + Ứng viên tham gia */}
+              {visibility === "PRIVATE" && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-4">
+                  <div className="flex items-center gap-2 text-indigo-950">
+                    <UserCheck className="h-4 w-4 text-indigo-600" />
+                    <h3 className="text-sm font-bold">Thiết lập Thực tập Nội bộ (Private JD &amp; IOC)</h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-medium text-foreground">
+                        Assign Mentor phụ trách <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        disabled={isReadOnly}
+                        value={assignedMentorId}
+                        onChange={(e) => setAssignedMentorId(e.target.value)}
+                        className="w-full h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary disabled:bg-slate-50"
+                      >
+                        <option value="">-- Chọn Mentor phụ trách --</option>
+                        {mentorOptions.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.fullName} ({m.email})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-medium text-foreground">
+                        Đợt thực tập IOC <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        disabled={isReadOnly}
+                        value={getValues("preferredBatch") || ""}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setValue("preferredBatch", val, { shouldDirty: true });
+                          const found = iocBatchOptions.find((b) => b.id === val);
+                          setIocBatchName(found ? found.name : val);
+                        }}
+                        className="w-full h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary disabled:bg-slate-50"
+                      >
+                        <option value="">-- Chọn đợt thực tập IOC --</option>
+                        {iocBatchOptions.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.id} — {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Multi-select Ứng viên ghi danh vào JD Private */}
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                      <Users className="h-4 w-4 text-indigo-600" />
+                      Ứng viên tham gia JD &amp; Đợt thực tập ({enrolledCandidates.length}) <span className="text-danger">*</span>
+                    </label>
+
+                    {enrolledCandidates.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {enrolledCandidates.map((c) => (
+                          <span
+                            key={c.userId}
+                            className="inline-flex items-center gap-1 rounded-full bg-indigo-100 border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-900"
+                          >
+                            {c.fullName || c.email}
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEnrolledCandidates((prev) => prev.filter((x) => x.userId !== c.userId))
+                                }
+                                className="hover:text-rose-600 cursor-pointer"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {!isReadOnly && (
+                      <>
+                        <div className="relative">
+                          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={candidateSearch}
+                            onChange={(e) => setCandidateSearch(e.target.value)}
+                            placeholder="Tìm kiếm và thêm ứng viên theo tên hoặc email..."
+                            className="w-full h-9 pl-9 pr-3 text-sm rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
+                          />
+                        </div>
+                        <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                          {candidateLookupList.slice(0, 25).map((cand) => {
+                            const checked = enrolledCandidates.some((x) => x.userId === cand.userId);
+                            return (
+                              <label
+                                key={cand.userId}
+                                className="flex items-center justify-between px-3 py-2 text-xs hover:bg-slate-50 cursor-pointer"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => {
+                                      setEnrolledCandidates((prev) =>
+                                        checked
+                                          ? prev.filter((x) => x.userId !== cand.userId)
+                                          : [...prev, cand]
+                                      );
+                                    }}
+                                    className="rounded border-slate-300 text-indigo-600"
+                                  />
+                                  <span className="font-semibold text-slate-800 truncate">
+                                    {cand.fullName || cand.email}
+                                  </span>
+                                  {cand.email && (
+                                    <span className="text-slate-500 truncate">{cand.email}</span>
+                                  )}
+                                </div>
+                                {cand.classCode && (
+                                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                                    {cand.classCode}
+                                  </span>
+                                )}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Tiêu đề & Vị trí */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
@@ -731,6 +1070,12 @@ export function HrJobFormPage() {
         {/* BƯỚC 2: KỸ NĂNG YÊU CẦU */}
         {activeStep === 2 && (
           <div className="space-y-6">
+            {visibility === "PRIVATE" && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900">
+                <strong>Lưu ý cho JD Nội bộ (Private):</strong> Toàn bộ kỹ năng bạn chọn bên dưới sẽ hiển thị trực tiếp
+                trên <strong>Form đánh giá kỹ năng 3 bước của Mentor</strong> cho các ứng viên trong đợt thực tập IOC này.
+              </div>
+            )}
             <JobSkillPicker
               selectedSkills={selectedSkills}
               onChange={setSelectedSkills}
@@ -765,7 +1110,7 @@ export function HrJobFormPage() {
                     isLoading={isSaving}
                     leftIcon={<Send className="h-4 w-4" />}
                   >
-                    Gửi duyệt
+                    {visibility === "PRIVATE" ? "Kích hoạt JD Nội bộ & Ghi danh IOC" : "Gửi duyệt"}
                   </Button>
                 )}
               </div>
@@ -793,7 +1138,7 @@ export function HrJobFormPage() {
               isLoading={isSaving}
               leftIcon={<Send className="h-4 w-4" />}
             >
-              Gửi duyệt
+              {visibility === "PRIVATE" ? "Kích hoạt JD Nội bộ & Ghi danh IOC" : "Gửi duyệt"}
             </Button>
           )}
         </div>

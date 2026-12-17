@@ -1,0 +1,110 @@
+[
+  {
+    "id": "a1b2c3d4-0000-4000-8000-000000000001",
+    "mentorId": "6d92183c-1eff-4ce5-9896-de3d1b9b364c",
+    "mentorEmail": "mentor1@rikkeijobs.test",
+    "mentorName": "Phạm Minh Đức",
+    "companyId": "11111111-1111-4111-8111-111111111111",
+    "companyName": "Công ty Cổ phần Rikkeisoft",
+    "title": "Thực tập sinh Java Banking Gateway — Nội bộ IOC B1",
+    "position": "Java Backend Intern",
+    "iocBatchId": "IOC-2026-B1",
+    "iocBatchName": "Đợt thực tập IOC Mùa Thu 2026",
+    "groupName": "Nhóm 01 - Java Banking Gateway",
+    "topicName": "Xây dựng cổng thanh toán an toàn cho hệ thống tài chính",
+    "durationWeeks": 12,
+    "startDate": "2026-09-15",
+    "endDate": "2026-11-30",
+    "message": "Đề xuất mở JD thực tập nội bộ IOC Mùa Thu 2026 cho nhóm 3 bạn thực tập sinh Java Backend do tôi trực tiếp hướng dẫn.",
+    "hrNote": "Đã chấp nhận và khởi tạo JD nội bộ gắn đợt IOC-2026-B1.",
+    "status": "ACCEPTED",
+    "createdJobId": "d0000000-0000-4000-8000-000000000091",
+    "candidates": [
+      {
+        "userId": "ed854c07-f3eb-48f1-a186-4e7135f54645",
+        "candidateEmail": "candidate1@rikkeijobs.test",
+        "candidateName": "Nguyễn Văn An",
+        "note": "Trưởng nhóm Backend"
+      },
+      {
+        "userId": "4a09b051-d7ab-40a5-8322-963ec9ebdbd7",
+        "candidateEmail": "candidate3@rikkeijobs.test",
+        "candidateName": "Lê Hoàng Cường",
+        "note": "Phụ trách Microservices & Kafka"
+      },
+      {
+        "userId": "f848319f-9e6e-4815-a697-2fe2400fd32f",
+        "candidateEmail": "candidate4@rikkeijobs.test",
+        "candidateName": "Phạm Thu Dung",
+        "note": "Phụ trách SQL & Testing"
+      }
+    ],
+    "messages": [
+      {
+        "id": "m1000000-0000-4000-8000-000000000001",
+        "senderId": "6d92183c-1eff-4ce5-9896-de3d1b9b364c",
+        "senderRole": "MENTOR",
+        "senderName": "Phạm Minh Đức",
+        "content": "Nhờ HR hỗ trợ tạo JD Private cho nhóm Java Banking Gateway đợt IOC-2026-B1 giúp mình nhé.",
+        "createdAt": "2026-09-10T08:00:00Z"
+      },
+      {
+        "id": "m1000000-0000-4000-8000-000000000002",
+        "senderId": "f4c530f6-3b46-4e5d-b4db-ce699cd3db25",
+        "senderRole": "HR",
+        "senderName": "HR Account One",
+        "content": "Đã xác nhận danh sách 3 ứng viên và tạo JD Private gắn Mentor phụ trách.",
+        "createdAt": "2026-09-11T09:30:00Z"
+      }
+    ],
+    "createdAt": "2026-09-10T08:00:00Z",
+    "updatedAt": "2026-09-11T09:30:00Z"
+  },
+  {
+    "id": "a1b2c3d4-0000-4000-8000-000000000002",
+    "mentorId": "6d92183c-1eff-4ce5-9896-de3d1b9b364c",
+    "mentorEmail": "mentor1@rikkeijobs.test",
+    "mentorName": "Phạm Minh Đức",
+    "companyId": "11111111-1111-4111-8111-111111111111",
+    "companyName": "Công ty Cổ phần Rikkeisoft",
+    "title": "Thực tập sinh Cloud & DevOps — Nội bộ IOC Mùa Đông 2026",
+    "position": "DevOps Intern",
+    "iocBatchId": "IOC-2026-B2",
+    "iocBatchName": "Đợt thực tập IOC Mùa Đông 2026",
+    "groupName": "Nhóm 04 - Cloud Native CI/CD",
+    "topicName": "Xây dựng pipeline CI/CD và giám sát Kubernetes cho hệ thống tuyển dụng",
+    "durationWeeks": 12,
+    "startDate": "2026-12-01",
+    "endDate": "2027-02-28",
+    "message": "Đề xuất mở đợt thực tập nội bộ IOC-2026-B2 cho 2 bạn có định hướng Backend/DevOps.",
+    "hrNote": null,
+    "status": "PENDING",
+    "createdJobId": null,
+    "candidates": [
+      {
+        "userId": "ed854c07-f3eb-48f1-a186-4e7135f54645",
+        "candidateEmail": "candidate1@rikkeijobs.test",
+        "candidateName": "Nguyễn Văn An",
+        "note": "Đã hoàn thành tốt IOC B1"
+      },
+      {
+        "userId": "797c5663-386b-4e96-9112-6d3e414b4449",
+        "candidateEmail": "candidate2@rikkeijobs.test",
+        "candidateName": "Trần Thị Bình",
+        "note": "Mạnh Frontend & Docker cơ bản"
+      }
+    ],
+    "messages": [
+      {
+        "id": "m1000000-0000-4000-8000-000000000003",
+        "senderId": "6d92183c-1eff-4ce5-9896-de3d1b9b364c",
+        "senderRole": "MENTOR",
+        "senderName": "Phạm Minh Đức",
+        "content": "Gửi HR xem xét mở JD nội bộ cho đợt IOC-2026-B2 kèm 2 ứng viên tiềm năng.",
+        "createdAt": "2026-11-25T10:00:00Z"
+      }
+    ],
+    "createdAt": "2026-11-25T10:00:00Z",
+    "updatedAt": "2026-11-25T10:00:00Z"
+  }
+]

@@ -54,7 +54,14 @@ export function MentorEvaluationsBlock({ userId }: { userId: string | undefined 
                                 className="group flex w-full flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 text-left transition-all duration-200 hover:border-red-300 hover:shadow-md hover:bg-red-50/20">
                             <div className="space-y-1.5 flex-1 min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-semibold text-gray-900 text-base truncate" title={e.templateName}>{e.templateName}</span>
+                                    <span className="font-semibold text-gray-900 text-base truncate" title={e.jobTitle || e.templateName}>
+                                        {e.evaluationMode === 'JD_SKILL' && e.jobTitle ? e.jobTitle : e.templateName}
+                                    </span>
+                                    {e.evaluationMode === 'JD_SKILL' && (
+                                        <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 font-medium shrink-0">
+                                            {e.jobVisibility === 'PRIVATE' ? 'JD Nội bộ' : 'Kỹ năng JD'}
+                                        </Badge>
+                                    )}
                                     <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200 font-medium shrink-0">{CONTEXT_LABEL[e.context] ?? e.context}</Badge>
                                     {e.periodLabel && (
                                         <Badge variant="secondary" className="font-medium shrink-0">{e.periodLabel}</Badge>
@@ -62,6 +69,7 @@ export function MentorEvaluationsBlock({ userId }: { userId: string | undefined 
                                 </div>
                                 <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500">
                                     <span><span className="font-medium text-gray-700">Mentor:</span> {e.mentorName}</span>
+                                    {e.companyName && <span className="text-xs text-gray-500">• {e.companyName}</span>}
                                     {e.batchId && <span className="text-xs text-gray-400">Đợt: {e.batchId}</span>}
                                     {avgScore != null && avgFive != null && (
                                         <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs font-semibold text-amber-800">

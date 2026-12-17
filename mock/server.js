@@ -78,6 +78,8 @@ const mockEmploymentRecords = loadData('employment_records.json') || [];
 let savedJobsData = loadData('saved_jobs.json') || {};
 let internshipsData = loadData('internships.json') || [];
 let placementsData = loadData('placements.json') || [];
+let mentorAssignmentsData = loadData('mentor_assignments.json') || [];
+let internalProposalsData = loadData('internal_proposals.json') || [];
 let portfolioData = loadData('portfolio.json') || {};
 let notificationsData = loadData('notifications.json') || {};
 const candidateTargets = {};
@@ -96,14 +98,36 @@ const UUID_TO_LMS = {
   'ed854c07-f3eb-48f1-a186-4e7135f54645': 'std-001',
   '797c5663-386b-4e96-9112-6d3e414b4449': 'std-002',
   '4a09b051-d7ab-40a5-8322-963ec9ebdbd7': 'std-003',
+  'f848319f-9e6e-4815-a697-2fe2400fd32f': 'std-004',
+  '6257a31f-e618-4ec1-ad25-67574b41a04e': 'std-005',
+  'c633fa6f-51e7-4257-a13b-9bc051acab55': 'std-006',
   'a41b2c3d-4e5f-4111-8222-000000000041': 'std-041',
   'user-001': 'std-001',
   'user-002': 'std-002',
   'user-003': 'std-003',
   'cand-001': 'std-001',
   'cand-002': 'std-002',
-  'cand-003': 'std-003'
+  'cand-003': 'std-003',
+  '1': 'std-001',
+  '2': 'std-002',
+  '3': 'std-003',
+  '4': 'std-004',
+  '5': 'std-005',
+  '6': 'std-006'
 };
+
+function normalizeCandidateId(rawId) {
+  if (rawId === null || rawId === undefined) return null;
+  const str = String(rawId).trim();
+  const byExact = users.find(u => u.id === str || (u.lmsUserId && u.lmsUserId.toLowerCase() === str.toLowerCase()));
+  if (byExact) return byExact.id;
+  const lmsAlias = UUID_TO_LMS[str];
+  if (lmsAlias) {
+    const byLms = users.find(u => u.lmsUserId && u.lmsUserId.toLowerCase() === lmsAlias.toLowerCase());
+    if (byLms) return byLms.id;
+  }
+  return str;
+}
 
 function resolveStudent(idOrUuid) {
   if (!idOrUuid) return null;
@@ -501,6 +525,25 @@ async function requestHandler(req, res) {
           { batchId: 'IOC-2026-B2', name: 'Đợt IOC Q2/2026' }
         ];
     return sendJson(res, 200, batches);
+  }
+
+  // 1c. GET /pm/mentors/assignments & GET /pm/mentors/:id/assignments
+  if (method === 'GET' && pathname === '/pm/mentors/assignments') {
+    return sendJson(res, 200, mentorAssignmentsData);
+  }
+  const pmMentorAssignMatch = pathname.match(/^\/pm\/mentors\/([^\/]+)\/assignments$/);
+  if (method === 'GET' && pmMentorAssignMatch) {
+    const mentorKey = decodeURIComponent(pmMentorAssignMatch[1]).toLowerCase();
+    const record = mentorAssignmentsData.find(
+      m => (m.mentor && m.mentor.toLowerCase() === mentorKey) || (m.mentorEmail && m.mentorEmail.toLowerCase() === mentorKey)
+    );
+    if (!record) {
+      return sendJson(res, 200, { mentor: mentorKey, assign: [], assignLmsIds: [] });
+    }
+    return sendJson(res, 200, {
+      ...record,
+      assign: (record.assign || []).map(normalizeCandidateId)
+    });
   }
 
   // 2. POST /pm/batches/:id/members
@@ -1411,9 +1454,9 @@ async function requestHandler(req, res) {
     });
   }
 
-  // 5.5. GET /api/v1/jobs (Danh sách JD có lọc và phân trang - Frontend & ai-career-service)
+  // 5.5. GET /api/v1/jobs (Danh sách JD công khai có lọc và phân trang - ẩn hoàn toàn JD PRIVATE)
   if (method === 'GET' && (pathname === '/api/v1/jobs' || pathname === '/jobs')) {
-    let filtered = [...jobsData];
+    let filtered = jobsData.filter(j => (j.visibility || 'PUBLIC').toUpperCase() !== 'PRIVATE');
     const statusFilter = (query.status || '').toUpperCase();
     if (statusFilter) {
       filtered = filtered.filter(j => (j.status || '').toUpperCase() === statusFilter);
@@ -3091,6 +3134,131 @@ ${sheetRows}  </sheetData>
       message: 'Xóa buổi luyện phỏng vấn thành công',
       data: null
     });
+  }
+
+  // 5.15 Mock Mentor Assigned Candidates -> JDs -> JD Skills & Internal Proposals
+  if (method === 'GET' && pathname === '/api/v1/mentor/assigned-candidates') {
+    const actor = resolveUserFromRequest(req) || users.find(u => u.role === 'MENTOR');
+    const assignment = mentorAssignmentsData.find(
+      m => (actor && (m.mentor === actor.id || (m.mentorEmail && m.mentorEmail.toLowerCase() === String(actor.email || '').toLowerCase())))
+    ) || mentorAssignmentsData[0];
+    const assignedIds = (assignment?.assign || []).map(normalizeCandidateId);
+    const items = assignedIds.map(uid => {
+      const u = users.find(x => x.id === uid);
+      const userJds = jobsData.filter(j =>
+        (Array.isArray(j.enrolledCandidateIds) && j.enrolledCandidateIds.includes(uid)) ||
+        placementsData.some(p => p.jobId === j.id && (p.hiredCandidates || []).some(hc => hc.userId === uid))
+      );
+      return {
+        userId: uid,
+        fullName: u?.fullName || uid,
+        email: u?.email || '',
+        classCode: u?.lmsUserId || null,
+        jdCount: userJds.length,
+        iocBatchCount: new Set(userJds.map(j => j.iocBatchId || j.preferredBatch).filter(Boolean)).size,
+        pendingEvalCount: userJds.length,
+        submittedEvalCount: 0
+      };
+    });
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: items });
+  }
+
+  const mentorCandJdsMatch = pathname.match(/^\/api\/v1\/mentor\/assigned-candidates\/([^\/]+)\/jds$/);
+  if (method === 'GET' && mentorCandJdsMatch) {
+    const targetUserId = normalizeCandidateId(decodeURIComponent(mentorCandJdsMatch[1]));
+    const actor = resolveUserFromRequest(req) || users.find(u => u.role === 'MENTOR');
+    const assignment = mentorAssignmentsData.find(
+      m => actor && (m.mentor === actor.id || (m.mentorEmail && m.mentorEmail.toLowerCase() === String(actor.email || '').toLowerCase()))
+    );
+    const allowed = (assignment?.assign || []).map(normalizeCandidateId);
+    if (assignment && !allowed.includes(targetUserId)) {
+      return sendError(res, 403, 'Bạn không được phân công đánh giá ứng viên này');
+    }
+    const targetUser = users.find(u => u.id === targetUserId);
+    const pmInterns = (targetUser?.lmsUserId && pmData.internships?.[targetUser.lmsUserId]) || [];
+    const jds = jobsData
+      .filter(j =>
+        (Array.isArray(j.enrolledCandidateIds) && j.enrolledCandidateIds.includes(targetUserId)) ||
+        placementsData.some(p => p.jobId === j.id && (p.hiredCandidates || []).some(hc => hc.userId === targetUserId))
+      )
+      .map(j => {
+        const matchedIntern = pmInterns.find(i => i.jobId === j.id || i.batchId === (j.iocBatchId || j.preferredBatch)) || pmInterns[0];
+        return {
+          jobId: j.id,
+          jobTitle: j.title,
+          companyName: j.companyName,
+          visibility: j.visibility || 'PUBLIC',
+          assignedMentorId: j.assignedMentorId || null,
+          isAssignedToMe: Boolean(actor && j.assignedMentorId === actor.id),
+          iocBatchId: j.iocBatchId || j.preferredBatch || matchedIntern?.batchId || null,
+          iocBatchName: j.iocBatchName || matchedIntern?.batchName || null,
+          topicName: matchedIntern?.topicName || j.title,
+          groupName: matchedIntern?.groupName || null,
+          acceptedTasksCount: Array.isArray(matchedIntern?.tasks) ? matchedIntern.tasks.length : 0,
+          totalTasksCount: Array.isArray(matchedIntern?.tasks) ? matchedIntern.tasks.length : 0,
+          jdSkillCount: Array.isArray(j.jobSkills) ? j.jobSkills.length : 0,
+          latestEvaluationId: null,
+          latestEvaluationStatus: 'PENDING',
+          submittedCount: 0
+        };
+      });
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: jds });
+  }
+
+  const mentorJdEvalCtxMatch = pathname.match(/^\/api\/v1\/mentor\/jds\/([^\/]+)\/evaluation-context$/);
+  if (method === 'GET' && mentorJdEvalCtxMatch) {
+    const jobId = decodeURIComponent(mentorJdEvalCtxMatch[1]);
+    const userId = normalizeCandidateId(query.userId || '');
+    const job = jobsData.find(j => j.id === jobId);
+    if (!job) return sendError(res, 404, 'Không tìm thấy JD');
+    const targetUser = users.find(u => u.id === userId);
+    const pmInterns = (targetUser?.lmsUserId && pmData.internships?.[targetUser.lmsUserId]) || [];
+    const intern = pmInterns.find(i => i.jobId === jobId || i.batchId === (query.batchId || job.iocBatchId)) || pmInterns[0] || null;
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'OK',
+      data: {
+        job: {
+          jobId: job.id,
+          title: job.title,
+          position: job.position || job.title,
+          companyName: job.companyName,
+          visibility: job.visibility || 'PUBLIC',
+          iocBatchId: job.iocBatchId || job.preferredBatch || intern?.batchId || null,
+          iocBatchName: job.iocBatchName || intern?.batchName || null
+        },
+        candidate: {
+          userId,
+          fullName: targetUser?.fullName || userId,
+          email: targetUser?.email || ''
+        },
+        iocSummary: intern ? {
+          batchId: intern.batchId,
+          batchName: intern.batchName,
+          groupName: intern.groupName,
+          topicName: intern.topicName,
+          finalScore: intern.finalScore,
+          tasks: intern.tasks || []
+        } : null,
+        jdSkills: (job.jobSkills || []).map(s => ({
+          jobSkillRef: s.skillId || s.skillCode,
+          skillId: s.skillId,
+          skillCode: s.skillCode || s.skillId,
+          skillName: s.skillName,
+          required: Boolean(s.required ?? s.isMandatory ?? true),
+          minScore: s.minScore ?? 60,
+          candidateCurrentScore: null,
+          candidateCurrentLevel: null
+        })),
+        existingDraft: null,
+        submittedEvaluations: []
+      }
+    });
+  }
+
+  if (method === 'GET' && (pathname === '/api/v1/mentor/internal-proposals' || pathname === '/api/v1/hr/internal-proposals')) {
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: internalProposalsData });
   }
 
   // Health check endpoint

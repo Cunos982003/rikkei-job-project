@@ -92,7 +92,8 @@ public class SecurityConfig {
                         "/api/v1/profiles/internal/batch-candidate-names",
                         "/api/v1/profiles/internal/visibility/**",
                         "/api/v1/profiles/internal/candidates/**",
-                        "/api/v1/profiles/internal/internships/**").permitAll()
+                        "/api/v1/profiles/internal/internships/**",
+                        "/api/v1/profiles/internal/mentor/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/files/**").permitAll()
                 .requestMatchers("/h2-console/**").permitAll()
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/**", "/webjars/**").permitAll()
