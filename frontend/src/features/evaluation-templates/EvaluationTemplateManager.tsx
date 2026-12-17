@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Edit3,
   FileText,
@@ -54,6 +56,42 @@ function formatShortDate(value?: string | null): string {
   return d.toLocaleDateString("vi-VN");
 }
 
+interface QuarterMeta {
+  key: string;
+  label: string;
+  rangeHint: string;
+  sortOrder: number;
+}
+
+function resolveBatchQuarter(batch: InternshipBatch): QuarterMeta {
+  const raw = batch.startDate || batch.endDate;
+  if (raw) {
+    const d = new Date(raw.slice(0, 10) + "T00:00:00");
+    if (!Number.isNaN(d.getTime())) {
+      const year = d.getFullYear();
+      const quarter = Math.floor(d.getMonth() / 3) + 1;
+      const rangeHints: Record<number, string> = {
+        1: "Thg 1 – Thg 3",
+        2: "Thg 4 – Thg 6",
+        3: "Thg 7 – Thg 9",
+        4: "Thg 10 – Thg 12",
+      };
+      return {
+        key: `${year}-Q${quarter}`,
+        label: `Quý ${quarter} / ${year}`,
+        rangeHint: rangeHints[quarter] ?? "",
+        sortOrder: year * 10 + quarter,
+      };
+    }
+  }
+  return {
+    key: "UNSCHEDULED",
+    label: "Chưa xếp lịch",
+    rangeHint: "Chưa có ngày",
+    sortOrder: -1,
+  };
+}
+
 function extractErrorMessage(err: unknown, fallback: string): string {
   const e = err as { response?: { data?: { message?: string } }; message?: string };
   return e?.response?.data?.message || e?.message || fallback;
@@ -71,6 +109,7 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
   const [saving, setSaving] = useState(false);
 
   const [selectedScope, setSelectedScope] = useState<TemplateScope | null>(null);
+  const [selectedQuarterKey, setSelectedQuarterKey] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [contextFilter, setContextFilter] = useState<ContextFilter>("ALL");
@@ -164,6 +203,44 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
     () => templates.filter((t) => (!t.batchId || !t.batchId.trim()) && (t.context ?? "INTERNSHIP") === "INTERNSHIP"),
     [templates]
   );
+
+  // Phân trang / nhóm các Đợt thực tập IOC theo Quý (mới nhất trước)
+  const quarterPages = useMemo(() => {
+    const map = new Map<string, { meta: QuarterMeta; batches: InternshipBatch[] }>();
+    for (const b of batches) {
+      const meta = resolveBatchQuarter(b);
+      if (!map.has(meta.key)) {
+        map.set(meta.key, { meta, batches: [] });
+      }
+      map.get(meta.key)!.batches.push(b);
+    }
+    return Array.from(map.values())
+      .map((entry) => ({
+        ...entry,
+        batches: [...entry.batches].sort((a, b) =>
+          (b.startDate || "").localeCompare(a.startDate || "")
+        ),
+      }))
+      .sort((a, b) => b.meta.sortOrder - a.meta.sortOrder);
+  }, [batches]);
+
+  const activeQuarterKey = useMemo(() => {
+    if (selectedQuarterKey === "ALL") return "ALL";
+    if (selectedQuarterKey && quarterPages.some((q) => q.meta.key === selectedQuarterKey)) {
+      return selectedQuarterKey;
+    }
+    return quarterPages[0]?.meta.key ?? "ALL";
+  }, [selectedQuarterKey, quarterPages]);
+
+  const activeQuarterIndex = useMemo(
+    () => quarterPages.findIndex((q) => q.meta.key === activeQuarterKey),
+    [quarterPages, activeQuarterKey]
+  );
+
+  const visibleBatches = useMemo(() => {
+    if (activeQuarterKey === "ALL") return batches;
+    return quarterPages.find((q) => q.meta.key === activeQuarterKey)?.batches ?? [];
+  }, [activeQuarterKey, quarterPages, batches]);
 
   const scopedTemplates = useMemo(() => {
     if (!selectedScope) return [];
@@ -501,125 +578,217 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
           </div>
         </CardHeader>
 
-        <CardContent className="pt-4">
+        <CardContent className="pt-4 space-y-4">
           {loading && batches.length === 0 ? (
             <div className="py-8 flex items-center justify-center gap-2 text-sm text-muted">
               <Loader2 className="h-4 w-4 animate-spin text-primary" />
               Đang tải danh sách đợt thực tập IOC...
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-              {batches.map((b) => {
-                const code = b.batchId || b.batchCode || "";
-                const count = templateCountByBatch.map.get(code.trim().toLowerCase()) ?? 0;
-                const isSelected =
-                  selectedScope?.kind === "BATCH" &&
-                  selectedScope.batchId.toLowerCase() === code.trim().toLowerCase();
-                const statusLabel =
-                  b.status === "CLOSED"
-                    ? "Đã đóng"
-                    : b.status === "IN_PROGRESS"
-                      ? "Đang diễn ra"
-                      : "Đang mở";
-                return (
-                  <button
-                    key={b.recordId || code}
-                    type="button"
-                    onClick={() => {
-                      setSelectedScope({
-                        kind: "BATCH",
-                        batchId: code,
-                        batchName: b.name || code,
-                        startDate: b.startDate,
-                        endDate: b.endDate,
-                        durationWeeks: b.durationWeeks,
-                      });
-                      setSelectedId(null);
-                      setSearch("");
-                      setStatusFilter("ALL");
-                    }}
-                    className={`text-left rounded-xl border p-4 transition-all cursor-pointer space-y-2.5 ${
-                      isSelected
-                        ? "border-primary bg-primary/5 ring-2 ring-primary/15 shadow-xs"
-                        : "border-border bg-surface hover:border-primary/40 hover:bg-slate-50/70"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <Layers className="h-4 w-4 text-primary shrink-0" />
-                          <span className="text-xs font-mono font-bold text-primary truncate">
-                            {code}
+            <>
+              {/* Thanh phân trang theo Quý */}
+              {quarterPages.length > 0 && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-border/70">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {quarterPages.map((q) => {
+                      const isCurrent = activeQuarterKey === q.meta.key;
+                      return (
+                        <button
+                          key={q.meta.key}
+                          type="button"
+                          onClick={() => setSelectedQuarterKey(q.meta.key)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                            isCurrent
+                              ? "border-primary bg-primary text-white shadow-2xs"
+                              : "border-border bg-surface text-foreground hover:border-primary/40 hover:bg-slate-50"
+                          }`}
+                        >
+                          <CalendarDays className="h-3.5 w-3.5" />
+                          <span>{q.meta.label}</span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded-full text-[11px] font-bold ${
+                              isCurrent ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {q.batches.length}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {quarterPages.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedQuarterKey("ALL")}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                          activeQuarterKey === "ALL"
+                            ? "border-slate-800 bg-slate-800 text-white"
+                            : "border-border bg-surface text-muted hover:text-foreground hover:bg-slate-50"
+                        }`}
+                      >
+                        Tất cả ({batches.length})
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Điều hướng Quý trước / Quý sau */}
+                  {quarterPages.length > 1 && activeQuarterKey !== "ALL" && activeQuarterIndex >= 0 && (
+                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                      <span className="text-[11px] text-muted mr-1">
+                        Trang {activeQuarterIndex + 1}/{quarterPages.length}
+                        {quarterPages[activeQuarterIndex]?.meta.rangeHint
+                          ? ` • ${quarterPages[activeQuarterIndex].meta.rangeHint}`
+                          : ""}
+                      </span>
+                      <button
+                        type="button"
+                        title="Quý mới hơn"
+                        disabled={activeQuarterIndex <= 0}
+                        onClick={() =>
+                          setSelectedQuarterKey(quarterPages[activeQuarterIndex - 1].meta.key)
+                        }
+                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface text-xs font-medium text-foreground hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                        Sau
+                      </button>
+                      <button
+                        type="button"
+                        title="Quý cũ hơn"
+                        disabled={activeQuarterIndex >= quarterPages.length - 1}
+                        onClick={() =>
+                          setSelectedQuarterKey(quarterPages[activeQuarterIndex + 1].meta.key)
+                        }
+                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface text-xs font-medium text-foreground hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        Trước
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Danh sách Đợt thực tập IOC thuộc Quý đang chọn */}
+              {visibleBatches.length === 0 ? (
+                <div className="py-6 text-center text-xs text-muted border border-dashed border-border rounded-xl">
+                  Chưa có đợt thực tập IOC nào trong quý này.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {visibleBatches.map((b) => {
+                    const code = b.batchId || b.batchCode || "";
+                    const count = templateCountByBatch.map.get(code.trim().toLowerCase()) ?? 0;
+                    const isSelected =
+                      selectedScope?.kind === "BATCH" &&
+                      selectedScope.batchId.toLowerCase() === code.trim().toLowerCase();
+                    const statusLabel =
+                      b.status === "CLOSED"
+                        ? "Đã đóng"
+                        : b.status === "IN_PROGRESS"
+                          ? "Đang diễn ra"
+                          : "Đang mở";
+                    return (
+                      <button
+                        key={b.recordId || code}
+                        type="button"
+                        onClick={() => {
+                          setSelectedScope({
+                            kind: "BATCH",
+                            batchId: code,
+                            batchName: b.name || code,
+                            startDate: b.startDate,
+                            endDate: b.endDate,
+                            durationWeeks: b.durationWeeks,
+                          });
+                          setSelectedId(null);
+                          setSearch("");
+                          setStatusFilter("ALL");
+                        }}
+                        className={`text-left rounded-xl border p-4 transition-all cursor-pointer space-y-2.5 ${
+                          isSelected
+                            ? "border-primary bg-primary/5 ring-2 ring-primary/15 shadow-xs"
+                            : "border-border bg-surface hover:border-primary/40 hover:bg-slate-50/70"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <Layers className="h-4 w-4 text-primary shrink-0" />
+                              <span className="text-xs font-mono font-bold text-primary truncate">
+                                {code}
+                              </span>
+                            </div>
+                            <p className="text-sm font-semibold text-foreground mt-1 line-clamp-1">
+                              {b.name || code}
+                            </p>
+                          </div>
+                          <Badge
+                            variant={b.status === "CLOSED" ? "outline" : "verified"}
+                            size="sm"
+                          >
+                            {statusLabel}
+                          </Badge>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted pt-1 border-t border-border/60">
+                          <span className="inline-flex items-center gap-1">
+                            <CalendarDays className="h-3.5 w-3.5" />
+                            {b.startDate && b.endDate
+                              ? `${formatShortDate(b.startDate)} → ${formatShortDate(b.endDate)}`
+                              : "Chưa cấu hình ngày"}
+                            {b.durationWeeks ? ` (${b.durationWeeks} tuần)` : ""}
+                          </span>
+                          <span className="font-semibold text-foreground whitespace-nowrap">
+                            {count} mẫu phiếu
                           </span>
                         </div>
-                        <p className="text-sm font-semibold text-foreground mt-1 line-clamp-1">
-                          {b.name || code}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Thẻ tách biệt cho Mẫu chuẩn chung & Phỏng vấn */}
+              <div className="pt-2 border-t border-border/60">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedScope({ kind: "GLOBAL" });
+                    setSelectedId(null);
+                    setSearch("");
+                    setContextFilter("ALL");
+                    setStatusFilter("ALL");
+                  }}
+                  className={`w-full text-left rounded-xl border p-3.5 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    selectedScope?.kind === "GLOBAL"
+                      ? "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-500/20 shadow-xs"
+                      : "border-dashed border-slate-300 bg-slate-50/60 hover:border-indigo-400 hover:bg-indigo-50/30"
+                  }`}
+                >
+                  <div className="flex items-start sm:items-center gap-3 min-w-0">
+                    <div className="h-9 w-9 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                      <Globe className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-foreground">
+                          Mẫu chuẩn chung &amp; Phỏng vấn
                         </p>
+                        <Badge variant="self" size="sm">
+                          Hệ thống / Dùng chung
+                        </Badge>
                       </div>
-                      <Badge
-                        variant={b.status === "CLOSED" ? "outline" : "verified"}
-                        size="sm"
-                      >
-                        {statusLabel}
-                      </Badge>
+                      <p className="text-xs text-muted mt-0.5">
+                        Khung mẫu chuẩn dùng chung đa đợt (để sao chép nhanh sang các quý mới) và các mẫu đánh giá Phỏng vấn kỹ thuật.
+                      </p>
                     </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted pt-1 border-t border-border/60">
-                      <span className="inline-flex items-center gap-1">
-                        <CalendarDays className="h-3.5 w-3.5" />
-                        {b.startDate && b.endDate
-                          ? `${formatShortDate(b.startDate)} → ${formatShortDate(b.endDate)}`
-                          : "Chưa cấu hình ngày"}
-                        {b.durationWeeks ? ` (${b.durationWeeks} tuần)` : ""}
-                      </span>
-                      <span className="font-semibold text-foreground whitespace-nowrap">
-                        {count} mẫu phiếu
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-
-              {/* Dedicated card for Global / Interview templates */}
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedScope({ kind: "GLOBAL" });
-                  setSelectedId(null);
-                  setSearch("");
-                  setContextFilter("ALL");
-                  setStatusFilter("ALL");
-                }}
-                className={`text-left rounded-xl border p-4 transition-all cursor-pointer space-y-2.5 ${
-                  selectedScope?.kind === "GLOBAL"
-                    ? "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-500/20 shadow-xs"
-                    : "border-dashed border-slate-300 bg-slate-50/60 hover:border-indigo-400 hover:bg-indigo-50/30"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <Globe className="h-4 w-4 text-indigo-600 shrink-0" />
-                      <span className="text-xs font-bold text-indigo-700">
-                        HỆ THỐNG / PHỎNG VẤN
-                      </span>
-                    </div>
-                    <p className="text-sm font-semibold text-foreground mt-1">
-                      Mẫu chuẩn chung &amp; Phỏng vấn
-                    </p>
                   </div>
-                  <Badge variant="self" size="sm">
-                    Dùng chung
-                  </Badge>
-                </div>
-                <div className="flex items-center justify-between gap-2 text-xs text-muted pt-1 border-t border-border/60">
-                  <span className="truncate">Khung chuẩn đa đợt &amp; phỏng vấn</span>
-                  <span className="font-semibold text-foreground whitespace-nowrap">
-                    {templateCountByBatch.globalCount} mẫu phiếu
+                  <span className="text-xs font-semibold text-indigo-700 whitespace-nowrap shrink-0">
+                    {templateCountByBatch.globalCount} mẫu phiếu →
                   </span>
-                </div>
-              </button>
-            </div>
+                </button>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

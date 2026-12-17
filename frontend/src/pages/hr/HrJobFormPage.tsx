@@ -149,6 +149,7 @@ export function HrJobFormPage() {
 
   const [visibility, setVisibility] = useState<JobVisibility>(initialVisibilityParam);
   const [assignedMentorId, setAssignedMentorId] = useState<string>("");
+  const [selectedBatchId, setSelectedBatchId] = useState<string>(initialBatchParam);
   const [iocBatchName, setIocBatchName] = useState<string>("");
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [selectedTemplateName, setSelectedTemplateName] = useState<string>("");
@@ -197,6 +198,21 @@ export function HrJobFormPage() {
   });
   const jobType = useWatch({ control, name: "type" });
   const watchedPreferredBatch = useWatch({ control, name: "preferredBatch" });
+  const activeBatchId = (visibility === "PRIVATE" ? selectedBatchId : watchedPreferredBatch || selectedBatchId || "").trim();
+
+  // Helper đồng bộ danh sách ứng viên & tự động cập nhật Số lượng tuyển trên JD Nội bộ
+  const updateEnrolledCandidates = useCallback(
+    (updater: (prev: CandidateLookupDto[]) => CandidateLookupDto[]) => {
+      setEnrolledCandidates((prev) => {
+        const next = updater(prev);
+        if (visibility === "PRIVATE") {
+          setValue("quantity", Math.max(1, next.length), { shouldDirty: true, shouldValidate: true });
+        }
+        return next;
+      });
+    },
+    [visibility, setValue]
+  );
 
   // Tải danh sách Mentor, đợt IOC, và ứng viên khi chọn chế độ Private JD
   const { data: mentorOptions = [] } = useQuery({
@@ -212,19 +228,19 @@ export function HrJobFormPage() {
   });
 
   const selectedIocBatchObj = useMemo(
-    () => iocBatchOptions.find((b) => b.id === watchedPreferredBatch) ?? null,
-    [iocBatchOptions, watchedPreferredBatch]
+    () => iocBatchOptions.find((b) => b.id === activeBatchId) ?? null,
+    [iocBatchOptions, activeBatchId]
   );
 
   // Tải danh sách Mẫu đánh giá năng lực theo Đợt thực tập IOC đã chọn
   const { data: batchEvaluationTemplates = [], isLoading: loadingBatchTemplates } = useQuery({
-    queryKey: ["hr-batch-evaluation-templates", watchedPreferredBatch],
-    queryFn: () => evaluationApi.getTemplates(undefined, "INTERNSHIP", watchedPreferredBatch || undefined, true),
-    enabled: visibility === "PRIVATE" && Boolean(watchedPreferredBatch),
+    queryKey: ["hr-batch-evaluation-templates", activeBatchId],
+    queryFn: () => evaluationApi.getTemplates(undefined, "INTERNSHIP", activeBatchId || undefined, true),
+    enabled: visibility === "PRIVATE" && Boolean(activeBatchId),
   });
 
   const { batchSpecificTemplates, globalFallbackTemplates } = useMemo(() => {
-    const batchKey = (watchedPreferredBatch || "").trim().toLowerCase();
+    const batchKey = activeBatchId.toLowerCase();
     const specific: EvaluationTemplateResponse[] = [];
     const fallback: EvaluationTemplateResponse[] = [];
     for (const tpl of batchEvaluationTemplates) {
@@ -235,7 +251,7 @@ export function HrJobFormPage() {
       }
     }
     return { batchSpecificTemplates: specific, globalFallbackTemplates: fallback };
-  }, [batchEvaluationTemplates, watchedPreferredBatch]);
+  }, [batchEvaluationTemplates, activeBatchId]);
 
   const selectedTemplateObj = useMemo(
     () => batchEvaluationTemplates.find((t) => t.id === selectedTemplateId) ?? null,
@@ -243,11 +259,11 @@ export function HrJobFormPage() {
   );
 
   const { data: rawCandidateEligibility = [] } = useQuery({
-    queryKey: ["hr-candidate-eligibility", watchedPreferredBatch, id, candidateSearch],
+    queryKey: ["hr-candidate-eligibility", activeBatchId, id, candidateSearch],
     queryFn: async () =>
       (
         await internalProposalsApi.listCandidateEligibility({
-          batchId: watchedPreferredBatch || undefined,
+          batchId: activeBatchId || undefined,
           jobId: id || undefined,
           keyword: candidateSearch,
         })
@@ -312,6 +328,7 @@ export function HrJobFormPage() {
       setProposalHydrated(true);
       setVisibility("PRIVATE");
       setAssignedMentorId(proposalDetail.mentorId || "");
+      setSelectedBatchId(proposalDetail.iocBatchId || "IOC-2026-B1");
       setIocBatchName(proposalDetail.iocBatchName || proposalDetail.iocBatchId || "");
       setEnrolledCandidates(
         (proposalDetail.candidates || []).map((c) => ({
@@ -418,6 +435,7 @@ export function HrJobFormPage() {
       });
       setVisibility(job.visibility === "PRIVATE" ? "PRIVATE" : "PUBLIC");
       setAssignedMentorId(job.assignedMentorId || "");
+      setSelectedBatchId(job.iocBatchId || job.preferredBatch || "");
       setIocBatchName(job.iocBatchName || job.iocBatchId || job.preferredBatch || "");
       setSelectedTemplateId(job.evaluationTemplateId || "");
       setSelectedTemplateName(job.evaluationTemplateName || "");
@@ -480,14 +498,29 @@ export function HrJobFormPage() {
     formValues: JobFormValues
   ): Promise<string | null> => {
     const selectedMentor = mentorOptions.find((m) => m.id === assignedMentorId);
+    const effectiveType = visibility === "PRIVATE" ? "INTERNSHIP" : formValues.type;
     const resolvedBatchId =
-      formValues.type === "INTERNSHIP" ? formValues.preferredBatch?.trim() || undefined : undefined;
+      effectiveType === "INTERNSHIP"
+        ? (selectedBatchId || formValues.preferredBatch || "").trim() || undefined
+        : undefined;
+    const resolvedQuantity =
+      visibility === "PRIVATE"
+        ? Math.max(1, enrolledCandidates.length)
+        : formValues.quantity;
+    const resolvedDurationWeeks =
+      effectiveType === "INTERNSHIP"
+        ? (selectedIocBatchObj?.durationWeeks ??
+            calcInclusiveWeeks(selectedIocBatchObj?.startDate, selectedIocBatchObj?.endDate) ??
+            (formValues.durationWeeks != null && !isNaN(formValues.durationWeeks) && formValues.durationWeeks >= 1
+              ? formValues.durationWeeks
+              : undefined))
+        : undefined;
     const payload: CreateJobDto = {
       title: formValues.title.trim(),
       position: formValues.position.trim(),
       level: formValues.level,
-      type: visibility === "PRIVATE" ? "INTERNSHIP" : formValues.type,
-      quantity: formValues.quantity,
+      type: effectiveType,
+      quantity: resolvedQuantity,
       city: formValues.city?.trim() || undefined,
       address: formValues.address?.trim() || undefined,
       workMode: formValues.workMode,
@@ -498,19 +531,13 @@ export function HrJobFormPage() {
       requirements: formValues.requirements?.trim() || undefined,
       benefits: formValues.benefits?.trim() || undefined,
       preferredBatch: resolvedBatchId,
-      durationWeeks:
-        (visibility === "PRIVATE" || formValues.type === "INTERNSHIP") &&
-        formValues.durationWeeks != null &&
-        !isNaN(formValues.durationWeeks) &&
-        formValues.durationWeeks >= 1
-          ? formValues.durationWeeks
-          : undefined,
+      durationWeeks: resolvedDurationWeeks,
       visibility,
       assignedMentorId: visibility === "PRIVATE" && assignedMentorId ? assignedMentorId : undefined,
       assignedMentorEmail: visibility === "PRIVATE" ? selectedMentor?.email || job?.assignedMentorEmail || undefined : undefined,
       assignedMentorName: visibility === "PRIVATE" ? selectedMentor?.fullName || job?.assignedMentorName || undefined : undefined,
-      iocBatchId: visibility === "PRIVATE" ? resolvedBatchId : resolvedBatchId,
-      iocBatchName: visibility === "PRIVATE" ? iocBatchName.trim() || resolvedBatchId : undefined,
+      iocBatchId: resolvedBatchId,
+      iocBatchName: visibility === "PRIVATE" ? iocBatchName.trim() || selectedIocBatchObj?.name || resolvedBatchId : undefined,
       proposalId: !isEditing && proposalIdParam ? proposalIdParam : undefined,
       evaluationTemplateId: visibility === "PRIVATE" && selectedTemplateId ? selectedTemplateId : undefined,
       evaluationTemplateName: visibility === "PRIVATE" && selectedTemplateId ? selectedTemplateName || undefined : undefined,
@@ -601,7 +628,7 @@ export function HrJobFormPage() {
         toast.error("JD nội bộ (Private) bắt buộc phải chọn Mentor phụ trách");
         return;
       }
-      if (!getValues("preferredBatch")?.trim()) {
+      if (!(selectedBatchId || getValues("preferredBatch") || "").trim()) {
         setActiveStep(1);
         toast.error("JD nội bộ (Private) bắt buộc phải chọn Đợt thực tập IOC");
         return;
@@ -844,6 +871,9 @@ export function HrJobFormPage() {
                       setVisibility("PRIVATE");
                       setValue("type", "INTERNSHIP", { shouldDirty: true });
                       setValue("level", "INTERN", { shouldDirty: true });
+                      if (enrolledCandidates.length > 0) {
+                        setValue("quantity", enrolledCandidates.length, { shouldDirty: true });
+                      }
                     }}
                     className={cn(
                       "rounded-xl border p-3.5 text-left transition-all flex items-start gap-3 cursor-pointer disabled:opacity-60",
@@ -889,9 +919,10 @@ export function HrJobFormPage() {
                       </label>
                       <select
                         disabled={isReadOnly}
-                        value={watchedPreferredBatch || ""}
+                        value={activeBatchId}
                         onChange={(e) => {
                           const val = e.target.value;
+                          setSelectedBatchId(val);
                           setValue("preferredBatch", val, { shouldDirty: true });
                           const found = iocBatchOptions.find((b) => b.id === val);
                           setIocBatchName(found ? found.name : val);
@@ -965,7 +996,7 @@ export function HrJobFormPage() {
                         <ClipboardCheck className="h-4 w-4 text-indigo-600" />
                         3. Mẫu đánh giá năng lực theo Đợt thực tập (tùy chọn nạp sẵn tiêu chí)
                       </label>
-                      {watchedPreferredBatch && (
+                      {activeBatchId && (
                         <span className="text-[11px] font-medium text-indigo-700">
                           {loadingBatchTemplates
                             ? "Đang tải mẫu của đợt..."
@@ -974,7 +1005,7 @@ export function HrJobFormPage() {
                       )}
                     </div>
 
-                    {!watchedPreferredBatch ? (
+                    {!activeBatchId ? (
                       <p className="text-xs text-slate-500">
                         Vui lòng chọn <strong>Đợt thực tập IOC</strong> ở mục 1 trước để hiển thị các mẫu khung đánh giá năng lực thuộc đợt đó.
                       </p>
@@ -1004,10 +1035,10 @@ export function HrJobFormPage() {
                           >
                             <option value="">-- Không chọn mẫu (tự chọn kỹ năng thủ công ở Bước 2) --</option>
                             {batchSpecificTemplates.length > 0 && (
-                              <optgroup label={`Mẫu riêng của đợt ${watchedPreferredBatch}`}>
+                              <optgroup label={`Mẫu riêng của đợt ${activeBatchId}`}>
                                 {batchSpecificTemplates.map((tpl) => (
                                   <option key={tpl.id} value={tpl.id}>
-                                    [Đợt {watchedPreferredBatch}] {tpl.name} ({tpl.criteria?.length ?? 0} tiêu chí)
+                                    [Đợt {activeBatchId}] {tpl.name} ({tpl.criteria?.length ?? 0} tiêu chí)
                                   </option>
                                 ))}
                               </optgroup>
@@ -1098,7 +1129,7 @@ export function HrJobFormPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setEnrolledCandidates((prev) => prev.filter((x) => x.userId !== c.userId))
+                                  updateEnrolledCandidates((prev) => prev.filter((x) => x.userId !== c.userId))
                                 }
                                 className="hover:text-rose-600 cursor-pointer"
                               >
@@ -1142,7 +1173,7 @@ export function HrJobFormPage() {
                                     disabled={disabled}
                                     onChange={() => {
                                       if (disabled) return;
-                                      setEnrolledCandidates((prev) =>
+                                      updateEnrolledCandidates((prev) =>
                                         checked
                                           ? prev.filter((x) => x.userId !== cand.userId)
                                           : [...prev, cand]
@@ -1238,7 +1269,7 @@ export function HrJobFormPage() {
                     Hình thức làm việc <span className="text-danger">*</span>
                   </label>
                   <select
-                    disabled={isReadOnly}
+                    disabled={isReadOnly || visibility === "PRIVATE"}
                     className="w-full h-10 px-3 py-2 text-sm rounded-lg border border-border bg-surface text-foreground outline-none focus:border-primary disabled:bg-slate-50 disabled:cursor-not-allowed"
                     {...register("type")}
                   >
@@ -1246,24 +1277,38 @@ export function HrJobFormPage() {
                     <option value="PARTTIME">Bán thời gian (Part-time)</option>
                     <option value="INTERNSHIP">Thực tập (Internship)</option>
                   </select>
+                  {visibility === "PRIVATE" && (
+                    <p className="text-[11px] text-indigo-700">
+                      Cố định Thực tập (Internship) cho JD Nội bộ IOC
+                    </p>
+                  )}
                   {errors.type && (
                     <p className="text-xs text-danger">{errors.type.message}</p>
                   )}
                 </div>
 
-                <Input
-                  label="Số lượng tuyển"
-                  type="number"
-                  required
-                  disabled={isReadOnly}
-                  min={1}
-                  placeholder="1"
-                  error={errors.quantity?.message}
-                  {...register("quantity", { valueAsNumber: true })}
-                />
+                <div className="space-y-1">
+                  <Input
+                    label="Số lượng tuyển"
+                    type="number"
+                    required
+                    disabled={isReadOnly}
+                    readOnly={visibility === "PRIVATE"}
+                    min={1}
+                    placeholder="1"
+                    className={visibility === "PRIVATE" ? "bg-indigo-50/60 font-semibold text-indigo-900" : undefined}
+                    error={errors.quantity?.message}
+                    {...register("quantity", { valueAsNumber: true })}
+                  />
+                  {visibility === "PRIVATE" && (
+                    <p className="text-[11px] text-indigo-700">
+                      Tự động đồng bộ theo số ứng viên đã tích ({enrolledCandidates.length} người)
+                    </p>
+                  )}
+                </div>
               </div>
 
-              {jobType === "INTERNSHIP" && (
+              {visibility === "PUBLIC" && jobType === "INTERNSHIP" && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
                   <Input
                     label="Đợt thực tập ưu tiên (IOC)"
