@@ -155,4 +155,7 @@ public interface RecruitmentRepository
     List<Recruitment> findByCompanyIdAndIdIn(
             @Param("companyId") UUID companyId,
             @Param("ids") java.util.Collection<UUID> ids);
+
+    @Query("select r from Recruitment r where r.job_id = :jobId order by r.created_at desc")
+    List<Recruitment> findByJobIdOrderByCreatedAtDesc(@Param("jobId") UUID jobId);
 }
