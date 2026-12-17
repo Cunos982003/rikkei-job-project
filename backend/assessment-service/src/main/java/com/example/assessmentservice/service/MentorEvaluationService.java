@@ -109,9 +109,17 @@ public class MentorEvaluationService {
 
     @Transactional(readOnly = true)
     public List<EvaluationTemplateDto> getTemplates(String position, String context) {
+        return getTemplates(position, context, null, true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<EvaluationTemplateDto> getTemplates(String position, String context, String batchId, boolean includeGlobal) {
         String normalizedContext = normalizeOptionalContext(context);
         String normalizedPosition = (position != null && !position.isBlank())
                 ? position.trim().toLowerCase(Locale.ROOT)
+                : null;
+        String normalizedBatchId = (batchId != null && !batchId.isBlank())
+                ? batchId.trim()
                 : null;
 
         return templateRepository.findAllActiveWithCriteriaOrderByNameAsc().stream()
@@ -120,6 +128,19 @@ public class MentorEvaluationService {
                 .filter(t -> normalizedPosition == null
                         || t.getPosition() == null
                         || t.getPosition().toLowerCase(Locale.ROOT).contains(normalizedPosition))
+                .filter(t -> {
+                    if (normalizedBatchId == null) return true;
+                    boolean matchesBatch = t.getBatchId() != null && normalizedBatchId.equalsIgnoreCase(t.getBatchId().trim());
+                    boolean isGlobal = t.getBatchId() == null || t.getBatchId().isBlank();
+                    return matchesBatch || (includeGlobal && isGlobal);
+                })
+                .sorted(Comparator
+                        .comparing((EvaluationTemplate t) -> {
+                            if (normalizedBatchId == null) return 0;
+                            boolean matchesBatch = t.getBatchId() != null && normalizedBatchId.equalsIgnoreCase(t.getBatchId().trim());
+                            return matchesBatch ? 0 : 1;
+                        })
+                        .thenComparing(t -> t.getName() != null ? t.getName() : "", String.CASE_INSENSITIVE_ORDER))
                 .map(EvaluationTemplateDto::from)
                 .toList();
     }

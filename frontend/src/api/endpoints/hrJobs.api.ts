@@ -100,6 +100,8 @@ export interface JobResponse {
   iocBatchId?: string | null;
   iocBatchName?: string | null;
   proposalId?: string | null;
+  evaluationTemplateId?: string | null;
+  evaluationTemplateName?: string | null;
   iocSyncStatus?: string | null;
   iocSyncError?: string | null;
   enrolledCandidates?: EnrolledCandidateItem[];
@@ -152,6 +154,8 @@ export interface CreateJobDto {
   iocBatchId?: string;
   iocBatchName?: string;
   proposalId?: string;
+  evaluationTemplateId?: string;
+  evaluationTemplateName?: string;
   enrolledCandidateIds?: string[];
   skills?: JobSkillItemDto[];
   activateImmediately?: boolean;

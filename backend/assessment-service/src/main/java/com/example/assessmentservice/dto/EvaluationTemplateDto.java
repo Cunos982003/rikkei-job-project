@@ -13,12 +13,29 @@ public record EvaluationTemplateDto(
         String description,
         String position,
         String context,
+        String batchId,
+        String batchName,
         Boolean active,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt,
         UUID createdBy,
         List<EvaluationCriteriaDto> criteria
 ) {
+    public EvaluationTemplateDto(
+            UUID id,
+            String name,
+            String description,
+            String position,
+            String context,
+            Boolean active,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            UUID createdBy,
+            List<EvaluationCriteriaDto> criteria
+    ) {
+        this(id, name, description, position, context, null, null, active, createdAt, updatedAt, createdBy, criteria);
+    }
+
     public static EvaluationTemplateDto from(EvaluationTemplate template) {
         List<EvaluationCriteriaDto> criteriaDtos = template.getCriteria() == null
                 ? List.of()
@@ -35,6 +52,8 @@ public record EvaluationTemplateDto(
                 template.getDescription(),
                 template.getPosition(),
                 template.getContext(),
+                template.getBatchId(),
+                template.getBatchName(),
                 template.getActive(),
                 template.getCreatedAt(),
                 template.getUpdatedAt(),

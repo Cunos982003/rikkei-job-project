@@ -7,6 +7,7 @@ import {
   Award,
   CalendarDays,
   CheckCircle2,
+  ClipboardCheck,
   ExternalLink,
   Eye,
   Kanban,
@@ -202,6 +203,12 @@ export function HrJobDetailPage() {
                       {enrolledDetail?.durationWeeks || response.durationWeeks} tuần
                     </span>
                   )}
+                </span>
+              )}
+              {response.evaluationTemplateName && (
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-800">
+                  <ClipboardCheck className="h-3.5 w-3.5 text-indigo-600" />
+                  Mẫu đánh giá: <strong>{response.evaluationTemplateName}</strong>
                 </span>
               )}
             </div>

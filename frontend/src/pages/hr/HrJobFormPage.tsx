@@ -20,6 +20,8 @@ import {
   Search,
   X,
   UserCheck,
+  ClipboardCheck,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -34,6 +36,7 @@ import {
   type CandidateLookupDto,
 } from "../../api/endpoints/internalProposals.api";
 import { calcInclusiveWeeks } from "../../api/endpoints/internComplaints.api";
+import { evaluationApi, type EvaluationTemplateResponse } from "../../api/endpoints/evaluation.api";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Card, CardHeader, CardTitle, CardContent } from "../../components/common/Card";
@@ -146,6 +149,8 @@ export function HrJobFormPage() {
   const [visibility, setVisibility] = useState<JobVisibility>(initialVisibilityParam);
   const [assignedMentorId, setAssignedMentorId] = useState<string>("");
   const [iocBatchName, setIocBatchName] = useState<string>("");
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
+  const [selectedTemplateName, setSelectedTemplateName] = useState<string>("");
   const [enrolledCandidates, setEnrolledCandidates] = useState<CandidateLookupDto[]>([]);
   const [candidateSearch, setCandidateSearch] = useState<string>("");
   const [proposalHydrated, setProposalHydrated] = useState(false);
@@ -208,6 +213,32 @@ export function HrJobFormPage() {
   const selectedIocBatchObj = useMemo(
     () => iocBatchOptions.find((b) => b.id === watchedPreferredBatch) ?? null,
     [iocBatchOptions, watchedPreferredBatch]
+  );
+
+  // Tải danh sách Mẫu đánh giá năng lực theo Đợt thực tập IOC đã chọn
+  const { data: batchEvaluationTemplates = [], isLoading: loadingBatchTemplates } = useQuery({
+    queryKey: ["hr-batch-evaluation-templates", watchedPreferredBatch],
+    queryFn: () => evaluationApi.getTemplates(undefined, "INTERNSHIP", watchedPreferredBatch || undefined, true),
+    enabled: visibility === "PRIVATE" && Boolean(watchedPreferredBatch),
+  });
+
+  const { batchSpecificTemplates, globalFallbackTemplates } = useMemo(() => {
+    const batchKey = (watchedPreferredBatch || "").trim().toLowerCase();
+    const specific: EvaluationTemplateResponse[] = [];
+    const fallback: EvaluationTemplateResponse[] = [];
+    for (const tpl of batchEvaluationTemplates) {
+      if (tpl.batchId && tpl.batchId.trim().toLowerCase() === batchKey) {
+        specific.push(tpl);
+      } else {
+        fallback.push(tpl);
+      }
+    }
+    return { batchSpecificTemplates: specific, globalFallbackTemplates: fallback };
+  }, [batchEvaluationTemplates, watchedPreferredBatch]);
+
+  const selectedTemplateObj = useMemo(
+    () => batchEvaluationTemplates.find((t) => t.id === selectedTemplateId) ?? null,
+    [batchEvaluationTemplates, selectedTemplateId]
   );
 
   const { data: rawCandidateEligibility = [] } = useQuery({
@@ -353,6 +384,8 @@ export function HrJobFormPage() {
       setVisibility(job.visibility === "PRIVATE" ? "PRIVATE" : "PUBLIC");
       setAssignedMentorId(job.assignedMentorId || "");
       setIocBatchName(job.iocBatchName || job.iocBatchId || job.preferredBatch || "");
+      setSelectedTemplateId(job.evaluationTemplateId || "");
+      setSelectedTemplateName(job.evaluationTemplateName || "");
       setEnrolledCandidates(
         (job.enrolledCandidates || []).map((c) => ({
           userId: c.userId,
@@ -367,6 +400,45 @@ export function HrJobFormPage() {
   // Kiểm tra trạng thái chỉ đọc (khóa sửa riêng đối với JD Nội bộ đã phê duyệt)
   const isLockedPrivateApproved = job?.visibility === "PRIVATE" && job?.status === "APPROVED";
   const isReadOnly = job?.status === "PENDING" || job?.status === "CLOSED" || isLockedPrivateApproved;
+
+  const applyEvaluationTemplate = useCallback(
+    (tpl: EvaluationTemplateResponse, mode: "replace" | "merge") => {
+      const mapped: SelectedSkillItem[] = (tpl.criteria ?? []).map((c) => ({
+        skillId: String(c.skillId),
+        skillCode: toCanonicalSkillCode(c.skillName || "", c.skillCode || String(c.skillId)),
+        skillName: c.skillName || c.skillCode || "Kỹ năng",
+        required: c.required !== false,
+        minScore: typeof c.minScore === "number" && c.minScore >= 0 ? c.minScore : 60,
+      }));
+      setSelectedTemplateId(tpl.id);
+      setSelectedTemplateName(tpl.name);
+      if (mode === "replace") {
+        setSelectedSkills(mapped);
+        toast.success(
+          `Đã nạp ${mapped.length} tiêu chí từ mẫu "${tpl.name}". Bạn có thể thêm hoặc chỉnh sửa tự do ở Bước 2.`
+        );
+      } else {
+        setSelectedSkills((prev) => {
+          const existingIds = new Set(prev.map((s) => String(s.skillId).toLowerCase()));
+          const existingCodes = new Set(
+            prev.map((s) => toCanonicalSkillCode(s.skillName, s.skillCode || s.skillId).toUpperCase())
+          );
+          const toAdd = mapped.filter(
+            (m) =>
+              !existingIds.has(String(m.skillId).toLowerCase()) &&
+              !existingCodes.has((m.skillCode || "").toUpperCase())
+          );
+          toast.success(
+            toAdd.length > 0
+              ? `Đã gộp thêm ${toAdd.length} tiêu chí mới từ mẫu "${tpl.name}".`
+              : `Tất cả tiêu chí của mẫu "${tpl.name}" đã có sẵn trong JD.`
+          );
+          return [...prev, ...toAdd];
+        });
+      }
+    },
+    [setSelectedSkills]
+  );
 
   // Hàm lưu dữ liệu chung (tạo mới hoặc sửa + replace skills)
   const saveJobData = async (
@@ -405,6 +477,8 @@ export function HrJobFormPage() {
       iocBatchId: visibility === "PRIVATE" ? resolvedBatchId : resolvedBatchId,
       iocBatchName: visibility === "PRIVATE" ? iocBatchName.trim() || resolvedBatchId : undefined,
       proposalId: !isEditing && proposalIdParam ? proposalIdParam : undefined,
+      evaluationTemplateId: visibility === "PRIVATE" && selectedTemplateId ? selectedTemplateId : undefined,
+      evaluationTemplateName: visibility === "PRIVATE" && selectedTemplateId ? selectedTemplateName || undefined : undefined,
       enrolledCandidateIds: visibility === "PRIVATE" ? enrolledCandidates.map((c) => c.userId) : undefined,
     };
 
@@ -773,28 +847,10 @@ export function HrJobFormPage() {
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* 1. Chọn Đợt thực tập IOC trước */}
                     <div className="space-y-1.5">
                       <label className="block text-sm font-medium text-foreground">
-                        Assign Mentor phụ trách <span className="text-danger">*</span>
-                      </label>
-                      <select
-                        disabled={isReadOnly}
-                        value={assignedMentorId}
-                        onChange={(e) => setAssignedMentorId(e.target.value)}
-                        className="w-full h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary disabled:bg-slate-50"
-                      >
-                        <option value="">-- Chọn Mentor phụ trách --</option>
-                        {mentorOptions.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.fullName} ({m.email})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-foreground">
-                        Đợt thực tập IOC <span className="text-danger">*</span>
+                        1. Đợt thực tập IOC <span className="text-danger">*</span>
                       </label>
                       <select
                         disabled={isReadOnly}
@@ -804,6 +860,8 @@ export function HrJobFormPage() {
                           setValue("preferredBatch", val, { shouldDirty: true });
                           const found = iocBatchOptions.find((b) => b.id === val);
                           setIocBatchName(found ? found.name : val);
+                          setSelectedTemplateId("");
+                          setSelectedTemplateName("");
                           if (found) {
                             const wks = found.durationWeeks ?? calcInclusiveWeeks(found.startDate, found.endDate);
                             if (wks) {
@@ -816,7 +874,7 @@ export function HrJobFormPage() {
                         }}
                         className="w-full h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary disabled:bg-slate-50"
                       >
-                        <option value="">-- Chọn đợt thực tập IOC --</option>
+                        <option value="">-- Chọn đợt thực tập IOC trước --</option>
                         {iocBatchOptions.map((b) => {
                           const wks = b.durationWeeks ?? calcInclusiveWeeks(b.startDate, b.endDate);
                           return (
@@ -843,6 +901,147 @@ export function HrJobFormPage() {
                         </p>
                       )}
                     </div>
+
+                    {/* 2. Assign Mentor phụ trách */}
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-medium text-foreground">
+                        2. Assign Mentor phụ trách <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        disabled={isReadOnly}
+                        value={assignedMentorId}
+                        onChange={(e) => setAssignedMentorId(e.target.value)}
+                        className="w-full h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary disabled:bg-slate-50"
+                      >
+                        <option value="">-- Chọn Mentor phụ trách --</option>
+                        {mentorOptions.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.fullName} ({m.email})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* 3. Chọn sẵn Mẫu đánh giá năng lực từ Đợt thực tập đã chọn */}
+                  <div className="rounded-xl border border-indigo-200/80 bg-white p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-center gap-1.5 text-sm font-semibold text-indigo-950">
+                        <ClipboardCheck className="h-4 w-4 text-indigo-600" />
+                        3. Mẫu đánh giá năng lực theo Đợt thực tập (tùy chọn nạp sẵn tiêu chí)
+                      </label>
+                      {watchedPreferredBatch && (
+                        <span className="text-[11px] font-medium text-indigo-700">
+                          {loadingBatchTemplates
+                            ? "Đang tải mẫu của đợt..."
+                            : `${batchSpecificTemplates.length} mẫu riêng của đợt • ${globalFallbackTemplates.length} mẫu chuẩn chung`}
+                        </span>
+                      )}
+                    </div>
+
+                    {!watchedPreferredBatch ? (
+                      <p className="text-xs text-slate-500">
+                        Vui lòng chọn <strong>Đợt thực tập IOC</strong> ở mục 1 trước để hiển thị các mẫu khung đánh giá năng lực thuộc đợt đó.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <select
+                            disabled={isReadOnly || loadingBatchTemplates}
+                            value={selectedTemplateId}
+                            onChange={(e) => {
+                              const tplId = e.target.value;
+                              if (!tplId) {
+                                setSelectedTemplateId("");
+                                setSelectedTemplateName("");
+                                return;
+                              }
+                              const tpl = batchEvaluationTemplates.find((t) => t.id === tplId);
+                              if (!tpl) return;
+                              setSelectedTemplateId(tpl.id);
+                              setSelectedTemplateName(tpl.name);
+                              // Tự động nạp ngay nếu JD chưa có tiêu chí nào
+                              if (selectedSkills.length === 0) {
+                                applyEvaluationTemplate(tpl, "replace");
+                              }
+                            }}
+                            className="flex-1 h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary disabled:bg-slate-50"
+                          >
+                            <option value="">-- Không chọn mẫu (tự chọn kỹ năng thủ công ở Bước 2) --</option>
+                            {batchSpecificTemplates.length > 0 && (
+                              <optgroup label={`Mẫu riêng của đợt ${watchedPreferredBatch}`}>
+                                {batchSpecificTemplates.map((tpl) => (
+                                  <option key={tpl.id} value={tpl.id}>
+                                    [Đợt {watchedPreferredBatch}] {tpl.name} ({tpl.criteria?.length ?? 0} tiêu chí)
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {globalFallbackTemplates.length > 0 && (
+                              <optgroup label="Mẫu chuẩn hệ thống dùng chung">
+                                {globalFallbackTemplates.map((tpl) => (
+                                  <option key={tpl.id} value={tpl.id}>
+                                    [Chuẩn chung] {tpl.name} ({tpl.criteria?.length ?? 0} tiêu chí)
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                          </select>
+
+                          {!isReadOnly && selectedTemplateObj && (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="primary"
+                                leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                                onClick={() => applyEvaluationTemplate(selectedTemplateObj, "replace")}
+                              >
+                                Nạp theo mẫu
+                              </Button>
+                              {selectedSkills.length > 0 && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => applyEvaluationTemplate(selectedTemplateObj, "merge")}
+                                >
+                                  Gộp thêm
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {selectedTemplateObj && (
+                          <div className="rounded-lg bg-indigo-50/60 border border-indigo-100 p-2.5 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-indigo-950">
+                                Tiêu chí trong mẫu ({selectedTemplateObj.criteria?.length ?? 0}):
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveStep(2)}
+                                className="font-semibold text-indigo-700 hover:underline cursor-pointer"
+                              >
+                                Xem &amp; thêm tiêu chí khác ở Bước 2 ({selectedSkills.length} kỹ năng) →
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(selectedTemplateObj.criteria ?? []).map((c) => (
+                                <span
+                                  key={c.id}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[11px] text-indigo-900 font-medium"
+                                >
+                                  {c.skillName || c.skillCode}
+                                  <span className="text-indigo-500">≥{c.minScore ?? 0}đ</span>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
 
                   {/* Multi-select Ứng viên ghi danh vào JD Private */}
@@ -1173,9 +1372,19 @@ export function HrJobFormPage() {
         {activeStep === 2 && (
           <div className="space-y-6">
             {visibility === "PRIVATE" && (
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900">
-                <strong>Lưu ý cho JD Nội bộ (Private):</strong> Toàn bộ kỹ năng bạn chọn bên dưới sẽ hiển thị trực tiếp
-                trên <strong>Form đánh giá kỹ năng 3 bước của Mentor</strong> cho các ứng viên trong đợt thực tập IOC này.
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900 space-y-1.5">
+                <div>
+                  <strong>Lưu ý cho JD Nội bộ (Private):</strong> Toàn bộ kỹ năng bạn chọn bên dưới sẽ hiển thị trực tiếp
+                  trên <strong>Form đánh giá kỹ năng của Mentor</strong> cho các ứng viên trong đợt thực tập IOC này.
+                </div>
+                {selectedTemplateName && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-indigo-800">
+                    <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Đang áp dụng khung tiêu chí từ mẫu: <strong>{selectedTemplateName}</strong> (bạn có thể thêm mới, chỉnh điểm tối thiểu hoặc bỏ bớt tiêu chí bên dưới — không ảnh hưởng mẫu gốc).
+                    </span>
+                  </div>
+                )}
               </div>
             )}
             <JobSkillPicker

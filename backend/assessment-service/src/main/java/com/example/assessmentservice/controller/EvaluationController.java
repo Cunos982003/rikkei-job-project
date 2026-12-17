@@ -31,14 +31,18 @@ public class EvaluationController {
     @GetMapping("/evaluation-templates")
     @Operation(
             summary = "Lấy danh sách mẫu phiếu đánh giá đang hoạt động",
-            description = "Lọc theo vị trí (position) và bối cảnh (context: INTERNSHIP | INTERVIEW), trả kèm danh sách tiêu chí và kỹ năng"
+            description = "Lọc theo vị trí (position), bối cảnh (context: INTERNSHIP | INTERVIEW) và đợt thực tập (batchId), trả kèm danh sách tiêu chí và kỹ năng"
     )
     public ResponseEntity<ApiResponse<List<EvaluationTemplateDto>>> getEvaluationTemplates(
             @Parameter(description = "Vị trí công việc (VD: Java Backend)")
             @RequestParam(required = false) String position,
             @Parameter(description = "Bối cảnh đánh giá: INTERNSHIP hoặc INTERVIEW")
-            @RequestParam(required = false) String context) {
-        List<EvaluationTemplateDto> templates = mentorEvaluationService.getTemplates(position, context);
+            @RequestParam(required = false) String context,
+            @Parameter(description = "Mã đợt thực tập IOC (VD: IOC-2026-B1)")
+            @RequestParam(required = false) String batchId,
+            @Parameter(description = "Có kèm các mẫu chuẩn chung chưa gắn đợt hay không (mặc định true)")
+            @RequestParam(required = false, defaultValue = "true") boolean includeGlobal) {
+        List<EvaluationTemplateDto> templates = mentorEvaluationService.getTemplates(position, context, batchId, includeGlobal);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách mẫu phiếu đánh giá thành công", templates));
     }
 
