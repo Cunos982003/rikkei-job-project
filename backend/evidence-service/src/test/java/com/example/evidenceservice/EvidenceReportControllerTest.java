@@ -1,8 +1,8 @@
 package com.example.evidenceservice;
 
+import com.example.evidenceservice.service.AssessmentServiceClient;
 import com.example.evidenceservice.service.AuthServiceClient;
 import com.example.evidenceservice.service.NotificationClient;
-import com.example.evidenceservice.service.ProfileServiceClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Jwts;
@@ -34,6 +34,7 @@ import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -51,7 +52,7 @@ class EvidenceReportControllerTest {
     private String jwtSecret;
 
     @MockitoBean
-    private ProfileServiceClient profileServiceClient;
+    private AssessmentServiceClient assessmentServiceClient;
 
     @MockitoBean
     private NotificationClient notificationClient;
@@ -248,7 +249,7 @@ class EvidenceReportControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("RESOLVED"));
 
-        verify(profileServiceClient).updateSkillEvidenceByMentor(
+        verify(assessmentServiceClient).updateSkillEvidenceByMentor(
                 eq(evidenceId), eq(mentorId), eq("Đã kiểm tra và cập nhật điểm mới"),
                 eq((short) 90), eq(null), eq(true)
         );
@@ -263,8 +264,8 @@ class EvidenceReportControllerTest {
         UUID originalMentorId = UUID.randomUUID();
 
         when(authServiceClient.listAdminIds()).thenReturn(List.of(adminId));
-        when(profileServiceClient.getEvidenceMentor(evidenceId, adminId)).thenReturn(Optional.of(
-                new ProfileServiceClient.EvidenceMentorInfo(evidenceId, "MENTOR", originalMentorId)
+        when(assessmentServiceClient.getEvidenceMentor(evidenceId, adminId)).thenReturn(Optional.of(
+                new AssessmentServiceClient.EvidenceMentorInfo(evidenceId, "MENTOR", originalMentorId)
         ));
         when(authServiceClient.findById(originalMentorId)).thenReturn(Optional.of(
                 new AuthServiceClient.UserSummary(originalMentorId, "mentor.old@rikkei.edu.vn", "Mentor Cu", "MENTOR")
@@ -303,8 +304,8 @@ class EvidenceReportControllerTest {
         UUID victimId = UUID.randomUUID();
         UUID evidenceId = UUID.randomUUID();
 
-        when(profileServiceClient.getEvidenceInfo(evidenceId)).thenReturn(Optional.of(
-                new ProfileServiceClient.EvidenceOwnershipInfo(evidenceId, victimId, "MENTOR", UUID.randomUUID())
+        when(assessmentServiceClient.getEvidenceInfo(evidenceId)).thenReturn(Optional.of(
+                new AssessmentServiceClient.EvidenceOwnershipInfo(evidenceId, victimId, "MENTOR", UUID.randomUUID())
         ));
 
         mockMvc.perform(post("/reports")
@@ -315,5 +316,39 @@ class EvidenceReportControllerTest {
                                 "reason", "Cố tình báo sai bằng chứng của người khác"
                         ))))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void internalErasure_requiresInternalToken_andDeletesUserEvidenceReports() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID evidenceId = UUID.randomUUID();
+
+        mockMvc.perform(post("/reports")
+                        .header("Authorization", bearerToken(userId, "CANDIDATE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "evidenceId", evidenceId.toString(),
+                                "reason", "Cần xóa khi user yêu cầu GDPR"
+                        ))))
+                .andExpect(status().isCreated());
+
+        // Without internal token -> rejected
+        mockMvc.perform(delete("/api/v1/profiles/internal/{userId}/erasure", userId))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(delete("/api/v1/profiles/internal/{userId}/erasure", userId)
+                        .header("Authorization", bearerToken(userId, "CANDIDATE")))
+                .andExpect(status().isForbidden());
+
+        // With valid internal token -> 200 and user's evidence reports removed
+        mockMvc.perform(delete("/api/v1/profiles/internal/{userId}/erasure", userId)
+                        .header("X-Internal-Service-Token", "test-internal-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        mockMvc.perform(get("/reports/me")
+                        .header("Authorization", bearerToken(userId, "CANDIDATE")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(0));
     }
 }

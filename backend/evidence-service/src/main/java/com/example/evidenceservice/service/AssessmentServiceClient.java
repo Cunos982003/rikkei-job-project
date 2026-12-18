@@ -17,14 +17,14 @@ import java.util.UUID;
 
 @Slf4j
 @Component
-public class ProfileServiceClient {
+public class AssessmentServiceClient {
 
     private final RestClient assessmentRestClient;
     private final String internalServiceToken;
 
-    public ProfileServiceClient(
+    public AssessmentServiceClient(
             @Value("${app.assessment.base-url:${ASSESSMENT_SERVICE_URL:http://localhost:8084}}") String assessmentBaseUrl,
-            @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:rikkei-internal-dev-token}}") String internalServiceToken
+            @Value("${app.internal.service-token:${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}}") String internalServiceToken
     ) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);

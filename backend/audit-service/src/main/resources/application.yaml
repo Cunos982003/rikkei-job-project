@@ -99,6 +99,9 @@ app:
   internal:
     service-token: ${INTERNAL_SERVICE_TOKEN}
 management:
+  endpoint:
+    health:
+      show-details: when-authorized
   tracing:
     sampling:
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.1}

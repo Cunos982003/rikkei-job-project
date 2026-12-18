@@ -5,6 +5,7 @@ import com.example.recruitment_service.entity.InternshipPlacement;
 import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.integration.PmBatchClient;
+import com.example.recruitment_service.integration.RecruitmentAuditClient;
 import com.example.recruitment_service.repository.InternshipBatchRepository;
 import com.example.recruitment_service.repository.InternshipPlacementRepository;
 import org.slf4j.Logger;
@@ -36,6 +37,7 @@ public class InternshipBatchService {
     private final PmBatchClient pmBatchClient;
     private InternshipPlacementRepository placementRepository;
     private NotificationClient notificationClient;
+    private RecruitmentAuditClient recruitmentAuditClient;
 
     @Autowired(required = false)
     public void setPlacementRepository(InternshipPlacementRepository placementRepository) {
@@ -45,6 +47,11 @@ public class InternshipBatchService {
     @Autowired(required = false)
     public void setNotificationClient(NotificationClient notificationClient) {
         this.notificationClient = notificationClient;
+    }
+
+    @Autowired(required = false)
+    public void setRecruitmentAuditClient(RecruitmentAuditClient recruitmentAuditClient) {
+        this.recruitmentAuditClient = recruitmentAuditClient;
     }
 
     @Autowired
@@ -152,7 +159,18 @@ public class InternshipBatchService {
         batch.setStatus(status);
         batch.setDescription(StringUtils.hasText(request.description()) ? request.description().trim() : null);
         batch.setCreatedBy(actorId);
-        return InternshipBatchDto.from(batchRepository.save(batch));
+        InternshipBatch saved = batchRepository.save(batch);
+        if (recruitmentAuditClient != null) {
+            recruitmentAuditClient.recordEvent(
+                    "STAFF",
+                    actorId,
+                    "STAFF_CREATE_INTERNSHIP_BATCH",
+                    "INTERNSHIP_BATCH",
+                    saved.getId(),
+                    Map.of("batchCode", saved.getBatchCode(), "name", saved.getName(),
+                            "summary", "Tạo đợt thực tập IOC: " + saved.getBatchCode()));
+        }
+        return InternshipBatchDto.from(saved);
     }
 
     @Transactional

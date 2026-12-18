@@ -178,6 +178,7 @@ services:
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       INTEGRATIONS_PM_BASE_URL: http://mock-api:9000
       ASSESSMENT_SERVICE_URL: http://assessment-service:8084
+      EVIDENCE_SERVICE_URL: http://evidence-service:8083
       AUDIT_SERVICE_URL: http://audit-service:8088
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
@@ -275,6 +276,7 @@ services:
       AI_CAREER_SERVICE_URL: http://ai-career-service:8090
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
+      AUDIT_SERVICE_URL: http://audit-service:8088
       MOCK_SERVER_URL: http://mock-api:9000
       MEET_SERVICE_URL: http://mock-api:9000
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}

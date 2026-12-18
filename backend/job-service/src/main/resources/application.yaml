@@ -36,6 +36,10 @@ spring:
       max-request-size: 5MB
 
 app:
+  audit:
+    base-url: ${AUDIT_SERVICE_URL:http://localhost:8088}
+  internal:
+    service-token: ${INTERNAL_SERVICE_TOKEN:}
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
     expiration-ms: 86400000
@@ -145,10 +149,6 @@ job:
   expiry:
     enabled: ${JOB_EXPIRY_ENABLED:true}
     cron: ${JOB_EXPIRY_CRON:0 5 0 * * *}
-
-app:
-  jwt:
-    secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
 
 management:
   endpoints:

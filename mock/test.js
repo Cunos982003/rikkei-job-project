@@ -599,6 +599,92 @@ async function runTests() {
     `crossJd=${res45CrossJd.statusCode}, wrongOwnJd=${res45WrongOwnJd.statusCode}, ownJd=${res45OwnJd.statusCode}, staffUnenrolled=${res45StaffUnenrolled.statusCode}`
   );
 
+  // 46. [P2 Sync] Audit-service mock: nhận /internal/audit-logs và trả /api/v1/admin/audit-logs + summary
+  const res46Ingest = await simulateRequest({
+    method: 'POST',
+    url: '/api/services/audit/internal/audit-logs',
+    headers: { 'Content-Type': 'application/json' }
+  }, {
+    actorType: 'ADMIN',
+    action: 'MOCK_SYNC_TEST',
+    targetType: 'SKILL',
+    sourceService: 'assessment-service',
+    detail: { summary: 'Test ingest mock' }
+  });
+  const res46List = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/admin/audit-logs?action=MOCK_SYNC_TEST',
+    headers: { 'x-user-role': 'ADMIN', 'x-user-id': '7f07e166-c18f-41c0-9e4c-083c62812272' }
+  });
+  const res46Summary = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/admin/audit-logs/summary',
+    headers: { 'x-user-role': 'ADMIN', 'x-user-id': '7f07e166-c18f-41c0-9e4c-083c62812272' }
+  });
+  assert(
+    res46Ingest.statusCode === 201 &&
+    res46List.statusCode === 200 &&
+    Array.isArray(res46List.body?.data?.items) &&
+    res46List.body.data.items.some(i => i.action === 'MOCK_SYNC_TEST') &&
+    res46Summary.statusCode === 200 &&
+    res46Summary.body?.data?.total >= 2,
+    '46. [P2 Sync] Mock audit-service nhận sự kiện và trả danh sách/thống kê qua /api/v1/admin/audit-logs',
+    `ingest=${res46Ingest.statusCode}, list=${res46List.statusCode}, summary=${res46Summary.statusCode}`
+  );
+
+  // 47. [P2 Sync] Evidence-service mock: báo sai bằng chứng & admin resolve + overrides
+  const res47CreateDispute = await simulateRequest({
+    method: 'POST',
+    url: '/api/v1/evidence-disputes',
+    headers: { 'x-user-role': 'CANDIDATE', 'x-user-id': 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'Content-Type': 'application/json' }
+  }, { evidenceId: 'ev-123', reason: 'Sai điểm LMS' });
+  const disputeId = res47CreateDispute.body?.data?.id;
+  const res47ResolveDispute = await simulateRequest({
+    method: 'POST',
+    url: `/api/v1/evidence-disputes/${disputeId}/resolve`,
+    headers: { 'x-user-role': 'ADMIN', 'x-user-id': '7f07e166-c18f-41c0-9e4c-083c62812272', 'Content-Type': 'application/json' }
+  }, { reason: 'Đã điều chỉnh' });
+  const res47Complaints = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/staff/intern-complaints',
+    headers: { 'x-user-role': 'STAFF', 'x-user-id': 'febb9201-6c38-4ee4-a293-4144ef2c6142' }
+  });
+  assert(
+    res47CreateDispute.statusCode === 201 &&
+    res47ResolveDispute.statusCode === 200 &&
+    res47ResolveDispute.body?.data?.status === 'RESOLVED' &&
+    res47Complaints.statusCode === 200,
+    '47. [P2 Sync] Mock evidence-service hỗ trợ /api/v1/evidence-disputes & /intern-complaints',
+    `create=${res47CreateDispute.statusCode}, resolve=${res47ResolveDispute.statusCode}, complaints=${res47Complaints.statusCode}`
+  );
+
+  // 48. [P2 Sync] Assessment-service mock: /profiles/me/badges, /profiles/me/competency & /me/skill-comparison
+  const res48Badges = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/profiles/me/badges',
+    headers: { 'x-user-role': 'CANDIDATE', 'x-user-id': 'ed854c07-f3eb-48f1-a186-4e7135f54645' }
+  });
+  const res48Comp = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/profiles/me/competency',
+    headers: { 'x-user-role': 'CANDIDATE', 'x-user-id': 'ed854c07-f3eb-48f1-a186-4e7135f54645' }
+  });
+  const res48Diff = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/me/skill-comparison',
+    headers: { 'x-user-role': 'CANDIDATE', 'x-user-id': 'ed854c07-f3eb-48f1-a186-4e7135f54645' }
+  });
+  assert(
+    res48Badges.statusCode === 200 &&
+    Array.isArray(res48Badges.body?.data) &&
+    res48Comp.statusCode === 200 &&
+    typeof res48Comp.body?.data?.overallScore === 'number' &&
+    res48Diff.statusCode === 200 &&
+    Array.isArray(res48Diff.body?.data),
+    '48. [P2 Sync] Mock assessment-service hỗ trợ /badges, /competency và /me/skill-comparison',
+    `badges=${res48Badges.statusCode}, comp=${res48Comp.statusCode}, diff=${res48Diff.statusCode}`
+  );
+
   console.log('\n====================================================');
   console.log(`📊 KẾT QUẢ KIỂM THỬ: ${passed} PASS, ${failed} FAIL`);
   console.log('====================================================');

@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -147,7 +148,6 @@ public class AuditLogService {
         return new AuditLogSummaryResponse(total, last24Hours, adminAndStaff, system);
     }
 
-    @Transactional(readOnly = true)
     public PageData<AuditLogResponse> searchLogs(
             String actorType,
             UUID actorId,
@@ -164,7 +164,6 @@ public class AuditLogService {
         return searchLogs(actorType, actorId, action, targetType, targetId, traceId, keyword, from, to, page, size, null);
     }
 
-    @Transactional(readOnly = true)
     public PageData<AuditLogResponse> searchLogs(
             String actorType,
             UUID actorId,
@@ -190,7 +189,6 @@ public class AuditLogService {
         return PageData.from(mapped);
     }
 
-    @Transactional(readOnly = true)
     public List<AuditLogResponse> exportLogs(
             String actorType,
             UUID actorId,
@@ -205,7 +203,6 @@ public class AuditLogService {
         return exportLogs(actorType, actorId, action, targetType, targetId, traceId, keyword, from, to, null);
     }
 
-    @Transactional(readOnly = true)
     public List<AuditLogResponse> exportLogs(
             String actorType,
             UUID actorId,
@@ -330,17 +327,28 @@ public class AuditLogService {
         if (actorIds.isEmpty()) {
             return Map.of();
         }
-        Map<UUID, AuthUserClient.AuthUserSummary> map = new HashMap<>();
+        Map<UUID, AuthUserClient.AuthUserSummary> map = new java.util.concurrent.ConcurrentHashMap<>();
+        Map<String, String> mdcSnapshot = MDC.getCopyOfContextMap();
         actorIds.parallelStream().forEach(id -> {
+            Map<String, String> previous = MDC.getCopyOfContextMap();
             try {
+                if (mdcSnapshot != null) {
+                    MDC.setContextMap(mdcSnapshot);
+                } else {
+                    MDC.clear();
+                }
                 AuthUserClient.AuthUserSummary summary = authUserClient.getUserById(id, internalServiceToken, authorizationHeader);
                 if (summary != null) {
-                    synchronized (map) {
-                        map.put(id, summary);
-                    }
+                    map.put(id, summary);
                 }
             } catch (Exception ex) {
                 log.debug("Could not resolve actor info for actorId={}: {}", id, ex.getMessage());
+            } finally {
+                if (previous != null) {
+                    MDC.setContextMap(previous);
+                } else {
+                    MDC.clear();
+                }
             }
         });
         return map;

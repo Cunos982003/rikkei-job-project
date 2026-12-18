@@ -32,6 +32,9 @@ public class ProfileCommandService {
     private com.example.profileservice.client.AssessmentServiceClient assessmentServiceClient;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.EvidenceServiceClient evidenceServiceClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private MinioFileUploadService minioFileUploadService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -135,6 +138,9 @@ public class ProfileCommandService {
             deleteStoredFilesBestEffort(fileUrls);
             if (assessmentServiceClient != null) {
                 assessmentServiceClient.eraseUserAssessmentData(userId);
+            }
+            if (evidenceServiceClient != null) {
+                evidenceServiceClient.eraseUserEvidenceData(userId);
             }
             if (jobMatchStaleClient != null) {
                 jobMatchStaleClient.markStaleForUser(userId);

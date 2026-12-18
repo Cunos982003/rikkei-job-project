@@ -1,5 +1,6 @@
 package com.example.assessmentservice.service;
 
+import com.example.assessmentservice.client.AssessmentAuditClient;
 import com.example.assessmentservice.client.AuthClient;
 import com.example.assessmentservice.dto.AuthUserDto;
 import com.example.assessmentservice.entity.ChangeLog;
@@ -39,6 +40,13 @@ public class AdminChangeLogService {
     @Value("${app.internal.service-token:}")
     private String internalServiceToken;
 
+    private AssessmentAuditClient assessmentAuditClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssessmentAuditClient(AssessmentAuditClient assessmentAuditClient) {
+        this.assessmentAuditClient = assessmentAuditClient;
+    }
+
     @Transactional
     public ChangeLog logChange(String entity, UUID entityId, String field,
                                String oldValue, String newValue, UUID adminId) {
@@ -55,7 +63,31 @@ public class AdminChangeLogService {
                 .createdAt(OffsetDateTime.now())
                 .build();
 
-        return changeLogRepository.save(log);
+        ChangeLog saved = changeLogRepository.save(log);
+        forwardToCentralAudit(saved);
+        return saved;
+    }
+
+    private void forwardToCentralAudit(ChangeLog saved) {
+        if (assessmentAuditClient == null || saved == null) {
+            return;
+        }
+        String normalizedEntity = saved.getEntity() != null
+                ? saved.getEntity().trim().replaceAll("[^A-Za-z0-9]+", "_").toUpperCase(Locale.ROOT)
+                : "CONFIG";
+        Map<String, Object> detail = new java.util.LinkedHashMap<>();
+        detail.put("entity", saved.getEntity());
+        detail.put("field", saved.getField());
+        detail.put("oldValue", saved.getOldValue());
+        detail.put("newValue", saved.getNewValue());
+        detail.put("summary", saved.getReason());
+        assessmentAuditClient.recordEvent(
+                saved.getAdminId() != null ? "ADMIN" : "SYSTEM",
+                saved.getAdminId(),
+                "ASSESSMENT_" + normalizedEntity + "_UPDATED",
+                normalizedEntity,
+                saved.getEntityId(),
+                detail);
     }
 
     @Transactional
