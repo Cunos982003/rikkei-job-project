@@ -1,196 +1,195 @@
-# Tài Liệu Đặc Tả API - Job Service (Quản Lý Việc Làm & Doanh Nghiệp)
+# API Documentation — `job-service`
 
-> **Dự án**: Rikkei Jobs  
-> **Service**: `job-service`  
-> **Cổng nội bộ**: `http://localhost:8085`  
-> **Cổng qua API Gateway**: `http://localhost:8080` (Route rewrite: `/api/v1/jobs/**` → `/jobs/**`, `/api/v1/companies/**` → `/companies/**`, `/api/v1/staff/**` → `/staff/**`)  
-> **Đối chiếu quy chuẩn phản hồi**: [docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)
+| Thông tin | Chi tiết |
+|---|---|
+| **Service** | `job-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
+| **Cổng nội bộ** | `:8085` (`http://job-service:8085` trong Docker network) |
+| **Cơ sở dữ liệu** | `job_db` |
+| **Số Controller / Endpoint** | `18` controller · `74` endpoint |
+| **Trách nhiệm chính** | Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), duyệt JD, điểm khớp, ứng viên ghi danh thực tập, đề xuất IOC, kỷ luật thực tập |
 
----
-
-## 1. Tổng Quan Về Quyền Hạn & Headers
-
-### 1.1. Headers Xác Thực
-- **Public Endpoints**: `/api/v1/jobs`, `/api/v1/jobs/{jobId}` (Không yêu cầu token).
-- **HR Endpoints**: `/api/v1/companies/me`, `/api/v1/companies/me/logo` (Yêu cầu `Authorization: Bearer <TOKEN>` vai trò `HR`).
-- **Staff / Admin Endpoints**: `/api/v1/staff/companies/**`, `/api/v1/staff/hr-accounts/**` (Yêu cầu `Authorization: Bearer <TOKEN>` vai trò `STAFF` hoặc `ADMIN`).
+> **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
 
 ---
 
-## 2. Bảng Tổng Hợp Danh Sách API
+## Danh sách Endpoint theo Controller
 
-| STT | Method | Đường dẫn (Qua Gateway :8080) | Đường dẫn (Nội bộ :8085) | Vai trò yêu cầu | Mô tả |
-| :-: | :----: | :---------------------------- | :----------------------- | :-------------- | :---- |
-| 1 | `GET` | `/api/v1/jobs` | `/jobs` hoặc `/api/v1/jobs` | Public | Tìm kiếm danh sách tin tuyển dụng việc làm (hỗ trợ lọc, tìm kiếm, phân trang) |
-| 2 | `GET` | `/api/v1/jobs/{jobId}` | `/jobs/{jobId}` | Public | Xem thông tin chi tiết một tin tuyển dụng theo ID |
-| 3 | `GET` | `/api/v1/companies/me` | `/companies/me` | `HR` | Xem hồ sơ công ty trực thuộc của tài khoản HR đang đăng nhập |
-| 4 | `PUT` | `/api/v1/companies/me` | `/companies/me` | `HR` | Cập nhật thông tin hồ sơ công ty (trừ MST và trạng thái) |
-| 5 | `PUT` | `/api/v1/companies/{id}` | `/companies/{id}` | `HR`, `STAFF`, `ADMIN` | Cập nhật thông tin doanh nghiệp theo ID |
-| 6 | `POST` | `/api/v1/companies/me/logo` | `/companies/me/logo` | `HR` | Tải lên logo công ty (Multipart File JPG/PNG <= 2MB) |
-| 7 | `POST` | `/api/v1/staff/companies` | `/staff/companies` | `STAFF`, `ADMIN` | Cán bộ tạo mới hồ sơ doanh nghiệp (yêu cầu MST 10 hoặc 13 số duy nhất) |
-| 8 | `GET` | `/api/v1/staff/companies` | `/staff/companies` | `STAFF`, `ADMIN` | Cán bộ tra cứu danh sách doanh nghiệp (lọc tên, MST, trạng thái) |
-| 9 | `GET` | `/api/v1/staff/companies/{id}` | `/staff/companies/{id}` | `STAFF`, `ADMIN` | Cán bộ xem chi tiết doanh nghiệp và danh sách tài khoản HR liên kết |
-| 10 | `POST` | `/api/v1/staff/companies/{id}/hr-accounts` | `/staff/companies/{id}/hr-accounts` | `STAFF`, `ADMIN` | Cán bộ cấp tài khoản HR đại diện cho doanh nghiệp |
-| 11 | `POST` | `/api/v1/staff/companies/{id}/logo` | `/staff/companies/{id}/logo` | `STAFF`, `ADMIN` | Cán bộ tải lên logo cho doanh nghiệp |
-| 12 | `POST` | `/api/v1/staff/hr-accounts/{id}/lock` | `/staff/hr-accounts/{id}/lock` | `STAFF`, `ADMIN` | Cán bộ khóa tài khoản HR có ghi nhận lý do |
-| 13 | `POST` | `/api/v1/staff/hr-accounts/{id}/unlock` | `/staff/hr-accounts/{id}/unlock` | `STAFF`, `ADMIN` | Cán bộ mở khóa tài khoản HR |
+### 1. `CandidateSearchController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/jobs/{jobId}/candidates` | JWT: HR | query: `minScore`, `skills`, `keyword`, `page`, `size` | Has Role |
+
+### 2. Companies (`CompanyController`)
+*API quản lý hồ sơ doanh nghiệp dành cho HR*
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/companies/me` / `/companies/me` | JWT: HR | — | Xem hồ sơ công ty của tôi |
+| `PUT` | `/api/v1/companies/me` / `/companies/me` | JWT: HR | JSON body | Xem hồ sơ công ty của tôi |
+| `PUT` | `/api/v1/companies/{id}` / `/companies/{id}` | JWT: ADMIN, HR, STAFF | JSON body | Chỉnh sửa hồ sơ công ty theo ID |
+| `POST` | `/api/v1/companies/me/logo` / `/companies/me/logo` | JWT: HR | multipart/form-data; query: `file` | Tải lên logo công ty |
+
+### 3. Staff Companies (`StaffCompanyController`)
+*API quản lý doanh nghiệp và cấp tài khoản HR dành cho cán bộ*
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `POST` | `/api/v1/staff/companies` / `/staff/companies` | JWT: ADMIN, STAFF | JSON body | Tạo doanh nghiệp mới |
+| `POST` | `/api/v1/staff/companies/{id}/hr-accounts` / `/staff/companies/{id}/hr-accounts` | JWT: ADMIN, STAFF | JSON body | Cấp tài khoản HR cho doanh nghiệp |
+| `POST` | `/api/v1/staff/companies/{id}/logo` / `/staff/companies/{id}/logo` | JWT: ADMIN, STAFF | multipart/form-data; query: `file` | Tải lên logo doanh nghiệp |
+| `GET` | `/api/v1/staff/companies` / `/staff/companies` | JWT: ADMIN, STAFF | query: `q`, `status`, `page`, `size` | Danh sách doanh nghiệp |
+| `GET` | `/api/v1/staff/companies/{id}` / `/staff/companies/{id}` | JWT: ADMIN, STAFF | — | Xem chi tiết doanh nghiệp theo ID |
+| `POST` | `/api/v1/staff/companies/{id}/lock` / `/staff/companies/{id}/lock` | JWT: ADMIN, STAFF | JSON body | Khoá doanh nghiệp |
+| `POST` | `/api/v1/staff/companies/{id}/unlock` / `/staff/companies/{id}/unlock` | JWT: ADMIN, STAFF | — | Mở khoá doanh nghiệp |
+| `GET` | `/api/v1/staff/companies/{id}/history` / `/staff/companies/{id}/history` | JWT: ADMIN, STAFF | query: `page`, `size` | Lịch sử thao tác doanh nghiệp |
+
+### 4. Staff HR Accounts (`StaffHrAccountController`)
+*API quản lý trạng thái khóa/mở khóa tài khoản HR*
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `POST` | `/api/v1/staff/hr-accounts/{id}/lock` / `/staff/hr-accounts/{id}/lock` | JWT: ADMIN, STAFF | JSON body | Khóa tài khoản HR |
+| `POST` | `/api/v1/staff/hr-accounts/{id}/unlock` / `/staff/hr-accounts/{id}/unlock` | JWT: ADMIN, STAFF | — | Mở khóa tài khoản HR |
+| `DELETE` | `/api/v1/staff/hr-accounts/{id}` / `/staff/hr-accounts/{id}` | JWT: ADMIN, STAFF | — | Mở khóa tài khoản HR |
+
+### 5. Internal Internship Proposals (`InternalProposalController`)
+*API phối hợp Mentor - HR cho đề xuất thực tập nội bộ và JD Private*
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `POST` | `/api/v1/mentor/internal-proposals` | `X-Internal-Service-Token` (Internal) | JSON body | Mentor tạo đề xuất thực tập nội bộ gửi HR |
+| `GET` | `/api/v1/mentor/internal-proposals` | `X-Internal-Service-Token` (Internal) | query: `status`, `page`, `size` | Danh sách đề xuất thực tập nội bộ của Mentor |
+| `GET` | `/api/v1/hr/internal-proposals` | `X-Internal-Service-Token` (Internal) | query: `status`, `page`, `size` | Danh sách đề xuất thực tập nội bộ gửi đến công ty của HR |
+| `GET` | `/api/v1/internal-proposals/{id}` | `X-Internal-Service-Token` (Internal) | — | Chi tiết đề xuất thực tập nội bộ kèm danh sách ứng viên và trao đổi |
+| `POST` | `/api/v1/internal-proposals/{id}/messages` | `X-Internal-Service-Token` (Internal) | JSON body | Gửi tin nhắn trao đổi giữa Mentor, HR và Staff trên đề xuất / JD nội bộ |
+| `GET` | `/api/v1/internal-proposals/by-job/{jobId}` | `X-Internal-Service-Token` (Internal) | — | Lấy (hoặc khởi tạo) luồng trao đổi gắn với JD nội bộ theo jobId |
+| `POST` | `/api/v1/internal-proposals/by-job/{jobId}/messages` | `X-Internal-Service-Token` (Internal) | JSON body | Gửi tin nhắn trao đổi trực tiếp theo jobId của JD nội bộ (Staff ↔ HR ↔ Mentor) |
+| `POST` | `/api/v1/hr/internal-proposals/{id}/accept` | `X-Internal-Service-Token` (Internal) | — | HR chấp nhận & kích hoạt đề xuất JD Nội bộ do Staff gửi tới |
+| `POST` | `/api/v1/hr/internal-proposals/{id}/reject` | `X-Internal-Service-Token` (Internal) | JSON body | HR từ chối đề xuất thực tập nội bộ |
+| `POST` | `/api/v1/staff/internal-proposals/private-jd` | `X-Internal-Service-Token` (Internal) | JSON body | Staff tạo & gửi đề xuất JD Nội bộ tới Công ty và tài khoản HR chỉ định |
+| `GET` | `/api/v1/staff/internal-proposals` | `X-Internal-Service-Token` (Internal) | query: `status` | Danh sách đề xuất JD Nội bộ do Staff đã gửi tới HR các doanh nghiệp |
+| `GET` | `/api/v1/internal-proposals/companies/{companyId}/hr-accounts` | `X-Internal-Service-Token` (Internal) | — | Danh sách đề xuất JD Nội bộ do Staff đã gửi tới HR các doanh nghiệp |
+| `GET` | `/api/v1/hr/mentors` | `X-Internal-Service-Token` (Internal) | query: `q` | Danh sách tài khoản HR thuộc công ty để Staff chọn gửi đề xuất JD Nội bộ |
+| `GET` | `/api/v1/internal-proposals/candidates/lookup` | `X-Internal-Service-Token` (Internal) | query: `keyword` | Danh sách Mentor hoạt động để HR assign vào JD nội bộ |
+| `GET` | `/api/v1/internal-proposals/candidates/eligibility` | `X-Internal-Service-Token` (Internal) | query: `batchId`, `jobId`, `keyword` | Tra cứu ứng viên để thêm vào đề xuất hoặc JD nội bộ |
+| `GET` | `/api/v1/internal-proposals/companies/active` | `X-Internal-Service-Token` (Internal) | — | Danh sách doanh nghiệp đang hoạt động để Mentor chọn gửi đề xuất |
+| `GET` | `/api/v1/internal-proposals/ioc-batches` | `X-Internal-Service-Token` (Internal) | — | Danh sách doanh nghiệp đang hoạt động để Mentor chọn gửi đề xuất |
+
+### 6. `CandidateInvitationController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/jobs/me/invitations` | JWT: CANDIDATE | — | Has Role |
+| `POST` | `/api/v1/jobs/me/invitations/{id}/decline` | JWT: CANDIDATE | — | Has Role |
+
+### 7. `InvitationController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `POST` | `/api/v1/jobs/{jobId}/invitations/{userId}` | JWT: HR | JSON body | Has Role |
+| `GET` | `/api/v1/jobs/{jobId}/invitations` | JWT: HR | — | Has Role |
+
+### 8. `JobQueryController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/jobs` / `/api/v1/jobs` | JWT Bearer | query: `q`, `keyword`, `position`, `level`, `type`... | List Jobs |
+
+### 9. Private JD Interns & Complaint Execution Facade (`InternalComplaintExecutionController`)
+*API xem học viên JD nội bộ, hạn chế kỷ luật và facade thực thi khiếu nại*
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/jobs/internal/{jobId}/enrollment-context/{candidateId}` | `X-Internal-Service-Token` (Internal) | — | Xác thực ngữ cảnh ghi danh học viên cho evidence-service lúc tạo khiếu nại |
+| `POST` | `/api/v1/jobs/internal/{jobId}/execute-complaint-action` | `X-Internal-Service-Token` (Internal) | JSON body | Facade thực thi nguyên tử (idempotent) phương án xử lý khiếu nại học viên |
+| `GET` | `/` | `X-Internal-Service-Token` (Internal) | — | Danh sách học viên tham gia JD nội bộ kèm kỹ năng và lịch đợt IOC |
+| `GET` | `/api/v1/staff/intern-restrictions` | `X-Internal-Service-Token` (Internal) | — | Danh sách học viên đang bị đình chỉ/thu hồi quyền thực tập nội bộ |
+| `POST` | `/api/v1/staff/intern-restrictions/{id}/lift` | `X-Internal-Service-Token` (Internal) | — | Danh sách học viên đang bị đình chỉ/thu hồi quyền thực tập nội bộ |
+
+### 10. `InternalInternshipDemandController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/jobs/internal/internship-demands` / `/jobs/internal/internship-demands` | `X-Internal-Service-Token` (Internal) | — | Get Approved Internship Demands |
+
+### 11. `InternalJobAdminStatsController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/jobs/internal/admin-stats` | `X-Internal-Service-Token` (Internal) | query: `stalePendingHours` | Get Admin Stats |
+
+### 12. `InternalJobViewsController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/internal/job-views/stats` / `/api/v1/jobs/internal/job-views/stats` | `X-Internal-Service-Token` (Internal) | query: `from`, `to`, `companyId`, `jobId` | Get Job Views Stats |
+
+### 13. `InternalMentorJobController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/jobs/internal/mentor/{mentorId}/enrolled-candidates` | `X-Internal-Service-Token` (Internal) | query: `mentorEmail` | Get Mentor Enrolled Candidates |
+| `GET` | `/api/v1/jobs/internal/candidates/{userId}/jds` | `X-Internal-Service-Token` (Internal) | query: `extraJobIds` | Get Candidate Jds |
+| `GET` | `/api/v1/jobs/internal/{jobId}/skills-detail` | `X-Internal-Service-Token` (Internal) | — | Get Job Skills Detail |
+
+### 14. Tin tuyển dụng (`JobController`)
+*API quản lý tin tuyển dụng (JD) theo vị trí và kỹ năng yêu cầu*
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `POST` | `/api/v1/jobs` / `/jobs` | JWT: HR | JSON body | Tạo mới tin tuyển dụng (Bản nháp) |
+| `PUT` | `/` | JWT: HR | JSON body | Cập nhật thông tin tin tuyển dụng |
+| `PUT` | `/` | JWT: HR | JSON body | Cập nhật danh sách kỹ năng yêu cầu cho JD |
+| `POST` | `/` | JWT: HR | — | Gửi duyệt tin tuyển dụng |
+| `POST` | `/` | JWT: HR | — | Đóng tin tuyển dụng |
+| `POST` | `/` | `X-Internal-Service-Token` (Internal) | JSON body | Đóng tin tuyển dụng nội bộ (Internal) |
+| `POST` | `/` | `X-Internal-Service-Token` (Internal) | JSON body | Khóa doanh nghiệp nội bộ (Internal) |
+| `GET` | `/api/v1/companies/me/jobs` / `/companies/me/jobs` | JWT: HR | query: `status`, `visibility`, `page`, `size` | Danh sách tin tuyển dụng của công ty tôi |
+| `PUT` | `/` | JWT: HR | JSON body | Cập nhật danh sách ứng viên ghi danh vào JD nội bộ (Private) |
+| `POST` | `/` | JWT: HR | — | Đồng bộ lại ứng viên của JD nội bộ sang Recruitment & Profile IOC |
+| `GET` | `/` | JWT Bearer | — | Xem chi tiết tin tuyển dụng |
+| `GET` | `/api/v1/staff/jobs` / `/staff/jobs` | JWT: ADMIN, STAFF | query: `status`, `companyId`, `page`, `size` | Danh sách tin tuyển dụng cho Cán bộ |
+| `POST` | `/` | JWT: ADMIN, STAFF | — | Phê duyệt tin tuyển dụng |
+| `POST` | `/` | JWT: ADMIN, STAFF | JSON body | Từ chối tin tuyển dụng |
+
+### 15. Việc làm đã lưu (`SavedJobController`)
+*API lưu và bỏ lưu tin tuyển dụng cho ứng viên*
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/candidate/saved-jobs` | JWT: CANDIDATE | — | Lấy danh sách việc làm đã lưu |
+| `POST` | `/api/v1/candidate/saved-jobs` | JWT: CANDIDATE | JSON body | Lấy danh sách việc làm đã lưu |
+| `DELETE` | `/api/v1/candidate/saved-jobs/{jobId}` | JWT: CANDIDATE | — | Bỏ lưu việc làm khỏi danh sách quan tâm |
+
+### 16. `JobSummaryController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/companies/me/jobs/summary` | JWT: HR | — | Has Role |
+
+### 17. Độ khớp kỹ năng ứng viên với JD (`MatchController`)
+*API tính toán điểm khớp ứng viên với JD theo kỹ năng (DN-06)*
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/jobs/internal/{id}/match/{userId}` / `/jobs/internal/{id}/match/{userId}` | `X-Internal-Service-Token` (Internal) | — | Xem điểm khớp của ứng viên với tin tuyển dụng (Internal) |
+| `GET` | `/api/v1/jobs/{id}/match/me` / `/jobs/{id}/match/me` | JWT: CANDIDATE | — | Xem điểm khớp của chính mình với tin tuyển dụng (CANDIDATE) |
+| `GET` | `/api/v1/jobs/{id}/match/{userId}` / `/jobs/{id}/match/{userId}` | JWT: ADMIN, HR, STAFF | — | Xem điểm khớp của ứng viên với tin tuyển dụng (HR/STAFF/ADMIN) |
+| `POST` | `/api/v1/jobs/internal/match-scores/mark-stale/{userId}` / `/jobs/internal/match-scores/mark-stale/{userId}` | `X-Internal-Service-Token` (Internal) | — | Đánh dấu stale cache match_scores của một ứng viên (Internal) |
+
+### 18. `ShortlistController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `POST` | `/api/v1/jobs/{jobId}/shortlist/{userId}` | JWT: HR | — | Has Role |
+| `DELETE` | `/api/v1/jobs/{jobId}/shortlist/{userId}` | JWT: HR | — | Has Role |
+| `GET` | `/api/v1/jobs/{jobId}/shortlist` | JWT: HR | — | Has Role |
 
 ---
 
-## 3. Chi Tiết Từng API & Dữ Liệu Input/Output
+## Health & Observability
 
-### 3.1. Danh Sách Việc Làm Tuyển Dụng (`GET /api/v1/jobs`)
-- **Query Params**:
-  - `keyword` (String, optional): Từ khóa tìm theo tiêu đề việc làm, tên công ty, mô tả.
-  - `location` (String, optional): Địa điểm làm việc (Hà Nội, TP.HCM, Đà Nẵng...).
-  - `jobType` (String, optional): `FULL_TIME`, `PART_TIME`, `INTERNSHIP`...
-  - `status` (String, optional, default: `APPROVED`).
-  - `page` (Integer, default: 0).
-  - `size` (Integer, default: 50).
-- **Response hiện tại**: *(Raw JSON Map - Vi phạm Envelope)*
-  ```json
-  {
-    "items": [
-      {
-        "id": "44444444-4444-4444-4444-444444444401",
-        "companyId": "33333333-3333-3333-3333-333333333301",
-        "companyName": "Công ty Cổ phần Rikkeisoft",
-        "title": "Java Backend Developer (Fresher/Junior)",
-        "description": "Tham gia phát triển hệ thống backend phân tán...",
-        "requirements": "Nắm vững Java Core, Spring Boot, SQL...",
-        "experienceLevel": "FRESHER",
-        "jobType": "FULL_TIME",
-        "status": "APPROVED",
-        "salaryMin": 10000000,
-        "salaryMax": 18000000,
-        "workLocation": "Hà Nội",
-        "expiresAt": "2026-12-31T23:59:59Z",
-        "createdAt": "2026-11-01T08:00:00Z"
-      }
-    ],
-    "total": 1,
-    "page": 0,
-    "size": 50
-  }
-  ```
-
-### 3.2. Chi Tiết Việc Làm (`GET /api/v1/jobs/{jobId}`)
-- **Path Variable**: `jobId` (UUID)
-- **Response hiện tại**: *(Raw JSON Map - Vi phạm Envelope)*
-  ```json
-  {
-    "id": "44444444-4444-4444-4444-444444444401",
-    "companyId": "33333333-3333-3333-3333-333333333301",
-    "companyName": "Công ty Cổ phần Rikkeisoft",
-    "title": "Java Backend Developer (Fresher/Junior)",
-    "description": "Chi tiết mô tả công việc...",
-    "requirements": "Yêu cầu kỹ năng...",
-    "experienceLevel": "FRESHER",
-    "jobType": "FULL_TIME",
-    "status": "APPROVED",
-    "salaryMin": 10000000,
-    "salaryMax": 18000000,
-    "workLocation": "Hà Nội",
-    "expiresAt": "2026-12-31T23:59:59Z",
-    "createdAt": "2026-11-01T08:00:00Z"
-  }
-  ```
-
-### 3.3. Xem Hồ Sơ Doanh Nghiệp Của HR (`GET /api/v1/companies/me`)
-- **Header**: `Authorization: Bearer <HR_JWT_TOKEN>`
-- **Response hiện tại**: *(Raw DTO `CompanyResponse` - Vi phạm Envelope)*
-  ```json
-  {
-    "id": "33333333-3333-3333-3333-333333333301",
-    "taxCode": "0106037891",
-    "name": "Công ty Cổ phần Rikkeisoft",
-    "industry": "Công nghệ thông tin",
-    "address": "Tầng 21, Tòa Handico, Mễ Trì, Nam Từ Liêm, Hà Nội",
-    "website": "https://rikkeisoft.com",
-    "contactEmail": "contact@rikkeisoft.com",
-    "contactPhone": "02436231685",
-    "logoUrl": "/uploads/logos/rikkei.png",
-    "status": "ACTIVE"
-  }
-  ```
-
-### 3.4. Cập Nhật Hồ Sơ Công Ty Của HR (`PUT /api/v1/companies/me`)
-- **Header**: `Authorization: Bearer <HR_JWT_TOKEN>`
-- **Request Body**:
-  ```json
-  {
-    "name": "Công ty Cổ phần Rikkeisoft Việt Nam",
-    "industry": "Công nghệ thông tin & Viễn thông",
-    "address": "Tầng 21, Tòa Handico, Nam Từ Liêm, Hà Nội",
-    "website": "https://rikkeisoft.com",
-    "contactEmail": "hr@rikkeisoft.com",
-    "contactPhone": "02436231685"
-  }
-  ```
-- **Response hiện tại**: *(Raw DTO `CompanyResponse` - Vi phạm Envelope)*
-
-### 3.5. Cán Bộ Tạo Doanh Nghiệp Mới (`POST /api/v1/staff/companies`)
-- **Header**: `Authorization: Bearer <STAFF_JWT_TOKEN>`
-- **Request Body**:
-  ```json
-  {
-    "taxCode": "0106037899",
-    "name": "Công ty Cổ phần Giải pháp Phần mềm ABC",
-    "industry": "Công nghệ thông tin",
-    "address": "Duy Tân, Cầu Giấy, Hà Nội",
-    "website": "https://abc.com",
-    "contactEmail": "hr@abc.com",
-    "contactPhone": "0987654321"
-  }
-  ```
-- **Response hiện tại**: *(Raw DTO `CompanyResponse` - HTTP 201 Created - Vi phạm Envelope)*
-
-### 3.6. Cán Bộ Cấp Tài Khoản HR Cho Doanh Nghiệp (`POST /api/v1/staff/companies/{id}/hr-accounts`)
-- **Header**: `Authorization: Bearer <STAFF_JWT_TOKEN>`
-- **Request Body**:
-  ```json
-  {
-    "email": "hr.lead@rikkeisoft.com",
-    "fullName": "Nguyễn Thị Mai HR",
-    "phone": "0912345678"
-  }
-  ```
-- **Response hiện tại**: *(Raw DTO `HrAccountResponse` - HTTP 201 Created - Vi phạm Envelope)*
-  ```json
-  {
-    "id": "55555555-5555-5555-5555-555555555501",
-    "companyId": "33333333-3333-3333-3333-333333333301",
-    "email": "hr.lead@rikkeisoft.com",
-    "fullName": "Nguyễn Thị Mai HR",
-    "phone": "0912345678",
-    "status": "ACTIVE"
-  }
-  ```
-
-### 3.7. Cán Bộ Khóa / Mở Khóa Tài Khoản HR (`POST /api/v1/staff/hr-accounts/{id}/lock` & `unlock`)
-- **Request Body (Lock)**:
-  ```json
-  {
-    "reason": "Doanh nghiệp yêu cầu thu hồi quyền quản trị"
-  }
-  ```
-- **Response hiện tại**: *(Raw DTO `StaffHrAccountResponse` - Vi phạm Envelope)*
-  ```json
-  {
-    "id": "55555555-5555-5555-5555-555555555501",
-    "status": "LOCKED",
-    "lockedReason": "Doanh nghiệp yêu cầu thu hồi quyền quản trị"
-  }
-  ```
-
----
-
-## 4. Đánh Giá Đối Chiếu Quy Chuẩn Response (`quy-chuan-api-response.md`)
-
-| Tiêu Chí Đánh Giá | Hiện Trạng Của `job-service` | Mức Độ Tuân Thủ | Ghi Chú |
-| :---------------- | :--------------------------- | :-------------: | :------ |
-| **Cấu trúc Envelope 5 trường** | Toàn bộ 13 endpoints trong `JobQueryController`, `CompanyController`, `StaffCompanyController`, `StaffHrAccountController` **đều trả về raw data** (Map, CompanyResponse, PageResponse). Không hề bọc Envelope `ApiResponse<T>`. | ❌ **Vi phạm 100%** | Đây là vi phạm nghiêm trọng nhất, Frontend không thể dùng interceptor chung để bóc tách `data`. |
-| **Cấu trúc Phân trang** | `GET /jobs` trả về `{ items, total, page, size }`, `GET /staff/companies` trả về raw `PageResponse`. | ❌ **Vi phạm chuẩn phân trang** | Quy chuẩn yêu cầu dạng `{ items: [...], pagination: { page, size, totalElements, totalPages, isFirst, isLast } }`. |
-| **Thông báo kết quả (`message`)** | Không có trường `message` trong dữ liệu trả về thành công. | ❌ **Vi phạm** | Thiếu thông báo kết quả thân thiện tiếng Việt cho người dùng. |
-| **Xử lý Exception** | Trực tiếp ném `ResponseStatusException` hoặc Spring mặc định, không có Global Handle Exception chuẩn 5 trường. | ❌ **Vi phạm** | Khi có lỗi trả về format mặc định của Spring Web MVC. |
-
+- `GET /actuator/health` — Kiểm tra tình trạng container (`healthcheck` Docker).
+- `GET /actuator/prometheus` — Xuất metric JVM/HTTP cho Prometheus.
+- Swagger UI (môi trường dev): `http://localhost:8085/swagger-ui/index.html` *(tắt ở production)*.
