@@ -228,12 +228,21 @@ public class CompanyService {
             }
         }
 
+        Map<UUID, Long> jdCounts = new HashMap<>();
+        if (jobRepository != null && !companyIds.isEmpty()) {
+            for (Object[] row : jobRepository.countNonDraftJobsByCompanyIds(companyIds)) {
+                if (row != null && row.length >= 2 && row[0] instanceof UUID cid && row[1] instanceof Number cnt) {
+                    jdCounts.put(cid, cnt.longValue());
+                }
+            }
+        }
+
         Map<UUID, Long> finalHrCounts = hrCounts != null ? hrCounts : Map.of();
         List<CompanyListItemResponse> items = companyPage.getContent().stream()
                 .map(comp -> CompanyListItemResponse.fromEntity(
                         comp,
                         finalHrCounts.getOrDefault(comp.getId(), 0L),
-                        0L))
+                        jdCounts.getOrDefault(comp.getId(), 0L)))
                 .toList();
 
         PageResult.PaginationMeta meta = new PageResult.PaginationMeta(
