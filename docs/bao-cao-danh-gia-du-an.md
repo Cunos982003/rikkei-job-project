@@ -40,10 +40,10 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | Mức độ nghiêm trọng | Tổng số | ✅ Đã khắc phục | 🟡 Khắc phục một phần | 🔴 Chưa khắc phục |
 |---|---:|---:|---:|---:|
 | **Critical** | 19 | 13 | 0 | 6 |
-| **High** | 32 | 16 | 0 | 16 |
+| **High** | 32 | 18 | 0 | 14 |
 | **Medium** | 13 | 4 | 1 | 8 |
 | **Low** | 2 | 1 | 0 | 1 |
-| **Tổng cộng** | **66** | **34** | **1** | **31** |
+| **Tổng cộng** | **66** | **36** | **1** | **29** |
 
 ### 2.2. Ma trận phân bổ theo Nhóm Module × Mức độ nghiêm trọng
 
@@ -53,7 +53,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **19/19 ✅** (`PROF-01..11`, `EVID-01..03`, `ASSESS-01..05`) |
 | Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `JOB-06` (✅), `REC-03` (✅), `REC-01` (✅) |
 | Nhóm D (AI, Notification, Audit) | 4 | 4 | 0 | 0 | **8** | **8/8 ✅** (`AI-01..04`, `NOTI-01..02`, `AUDIT-01..02`) |
-| Nhóm E (Frontend) | 1 | 2 | 4 | 1 | **8** | `FE-01` (✅), `FE-05` (🟡) |
+| Nhóm E (Frontend) | 1 | 2 | 4 | 1 | **8** | `FE-01..03` (✅), `FE-05` (🟡) |
 | Nhóm F (Mock, Infra, CI/CD) | 2 | 2 | 1 | 0 | **5** | — |
 
 ### 2.3. Tổng hợp các lỗi đã khắc phục / khắc phục một phần
@@ -73,6 +73,8 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | **`NOTI-01`** | Critical | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã đổi key sang `app.jwt.secret: ${JWT_SECRET:...}` tại [application.yaml](file:///e:/rikkei-job-project/backend/notification-service/src/main/resources/application.yaml#L38-L40) và thêm profile `prod` dùng `app.jwt.secret: ${JWT_SECRET}` không fallback cứng tại [dòng 77–84](file:///e:/rikkei-job-project/backend/notification-service/src/main/resources/application.yaml#L77-L84) (commit `9a5895f8`, PR #373). |
 | **`AUDIT-01`** | Critical | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã thêm `spring-boot-starter-security` + `jjwt` (`SecurityConfig`, `JwtTokenProvider`, `JwtAuthenticationFilter`), khóa `POST /events` và `/internal/audit-logs` bằng `X-Internal-Service-Token` fail-closed (bỏ fallback `rikkei-internal-dev-token`), khóa `/logs/**` bằng JWT `ADMIN`/`STAFF` (bỏ đọc `@RequestHeader("X-User-Role")` thô), đồng bộ `JWT_SECRET` & `INTERNAL_SERVICE_TOKEN` vào Docker Compose, pass toàn bộ test Gradle. |
 | **`FE-01`** | Critical | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã bỏ lưu token khỏi `localStorage` trong [useAuthStore.ts](file:///e:/rikkei-job-project/frontend/src/store/useAuthStore.ts) & [client.ts](file:///e:/rikkei-job-project/frontend/src/api/client.ts), bật `withCredentials: true` + single-flight `401` refresh + bootstrap qua `App.tsx`, bổ sung `HttpOnly` refresh cookie (`POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`) trong [AuthController.java](file:///e:/rikkei-job-project/backend/auth-service/src/main/java/com/example/authservice/controller/AuthController.java) & [api-gateway](file:///e:/rikkei-job-project/backend/api-gateway/src/main/java/com/example/apigateway/security/SecurityConfig.java), pass Gradle tests `auth-service` & `api-gateway` và `oxlint`. |
+| **`FE-02`** | High | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã thay `dangerouslySetInnerHTML` bằng component `SafeEmailPreviewFrame` sử dụng `<iframe sandbox="" srcDoc={...} />` trong [AdminEmailTemplatesPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminEmailTemplatesPage.tsx). |
+| **`FE-03`** | High | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã cập nhật [useProfileEvaluations.ts](file:///e:/rikkei-job-project/frontend/src/features/profile/hooks/useProfileEvaluations.ts) (`mapEvaluationDetailToMentorEvaluation`) map đầy đủ `evaluationMode`, `jobId`, `jobTitle`, `companyName`, `jobVisibility`, `jdSkillScores`, cập nhật fallback điểm `JD_SKILL` ở [EvaluationDetailDialog.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/EvaluationDetailDialog.tsx) và hiển thị `jobTitle`/`companyName`/`mentorName` ở [InternshipBlock.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/InternshipBlock.tsx) & [InternHeaderBanner.tsx](file:///e:/rikkei-job-project/frontend/src/components/hr/InternHeaderBanner.tsx). |
 | **`GW-03`** | High | Nhóm A (Gateway & Auth) | 🟡 Khắc phục một phần | Đã xóa bỏ method trùng lặp `@GetMapping("/internal/users/{userId}")` khỏi [AuthController.java](file:///e:/rikkei-job-project/backend/auth-service/src/main/java/com/example/authservice/controller/AuthController.java) (commit `bcef90d3`, PR #368), chấm dứt điểm rò rỉ PII thực tế qua `GET /auth/internal/users/{userId}`. **Còn tồn đọng:** [SecurityConfig.java (Gateway)](file:///e:/rikkei-job-project/backend/api-gateway/src/main/java/com/example/apigateway/security/SecurityConfig.java#L66-L73) vẫn chưa thêm `.denyAll()` phòng thủ lớp ngoài cho `/auth/internal/**` và `/api/services/*/internal/**`. |
 | **`REC-03`** | High | Nhóm C (Job, Recruitment, Learning) | ✅ Đã khắc phục | Đã khai báo đủ cả 3 URL matcher `/api/v1/me/active-internship`, `/api/v1/staff/internship-placements/*/complete`, và `/api/v1/recruitments/candidates/active-internships/check` với đúng vai trò trong [SecurityConfig.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/security/SecurityConfig.java#L62-L83) (commit `98408026`, PR #368). |
 | **`AI-03`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã bổ sung regex che mã học viên (`std-...`, `HV...`, `SV...`, `lmsUserId`, `mssv`) + `maskJson(...)` trong [AiPiiMasker.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/utils/AiPiiMasker.java), bọc `AiPiiMasker.mask(...)` cho `ai_logs.response` trong [AiGatewayService.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/service/AiGatewayService.java) và cho `input_snapshot` + nhánh fallback trong [AIDraftService.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/service/AIDraftService.java). |
@@ -291,7 +293,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ---
 
 ### 3.2. Mức độ High — Lỗ hổng bảo mật / Sai lệch nghiệp vụ nặng
-> Tổng: **32 lỗi** — ✅ Đã khắc phục: **16** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **16**
+> Tổng: **32 lỗi** — ✅ Đã khắc phục: **18** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **14**
 
 #### Nhóm A: API Gateway & Auth (`api-gateway`, `auth-service`)
 
@@ -585,23 +587,23 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm E: Frontend (`frontend/`)
 
-##### [FE-02] Nguy cơ XSS từ `dangerouslySetInnerHTML` không sanitize ở trang Preview Mẫu Email Admin — 🔴 Chưa khắc phục
+##### [FE-02] Nguy cơ XSS từ `dangerouslySetInnerHTML` không sanitize ở trang Preview Mẫu Email Admin — ✅ Đã khắc phục
 - **Lỗi gì:** `AdminEmailTemplatesPage` render trực tiếp `<div dangerouslySetInnerHTML={{ __html: previewData.body }} />` tại 2 vị trí (tab Preview và modal Preview) mà không dùng `DOMPurify` hay `<iframe sandbox="">`.
 - **Nguyên nhân:** Hiển thị trực tiếp HTML trả về vào DOM chính của ứng dụng.
-- **Xảy ra ở đâu:** [AdminEmailTemplatesPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminEmailTemplatesPage.tsx#L407), [Modal Preview](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminEmailTemplatesPage.tsx#L490).
+- **Xảy ra ở đâu:** [AdminEmailTemplatesPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminEmailTemplatesPage.tsx).
 - **Phạm vi ảnh hưởng:** Mã HTML/JS độc hại trong nội dung mẫu email hoặc biến preview sẽ thực thi ngay trên phiên đăng nhập của Admin (và đọc được `localStorage` token từ lỗi `[FE-01]`).
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Dùng `<iframe sandbox="" srcDoc={previewData.body} />` hoặc sanitize qua `DOMPurify` trước khi render.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã cô lập cả 2 vùng preview (Tab Preview & Modal Preview) qua `SafeEmailPreviewFrame` với `<iframe sandbox="" srcDoc={...} />` trong [AdminEmailTemplatesPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminEmailTemplatesPage.tsx).
 
-##### [FE-03] Ứng viên không xem được kết quả đánh giá Mentor theo kỹ năng JD (`JD_SKILL`) — 🔴 Chưa khắc phục
+##### [FE-03] Ứng viên không xem được kết quả đánh giá Mentor theo kỹ năng JD (`JD_SKILL`) — ✅ Đã khắc phục
 - **Lỗi gì:** Hook `useProfileEvaluations` map dữ liệu `EvaluationDetailResponse` từ backend sang `MentorEvaluation` nhưng **làm rơi** các trường `evaluationMode`, `jobId`, `jobTitle`, `companyName`, `jobVisibility`, `jdSkillScores`. Trong khi đó `MentorEvaluations.tsx` và `EvaluationDetailDialog.tsx` dựa vào đúng các trường này để render phiếu `JD_SKILL`. Ngoài ra `InternshipBlock.tsx` không hiển thị `jobTitle`, `companyName`, `mentorName`.
 - **Nguyên nhân:** Thiếu cập nhật mapper trong `useProfileEvaluations.ts` và component `InternshipBlock.tsx` sau khi nâng cấp backend `JD_SKILL`.
-- **Xảy ra ở đâu:** [useProfileEvaluations.ts](file:///e:/rikkei-job-project/frontend/src/features/profile/hooks/useProfileEvaluations.ts#L13-L46), [EvaluationDetailDialog.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/EvaluationDetailDialog.tsx#L18-L115), [InternshipBlock.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/InternshipBlock.tsx#L35-L120).
+- **Xảy ra ở đâu:** [useProfileEvaluations.ts](file:///e:/rikkei-job-project/frontend/src/features/profile/hooks/useProfileEvaluations.ts), [EvaluationDetailDialog.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/EvaluationDetailDialog.tsx), [InternshipBlock.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/InternshipBlock.tsx), [InternHeaderBanner.tsx](file:///e:/rikkei-job-project/frontend/src/components/hr/InternHeaderBanner.tsx).
 - **Phạm vi ảnh hưởng:** Ứng viên mở xem chi tiết phiếu đánh giá `JD_SKILL` thấy bảng điểm trống trơn (`[]`); màn Thực tập thiếu tên JD và tên Mentor.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Map đầy đủ các trường `JD_SKILL` và `jdSkillScores` trong `useProfileEvaluations.ts`; bổ sung hiển thị `jobTitle`, `companyName`, `mentorName` trong `InternshipBlock.tsx`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã map đủ `JD_SKILL` + `jdSkillScores` + tính điểm TB fallback trong [useProfileEvaluations.ts](file:///e:/rikkei-job-project/frontend/src/features/profile/hooks/useProfileEvaluations.ts) và [EvaluationDetailDialog.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/EvaluationDetailDialog.tsx); đồng thời bổ sung hiển thị `jobTitle`, `companyName`, `mentorName` tại [InternshipBlock.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/InternshipBlock.tsx) và [InternHeaderBanner.tsx](file:///e:/rikkei-job-project/frontend/src/components/hr/InternHeaderBanner.tsx).
 
 #### Nhóm F: Mock Server (`mock/`), Hạ tầng (`infra/`, `docker-compose.prod.yml`) & CI/CD (`.github/workflows/*`)
 
@@ -815,7 +817,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
    - Gateway & Auth: `[GW-02]` (thêm route `/api/v1/admin/email-templates`), `[GW-03]` (bổ sung `.denyAll()` phòng thủ lớp ngoài), `[AUTH-02]` (cho phép `POST` internal `mentor-session`/`lock`), `[AUTH-03]` (thu hồi JWT trên Redis khi đổi/reset mật khẩu).
    - Hồ sơ, Minh chứng & Đánh giá: `[PROF-04]`..`[PROF-10]`, `[EVID-02]`, `[ASSESS-03]`, `[ASSESS-04]`.
    - JD, Tuyển dụng & Học tập: `[JOB-03]`, `[JOB-04]`, `[JOB-05]`, `[REC-04]`, `[REC-05]`, `[REC-06]`, `[REC-07]`, `[LRN-02]`, `[LRN-03]`. *(Đã hoàn tất: ~~`[REC-03]`~~ ✅).*
-   - Frontend & Infra: `[FE-02]`, `[FE-03]`, `[MOCK-02]`, `[INFRA-02]`. *(Đã hoàn tất toàn bộ Nhóm D: ~~`[AI-03]`~~ ✅, ~~`[AI-04]`~~ ✅, ~~`[NOTI-02]`~~ ✅, ~~`[AUDIT-02]`~~ ✅).*
+   - Frontend & Infra: `[MOCK-02]`, `[INFRA-02]`. *(Đã hoàn tất toàn bộ Nhóm D: ~~`[AI-03]`~~ ✅, ~~`[AI-04]`~~ ✅, ~~`[NOTI-02]`~~ ✅, ~~`[AUDIT-02]`~~ ✅; Nhóm E High: ~~`[FE-02]`~~ ✅, ~~`[FE-03]`~~ ✅).*
 
 3. **Ưu tiên P2 — Chuẩn hóa hợp đồng API, Observability & CI/CD (8 Medium chưa sửa + 1 Medium một phần):**
    - Thu hẹp `permitAll()` và chuẩn hóa `GatewayError`/`JwtAuthenticationFilter` (`[GW-04]`, `[GW-05]`), chuẩn hóa `auth-service`/`profile-service`/`evidence-service`/`assessment-service`/`learning-service` (`[AUTH-04]`, `[PROF-11]`, `[EVID-03]`, `[ASSESS-05]`, `[LRN-04]`).

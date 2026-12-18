@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
+    Briefcase,
     CalendarDays,
     CheckCircle2,
     FolderKanban,
@@ -41,6 +42,12 @@ interface RawInternshipItem {
     topic_name?: string;
     groupName?: string;
     group_name?: string;
+    jobTitle?: string | null;
+    job_title?: string | null;
+    companyName?: string | null;
+    company_name?: string | null;
+    mentorName?: string | null;
+    mentor_name?: string | null;
     mentorEmail?: string;
     mentor_email?: string;
     startDate?: string | null;
@@ -107,6 +114,9 @@ export function InternshipBlock({
         batchName: raw.batchName ?? raw.batch_name ?? "Đợt thực tập IOC",
         topicName: raw.topicName ?? raw.topic_name ?? "Chưa cập nhật đề tài",
         groupName: raw.groupName ?? raw.group_name ?? "Chưa cập nhật nhóm",
+        jobTitle: raw.jobTitle ?? raw.job_title ?? null,
+        companyName: raw.companyName ?? raw.company_name ?? null,
+        mentorName: raw.mentorName ?? raw.mentor_name ?? null,
         mentorEmail: raw.mentorEmail ?? raw.mentor_email ?? "Chưa cập nhật",
         startDate: formatDate(raw.startDate ?? raw.start_date),
         endDate: formatDate(raw.endDate ?? raw.end_date),
@@ -191,12 +201,29 @@ export function InternshipBlock({
                                         internName={item.internName}
                                         batchName={item.batchName}
                                         mentorEmail={item.mentorEmail}
+                                        mentorName={item.mentorName}
+                                        jobTitle={item.jobTitle}
+                                        companyName={item.companyName}
                                         finalScore={item.finalScore}
                                     />
                                 </div>
 
                                 {/* THÔNG TIN CHI TIẾT */}
                                 <div className="grid gap-4 text-sm sm:grid-cols-2 pt-2">
+                                    {(item.jobTitle || item.companyName) && (
+                                        <div className="flex items-start gap-3 sm:col-span-2">
+                                            <div className="p-2 bg-slate-100 rounded-lg shrink-0">
+                                                <Briefcase className="h-4 w-4 text-muted" />
+                                            </div>
+                                            <div>
+                                                <p className="text-muted font-medium mb-0.5">Vị trí tuyển dụng / Doanh nghiệp</p>
+                                                <p className="font-semibold text-foreground">
+                                                    {item.jobTitle || "Thực tập IOC"}
+                                                    {item.companyName ? ` • ${item.companyName}` : ""}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    )}
                                     <div className="flex items-start gap-3">
                                         <div className="p-2 bg-slate-100 rounded-lg shrink-0">
                                             <FolderKanban className="h-4 w-4 text-muted" />
