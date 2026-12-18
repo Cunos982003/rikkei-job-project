@@ -45,6 +45,12 @@ function getDefaultDeadline(): string {
   return toLocalDateInput(d);
 }
 
+function parseOptionalNumber(value: unknown): number | undefined {
+  if (value === "" || value === null || value === undefined) return undefined;
+  const num = typeof value === "number" ? value : Number(String(value).trim());
+  return Number.isNaN(num) ? undefined : num;
+}
+
 const staffProposalSchema = z
   .object({
     title: z
@@ -69,8 +75,8 @@ const staffProposalSchema = z
     workMode: z.enum(["ONSITE", "REMOTE", "HYBRID"] as const, {
       message: "Vui lòng chọn chế độ làm việc",
     }),
-    salaryMin: z.number().optional().nullable(),
-    salaryMax: z.number().optional().nullable(),
+    salaryMin: z.number({ message: "Mức lương tối thiểu phải là số" }).min(0, "Mức lương tối thiểu không được âm").optional().nullable(),
+    salaryMax: z.number({ message: "Mức lương tối đa phải là số" }).min(0, "Mức lương tối đa không được âm").optional().nullable(),
     deadline: z
       .string()
       .min(1, "Hạn nộp hồ sơ không được để trống")
@@ -88,10 +94,8 @@ const staffProposalSchema = z
       if (
         data.salaryMin != null &&
         data.salaryMax != null &&
-        !isNaN(data.salaryMin) &&
-        !isNaN(data.salaryMax) &&
-        data.salaryMin > 0 &&
-        data.salaryMax > 0
+        !Number.isNaN(data.salaryMin) &&
+        !Number.isNaN(data.salaryMax)
       ) {
         return data.salaryMin <= data.salaryMax;
       }
@@ -451,11 +455,11 @@ export function StaffProposePrivateJdPage() {
         address: values.address?.trim() || undefined,
         workMode: values.workMode,
         salaryMin:
-          values.salaryMin != null && !isNaN(values.salaryMin) && values.salaryMin > 0
+          values.salaryMin != null && !Number.isNaN(values.salaryMin) && values.salaryMin >= 0
             ? values.salaryMin
             : undefined,
         salaryMax:
-          values.salaryMax != null && !isNaN(values.salaryMax) && values.salaryMax > 0
+          values.salaryMax != null && !Number.isNaN(values.salaryMax) && values.salaryMax >= 0
             ? values.salaryMax
             : undefined,
         description: values.description?.trim() || undefined,
@@ -555,7 +559,7 @@ export function StaffProposePrivateJdPage() {
       </div>
 
       <form onSubmit={(e) => e.preventDefault()}>
-        {activeStep === 1 && (
+        <div className={activeStep === 1 ? "block" : "hidden"}>
           <Card>
             <CardHeader>
               <CardTitle>Thông tin đề xuất JD Nội bộ gửi Doanh nghiệp</CardTitle>
@@ -1095,17 +1099,22 @@ export function StaffProposePrivateJdPage() {
                   id="staff-jd-salaryMin"
                   label="Lương / Trợ cấp tối thiểu (VNĐ)"
                   type="number"
-                  placeholder="Ví dụ: 3000000"
+                  min={0}
+                  step={100000}
+                  placeholder="Ví dụ: 3000000 (để trống nếu thỏa thuận)"
+                  hint="Giữ nguyên khi gửi sang HR; HR chỉ sửa nếu cần điều chỉnh."
                   error={errors.salaryMin?.message}
-                  {...register("salaryMin", { valueAsNumber: true })}
+                  {...register("salaryMin", { setValueAs: parseOptionalNumber })}
                 />
                 <Input
                   id="staff-jd-salaryMax"
                   label="Lương / Trợ cấp tối đa (VNĐ)"
                   type="number"
-                  placeholder="Ví dụ: 6000000"
+                  min={0}
+                  step={100000}
+                  placeholder="Ví dụ: 6000000 (để trống nếu thỏa thuận)"
                   error={errors.salaryMax?.message}
-                  {...register("salaryMax", { valueAsNumber: true })}
+                  {...register("salaryMax", { setValueAs: parseOptionalNumber })}
                 />
                 <Input
                   id="staff-jd-deadline"
@@ -1169,7 +1178,7 @@ export function StaffProposePrivateJdPage() {
               </div>
             </CardContent>
           </Card>
-        )}
+        </div>
 
         {activeStep === 2 && (
           <div className="space-y-6">

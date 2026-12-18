@@ -118,8 +118,54 @@ public final class InternalProposalDtos {
             UUID targetHrId,
             String targetHrEmail,
             String targetHrName,
-            boolean hrModified
+            boolean hrModified,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax
     ) {
+        public ProposalResponse(
+                UUID id,
+                UUID mentorId,
+                String mentorEmail,
+                String mentorName,
+                UUID companyId,
+                String companyName,
+                String title,
+                String position,
+                String iocBatchId,
+                String iocBatchName,
+                String groupName,
+                String topicName,
+                Integer durationWeeks,
+                LocalDate startDate,
+                LocalDate endDate,
+                String message,
+                String hrNote,
+                ProposalStatus status,
+                UUID createdJobId,
+                OffsetDateTime createdAt,
+                OffsetDateTime updatedAt,
+                List<ProposalCandidateDto> candidates,
+                List<ProposalMessageDto> messages,
+                String createdJobStatus,
+                String createdJobRejectedReason,
+                String createdJobReviewedBy,
+                OffsetDateTime createdJobReviewedAt,
+                String createdByRole,
+                UUID createdByUserId,
+                String createdByName,
+                UUID targetHrId,
+                String targetHrEmail,
+                String targetHrName,
+                boolean hrModified
+        ) {
+            this(id, mentorId, mentorEmail, mentorName, companyId, companyName, title, position,
+                    iocBatchId, iocBatchName, groupName, topicName, durationWeeks, startDate, endDate,
+                    message, hrNote, status, createdJobId, createdAt, updatedAt, candidates, messages,
+                    createdJobStatus, createdJobRejectedReason, createdJobReviewedBy, createdJobReviewedAt,
+                    createdByRole, createdByUserId, createdByName, targetHrId, targetHrEmail, targetHrName,
+                    hrModified, null, null);
+        }
+
         public ProposalResponse(
                 UUID id,
                 UUID mentorId,
@@ -159,7 +205,7 @@ public final class InternalProposalDtos {
                     iocBatchId, iocBatchName, groupName, topicName, durationWeeks, startDate, endDate,
                     message, hrNote, status, createdJobId, createdAt, updatedAt, candidates, messages,
                     createdJobStatus, createdJobRejectedReason, createdJobReviewedBy, createdJobReviewedAt,
-                    createdByRole, createdByUserId, createdByName, targetHrId, targetHrEmail, targetHrName, false);
+                    createdByRole, createdByUserId, createdByName, targetHrId, targetHrEmail, targetHrName, false, null, null);
         }
 
         public ProposalResponse(
@@ -195,7 +241,7 @@ public final class InternalProposalDtos {
                     iocBatchId, iocBatchName, groupName, topicName, durationWeeks, startDate, endDate,
                     message, hrNote, status, createdJobId, createdAt, updatedAt, candidates, messages,
                     createdJobStatus, createdJobRejectedReason, createdJobReviewedBy, createdJobReviewedAt,
-                    "MENTOR", null, null, null, null, null, false);
+                    "MENTOR", null, null, null, null, null, false, null, null);
         }
 
         public ProposalResponse(
@@ -226,7 +272,7 @@ public final class InternalProposalDtos {
             this(id, mentorId, mentorEmail, mentorName, companyId, companyName, title, position,
                     iocBatchId, iocBatchName, groupName, topicName, durationWeeks, startDate, endDate,
                     message, hrNote, status, createdJobId, createdAt, updatedAt, candidates, messages,
-                    null, null, null, null, "MENTOR", null, null, null, null, null, false);
+                    null, null, null, null, "MENTOR", null, null, null, null, null, false, null, null);
         }
     }
 
