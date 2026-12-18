@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
-@RequestMapping("/me/conversations")
+@RequestMapping({"/me/conversations", "/api/v1/me/conversations"})
 @RequiredArgsConstructor
 @Validated
 public class ConversationController {

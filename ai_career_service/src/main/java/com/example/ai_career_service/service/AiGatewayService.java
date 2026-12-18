@@ -106,6 +106,18 @@ public class AiGatewayService {
             Integer maxTokensOverride,
             boolean consumeQuota,
             Integer timeoutSeconds) {
+        return execute(userId, feature, systemPrompt, userPrompt, maxTokensOverride, consumeQuota, timeoutSeconds, userPrompt);
+    }
+
+    public AiExecutionOutcome execute(
+            UUID userId,
+            AiFeature feature,
+            String systemPrompt,
+            String userPrompt,
+            Integer maxTokensOverride,
+            boolean consumeQuota,
+            Integer timeoutSeconds,
+            String injectionScanInput) {
         AiConfig config = aiConfigService.getCurrentConfig();
         String candidateName = (userId != null && candidateContextService != null)
                 ? candidateContextService.fetchCandidateFullName(userId).orElse(null)
@@ -121,7 +133,8 @@ public class AiGatewayService {
         }
 
         long startNanos = System.nanoTime();
-        if (PromptInjectionGuard.isSuspicious(userPrompt)) {
+        String textToScan = injectionScanInput != null ? injectionScanInput : userPrompt;
+        if (PromptInjectionGuard.isSuspicious(textToScan)) {
             long latencyMs = elapsedMs(startNanos);
             saveLog(
                     userId,
@@ -141,7 +154,7 @@ public class AiGatewayService {
             try {
                 if (feature == AiFeature.CV) {
                     quota = aiUsageService.consumeDraftQuota(userId);
-                } else if (feature == AiFeature.CHAT) {
+                } else if (feature == AiFeature.CHAT || feature == AiFeature.RECOMMEND) {
                     quota = aiUsageService.consumeQuota(userId, config.getDailyLimitPerUser());
                 }
             } catch (QuotaExceededException ex) {
@@ -212,7 +225,7 @@ public class AiGatewayService {
             entry.setProvider(config.getProvider());
             entry.setModel(config.getModel());
             entry.setPromptMasked(promptMasked);
-            entry.setResponse(response);
+            entry.setResponse(AiPiiMasker.mask(response));
             entry.setTokensIn(tokensIn);
             entry.setTokensOut(tokensOut);
             entry.setLatencyMs(latencyMs);

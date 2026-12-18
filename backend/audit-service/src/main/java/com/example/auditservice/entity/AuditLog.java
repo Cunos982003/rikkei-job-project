@@ -23,6 +23,9 @@ public class AuditLog {
     @Column(name = "id", nullable = false, columnDefinition = "uuid")
     private UUID id;
 
+    @Column(name = "event_id", columnDefinition = "uuid", unique = true)
+    private UUID eventId;
+
     @Column(name = "actor_type", nullable = false, length = 20)
     private String actorType;
 

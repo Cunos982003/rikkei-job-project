@@ -27,7 +27,7 @@ public class AIDraftController {
     private final AIDraftService service;
     private final AiUsageService aiUsageService;
 
-    @GetMapping("/ai-drafts/quota")
+    @GetMapping({"/ai-drafts/quota", "/api/v1/ai-drafts/quota"})
     public AiQuotaResponse getDraftQuota(
             Principal principal,
             @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
@@ -36,7 +36,7 @@ public class AIDraftController {
                 AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole));
     }
 
-    @PostMapping("/cvs/{id}/ai-write")
+    @PostMapping({"/cvs/{id}/ai-write", "/api/v1/cvs/{id}/ai-write"})
     @ResponseStatus(HttpStatus.CREATED)
     public AIDraftResponse createDraft(
             Principal principal,
@@ -48,7 +48,7 @@ public class AIDraftController {
                 AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole), cvId, request);
     }
 
-    @PostMapping("/ai-drafts/{id}/accept")
+    @PostMapping({"/ai-drafts/{id}/accept", "/api/v1/ai-drafts/{id}/accept"})
     public AIDraftResponse accept(
             Principal principal,
             @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
@@ -58,7 +58,7 @@ public class AIDraftController {
                 AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole), draftId);
     }
 
-    @PostMapping("/ai-drafts/{id}/discard")
+    @PostMapping({"/ai-drafts/{id}/discard", "/api/v1/ai-drafts/{id}/discard"})
     public AIDraftResponse discard(
             Principal principal,
             @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
@@ -68,7 +68,7 @@ public class AIDraftController {
                 AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole), draftId);
     }
 
-    @GetMapping("/cvs/{id}/ai-drafts")
+    @GetMapping({"/cvs/{id}/ai-drafts", "/api/v1/cvs/{id}/ai-drafts"})
     public List<AIDraftResponse> getHistory(
             Principal principal,
             @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
