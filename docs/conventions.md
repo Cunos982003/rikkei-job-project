@@ -1,7 +1,7 @@
 # Tài Liệu Quy Chuẩn Dự Án (Conventions) - Rikkei Jobs
 
-> **Phiên bản**: 1.0  
-> **Áp dụng cho**: Toàn bộ thành viên phát triển Backend, Frontend, Mock Service và QA/Tester.  
+> **Phiên bản**: 2.0 (cập nhật theo mã nguồn thực tế)  
+> **Áp dụng cho**: Toàn bộ thành viên phát triển Backend, AI Career Service, Frontend, Mock Service và QA/Tester.  
 > **Mục đích**: Đồng bộ tiêu chuẩn mã nguồn, quy trình làm việc Git, thiết kế API, phân quyền, dữ liệu mẫu và tích hợp hệ thống ngoài.
 
 ---
@@ -9,25 +9,27 @@
 ## 1. Quy Ước Quản Lý Mã Nguồn & Git Flow
 
 ### 1.1. Cấu trúc thư mục dự án
-Repository chuẩn của nhóm gồm 4 thư mục bắt buộc ở cấp gốc:
-```
-Rikkei-Jobs-Project/
-├── backend/        # Mã nguồn các microservices Java (Spring Boot)
-├── frontend/       # Mã nguồn giao diện người dùng React 19 (TypeScript, Vite, Tailwind CSS)
-├── mock/           # Mock API Server hệ thống ngoài (LMS, Khảo thí, PM, Meet) chạy cổng 9000
-└── docs/           # Tài liệu đặc tả kiến trúc, tech stack, conventions, hướng dẫn API
+Repository chuẩn của dự án gồm các thư mục chính ở cấp gốc:
+```text
+rikkei-job-project/
+├── backend/            # API Gateway + 9 microservices Java (Spring Boot 4.1.2, Gradle)
+├── ai_career_service/  # AI Career Assistant Java (Spring Boot 4.1.2, Gradle, cổng 8090)
+├── frontend/           # Giao diện người dùng React 19 (TypeScript, Vite, Tailwind CSS v4, oxlint)
+├── mock/               # Mock API Server hệ thống ngoài (LMS, Khảo thí, PM, Meet) chạy cổng 9000
+├── infra/              # Docker Compose local, init-db (10 DB), monitoring (Prometheus/Loki/Tempo/Grafana)
+└── docs/               # Tài liệu đặc tả, kiến trúc, database, conventions, quy chuẩn API
 ```
 
 ### 1.2. Chiến lược phân nhánh (Branching Strategy)
-- **`main`**: Nhánh chính (Production-ready). Chỉ chứa mã nguồn đã kiểm thử và sẵn sàng triển khai. Không bao giờ commit trực tiếp lên `main`.
-- **`develop`** (hoặc `dev`): Nhánh tích hợp dùng cho môi trường kiểm thử và tích hợp chung của toàn nhóm.
-- **`feature/<mã-task>-<tên-ngắn>`**: Nhánh làm tính năng mới, tạo từ `develop`.
+- **`main`**: Nhánh chính (Production-ready). Chỉ chứa mã nguồn đã kiểm thử và sẵn sàng triển khai. Không commit trực tiếp lên `main`.
+- **`dev`**: Nhánh tích hợp chính dùng cho môi trường kiểm thử và tích hợp chung của toàn nhóm.
+- **`feature/<mã-task>-<tên-ngắn>`**: Nhánh làm tính năng mới, tạo từ `dev`.
   - *Ví dụ*: `feature/NT-01-login`, `feature/NT-02-mock-system`, `feature/NT-05-job-crud`.
-- **`bugfix/<mã-task>-<tên-ngắn>`**: Nhánh sửa lỗi phát sinh trên `develop`.
+- **`fix/<tên-ngắn>`** hoặc **`bugfix/<mã-task>-<tên-ngắn>`**: Nhánh sửa lỗi phát sinh trên `dev`.
 - **`hotfix/<mã-task>-<tên-ngắn>`**: Nhánh sửa lỗi khẩn cấp tạo trực tiếp từ `main`.
 
 ### 1.3. Quy tắc Pull Request (PR) & Commit
-- **Đích đến**: **Mọi Pull Request tính năng đều phải trỏ vào nhánh `develop`**.
+- **Đích đến**: **Mọi Pull Request tính năng/sửa lỗi đều phải trỏ vào nhánh `dev`**.
 - **Tiêu đề PR**: Bắt buộc bắt đầu bằng mã định danh công việc theo cú pháp:
   ```
   [<Mã-Task>] <Mô tả ngắn gọn công việc thực hiện>
@@ -56,14 +58,18 @@ Rikkei-Jobs-Project/
   ```
 - **Thời gian**: Chuỗi thời gian chuẩn ISO 8601 UTC (`YYYY-MM-DDTHH:mm:ss.sssZ`).
 
-### 2.2. Định dạng phản hồi khi có lỗi (Error Response)
-Khi xử lý thất bại hoặc phát sinh lỗi, API **bắt buộc** trả về cấu trúc gồm `code` và `message`:
+### 2.2. Định dạng phản hồi chuẩn (Success & Error Response)
+Toàn bộ API tuân thủ envelope `ApiResponse<T>` chi tiết tại [docs/quy-chuan-api-response.md](quy-chuan-api-response.md):
 ```json
 {
-  "code": 400,
-  "message": "Dữ liệu yêu cầu không hợp lệ"
+  "success": false,
+  "statusCode": 400,
+  "message": "Dữ liệu yêu cầu không hợp lệ",
+  "data": null,
+  "timestamp": "2026-12-18T14:30:00.000Z"
 }
 ```
+*(Một số endpoint kế thừa có thể bổ sung thêm trường `code` hoặc `error` để tương thích ngược, nhưng luôn giữ đầy đủ bộ trường chuẩn `success`, `statusCode`, `message`, `data`, `timestamp`.)*
 
 Các mã lỗi HTTP chuẩn được quy định như sau:
 | Mã HTTP | Tên chuẩn | Trường hợp sử dụng | Ví dụ `message` |
@@ -72,29 +78,36 @@ Các mã lỗi HTTP chuẩn được quy định như sau:
 | **401** | Unauthorized | Thiếu token, token hết hạn hoặc sai chữ ký | `"Chưa xác thực hoặc phiên đăng nhập đã hết hạn"` |
 | **403** | Forbidden | Người dùng đã đăng nhập nhưng không có quyền truy cập | `"Bạn không có quyền thực hiện thao tác này"` |
 | **404** | Not Found | Không tìm thấy tài nguyên theo ID | `"Không tìm thấy tài nguyên yêu cầu"` |
-| **409** | Conflict | Xung đột dữ liệu (trùng email, nộp đơn trùng vị trí) | `"Dữ liệu đã tồn tại hoặc đang bị xung đột trạng thái"` |
+| **409** | Conflict | Xung đột dữ liệu (trùng email, nộp đơn trùng vị trí, optimistic lock) | `"Dữ liệu đã tồn tại hoặc đang bị xung đột trạng thái"` |
 | **429** | Too Many Requests | Vượt quá giới hạn tần suất gọi API (Rate limit) | `"Bạn đã gửi quá nhiều yêu cầu, vui lòng thử lại sau ít phút"` |
 | **500** | Internal Error | Lỗi hệ thống server không mong muốn | `"Đã xảy ra sự cố trên hệ thống máy chủ, vui lòng thử lại sau"` |
 
 ### 2.3. Định dạng phân trang danh sách (Pagination)
 - **Tham số truy vấn gửi lên**:
-  - `page`: Số trang hiện tại, **bắt đầu từ 1** (mặc định: `1`).
-  - `size`: Số lượng bản ghi trên một trang (mặc định: `20`).
-  - *Ví dụ*: `GET /api/v1/jobs?page=1&size=20&sort=createdAt,desc`
-- **Định dạng dữ liệu trả về**:
+  - `page`: Số trang hiện tại, **bắt đầu từ 0** (0-indexed theo Spring Data JPA, mặc định: `0`).
+  - `size`: Số lượng bản ghi trên một trang (mặc định: `10` hoặc `20`, **tối đa `100`**).
+  - *Ví dụ*: `GET /api/v1/jobs?page=0&size=20&sort=createdAt,desc`
+- **Định dạng dữ liệu trả về** (bọc trong `ApiResponse<PageData<T>>`, xem chi tiết tại [docs/quy-chuan-api-response.md](quy-chuan-api-response.md)):
 ```json
 {
-  "items": [
-    {
-      "id": "job-001",
-      "title": "Java Backend Developer",
-      "companyName": "Công ty Cổ phần Rikkeisoft",
-      "status": "PUBLISHED"
-    }
-  ],
-  "total": 85,
-  "page": 1,
-  "size": 20
+  "success": true,
+  "statusCode": 200,
+  "message": "Lấy danh sách việc làm thành công",
+  "data": {
+    "items": [
+      {
+        "id": "c7a8b9e0-1234-4567-89ab-cdef01234567",
+        "title": "Java Backend Developer",
+        "companyName": "Công ty Cổ phần Rikkeisoft",
+        "status": "APPROVED"
+      }
+    ],
+    "page": 0,
+    "size": 20,
+    "totalElements": 85,
+    "totalPages": 5
+  },
+  "timestamp": "2026-12-18T14:30:00.000Z"
 }
 ```
 

@@ -1,7 +1,7 @@
 # Quy Chuẩn Định Dạng API Response - Dự Án Rikkei Jobs
 
 > **Trạng thái**: Đã thống nhất  
-> **Áp dụng cho**: Toàn bộ Backend Microservices (Java/Spring Boot), AI Career Service (FastAPI) và Frontend (React SPA).  
+> **Áp dụng cho**: Toàn bộ Backend Microservices & AI Career Service (Java/Spring Boot 4.1.2) và Frontend (React 19 SPA).  
 > **Ngôn ngữ thông báo**: 100% Tiếng Việt thân thiện, rõ ràng, nhất quán.
 
 ---
@@ -230,7 +230,7 @@ Khi người dùng submit form bị thiếu trường hoặc sai định dạng 
 
 ### 4.8. Lỗi hệ thống máy chủ (HTTP 500 Internal Server Error)
 
-Tuyệt đối **không** trả stack trace Java/Python ra cho người dùng (vừa vi phạm bảo mật, vừa gây khó hiểu). Chỉ trả thông điệp an toàn:
+Tuyệt đối **không** trả stack trace Java ra cho người dùng (vừa vi phạm bảo mật, vừa gây khó hiểu). Chỉ trả thông điệp an toàn:
 
 ```json
 {
@@ -248,10 +248,10 @@ Tuyệt đối **không** trả stack trace Java/Python ra cho người dùng (v
 
 ### 5.1. Backend Java (Spring Boot)
 
-#### Class DTO dùng chung (`common` module):
+#### Class DTO dùng chung (`com.example.<service>.dto` / `model.dto.response`):
 
 ```java
-package vn.rikkei.jobs.common.api;
+package com.example.common.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.LocalDateTime;
@@ -465,7 +465,7 @@ export const fetchJobs = async (
 
 ## 6. Quy Tắc Áp Dụng Cho Mock
 
-Khi khởi tạo Mock API (trên WireMock ở cổng **9000** hoặc Mock Service Worker trong Frontend):
+Khi khởi tạo Mock API (tại `mock/server.js` ở cổng **9000** hoặc mock trong Frontend):
 
 1. Mọi stubbing/handler **bắt buộc** bọc dữ liệu trong cấu trúc `ApiResponse<T>` nêu trên.
 2. Dữ liệu ngày giờ `timestamp` giả lập phải là chuỗi ISO-8601 hợp lệ.

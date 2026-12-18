@@ -42,11 +42,11 @@ Toàn bộ dữ liệu về điểm môn học, kết quả thi, kết quả th�
 | **Sửa hồ sơ, CV, Portfolio** | Của mình | — | — | — | — |
 | **Đồng ý / Rút đồng ý công khai hồ sơ** | Có | — | — | — | — |
 | **Duyệt hồ sơ, sửa phần thông tin tự khai** | — | — | — | Có | Có |
-| **Đăng mới, chỉnh sửa JD** | — | Của mình | — | Có | Có |
+| **Đăng mới, chỉnh sửa JD (`PUBLIC` & `PRIVATE` nội bộ/IOC)** | — | Của mình (`PUBLIC`) | — | Có (`PUBLIC` & `PRIVATE`) | Có |
 | **Phê duyệt JD** | — | — | — | Có | Có |
 | **Tìm kiếm ứng viên đã công khai** | — | Có | — | Có | Có |
 | **Ứng tuyển, rút đơn ứng tuyển** | Có | — | — | — | — |
-| **Quản lý phỏng vấn, gửi Offer** | — | JD của mình | Ghi kết quả vòng được mời | Xem, hỗ trợ | Xem |
+| **Quản lý phỏng vấn, gửi Offer** | — | JD của mình | Ghi kết quả vòng được mời & đánh giá theo kỹ năng JD | Xem, hỗ trợ | Xem |
 | **Xem Email, SĐT của ứng viên** | Của mình | Khi ứng viên nộp vào JD của mình hoặc được Cán bộ mở khóa | — | Có | Có |
 | **Đặt nhu cầu tuyển thực tập (IOC)** | — | Có | — | Có | Có |
 | **Ghép ứng viên vào đợt thực tập IOC** | — | — | — | Có | Có |
@@ -67,9 +67,9 @@ Toàn bộ dữ liệu về điểm môn học, kết quả thi, kết quả th�
 4.  Thực hiện quy trình: Sàng lọc $\rightarrow$ Phỏng vấn (quản lý lịch, tự động tạo phòng họp trực tuyến, ghi nhận kết quả từng vòng) $\rightarrow$ Gửi Offer $\rightarrow$ Nhận việc.
 
 ### 4.2. Luồng 2: Thực tập IOC (Internship On Campus Flow)
-1.  Doanh nghiệp đăng ký nhu cầu tuyển thực tập sinh thông qua việc tạo JD loại "Thực tập".
-2.  Cán bộ thực hiện ghép nối ứng viên vào các đợt thực tập IOC trên hệ thống quản lý dự án (`lms-pm`).
-3.  Trong và sau quá trình thực tập, dữ liệu về các công việc (task) đã nghiệm thu, điểm số thực tập và phiếu đánh giá của Mentor sẽ được đẩy về hồ sơ ứng viên.
+1.  Doanh nghiệp đăng ký nhu cầu tuyển thực tập sinh thông qua việc tạo JD loại "Thực tập" (hoặc Cán bộ tạo **Private JD** nội bộ dành riêng cho đợt/lớp IOC; ứng viên không thể tự ứng tuyển trực tiếp vào Private JD).
+2.  Cán bộ thực hiện ghép nối/ghi danh ứng viên vào đợt thực tập IOC (`internship_batches`, `internship_placements`) và đồng bộ với hệ thống quản lý dự án (`lms-pm`).
+3.  Trong và sau quá trình thực tập, dữ liệu về các công việc (task) đã nghiệm thu, điểm số thực tập và phiếu đánh giá của Mentor (theo khung kỹ năng chung và theo từng kỹ năng của JD) sẽ được đẩy về hồ sơ ứng viên.
 4.  Doanh nghiệp xem xét kết quả và gửi Offer chính thức cho những thực tập sinh đạt yêu cầu.
 
 ### 4.3. Luồng 3: Phát triển năng lực & Đào tạo bổ sung (Upskilling Flow)
@@ -85,14 +85,14 @@ Toàn bộ dữ liệu về điểm môn học, kết quả thi, kết quả th�
 *   **Trạng thái Hồ sơ năng lực:**
     `Riêng tư` (Mặc định) $\rightarrow$ `Chờ duyệt` $\rightarrow$ `Đã duyệt (Công khai)` | `Trả lại (bắt buộc kèm lý do)` | `Rút công khai` (trở về Riêng tư).
 *   **Trạng thái JD (Tin tuyển dụng):**
-    `Nháp` $\rightarrow$ `Chờ duyệt` $\rightarrow$ `Đang tuyển` $\rightarrow$ `Tạm dừng` | `Đã đóng` (do hết hạn thời gian hoặc đã tuyển đủ số lượng).
+    `Nháp (DRAFT)` $\rightarrow$ `Chờ duyệt (PENDING)` $\rightarrow$ `Đã duyệt / Đang tuyển (APPROVED)` | `Từ chối (REJECTED)` | `Đã đóng (CLOSED)` (do hết hạn thời gian hoặc đã tuyển đủ số lượng). Hỗ trợ 2 chế độ hiển thị: `PUBLIC` (công khai) và `PRIVATE` (nội bộ / lớp thực tập IOC).
 *   **Trạng thái Đơn ứng tuyển:**
-    *   *Luồng chính:* `Đã gửi` $\rightarrow$ `Sàng lọc` $\rightarrow$ `Phỏng vấn` (hỗ trợ cấu hình nhiều vòng) $\rightarrow$ `Offer` $\rightarrow$ `Nhận việc`.
-    *   *Luồng kết thúc rẽ nhánh:* `Không đạt` (bắt buộc ghi rõ rớt ở vòng nào, lý do là gì) | `Ứng viên rút` | `Từ chối Offer`.
+    *   *Luồng chính:* `Đã gửi (APPLIED)` $\rightarrow$ `Sàng lọc (SCREENING)` $\rightarrow$ `Phỏng vấn (INTERVIEW)` (hỗ trợ cấu hình nhiều vòng) $\rightarrow$ `Offer (OFFERED)` $\rightarrow$ `Nhận việc (HIRED)`.
+    *   *Luồng kết thúc rẽ nhánh:* `Không đạt (REJECTED)` (bắt buộc ghi rõ lý do và gắn nhãn vòng bị loại, tự động hủy các lịch phỏng vấn đang mở) | `Ứng viên rút (WITHDRAWN)` (tự động hủy lịch phỏng vấn đang mở) | `Từ chối Offer (OFFER_DECLINED)`.
     *   *Quy tắc vận hành trong luồng ứng tuyển:*
-        *   **Thông báo:** Mỗi lần đơn ứng tuyển chuyển trạng thái, hệ thống tự động gửi thông báo (và email) cho cả ứng viên lẫn doanh nghiệp.
-        *   **Lịch phỏng vấn:** Doanh nghiệp đề xuất các khung giờ trống $\rightarrow$ Ứng viên chọn khung giờ phù hợp $\rightarrow$ Hệ thống tự động tạo phòng họp trực tuyến (Rikkei Meet) và gửi thông báo nhắc lịch trước **1 ngày** và trước **1 giờ**.
-        *   **Quản lý Offer:** Bao gồm thông tin vị trí, ngày bắt đầu đi làm, thời hạn phản hồi. Nếu quá hạn mà ứng viên không phản hồi, Offer tự động chuyển sang trạng thái đóng.
+        *   **Thông báo:** Mỗi lần đơn ứng tuyển chuyển trạng thái, hệ thống tự động gửi thông báo (in-app WebSocket và email) cho cả ứng viên lẫn doanh nghiệp.
+        *   **Lịch phỏng vấn:** Doanh nghiệp đề xuất các khung giờ trống $\rightarrow$ Ứng viên chọn khung giờ phù hợp $\rightarrow$ Hệ thống tự động tạo phòng phỏng vấn trực tuyến (WebRTC nội bộ hỗ trợ ghi hình qua Coturn hoặc link Rikkei Meet) và gửi thông báo nhắc lịch trước **1 ngày** và trước **1 giờ**.
+        *   **Quản lý Offer:** Bao gồm thông tin vị trí, ngày bắt đầu đi làm, thời hạn phản hồi. Nếu quá hạn mà ứng viên không phản hồi, Offer tự động chuyển sang trạng thái hết hạn (`EXPIRED`).
 *   **Trạng thái Thực tập IOC:**
     `Nhu cầu thực tập (JD loại Thực tập)` $\rightarrow$ `Ghép ứng viên vào đợt IOC` $\rightarrow$ `Đang thực tập` $\rightarrow$ `Đã nghiệm thu` $\rightarrow$ `Mentor đánh giá` $\rightarrow$ `Doanh nghiệp Offer` hoặc `Kết thúc`.
 *   **Trạng thái Phiếu đánh giá năng lực:**
@@ -146,7 +146,7 @@ Hệ thống Rikkei Jobs đóng vai trò là trung tâm kết nối, yêu cầu 
     *   Truy xuất danh mục môn học, bài học gắn với từng kỹ năng; thực hiện ghi danh học bổ sung và theo dõi tiến độ hoàn thành khóa học của ứng viên.
 3.  **Hệ thống Khảo thí (`re-khaothi-api`):** Kết nối qua API nội bộ (khóa dịch vụ) để lấy kết quả điểm chính thức của các ca thi.
 4.  **Hệ thống Quản lý Thực tập (`lms-pm` / `pm-service`):** Đồng bộ thông tin đợt thực tập, nhóm, đề tài, các task đã nghiệm thu và điểm số; đồng thời cung cấp lối vào để Mentor thực hiện chấm phiếu đánh giá năng lực.
-5.  **Hệ thống Phòng họp trực tuyến (`Rikkei Meet`):** Tự động khởi tạo phòng họp trực tuyến và tạo đường dẫn tham gia ngay khi lịch phỏng vấn được ứng viên và doanh nghiệp xác nhận.
+5.  **Hệ thống Phòng họp trực tuyến (`WebRTC / Coturn` & `Rikkei Meet`):** Hỗ trợ phòng phỏng vấn video trực tuyến tích hợp WebRTC (signaling WebSocket trong `recruitment-service`, relay qua `coturn`, hỗ trợ ghi hình buổi phỏng vấn) và/hoặc tạo đường dẫn phòng họp Rikkei Meet ngay khi lịch phỏng vấn được xác nhận.
 6.  **Mô hình Trí tuệ nhân tạo (AI Service):** Tích hợp vào module *AI Career Assistant* để xử lý ngôn ngữ tự nhiên cho việc gợi ý việc làm, đánh giá CV và đóng vai người phỏng vấn.
 7.  **Dịch vụ Email thông báo:** Gửi email tự động cho các sự kiện quan trọng: thông báo có đơn ứng tuyển mới, xác nhận và nhắc lịch phỏng vấn, gửi thông báo Offer, khôi phục mật khẩu HR.
 
