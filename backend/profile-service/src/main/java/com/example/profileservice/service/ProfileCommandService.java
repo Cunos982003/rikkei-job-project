@@ -32,19 +32,19 @@ public class ProfileCommandService {
     private com.example.profileservice.client.AssessmentServiceClient assessmentServiceClient;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.EvidenceServiceClient evidenceServiceClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private MinioFileUploadService minioFileUploadService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.ProfileAuditClient profileAuditClient;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.example.profileservice.client.ProfileNotificationClient notificationClient;
 
     @org.springframework.beans.factory.annotation.Value("${app.upload.dir:uploads}")
     private String uploadDir = "uploads";
-
-    @org.springframework.beans.factory.annotation.Value("${app.integrations.audit-service-url:${AUDIT_SERVICE_URL:http://localhost:8088}}")
-    private String auditServiceUrl = "http://localhost:8088";
-
-    @org.springframework.beans.factory.annotation.Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
-    private String internalServiceToken = "";
 
     @Transactional
     public CandidateProfile getOrCreateProfile(UUID userId) {
@@ -139,6 +139,9 @@ public class ProfileCommandService {
             if (assessmentServiceClient != null) {
                 assessmentServiceClient.eraseUserAssessmentData(userId);
             }
+            if (evidenceServiceClient != null) {
+                evidenceServiceClient.eraseUserEvidenceData(userId);
+            }
             if (jobMatchStaleClient != null) {
                 jobMatchStaleClient.markStaleForUser(userId);
             }
@@ -204,33 +207,16 @@ public class ProfileCommandService {
     }
 
     private void emitErasureAuditBestEffort(UUID userId) {
-        if (auditServiceUrl == null || auditServiceUrl.isBlank()) {
+        if (profileAuditClient == null) {
             return;
         }
-        try {
-            var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
-            factory.setConnectTimeout(1500);
-            factory.setReadTimeout(2500);
-            org.springframework.web.client.RestClient client = org.springframework.web.client.RestClient.builder()
-                    .baseUrl(auditServiceUrl)
-                    .requestFactory(factory)
-                    .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
-                    .build();
-            java.util.Map<String, Object> payload = java.util.Map.of(
-                    "actorId", userId.toString(),
-                    "actorRole", "CANDIDATE",
-                    "action", "PROFILE_ERASURE",
-                    "entityType", "CANDIDATE_PROFILE",
-                    "entityId", userId.toString(),
-                    "detailJson", "{\"reason\":\"User requested right to erasure\"}"
-            );
-            var spec = client.post().uri("/events").contentType(org.springframework.http.MediaType.APPLICATION_JSON);
-            if (internalServiceToken != null && !internalServiceToken.isBlank()) {
-                spec.header("X-Internal-Service-Token", internalServiceToken.trim());
-            }
-            spec.body(payload).retrieve().toBodilessEntity();
-        } catch (Exception ignored) {
-            // Best-effort audit logging
-        }
+        profileAuditClient.emitProfileEvent(
+                "USER",
+                userId,
+                "PROFILE_ERASURE",
+                "CANDIDATE_PROFILE",
+                userId,
+                java.util.Map.of("reason", "User requested right to erasure")
+        );
     }
 }

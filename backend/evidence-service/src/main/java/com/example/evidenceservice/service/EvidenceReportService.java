@@ -29,7 +29,7 @@ public class EvidenceReportService {
     private final ViolationReportRepository violationReportRepo;
     private final AuditEventClient auditEventClient;
     private final JobServiceClient jobServiceClient;
-    private final ProfileServiceClient profileServiceClient;
+    private final AssessmentServiceClient assessmentServiceClient;
     private final NotificationClient notificationClient;
     private final AuthServiceClient authServiceClient;
 
@@ -43,7 +43,7 @@ public class EvidenceReportService {
         UUID targetUserId = reporterId;
         String normalizedTargetType = normalizeTargetType(req.targetType());
         if ("SKILL_EVIDENCE".equals(normalizedTargetType)) {
-            profileServiceClient.getEvidenceInfo(req.evidenceId()).ifPresent(info -> {
+            assessmentServiceClient.getEvidenceInfo(req.evidenceId()).ifPresent(info -> {
                 if (info.userId() != null && !info.userId().equals(targetUserId)) {
                     throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền báo sai bằng chứng của người dùng khác");
                 }
@@ -190,7 +190,7 @@ public class EvidenceReportService {
                 && (request.updatedScore() != null
                 || (request.updatedTitle() != null && !request.updatedTitle().isBlank())
                 || request.verified() != null)) {
-            profileServiceClient.updateSkillEvidenceByMentor(
+            assessmentServiceClient.updateSkillEvidenceByMentor(
                     report.getEvidenceId(),
                     mentorId,
                     reason,
@@ -264,7 +264,7 @@ public class EvidenceReportService {
                     && (request.updatedScore() != null
                     || (request.updatedTitle() != null && !request.updatedTitle().isBlank())
                     || request.verified() != null)) {
-                profileServiceClient.updateSkillEvidence(
+                assessmentServiceClient.updateSkillEvidence(
                         report.getEvidenceId(),
                         adminId,
                         reason,
@@ -464,8 +464,8 @@ public class EvidenceReportService {
             return authServiceClient.findByEmail(request.mentorEmail())
                     .orElseThrow(() -> new NoSuchElementException("Không tìm thấy tài khoản Mentor với email: " + request.mentorEmail()));
         }
-        Optional<ProfileServiceClient.EvidenceMentorInfo> mentorInfo =
-                profileServiceClient.getEvidenceMentor(report.getEvidenceId(), adminId);
+        Optional<AssessmentServiceClient.EvidenceMentorInfo> mentorInfo =
+                assessmentServiceClient.getEvidenceMentor(report.getEvidenceId(), adminId);
         if (mentorInfo.isPresent() && mentorInfo.get().mentorId() != null) {
             UUID originalMentorId = mentorInfo.get().mentorId();
             return authServiceClient.findById(originalMentorId)

@@ -98,9 +98,9 @@ services:
       notification-service:
         condition: service_healthy
       audit-service:
-        condition: service_healthy
+        condition: service_started
       evidence-service:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1" ]
       start_period: 60s
@@ -208,6 +208,7 @@ services:
       JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
       RECRUITMENT_SERVICE_URL: ${RECRUITMENT_SERVICE_URL:-http://recruitment-service:8086}
       ASSESSMENT_SERVICE_URL: ${ASSESSMENT_SERVICE_URL:-http://assessment-service:8084}
+      EVIDENCE_SERVICE_URL: ${EVIDENCE_SERVICE_URL:-http://evidence-service:8083}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
       AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
       APP_PUBLIC_BASE_URL: ${FRONTEND_BASE_URL:-${PUBLIC_BASE_URL:-https://app.example.test}}
@@ -267,6 +268,7 @@ services:
       AUTH_BASE_URL: ${AUTH_BASE_URL:-http://auth-service:8081}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
       ASSESSMENT_SERVICE_URL: ${ASSESSMENT_SERVICE_URL:-http://assessment-service:8084}
+      EVIDENCE_SERVICE_URL: ${EVIDENCE_SERVICE_URL:-http://evidence-service:8083}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
       AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
       RECRUITMENT_SERVICE_URL: ${RECRUITMENT_SERVICE_URL:-http://recruitment-service:8086}
@@ -315,6 +317,7 @@ services:
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
       AI_CAREER_SERVICE_URL: ${AI_CAREER_SERVICE_URL:-http://ai-career-service:8090}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
+      AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
       ASSESSMENT_SERVICE_URL: ${ASSESSMENT_SERVICE_URL:-http://assessment-service:8084}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-${PUBLIC_BASE_URL:-https://app.example.test}}
@@ -561,7 +564,7 @@ services:
       postgres:
         condition: service_healthy
       audit-service:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:8083/actuator/health || exit 1" ]
       start_period: 60s
@@ -611,6 +614,7 @@ services:
       AI_CLAUDE_ENDPOINT: ${AI_CLAUDE_ENDPOINT:-https://api.anthropic.com/v1/messages}
       AI_CLAUDE_MODEL: ${AI_CLAUDE_MODEL:-claude-3-5-haiku-latest}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
+      ASSESSMENT_SERVICE_URL: ${ASSESSMENT_SERVICE_URL:-http://assessment-service:8084}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
       RECRUITMENT_SERVICE_URL: ${RECRUITMENT_SERVICE_URL:-http://recruitment-service:8086}
       JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}

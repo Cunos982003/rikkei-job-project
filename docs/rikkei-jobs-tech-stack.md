@@ -50,6 +50,9 @@ Tài liệu này giúp mọi thành viên nắm được bức tranh chung về 
 
 ---
 
+> [!NOTE]
+> **Cập nhật kiến trúc thực tế (11 service REST + AI):** Sau giai đoạn MVP ban đầu, `core-service` đã được tách độc lập thành `profile-service` (`:8082`), `evidence-service` (`:8083`), `assessment-service` (`:8084`), `job-service` (`:8085`), `recruitment-service` (`:8086`), `notification-service` (`:8087`), `audit-service` (`:8088`), `learning-service` (`:8089`), giao tiếp nội bộ qua REST (`X-Internal-Service-Token`, `RestClient` + OpenTelemetry/Tempo/Prometheus/Loki) và build bằng Gradle multi-project (`Java 17` / Spring Boot 4). Bảng quyết định D01–D15 dưới đây được giữ lại làm tham chiếu lịch sử kiến trúc ban đầu.
+
 ## 3. Quyết định kiến trúc đã chốt
 
 | Mã | Quyết định | Lý do | Trạng thái |

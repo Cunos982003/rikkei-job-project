@@ -3,6 +3,7 @@ package com.example.jobservice.job.service;
 import com.example.jobservice.auth.client.AuthClient;
 import com.example.jobservice.auth.client.AuthHrAccount;
 import com.example.jobservice.common.PageResult;
+import com.example.jobservice.common.audit.JobAuditClient;
 import com.example.jobservice.common.exception.BadRequestException;
 import com.example.jobservice.common.exception.ConflictException;
 import com.example.jobservice.common.exception.ForbiddenException;
@@ -67,7 +68,13 @@ public class JobService {
     private InternalIocSyncClient internalIocSyncClient;
     private ComplaintExecutionService complaintExecutionService;
     private NotificationClient notificationClient;
+    private JobAuditClient jobAuditClient;
     private boolean privateRequireStaffApproval = true;
+
+    @Autowired(required = false)
+    public void setJobAuditClient(JobAuditClient jobAuditClient) {
+        this.jobAuditClient = jobAuditClient;
+    }
 
     @Autowired(required = false)
     public void setEnrolledCandidateRepository(JobEnrolledCandidateRepository enrolledCandidateRepository) {
@@ -893,6 +900,18 @@ public class JobService {
             });
         }
 
+        if (jobAuditClient != null) {
+            jobAuditClient.recordEvent(
+                    "PARTNER",
+                    principal != null ? principal.getId() : null,
+                    "HR_CLOSE_JD",
+                    "JOB",
+                    saved.getId(),
+                    Map.of("title", saved.getTitle(),
+                            "previousStatus", previousStatus.name(),
+                            "summary", "HR đóng JD: " + saved.getTitle()));
+        }
+
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
                 .map(s -> new JobSkillResponse(
@@ -1314,6 +1333,18 @@ public class JobService {
                 "job-approved:" + saved.getId() + ":" + (saved.getReviewedAt() != null ? saved.getReviewedAt().toEpochSecond() : "now")
         );
 
+        if (jobAuditClient != null) {
+            jobAuditClient.recordEvent(
+                    "STAFF",
+                    staff != null ? staff.getId() : null,
+                    "STAFF_APPROVE_JD",
+                    "JOB",
+                    saved.getId(),
+                    Map.of("title", saved.getTitle(),
+                            "visibility", saved.getVisibility().name(),
+                            "summary", "Duyệt JD: " + saved.getTitle()));
+        }
+
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
                 .map(s -> new JobSkillResponse(
@@ -1405,6 +1436,18 @@ public class JobService {
                     log.warn("Không gửi được thông báo từ chối JD Nội bộ tới Mentor {}: {}", mentorId, ex.getMessage());
                 }
             });
+        }
+
+        if (jobAuditClient != null) {
+            jobAuditClient.recordEvent(
+                    "STAFF",
+                    staff != null ? staff.getId() : null,
+                    "STAFF_REJECT_JD",
+                    "JOB",
+                    saved.getId(),
+                    Map.of("title", saved.getTitle(),
+                            "reason", rejectReason != null ? rejectReason : "",
+                            "summary", "Từ chối JD: " + saved.getTitle()));
         }
 
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());

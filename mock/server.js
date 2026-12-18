@@ -93,6 +93,28 @@ const profileReviews = [];
 const ssoTickets = new Map();
 const SSO_TICKET_TTL_MS = 60 * 1000;
 
+// Kho mock cho audit-service & evidence-service (đồng bộ mô hình 11 microservice)
+const mockAuditLogs = [
+  {
+    id: 'audit-0001',
+    eventId: 'evt-0001',
+    actorType: 'ADMIN',
+    actorId: '7f07e166-c18f-41c0-9e4c-083c62812272',
+    actorName: 'Quản trị viên Hệ thống',
+    actorEmail: 'admin1@rikkeijobs.test',
+    action: 'EMAIL_TEMPLATE_UPDATED',
+    targetType: 'EMAIL_TEMPLATE',
+    targetId: null,
+    sourceService: 'notification-service',
+    traceId: 'mock-trace-001',
+    detail: { summary: 'Cập nhật mẫu email WELCOME' },
+    createdAt: new Date(Date.now() - 3600 * 1000).toISOString()
+  }
+];
+const mockEvidenceDisputes = [];
+const mockViolationReports = [];
+const mockInternComplaints = [];
+
 function verifyAndConsumeSsoTicket(ticket) {
   const cleanTicket = typeof ticket === 'string' ? ticket.trim() : '';
   if (!cleanTicket) {
@@ -351,7 +373,8 @@ async function requestHandler(req, res) {
   } catch {
     parsedUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
   }
-  const pathname = parsedUrl.pathname;
+  const rawPathname = parsedUrl.pathname;
+  const pathname = rawPathname.replace(/^\/api\/services\/[a-z-]+(?=\/)/, '');
   const method = req.method.toUpperCase();
   const query = Object.fromEntries(parsedUrl.searchParams.entries());
 
@@ -3415,6 +3438,258 @@ ${sheetRows}  </sheetData>
 
   if (method === 'GET' && (pathname === '/api/v1/mentor/internal-proposals' || pathname === '/api/v1/hr/internal-proposals')) {
     return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: internalProposalsData });
+  }
+
+  // -------------------------------------------------------------
+  // F. SYNC ROUTES CHO AUDIT-SERVICE, EVIDENCE-SERVICE & ASSESSMENT-SERVICE
+  // -------------------------------------------------------------
+
+  // Audit logs ingest (audit-service: POST /internal/audit-logs & /events)
+  if (method === 'POST' && (pathname === '/internal/audit-logs' || pathname === '/events')) {
+    const body = await parseBody(req);
+    const entry = {
+      id: 'audit-' + Date.now(),
+      eventId: body.eventId || null,
+      actorType: body.actorType || 'SYSTEM',
+      actorId: body.actorId || null,
+      actorName: body.actorType || 'SYSTEM',
+      actorEmail: null,
+      action: body.action || 'EVENT',
+      targetType: body.targetType || 'SYSTEM',
+      targetId: body.targetId || null,
+      sourceService: body.sourceService || 'mock',
+      traceId: body.traceId || null,
+      detail: body.detail || {},
+      createdAt: body.occurredAt || new Date().toISOString()
+    };
+    mockAuditLogs.unshift(entry);
+    return sendJson(res, 201, { success: true, statusCode: 201, message: 'Ghi nhận sự kiện kiểm toán thành công', data: entry });
+  }
+
+  // Audit logs summary (ADMIN / STAFF)
+  if (method === 'GET' && (pathname === '/api/v1/admin/audit-logs/summary' || pathname === '/logs/summary')) {
+    const actor = resolveMockActor(req);
+    if (!['ADMIN', 'STAFF'].includes(String(actor.role || '').toUpperCase())) {
+      return sendError(res, 403, 'Chỉ ADMIN/STAFF được xem thống kê audit logs');
+    }
+    const adminAndStaff = mockAuditLogs.filter(x => x.actorType === 'ADMIN' || x.actorType === 'STAFF').length;
+    const systemCount = mockAuditLogs.filter(x => x.actorType === 'SYSTEM').length;
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'Lấy thống kê nhật ký kiểm toán thành công',
+      data: {
+        total: mockAuditLogs.length,
+        last24Hours: mockAuditLogs.length,
+        adminAndStaff,
+        system: systemCount
+      }
+    });
+  }
+
+  // Audit logs export (CSV)
+  if (method === 'GET' && (pathname === '/api/v1/admin/audit-logs/export' || pathname === '/logs/export')) {
+    const actor = resolveMockActor(req);
+    if (!['ADMIN', 'STAFF'].includes(String(actor.role || '').toUpperCase())) {
+      return sendError(res, 403, 'Chỉ ADMIN/STAFF được xuất audit logs');
+    }
+    const lines = ['id,createdAt,actorType,action,targetType,sourceService'].concat(
+      mockAuditLogs.map(x => `${x.id},${x.createdAt},${x.actorType},${x.action},${x.targetType},${x.sourceService || ''}`)
+    );
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
+    return res.end('\uFEFF' + lines.join('\n'));
+  }
+
+  // Audit logs search
+  if (method === 'GET' && (pathname === '/api/v1/admin/audit-logs' || pathname === '/logs')) {
+    const actor = resolveMockActor(req);
+    if (!['ADMIN', 'STAFF'].includes(String(actor.role || '').toUpperCase())) {
+      return sendError(res, 403, 'Chỉ ADMIN/STAFF được xem nhật ký kiểm toán');
+    }
+    let filtered = mockAuditLogs;
+    if (query.action) {
+      const qAction = String(query.action).toLowerCase();
+      filtered = filtered.filter(x => String(x.action || '').toLowerCase().includes(qAction));
+    }
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'Lấy nhật ký kiểm toán thành công',
+      data: { items: filtered, page: 0, size: 20, totalElements: filtered.length, totalPages: 1 }
+    });
+  }
+
+  // Evidence disputes (/api/v1/evidence-disputes/** -> /reports/**)
+  if (method === 'POST' && (pathname === '/api/v1/evidence-disputes' || pathname === '/reports')) {
+    const actor = resolveMockActor(req);
+    if (!actor.id) return sendError(res, 401, 'Yêu cầu xác thực tài khoản');
+    const body = await parseBody(req);
+    const created = {
+      id: 'rep-' + Date.now(),
+      evidenceId: body.evidenceId || '00000000-0000-4000-8000-000000000001',
+      userId: actor.id,
+      reporterId: actor.id,
+      targetType: body.targetType || 'SKILL_EVIDENCE',
+      targetLabel: body.targetLabel || 'Kỹ năng',
+      reason: body.reason || '',
+      status: 'OPEN',
+      createdAt: new Date().toISOString()
+    };
+    mockEvidenceDisputes.unshift(created);
+    return sendJson(res, 201, { success: true, statusCode: 201, message: 'Gửi báo sai bằng chứng thành công', data: created });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/evidence-disputes/me' || pathname === '/reports/me')) {
+    const actor = resolveMockActor(req);
+    if (!actor.id) return sendError(res, 401, 'Yêu cầu xác thực tài khoản');
+    const mine = mockEvidenceDisputes.filter(r => r.reporterId === actor.id || r.userId === actor.id);
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: { items: mine, page: 0, size: 20, totalElements: mine.length } });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/evidence-disputes/mentors' || pathname === '/reports/mentors')) {
+    const mentors = users.filter(u => u.role === 'MENTOR').map(publicUser);
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: mentors });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/evidence-disputes/mentor' || pathname === '/reports/mentor')) {
+    const actor = resolveMockActor(req);
+    const items = mockEvidenceDisputes.filter(r => r.assignedMentorId === actor.id || r.status === 'FORWARDED_TO_MENTOR');
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: { items, page: 0, size: 20, totalElements: items.length } });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/evidence-disputes' || pathname === '/reports')) {
+    const actor = resolveMockActor(req);
+    if (!['ADMIN', 'STAFF'].includes(String(actor.role || '').toUpperCase())) {
+      return sendError(res, 403, 'Chỉ ADMIN/STAFF được xem danh sách báo sai');
+    }
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'OK',
+      data: { items: mockEvidenceDisputes, page: 0, size: 20, totalElements: mockEvidenceDisputes.length }
+    });
+  }
+  const disputeActionMatch = pathname.match(/^\/(?:api\/v1\/evidence-disputes|reports)\/([^\/]+)\/(resolve|reject|forward-mentor|mentor-resolve|mentor-reject)$/);
+  if (method === 'POST' && disputeActionMatch) {
+    const rep = mockEvidenceDisputes.find(r => r.id === disputeActionMatch[1]);
+    if (!rep) return sendError(res, 404, 'Không tìm thấy báo cáo bằng chứng');
+    const body = await parseBody(req);
+    const action = disputeActionMatch[2];
+    if (action === 'forward-mentor') {
+      rep.status = 'FORWARDED_TO_MENTOR';
+      rep.assignedMentorId = body.mentorId || '6d92183c-1eff-4ce5-9896-de3d1b9b364c';
+    } else if (action.includes('resolve')) {
+      rep.status = 'RESOLVED';
+      rep.resolutionNote = body.reason || 'Đã xử lý';
+    } else {
+      rep.status = 'REJECTED';
+      rep.resolutionNote = body.reason || 'Từ chối';
+    }
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'Cập nhật báo sai thành công', data: rep });
+  }
+
+  // Violation overrides (/api/v1/admin/overrides/** -> /violations/**)
+  if (method === 'POST' && (pathname === '/api/v1/admin/overrides' || pathname === '/violations')) {
+    const actor = resolveMockActor(req);
+    if (!actor.id) return sendError(res, 401, 'Yêu cầu xác thực tài khoản');
+    const body = await parseBody(req);
+    const created = {
+      id: 'viol-' + Date.now(),
+      targetType: body.targetType || 'JOB_POSTING',
+      targetId: body.targetId || '00000000-0000-4000-8000-000000000001',
+      targetLabel: body.targetLabel || 'Báo cáo vi phạm',
+      reporterId: actor.id,
+      category: body.category || 'MISLEADING_INFO',
+      reason: body.reason || '',
+      status: 'OPEN',
+      createdAt: new Date().toISOString()
+    };
+    mockViolationReports.unshift(created);
+    return sendJson(res, 201, { success: true, statusCode: 201, message: 'Gửi báo cáo vi phạm thành công', data: created });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/admin/overrides' || pathname === '/violations')) {
+    const actor = resolveMockActor(req);
+    if (!['ADMIN', 'STAFF'].includes(String(actor.role || '').toUpperCase())) {
+      return sendError(res, 403, 'Chỉ ADMIN/STAFF được xem danh sách vi phạm');
+    }
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'OK',
+      data: { items: mockViolationReports, page: 0, size: 20, totalElements: mockViolationReports.length }
+    });
+  }
+  const violationActionMatch = pathname.match(/^\/(?:api\/v1\/admin\/overrides|violations)\/([^\/]+)\/(resolve|dismiss)$/);
+  if (method === 'POST' && violationActionMatch) {
+    const viol = mockViolationReports.find(v => v.id === violationActionMatch[1]);
+    if (!viol) return sendError(res, 404, 'Không tìm thấy báo cáo vi phạm');
+    const body = await parseBody(req);
+    viol.status = violationActionMatch[2] === 'resolve' ? 'RESOLVED' : 'DISMISSED';
+    viol.resolutionNote = body.reason || '';
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'Xử lý vi phạm thành công', data: viol });
+  }
+
+  // Intern complaints (evidence-service)
+  if (method === 'POST' && pathname === '/api/v1/hr/intern-complaints') {
+    const actor = resolveMockActor(req);
+    const body = await parseBody(req);
+    const created = {
+      id: 'ic-' + Date.now(),
+      jobId: body.jobId || null,
+      violatingUserId: body.violatingUserId || null,
+      hrUserId: actor.id,
+      violationType: body.violationType || 'POLICY_VIOLATION',
+      title: body.title || 'Khiếu nại thực tập',
+      description: body.description || '',
+      status: 'PENDING_STAFF_REVIEW',
+      createdAt: new Date().toISOString()
+    };
+    mockInternComplaints.unshift(created);
+    return sendJson(res, 201, { success: true, statusCode: 201, message: 'OK', data: created });
+  }
+  if (method === 'GET' && ['/api/v1/hr/intern-complaints', '/api/v1/staff/intern-complaints', '/api/v1/mentor/intern-complaints'].includes(pathname)) {
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: mockInternComplaints });
+  }
+
+  // Assessment-service sub-resources: badges, competency, skill-comparison
+  const profileBadgesMatch = pathname.match(/^\/(?:api\/v1\/)?profiles\/(me|[^\/]+)\/badges$/);
+  if (method === 'GET' && profileBadgesMatch) {
+    const requester = resolveMockActor(req);
+    const targetId = profileBadgesMatch[1] === 'me' ? requester.id : profileBadgesMatch[1];
+    const cand = candidates.find(c => c.userId === targetId) || candidates[0];
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: cand?.badges || [] });
+  }
+  const profileCompetencyMatch = pathname.match(/^\/(?:api\/v1\/)?profiles\/(me|[^\/]+)\/competency$/);
+  if (method === 'GET' && profileCompetencyMatch) {
+    const requester = resolveMockActor(req);
+    const targetId = profileCompetencyMatch[1] === 'me' ? requester.id : profileCompetencyMatch[1];
+    const cand = candidates.find(c => c.userId === targetId) || candidates[0];
+    const skills = cand?.skills || [];
+    const avg = skills.length
+      ? Math.round(skills.reduce((sum, s) => sum + Number(s.verifiedScore ?? s.score ?? 75), 0) / skills.length)
+      : 0;
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'OK',
+      data: {
+        userId: cand?.userId || targetId,
+        overallScore: avg,
+        level: avg >= 85 ? 'Nâng cao' : avg >= 70 ? 'Vững' : 'Khá',
+        verifiedSkillCount: skills.length
+      }
+    });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/me/skill-comparison' || pathname === '/me/skill-comparison')) {
+    const requester = resolveMockActor(req);
+    const cand = candidates.find(c => c.userId === requester.id) || candidates[0];
+    const comparison = (cand?.skills || []).map(s => ({
+      skillId: s.skillId,
+      skillCode: s.skillCode || s.code,
+      skillName: s.name || s.skillName,
+      verifiedScore: s.verifiedScore ?? s.score ?? null,
+      selfScore: s.selfScore ?? null
+    }));
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: comparison });
   }
 
   // Health check endpoint

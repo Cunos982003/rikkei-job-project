@@ -8,6 +8,7 @@ import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AuthHrClient;
 import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.integration.PmBatchClient;
+import com.example.recruitment_service.integration.RecruitmentAuditClient;
 import com.example.recruitment_service.integration.UserClient;
 import com.example.recruitment_service.repository.InternshipBatchRepository;
 import com.example.recruitment_service.repository.InternshipPlacementRepository;
@@ -52,6 +53,7 @@ public class InternshipPlacementService {
     private CandidateInternshipEligibilityService eligibilityService;
     private NotificationClient notificationClient;
     private AuthHrClient authHrClient;
+    private RecruitmentAuditClient recruitmentAuditClient;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setEligibilityService(CandidateInternshipEligibilityService eligibilityService) {
@@ -66,6 +68,11 @@ public class InternshipPlacementService {
     @Autowired(required = false)
     public void setAuthHrClient(AuthHrClient authHrClient) {
         this.authHrClient = authHrClient;
+    }
+
+    @Autowired(required = false)
+    public void setRecruitmentAuditClient(RecruitmentAuditClient recruitmentAuditClient) {
+        this.recruitmentAuditClient = recruitmentAuditClient;
     }
 
     @Autowired(required = false)
@@ -265,6 +272,17 @@ public class InternshipPlacementService {
                 ? recruitmentRepository.findById(saved.getApplicationId()).orElse(null)
                 : null;
         notifyPlacementLifecycle(saved, recruitment, "CANCELLED");
+        if (recruitmentAuditClient != null) {
+            recruitmentAuditClient.recordEvent(
+                    "STAFF",
+                    actorId,
+                    "STAFF_CANCEL_INTERNSHIP_PLACEMENT",
+                    "INTERNSHIP_PLACEMENT",
+                    saved.getId(),
+                    Map.of("batchId", String.valueOf(saved.getBatchId()),
+                            "userId", String.valueOf(saved.getUserId()),
+                            "summary", "Hủy ghép thực tập IOC đợt " + saved.getBatchId()));
+        }
         return PlacementResponse.from(saved, null);
     }
 
@@ -286,6 +304,17 @@ public class InternshipPlacementService {
                 ? recruitmentRepository.findById(saved.getApplicationId()).orElse(null)
                 : null;
         notifyPlacementLifecycle(saved, recruitment, "COMPLETED");
+        if (recruitmentAuditClient != null) {
+            recruitmentAuditClient.recordEvent(
+                    "STAFF",
+                    actorId,
+                    "STAFF_COMPLETE_INTERNSHIP_PLACEMENT",
+                    "INTERNSHIP_PLACEMENT",
+                    saved.getId(),
+                    Map.of("batchId", String.valueOf(saved.getBatchId()),
+                            "userId", String.valueOf(saved.getUserId()),
+                            "summary", "Hoàn thành thực tập IOC đợt " + saved.getBatchId()));
+        }
         return PlacementResponse.from(saved, null);
     }
 

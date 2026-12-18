@@ -149,9 +149,15 @@ public class AssessmentServiceClient {
         }
     }
 
+    public record BatchAssessmentResult(Map<UUID, UserAssessmentSummary> summaries, boolean degraded) {}
+
     public Map<UUID, UserAssessmentSummary> getBatchUserAssessments(Collection<UUID> userIds) {
+        return getBatchUserAssessmentsWithStatus(userIds).summaries();
+    }
+
+    public BatchAssessmentResult getBatchUserAssessmentsWithStatus(Collection<UUID> userIds) {
         if (userIds == null || userIds.isEmpty()) {
-            return Map.of();
+            return new BatchAssessmentResult(Map.of(), false);
         }
         try {
             ApiResponse<Map<UUID, UserAssessmentSummary>> res = withInternalToken(
@@ -160,10 +166,10 @@ public class AssessmentServiceClient {
                             .contentType(MediaType.APPLICATION_JSON)
                             .body(userIds)
             ).retrieve().body(new ParameterizedTypeReference<>() {});
-            return res != null && res.data() != null ? res.data() : Map.of();
+            return new BatchAssessmentResult(res != null && res.data() != null ? res.data() : Map.of(), false);
         } catch (Exception ex) {
-            log.warn("Failed to batch fetch user assessments from assessment-service: {}", ex.getMessage());
-            return Map.of();
+            log.error("Failed to batch fetch user assessments from assessment-service (degraded fallback): {}", ex.getMessage());
+            return new BatchAssessmentResult(Map.of(), true);
         }
     }
 

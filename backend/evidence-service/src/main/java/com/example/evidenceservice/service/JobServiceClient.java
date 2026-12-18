@@ -92,7 +92,7 @@ public class JobServiceClient {
 
     public JobServiceClient(
             @Value("${app.job.base-url:${JOB_SERVICE_URL:http://localhost:8085}}") String jobBaseUrl,
-            @Value("${app.internal-service-token:${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}}") String serviceToken
+            @Value("${app.internal.service-token:${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}}") String serviceToken
     ) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);

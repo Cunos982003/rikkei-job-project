@@ -22,19 +22,29 @@ import org.springframework.web.client.RestClient;
 public class CandidateContextService {
 
     private final RestClient profileClient;
+    private final RestClient assessmentClient;
     private final String internalServiceToken;
 
     public CandidateContextService(String profileServiceUrl) {
-        this(profileServiceUrl, "");
+        this(profileServiceUrl, "http://localhost:8084", "");
+    }
+
+    public CandidateContextService(String profileServiceUrl, String internalServiceToken) {
+        this(profileServiceUrl, "http://localhost:8084", internalServiceToken);
     }
 
     @Autowired
     public CandidateContextService(
             @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
+            @Value("${app.integrations.assessment-service-url:http://localhost:8084}") String assessmentServiceUrl,
             @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.profileClient = RestClient.builder()
                 .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .baseUrl(profileServiceUrl)
+                .build();
+        this.assessmentClient = RestClient.builder()
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(assessmentServiceUrl)
                 .build();
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
@@ -101,9 +111,8 @@ public class CandidateContextService {
         }
 
         try {
-            RestClient.RequestHeadersSpec<?> skillsSpec = profileClient.get()
-                    .uri("/api/v1/profiles/me/skills")
-                    .header("X-User-Id", userId.toString());
+            RestClient.RequestHeadersSpec<?> skillsSpec = assessmentClient.get()
+                    .uri("/api/v1/profiles/internal/{userId}/skills", userId);
             if (!internalServiceToken.isBlank()) {
                 skillsSpec = skillsSpec.header("X-Internal-Service-Token", internalServiceToken);
             }

@@ -3,6 +3,7 @@ package com.example.auditservice.client;
 import com.example.auditservice.common.ApiResponse;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
@@ -10,14 +11,24 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Component
 public class AuthUserClient {
 
-    private final RestClient restClient;
+    private static final long CACHE_TTL_MS = Duration.ofMinutes(5).toMillis();
+    private static final int MAX_CACHE_ENTRIES = 500;
 
+    private record CachedUser(AuthUserSummary summary, long expiresAtMillis) {}
+
+    private final RestClient restClient;
+    private final Map<UUID, CachedUser> cache = new ConcurrentHashMap<>();
+
+    @Autowired
     public AuthUserClient(@Value("${app.auth.base-url:${AUTH_SERVICE_URL:http://localhost:8081}}") String authBaseUrl) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(1500);
@@ -29,6 +40,10 @@ public class AuthUserClient {
                 .build();
     }
 
+    AuthUserClient(RestClient restClient) {
+        this.restClient = restClient;
+    }
+
     public AuthUserSummary getUserById(UUID userId, String internalServiceToken, String authorizationHeader) {
         if (userId == null) {
             return null;
@@ -37,6 +52,15 @@ public class AuthUserClient {
         String trimmedAuth = authorizationHeader != null ? authorizationHeader.trim() : "";
         if (trimmedToken.isEmpty() && trimmedAuth.isEmpty()) {
             return null;
+        }
+
+        long now = System.currentTimeMillis();
+        CachedUser cached = cache.get(userId);
+        if (cached != null) {
+            if (cached.expiresAtMillis() > now) {
+                return cached.summary();
+            }
+            cache.remove(userId, cached);
         }
 
         RestClient.RequestHeadersSpec<?> request = restClient.get()
@@ -53,7 +77,14 @@ public class AuthUserClient {
         ApiResponse<AuthUserSummary> response = request
                 .retrieve()
                 .body(new ParameterizedTypeReference<>() {});
-        return response != null ? response.data() : null;
+        AuthUserSummary summary = response != null ? response.data() : null;
+        if (summary != null) {
+            if (cache.size() >= MAX_CACHE_ENTRIES) {
+                cache.clear();
+            }
+            cache.put(userId, new CachedUser(summary, now + CACHE_TTL_MS));
+        }
+        return summary;
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

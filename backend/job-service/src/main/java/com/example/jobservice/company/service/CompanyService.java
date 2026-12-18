@@ -3,6 +3,7 @@ package com.example.jobservice.company.service;
 import com.example.jobservice.auth.client.AuthClient;
 import com.example.jobservice.auth.client.AuthHrAccount;
 import com.example.jobservice.common.PageResult;
+import com.example.jobservice.common.audit.JobAuditClient;
 import com.example.jobservice.common.exception.BadGatewayException;
 import com.example.jobservice.common.exception.BadRequestException;
 import com.example.jobservice.common.exception.ConflictException;
@@ -68,10 +69,16 @@ public class CompanyService {
     private final CompanyActionRepository companyActionRepository;
     private final JobRepository jobRepository;
     private NotificationClient notificationClient;
+    private JobAuditClient jobAuditClient;
 
     @Autowired(required = false)
     public void setNotificationClient(NotificationClient notificationClient) {
         this.notificationClient = notificationClient;
+    }
+
+    @Autowired(required = false)
+    public void setJobAuditClient(JobAuditClient jobAuditClient) {
+        this.jobAuditClient = jobAuditClient;
     }
 
     @Autowired
@@ -285,11 +292,15 @@ public class CompanyService {
         }
 
         AuthHrAccount account = authClient.lockHrAccount(hrId, reason.trim());
+        emitAudit("STAFF", null, "STAFF_LOCK_HR_ACCOUNT", "HR_ACCOUNT", hrId,
+                Map.of("reason", reason.trim(), "summary", "Khóa tài khoản HR"));
         return StaffHrAccountResponse.fromAuthHrAccount(account);
     }
 
     public StaffHrAccountResponse unlockHrAccount(UUID hrId) {
         AuthHrAccount account = authClient.unlockHrAccount(hrId);
+        emitAudit("STAFF", null, "STAFF_UNLOCK_HR_ACCOUNT", "HR_ACCOUNT", hrId,
+                Map.of("summary", "Mở khóa tài khoản HR"));
         return StaffHrAccountResponse.fromAuthHrAccount(account);
     }
 
@@ -358,6 +369,10 @@ public class CompanyService {
             companyActionRepository.save(action);
         }
 
+        emitAudit("STAFF", staff != null ? staff.getId() : null, "STAFF_LOCK_COMPANY", "COMPANY", companyId,
+                Map.of("companyName", saved.getName(), "reason", reason.trim(),
+                        "summary", "Khóa doanh nghiệp: " + saved.getName()));
+
         return CompanyResponse.fromEntity(saved);
     }
 
@@ -403,7 +418,17 @@ public class CompanyService {
             companyActionRepository.save(action);
         }
 
+        emitAudit("STAFF", staff != null ? staff.getId() : null, "STAFF_UNLOCK_COMPANY", "COMPANY", companyId,
+                Map.of("companyName", saved.getName(),
+                        "summary", "Mở khóa doanh nghiệp: " + saved.getName()));
+
         return CompanyResponse.fromEntity(saved);
+    }
+
+    private void emitAudit(String actorType, UUID actorId, String action, String targetType, UUID targetId, Map<String, Object> detail) {
+        if (jobAuditClient != null) {
+            jobAuditClient.recordEvent(actorType, actorId, action, targetType, targetId, detail);
+        }
     }
 
     @Transactional(readOnly = true)
