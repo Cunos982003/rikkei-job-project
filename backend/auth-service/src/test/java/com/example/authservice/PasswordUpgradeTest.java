@@ -83,25 +83,43 @@ class PasswordUpgradeTest {
     }
 
     @Test
-    @DisplayName("Task 8: JwtTokenProvider fails fast in prod profile when default/weak secret is configured")
-    void jwtTokenProvider_failsFastInProdWithDefaultOrWeakSecret() {
+    @DisplayName("Task 8: JwtTokenProvider rejects blank secret in prod, warns by default for legacy shared secret, and fails fast when enforceStrongSecret=true")
+    void jwtTokenProvider_prodSecretGuardBehavior() {
         MockEnvironment prodEnv = new MockEnvironment();
         prodEnv.setActiveProfiles("prod");
 
-        assertThatThrownBy(() -> new JwtTokenProvider(
-                "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970",
-                28800L,
-                prodEnv))
+        // Blank secret always fails fast in prod
+        assertThatThrownBy(() -> new JwtTokenProvider("   ", 28800L, prodEnv, false))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("JWT_SECRET");
 
-        assertThatThrownBy(() -> new JwtTokenProvider("short-secret", 28800L, prodEnv))
+        // With enforceStrongSecret=true, default or short secret fails fast
+        assertThatThrownBy(() -> new JwtTokenProvider(
+                "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970",
+                28800L,
+                prodEnv,
+                true))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JWT_SECRET");
+
+        assertThatThrownBy(() -> new JwtTokenProvider("short-secret", 28800L, prodEnv, true))
                 .isInstanceOf(IllegalStateException.class);
 
+        // With enforceStrongSecret=false (default during rolling deploy before rotating all 9 services),
+        // default secret logs CRITICAL warning without crashing container startup
+        JwtTokenProvider rollingCompat = new JwtTokenProvider(
+                "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970",
+                28800L,
+                prodEnv,
+                false);
+        assertThat(rollingCompat.getExpirationSeconds()).isEqualTo(28800L);
+
+        // Strong >=32-byte secret always passes even with enforceStrongSecret=true
         JwtTokenProvider validProd = new JwtTokenProvider(
                 "ProdSuperStrongSecretKeyMaterial2026_9876543210ABCDEF",
                 28800L,
-                prodEnv);
+                prodEnv,
+                true);
         assertThat(validProd.getExpirationSeconds()).isEqualTo(28800L);
     }
 }
