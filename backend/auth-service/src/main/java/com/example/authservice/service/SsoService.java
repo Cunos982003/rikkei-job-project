@@ -6,16 +6,21 @@ import com.example.authservice.dto.AuthResponse;
 import com.example.authservice.dto.UserDto;
 import com.example.authservice.entity.UsedSsoTicket;
 import com.example.authservice.entity.User;
+import com.example.authservice.entity.UserRole;
+import com.example.authservice.entity.UserStatus;
 import com.example.authservice.exception.ErrorCode;
 import com.example.authservice.exception.SsoException;
 import com.example.authservice.repository.UsedSsoTicketRepository;
 import com.example.authservice.repository.UserRepository;
 import com.example.authservice.security.JwtTokenProvider;
 import com.example.authservice.security.RoleMapper;
+import com.example.authservice.security.TokenRevocationService;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,10 +37,22 @@ public class SsoService {
     private final RoleMapper roleMapper;
     private final JwtTokenProvider jwtTokenProvider;
     private LoginHistoryService loginHistoryService;
+    private SsoTicketConsumptionService ssoTicketConsumptionService;
+    private TokenRevocationService tokenRevocationService;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     public void setLoginHistoryService(LoginHistoryService loginHistoryService) {
         this.loginHistoryService = loginHistoryService;
+    }
+
+    @Autowired(required = false)
+    public void setSsoTicketConsumptionService(SsoTicketConsumptionService ssoTicketConsumptionService) {
+        this.ssoTicketConsumptionService = ssoTicketConsumptionService;
+    }
+
+    @Autowired(required = false)
+    public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     public SsoService(
@@ -92,12 +109,16 @@ public class SsoService {
 
         String role = roleMapper.mapAndValidateLmsRole(lmsResponse.role());
 
-        try {
-            usedSsoTicketRepository.saveAndFlush(new UsedSsoTicket(ticket, now));
-        } catch (DataIntegrityViolationException ex) {
-            log.warn("Security audit: SSO ticket replay prevented in concurrent request. traceId={}",
-                    org.slf4j.MDC.get("traceId"));
-            throw new SsoException(ErrorCode.TICKET_ALREADY_USED, "SSO ticket has already been used");
+        if (ssoTicketConsumptionService != null) {
+            ssoTicketConsumptionService.consumeTicket(ticket, now);
+        } else {
+            try {
+                usedSsoTicketRepository.saveAndFlush(new UsedSsoTicket(ticket, now));
+            } catch (DataIntegrityViolationException ex) {
+                log.warn("Security audit: SSO ticket replay prevented in concurrent request. traceId={}",
+                        org.slf4j.MDC.get("traceId"));
+                throw new SsoException(ErrorCode.TICKET_ALREADY_USED, "Vé SSO đã được sử dụng");
+            }
         }
 
         User user = findOrCreateUser(lmsResponse, role, now);
@@ -105,8 +126,11 @@ public class SsoService {
             org.slf4j.MDC.put("userId", user.getId().toString());
         }
         log.info("Security audit: SSO login successful. userId={}, role={}, traceId={}",
-                user.getId(), role, org.slf4j.MDC.get("traceId"));
-        String accessToken = jwtTokenProvider.generateToken(user);
+                user.getId(), user.getRole() != null ? user.getRole().withPrefix() : role, org.slf4j.MDC.get("traceId"));
+        Instant tokenIssuedAt = tokenRevocationService != null
+                ? tokenRevocationService.nextValidIssuedAt(user.getId())
+                : Instant.now();
+        String accessToken = jwtTokenProvider.generateToken(user, tokenIssuedAt);
 
         return new AuthResponse(
                 accessToken,
@@ -116,17 +140,22 @@ public class SsoService {
     }
 
     private User findOrCreateUser(LmsUserResponse lmsResponse, String role, Instant now) {
+        String normalizedEmail = lmsResponse.email().trim().toLowerCase(Locale.ROOT);
+        String trimmedFullName = lmsResponse.fullName().trim();
+
         return userRepository.findByLmsUserId(lmsResponse.lmsUserId())
                 .map(existingUser -> {
-                    if (existingUser.getStatus() == com.example.authservice.entity.UserStatus.LOCKED) {
+                    if (existingUser.getStatus() == UserStatus.LOCKED) {
                         if (loginHistoryService != null) {
-                            loginHistoryService.recordFailure(existingUser.getId(), existingUser.getEmail(), "Account is locked", null);
+                            loginHistoryService.recordFailure(existingUser.getId(), existingUser.getEmail(), "Tài khoản đã bị khoá", null);
                         }
-                        throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Account is locked");
+                        throw new SsoException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản đã bị khoá. Vui lòng liên hệ cán bộ để được mở khoá.");
                     }
-                    existingUser.setEmail(lmsResponse.email());
-                    existingUser.setFullName(lmsResponse.fullName());
-                    existingUser.setRole(role);
+                    existingUser.setEmail(normalizedEmail);
+                    existingUser.setFullName(trimmedFullName);
+                    if (!isProtectedLocalRole(existingUser.getRole())) {
+                        existingUser.setRole(role);
+                    }
                     existingUser.setUpdatedAt(now);
                     existingUser.setFailedLoginCount(0);
                     if (existingUser.getPasswordHash() == null || existingUser.getPasswordHash().isBlank()) {
@@ -134,21 +163,25 @@ public class SsoService {
                     }
                     return userRepository.save(existingUser);
                 })
-                .orElseGet(() -> userRepository.findByEmail(lmsResponse.email())
+                .orElseGet(() -> userRepository.findByEmailIgnoreCase(normalizedEmail)
                         .map(existingEmailUser -> {
-                            if (existingEmailUser.getStatus() == com.example.authservice.entity.UserStatus.LOCKED) {
+                            if (existingEmailUser.getStatus() == UserStatus.LOCKED) {
                                 if (loginHistoryService != null) {
-                                    loginHistoryService.recordFailure(existingEmailUser.getId(), existingEmailUser.getEmail(), "Account is locked", null);
+                                    loginHistoryService.recordFailure(existingEmailUser.getId(), existingEmailUser.getEmail(), "Tài khoản đã bị khoá", null);
                                 }
-                                throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Account is locked");
+                                throw new SsoException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản đã bị khoá. Vui lòng liên hệ cán bộ để được mở khoá.");
                             }
                             if (existingEmailUser.getPasswordHash() != null
                                     && !existingEmailUser.getPasswordHash().isBlank()) {
                                 throw new SsoException(ErrorCode.TICKET_INVALID,
-                                        "Email is already associated with a password-protected account");
+                                        "Email này đã được đăng ký cho tài khoản sử dụng mật khẩu riêng");
                             }
+                            existingEmailUser.setEmail(normalizedEmail);
                             existingEmailUser.setLmsUserId(lmsResponse.lmsUserId());
-                            existingEmailUser.setFullName(lmsResponse.fullName());
+                            existingEmailUser.setFullName(trimmedFullName);
+                            if (!isProtectedLocalRole(existingEmailUser.getRole())) {
+                                existingEmailUser.setRole(role);
+                            }
                             existingEmailUser.setUpdatedAt(now);
                             existingEmailUser.setFailedLoginCount(0);
                             existingEmailUser.setMustChangePassword(false);
@@ -157,17 +190,21 @@ public class SsoService {
                         .orElseGet(() -> {
                             User newUser = new User(
                                     lmsResponse.lmsUserId(),
-                                    lmsResponse.email(),
-                                    lmsResponse.fullName(),
+                                    normalizedEmail,
+                                    trimmedFullName,
                                     role,
                                     null,
                                     now,
                                     now);
-                            newUser.setStatus(com.example.authservice.entity.UserStatus.ACTIVE);
+                            newUser.setStatus(UserStatus.ACTIVE);
                             newUser.setMustChangePassword(false);
                             newUser.setFailedLoginCount(0);
                             newUser.setLockedUntil(null);
                             return userRepository.save(newUser);
                         }));
+    }
+
+    private static boolean isProtectedLocalRole(UserRole currentRole) {
+        return currentRole == UserRole.ADMIN || currentRole == UserRole.STAFF;
     }
 }

@@ -26,6 +26,7 @@ import com.example.authservice.dto.ChangeUserRoleRequest;
 import com.example.authservice.dto.CreateInternalUserRequest;
 import com.example.authservice.dto.LockUserRequest;
 import com.example.authservice.dto.LoginHistoryItemResponse;
+import com.example.authservice.dto.PageData;
 import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.service.UserAccountAdminService;
@@ -50,14 +51,14 @@ public class UserAccountAdminController {
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<Page<AdminUserResponse>>> listUsers(
+    public ResponseEntity<ApiResponse<PageData<AdminUserResponse>>> listUsers(
             @RequestParam(required = false) UserRole role,
             @RequestParam(required = false) UserStatus status,
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Page<AdminUserResponse> result = userAccountAdminService.listUsers(role, status, q, page, size);
-        return ResponseEntity.ok(ApiResponse.ok("Lấy danh sách tài khoản thành công", result));
+        return ResponseEntity.ok(ApiResponse.ok("Lấy danh sách tài khoản thành công", PageData.from(result)));
     }
 
     @GetMapping("/{id}/login-history")

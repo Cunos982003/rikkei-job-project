@@ -8,6 +8,7 @@ import { Modal } from "../common/Modal";
 import { Input } from "../common/Input";
 import { Button } from "../common/Button";
 import { authApi } from "../../api/endpoints/auth.api";
+import { queryClient } from "../../lib/queryClient";
 import { useAuthStore } from "../../store/useAuthStore";
 
 const firstTimePasswordSchema = z
@@ -31,7 +32,7 @@ interface ForceChangePasswordModalProps {
 }
 
 export function ForceChangePasswordModal({ isOpen }: ForceChangePasswordModalProps) {
-  const { updateUser } = useAuthStore();
+  const { updateUser, refreshTokenAndUser } = useAuthStore();
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -57,17 +58,23 @@ export function ForceChangePasswordModal({ isOpen }: ForceChangePasswordModalPro
   const onSubmit = async (values: FirstTimePasswordFormValues) => {
     setIsSubmitting(true);
     try {
-      await authApi.firstTimePassword(values.newPassword.trim());
-      updateUser({ mustChangePassword: false });
+      const res = await authApi.firstTimePassword(values.newPassword.trim());
+      if (res.data?.accessToken) {
+        refreshTokenAndUser(res.data.accessToken, res.data.user ?? { mustChangePassword: false });
+      } else {
+        updateUser({ mustChangePassword: false });
+      }
+      void queryClient.invalidateQueries();
       toast.success("Thiết lập mật khẩu mới thành công! Tài khoản của bạn đã được kích hoạt.");
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const err = error as { response?: { status?: number; data?: { message?: string; error?: string } }; message?: string };
       const serverMessage =
-        error?.response?.data?.message ||
-        error?.response?.data?.error ||
-        error?.message;
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message;
 
       let displayMessage = serverMessage;
-      if (serverMessage === "An unexpected internal error occurred" || error?.response?.status === 404) {
+      if (serverMessage === "An unexpected internal error occurred" || err?.response?.status === 404) {
         displayMessage = "Máy chủ backend auth-service chưa cập nhật endpoint mới. Vui lòng Restart lại AuthService trong IntelliJ và bấm thử lại.";
       } else if (!displayMessage) {
         displayMessage = "Không thể thiết lập mật khẩu. Vui lòng kiểm tra lại thông tin.";

@@ -12,7 +12,9 @@ import java.util.List;
 import javax.crypto.SecretKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -22,15 +24,31 @@ import org.springframework.stereotype.Component;
 public class JwtTokenProvider {
 
     private static final Logger log = LoggerFactory.getLogger(JwtTokenProvider.class);
+    static final String DEFAULT_DEV_SECRET = "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
 
     private final SecretKey key;
     private final long expirationSeconds;
 
+    public JwtTokenProvider(String secret, long expirationSeconds) {
+        this(secret, expirationSeconds, null);
+    }
+
+    @Autowired
     public JwtTokenProvider(
-        @Value("${app.jwt.secret:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}") String secret,
-        @Value("${app.jwt.expiration-seconds:86400}") long expirationSeconds
+        @Value("${app.jwt.secret:" + DEFAULT_DEV_SECRET + "}") String secret,
+        @Value("${app.jwt.expiration-seconds:28800}") long expirationSeconds,
+        Environment environment
     ) {
-        byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
+        String safeSecret = secret == null ? "" : secret.trim();
+        if (environment != null && environment.matchesProfiles("prod")) {
+            if (safeSecret.isBlank()
+                    || DEFAULT_DEV_SECRET.equals(safeSecret)
+                    || safeSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
+                throw new IllegalStateException(
+                        "JWT_SECRET không hợp lệ cho môi trường production (bắt buộc tối thiểu 32 byte và không được dùng giá trị mặc định).");
+            }
+        }
+        byte[] keyBytes = safeSecret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
             byte[] padded = new byte[32];
             System.arraycopy(keyBytes, 0, padded, 0, keyBytes.length);
@@ -41,8 +59,12 @@ public class JwtTokenProvider {
     }
 
     public String generateToken(User user) {
-        Instant now = Instant.now();
-        Instant expiry = now.plusSeconds(expirationSeconds);
+        return generateToken(user, Instant.now());
+    }
+
+    public String generateToken(User user, Instant issuedAtOverride) {
+        Instant iat = issuedAtOverride != null ? issuedAtOverride : Instant.now();
+        Instant expiry = iat.plusSeconds(expirationSeconds);
 
         String role = user.getRole() == null ? "ROLE_CANDIDATE" : user.getRole().withPrefix();
         return Jwts.builder()
@@ -54,7 +76,8 @@ public class JwtTokenProvider {
             .claim("fullName", user.getFullName())
             .claim("role", role)
             .claim("roles", List.of(role))
-            .issuedAt(Date.from(now))
+            .claim("mustChangePassword", user.isMustChangePassword())
+            .issuedAt(Date.from(iat))
             .expiration(Date.from(expiry))
             .signWith(key)
             .compact();

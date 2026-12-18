@@ -144,9 +144,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrityViolation(DataIntegrityViolationException ex, HttpServletRequest request) {
         log.error("Database constraint violation", ex);
-        recordAuthMetricIfApplicable(request, AuthReason.TICKET_ALREADY_USED);
+        String rootMsg = ex.getMostSpecificCause() != null && ex.getMostSpecificCause().getMessage() != null
+                ? ex.getMostSpecificCause().getMessage().toLowerCase(java.util.Locale.ROOT)
+                : "";
+        if (rootMsg.contains("used_sso_tickets") || rootMsg.contains("sso_ticket")) {
+            recordAuthMetricIfApplicable(request, AuthReason.TICKET_ALREADY_USED);
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiResponse.error(HttpStatus.CONFLICT, ErrorCode.TICKET_ALREADY_USED.getCode(), "Vé SSO đã được sử dụng"));
+        }
+        if (rootMsg.contains("email")) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiResponse.error(HttpStatus.CONFLICT, ErrorCode.EMAIL_ALREADY_EXISTS.getCode(), "Email đã tồn tại trong hệ thống"));
+        }
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(ApiResponse.error(HttpStatus.CONFLICT, ErrorCode.TICKET_ALREADY_USED.getCode(), "Dữ liệu đã tồn tại trong hệ thống hoặc vé đã được sử dụng"));
+                .body(ApiResponse.error(HttpStatus.CONFLICT, ErrorCode.CONFLICT.getCode(), "Dữ liệu bị trùng lặp hoặc xung đột ràng buộc hệ thống"));
     }
 
     @ExceptionHandler(ResponseStatusException.class)
@@ -180,8 +191,16 @@ public class GlobalExceptionHandler {
     }
 
     private String resolveVietnameseMessage(ErrorCode code, String rawMessage) {
-        if (rawMessage != null) {
-            if (rawMessage.contains("Tài khoản") || rawMessage.contains("khóa") || rawMessage.contains("khoá") || rawMessage.contains("hợp lệ")) {
+        if (rawMessage != null && !rawMessage.isBlank()) {
+            if (rawMessage.contains("Tài khoản")
+                    || rawMessage.contains("Mật khẩu")
+                    || rawMessage.contains("mật khẩu")
+                    || rawMessage.contains("Email")
+                    || rawMessage.contains("khóa")
+                    || rawMessage.contains("khoá")
+                    || rawMessage.contains("hợp lệ")
+                    || rawMessage.contains("phút")
+                    || rawMessage.contains("Vui lòng")) {
                 return rawMessage;
             }
         }
@@ -191,10 +210,10 @@ public class GlobalExceptionHandler {
             case TICKET_ALREADY_USED -> "Vé SSO đã được sử dụng";
             case INVALID_ROLE -> "Vai trò người dùng không hợp lệ hoặc chưa được cấp quyền";
             case INVALID_CREDENTIALS -> {
-                if (rawMessage != null && rawMessage.toLowerCase().contains("current password")) {
+                if (rawMessage != null && rawMessage.toLowerCase(java.util.Locale.ROOT).contains("current password")) {
                     yield "Mật khẩu hiện tại không chính xác";
                 }
-                if (rawMessage != null && rawMessage.toLowerCase().contains("at least 8")) {
+                if (rawMessage != null && rawMessage.toLowerCase(java.util.Locale.ROOT).contains("at least 8")) {
                     yield "Mật khẩu phải có độ dài tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số";
                 }
                 yield "Email hoặc mật khẩu không chính xác";
@@ -204,6 +223,8 @@ public class GlobalExceptionHandler {
             case RESET_TOKEN_EXPIRED -> "Mã đặt lại mật khẩu đã hết hạn (có hiệu lực trong 30 phút)";
             case RESET_TOKEN_ALREADY_USED -> "Mã đặt lại mật khẩu đã được sử dụng hoặc đã hết hạn";
             case MUST_CHANGE_PASSWORD -> "Bắt buộc phải đổi mật khẩu lần đầu trước khi tiếp tục truy cập";
+            case CONFLICT -> "Yêu cầu bị xung đột với trạng thái dữ liệu hiện tại";
+            case EMAIL_ALREADY_EXISTS -> "Email đã tồn tại trong hệ thống";
             case EXTERNAL_UNAVAILABLE -> "Hệ thống LMS tạm thời không khả dụng. Vui lòng thử lại sau";
             case MAIL_DELIVERY_FAILED -> "Không thể gửi email đặt lại mật khẩu. Vui lòng kiểm tra cấu hình SMTP hoặc thử lại sau";
             case LMS_ERROR -> "Hệ thống LMS phản hồi lỗi trong quá trình xác thực";

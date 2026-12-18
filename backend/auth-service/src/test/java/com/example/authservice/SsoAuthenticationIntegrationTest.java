@@ -191,6 +191,51 @@ class SsoAuthenticationIntegrationTest {
                         .setBody("{\"error\":\"GATEWAY_TIMEOUT\",\"message\":\"Gateway timeout from Mock LMS\"}");
                 }
 
+                if (body.contains("ticket-uppercase-email-14")) {
+                    return new MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("""
+                            {
+                              "lmsUserId": "lms-upper-1401",
+                              "email": "UpperCase14@RIKKEI.EDU.VN",
+                              "fullName": "Upper Case Student",
+                              "role": "MENTOR",
+                              "issuedAt": "%s"
+                            }
+                            """.formatted(Instant.now().toString()));
+                }
+
+                if (body.contains("ticket-locked-user-15")) {
+                    return new MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("""
+                            {
+                              "lmsUserId": "lms-locked-1501",
+                              "email": "locked15@rikkei.edu.vn",
+                              "fullName": "Locked User",
+                              "role": "CANDIDATE",
+                              "issuedAt": "%s"
+                            }
+                            """.formatted(Instant.now().toString()));
+                }
+
+                if (body.contains("ticket-admin-preserve-16")) {
+                    return new MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("""
+                            {
+                              "lmsUserId": "lms-admin-1601",
+                              "email": "admin16@rikkei.edu.vn",
+                              "fullName": "Local Admin",
+                              "role": "STAFF",
+                              "issuedAt": "%s"
+                            }
+                            """.formatted(Instant.now().toString()));
+                }
+
                 return new MockResponse().setResponseCode(404);
             }
         });
@@ -433,5 +478,75 @@ class SsoAuthenticationIntegrationTest {
                 .content(objectMapper.writeValueAsString(new SsoRequest(ticket))))
             .andExpect(status().isServiceUnavailable())
             .andExpect(jsonPath("$.code", is("EXTERNAL_UNAVAILABLE")));
+    }
+
+    @Test
+    @DisplayName("14. AUTH-04: Email viết hoa từ LMS khớp không phân biệt hoa/thường và đồng bộ role")
+    void ssoMatchesEmailCaseInsensitivelyAndSyncsRole() throws Exception {
+        User preExisting = new User(
+                null,
+                "uppercase14@rikkei.edu.vn",
+                "Old Name",
+                "ROLE_CANDIDATE",
+                Instant.now(),
+                Instant.now());
+        userRepository.save(preExisting);
+
+        mockMvc.perform(post("/api/v1/auth/sso")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new SsoRequest("ticket-uppercase-email-14"))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.user.email", is("uppercase14@rikkei.edu.vn")))
+            .andExpect(jsonPath("$.data.user.role", is("ROLE_MENTOR")));
+    }
+
+    @Test
+    @DisplayName("15. AUTH-04: Tài khoản bị khóa từ chối SSO nhưng vé single-use vẫn được tiêu thụ (REQUIRES_NEW)")
+    void ssoLockedUserStillConsumesTicket() throws Exception {
+        User locked = new User(
+                "lms-locked-1501",
+                "locked15@rikkei.edu.vn",
+                "Locked User",
+                "ROLE_CANDIDATE",
+                Instant.now(),
+                Instant.now());
+        locked.setStatus(com.example.authservice.entity.UserStatus.LOCKED);
+        userRepository.save(locked);
+
+        String ticket = "ticket-locked-user-15";
+        mockMvc.perform(post("/api/v1/auth/sso")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new SsoRequest(ticket))))
+            .andExpect(status().isLocked())
+            .andExpect(jsonPath("$.code", is("ACCOUNT_LOCKED")));
+
+        // Ticket must remain consumed in DB despite business rejection
+        assertThat(usedSsoTicketRepository.existsByTicket(ticket)).isTrue();
+
+        // Replay must return TICKET_ALREADY_USED
+        mockMvc.perform(post("/api/v1/auth/sso")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new SsoRequest(ticket))))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code", is("TICKET_ALREADY_USED")));
+    }
+
+    @Test
+    @DisplayName("16. AUTH-04: SSO không ghi đè vai trò ADMIN cục bộ khi LMS trả về STAFF")
+    void ssoPreservesLocalAdminRole() throws Exception {
+        User admin = new User(
+                "lms-admin-1601",
+                "admin16@rikkei.edu.vn",
+                "Local Admin",
+                "ROLE_ADMIN",
+                Instant.now(),
+                Instant.now());
+        userRepository.save(admin);
+
+        mockMvc.perform(post("/api/v1/auth/sso")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new SsoRequest("ticket-admin-preserve-16"))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.user.role", is("ROLE_ADMIN")));
     }
 }

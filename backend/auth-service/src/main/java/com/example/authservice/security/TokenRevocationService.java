@@ -1,0 +1,191 @@
+package com.example.authservice.security;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Date;
+import java.util.List;
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.stereotype.Service;
+
+/**
+ * Shared Redis-backed JWT revocation service used across auth-service flows
+ * (password change/reset, role change, user lock/unlock, and JWT filter validation).
+ * Fail-safe when Redis is absent or temporarily unreachable (30s cooldown on read errors).
+ */
+@Service
+public class TokenRevocationService {
+
+    private static final Logger log = LoggerFactory.getLogger(TokenRevocationService.class);
+    public static final String REVOKED_USER_KEY_PREFIX = "auth:revoked-user:";
+    public static final String REVOKED_BEFORE_KEY_PREFIX = "auth:revoked-before:";
+    private static final long REDIS_FAILURE_COOLDOWN_MS = 30_000L;
+
+    private final ObjectProvider<StringRedisTemplate> redisProvider;
+    private final long jwtExpirationSeconds;
+    private volatile long redisReadSkipUntilMs = 0L;
+
+    @Autowired
+    public TokenRevocationService(
+            ObjectProvider<StringRedisTemplate> redisProvider,
+            @Value("${app.jwt.expiration-seconds:28800}") long jwtExpirationSeconds) {
+        this.redisProvider = redisProvider;
+        this.jwtExpirationSeconds = Math.max(60L, jwtExpirationSeconds);
+    }
+
+    public long markRevokedBeforeNow(UUID userId) {
+        long nowSec = Instant.now().getEpochSecond();
+        if (userId == null) {
+            return nowSec;
+        }
+        StringRedisTemplate redis = getRedis();
+        if (redis == null) {
+            return nowSec;
+        }
+        try {
+            ValueOperations<String, String> ops = redis.opsForValue();
+            if (ops != null) {
+                ops.set(
+                        REVOKED_BEFORE_KEY_PREFIX + userId,
+                        String.valueOf(nowSec),
+                        Duration.ofSeconds(jwtExpirationSeconds));
+            }
+        } catch (Exception ex) {
+            log.warn("Could not write auth:revoked-before key to Redis for userId={}: {}", userId, ex.getMessage());
+        }
+        return nowSec;
+    }
+
+    public void markUserRevoked(UUID userId) {
+        if (userId == null) {
+            return;
+        }
+        StringRedisTemplate redis = getRedis();
+        if (redis == null) {
+            return;
+        }
+        try {
+            ValueOperations<String, String> ops = redis.opsForValue();
+            if (ops != null) {
+                ops.set(
+                        REVOKED_USER_KEY_PREFIX + userId,
+                        "1",
+                        Duration.ofSeconds(jwtExpirationSeconds));
+            }
+        } catch (Exception ex) {
+            log.warn("Could not write auth:revoked-user key to Redis for userId={}: {}", userId, ex.getMessage());
+        }
+    }
+
+    public void clearUserRevoked(UUID userId) {
+        if (userId == null) {
+            return;
+        }
+        StringRedisTemplate redis = getRedis();
+        if (redis == null) {
+            return;
+        }
+        try {
+            redis.delete(REVOKED_USER_KEY_PREFIX + userId);
+        } catch (Exception ex) {
+            log.warn("Could not delete auth:revoked-user key from Redis for userId={}: {}", userId, ex.getMessage());
+        }
+    }
+
+    /**
+     * Computes a safe JWT iat timestamp that avoids same-second self-revocation
+     * when a user logs in right after a password reset or role change.
+     */
+    public Instant nextValidIssuedAt(UUID userId) {
+        long nowSec = Instant.now().getEpochSecond();
+        if (userId == null) {
+            return Instant.ofEpochSecond(nowSec);
+        }
+        StringRedisTemplate redis = getRedis();
+        if (redis == null || System.currentTimeMillis() < redisReadSkipUntilMs) {
+            return Instant.ofEpochSecond(nowSec);
+        }
+        try {
+            ValueOperations<String, String> ops = redis.opsForValue();
+            if (ops == null) {
+                return Instant.ofEpochSecond(nowSec);
+            }
+            String raw = ops.get(REVOKED_BEFORE_KEY_PREFIX + userId);
+            if (raw != null && !raw.isBlank()) {
+                try {
+                    long revokedBeforeSec = Long.parseLong(raw.trim());
+                    if (revokedBeforeSec >= nowSec) {
+                        return Instant.ofEpochSecond(revokedBeforeSec + 1L);
+                    }
+                } catch (NumberFormatException ex) {
+                    log.warn("Malformed auth:revoked-before value for userId={}: '{}'", userId, raw);
+                }
+            }
+        } catch (Exception ex) {
+            redisReadSkipUntilMs = System.currentTimeMillis() + REDIS_FAILURE_COOLDOWN_MS;
+            log.warn("Redis read failed while computing nextValidIssuedAt for userId={}: {}", userId, ex.getMessage());
+        }
+        return Instant.ofEpochSecond(nowSec);
+    }
+
+    /**
+     * Returns a Vietnamese revocation reason if the token is revoked, or null if valid.
+     */
+    public String checkTokenRevocation(UUID userId, Date issuedAt) {
+        if (userId == null) {
+            return null;
+        }
+        StringRedisTemplate redis = getRedis();
+        if (redis == null) {
+            return null;
+        }
+        long nowMs = System.currentTimeMillis();
+        if (nowMs < redisReadSkipUntilMs) {
+            return null;
+        }
+        try {
+            ValueOperations<String, String> ops = redis.opsForValue();
+            if (ops == null) {
+                return null;
+            }
+            String userKey = REVOKED_USER_KEY_PREFIX + userId;
+            String beforeKey = REVOKED_BEFORE_KEY_PREFIX + userId;
+            List<String> values = ops.multiGet(List.of(userKey, beforeKey));
+            String locked = (values != null && !values.isEmpty()) ? values.get(0) : null;
+            String revokedBeforeRaw = (values != null && values.size() > 1) ? values.get(1) : null;
+            if (values == null) {
+                locked = ops.get(userKey);
+                revokedBeforeRaw = ops.get(beforeKey);
+            }
+            if (locked != null && !locked.isBlank()) {
+                return "Tài khoản đã bị khóa";
+            }
+            if (revokedBeforeRaw != null && !revokedBeforeRaw.isBlank()) {
+                try {
+                    long revokedBeforeSec = Long.parseLong(revokedBeforeRaw.trim());
+                    long iatSec = issuedAt != null ? issuedAt.toInstant().getEpochSecond() : 0L;
+                    if (iatSec <= revokedBeforeSec) {
+                        return "Phiên đăng nhập đã hết hiệu lực, vui lòng đăng nhập lại";
+                    }
+                } catch (NumberFormatException ex) {
+                    log.warn("Malformed auth:revoked-before value for userId={}: '{}'", userId, revokedBeforeRaw);
+                }
+            }
+        } catch (Exception ex) {
+            redisReadSkipUntilMs = nowMs + REDIS_FAILURE_COOLDOWN_MS;
+            log.warn("Redis revocation check skipped for userId={} (cooldown 30s): {}", userId, ex.getMessage());
+        }
+        return null;
+    }
+
+    private StringRedisTemplate getRedis() {
+        return redisProvider != null ? redisProvider.getIfAvailable() : null;
+    }
+}

@@ -90,18 +90,18 @@ export const authApi = {
   },
 
   /**
-   * Đổi mật khẩu
+   * Đổi mật khẩu (backend trả về JWT mới và thu hồi các token cũ)
    */
-  changePassword(currentPassword: string, newPassword: string): Promise<ApiResponse<null>> {
-    return api.post<null>("/auth/change-password", { currentPassword, newPassword });
+  changePassword(currentPassword: string, newPassword: string): Promise<ApiResponse<AuthResponseData | null>> {
+    return api.post<AuthResponseData | null>("/auth/change-password", { currentPassword, newPassword });
   },
 
   /**
    * Đặt mật khẩu lần đầu (kích hoạt tài khoản khi mustChangePassword = true)
-   * Không yêu cầu nhập lại mật khẩu tạm thời vừa đăng nhập
+   * Không yêu cầu nhập lại mật khẩu tạm thời vừa đăng nhập; backend trả về JWT mới với mustChangePassword = false
    */
-  firstTimePassword(newPassword: string): Promise<ApiResponse<null>> {
-    return api.post<null>("/auth/first-time-password", { newPassword }, { silentError: true });
+  firstTimePassword(newPassword: string): Promise<ApiResponse<AuthResponseData | null>> {
+    return api.post<AuthResponseData | null>("/auth/first-time-password", { newPassword }, { silentError: true });
   },
 };
 

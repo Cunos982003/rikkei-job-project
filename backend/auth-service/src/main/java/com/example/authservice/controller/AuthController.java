@@ -96,16 +96,16 @@ public class AuthController {
     }
 
     @PostMapping("/change-password")
-    public ResponseEntity<ApiResponse<MessageResponse>> changePassword(@Valid @RequestBody ChangePasswordRequest request, Authentication authentication) {
+    public ResponseEntity<ApiResponse<AuthResponse>> changePassword(@Valid @RequestBody ChangePasswordRequest request, Authentication authentication) {
         User user = resolveAuthenticatedUser(authentication);
-        MessageResponse response = hrAuthService.changePassword(user.getEmail(), request.currentPassword(), request.newPassword());
+        AuthResponse response = hrAuthService.changePassword(user.getEmail(), request.currentPassword(), request.newPassword());
         return ResponseEntity.ok(ApiResponse.success("Đổi mật khẩu thành công", response));
     }
 
     @PostMapping("/first-time-password")
-    public ResponseEntity<ApiResponse<MessageResponse>> firstTimePassword(@Valid @RequestBody FirstTimePasswordRequest request, Authentication authentication) {
+    public ResponseEntity<ApiResponse<AuthResponse>> firstTimePassword(@Valid @RequestBody FirstTimePasswordRequest request, Authentication authentication) {
         User user = resolveAuthenticatedUser(authentication);
-        MessageResponse response = hrAuthService.firstTimePassword(user.getId(), request.newPassword());
+        AuthResponse response = hrAuthService.firstTimePassword(user.getId(), request.newPassword());
         return ResponseEntity.ok(ApiResponse.success("Đặt mật khẩu lần đầu thành công", response));
     }
 
@@ -124,7 +124,7 @@ public class AuthController {
 
     private User resolveAuthenticatedUser(Authentication authentication) {
         if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
-            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Authentication required");
+            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Yêu cầu xác thực đăng nhập");
         }
         String principal = authentication.getName().trim();
         try {
@@ -137,7 +137,7 @@ public class AuthController {
             // principal may be an email instead of UUID
         }
 
-        return userRepository.findByEmail(principal)
-            .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "User not found"));
+        return userRepository.findByEmailIgnoreCase(principal)
+            .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Không tìm thấy tài khoản người dùng"));
     }
 }
