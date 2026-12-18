@@ -107,13 +107,14 @@ public class JobServiceClient {
             Instant expiresAt,
             UUID companyId,
             List<String> hrEmails,
-            String companyName) {
+            String companyName,
+            String visibility) {
         JobDetails unwrap() {
             if (data != null) {
                 return data;
             }
-            if (status != null || expiresAt != null || companyId != null || hrEmails != null || companyName != null) {
-                return new JobDetails(status, expiresAt, companyId, hrEmails, companyName);
+            if (status != null || expiresAt != null || companyId != null || hrEmails != null || companyName != null || visibility != null) {
+                return new JobDetails(status, expiresAt, companyId, hrEmails, companyName, null, null, visibility);
             }
             return null;
         }
@@ -126,15 +127,19 @@ public class JobServiceClient {
             List<String> hrEmails,
             String companyName,
             String title,
-            String type) {
+            String type,
+            String visibility) {
+        public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails, String companyName, String title, String type) {
+            this(status, expiresAt, companyId, hrEmails, companyName, title, type, null);
+        }
         public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails, String companyName, String title) {
-            this(status, expiresAt, companyId, hrEmails, companyName, title, null);
+            this(status, expiresAt, companyId, hrEmails, companyName, title, null, null);
         }
         public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails, String companyName) {
-            this(status, expiresAt, companyId, hrEmails, companyName, null, null);
+            this(status, expiresAt, companyId, hrEmails, companyName, null, null, null);
         }
         public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails) {
-            this(status, expiresAt, companyId, hrEmails, null, null, null);
+            this(status, expiresAt, companyId, hrEmails, null, null, null, null);
         }
     }
 }

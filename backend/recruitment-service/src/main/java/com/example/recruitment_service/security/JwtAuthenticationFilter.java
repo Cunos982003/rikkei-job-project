@@ -47,6 +47,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         .parseSignedClaims(header.substring(BEARER_PREFIX.length()).trim())
                         .getPayload();
 
+                Boolean mustChangePassword = claims.get("mustChangePassword", Boolean.class);
+                if (Boolean.TRUE.equals(mustChangePassword)) {
+                    throw new IllegalArgumentException("Password change is required");
+                }
                 String userId = claims.get("userId", String.class);
                 if (userId == null) {
                     userId = claims.getSubject();

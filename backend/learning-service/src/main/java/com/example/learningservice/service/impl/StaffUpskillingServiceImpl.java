@@ -252,11 +252,20 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
     }
 
     private Double calculateReadiness(List<GapResult> gaps, List<Enrollment> enrollments) {
-        double baseScore = 0.0;
+        double baseScore;
         int totalSkills = gaps.size();
         if (totalSkills > 0) {
-            long passed = gaps.stream().filter(g -> g.getGap() == null || g.getGap() <= 0).count();
-            baseScore = ((double) passed / totalSkills) * 100.0;
+            double totalRatio = 0.0;
+            for (GapResult g : gaps) {
+                int req = g.getRequired() != null ? g.getRequired() : 0;
+                int cur = g.getCurrent() != null ? g.getCurrent() : 0;
+                if (req <= 0) {
+                    totalRatio += 1.0;
+                } else {
+                    totalRatio += Math.min(1.0, Math.max(0.0, (double) cur / req));
+                }
+            }
+            baseScore = (totalRatio / totalSkills) * 100.0;
         } else {
             baseScore = 100.0;
         }

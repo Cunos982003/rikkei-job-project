@@ -794,6 +794,10 @@ public class InterviewScheduleService {
     private void publishReminder(InterviewSchedule schedule, String milestone) {
         InterviewRound round = schedule.getRound();
         Recruitment recruitment = round.getRecruitment();
+        if (recruitment != null && (recruitment.getStatus() == RecruitmentStatus.WITHDRAWN
+                || recruitment.getStatus() == RecruitmentStatus.REJECTED)) {
+            return;
+        }
         InterviewSlot slot = schedule.getSlot();
         List<String> hrRecipients = StringUtils.hasText(round.getInterviewerEmail())
                 ? List.of(round.getInterviewerEmail().trim())
@@ -1656,6 +1660,13 @@ public class InterviewScheduleService {
 
         InterviewRound round = schedule.getRound();
         Recruitment recruitment = round.getRecruitment();
+        if (recruitment != null && (recruitment.getStatus() == RecruitmentStatus.WITHDRAWN
+                || recruitment.getStatus() == RecruitmentStatus.REJECTED)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Đơn ứng tuyển đã kết thúc hoặc bị từ chối",
+                    "RECRUITMENT_TERMINAL");
+        }
         InterviewSlot slot = schedule.getSlot();
 
         String roleInRoom;
