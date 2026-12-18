@@ -133,7 +133,7 @@ export function HrInternalProposalsPage() {
 
   const { data: proposals = [], isLoading, isFetching, refetch } = useQuery({
     queryKey: ["hr-internal-proposals", statusFilter],
-    queryFn: async () => (await internalProposalsApi.listHrProposals(statusFilter)).data ?? [],
+    queryFn: async () => (await internalProposalsApi.listHrProposals(statusFilter)).data?.items ?? [],
     refetchInterval: 5_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,

@@ -40,10 +40,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 if (principal.isMustChangePassword() && (requestUri == null || !requestUri.startsWith("/api/v1/auth/"))) {
                     SecurityContextHolder.clearContext();
                     response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                    response.setContentType("application/problem+json");
+                    response.setContentType("application/json;charset=UTF-8");
                     response.setCharacterEncoding("UTF-8");
                     response.getWriter().write(
-                            "{\"title\":\"Forbidden\",\"status\":403,\"detail\":\"Bạn phải đổi mật khẩu trước khi sử dụng API này\"}");
+                            "{\"success\":false,\"statusCode\":403,\"message\":\"Bạn phải đổi mật khẩu trước khi sử dụng API này\",\"data\":null,\"timestamp\":\""
+                                    + java.time.Instant.now() + "\"}");
                     return;
                 }
 

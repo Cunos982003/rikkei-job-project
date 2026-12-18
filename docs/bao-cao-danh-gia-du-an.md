@@ -41,9 +41,9 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 |---|---:|---:|---:|---:|
 | **Critical** | 19 | 12 | 0 | 7 |
 | **High** | 32 | 16 | 0 | 16 |
-| **Medium** | 11 | 3 | 1 | 7 |
+| **Medium** | 11 | 4 | 0 | 7 |
 | **Low** | 1 | 1 | 0 | 0 |
-| **Tổng cộng** | **63** | **32** | **1** | **30** |
+| **Tổng cộng** | **63** | **33** | **0** | **30** |
 
 ### 2.2. Ma trận phân bổ theo Nhóm Module × Mức độ nghiêm trọng
 
@@ -51,7 +51,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 |---|---:|---:|---:|---:|---:|---|
 | Nhóm A (Gateway & Auth) | 2 | 4 | 3 | 0 | **9** | `GW-01` (✅), `GW-03` (🟡) |
 | Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **19/19 ✅** (`PROF-01..11`, `EVID-01..03`, `ASSESS-01..05`) |
-| Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `REC-03` (✅), `REC-01` (✅), `JOB-06` (🟡) |
+| Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `JOB-06` (✅), `REC-03` (✅), `REC-01` (✅) |
 | Nhóm D (AI, Notification, Audit) | 4 | 4 | 0 | 0 | **8** | **8/8 ✅** (`AI-01..04`, `NOTI-01..02`, `AUDIT-01..02`) |
 | Nhóm E (Frontend) | 1 | 2 | 2 | 0 | **5** | — |
 | Nhóm F (Mock, Infra, CI/CD) | 2 | 2 | 1 | 0 | **5** | — |
@@ -78,7 +78,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | **`AI-04`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã forward `Authorization` Bearer JWT sang `job-service` qua [RequestAuthHeaderResolver.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/utils/RequestAuthHeaderResolver.java) trong `HttpAIDraftDataSource` & `InterviewPracticeService`; bổ sung `/api/v1/...` alias trên controller + route `/ai-drafts/quota` ở `api-gateway`; thêm `MethodArgumentNotValidException`/`Exception` vào `ChatExceptionHandler`; bật quota cho `RECOMMEND`; đổi lock `AiUsageService` sang 256 striped locks cố định; chỉ quét `PromptInjectionGuard` trên tin nhắn mới nhất; đổi `deleteByCreatedAtBefore` sang bulk `@Modifying @Query("DELETE ...")`. *(Giữ nguyên format response `AIDraftController` & `AiLogPageResponse` để tương thích ngược với Frontend hiện tại.)* |
 | **`NOTI-02`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã sửa [NotificationController.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/controller/NotificationController.java) đọc `userId` từ `Authentication.getName()`, sanitize `X-User-Id`/`X-User-Role` & dùng `MessageDigest.isEqual` trong [JwtAuthenticationFilter.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/security/JwtAuthenticationFilter.java), thêm `@ExceptionHandler(ResponseStatusException.class)` trong [GlobalExceptionHandler.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/common/GlobalExceptionHandler.java), giới hạn tối đa 5 SSE emitter/user trong [NotificationSseService.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/service/NotificationSseService.java), và đặt `ddl-auto: validate` tại [application.yaml](file:///e:/rikkei-job-project/backend/notification-service/src/main/resources/application.yaml). |
 | **`AUDIT-02`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã thêm migration [V2__audit_immutability_and_event_id.sql](file:///e:/rikkei-job-project/backend/audit-service/src/main/resources/db/migration/V2__audit_immutability_and_event_id.sql) (trigger `BEFORE TRUNCATE` + cột `event_id` unique index), chống trùng idempotent `eventId` & escape `LIKE` trong [AuditLogService.java](file:///e:/rikkei-job-project/backend/audit-service/src/main/java/com/example/auditservice/service/AuditLogService.java), chuẩn hóa `GlobalExceptionHandler` (`data.errors`, `Exception.class`), và mask PII trong `stackTrace` tại `StructuredJsonLayout` (`audit-service`, `notification-service`, `ai_career_service`, `api-gateway`). *(Lưu ý hạ tầng: việc tách DB user riêng không phải superuser `postgres` thực hiện ở bước cấu hình PostgreSQL prod.)* |
-| **`JOB-06`** | Medium | Nhóm C (Job, Recruitment, Learning) | 🟡 Khắc phục một phần | Đã sửa `InternalProposalService.listCandidatesWithEligibility` sử dụng tham số `excludeJobId` tại [InternalProposalService.java](file:///e:/rikkei-job-project/backend/job-service/src/main/java/com/example/jobservice/internalproposal/service/InternalProposalService.java#L549-L600) (commit `98408026`, PR #368). **Còn tồn đọng:** lỗi phân quyền `InternalJobViewsController`, `CompanyService.getStaffCompanies` gán cứng `totalJd = 0L`, proposals chưa phân trang `PageResult`, `JobQueryController` size 50/200, và `applyMentorAssignment` chưa kiểm tra role `MENTOR`. |
+| **`JOB-06`** | Medium | Nhóm C (Job, Recruitment, Learning) | ✅ Đã khắc phục | Đã xử lý đầy đủ: `excludeJobId` (`InternalProposalService`), phạm vi `HR` theo `companyId` (`InternalJobViewsController`), đếm JD thực tế (`CompanyService`), kiểm tra role `MENTOR` (`applyMentorAssignment`), chuẩn `ApiResponse` (`JwtAuthenticationFilter`), chuẩn phân trang `20/100` (`JobQueryController`/`JobSearchService`), và phân trang `PageResult` cho `listMentorProposals`/`listHrProposals` đồng bộ Frontend. |
 | **`REC-01`** | Low | Nhóm C (Job, Recruitment, Learning) | ✅ Đã khắc phục | Đã xóa bỏ thư mục dư thừa `backend/recruitment_service/` (chỉ còn `backend/recruitment-service/`). |
 
 ---
@@ -627,7 +627,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ---
 
 ### 3.3. Mức độ Medium — Sai contract, lỗi luồng phụ & vận hành
-> Tổng: **11 lỗi** — ✅ Đã khắc phục: **3** | 🟡 Khắc phục một phần: **1** | 🔴 Chưa khắc phục: **7**
+> Tổng: **11 lỗi** — ✅ Đã khắc phục: **4** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **7**
 
 #### Nhóm A: API Gateway & Auth (`api-gateway`, `auth-service`)
 
@@ -695,7 +695,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm C: Doanh nghiệp, JD, Tuyển dụng & Học tập (`job-service`, `recruitment-service`, `learning-service`)
 
-##### [JOB-06] Lỗi phân quyền `InternalJobViewsController`, bỏ qua `excludeJobId`, thiếu đếm JD công ty, và sai chuẩn phân trang — 🟡 Khắc phục một phần
+##### [JOB-06] Lỗi phân quyền `InternalJobViewsController`, bỏ qua `excludeJobId`, thiếu đếm JD công ty, và sai chuẩn phân trang — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. `InternalJobViewsController` cho phép bất kỳ `HR` nào truyền `companyId` bất kỳ hoặc bỏ trống để xem thống kê lượt xem + tiêu đề JD của tất cả các công ty khác.
   2. `InternalProposalService.listCandidatesWithEligibility` không dùng tham số `excludeJobId`, làm ứng viên đang nằm trong bản nháp JD hiện tại bị báo không đủ điều kiện (`alreadyActiveInBatch = true`).
@@ -704,7 +704,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Lộ thống kê giữa các HR; lỗi UX khi sửa nháp Private JD; màn Staff công ty luôn hiển thị 0 JD.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Ép `companyId = principal.getCompanyId()` cho `HR`; loại trừ `excludeJobId` khi kiểm tra điều kiện; truy vấn số lượng JD thực tế; xác thực role `MENTOR`; chuẩn hóa `PageResult` và `ApiResponse`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🟡 Khắc phục một phần — Đã sửa `InternalProposalService.listCandidatesWithEligibility` sử dụng tham số `excludeJobId` tại [InternalProposalService.java](file:///e:/rikkei-job-project/backend/job-service/src/main/java/com/example/jobservice/internalproposal/service/InternalProposalService.java#L549-L600) (commit `98408026`, PR #368). **Còn tồn đọng:** lỗi phân quyền `InternalJobViewsController`, `CompanyService.getStaffCompanies` gán cứng `totalJd = 0L`, proposals chưa phân trang `PageResult`, `JobQueryController` size 50/200, và `applyMentorAssignment` chưa kiểm tra role `MENTOR`.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn thiện toàn bộ: `excludeJobId` trong `InternalProposalService`, khóa `InternalJobViewsController` theo `principal.getCompanyId()`, đếm JD thực tế trong `CompanyService.getStaffCompanies`, kiểm tra role `MENTOR` trong `applyMentorAssignment`, trả chuẩn `ApiResponse` trong `JwtAuthenticationFilter`, đặt `size` mặc định `20`/max `100` trong `JobQueryController`/`JobSearchService`, và phân trang `PageResult<ProposalResponse>` cho `listMentorProposals`/`listHrProposals` đồng bộ Frontend.
 
 ##### [LRN-04] Sai chuẩn `PageData` ở `StaffUpskillingController`, thiếu quyền Mentor & `ddl-auto: update` — 🔴 Chưa khắc phục
 - **Lỗi gì:** `StaffUpskillingController.getUpskillingList` trả `List` kèm header `X-Total-Count` thay vì `PageData`, chạy `getFilteredCandidates` 2 lần mỗi request, thiếu giới hạn `size <= 100`; `learning-service` cấu hình mặc định `ddl-auto: update`; chưa có endpoint cho `MENTOR` xem lộ trình học bổ sung của thực tập sinh mình phụ trách (`docs/mo-ta-du-an-rikkei-jobs.md` §3.2).

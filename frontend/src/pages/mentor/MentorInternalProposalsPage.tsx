@@ -120,7 +120,7 @@ export function MentorInternalProposalsPage() {
     queryKey: ["mentor-internal-proposals", statusFilter],
     queryFn: async () => {
       const res = await internalProposalsApi.listMentorProposals(statusFilter);
-      return res.data ?? [];
+      return res.data?.items ?? [];
     },
     refetchInterval: 5_000,
     refetchIntervalInBackground: false,

@@ -2,6 +2,7 @@ package com.example.jobservice.internalproposal.service;
 
 import com.example.jobservice.auth.client.AuthClient;
 import com.example.jobservice.auth.client.AuthHrAccount;
+import com.example.jobservice.common.PageResult;
 import com.example.jobservice.common.exception.BadRequestException;
 import com.example.jobservice.common.exception.ConflictException;
 import com.example.jobservice.common.exception.ForbiddenException;
@@ -224,21 +225,35 @@ public class InternalProposalService {
 
     @Transactional(readOnly = true)
     public List<ProposalResponse> listMentorProposals(UserPrincipal mentor, String statusFilter) {
+        return listMentorProposals(mentor, statusFilter, 0, 100).items();
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ProposalResponse> listMentorProposals(UserPrincipal mentor, String statusFilter, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
         if (mentor == null || mentor.getId() == null) {
-            return List.of();
+            return paginateProposals(List.of(), safePage, safeSize);
         }
         ProposalStatus parsedStatus = parseOptionalStatus(statusFilter);
         List<InternalInternshipProposal> list = parsedStatus != null
                 ? proposalRepository.findByMentorIdAndStatusOrderByCreatedAtDesc(mentor.getId(), parsedStatus)
                 : proposalRepository.findByMentorIdOrderByCreatedAtDesc(mentor.getId());
-        return mapProposalList(list);
+        return paginateProposals(list, safePage, safeSize);
     }
 
     @Transactional(readOnly = true)
     public List<ProposalResponse> listHrProposals(UserPrincipal hr, String statusFilter) {
+        return listHrProposals(hr, statusFilter, 0, 100).items();
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ProposalResponse> listHrProposals(UserPrincipal hr, String statusFilter, int page, int size) {
         if (hr == null || hr.getCompanyId() == null) {
             throw new BadRequestException("Tài khoản HR chưa được liên kết với doanh nghiệp");
         }
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
         ProposalStatus parsedStatus = parseOptionalStatus(statusFilter);
         List<InternalInternshipProposal> list = parsedStatus != null
                 ? proposalRepository.findByCompanyIdAndStatusOrderByCreatedAtDesc(hr.getCompanyId(), parsedStatus)
@@ -248,7 +263,26 @@ public class InternalProposalService {
         List<InternalInternshipProposal> visible = list.stream()
                 .filter(p -> p.getTargetHrId() == null || (currentHrId != null && currentHrId.equals(p.getTargetHrId())))
                 .toList();
-        return mapProposalList(visible);
+        return paginateProposals(visible, safePage, safeSize);
+    }
+
+    private PageResult<ProposalResponse> paginateProposals(List<InternalInternshipProposal> all, int page, int size) {
+        int total = all.size();
+        int fromIndex = Math.min(page * size, total);
+        int toIndex = Math.min(fromIndex + size, total);
+        List<ProposalResponse> items = mapProposalList(all.subList(fromIndex, toIndex));
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / size);
+        PageResult.PaginationMeta meta = new PageResult.PaginationMeta(
+                page,
+                size,
+                total,
+                totalPages,
+                page == 0,
+                totalPages == 0 || page >= totalPages - 1,
+                totalPages > 0 && page < totalPages - 1,
+                page > 0 && total > 0
+        );
+        return new PageResult<>(items, meta);
     }
 
     @Transactional(readOnly = true)

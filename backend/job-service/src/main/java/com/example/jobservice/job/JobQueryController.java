@@ -44,7 +44,7 @@ public class JobQueryController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false, defaultValue = "newest") String sort,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size,
+            @RequestParam(defaultValue = "20") int size,
             @AuthenticationPrincipal UserPrincipal principal) {
 
         Timer.Sample sample = jobLatencyMetrics != null ? jobLatencyMetrics.start() : null;

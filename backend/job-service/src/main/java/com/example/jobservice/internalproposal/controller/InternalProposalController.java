@@ -1,6 +1,7 @@
 package com.example.jobservice.internalproposal.controller;
 
 import com.example.jobservice.common.ApiResponse;
+import com.example.jobservice.common.PageResult;
 import com.example.jobservice.internalproposal.dto.InternalProposalDtos.*;
 import com.example.jobservice.internalproposal.service.InternalProposalService;
 import com.example.jobservice.security.UserPrincipal;
@@ -40,23 +41,27 @@ public class InternalProposalController {
     @GetMapping("/api/v1/mentor/internal-proposals")
     @PreAuthorize("hasRole('MENTOR')")
     @Operation(summary = "Danh sách đề xuất thực tập nội bộ của Mentor")
-    public ResponseEntity<ApiResponse<List<ProposalResponse>>> listMentorProposals(
+    public ResponseEntity<ApiResponse<PageResult<ProposalResponse>>> listMentorProposals(
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestParam(required = false) String status) {
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(ApiResponse.success(
                 "Lấy danh sách đề xuất thành công",
-                proposalService.listMentorProposals(principal, status)));
+                proposalService.listMentorProposals(principal, status, page, size)));
     }
 
     @GetMapping("/api/v1/hr/internal-proposals")
     @PreAuthorize("hasRole('HR')")
     @Operation(summary = "Danh sách đề xuất thực tập nội bộ gửi đến công ty của HR")
-    public ResponseEntity<ApiResponse<List<ProposalResponse>>> listHrProposals(
+    public ResponseEntity<ApiResponse<PageResult<ProposalResponse>>> listHrProposals(
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestParam(required = false) String status) {
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(ApiResponse.success(
                 "Lấy danh sách đề xuất thực tập nội bộ thành công",
-                proposalService.listHrProposals(principal, status)));
+                proposalService.listHrProposals(principal, status, page, size)));
     }
 
     @GetMapping("/api/v1/internal-proposals/{id}")
