@@ -21,6 +21,8 @@ app:
     base-url: http://localhost:0
   job:
     base-url: http://localhost:0
+  jwt:
+    secret: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
   internal:
     service-token: test-internal-token
 

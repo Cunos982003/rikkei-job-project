@@ -97,8 +97,13 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
         boolean hasInternshipTask = hasAnyInternshipTask(userId);
 
         Map<UUID, ProfileBadge> activeByRuleId = new HashMap<>();
-        for (ProfileBadge badge : profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)) {
-            activeByRuleId.putIfAbsent(badge.getBadgeRuleId(), badge);
+        Set<UUID> manuallyRevokedRuleIds = new HashSet<>();
+        for (ProfileBadge badge : profileBadgeRepo.findByUserId(userId)) {
+            if (badge.getRevokedAt() == null) {
+                activeByRuleId.putIfAbsent(badge.getBadgeRuleId(), badge);
+            } else if (badge.getRevokeAdminId() != null) {
+                manuallyRevokedRuleIds.add(badge.getBadgeRuleId());
+            }
         }
 
         OffsetDateTime now = OffsetDateTime.now();
@@ -114,7 +119,7 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
 
             ProfileBadge activeBadge = activeByRuleId.get(rule.getId());
             if (eligible) {
-                if (activeBadge == null) {
+                if (activeBadge == null && !manuallyRevokedRuleIds.contains(rule.getId())) {
                     ProfileBadge granted = ProfileBadge.builder()
                             .userId(userId)
                             .badgeRuleId(rule.getId())

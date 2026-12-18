@@ -30,6 +30,7 @@ import { staffCompaniesApi } from "../../api/endpoints/staffCompanies.api";
 import { internalProposalsApi } from "../../api/endpoints/internalProposals.api";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import type { JobResponse } from "../../api/endpoints/hrJobs.api";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { useNavigate } from "react-router-dom";
 
 function formatSalary(min?: number | null, max?: number | null): string {
@@ -96,8 +97,9 @@ export function StaffJobsPage() {
       queryClient.invalidateQueries({ queryKey: ["internal-proposal-by-job", vars.jobId] });
     },
     onError: (err: unknown) => {
-      const apiErr = err as { response?: { data?: { message?: string; detail?: string } } };
-      toast.error(apiErr?.response?.data?.message || apiErr?.response?.data?.detail || "Không thể gửi tin nhắn trao đổi");
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi tin nhắn trao đổi"));
+      }
     },
   });
 
@@ -146,9 +148,9 @@ export function StaffJobsPage() {
       queryClient.invalidateQueries({ queryKey: ["staff", "jobs"] });
     },
     onError: (err: unknown) => {
-      const apiErr = err as { response?: { data?: { detail?: string; message?: string } } };
-      const msg = apiErr?.response?.data?.detail || apiErr?.response?.data?.message || "Không thể phê duyệt tin";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể phê duyệt tin"));
+      }
     },
   });
 
@@ -162,9 +164,10 @@ export function StaffJobsPage() {
       setRejectReason("");
       queryClient.invalidateQueries({ queryKey: ["staff", "jobs"] });
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.detail || err?.response?.data?.message || "Không thể từ chối tin";
-      toast.error(msg);
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể từ chối tin"));
+      }
     },
   });
 

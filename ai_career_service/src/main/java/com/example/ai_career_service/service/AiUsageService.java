@@ -11,7 +11,6 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -31,7 +30,21 @@ public class AiUsageService {
     private final ZoneId zoneId;
     private final Clock clock;
     private final TransactionTemplate requiresNewTx;
-    private final ConcurrentHashMap<UUID, Object> userLocks = new ConcurrentHashMap<>();
+    private static final int LOCK_STRIPE_COUNT = 256;
+    private final Object[] lockStripes = initLockStripes();
+
+    private static Object[] initLockStripes() {
+        Object[] stripes = new Object[LOCK_STRIPE_COUNT];
+        for (int i = 0; i < LOCK_STRIPE_COUNT; i++) {
+            stripes[i] = new Object();
+        }
+        return stripes;
+    }
+
+    private Object lockFor(UUID userId) {
+        int idx = Math.floorMod(userId.hashCode(), LOCK_STRIPE_COUNT);
+        return lockStripes[idx];
+    }
 
     @Autowired
     public AiUsageService(
@@ -108,8 +121,7 @@ public class AiUsageService {
     }
 
     public AiQuotaResponse consumeQuota(UUID userId, Integer limitOverride) {
-        Object lock = userLocks.computeIfAbsent(userId, k -> new Object());
-        synchronized (lock) {
+        synchronized (lockFor(userId)) {
             if (requiresNewTx != null) {
                 return requiresNewTx.execute(status -> doConsumeQuota(userId, limitOverride));
             }
@@ -121,8 +133,7 @@ public class AiUsageService {
         if (aiDraftUsageRepository == null) {
             return toResponse(0, draftDailyLimit, LocalDate.now(clock));
         }
-        Object lock = userLocks.computeIfAbsent(userId, k -> new Object());
-        synchronized (lock) {
+        synchronized (lockFor(userId)) {
             if (requiresNewTx != null) {
                 return requiresNewTx.execute(status -> doConsumeDraftQuota(userId));
             }

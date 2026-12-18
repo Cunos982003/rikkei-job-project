@@ -33,6 +33,7 @@ import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 const STATUS_META: Record<
@@ -283,8 +284,9 @@ export function MentorInternalProposalsPage() {
       queryClient.invalidateQueries({ queryKey: ["mentor-internal-proposals"] });
     },
     onError: (err: unknown) => {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(msg || "Không thể gửi đề xuất, vui lòng kiểm tra lại thông tin");
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi đề xuất, vui lòng kiểm tra lại thông tin"));
+      }
     },
   });
 
@@ -297,7 +299,11 @@ export function MentorInternalProposalsPage() {
       }
       queryClient.invalidateQueries({ queryKey: ["mentor-internal-proposals"] });
     },
-    onError: () => toast.error("Không gửi được tin nhắn trao đổi"),
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không gửi được tin nhắn trao đổi"));
+      }
+    },
   });
 
   const handleSubmitCreate = () => {

@@ -9,15 +9,18 @@ spring:
     password: ${AI_DATABASE_PASSWORD:123}
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
+    open-in-view: false
   flyway:
     enabled: ${SPRING_FLYWAY_ENABLED:true}
     baseline-on-migrate: true
-    validate-on-migrate: false
-  profiles:
-    active: dev
+    validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:true}
 
 app:
+  jwt:
+    secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
   integrations:
     profile-service-url: ${PROFILE_SERVICE_URL:http://localhost:8082}
     job-service-url: ${JOB_SERVICE_URL:http://localhost:8085}
@@ -59,7 +62,7 @@ management:
         include: health,info,prometheus
   endpoint:
     health:
-      show-details: always
+      show-details: ${MANAGEMENT_HEALTH_SHOW_DETAILS:when-authorized}
       probes:
         enabled: true
     info:
@@ -94,7 +97,16 @@ spring:
   config:
     activate:
       on-profile: prod
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+internal:
+  service:
+    token: ${INTERNAL_SERVICE_TOKEN}
 management:
+  endpoint:
+    health:
+      show-details: never
   tracing:
     sampling:
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.1}

@@ -34,6 +34,7 @@ import {
   type CompanyActionItem,
 } from "../../api/endpoints/staffCompanies.api";
 import { resolveAssetUrl } from "../../api/client";
+import { extractJobErrorMessage, shouldToastInCatch, toSafeExternalUrl } from "../../utils/jobSafety";
 
 export function StaffCompanyDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -159,9 +160,10 @@ export function StaffCompanyDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ["staff", "companies", id] });
       void queryClient.invalidateQueries({ queryKey: ["staff", "companies"] });
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.message || err?.response?.data?.detail || err?.message || "Không thể khóa tài khoản HR";
-      toast.error(msg);
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể khóa tài khoản HR"));
+      }
     },
   });
 
@@ -173,9 +175,10 @@ export function StaffCompanyDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ["staff", "companies", id] });
       void queryClient.invalidateQueries({ queryKey: ["staff", "companies"] });
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.message || err?.response?.data?.detail || err?.message || "Không thể xóa tài khoản HR";
-      toast.error(msg);
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể xóa tài khoản HR"));
+      }
     },
   });
 
@@ -189,9 +192,10 @@ export function StaffCompanyDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ["staff", "companies", id] });
       void queryClient.invalidateQueries({ queryKey: ["staff", "companies"] });
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.message || err?.response?.data?.detail || err?.message || "Không thể mở khóa tài khoản HR";
-      toast.error(msg);
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể mở khóa tài khoản HR"));
+      }
     },
   });
 
@@ -210,9 +214,10 @@ export function StaffCompanyDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ["staff", "companies"] });
       void queryClient.invalidateQueries({ queryKey: ["staff", "company-history", id] });
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.message || err?.response?.data?.detail || err?.message || "Không thể khóa doanh nghiệp";
-      toast.error(msg);
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể khóa doanh nghiệp"));
+      }
     },
   });
 
@@ -229,9 +234,10 @@ export function StaffCompanyDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ["staff", "companies"] });
       void queryClient.invalidateQueries({ queryKey: ["staff", "company-history", id] });
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.message || err?.response?.data?.detail || err?.message || "Không thể mở khóa doanh nghiệp";
-      toast.error(msg);
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể mở khóa doanh nghiệp"));
+      }
     },
   });
 
@@ -528,19 +534,29 @@ export function StaffCompanyDetailPage() {
             <div className="space-y-1">
               <span className="text-xs font-medium text-muted">Website</span>
               <p className="font-medium text-foreground">
-                {company.website ? (
-                  <a
-                    href={company.website}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-primary hover:underline"
-                  >
-                    <Globe className="h-3.5 w-3.5" />
-                    {company.website}
-                  </a>
-                ) : (
-                  "Chưa cập nhật"
-                )}
+                {(() => {
+                  const safeWebsite = toSafeExternalUrl(company.website);
+                  if (!company.website) return "Chưa cập nhật";
+                  if (!safeWebsite) {
+                    return (
+                      <span className="inline-flex items-center gap-1 text-muted">
+                        <Globe className="h-3.5 w-3.5" />
+                        {company.website}
+                      </span>
+                    );
+                  }
+                  return (
+                    <a
+                      href={safeWebsite}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-primary hover:underline"
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      {company.website}
+                    </a>
+                  );
+                })()}
               </p>
             </div>
 

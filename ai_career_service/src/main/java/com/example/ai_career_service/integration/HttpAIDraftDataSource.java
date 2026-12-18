@@ -3,6 +3,7 @@ package com.example.ai_career_service.integration;
 import com.example.ai_career_service.integration.AIDraftDataSource;
 
 import com.example.ai_career_service.enums.AIDraftSection;
+import com.example.ai_career_service.utils.RequestAuthHeaderResolver;
 import com.example.common.logging.TracingClientHttpRequestInterceptor;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -125,8 +126,13 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
 
     private JobSkillContext fetchJobSkillContext(UUID jobId) {
         try {
-            String rawBody = jobClient.get()
-                    .uri("/api/v1/jobs/{jobId}", jobId.toString())
+            var spec = jobClient.get()
+                    .uri("/api/v1/jobs/{jobId}", jobId.toString());
+            String bearer = RequestAuthHeaderResolver.resolveBearerHeader();
+            if (bearer != null) {
+                spec = spec.header("Authorization", bearer);
+            }
+            String rawBody = spec
                     .retrieve()
                     .body(String.class);
 

@@ -135,7 +135,11 @@ export function ProposalChatPanel({
   const scrollToBottom = (smooth = true) => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    if (typeof el.scrollTo === "function") {
+      el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
     setHasUnreadBelow(false);
     isNearBottomRef.current = true;
   };

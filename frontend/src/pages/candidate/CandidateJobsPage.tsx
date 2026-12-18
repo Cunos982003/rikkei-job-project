@@ -25,6 +25,7 @@ import { Button } from "../../components/common/Button";
 import { JobCardItem } from "./components/JobCardItem";
 import { JobFilterBar, type JobFilters } from "./components/JobFilterBar";
 import { ApplyJobModal } from "./components/ApplyJobModal";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 
 const VALID_LEVELS = new Set(["INTERN", "FRESHER", "JUNIOR", "MID", "MIDDLE", "SENIOR"]);
 const VALID_TYPES = new Set(["FULL_TIME", "PART_TIME", "INTERNSHIP"]);
@@ -232,8 +233,10 @@ export const CandidateJobsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: candidateKeys.jobs.saved() });
       toast.success(variables.currentlySaved ? "Đã bỏ lưu việc làm" : "Đã lưu việc làm");
     },
-    onError: () => {
-      toast.error("Không thể cập nhật trạng thái lưu việc làm.");
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể cập nhật trạng thái lưu việc làm."));
+      }
     },
   });
 
@@ -260,8 +263,9 @@ export const CandidateJobsPage: React.FC = () => {
       setApplyJob(null);
     },
     onError: (err: unknown) => {
-      const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || "Không thể gửi hồ sơ ứng tuyển. Vui lòng thử lại.");
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi hồ sơ ứng tuyển. Vui lòng thử lại."));
+      }
     },
   });
 

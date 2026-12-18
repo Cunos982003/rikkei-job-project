@@ -14,13 +14,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 @RestController
@@ -29,7 +30,7 @@ public class AuditLogController {
 
     private final AuditLogService auditLogService;
 
-    @Value("${app.internal.service-token:rikkei-internal-dev-token}")
+    @Value("${app.internal.service-token:}")
     private String internalServiceToken;
 
     @PostMapping({"/events", "/internal/audit-logs"})
@@ -47,10 +48,8 @@ public class AuditLogController {
     }
 
     @GetMapping("/logs/summary")
-    public ResponseEntity<ApiResponse<AuditLogSummaryResponse>> getSummary(
-            @RequestHeader(value = "X-User-Role", required = false) String userRole
-    ) {
-        ResponseEntity<ApiResponse<AuditLogSummaryResponse>> authError = checkAdminRole(userRole);
+    public ResponseEntity<ApiResponse<AuditLogSummaryResponse>> getSummary(Authentication authentication) {
+        ResponseEntity<ApiResponse<AuditLogSummaryResponse>> authError = checkAuditViewerRole(authentication);
         if (authError != null) {
             return authError;
         }
@@ -59,7 +58,7 @@ public class AuditLogController {
 
     @GetMapping("/logs")
     public ResponseEntity<ApiResponse<PageData<AuditLogResponse>>> getLogs(
-            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            Authentication authentication,
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
             @RequestParam(value = "actorType", required = false) String actorType,
             @RequestParam(value = "actorId", required = false) UUID actorId,
@@ -73,7 +72,7 @@ public class AuditLogController {
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size
     ) {
-        ResponseEntity<ApiResponse<PageData<AuditLogResponse>>> authError = checkAdminRole(userRole);
+        ResponseEntity<ApiResponse<PageData<AuditLogResponse>>> authError = checkAuditViewerRole(authentication);
         if (authError != null) {
             return authError;
         }
@@ -84,7 +83,7 @@ public class AuditLogController {
 
     @GetMapping("/logs/export")
     public ResponseEntity<?> exportLogs(
-            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            Authentication authentication,
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
             @RequestParam(value = "format", defaultValue = "csv") String format,
             @RequestParam(value = "actorType", required = false) String actorType,
@@ -97,7 +96,7 @@ public class AuditLogController {
             @RequestParam(value = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
             @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to
     ) {
-        ResponseEntity<ApiResponse<Object>> authError = checkAdminRole(userRole);
+        ResponseEntity<ApiResponse<Object>> authError = checkAuditViewerRole(authentication);
         if (authError != null) {
             return authError;
         }
@@ -123,22 +122,21 @@ public class AuditLogController {
             return false;
         }
         return MessageDigest.isEqual(
-                token.getBytes(StandardCharsets.UTF_8),
-                internalServiceToken.getBytes(StandardCharsets.UTF_8));
+                token.trim().getBytes(StandardCharsets.UTF_8),
+                internalServiceToken.trim().getBytes(StandardCharsets.UTF_8));
     }
 
-    private <T> ResponseEntity<ApiResponse<T>> checkAdminRole(String userRole) {
-        if (userRole == null || userRole.isBlank()) {
+    private <T> ResponseEntity<ApiResponse<T>> checkAuditViewerRole(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
         }
-        String normalized = userRole.trim().toUpperCase(Locale.ROOT);
-        if (normalized.startsWith("ROLE_")) {
-            normalized = normalized.substring(5);
-        }
-        if (!"ADMIN".equals(normalized)) {
+        boolean allowed = authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(role -> "ROLE_ADMIN".equals(role) || "ROLE_STAFF".equals(role));
+        if (!allowed) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Chỉ Quản trị viên mới có quyền xem nhật ký kiểm toán"));
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Bạn không có quyền xem nhật ký kiểm toán"));
         }
         return null;
     }

@@ -150,27 +150,27 @@ spring:
             - id: ai-conversations-direct
               uri: ${GATEWAY_AI_URL:http://localhost:8090}
               predicates:
-                - Path=/me/conversations,/me/conversations/**
+                - Path=/me/conversations,/me/conversations/**,/api/v1/me/conversations,/api/v1/me/conversations/**
               filters: *cors-response-filters
             - id: ai-career-direct
               uri: ${GATEWAY_AI_URL:http://localhost:8090}
               predicates:
-                - Path=/me/job-recommendations,/me/job-recommendations/**
+                - Path=/me/job-recommendations,/me/job-recommendations/**,/api/v1/me/job-recommendations,/api/v1/me/job-recommendations/**
               filters: *cors-response-filters
             - id: ai-interview-practice
               uri: ${GATEWAY_AI_URL:http://localhost:8090}
               predicates:
-                - Path=/me/interview-practices,/me/interview-practices/**
+                - Path=/me/interview-practices,/me/interview-practices/**,/api/v1/me/interview-practices,/api/v1/me/interview-practices/**
               filters: *cors-response-filters
             - id: ai-drafts-direct
               uri: ${GATEWAY_AI_URL:http://localhost:8090}
               predicates:
-                - Path=/cvs/*/ai-write,/cvs/*/ai-drafts,/ai-drafts/*/accept,/ai-drafts/*/discard
+                - Path=/ai-drafts/quota,/api/v1/ai-drafts/quota,/cvs/*/ai-write,/api/v1/cvs/*/ai-write,/cvs/*/ai-drafts,/api/v1/cvs/*/ai-drafts,/ai-drafts/*/accept,/api/v1/ai-drafts/*/accept,/ai-drafts/*/discard,/api/v1/ai-drafts/*/discard
               filters: *cors-response-filters
             - id: ai-admin-direct
               uri: ${GATEWAY_AI_URL:http://localhost:8090}
               predicates:
-                - Path=/admin/ai-config,/admin/ai-logs,/admin/ai-usage/**
+                - Path=/admin/ai-config,/api/v1/admin/ai-config,/admin/ai-logs,/api/v1/admin/ai-logs,/admin/ai-usage/**,/api/v1/admin/ai-usage/**
               filters: *cors-response-filters
             - id: evidence-intern-complaints
               uri: ${GATEWAY_EVIDENCE_URL:http://localhost:8083}

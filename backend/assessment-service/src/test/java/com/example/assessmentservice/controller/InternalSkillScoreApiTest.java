@@ -30,6 +30,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(MockitoExtension.class)
 class InternalSkillScoreApiTest {
 
+    private static final String TEST_INTERNAL_TOKEN = "test-internal-service-token";
+
     @Mock
     private SkillScoreRepository scoreRepo;
 
@@ -40,11 +42,13 @@ class InternalSkillScoreApiTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new InternalSkillScoreController(scoreRepo, skillRepo)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(
+                new InternalSkillScoreController(scoreRepo, skillRepo, TEST_INTERNAL_TOKEN)
+        ).build();
     }
 
     @Test
-    @DisplayName("401 khi không có token")
+    @DisplayName("401 khi không có token nội bộ")
     void getSkillScores_unauthorized_whenNoToken() throws Exception {
         UUID userId = UUID.randomUUID();
         mockMvc.perform(get("/api/v1/profiles/internal/{userId}/skill-scores", userId))
@@ -54,8 +58,19 @@ class InternalSkillScoreApiTest {
     }
 
     @Test
-    @DisplayName("200 trả về danh sách điểm đúng các trường khi có token")
-    void getSkillScores_success_withToken() throws Exception {
+    @DisplayName("401 khi chỉ gửi Authorization Bearer giả mà không có X-Internal-Service-Token")
+    void getSkillScores_unauthorized_whenOnlyBearerHeader() throws Exception {
+        UUID userId = UUID.randomUUID();
+        mockMvc.perform(get("/api/v1/profiles/internal/{userId}/skill-scores", userId)
+                        .header("Authorization", "Bearer forged-token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.statusCode").value(401));
+    }
+
+    @Test
+    @DisplayName("200 trả về danh sách điểm đúng các trường khi có X-Internal-Service-Token hợp lệ")
+    void getSkillScores_success_withValidInternalToken() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID skillId = UUID.randomUUID();
 
@@ -79,8 +94,8 @@ class InternalSkillScoreApiTest {
         when(skillRepo.findById(skillId)).thenReturn(Optional.of(skill));
 
         mockMvc.perform(get("/api/v1/profiles/internal/{userId}/skill-scores", userId)
-                .header("Authorization", "Bearer valid-token")
-                .accept(MediaType.APPLICATION_JSON))
+                        .header("X-Internal-Service-Token", TEST_INTERNAL_TOKEN)
+                        .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.statusCode").value(200))
@@ -99,8 +114,8 @@ class InternalSkillScoreApiTest {
         when(scoreRepo.findByUserId(userId)).thenReturn(Collections.emptyList());
 
         mockMvc.perform(get("/api/v1/profiles/internal/{userId}/skill-scores", userId)
-                .header("Authorization", "Bearer valid-token")
-                .accept(MediaType.APPLICATION_JSON))
+                        .header("X-Internal-Service-Token", TEST_INTERNAL_TOKEN)
+                        .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.statusCode").value(200))

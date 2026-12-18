@@ -23,6 +23,12 @@ public class AdminProfileEvidenceController {
 
     private final CandidateProfileRepository candidateProfileRepository;
 
+    @org.springframework.beans.factory.annotation.Value("${app.integrations.audit-service-url:${AUDIT_SERVICE_URL:http://localhost:8088}}")
+    private String auditServiceUrl = "http://localhost:8088";
+
+    @org.springframework.beans.factory.annotation.Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
+    private String internalServiceToken = "";
+
     // ========== PROFILE UPDATE ==========
 
     public record ProfileUpdateRequest(
@@ -98,7 +104,58 @@ public class AdminProfileEvidenceController {
         log.info("Admin {} updated profile {} (reason={}): {} -> {}",
                 adminId, userId, request.reason, oldValues, newValues);
 
+        String oldStr = oldValues.toString();
+        String newStr = newValues.toString();
+        String reason = request.reason();
+        Runnable emitAudit = () -> emitProfileUpdateAuditBestEffort(adminId, userId, reason, oldStr, newStr);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            emitAudit.run();
+                        }
+                    });
+        } else {
+            emitAudit.run();
+        }
+
         return ResponseEntity.ok(ApiResponse.success("Cập nhật hồ sơ thành công", saved));
+    }
+
+    private void emitProfileUpdateAuditBestEffort(UUID adminId, UUID userId, String reason, String beforeVal, String afterVal) {
+        if (auditServiceUrl == null || auditServiceUrl.isBlank()) {
+            return;
+        }
+        try {
+            var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+            factory.setConnectTimeout(1500);
+            factory.setReadTimeout(2500);
+            org.springframework.web.client.RestClient client = org.springframework.web.client.RestClient.builder()
+                    .baseUrl(auditServiceUrl)
+                    .requestFactory(factory)
+                    .build();
+            String detailJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(java.util.Map.of(
+                    "reason", reason != null ? reason : "",
+                    "before", beforeVal != null ? beforeVal : "",
+                    "after", afterVal != null ? afterVal : ""
+            ));
+            java.util.Map<String, Object> payload = java.util.Map.of(
+                    "actorId", adminId.toString(),
+                    "actorRole", "ADMIN",
+                    "action", "ADMIN_UPDATE_PROFILE",
+                    "entityType", "CANDIDATE_PROFILE",
+                    "entityId", userId.toString(),
+                    "detailJson", detailJson
+            );
+            var spec = client.post().uri("/events").contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+            if (internalServiceToken != null && !internalServiceToken.isBlank()) {
+                spec.header("X-Internal-Service-Token", internalServiceToken.trim());
+            }
+            spec.body(payload).retrieve().toBodilessEntity();
+        } catch (Exception ignored) {
+            // Best-effort audit logging
+        }
     }
 
     // ========== HELPERS ==========

@@ -469,9 +469,21 @@ public class InternshipSyncService {
             if (cand == null || cand.userId() == null) continue;
             UUID userId = cand.userId();
 
-            List<UUID> existingIds = jdbc.queryForList(
-                    "SELECT id FROM internships WHERE user_id = ? AND batch_id = ?",
-                    UUID.class, userId, batchId);
+            List<UUID> existingIds;
+            if (cmd.jobId() != null) {
+                existingIds = jdbc.queryForList(
+                        "SELECT id FROM internships WHERE user_id = ? AND job_id = ?",
+                        UUID.class, userId, cmd.jobId());
+                if (existingIds.isEmpty()) {
+                    existingIds = jdbc.queryForList(
+                            "SELECT id FROM internships WHERE user_id = ? AND batch_id = ? AND (job_id IS NULL OR status = 'REMOVED')",
+                            UUID.class, userId, batchId);
+                }
+            } else {
+                existingIds = jdbc.queryForList(
+                        "SELECT id FROM internships WHERE user_id = ? AND batch_id = ?",
+                        UUID.class, userId, batchId);
+            }
             UUID internshipId;
             if (!existingIds.isEmpty()) {
                 internshipId = existingIds.get(0);
@@ -513,24 +525,37 @@ public class InternshipSyncService {
 
             // Ensure Portfolio project (source = IOC) exists idempotently
             String role = "Thực tập sinh – " + groupName;
-            Integer existingPortfolio = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM portfolio_projects WHERE user_id = ? AND source = 'IOC' AND source_ref = ?",
-                    Integer.class, userId, batchId);
-            if (existingPortfolio != null && existingPortfolio > 0) {
+            Integer existingPortfolioByInternship = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM portfolio_projects WHERE user_id = ? AND source = 'IOC' AND internship_id = ?",
+                    Integer.class, userId, internshipId);
+            if (existingPortfolioByInternship != null && existingPortfolioByInternship > 0) {
                 jdbc.update("""
                         UPDATE portfolio_projects
-                        SET name = ?, role = ?, internship_id = ?, visible = true,
+                        SET name = ?, role = ?, source_ref = ?, visible = true,
                             start_date = COALESCE(?, start_date), end_date = COALESCE(?, end_date)
-                        WHERE user_id = ? AND source = 'IOC' AND source_ref = ?
+                        WHERE user_id = ? AND source = 'IOC' AND internship_id = ?
                         """,
-                        topicName, role, internshipId, cmd.startDate(), cmd.endDate(), userId, batchId);
+                        topicName, role, batchId, cmd.startDate(), cmd.endDate(), userId, internshipId);
             } else {
-                jdbc.update("""
-                        INSERT INTO portfolio_projects(
-                            id, user_id, source, source_ref, name, role, start_date, end_date, visible, sort_order, internship_id
-                        ) VALUES (?, ?, 'IOC', ?, ?, ?, ?, ?, true, 0, ?)
-                        """,
-                        UUID.randomUUID(), userId, batchId, topicName, role, cmd.startDate(), cmd.endDate(), internshipId);
+                Integer existingPortfolioByBatch = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM portfolio_projects WHERE user_id = ? AND source = 'IOC' AND source_ref = ?",
+                        Integer.class, userId, batchId);
+                if (existingPortfolioByBatch != null && existingPortfolioByBatch > 0) {
+                    jdbc.update("""
+                            UPDATE portfolio_projects
+                            SET name = ?, role = ?, internship_id = ?, visible = true,
+                                start_date = COALESCE(?, start_date), end_date = COALESCE(?, end_date)
+                            WHERE user_id = ? AND source = 'IOC' AND source_ref = ?
+                            """,
+                            topicName, role, internshipId, cmd.startDate(), cmd.endDate(), userId, batchId);
+                } else {
+                    jdbc.update("""
+                            INSERT INTO portfolio_projects(
+                                id, user_id, source, source_ref, name, role, start_date, end_date, visible, sort_order, internship_id
+                            ) VALUES (?, ?, 'IOC', ?, ?, ?, ?, ?, true, 0, ?)
+                            """,
+                            UUID.randomUUID(), userId, batchId, topicName, role, cmd.startDate(), cmd.endDate(), internshipId);
+                }
             }
 
             // Upsert mentor_candidate_assignments

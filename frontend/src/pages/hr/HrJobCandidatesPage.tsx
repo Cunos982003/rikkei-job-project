@@ -23,6 +23,7 @@ import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
 import { InternshipBlock } from "../../features/profile/components/InternshipBlock";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 
 export function HrJobCandidatesPage() {
   const { id } = useParams<{ id: string }>();
@@ -35,7 +36,6 @@ export function HrJobCandidatesPage() {
   } | null>(null);
   const [skillInput, setSkillInput] = useState("");
   const [keywordInput, setKeywordInput] = useState("");
-  const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
   const [tab, setTab] = useState<"candidates" | "shortlist">("candidates");
   const [inviteCandidate, setInviteCandidate] = useState<{ userId: string; name: string } | null>(null);
@@ -45,6 +45,14 @@ export function HrJobCandidatesPage() {
   // NT-16: Debounce 300ms cho ô tìm kiếm để không gửi request theo từng phím gõ
   const debouncedSkills = useDebounce(skillInput, 300);
   const debouncedKeyword = useDebounce(keywordInput, 300);
+
+  const filterKey = `${minScore}|${debouncedSkills.trim()}|${debouncedKeyword.trim()}|${pageSize}`;
+  const [pageState, setPageState] = useState<{ page: number; filterKey: string }>({
+    page: 0,
+    filterKey,
+  });
+  const page = pageState.filterKey === filterKey ? pageState.page : 0;
+  const setPage = (nextPage: number) => setPageState({ page: nextPage, filterKey });
 
   const jobQuery = useQuery({
     queryKey: ["hr", "jobs", "detail", id],
@@ -110,9 +118,11 @@ export function HrJobCandidatesPage() {
       );
       return { previous };
     },
-    onError: (_error, _vars, context) => {
+    onError: (error, _vars, context) => {
       context?.previous.forEach(([key, data]) => queryClient.setQueryData(key, data));
-      toast.error("Không thể cập nhật danh sách quan tâm");
+      if (shouldToastInCatch(error)) {
+        toast.error(extractJobErrorMessage(error, "Không thể cập nhật danh sách quan tâm"));
+      }
     },
     onSuccess: () => {
       toast.success("Đã cập nhật danh sách quan tâm");
@@ -126,7 +136,11 @@ export function HrJobCandidatesPage() {
       toast.success("Đã bỏ ứng viên khỏi danh sách quan tâm");
       invalidateCandidateData();
     },
-    onError: () => toast.error("Không thể bỏ ứng viên khỏi danh sách quan tâm"),
+    onError: (error: unknown) => {
+      if (shouldToastInCatch(error)) {
+        toast.error(extractJobErrorMessage(error, "Không thể bỏ ứng viên khỏi danh sách quan tâm"));
+      }
+    },
   });
 
   const inviteMutation = useMutation({
@@ -139,11 +153,18 @@ export function HrJobCandidatesPage() {
       invalidateCandidateData();
     },
     onError: (error: unknown) => {
-      const status =
-        typeof error === "object" && error !== null && "response" in error
-          ? (error as { response?: { status?: number } }).response?.status
-          : undefined;
-      toast.error(status === 409 ? "Bạn đã mời ứng viên này" : "Không thể gửi lời mời ứng tuyển");
+      if (shouldToastInCatch(error)) {
+        const status =
+          typeof error === "object" && error !== null && "response" in error
+            ? (error as { response?: { status?: number } }).response?.status
+            : undefined;
+        toast.error(
+          extractJobErrorMessage(
+            error,
+            status === 409 ? "Bạn đã mời ứng viên này" : "Không thể gửi lời mời ứng tuyển"
+          )
+        );
+      }
     },
   });
 
@@ -156,6 +177,8 @@ export function HrJobCandidatesPage() {
 
   const candidates = candidatesQuery.data?.items ?? [];
   const pagination = candidatesQuery.data?.pagination;
+  const totalElements = pagination?.totalElements ?? 0;
+  const totalPages = pagination?.totalPages ?? (totalElements > 0 ? Math.ceil(totalElements / pageSize) : 0);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -383,32 +406,34 @@ export function HrJobCandidatesPage() {
             </div>
           )}
 
-          {pagination && pagination.totalPages > 1 && (
+          {pagination && totalElements > 0 && (
             <div className="flex items-center justify-between text-xs text-muted">
-              <span>Tổng số {pagination.totalElements} ứng viên</span>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page === 0 || candidatesQuery.isFetching}
-                  leftIcon={<ChevronLeft className="h-4 w-4" />}
-                  onClick={() => setPage(page - 1)}
-                >
-                  Trước
-                </Button>
-                <span>
-                  Trang {page + 1} / {pagination.totalPages}
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page >= pagination.totalPages - 1 || candidatesQuery.isFetching}
-                  rightIcon={<ChevronRight className="h-4 w-4" />}
-                  onClick={() => setPage(page + 1)}
-                >
-                  Sau
-                </Button>
-              </div>
+              <span>Tổng số {totalElements} ứng viên</span>
+              {totalPages > 1 && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={page === 0 || candidatesQuery.isFetching}
+                    leftIcon={<ChevronLeft className="h-4 w-4" />}
+                    onClick={() => setPage(page - 1)}
+                  >
+                    Trước
+                  </Button>
+                  <span>
+                    Trang {page + 1} / {totalPages}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={page >= totalPages - 1 || candidatesQuery.isFetching}
+                    rightIcon={<ChevronRight className="h-4 w-4" />}
+                    onClick={() => setPage(page + 1)}
+                  >
+                    Sau
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </>

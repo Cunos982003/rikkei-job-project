@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Locale;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -44,67 +45,103 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String resolvedUserId = null;
         String resolvedRole = null;
         String resolvedEmail = null;
-        boolean authenticatedFromJwt = false;
+
+        boolean hasValidInternalToken = false;
+        if (StringUtils.hasText(internalServiceToken)) {
+            String providedToken = request.getHeader("X-Internal-Service-Token");
+            hasValidInternalToken = StringUtils.hasText(providedToken)
+                    && MessageDigest.isEqual(
+                            providedToken.trim().getBytes(StandardCharsets.UTF_8),
+                            internalServiceToken.trim().getBytes(StandardCharsets.UTF_8));
+        }
 
         if (StringUtils.hasText(token) && jwtTokenProvider.validateToken(token)) {
             Authentication authentication = jwtTokenProvider.getAuthentication(token);
-            SecurityContextHolder.getContext().setAuthentication(authentication);
             resolvedUserId = jwtTokenProvider.getUserId(token);
             resolvedEmail = jwtTokenProvider.getEmail(token);
             List<String> roles = jwtTokenProvider.getRoles(token);
-            resolvedRole = (roles != null && !roles.isEmpty()) ? roles.get(0) : "ROLE_CANDIDATE";
-            authenticatedFromJwt = true;
-        } else if (StringUtils.hasText(internalServiceToken)) {
-            String providedToken = request.getHeader("X-Internal-Service-Token");
-            String headerUserId = request.getHeader("X-User-Id");
-            if (StringUtils.hasText(providedToken)
-                    && StringUtils.hasText(headerUserId)
-                    && MessageDigest.isEqual(
-                            providedToken.trim().getBytes(StandardCharsets.UTF_8),
-                            internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
-                resolvedUserId = headerUserId.trim();
-                String headerRole = request.getHeader("X-User-Role");
-                resolvedRole = StringUtils.hasText(headerRole)
-                        ? (headerRole.startsWith("ROLE_") ? headerRole : "ROLE_" + headerRole)
-                        : "ROLE_CANDIDATE";
-                var authorities = List.of(new SimpleGrantedAuthority(resolvedRole));
-                var authentication = new UsernamePasswordAuthenticationToken(resolvedUserId, null, authorities);
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+            if (roles != null && !roles.isEmpty()) {
+                resolvedRole = roles.get(0);
+            } else if (!authentication.getAuthorities().isEmpty()) {
+                resolvedRole = authentication.getAuthorities().iterator().next().getAuthority();
+            } else {
+                resolvedRole = "ROLE_CANDIDATE";
             }
+            if (hasValidInternalToken) {
+                List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+                authentication.getAuthorities().forEach(a -> authorities.add(new SimpleGrantedAuthority(a.getAuthority())));
+                authorities.add(new SimpleGrantedAuthority("ROLE_INTERNAL_SERVICE"));
+                authentication = new UsernamePasswordAuthenticationToken(authentication.getPrincipal(), authentication.getCredentials(), authorities);
+            }
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+        } else if (hasValidInternalToken) {
+            String headerUserId = request.getHeader("X-User-Id");
+            resolvedUserId = StringUtils.hasText(headerUserId) ? headerUserId.trim() : "internal-service";
+            String headerRole = request.getHeader("X-User-Role");
+            String authorityRole;
+            if (StringUtils.hasText(headerRole)) {
+                resolvedRole = headerRole.trim();
+                String upper = resolvedRole.toUpperCase(Locale.ROOT);
+                authorityRole = upper.startsWith("ROLE_") ? upper : "ROLE_" + upper;
+            } else {
+                resolvedRole = "ROLE_INTERNAL_SERVICE";
+                authorityRole = "ROLE_INTERNAL_SERVICE";
+            }
+            String headerEmail = request.getHeader("X-User-Email");
+            resolvedEmail = StringUtils.hasText(headerEmail) ? headerEmail.trim() : null;
+
+            List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+            if (!"ROLE_INTERNAL_SERVICE".equals(authorityRole)) {
+                authorities.add(new SimpleGrantedAuthority(authorityRole));
+            }
+            authorities.add(new SimpleGrantedAuthority("ROLE_INTERNAL_SERVICE"));
+            var authentication = new UsernamePasswordAuthenticationToken(resolvedUserId, null, authorities);
+            SecurityContextHolder.getContext().setAuthentication(authentication);
         }
 
-        HttpServletRequest effectiveRequest = request;
-        if (authenticatedFromJwt && resolvedUserId != null) {
-            final String finalUserId = resolvedUserId;
-            final String finalRole = resolvedRole != null ? resolvedRole : "ROLE_CANDIDATE";
-            final String finalEmail = StringUtils.hasText(resolvedEmail) ? resolvedEmail.trim() : null;
-            effectiveRequest = new HttpServletRequestWrapper(request) {
-                @Override
-                public String getHeader(String name) {
-                    if ("X-User-Id".equalsIgnoreCase(name)) return finalUserId;
-                    if ("X-User-Role".equalsIgnoreCase(name)) return finalRole;
-                    if ("X-User-Email".equalsIgnoreCase(name) && finalEmail != null) return finalEmail;
-                    return super.getHeader(name);
-                }
+        final String finalUserId = StringUtils.hasText(resolvedUserId) ? resolvedUserId.trim() : null;
+        final String finalRole = StringUtils.hasText(resolvedRole) ? resolvedRole.trim() : null;
+        final String finalEmail = StringUtils.hasText(resolvedEmail) ? resolvedEmail.trim() : null;
 
-                @Override
-                public Enumeration<String> getHeaders(String name) {
-                    if ("X-User-Id".equalsIgnoreCase(name)) return Collections.enumeration(List.of(finalUserId));
-                    if ("X-User-Role".equalsIgnoreCase(name)) return Collections.enumeration(List.of(finalRole));
-                    if ("X-User-Email".equalsIgnoreCase(name) && finalEmail != null) return Collections.enumeration(List.of(finalEmail));
-                    return super.getHeaders(name);
-                }
+        HttpServletRequest effectiveRequest = new HttpServletRequestWrapper(request) {
+            @Override
+            public String getHeader(String name) {
+                if ("X-User-Id".equalsIgnoreCase(name)) return finalUserId;
+                if ("X-User-Role".equalsIgnoreCase(name)) return finalRole;
+                if ("X-User-Email".equalsIgnoreCase(name)) return finalEmail;
+                return super.getHeader(name);
+            }
 
-                @Override
-                public Enumeration<String> getHeaderNames() {
-                    List<String> names = new ArrayList<>(Collections.list(super.getHeaderNames()));
-                    if (names.stream().noneMatch("X-User-Id"::equalsIgnoreCase)) names.add("X-User-Id");
-                    if (names.stream().noneMatch("X-User-Role"::equalsIgnoreCase)) names.add("X-User-Role");
-                    if (finalEmail != null && names.stream().noneMatch("X-User-Email"::equalsIgnoreCase)) names.add("X-User-Email");
-                    return Collections.enumeration(names);
+            @Override
+            public Enumeration<String> getHeaders(String name) {
+                if ("X-User-Id".equalsIgnoreCase(name)) {
+                    return finalUserId != null ? Collections.enumeration(List.of(finalUserId)) : Collections.emptyEnumeration();
                 }
-            };
-        }
+                if ("X-User-Role".equalsIgnoreCase(name)) {
+                    return finalRole != null ? Collections.enumeration(List.of(finalRole)) : Collections.emptyEnumeration();
+                }
+                if ("X-User-Email".equalsIgnoreCase(name)) {
+                    return finalEmail != null ? Collections.enumeration(List.of(finalEmail)) : Collections.emptyEnumeration();
+                }
+                return super.getHeaders(name);
+            }
+
+            @Override
+            public Enumeration<String> getHeaderNames() {
+                List<String> names = new ArrayList<>();
+                for (String headerName : Collections.list(super.getHeaderNames())) {
+                    if (!"X-User-Id".equalsIgnoreCase(headerName)
+                            && !"X-User-Role".equalsIgnoreCase(headerName)
+                            && !"X-User-Email".equalsIgnoreCase(headerName)) {
+                        names.add(headerName);
+                    }
+                }
+                if (finalUserId != null) names.add("X-User-Id");
+                if (finalRole != null) names.add("X-User-Role");
+                if (finalEmail != null) names.add("X-User-Email");
+                return Collections.enumeration(names);
+            }
+        };
 
         filterChain.doFilter(effectiveRequest, response);
     }

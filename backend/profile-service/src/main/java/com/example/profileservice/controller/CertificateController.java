@@ -58,7 +58,7 @@ public class CertificateController {
     public ResponseEntity<ApiResponse<CertificateDto>> updateCertificate(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
             @PathVariable UUID certificateId,
-            @RequestBody CertificateDto dto) {
+            @Valid @RequestBody CertificateDto dto) {
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));

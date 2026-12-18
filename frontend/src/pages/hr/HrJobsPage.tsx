@@ -21,6 +21,7 @@ import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
 import { JobStatusBadge } from "../../components/hr/JobStatusBadge";
 import { LEVEL_LABELS, TYPE_LABELS } from "../../utils/jobLabels";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 export function HrJobsPage() {
@@ -60,7 +61,11 @@ export function HrJobsPage() {
       toast.success("Đã đồng bộ lại ứng viên IOC thành công");
       queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
     },
-    onError: () => toast.error("Đồng bộ IOC chưa hoàn tất, vui lòng thử lại sau"),
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Đồng bộ IOC chưa hoàn tất, vui lòng thử lại sau"));
+      }
+    },
   });
 
   const jobs: JobListItem[] = response?.items ?? [];
