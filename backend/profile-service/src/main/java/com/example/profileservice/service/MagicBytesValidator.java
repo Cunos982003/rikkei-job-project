@@ -1,12 +1,16 @@
 package com.example.profileservice.service;
 
+import org.apache.tika.Tika;
+
 import java.util.Optional;
 
 /**
- * Identifies a file's real type from its leading bytes rather than its name,
- * so a renamed executable cannot pass as a document.
+ * Identifies a file's real type from both leading magic bytes and Apache Tika MIME analysis,
+ * so renamed executables or mismatched polyglot payloads are rejected.
  */
 public final class MagicBytesValidator {
+
+    private static final Tika TIKA = new Tika();
 
     private MagicBytesValidator() {}
 
@@ -38,19 +42,27 @@ public final class MagicBytesValidator {
             {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
 
     public static Optional<FileType> detect(byte[] content) {
-        if (content == null) {
+        if (content == null || content.length == 0) {
             return Optional.empty();
         }
+        FileType magicDetected = null;
         if (startsWith(content, PDF_SIGNATURE)) {
-            return Optional.of(FileType.PDF);
+            magicDetected = FileType.PDF;
+        } else if (startsWith(content, JPG_SIGNATURE)) {
+            magicDetected = FileType.JPG;
+        } else if (startsWith(content, PNG_SIGNATURE)) {
+            magicDetected = FileType.PNG;
         }
-        if (startsWith(content, JPG_SIGNATURE)) {
-            return Optional.of(FileType.JPG);
+        if (magicDetected == null) {
+            return Optional.empty();
         }
-        if (startsWith(content, PNG_SIGNATURE)) {
-            return Optional.of(FileType.PNG);
+
+        // Cross-check with Apache Tika content detection to reject disguised polyglot payloads
+        String tikaMime = TIKA.detect(content);
+        if (tikaMime != null && !tikaMime.isBlank() && !magicDetected.contentType().equalsIgnoreCase(tikaMime)) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        return Optional.of(magicDetected);
     }
 
     private static boolean startsWith(byte[] content, byte[] signature) {

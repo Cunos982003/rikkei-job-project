@@ -94,6 +94,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/candidates", "/api/v1/candidates/**").hasAnyRole("HR", "STAFF", "ADMIN")
                 .requestMatchers("/api/v1/profiles/public/**").permitAll()
                 .requestMatchers("/api/v1/profiles/internal/**").hasRole("INTERNAL_SERVICE")
+                .requestMatchers(HttpMethod.GET, "/api/v1/files/sign").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/files/**").permitAll()
                 .requestMatchers("/h2-console/**").permitAll()
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/**", "/webjars/**").permitAll()

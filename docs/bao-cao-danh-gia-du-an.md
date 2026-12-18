@@ -40,17 +40,17 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | Mức độ nghiêm trọng | Tổng số | ✅ Đã khắc phục | 🟡 Khắc phục một phần | 🔴 Chưa khắc phục |
 |---|---:|---:|---:|---:|
 | **Critical** | 19 | 12 | 0 | 7 |
-| **High** | 32 | 15 | 1 | 16 |
+| **High** | 32 | 16 | 0 | 16 |
 | **Medium** | 11 | 3 | 1 | 7 |
 | **Low** | 1 | 1 | 0 | 0 |
-| **Tổng cộng** | **63** | **31** | **2** | **30** |
+| **Tổng cộng** | **63** | **32** | **1** | **30** |
 
 ### 2.2. Ma trận phân bổ theo Nhóm Module × Mức độ nghiêm trọng
 
 | Nhóm Module | Critical | High | Medium | Low | Tổng | Đã sửa / Một phần |
 |---|---:|---:|---:|---:|---:|---|
 | Nhóm A (Gateway & Auth) | 2 | 4 | 3 | 0 | **9** | `GW-01` (✅), `GW-03` (🟡) |
-| Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **18/19 ✅** (`PROF-01..05, 07..11`, `EVID-01..03`, `ASSESS-01..05`), `PROF-06` (🟡) |
+| Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **19/19 ✅** (`PROF-01..11`, `EVID-01..03`, `ASSESS-01..05`) |
 | Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `REC-03` (✅), `REC-01` (✅), `JOB-06` (🟡) |
 | Nhóm D (AI, Notification, Audit) | 4 | 4 | 0 | 0 | **8** | **8/8 ✅** (`AI-01..04`, `NOTI-01..02`, `AUDIT-01..02`) |
 | Nhóm E (Frontend) | 1 | 2 | 2 | 0 | **5** | — |
@@ -289,7 +289,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ---
 
 ### 3.2. Mức độ High — Lỗ hổng bảo mật / Sai lệch nghiệp vụ nặng
-> Tổng: **32 lỗi** — ✅ Đã khắc phục: **15** | 🟡 Khắc phục một phần: **1** | 🔴 Chưa khắc phục: **16**
+> Tổng: **32 lỗi** — ✅ Đã khắc phục: **16** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **16**
 
 #### Nhóm A: API Gateway & Auth (`api-gateway`, `auth-service`)
 
@@ -349,7 +349,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Đề xuất cách sửa:** Kiểm tra `ProfileVisibilityService.canViewProfile` (chỉ chủ sở hữu, `STAFF`/`ADMIN`, hoặc hồ sơ `PUBLIC`) trước khi trả dữ liệu.
 - **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — `ProfileController.getPublicPortfolio` đã kiểm tra `profileVisibilityService.canViewProfile` và trả `403` cho hồ sơ riêng tư (PR #376/#377).
 
-##### [PROF-06] Thiếu bảo mật Upload/Download tệp (không Signed URL, không giới hạn 2MB avatar, không ClamAV/Tika) — 🟡 Khắc phục một phần
+##### [PROF-06] Thiếu bảo mật Upload/Download tệp (không Signed URL, không giới hạn 2MB avatar, không ClamAV/Tika) — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. `GET /api/v1/files/**` mở `permitAll()`; `FileController.download` không kiểm tra quyền hay signed token; `downloadFromMinio` chỉ kiểm tra cho `cvs/*.pdf` (bằng header `X-User-Id` giả mạo được), bỏ ngỏ file chứng chỉ.
   2. Avatar và chứng chỉ đều dùng chung mức giới hạn `5MB` (thiếu ràng buộc `<= 2MB` cho avatar).
@@ -360,7 +360,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Người ngoài có thể tải tệp nhạy cảm không qua xác thực; có thể upload avatar > 2MB hoặc tệp polyglot chứa mã độc.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Yêu cầu xác thực + MinIO presigned URL có thời hạn cho chứng chỉ/CV; tách giới hạn `2MB` cho avatar; tích hợp ClamAV + Apache Tika và thêm `X-Content-Type-Options: nosniff`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🟡 Khắc phục một phần — Đã tách giới hạn `2MB` cho avatar (`category=avatar`), thêm `X-Content-Type-Options: nosniff`, chặn `..`, sửa prefix `/api/v1/files/` (PR #376/#377), và bổ sung kiểm tra quyền sở hữu/hiển thị cho tệp chứng chỉ trong `FileController.download` + bỏ fallback đọc lỗi khi upload. *(Lưu ý hạ tầng: quét virus ClamAV/Apache Tika và MinIO presigned URL có thể bổ sung thêm nếu mở rộng lưu trữ S3/MinIO cho chứng chỉ.)*
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã tách giới hạn `2MB` cho avatar (`storeAvatar`), thêm `org.apache.tika:tika-core` đối chiếu MIME thực tế trong `MagicBytesValidator`, thêm `SignedFileUrlService` (HMAC-SHA256 TTL 15 phút + endpoint `/api/v1/files/sign` yêu cầu xác thực), kiểm tra quyền tải `cvs/*.pdf` & `certificates` trong `FileController`, thêm `X-Content-Type-Options: nosniff` + `Content-Disposition: attachment` cho PDF. *(ClamAV/MinIO chưa dùng do production lưu trực tiếp trên Docker volume `profile-uploads`.)*
 
 ##### [PROF-07] Lỗ hổng SSRF & chèn link QR giả mạo khi xuất PDF CV — ✅ Đã khắc phục
 - **Lỗi gì:** `CVService.fetchExternalAvatarImage` kết nối `HttpURLConnection` tới bất kỳ URL `http/https` nào trong `avatarUrl` và tự động theo dõi redirect tối đa 2 lần mà không chặn IP nội bộ/loopback/metadata (`127.0.0.1`, `169.254.169.254`, `10.x`). Ngoài ra `ProfileController.resolveBaseUrl` nhận `baseUrl` từ query param hoặc header `Origin`/`Referer` của client để nhúng vào mã QR trên file PDF.

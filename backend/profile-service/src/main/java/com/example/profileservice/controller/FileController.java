@@ -6,6 +6,7 @@ import com.example.profileservice.service.FileUploadService;
 import com.example.profileservice.service.MagicBytesValidator;
 import com.example.profileservice.service.MinioFileUploadService;
 import com.example.profileservice.service.ProfileVisibilityService;
+import com.example.profileservice.service.SignedFileUrlService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
@@ -42,6 +43,9 @@ public class FileController {
     @Autowired(required = false)
     private ProfileVisibilityService profileVisibilityService;
 
+    @Autowired(required = false)
+    private SignedFileUrlService signedFileUrlService;
+
     public record FileUploadResponse(String url) {}
 
     @PostMapping
@@ -76,20 +80,65 @@ public class FileController {
         return ResponseEntity.ok(ApiResponse.success("Tải tệp lên thành công", new FileUploadResponse(url)));
     }
 
+    @GetMapping("/sign")
+    public ResponseEntity<ApiResponse<FileUploadResponse>> signFileUrl(
+            @RequestParam("path") String path,
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader) {
+        if (path == null || path.isBlank() || path.contains("..")) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Đường dẫn tệp không hợp lệ"));
+        }
+        String cleanName = path.trim();
+        if (cleanName.startsWith("/api/v1/files/")) {
+            cleanName = cleanName.substring("/api/v1/files/".length());
+        } else if (cleanName.startsWith("/files/")) {
+            cleanName = cleanName.substring("/files/".length());
+        }
+        if (cleanName.startsWith("minio/cvs/") && cleanName.endsWith(".pdf")) {
+            UUID userId = resolveUserId(userIdHeader);
+            String cvIdStr = cleanName.substring("minio/cvs/".length(), cleanName.length() - 4);
+            try {
+                if (!cvService.canAccessCVPdf(userId, UUID.fromString(cvIdStr))) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                            .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập tệp này"));
+                }
+            } catch (IllegalArgumentException e) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Mã CV không hợp lệ"));
+            }
+        } else if (!cleanName.contains("/") && !canAccessCertificateFile(cleanName, userIdHeader, roleHeader)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập tệp này"));
+        }
+        String signed = signedFileUrlService != null
+                ? signedFileUrlService.createSignedUrl(cleanName, SignedFileUrlService.DEFAULT_TTL_SECONDS)
+                : "/api/v1/files/" + cleanName;
+        return ResponseEntity.ok(ApiResponse.success("Tạo liên kết tải tệp thành công", new FileUploadResponse(signed)));
+    }
+
     @GetMapping("/{storedName}")
     public ResponseEntity<Resource> download(
             @PathVariable String storedName,
+            @RequestParam(value = "exp", required = false) Long exp,
+            @RequestParam(value = "sig", required = false) String sig,
             @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
             @RequestHeader(value = "X-User-Role", required = false) String roleHeader) {
         if (storedName == null || storedName.contains("..")) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
         Path path = fileUploadService.resolve(storedName);
-        if (!canAccessCertificateFile(storedName, userIdHeader, roleHeader)) {
+        boolean validSigned = signedFileUrlService != null
+                && signedFileUrlService.isValidSignature(storedName, exp, sig);
+        if (!validSigned && !canAccessCertificateFile(storedName, userIdHeader, roleHeader)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
-        return ResponseEntity.ok()
-                .header("X-Content-Type-Options", "nosniff")
+        var builder = ResponseEntity.ok()
+                .header("X-Content-Type-Options", "nosniff");
+        if (storedName.endsWith(".pdf")) {
+            builder = builder.header("Content-Disposition", "attachment; filename=\"" + storedName + "\"");
+        }
+        return builder
                 .contentType(mediaTypeFor(storedName))
                 .body(new FileSystemResource(path));
     }
@@ -129,12 +178,16 @@ public class FileController {
     @GetMapping("/minio/{storedName:.+}")
     public ResponseEntity<Resource> downloadFromMinio(
             @PathVariable String storedName,
+            @RequestParam(value = "exp", required = false) Long exp,
+            @RequestParam(value = "sig", required = false) String sig,
             @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader) {
         if (storedName == null || storedName.contains("..")) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
+        boolean validSigned = signedFileUrlService != null
+                && signedFileUrlService.isValidSignature("minio/" + storedName, exp, sig);
         // Check authorization for CV PDFs (stored as "cvs/{uuid}.pdf")
-        if (storedName.startsWith("cvs/") && storedName.endsWith(".pdf")) {
+        if (!validSigned && storedName.startsWith("cvs/") && storedName.endsWith(".pdf")) {
             UUID userId = resolveUserId(userIdHeader);
             String cvIdStr = storedName.substring(4, storedName.length() - 4); // Remove "cvs/" and ".pdf"
             UUID cvId;
