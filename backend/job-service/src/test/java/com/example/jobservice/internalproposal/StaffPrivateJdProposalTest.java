@@ -32,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -107,6 +108,8 @@ class StaffPrivateJdProposalTest {
         draftJob.setAssignedMentorId(mentorId);
         draftJob.setAssignedMentorEmail("mentor1@rikkei.test");
         draftJob.setAssignedMentorName("Phạm Minh Đức");
+        draftJob.setSalaryMin(new BigDecimal("3000000"));
+        draftJob.setSalaryMax(new BigDecimal("6000000"));
 
         JobEnrolledCandidate enrolled = new JobEnrolledCandidate();
         enrolled.setJobId(jobId);
@@ -117,7 +120,8 @@ class StaffPrivateJdProposalTest {
 
         CreateStaffPrivateJdProposalRequest req = new CreateStaffPrivateJdProposalRequest(
                 companyId, targetHrId, "Thực tập Java IOC đề xuất từ Staff", "Java Intern",
-                JobLevel.INTERN, 1, "Hà Nội", null, WorkMode.HYBRID, null, null,
+                JobLevel.INTERN, 1, "Hà Nội", null, WorkMode.HYBRID,
+                new BigDecimal("3000000"), new BigDecimal("6000000"),
                 "Mô tả", "Yêu cầu", "Phúc lợi", LocalDate.of(2027, 2, 1),
                 "IOC-2026-B2", "Đợt B2", 12, mentorId, null, null,
                 List.of(candId), List.of(new JobSkillItem("JAVA", true, 70)),
@@ -165,6 +169,8 @@ class StaffPrivateJdProposalTest {
         assertEquals(targetHrId, created.targetHrId());
         assertEquals("HR Hai", created.targetHrName());
         assertEquals("DRAFT", created.createdJobStatus());
+        assertEquals(new BigDecimal("3000000"), created.salaryMin());
+        assertEquals(new BigDecimal("6000000"), created.salaryMax());
         verify(notificationClient).sendSystemNotification(
                 eq(targetHrId), contains("Staff đề xuất JD Nội bộ"), anyString(), eq("/hr/internal-proposals"), anyMap());
         verify(notificationClient, never()).sendSystemNotification(eq(otherHrId), any(), any(), any(), any());

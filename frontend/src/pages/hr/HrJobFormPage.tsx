@@ -46,6 +46,12 @@ import { toCanonicalSkillCode } from "../../utils/skillUtils";
 import { JobStatusBadge } from "../../components/hr/JobStatusBadge";
 import { cn } from "../../utils/cn";
 
+function parseOptionalNumber(value: unknown): number | undefined {
+  if (value === "" || value === null || value === undefined) return undefined;
+  const num = typeof value === "number" ? value : Number(String(value).trim());
+  return Number.isNaN(num) ? undefined : num;
+}
+
 // Schema xác thực Zod cho Bước 1
 const jobFormSchema = z
   .object({
@@ -74,8 +80,8 @@ const jobFormSchema = z
     workMode: z.enum(["ONSITE", "REMOTE", "HYBRID"] as const, {
       message: "Vui lòng chọn chế độ làm việc",
     }),
-    salaryMin: z.number().optional().nullable(),
-    salaryMax: z.number().optional().nullable(),
+    salaryMin: z.number({ message: "Lương tối thiểu phải là số" }).min(0, "Lương tối thiểu không được âm").optional().nullable(),
+    salaryMax: z.number({ message: "Lương tối đa phải là số" }).min(0, "Lương tối đa không được âm").optional().nullable(),
     deadline: z
       .string()
       .min(1, "Hạn nộp hồ sơ không được để trống")
@@ -95,10 +101,8 @@ const jobFormSchema = z
       if (
         data.salaryMin != null &&
         data.salaryMax != null &&
-        !isNaN(data.salaryMin) &&
-        !isNaN(data.salaryMax) &&
-        data.salaryMin > 0 &&
-        data.salaryMax > 0
+        !Number.isNaN(data.salaryMin) &&
+        !Number.isNaN(data.salaryMax)
       ) {
         return data.salaryMin <= data.salaryMax;
       }
@@ -424,8 +428,11 @@ export function HrJobFormPage() {
   const hasLocalChangesFromJob = useMemo(() => {
     if (!isStaffProposedEditable || !job) return false;
     const normStr = (v?: string | null) => (v ?? "").trim();
-    const normNum = (v?: number | null) =>
-      v == null || Number.isNaN(Number(v)) || Number(v) <= 0 ? null : Number(v);
+    const normNum = (v?: number | string | null) => {
+      if (v == null || v === "") return null;
+      const n = Number(v);
+      return Number.isNaN(n) ? null : n;
+    };
 
     const f = watchedAllFormValues;
     if (normStr(f.title) !== normStr(job.title)) return true;
@@ -592,8 +599,8 @@ export function HrJobFormPage() {
       city: formValues.city?.trim() || undefined,
       address: formValues.address?.trim() || undefined,
       workMode: formValues.workMode,
-      salaryMin: formValues.salaryMin != null && !isNaN(formValues.salaryMin) && formValues.salaryMin > 0 ? formValues.salaryMin : undefined,
-      salaryMax: formValues.salaryMax != null && !isNaN(formValues.salaryMax) && formValues.salaryMax > 0 ? formValues.salaryMax : undefined,
+      salaryMin: formValues.salaryMin != null && !Number.isNaN(formValues.salaryMin) && formValues.salaryMin >= 0 ? formValues.salaryMin : undefined,
+      salaryMax: formValues.salaryMax != null && !Number.isNaN(formValues.salaryMax) && formValues.salaryMax >= 0 ? formValues.salaryMax : undefined,
       deadline: formValues.deadline,
       description: formValues.description?.trim() || undefined,
       requirements: formValues.requirements?.trim() || undefined,
@@ -1048,7 +1055,7 @@ export function HrJobFormPage() {
       {/* Form Content */}
       <form onSubmit={(e) => e.preventDefault()}>
         {/* BƯỚC 1: THÔNG TIN CHUNG */}
-        {activeStep === 1 && (
+        <div className={activeStep === 1 ? "block" : "hidden"}>
           <Card>
             <CardHeader>
               <CardTitle>Thông tin cơ bản về vị trí tuyển dụng</CardTitle>
@@ -1611,7 +1618,7 @@ export function HrJobFormPage() {
                     min={1}
                     placeholder="Ví dụ: 12"
                     error={errors.durationWeeks?.message}
-                    {...register("durationWeeks", { valueAsNumber: true })}
+                    {...register("durationWeeks", { setValueAs: parseOptionalNumber })}
                   />
                 </div>
               )}
@@ -1665,20 +1672,24 @@ export function HrJobFormPage() {
                   id="job-field-salaryMin"
                   label="Lương tối thiểu (VNĐ)"
                   type="number"
+                  min={0}
+                  step={100000}
                   disabled={isReadOnly}
-                  placeholder="Ví dụ: 10000000"
+                  placeholder="Ví dụ: 3000000 (để trống nếu thỏa thuận)"
                   error={errors.salaryMin?.message}
-                  {...register("salaryMin", { valueAsNumber: true })}
+                  {...register("salaryMin", { setValueAs: parseOptionalNumber })}
                 />
 
                 <Input
                   id="job-field-salaryMax"
                   label="Lương tối đa (VNĐ)"
                   type="number"
+                  min={0}
+                  step={100000}
                   disabled={isReadOnly}
-                  placeholder="Ví dụ: 20000000"
+                  placeholder="Ví dụ: 6000000 (để trống nếu thỏa thuận)"
                   error={errors.salaryMax?.message}
-                  {...register("salaryMax", { valueAsNumber: true })}
+                  {...register("salaryMax", { setValueAs: parseOptionalNumber })}
                 />
 
                 <Input
@@ -1742,7 +1753,7 @@ export function HrJobFormPage() {
               </div>
             </CardContent>
           </Card>
-        )}
+        </div>
 
         {/* BƯỚC 2: KỸ NĂNG YÊU CẦU */}
         {activeStep === 2 && (

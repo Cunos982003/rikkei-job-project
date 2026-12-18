@@ -16,9 +16,11 @@ import {
   Pencil,
   Mail,
   Send,
+  BadgeDollarSign,
 } from "lucide-react";
 import { toast } from "sonner";
 import { hrJobsApi } from "../../api/endpoints/hrJobs.api";
+import { formatSalaryVND } from "../../utils/jobLabels";
 import {
   internalProposalsApi,
   type ProposalResponse,
@@ -384,6 +386,12 @@ export function HrInternalProposalsPage() {
                         <Users className="h-3.5 w-3.5 text-slate-400" />
                         {p.candidates.length} ứng viên đang tham gia
                       </span>
+                      {(isStaffProposal || p.salaryMin != null || p.salaryMax != null) && (
+                        <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
+                          <BadgeDollarSign className="h-3.5 w-3.5 text-emerald-600" />
+                          Mức lương: {formatSalaryVND(p.salaryMin, p.salaryMax)}
+                        </span>
+                      )}
                       <span className="inline-flex items-center gap-1.5 text-slate-400">
                         <Clock className="h-3.5 w-3.5" />
                         {new Date(p.createdAt).toLocaleDateString("vi-VN")}
@@ -576,16 +584,22 @@ export function HrInternalProposalsPage() {
                     </p>
                   </div>
                   {(selectedProposal.targetHrName || selectedProposal.targetHrEmail) && (
-                    <div>
-                      <span className="text-slate-500">HR tiếp nhận:</span>
-                      <p className="font-semibold text-slate-900 mt-0.5">
-                        {selectedProposal.targetHrName || selectedProposal.targetHrEmail}
-                        {selectedProposal.targetHrEmail ? ` (${selectedProposal.targetHrEmail})` : ""}
+                      <div>
+                        <span className="text-slate-500">HR tiếp nhận:</span>
+                        <p className="font-semibold text-slate-900 mt-0.5">
+                          {selectedProposal.targetHrName || selectedProposal.targetHrEmail}
+                          {selectedProposal.targetHrEmail ? ` (${selectedProposal.targetHrEmail})` : ""}
+                        </p>
+                      </div>
+                    )}
+                    <div className="sm:col-span-2">
+                      <span className="text-slate-500">Mức lương / Trợ cấp đề xuất:</span>
+                      <p className="font-semibold text-emerald-700 mt-0.5">
+                        {formatSalaryVND(selectedProposal.salaryMin, selectedProposal.salaryMax)}
                       </p>
                     </div>
-                  )}
-                </>
-              )}
+                  </>
+                )}
             </div>
 
             <ProposalChatPanel
