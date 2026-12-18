@@ -15,8 +15,10 @@ import {
   UserCheck,
   Users,
   XCircle,
+  BadgeDollarSign,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatSalaryVND } from "../../utils/jobLabels";
 import {
   internalProposalsApi,
   type ProposalResponse,
@@ -26,6 +28,7 @@ import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 const STAFF_PROPOSAL_STATUS_META: Record<ProposalStatus, { label: string; className: string }> = {
@@ -57,6 +60,24 @@ function getStaffProposalBadge(p: ProposalResponse): { label: string; className:
   }
   if (p.status === "REJECTED") {
     return STAFF_PROPOSAL_STATUS_META.REJECTED;
+  }
+  if (p.createdJobStatus === "PENDING") {
+    return {
+      label: "HR đã chỉnh sửa • Chờ Staff duyệt",
+      className: "bg-amber-50 text-amber-800 border-amber-200",
+    };
+  }
+  if (p.createdJobStatus === "REJECTED") {
+    return {
+      label: "Staff đã trả lại bản sửa",
+      className: "bg-rose-50 text-rose-700 border-rose-200",
+    };
+  }
+  if (p.hrModified && p.createdJobStatus === "DRAFT") {
+    return {
+      label: "HR đang chỉnh sửa nháp",
+      className: "bg-blue-50 text-blue-700 border-blue-200",
+    };
   }
   return STAFF_PROPOSAL_STATUS_META[p.status] ?? STAFF_PROPOSAL_STATUS_META.PENDING;
 }
@@ -106,7 +127,11 @@ export function StaffInternalProposalsPage() {
       }
       queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
     },
-    onError: () => toast.error("Không thể gửi tin nhắn trao đổi"),
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi tin nhắn trao đổi"));
+      }
+    },
   });
 
   return (
@@ -229,6 +254,10 @@ export function StaffInternalProposalsPage() {
                         <Users className="h-3.5 w-3.5 text-slate-400" />
                         {p.candidates.length} học viên
                       </span>
+                      <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
+                        <BadgeDollarSign className="h-3.5 w-3.5 text-emerald-600" />
+                        Mức lương: {formatSalaryVND(p.salaryMin, p.salaryMax)}
+                      </span>
                       <span className="inline-flex items-center gap-1.5 text-slate-400">
                         <Clock className="h-3.5 w-3.5" />
                         {new Date(p.createdAt).toLocaleDateString("vi-VN")}
@@ -240,6 +269,15 @@ export function StaffInternalProposalsPage() {
                         <XCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
                         <span>
                           <strong>Lý do HR từ chối:</strong> {p.hrNote}
+                        </span>
+                      </div>
+                    )}
+
+                    {p.createdJobStatus === "REJECTED" && p.createdJobRejectedReason && (
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 flex items-start gap-2">
+                        <XCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Lý do Staff trả lại bản chỉnh sửa:</strong> {p.createdJobRejectedReason}
                         </span>
                       </div>
                     )}
@@ -279,12 +317,12 @@ export function StaffInternalProposalsPage() {
                     </Button>
                     {p.createdJobId && (
                       <Button
-                        variant="outline"
+                        variant={p.createdJobStatus === "PENDING" ? "primary" : "outline"}
                         size="sm"
                         leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
                         onClick={() => navigate(`/staff/jobs/${p.createdJobId}`)}
                       >
-                        Xem JD Nội bộ
+                        {p.createdJobStatus === "PENDING" ? "Xem & Duyệt JD" : "Xem JD Nội bộ"}
                       </Button>
                     )}
                   </div>
@@ -322,6 +360,12 @@ export function StaffInternalProposalsPage() {
                 <span className="text-slate-500">Đợt IOC &amp; Mentor:</span>
                 <p className="font-semibold text-indigo-700 mt-0.5">
                   {selectedProposal.iocBatchId} • {selectedProposal.mentorName || selectedProposal.mentorEmail}
+                </p>
+              </div>
+              <div className="sm:col-span-3">
+                <span className="text-slate-500">Mức lương / Trợ cấp đề xuất:</span>
+                <p className="font-semibold text-emerald-700 mt-0.5">
+                  {formatSalaryVND(selectedProposal.salaryMin, selectedProposal.salaryMax)}
                 </p>
               </div>
             </div>

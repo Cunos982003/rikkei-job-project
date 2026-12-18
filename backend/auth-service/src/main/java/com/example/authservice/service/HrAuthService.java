@@ -14,6 +14,7 @@ import com.example.authservice.exception.SsoException;
 import com.example.authservice.repository.PasswordResetTokenRepository;
 import com.example.authservice.repository.UserRepository;
 import com.example.authservice.security.JwtTokenProvider;
+import com.example.authservice.security.TokenRevocationService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -25,6 +26,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +45,12 @@ public class HrAuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final EmailService emailService;
+    private TokenRevocationService tokenRevocationService;
+
+    @Autowired(required = false)
+    public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
+        this.tokenRevocationService = tokenRevocationService;
+    }
 
     public HrAuthService(
             UserRepository userRepository,
@@ -61,17 +69,17 @@ public class HrAuthService {
     public AuthResponse login(LoginRequest request) {
         String email = request.email() != null ? request.email().trim().toLowerCase(Locale.ROOT) : "";
         User user = userRepository.findByEmailForUpdate(email)
-                .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password"));
+                .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác"));
 
         if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()) {
-            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password");
+            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác");
         }
 
         Instant now = Instant.now();
 
         if (user.getStatus() == UserStatus.LOCKED && user.getLockedReason() != null) {
             if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-                throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password");
+                throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác");
             }
             log.warn("Login attempt for manually locked account (userId={})", user.getId());
             throw new SsoException(
@@ -86,8 +94,8 @@ public class HrAuthService {
                 log.warn("Login attempt for locked account (userId={}), locked until {}", user.getId(), user.getLockedUntil());
                 throw new SsoException(
                         ErrorCode.ACCOUNT_LOCKED,
-                        "Account is locked due to 5 consecutive failed login attempts. Please try again in "
-                                + remainingMinutes + " minute(s).");
+                        "Tài khoản đã bị tạm khóa do nhập sai mật khẩu 5 lần liên tiếp. Vui lòng thử lại sau "
+                                + remainingMinutes + " phút.");
             }
             if (user.getLockedReason() == null) {
                 user.setStatus(UserStatus.ACTIVE);
@@ -108,11 +116,15 @@ public class HrAuthService {
                 log.warn("Account (userId={}) exceeded max failed attempts, locked for 15 minutes", user.getId());
                 throw new SsoException(
                         ErrorCode.ACCOUNT_LOCKED,
-                        "Account has been locked for 15 minutes due to 5 consecutive failed login attempts.");
+                        "Tài khoản đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.");
             }
 
             userRepository.saveAndFlush(user);
-            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password");
+            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác");
+        }
+
+        if (passwordEncoder.upgradeEncoding(user.getPasswordHash())) {
+            user.setPasswordHash(passwordEncoder.encode(request.password()));
         }
 
         user.setStatus(UserStatus.ACTIVE);
@@ -121,7 +133,10 @@ public class HrAuthService {
         user.setUpdatedAt(now);
         userRepository.saveAndFlush(user);
 
-        String accessToken = jwtTokenProvider.generateToken(user);
+        Instant issuedAt = tokenRevocationService != null
+                ? tokenRevocationService.nextValidIssuedAt(user.getId())
+                : Instant.now();
+        String accessToken = jwtTokenProvider.generateToken(user, issuedAt);
         return new AuthResponse(
                 accessToken,
                 "Bearer",
@@ -130,54 +145,68 @@ public class HrAuthService {
     }
 
     @Transactional
-    public MessageResponse changePassword(String email, String currentPassword, String newPassword) {
+    public AuthResponse changePassword(String email, String currentPassword, String newPassword) {
         if (newPassword == null || newPassword.length() < 8 || !newPassword.matches(".*[A-Za-z].*")
                 || !newPassword.matches(".*[0-9].*")) {
             throw new SsoException(ErrorCode.INVALID_CREDENTIALS,
-                    "Password must be at least 8 characters long and contain both letters and numbers");
+                    "Mật khẩu phải có độ dài tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số");
         }
 
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password"));
+        User user = userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác"));
 
         if (user.getPasswordHash() == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
-            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Current password is incorrect");
+            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Mật khẩu hiện tại không chính xác");
         }
 
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         user.setMustChangePassword(false);
         user.setUpdatedAt(Instant.now());
-        userRepository.save(user);
-        return new MessageResponse("Password changed successfully.");
+        User saved = userRepository.save(user);
+
+        Instant issuedAt = revokePreviousAndComputeNextIssuedAt(saved.getId());
+        String newToken = jwtTokenProvider.generateToken(saved, issuedAt);
+        return new AuthResponse(
+                newToken,
+                "Bearer",
+                jwtTokenProvider.getExpirationSeconds(),
+                UserDto.from(saved));
     }
 
     @Transactional
-    public MessageResponse firstTimePassword(UUID userId, String newPassword) {
+    public AuthResponse firstTimePassword(UUID userId, String newPassword) {
         if (newPassword == null || newPassword.length() < 8 || !newPassword.matches(".*[A-Za-z].*")
                 || !newPassword.matches(".*[0-9].*")) {
             throw new SsoException(ErrorCode.INVALID_CREDENTIALS,
-                    "Password must be at least 8 characters long and contain both letters and numbers");
+                    "Mật khẩu phải có độ dài tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số");
         }
 
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "User not found"));
+                .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Không tìm thấy tài khoản người dùng"));
 
         if (!user.isMustChangePassword()) {
-            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Password is already set; use change-password instead");
+            throw new SsoException(ErrorCode.CONFLICT, "Tài khoản đã thiết lập mật khẩu trước đó, vui lòng sử dụng chức năng đổi mật khẩu");
         }
 
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         user.setMustChangePassword(false);
         user.setUpdatedAt(Instant.now());
-        userRepository.save(user);
-        return new MessageResponse("First-time password set successfully.");
+        User saved = userRepository.save(user);
+
+        Instant issuedAt = revokePreviousAndComputeNextIssuedAt(saved.getId());
+        String newToken = jwtTokenProvider.generateToken(saved, issuedAt);
+        return new AuthResponse(
+                newToken,
+                "Bearer",
+                jwtTokenProvider.getExpirationSeconds(),
+                UserDto.from(saved));
     }
 
     @Transactional
     public MessageResponse forgotPassword(ForgotPasswordRequest request) {
         String email = request.email() != null ? request.email().trim().toLowerCase(Locale.ROOT) : "";
 
-        userRepository.findByEmail(email).ifPresent(user -> {
+        userRepository.findByEmailIgnoreCase(email).ifPresent(user -> {
             if (user.getPasswordHash() != null && !user.getPasswordHash().isBlank()) {
                 String rawToken = generateSecureToken();
                 String tokenHash = hashToken(rawToken);
@@ -193,39 +222,39 @@ public class HrAuthService {
             }
         });
 
-        return new MessageResponse("If the email is registered, password reset instructions have been sent.");
+        return new MessageResponse("Nếu email tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu đã được gửi.");
     }
 
     @Transactional
     public MessageResponse resetPassword(ResetPasswordRequest request) {
         String rawToken = request.token() != null ? request.token().trim() : "";
         if (rawToken.isBlank()) {
-            throw new SsoException(ErrorCode.RESET_TOKEN_INVALID, "Token is required");
+            throw new SsoException(ErrorCode.RESET_TOKEN_INVALID, "Mã đặt lại mật khẩu không được để trống");
         }
 
         String tokenHash = hashToken(rawToken);
         PasswordResetToken resetToken = passwordResetTokenRepository.findByTokenHashForUpdate(tokenHash)
                 .orElseThrow(() -> new SsoException(ErrorCode.RESET_TOKEN_INVALID,
-                        "Invalid or unrecognized password reset token"));
+                        "Mã đặt lại mật khẩu không hợp lệ"));
 
         if (resetToken.isUsed()) {
-            throw new SsoException(ErrorCode.RESET_TOKEN_ALREADY_USED, "Password reset token has already been used");
+            throw new SsoException(ErrorCode.RESET_TOKEN_ALREADY_USED, "Mã đặt lại mật khẩu đã được sử dụng");
         }
 
         if (resetToken.isExpired()) {
             throw new SsoException(ErrorCode.RESET_TOKEN_EXPIRED,
-                    "Password reset token has expired (valid for 30 minutes)");
+                    "Mã đặt lại mật khẩu đã hết hạn (chỉ có hiệu lực trong 30 phút)");
         }
 
         if (request.newPassword() == null || request.newPassword().length() < 8
                 || !request.newPassword().matches(".*[A-Za-z].*") || !request.newPassword().matches(".*[0-9].*")) {
             throw new SsoException(ErrorCode.INVALID_CREDENTIALS,
-                    "Password must be at least 8 characters long and contain both letters and numbers");
+                    "Mật khẩu phải có độ dài tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số");
         }
 
         User user = userRepository.findById(resetToken.getUserId())
                 .orElseThrow(() -> new SsoException(ErrorCode.RESET_TOKEN_INVALID,
-                        "User associated with reset token was not found"));
+                        "Không tìm thấy tài khoản tương ứng với mã đặt lại mật khẩu"));
 
         Instant now = Instant.now();
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
@@ -244,13 +273,25 @@ public class HrAuthService {
         passwordResetTokenRepository.save(resetToken);
         passwordResetTokenRepository.invalidateAllUnusedTokensForUser(user.getId(), now);
 
+        if (tokenRevocationService != null) {
+            tokenRevocationService.markRevokedBeforeNow(user.getId());
+        }
+
         if (user.getId() != null) {
             org.slf4j.MDC.put("userId", user.getId().toString());
         }
         log.info("Security audit: Password reset completed successfully. userId={}, traceId={}",
                 user.getId(), org.slf4j.MDC.get("traceId"));
 
-        return new MessageResponse("Password has been successfully reset. You can now log in with your new password.");
+        return new MessageResponse("Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới.");
+    }
+
+    private Instant revokePreviousAndComputeNextIssuedAt(UUID userId) {
+        if (tokenRevocationService != null) {
+            long revokedAt = tokenRevocationService.markRevokedBeforeNow(userId);
+            return Instant.ofEpochSecond(revokedAt + 1);
+        }
+        return Instant.now();
     }
 
     private String generateSecureToken() {

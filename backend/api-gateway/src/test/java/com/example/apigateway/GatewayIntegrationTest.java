@@ -273,8 +273,11 @@ class GatewayIntegrationTest {
         assertThat(send("GET", "/api/v1/jobs", null).statusCode()).isEqualTo(200);
         assertThat(send("GET", "/api/v1/jobs/10", null).statusCode()).isEqualTo(200);
         assertThat(send("GET", "/api/v1/skills", null).statusCode()).isEqualTo(200);
-        assertThat(send("GET", "/api/v1/candidates", null).statusCode()).isEqualTo(200);
         assertThat(send("GET", "/api/v1/learning/target-positions", null).statusCode()).isEqualTo(200);
+
+        // Candidates & multi-segment job sub-resources now require authentication (GW-04)
+        assertThat(send("GET", "/api/v1/candidates", null).statusCode()).isEqualTo(401);
+        assertThat(send("GET", "/api/v1/jobs/10/board", null).statusCode()).isEqualTo(401);
 
         // Mutating methods on public paths still require authentication
         assertThat(send("POST", "/api/v1/jobs", null).statusCode()).isEqualTo(401);
@@ -354,6 +357,31 @@ class GatewayIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.headers().allValues("Access-Control-Allow-Origin"))
                 .containsExactly("http://localhost:5173");
+    }
+
+    @Test
+    void routesAdminEmailTemplatesToNotificationService() throws Exception {
+        String adminToken = tokenWithRole("admin-1", "ADMIN", Instant.now().plusSeconds(60));
+        HttpResponse<String> listRes = send("GET", "/api/v1/admin/email-templates", adminToken);
+        assertThat(listRes.statusCode()).isEqualTo(200);
+        assertThat(listRes.headers().firstValue("X-Test-Upstream")).contains("notification");
+
+        HttpResponse<String> previewRes = send("POST", "/api/v1/admin/email-templates/WELCOME/preview", adminToken);
+        assertThat(previewRes.statusCode()).isEqualTo(200);
+        assertThat(previewRes.headers().firstValue("X-Test-Upstream")).contains("notification");
+    }
+
+    @Test
+    void enforcesDedicatedAuthRateLimitBucketWhenRedisIsUp() throws Exception {
+        HttpResponse<String> res = send("POST", "/api/v1/auth/login", null);
+        assertThat(res.statusCode()).isEqualTo(200);
+
+        ArgumentCaptor<List<String>> keys = ArgumentCaptor.captor();
+        ArgumentCaptor<String> limitArg = ArgumentCaptor.forClass(String.class);
+        verify(redis).execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                keys.capture(), limitArg.capture());
+        assertThat(keys.getValue()).singleElement().asString().startsWith("gateway:rate:auth:ip:");
+        assertThat(Integer.parseInt(limitArg.getValue())).isLessThan(300);
     }
 
     @Test

@@ -1,5 +1,12 @@
 package com.example.ai_career_service.utils;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
+import java.util.Iterator;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,6 +44,12 @@ public final class AiPiiMasker {
             "(?iu)(hộ\\s*chiếu|ho\\s*chieu|passport)(\\s*[:=#]?\\s*)([A-Z]{1,2}\\d{6,8}|[A-Z]\\d{7})\\b");
     private static final Pattern TAX_ID_PATTERN = Pattern.compile(
             "(?iu)(mã\\s*số\\s*thuế|ma\\s*so\\s*thue|\\bmst\\b)(\\s*[:=#]?\\s*)(\\d{10}(?:-\\d{3})?)\\b");
+
+    // Student / Learner IDs (e.g. std-001, HV12345, SV2024001, lmsUserId: ...)
+    private static final Pattern STUDENT_ID_PREFIX_PATTERN = Pattern.compile(
+            "(?i)\\b(?:std-\\d{2,}|(?:HV|SV)\\d{3,})\\b");
+    private static final Pattern STUDENT_ID_CONTEXT_PATTERN = Pattern.compile(
+            "(?iu)(\\b(?:lms[_-]?user[_-]?id|student[_-]?id|mssv)\\b|mã\\s*(?:học\\s*viên|sinh\\s*viên)|ma\\s*(?:hoc\\s*vien|sinh\\s*vien))(\\s*[:=#]?\\s*[\"']?)(?!\\[)([A-Za-z0-9_-]{3,32})([\"']?)");
 
     // Vietnamese mobile numbers: 0xx..., +84xx..., 84xx... with optional separators (space, dot, hyphen).
     private static final Pattern VN_PHONE_PATTERN = Pattern.compile(
@@ -76,6 +89,8 @@ public final class AiPiiMasker {
         result = EMAIL_PATTERN.matcher(result).replaceAll("[EMAIL]");
         result = PASSPORT_PATTERN.matcher(result).replaceAll("$1$2[PASSPORT]");
         result = TAX_ID_PATTERN.matcher(result).replaceAll("$1$2[TAX_ID]");
+        result = STUDENT_ID_CONTEXT_PATTERN.matcher(result).replaceAll("$1$2[STUDENT_ID]$4");
+        result = STUDENT_ID_PREFIX_PATTERN.matcher(result).replaceAll("[STUDENT_ID]");
         result = CCCD_PATTERN.matcher(result).replaceAll("[ID]");
         result = VN_PHONE_PATTERN.matcher(result).replaceAll("[PHONE]");
 
@@ -83,6 +98,35 @@ public final class AiPiiMasker {
         result = GENDER_PATTERN.matcher(result).replaceAll("$1$2[GENDER]");
         result = STREET_ADDRESS_PATTERN.matcher(result).replaceAll("[ADDRESS_DETAIL]");
         return result;
+    }
+
+    /**
+     * Recursively masks PII in all string leaf values of a JsonNode without mutating the original node.
+     */
+    public static JsonNode maskJson(JsonNode node, ObjectMapper objectMapper) {
+        if (node == null || node.isNull()) {
+            return node;
+        }
+        if (node.isTextual()) {
+            return TextNode.valueOf(mask(node.asText()));
+        }
+        if (node.isArray()) {
+            ArrayNode copy = objectMapper.createArrayNode();
+            for (JsonNode elem : node) {
+                copy.add(maskJson(elem, objectMapper));
+            }
+            return copy;
+        }
+        if (node.isObject()) {
+            ObjectNode copy = objectMapper.createObjectNode();
+            Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> entry = fields.next();
+                copy.set(entry.getKey(), maskJson(entry.getValue(), objectMapper));
+            }
+            return copy;
+        }
+        return node.deepCopy();
     }
 
     /**

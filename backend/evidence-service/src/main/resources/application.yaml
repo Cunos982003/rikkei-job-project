@@ -34,8 +34,10 @@ app:
     base-url: ${ASSESSMENT_SERVICE_URL:http://localhost:8084}
   notification:
     base-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
+  jwt:
+    secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
   internal:
-    service-token: ${INTERNAL_SERVICE_TOKEN:local-internal-token}
+    service-token: ${INTERNAL_SERVICE_TOKEN:}
 
 # management:
 #   endpoints:
@@ -94,6 +96,11 @@ spring:
   config:
     activate:
       on-profile: prod
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+  internal:
+    service-token: ${INTERNAL_SERVICE_TOKEN}
 management:
   tracing:
     sampling:

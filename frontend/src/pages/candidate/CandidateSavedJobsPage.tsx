@@ -17,6 +17,7 @@ import {
   FolderHeart,
   ChevronRight,
 } from "lucide-react";
+import axios from "axios";
 import { toast } from "sonner";
 import { candidateJobsApi, type SavedJobItem } from "../../api/endpoints/candidateJobs.api";
 import { recruitmentApi } from "../../api/endpoints/recruitment.api";
@@ -27,6 +28,7 @@ import { Card, CardContent } from "../../components/common/Card";
 import { ListErrorState } from "../../components/feedback/ListErrorState";
 import { QuickCompetenceDrawer } from "./components/QuickCompetenceDrawer";
 import { ApplyJobModal } from "./components/ApplyJobModal";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 // Bảng màu gradient nhẹ nhàng cho avatar công ty
@@ -77,15 +79,16 @@ export function CandidateSavedJobsPage() {
   const [applyingJob, setApplyingJob] = useState<SavedJobItem | null>(null);
 
   // 1. Lấy danh sách việc làm đã lưu từ backend
-  const { data: savedJobsRes, isLoading, isError, refetch, isFetching } = useQuery({
+  const { data: savedJobsRes, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: candidateKeys.jobs.saved(),
     queryFn: () => candidateJobsApi.getSavedJobs(),
     staleTime: 5 * 60 * 1000,
+    retry: false,
   });
 
   const rawSavedJobs: SavedJobItem[] = useMemo(() => {
-    if (Array.isArray(savedJobsRes?.data)) return savedJobsRes.data;
-    return [];
+    if (!Array.isArray(savedJobsRes?.data)) return [];
+    return savedJobsRes.data.filter((item): item is SavedJobItem => Boolean(item && item.id));
   }, [savedJobsRes]);
 
   // 2. Lấy danh sách các đơn đã nộp để hiển thị trạng thái "Đã nộp đơn"
@@ -125,11 +128,13 @@ export function CandidateSavedJobsPage() {
 
       return { previous };
     },
-    onError: (_err, _jobId, context: any) => {
+    onError: (err, _jobId, context: any) => {
       if (context?.previous) {
         queryClient.setQueryData(candidateKeys.jobs.saved(), context.previous);
       }
-      toast.error("Không thể bỏ lưu việc làm. Vui lòng thử lại!");
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể bỏ lưu việc làm. Vui lòng thử lại!"));
+      }
     },
     onSuccess: () => {
       toast.info("Đã bỏ lưu việc làm khỏi danh sách theo dõi.");
@@ -148,8 +153,10 @@ export function CandidateSavedJobsPage() {
       setApplyingJob(null);
       queryClient.invalidateQueries({ queryKey: candidateKeys.recruitments.all() });
     },
-    onError: (err: any) => {
-      toast.error(err?.response?.data?.message || "Nộp đơn ứng tuyển thất bại. Vui lòng thử lại!");
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Nộp đơn ứng tuyển thất bại. Vui lòng thử lại!"));
+      }
     },
   });
 
@@ -291,12 +298,55 @@ export function CandidateSavedJobsPage() {
           ))}
         </div>
       ) : isError ? (
-        <ListErrorState
-          title="Không thể tải danh sách việc làm đã lưu"
-          message="Vui lòng kiểm tra kết nối mạng hoặc máy chủ rồi thử lại."
-          onRetry={() => void refetch()}
-          isRetrying={isFetching}
-        />
+        (() => {
+          const errorStatus = axios.isAxiosError(error) ? error.response?.status : undefined;
+          const errorView =
+            errorStatus === 401
+              ? {
+                  title: "Phiên đăng nhập đã hết hạn",
+                  message: "Vui lòng đăng nhập lại bằng tài khoản ứng viên để xem danh sách việc làm đã lưu.",
+                  canRetry: false,
+                }
+              : errorStatus === 403
+                ? {
+                    title: "Bạn không có quyền xem danh sách việc làm đã lưu",
+                    message: "Tài khoản hiện tại không có quyền truy cập mục việc làm đã lưu.",
+                    canRetry: false,
+                  }
+                : errorStatus === 404
+                  ? {
+                      title: "Không tìm thấy danh sách việc làm đã lưu",
+                      message: "Dữ liệu hiện không khả dụng hoặc các tin tuyển dụng đã bị khóa hoặc gỡ bỏ.",
+                      canRetry: true,
+                    }
+                  : {
+                      title: "Không thể tải danh sách việc làm đã lưu",
+                      message: "Vui lòng kiểm tra kết nối mạng hoặc máy chủ rồi thử lại.",
+                      canRetry: true,
+                    };
+
+          return (
+            <div className="space-y-3">
+              <ListErrorState
+                title={errorView.title}
+                message={errorView.message}
+                onRetry={errorView.canRetry ? () => void refetch() : undefined}
+                isRetrying={isFetching}
+              />
+              {(errorStatus === 401 || errorStatus === 403) && (
+                <div className="flex justify-center">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => navigate(errorStatus === 401 ? "/login" : "/candidate/jobs")}
+                  >
+                    {errorStatus === 401 ? "Đăng nhập lại" : "Quay lại danh sách việc làm"}
+                  </Button>
+                </div>
+              )}
+            </div>
+          );
+        })()
       ) : filteredAndSortedJobs.length === 0 ? (
         <Card className="border-dashed border-2 p-8 sm:p-14 text-center">
           <CardContent className="flex flex-col items-center justify-center space-y-4 max-w-md mx-auto">
@@ -366,14 +416,15 @@ export function CandidateSavedJobsPage() {
                           to={`/candidate/jobs/${job.id}`}
                           className="font-bold text-sm sm:text-base text-foreground hover:text-primary transition-colors line-clamp-1 group-hover:underline"
                         >
-                          {job.title}
+                          {job.title || "Tin tuyển dụng"}
                         </Link>
 
                         <button
                           type="button"
+                          disabled={unsaveMutation.isPending && unsaveMutation.variables === job.id}
                           onClick={() => unsaveMutation.mutate(job.id)}
                           aria-label="Bỏ lưu việc làm"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-danger hover:bg-danger/10 transition-colors cursor-pointer shrink-0"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-danger hover:bg-danger/10 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
                           title="Bỏ lưu việc làm này"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -382,7 +433,7 @@ export function CandidateSavedJobsPage() {
 
                       <p className="text-xs text-muted font-medium line-clamp-1 mt-0.5 flex items-center gap-1.5">
                         <Building2 className="h-3 w-3 text-slate-400 shrink-0" />
-                        <span>{job.companyName}</span>
+                        <span>{job.companyName || "Doanh nghiệp"}</span>
                       </p>
                     </div>
                   </div>

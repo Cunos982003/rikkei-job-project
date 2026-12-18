@@ -3,6 +3,7 @@ package com.example.authservice.security;
 import com.example.authservice.entity.User;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
+import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,6 +13,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
@@ -26,9 +30,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    private static final Pattern INTERNAL_USER_LOCK_PATTERN = Pattern.compile(
+            "^/api/v1/auth/internal/users/[0-9a-fA-F-]{36}/lock/?$");
+
     private final JwtTokenProvider jwtTokenProvider;
     private final UserRepository userRepository;
     private final String internalServiceToken;
+    private TokenRevocationService tokenRevocationService;
 
     public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, UserRepository userRepository) {
         this(jwtTokenProvider, userRepository, "");
@@ -44,6 +52,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
+    @Autowired(required = false)
+    public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
+        this.tokenRevocationService = tokenRevocationService;
+    }
+
     @Override
     protected void doFilterInternal(
         HttpServletRequest request,
@@ -51,8 +64,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         FilterChain filterChain
     ) throws ServletException, IOException {
         String token = resolveToken(request);
+        Claims parsedClaims = null;
 
         if (StringUtils.hasText(token) && jwtTokenProvider.validateToken(token)) {
+            parsedClaims = jwtTokenProvider.getClaims(token);
             Authentication authentication = jwtTokenProvider.getAuthentication(token);
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
@@ -62,13 +77,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             var principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
             if (principal instanceof String principalStr && !principalStr.isBlank()) {
                 request.setAttribute("currentUser", principalStr);
-                java.util.Optional<User> userOpt;
+                Optional<User> userOpt;
+                UUID parsedUid = null;
                 try {
-                    java.util.UUID uid = java.util.UUID.fromString(principalStr);
-                    userOpt = userRepository.findById(uid);
+                    parsedUid = UUID.fromString(principalStr);
+                    userOpt = userRepository.findById(parsedUid);
                 } catch (IllegalArgumentException e) {
-                    userOpt = userRepository.findByEmail(principalStr);
+                    userOpt = userRepository.findByEmailIgnoreCase(principalStr);
                 }
+
+                boolean mustChange = isMustChangePasswordClaim(parsedClaims);
                 if (userOpt.isPresent()) {
                     User user = userOpt.get();
                     if (!isPublicAuthPath(request.getRequestURI())) {
@@ -76,16 +94,36 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         if (user.getStatus() == UserStatus.LOCKED
                                 && (user.getLockedUntil() == null || user.getLockedUntil().isAfter(now))) {
                             SecurityContextHolder.clearContext();
-                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                            response.setContentType("application/json");
-                            response.setCharacterEncoding("UTF-8");
-                            response.getWriter().write("{\"success\":false,\"statusCode\":403,\"message\":\"Tài khoản đã bị khoá\"}");
+                            writeErrorJson(response, HttpServletResponse.SC_FORBIDDEN, "ACCOUNT_LOCKED", "Tài khoản đã bị khoá");
                             return;
                         }
                     }
                     if (user.isMustChangePassword()) {
+                        mustChange = true;
                         request.setAttribute("mustChangePassword", true);
                     }
+                }
+
+                // Check Redis token revocation (auth:revoked-user / auth:revoked-before) after DB lock check
+                UUID effectiveUid = parsedUid != null ? parsedUid : userOpt.map(User::getId).orElse(null);
+                if (parsedClaims != null && tokenRevocationService != null && effectiveUid != null
+                        && !isPublicAuthPath(request.getRequestURI())) {
+                    String revocationReason = tokenRevocationService.checkTokenRevocation(effectiveUid, parsedClaims.getIssuedAt());
+                    if (revocationReason != null) {
+                        SecurityContextHolder.clearContext();
+                        writeErrorJson(response, HttpServletResponse.SC_UNAUTHORIZED, "TOKEN_REVOKED", revocationReason);
+                        return;
+                    }
+                }
+
+                if (mustChange && !isPublicAuthPath(request.getRequestURI()) && !isAllowedDuringPasswordChange(request)) {
+                    SecurityContextHolder.clearContext();
+                    writeErrorJson(
+                            response,
+                            HttpServletResponse.SC_FORBIDDEN,
+                            "MUST_CHANGE_PASSWORD",
+                            "Bắt buộc phải đổi mật khẩu lần đầu trước khi tiếp tục sử dụng hệ thống");
+                    return;
                 }
             }
         }
@@ -104,16 +142,28 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private boolean isValidInternalServiceCall(HttpServletRequest request) {
-        if (!StringUtils.hasText(internalServiceToken) || !HttpMethod.GET.matches(request.getMethod())) {
+        if (!StringUtils.hasText(internalServiceToken)) {
             return false;
         }
         String uri = request.getRequestURI();
-        if (!"/api/v1/auth/internal/hr-accounts".equals(uri)
-            && !"/api/v1/auth/internal/hr-accounts/count".equals(uri)
-            && !"/api/v1/auth/internal/user-counts-by-roles".equals(uri)
-            && !"/api/v1/auth/internal/user-ids-by-roles".equals(uri)
-            && !"/api/v1/auth/internal/active-users-by-roles".equals(uri)
-            && !uri.startsWith("/api/v1/auth/internal/users/")) {
+        if (!StringUtils.hasText(uri)) {
+            return false;
+        }
+        boolean pathAllowed;
+        if (HttpMethod.GET.matches(request.getMethod())) {
+            pathAllowed = "/api/v1/auth/internal/hr-accounts".equals(uri)
+                    || "/api/v1/auth/internal/hr-accounts/count".equals(uri)
+                    || "/api/v1/auth/internal/user-counts-by-roles".equals(uri)
+                    || "/api/v1/auth/internal/user-ids-by-roles".equals(uri)
+                    || "/api/v1/auth/internal/active-users-by-roles".equals(uri)
+                    || uri.startsWith("/api/v1/auth/internal/users/");
+        } else if (HttpMethod.POST.matches(request.getMethod())) {
+            pathAllowed = "/api/v1/auth/internal/users/mentor-session".equals(uri)
+                    || INTERNAL_USER_LOCK_PATTERN.matcher(uri).matches();
+        } else {
+            pathAllowed = false;
+        }
+        if (!pathAllowed) {
             return false;
         }
         String providedToken = request.getHeader("X-Internal-Service-Token");
@@ -124,6 +174,43 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             providedToken.trim().getBytes(StandardCharsets.UTF_8),
             internalServiceToken.trim().getBytes(StandardCharsets.UTF_8)
         );
+    }
+
+    private static boolean isMustChangePasswordClaim(Claims claims) {
+        if (claims == null) {
+            return false;
+        }
+        Object raw = claims.get("mustChangePassword");
+        if (raw instanceof Boolean b) {
+            return b;
+        }
+        if (raw instanceof String s) {
+            return Boolean.parseBoolean(s.trim());
+        }
+        return false;
+    }
+
+    private static boolean isAllowedDuringPasswordChange(HttpServletRequest request) {
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            return true;
+        }
+        String uri = request.getRequestURI();
+        if (uri == null || uri.isBlank()) {
+            return false;
+        }
+        String normalized = uri.replaceAll("/+", "/");
+        if (normalized.endsWith("/") && normalized.length() > 1) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        if (HttpMethod.GET.matches(request.getMethod())
+                && ("/api/v1/auth/me".equals(normalized) || "/auth/me".equals(normalized))) {
+            return true;
+        }
+        return HttpMethod.POST.matches(request.getMethod())
+                && ("/api/v1/auth/first-time-password".equals(normalized)
+                        || "/auth/first-time-password".equals(normalized)
+                        || "/api/v1/auth/change-password".equals(normalized)
+                        || "/auth/change-password".equals(normalized));
     }
 
     private boolean isPublicAuthPath(String uri) {
@@ -142,5 +229,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return bearerToken.substring(7);
         }
         return null;
+    }
+
+    private static void writeErrorJson(HttpServletResponse response, int status, String errorCode, String message)
+            throws IOException {
+        response.setStatus(status);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setContentType("application/json;charset=UTF-8");
+        String escapedMessage = message == null ? "" : message.replace("\\", "\\\\").replace("\"", "\\\"");
+        String body = "{\"success\":false,\"statusCode\":%d,\"code\":\"%s\",\"message\":\"%s\",\"data\":null,\"timestamp\":\"%s\"}"
+                .formatted(status, errorCode, escapedMessage, Instant.now().toString());
+        response.getWriter().write(body);
     }
 }

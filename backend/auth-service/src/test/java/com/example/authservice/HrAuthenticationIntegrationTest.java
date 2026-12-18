@@ -642,6 +642,68 @@ class HrAuthenticationIntegrationTest {
                 .andExpect(jsonPath("$.code", is("UNAUTHORIZED")));
     }
 
+    @Test
+    @DisplayName("19. AUTH-01: Tài khoản mustChangePassword=true bị chặn 403 ngoài allowlist, đổi lần đầu nhận JWT mới hoạt động ngay")
+    void mustChangePasswordEnforcedAndFirstTimePasswordReturnsFreshToken() throws Exception {
+        User adminTemp = new User(
+                null,
+                "admin-first@rikkei.vn",
+                "Admin First Time",
+                "ROLE_ADMIN",
+                passwordEncoder.encode("TempPass123!"),
+                Instant.now(),
+                Instant.now());
+        adminTemp.setMustChangePassword(true);
+        userRepository.save(adminTemp);
+
+        // Login returns JWT with mustChangePassword = true
+        String loginBody = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new LoginRequest("admin-first@rikkei.vn", "TempPass123!"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.mustChangePassword", is(true)))
+                .andReturn().getResponse().getContentAsString();
+        String tempToken = objectMapper.readTree(loginBody).path("data").path("accessToken").asText();
+        assertThat(jwtTokenProvider.getClaims(tempToken).get("mustChangePassword")).isEqualTo(true);
+
+        // Non-allowlisted endpoint is blocked with 403 MUST_CHANGE_PASSWORD
+        mockMvc.perform(get("/api/v1/admin/users/summary")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tempToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code", is("MUST_CHANGE_PASSWORD")));
+
+        // Allowlisted GET /api/v1/auth/me still works
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tempToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mustChangePassword", is(true)));
+
+        // First-time password change returns a fresh accessToken with mustChangePassword = false
+        String firstChangeBody = mockMvc.perform(post("/api/v1/auth/first-time-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tempToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"FreshStrongPass123!\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken", notNullValue()))
+                .andExpect(jsonPath("$.data.user.mustChangePassword", is(false)))
+                .andReturn().getResponse().getContentAsString();
+        String freshToken = objectMapper.readTree(firstChangeBody).path("data").path("accessToken").asText();
+        assertThat(jwtTokenProvider.getClaims(freshToken).get("mustChangePassword")).isEqualTo(false);
+
+        // Protected endpoint now works immediately with the fresh token
+        mockMvc.perform(get("/api/v1/admin/users/summary")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + freshToken))
+                .andExpect(status().isOk());
+
+        // Calling first-time-password again returns 409 CONFLICT
+        mockMvc.perform(post("/api/v1/auth/first-time-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + freshToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"AnotherPass123!\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code", is("CONFLICT")));
+    }
+
     private String sha256(String input) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");

@@ -725,7 +725,7 @@ export function AppHeader() {
       candidateJobsApi.getSavedJobs().catch(() => ({ success: true, statusCode: 200, message: "", data: [] })),
     staleTime: 30 * 1000,
     retry: false,
-    enabled: isAuthenticated && isCandidate,
+    enabled: isAuthenticated && isCandidate && !user?.mustChangePassword,
   });
 
   const savedCount = useMemo(() => {

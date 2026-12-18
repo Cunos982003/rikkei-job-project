@@ -7,6 +7,7 @@ import com.example.authservice.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import java.util.Map;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -23,7 +24,9 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
@@ -48,7 +51,13 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        BCryptPasswordEncoder legacyBcrypt = new BCryptPasswordEncoder();
+        Map<String, PasswordEncoder> encoders = Map.of(
+                "argon2", Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8(),
+                "bcrypt", legacyBcrypt);
+        DelegatingPasswordEncoder delegating = new DelegatingPasswordEncoder("argon2", encoders);
+        delegating.setDefaultPasswordEncoderForMatches(legacyBcrypt);
+        return delegating;
     }
 
     @Bean
@@ -105,7 +114,8 @@ public class SecurityConfig {
             .exceptionHandling(exceptions -> exceptions
                 .authenticationEntryPoint((request, response, authException) -> {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.setCharacterEncoding("UTF-8");
+                    response.setContentType("application/json;charset=UTF-8");
                     ApiResponse<Void> error = ApiResponse.error(
                         HttpStatus.UNAUTHORIZED,
                         "UNAUTHORIZED",
@@ -115,7 +125,8 @@ public class SecurityConfig {
                 })
                 .accessDeniedHandler((request, response, accessDeniedException) -> {
                     response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.setCharacterEncoding("UTF-8");
+                    response.setContentType("application/json;charset=UTF-8");
                     ApiResponse<Void> error = ApiResponse.error(
                         HttpStatus.FORBIDDEN,
                         "FORBIDDEN",
@@ -143,6 +154,9 @@ public class SecurityConfig {
                         "/api/v1/auth/internal/user-ids-by-roles",
                         "/api/v1/auth/internal/active-users-by-roles",
                         "/api/v1/auth/internal/users/**").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
+                .requestMatchers(HttpMethod.POST,
+                        "/api/v1/auth/internal/users/mentor-session",
+                        "/api/v1/auth/internal/users/*/lock").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
                 .requestMatchers("/api/v1/auth/internal/hr-accounts/**").hasAnyRole("STAFF", "ADMIN")
                 .requestMatchers("/actuator/**").permitAll()
                 .anyRequest().authenticated()

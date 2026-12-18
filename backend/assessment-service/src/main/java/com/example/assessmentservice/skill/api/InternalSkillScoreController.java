@@ -6,14 +6,17 @@ import com.example.assessmentservice.entity.Skill;
 import com.example.assessmentservice.entity.SkillScore;
 import com.example.assessmentservice.repository.SkillRepository;
 import com.example.assessmentservice.repository.SkillScoreRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -21,24 +24,34 @@ import java.util.UUID;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/profiles/internal")
-@RequiredArgsConstructor
 public class InternalSkillScoreController {
 
     private final SkillScoreRepository scoreRepo;
     private final SkillRepository skillRepo;
+    private final String internalServiceToken;
+
+    @Autowired
+    public InternalSkillScoreController(
+            SkillScoreRepository scoreRepo,
+            SkillRepository skillRepo,
+            @Value("${app.internal.service-token:}") String internalServiceToken) {
+        this.scoreRepo = scoreRepo;
+        this.skillRepo = skillRepo;
+        this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
+    }
+
+    public InternalSkillScoreController(SkillScoreRepository scoreRepo, SkillRepository skillRepo) {
+        this(scoreRepo, skillRepo, "");
+    }
 
     @GetMapping("/{userId}/skill-scores")
     public ResponseEntity<ApiResponse<List<SkillScoreInternalResponse>>> getCandidateSkillScores(
             @PathVariable UUID userId,
-            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String providedToken) {
 
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean isAuthenticated = (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal()))
-                || (authHeader != null && authHeader.startsWith("Bearer "));
-
-        if (!isAuthenticated) {
+        if (!isAuthorizedInternalCall(providedToken)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu đăng nhập"));
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực dịch vụ nội bộ"));
         }
 
         log.info("Lấy điểm kỹ năng nội bộ cho userId={}", userId);
@@ -61,5 +74,18 @@ public class InternalSkillScoreController {
                 .toList();
 
         return ResponseEntity.ok(ApiResponse.success("Lấy điểm kỹ năng thành công", data));
+    }
+
+    private boolean isAuthorizedInternalCall(String providedToken) {
+        if (!internalServiceToken.isBlank()
+                && providedToken != null && !providedToken.isBlank()
+                && MessageDigest.isEqual(
+                        providedToken.trim().getBytes(StandardCharsets.UTF_8),
+                        internalServiceToken.getBytes(StandardCharsets.UTF_8))) {
+            return true;
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_INTERNAL_SERVICE".equals(a.getAuthority()));
     }
 }

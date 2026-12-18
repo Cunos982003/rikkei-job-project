@@ -26,6 +26,7 @@ import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 export function StaffJobDetailPage() {
@@ -74,8 +75,9 @@ export function StaffJobDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["internal-proposal-by-job", id] });
     },
     onError: (err: unknown) => {
-      const apiErr = err as { response?: { data?: { message?: string; detail?: string } } };
-      toast.error(apiErr?.response?.data?.message || apiErr?.response?.data?.detail || "Không thể gửi tin nhắn trao đổi");
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi tin nhắn trao đổi"));
+      }
     },
   });
 
@@ -91,9 +93,9 @@ export function StaffJobDetailPage() {
       navigate("/staff/jobs");
     },
     onError: (err: unknown) => {
-      const apiErr = err as { response?: { data?: { detail?: string; message?: string } } };
-      const msg = apiErr?.response?.data?.detail || apiErr?.response?.data?.message || "Không thể phê duyệt tin";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể phê duyệt tin"));
+      }
     },
   });
 
@@ -107,9 +109,9 @@ export function StaffJobDetailPage() {
       navigate("/staff/jobs");
     },
     onError: (err: unknown) => {
-      const apiErr = err as { response?: { data?: { detail?: string; message?: string } } };
-      const msg = apiErr?.response?.data?.detail || apiErr?.response?.data?.message || "Không thể từ chối tin";
-      toast.error(msg);
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể từ chối tin"));
+      }
     },
   });
 
@@ -347,13 +349,13 @@ export function StaffJobDetailPage() {
 
                     <div className="space-y-1.5">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                        Kỹ năng hiện có ({intern.skills.length})
+                        Kỹ năng hiện có ({(intern.skills ?? []).length})
                       </p>
-                      {intern.skills.length === 0 ? (
+                      {(intern.skills ?? []).length === 0 ? (
                         <p className="text-xs text-muted italic">Chưa có dữ liệu kỹ năng tổng hợp.</p>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
-                          {intern.skills.slice(0, 10).map((sk) => {
+                          {(intern.skills ?? []).slice(0, 10).map((sk) => {
                             const requiredMin = jdRequiredSkillMap.get(sk.name.toLowerCase());
                             const meetsJd = requiredMin != null && sk.score != null && sk.score >= requiredMin;
                             return (

@@ -37,7 +37,7 @@ export interface ChangePasswordModalProps {
 }
 
 export function ChangePasswordModal({ isOpen, onClose }: ChangePasswordModalProps) {
-  const { updateUser } = useAuthStore();
+  const { updateUser, refreshTokenAndUser } = useAuthStore();
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -69,15 +69,20 @@ export function ChangePasswordModal({ isOpen, onClose }: ChangePasswordModalProp
   const onSubmit = async (values: ChangePasswordFormValues) => {
     setIsSubmitting(true);
     try {
-      await authApi.changePassword(values.currentPassword, values.newPassword);
+      const res = await authApi.changePassword(values.currentPassword, values.newPassword);
+      if (res.data?.accessToken) {
+        refreshTokenAndUser(res.data.accessToken, res.data.user ?? { mustChangePassword: false });
+      } else {
+        updateUser({ mustChangePassword: false });
+      }
       toast.success("Đổi mật khẩu thành công!");
-      updateUser({ mustChangePassword: false });
       handleClose();
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { message?: string; error?: string } }; message?: string };
       const serverMessage =
-        error?.response?.data?.message ||
-        error?.response?.data?.error ||
-        error?.message;
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message;
 
       if (serverMessage?.toLowerCase().includes("current password") || serverMessage?.toLowerCase().includes("mật khẩu hiện tại")) {
         setError("currentPassword", {

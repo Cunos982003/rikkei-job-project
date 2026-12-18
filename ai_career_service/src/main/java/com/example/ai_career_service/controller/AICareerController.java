@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/me/job-recommendations")
+@RequestMapping({"/me/job-recommendations", "/api/v1/me/job-recommendations"})
 @RequiredArgsConstructor
 @Validated
 public class AICareerController {

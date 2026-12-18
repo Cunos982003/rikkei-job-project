@@ -15,8 +15,12 @@ import {
   ShieldCheck,
   Pencil,
   Mail,
+  Send,
+  BadgeDollarSign,
 } from "lucide-react";
 import { toast } from "sonner";
+import { hrJobsApi } from "../../api/endpoints/hrJobs.api";
+import { formatSalaryVND } from "../../utils/jobLabels";
 import {
   internalProposalsApi,
   type ProposalResponse,
@@ -26,6 +30,7 @@ import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 const STATUS_META: Record<ProposalStatus, { label: string; className: string }> = {
@@ -41,7 +46,7 @@ function getLiveStatusMeta(p: ProposalResponse): { label: string; className: str
   if (isStaffProposal) {
     if (p.status === "ACCEPTED" || p.createdJobStatus === "APPROVED") {
       return {
-        label: "HR đã chấp nhận & Kích hoạt JD",
+        label: "Đã phê duyệt & Kích hoạt JD",
         className: "bg-emerald-50 text-emerald-700 border-emerald-200",
       };
     }
@@ -49,6 +54,24 @@ function getLiveStatusMeta(p: ProposalResponse): { label: string; className: str
       return {
         label: "HR đã từ chối đề xuất",
         className: "bg-rose-50 text-rose-700 border-rose-200",
+      };
+    }
+    if (p.createdJobStatus === "PENDING") {
+      return {
+        label: "HR đã sửa • Chờ Staff duyệt lại",
+        className: "bg-amber-50 text-amber-800 border-amber-200",
+      };
+    }
+    if (p.createdJobStatus === "REJECTED") {
+      return {
+        label: "Staff trả lại bản sửa JD",
+        className: "bg-rose-50 text-rose-700 border-rose-200",
+      };
+    }
+    if (p.hrModified && p.createdJobStatus === "DRAFT") {
+      return {
+        label: "HR đã sửa nháp • Cần gửi Staff duyệt",
+        className: "bg-amber-50 text-amber-800 border-amber-200",
       };
     }
     if (p.status === "IN_DISCUSSION") {
@@ -105,11 +128,12 @@ export function HrInternalProposalsPage() {
   const [rejectingProposal, setRejectingProposal] = useState<ProposalResponse | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [acceptingProposalId, setAcceptingProposalId] = useState<string | null>(null);
+  const [resubmittingJobId, setResubmittingJobId] = useState<string | null>(null);
   const lastSeenMsgCountRef = useRef<number>(0);
 
   const { data: proposals = [], isLoading, isFetching, refetch } = useQuery({
     queryKey: ["hr-internal-proposals", statusFilter],
-    queryFn: async () => (await internalProposalsApi.listHrProposals(statusFilter)).data ?? [],
+    queryFn: async () => (await internalProposalsApi.listHrProposals(statusFilter)).data?.items ?? [],
     refetchInterval: 5_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
@@ -143,7 +167,11 @@ export function HrInternalProposalsPage() {
       }
       queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
     },
-    onError: () => toast.error("Không thể gửi tin nhắn trao đổi"),
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi tin nhắn trao đổi"));
+      }
+    },
   });
 
   const acceptStaffMutation = useMutation({
@@ -162,15 +190,38 @@ export function HrInternalProposalsPage() {
       queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
     },
     onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể chấp nhận đề xuất JD Nội bộ"));
+      }
+    },
+    onSettled: () => {
+      setAcceptingProposalId(null);
+    },
+  });
+
+  const resubmitEditedStaffJobMutation = useMutation({
+    mutationFn: (jobId: string) => hrJobsApi.submitJob(jobId),
+    onMutate: (jobId) => {
+      setResubmittingJobId(jobId);
+    },
+    onSuccess: () => {
+      toast.success("Đã gửi bản chỉnh sửa JD Nội bộ tới Cán bộ vận hành (Staff) chờ phê duyệt!");
+      queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+      queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
+      if (selectedProposalId) {
+        queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", selectedProposalId] });
+      }
+    },
+    onError: (err: unknown) => {
       const apiErr = err as { response?: { data?: { detail?: string; message?: string } } };
       toast.error(
         apiErr?.response?.data?.detail ||
           apiErr?.response?.data?.message ||
-          "Không thể chấp nhận đề xuất JD Nội bộ"
+          "Không thể gửi lại JD cho Staff duyệt"
       );
     },
     onSettled: () => {
-      setAcceptingProposalId(null);
+      setResubmittingJobId(null);
     },
   });
 
@@ -190,12 +241,9 @@ export function HrInternalProposalsPage() {
       queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
     },
     onError: (err: unknown) => {
-      const apiErr = err as { response?: { data?: { detail?: string; message?: string } } };
-      toast.error(
-        apiErr?.response?.data?.detail ||
-          apiErr?.response?.data?.message ||
-          "Không thể từ chối đề xuất"
-      );
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể từ chối đề xuất"));
+      }
     },
   });
 
@@ -278,7 +326,17 @@ export function HrInternalProposalsPage() {
             const isStaffProposal = p.createdByRole === "STAFF";
             const hasLinkedJob = Boolean(p.createdJobId);
             const canActMentor = !isStaffProposal && (p.status === "PENDING" || p.status === "IN_DISCUSSION") && !hasLinkedJob;
-            const canActStaff = isStaffProposal && (p.status === "PENDING" || p.status === "IN_DISCUSSION");
+            const canDirectAcceptStaff =
+              isStaffProposal &&
+              (p.status === "PENDING" || p.status === "IN_DISCUSSION") &&
+              p.createdJobStatus === "DRAFT" &&
+              !p.hrModified;
+            const canSubmitEditedStaffDraft =
+              isStaffProposal &&
+              (p.status === "PENDING" || p.status === "IN_DISCUSSION") &&
+              p.createdJobStatus === "DRAFT" &&
+              Boolean(p.hrModified);
+            const canActStaff = canDirectAcceptStaff || canSubmitEditedStaffDraft;
             return (
               <Card
                 key={p.id}
@@ -327,6 +385,12 @@ export function HrInternalProposalsPage() {
                         <Users className="h-3.5 w-3.5 text-slate-400" />
                         {p.candidates.length} ứng viên đang tham gia
                       </span>
+                      {(isStaffProposal || p.salaryMin != null || p.salaryMax != null) && (
+                        <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
+                          <BadgeDollarSign className="h-3.5 w-3.5 text-emerald-600" />
+                          Mức lương: {formatSalaryVND(p.salaryMin, p.salaryMax)}
+                        </span>
+                      )}
                       <span className="inline-flex items-center gap-1.5 text-slate-400">
                         <Clock className="h-3.5 w-3.5" />
                         {new Date(p.createdAt).toLocaleDateString("vi-VN")}
@@ -393,7 +457,7 @@ export function HrInternalProposalsPage() {
                             leftIcon={<Pencil className="h-3.5 w-3.5" />}
                             onClick={() => navigate(`/hr/jobs/${p.createdJobId}/edit`)}
                           >
-                            Xem &amp; Sửa JD
+                            {canSubmitEditedStaffDraft ? "Tiếp tục sửa JD" : "Xem & Sửa JD"}
                           </Button>
                         )}
                         <Button
@@ -405,15 +469,29 @@ export function HrInternalProposalsPage() {
                         >
                           Từ chối
                         </Button>
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          isLoading={acceptingProposalId === p.id}
-                          leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                          onClick={() => acceptStaffMutation.mutate(p.id)}
-                        >
-                          Chấp nhận &amp; Kích hoạt JD
-                        </Button>
+                        {canDirectAcceptStaff ? (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            isLoading={acceptingProposalId === p.id}
+                            leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                            onClick={() => acceptStaffMutation.mutate(p.id)}
+                          >
+                            Chấp nhận &amp; Kích hoạt JD
+                          </Button>
+                        ) : (
+                          p.createdJobId && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              isLoading={resubmittingJobId === p.createdJobId}
+                              leftIcon={<Send className="h-3.5 w-3.5" />}
+                              onClick={() => resubmitEditedStaffJobMutation.mutate(p.createdJobId!)}
+                            >
+                              Gửi lại Staff duyệt
+                            </Button>
+                          )
+                        )}
                       </>
                     )}
                     {canActMentor && (
@@ -505,16 +583,22 @@ export function HrInternalProposalsPage() {
                     </p>
                   </div>
                   {(selectedProposal.targetHrName || selectedProposal.targetHrEmail) && (
-                    <div>
-                      <span className="text-slate-500">HR tiếp nhận:</span>
-                      <p className="font-semibold text-slate-900 mt-0.5">
-                        {selectedProposal.targetHrName || selectedProposal.targetHrEmail}
-                        {selectedProposal.targetHrEmail ? ` (${selectedProposal.targetHrEmail})` : ""}
+                      <div>
+                        <span className="text-slate-500">HR tiếp nhận:</span>
+                        <p className="font-semibold text-slate-900 mt-0.5">
+                          {selectedProposal.targetHrName || selectedProposal.targetHrEmail}
+                          {selectedProposal.targetHrEmail ? ` (${selectedProposal.targetHrEmail})` : ""}
+                        </p>
+                      </div>
+                    )}
+                    <div className="sm:col-span-2">
+                      <span className="text-slate-500">Mức lương / Trợ cấp đề xuất:</span>
+                      <p className="font-semibold text-emerald-700 mt-0.5">
+                        {formatSalaryVND(selectedProposal.salaryMin, selectedProposal.salaryMax)}
                       </p>
                     </div>
-                  )}
-                </>
-              )}
+                  </>
+                )}
             </div>
 
             <ProposalChatPanel
@@ -532,7 +616,8 @@ export function HrInternalProposalsPage() {
             />
 
             {selectedProposal.createdByRole === "STAFF" &&
-              (selectedProposal.status === "PENDING" || selectedProposal.status === "IN_DISCUSSION") && (
+              (selectedProposal.status === "PENDING" || selectedProposal.status === "IN_DISCUSSION") &&
+              selectedProposal.createdJobStatus === "DRAFT" && (
               <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-border">
                 {selectedProposal.createdJobId && (
                   <Button
@@ -541,7 +626,7 @@ export function HrInternalProposalsPage() {
                     leftIcon={<Pencil className="h-3.5 w-3.5" />}
                     onClick={() => navigate(`/hr/jobs/${selectedProposal.createdJobId}/edit`)}
                   >
-                    Xem &amp; Sửa JD
+                    {selectedProposal.hrModified ? "Tiếp tục sửa JD" : "Xem & Sửa JD"}
                   </Button>
                 )}
                 <Button
@@ -552,14 +637,55 @@ export function HrInternalProposalsPage() {
                 >
                   Từ chối
                 </Button>
+                {!selectedProposal.hrModified ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    isLoading={acceptingProposalId === selectedProposal.id}
+                    leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                    onClick={() => acceptStaffMutation.mutate(selectedProposal.id)}
+                  >
+                    Chấp nhận &amp; Kích hoạt JD
+                  </Button>
+                ) : (
+                  selectedProposal.createdJobId && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      isLoading={resubmittingJobId === selectedProposal.createdJobId}
+                      leftIcon={<Send className="h-4 w-4" />}
+                      onClick={() => resubmitEditedStaffJobMutation.mutate(selectedProposal.createdJobId!)}
+                    >
+                      Gửi lại Staff duyệt
+                    </Button>
+                  )
+                )}
+              </div>
+            )}
+
+            {selectedProposal.createdByRole === "STAFF" &&
+              selectedProposal.createdJobId &&
+              (selectedProposal.createdJobStatus === "PENDING" ||
+                selectedProposal.createdJobStatus === "REJECTED") && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                <span>
+                  {selectedProposal.createdJobStatus === "REJECTED"
+                    ? `Bản chỉnh sửa JD đã bị Staff trả lại${selectedProposal.createdJobRejectedReason ? `: ${selectedProposal.createdJobRejectedReason}` : "."}`
+                    : "Bạn đã chỉnh sửa JD Nội bộ và gửi lại Cán bộ vận hành (Staff) chờ phê duyệt."}
+                </span>
                 <Button
-                  variant="primary"
+                  variant="outline"
                   size="sm"
-                  isLoading={acceptingProposalId === selectedProposal.id}
-                  leftIcon={<CheckCircle2 className="h-4 w-4" />}
-                  onClick={() => acceptStaffMutation.mutate(selectedProposal.id)}
+                  leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
+                  onClick={() =>
+                    navigate(
+                      selectedProposal.createdJobStatus === "REJECTED"
+                        ? `/hr/jobs/${selectedProposal.createdJobId}/edit`
+                        : `/hr/jobs/${selectedProposal.createdJobId}`
+                    )
+                  }
                 >
-                  Chấp nhận &amp; Kích hoạt JD
+                  {selectedProposal.createdJobStatus === "REJECTED" ? "Sửa & gửi lại" : "Xem JD Nội bộ"}
                 </Button>
               </div>
             )}

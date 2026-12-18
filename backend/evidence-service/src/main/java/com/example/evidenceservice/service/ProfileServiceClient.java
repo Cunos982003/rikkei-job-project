@@ -73,7 +73,62 @@ public class ProfileServiceClient {
         }
     }
 
+    public void updateSkillEvidenceByMentor(
+            UUID evidenceId,
+            UUID mentorId,
+            String reason,
+            Short score,
+            String title,
+            Boolean verified
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("mentorId", mentorId);
+        body.put("reason", reason != null && !reason.isBlank() ? reason : "Mentor cập nhật từ xử lý báo sai bằng chứng");
+        if (score != null) body.put("score", score);
+        if (title != null && !title.isBlank()) body.put("title", title.trim());
+        if (verified != null) body.put("verified", verified);
+
+        try {
+            var spec = assessmentRestClient.put()
+                    .uri("/api/v1/profiles/internal/evidences/{evidenceId}/mentor-resolve", evidenceId)
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (!internalServiceToken.isBlank()) {
+                spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            spec.body(body)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException.Forbidden ex) {
+            throw new SecurityException("Mentor không có quyền cập nhật bằng chứng này");
+        } catch (Exception ex) {
+            log.warn("Không thể đồng bộ cập nhật bằng chứng bởi Mentor trên assessment-service (evidenceId={}): {}", evidenceId, ex.getMessage());
+            throw new IllegalStateException("Không thể đồng bộ cập nhật bằng chứng sang assessment-service: " + ex.getMessage(), ex);
+        }
+    }
+
     public record EvidenceMentorInfo(UUID evidenceId, String source, UUID mentorId) {}
+
+    public record EvidenceOwnershipInfo(UUID evidenceId, UUID userId, String source, UUID mentorId) {}
+
+    public Optional<EvidenceOwnershipInfo> getEvidenceInfo(UUID evidenceId) {
+        if (evidenceId == null) {
+            return Optional.empty();
+        }
+        try {
+            var spec = assessmentRestClient.get()
+                    .uri("/api/v1/profiles/internal/evidences/{evidenceId}", evidenceId)
+                    .accept(MediaType.APPLICATION_JSON);
+            if (!internalServiceToken.isBlank()) {
+                spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            ApiResponse<EvidenceOwnershipInfo> res = spec.retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            return Optional.ofNullable(res != null ? res.data() : null);
+        } catch (Exception ex) {
+            log.debug("Không thể lấy thông tin sở hữu bằng chứng {} từ assessment-service: {}", evidenceId, ex.getMessage());
+            return Optional.empty();
+        }
+    }
 
     public Optional<EvidenceMentorInfo> getEvidenceMentor(UUID evidenceId, UUID adminId) {
         if (evidenceId == null || adminId == null) {

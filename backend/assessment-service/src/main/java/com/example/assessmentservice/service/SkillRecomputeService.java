@@ -117,7 +117,7 @@ public class SkillRecomputeService {
             return;
         }
         var composite = compositeScoreService.recomputeComposite(userId);
-        if (jobMatchStaleClient != null && composite != null && composite.getVerifiedSkillCount() > 0) {
+        if (jobMatchStaleClient != null && composite != null) {
             jobMatchStaleClient.markStaleForUser(userId);
         }
     }

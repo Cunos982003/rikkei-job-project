@@ -363,7 +363,15 @@ public class ConversationService {
             userPrompt.append("\n(Lưu ý: Giao diện đã hiển thị lời chào mở đầu, không cần chào dài dòng hay tự giới thiệu lại; hãy đi thẳng vào câu trả lời.)");
         }
 
-        return aiGatewayService.execute(userId, AiFeature.CHAT, CAREER_SYSTEM_PROMPT, userPrompt.toString()).content();
+        return aiGatewayService.execute(
+                userId,
+                AiFeature.CHAT,
+                CAREER_SYSTEM_PROMPT,
+                userPrompt.toString(),
+                null,
+                true,
+                null,
+                latestUserContent).content();
     }
 
     private String handleInterviewReply(

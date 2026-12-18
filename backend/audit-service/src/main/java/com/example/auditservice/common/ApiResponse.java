@@ -27,4 +27,8 @@ public record ApiResponse<T>(
     public static <T> ApiResponse<T> error(HttpStatus status, String message) {
         return new ApiResponse<>(false, status.value(), message, null, LocalDateTime.now().format(ISO_FORMATTER));
     }
+
+    public static <T> ApiResponse<T> error(HttpStatus status, String message, T data) {
+        return new ApiResponse<>(false, status.value(), message, data, LocalDateTime.now().format(ISO_FORMATTER));
+    }
 }

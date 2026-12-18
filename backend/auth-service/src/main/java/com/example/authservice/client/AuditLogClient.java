@@ -6,8 +6,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
+import com.example.authservice.service.AsyncContextSupport;
+import com.example.common.logging.TracingClientHttpRequestInterceptor;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
@@ -18,6 +21,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -65,6 +70,7 @@ public class AuditLogClient {
         factory.setReadTimeout(3000);
         return RestClient.builder()
                 .requestFactory(factory)
+                .requestInterceptor(new TracingClientHttpRequestInterceptor())
                 .baseUrl(auditBaseUrl)
                 .build();
     }
@@ -109,6 +115,21 @@ public class AuditLogClient {
             publishedCounter.increment();
         }
 
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            Runnable asyncDelivery = AsyncContextSupport.wrap(() -> publishWithRetry(payload));
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    CompletableFuture.runAsync(asyncDelivery);
+                }
+            });
+            return;
+        }
+
+        publishWithRetry(payload);
+    }
+
+    private void publishWithRetry(Map<String, Object> payload) {
         Exception lastError = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {

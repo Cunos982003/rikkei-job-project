@@ -79,4 +79,19 @@ class LoginHistoryServiceTest {
         when(loginHistoryRepository.saveAndFlush(any())).thenThrow(new RuntimeException("DB down"));
         assertDoesNotThrow(() -> loginHistoryService.recordSuccess(UUID.randomUUID(), "user@test.vn", null));
     }
+
+    @Test
+    void recordSuccess_ignoresSpoofedForwardedHeadersFromUntrustedPublicRemoteAddr() {
+        UUID userId = UUID.randomUUID();
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setRemoteAddr("198.51.100.42");
+        req.addHeader("X-Forwarded-For", "1.2.3.4");
+        req.addHeader("X-Real-IP", "5.6.7.8");
+
+        loginHistoryService.recordSuccess(userId, "user@test.vn", req);
+
+        ArgumentCaptor<LoginHistory> captor = ArgumentCaptor.forClass(LoginHistory.class);
+        verify(loginHistoryRepository).saveAndFlush(captor.capture());
+        assertEquals("198.51.100.42", captor.getValue().getIpAddress());
+    }
 }

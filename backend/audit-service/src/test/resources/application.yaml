@@ -17,6 +17,8 @@ spring:
     enabled: false
 
 app:
+  jwt:
+    secret: test-only-audit-jwt-signing-key-32-bytes-minimum
   internal:
     service-token: test-internal-token
 

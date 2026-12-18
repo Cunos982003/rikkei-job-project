@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import { Input } from "../../components/common/Input";
 import { Skeleton } from "../../components/feedback/Skeleton";
 import { companiesApi, type CompanyProfile, type UpdateCompanyProfileRequest } from "../../api/endpoints/companies.api";
+import { toSafeExternalUrl } from "../../utils/jobSafety";
 
 const companyProfileSchema = z.object({
   name: z.string().trim().min(1, "Vui lòng nhập tên doanh nghiệp").max(255, "Tên doanh nghiệp tối đa 255 ký tự"),
@@ -197,6 +198,7 @@ export function HrCompanyPage() {
 
   const company = companyQuery.data;
   const currentLogoUrl = getLogoUrl(company.logoUrl);
+  const safeWebsiteUrl = toSafeExternalUrl(company.website);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -416,15 +418,22 @@ export function HrCompanyPage() {
                   </span>
                 )}
                 {company.website && (
-                  <a
-                    href={company.website}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1 text-primary hover:underline"
-                  >
-                    <Globe className="h-3.5 w-3.5" />
-                    {company.website}
-                  </a>
+                  safeWebsiteUrl ? (
+                    <a
+                      href={safeWebsiteUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1 text-primary hover:underline"
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      {company.website}
+                    </a>
+                  ) : (
+                    <span className="flex items-center gap-1 text-muted">
+                      <Globe className="h-3.5 w-3.5" />
+                      {company.website}
+                    </span>
+                  )
                 )}
               </div>
             </div>

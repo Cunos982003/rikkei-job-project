@@ -84,6 +84,9 @@ public class InternalInternshipProposal {
     @Column(name = "created_job_id")
     private UUID createdJobId;
 
+    @Column(name = "hr_modified", nullable = false)
+    private boolean hrModified = false;
+
     @Column(name = "reviewed_by")
     private UUID reviewedBy;
 
@@ -181,6 +184,9 @@ public class InternalInternshipProposal {
 
     public UUID getCreatedJobId() { return createdJobId; }
     public void setCreatedJobId(UUID createdJobId) { this.createdJobId = createdJobId; }
+
+    public boolean isHrModified() { return hrModified; }
+    public void setHrModified(boolean hrModified) { this.hrModified = hrModified; }
 
     public UUID getReviewedBy() { return reviewedBy; }
     public void setReviewedBy(UUID reviewedBy) { this.reviewedBy = reviewedBy; }

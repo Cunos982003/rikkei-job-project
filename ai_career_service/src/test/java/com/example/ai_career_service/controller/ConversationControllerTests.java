@@ -2,6 +2,7 @@ package com.example.ai_career_service.controller;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -15,11 +16,16 @@ import com.example.ai_career_service.repository.ChatMessageRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Date;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -39,6 +45,8 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 @ActiveProfiles("test")
 class ConversationControllerTests {
+
+    private static final String TEST_JWT_SECRET = "test-only-ai-career-jwt-signing-key-32-bytes-minimum";
 
     private static HttpServer mockJobServer;
     private static int mockJobPort;
@@ -87,9 +95,24 @@ class ConversationControllerTests {
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    private String jwt(UUID userId, String role) {
+        String normalizedRole = role.startsWith("ROLE_") ? role : "ROLE_" + role;
+        return Jwts.builder()
+                .subject(userId.toString())
+                .claim("userId", userId.toString())
+                .claim("role", normalizedRole)
+                .claim("roles", List.of(normalizedRole))
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor(TEST_JWT_SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+    }
+
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .apply(springSecurity())
+                .build();
         messageRepository.deleteAll();
         conversationRepository.deleteAll();
         aiUsageRepository.deleteAll();
@@ -98,11 +121,11 @@ class ConversationControllerTests {
     @Test
     void careerConversation_createSendListAndQuotaLimit() throws Exception {
         UUID userId = UUID.randomUUID();
+        String auth = "Bearer " + jwt(userId, "CANDIDATE");
 
         // 1. Create CAREER conversation
         MvcResult createResult = mockMvc.perform(post("/me/conversations")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"mode\":\"CAREER\"}"))
                 .andExpect(status().isCreated())
@@ -115,8 +138,7 @@ class ConversationControllerTests {
 
         // 2. Send a career message
         mockMvc.perform(post("/me/conversations/" + conversationId + "/messages")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"Mình nên học gì để làm Java Backend?\"}"))
@@ -129,14 +151,12 @@ class ConversationControllerTests {
 
         // 3. List conversations & messages
         mockMvc.perform(get("/me/conversations")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE"))
+                        .header("Authorization", auth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(1)));
 
         mockMvc.perform(get("/me/conversations/" + conversationId + "/messages")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE"))
+                        .header("Authorization", auth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(2)));
 
@@ -145,8 +165,7 @@ class ConversationControllerTests {
         aiUsageRepository.save(new AiUsage(userId, today, 30));
 
         mockMvc.perform(post("/me/conversations/" + conversationId + "/messages")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"Thêm câu hỏi nữa\"}"))
@@ -160,10 +179,10 @@ class ConversationControllerTests {
     void interviewConversation_usesAi03FlowAndGradesAnswer() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID jobId = UUID.randomUUID();
+        String auth = "Bearer " + jwt(userId, "CANDIDATE");
 
         MvcResult createResult = mockMvc.perform(post("/me/conversations")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"mode\":\"INTERVIEW\",\"jobId\":\"" + jobId + "\"}"))
                 .andExpect(status().isCreated())
@@ -176,16 +195,14 @@ class ConversationControllerTests {
 
         // Opening message with Question 1 should already exist
         mockMvc.perform(get("/me/conversations/" + conversationId + "/messages")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE"))
+                        .header("Authorization", auth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(1)))
                 .andExpect(jsonPath("$.data[0].content", containsString("Câu 1/5")));
 
         // Answer Question 1 -> receives AI-03 grading + Question 2
         mockMvc.perform(post("/me/conversations/" + conversationId + "/messages")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"Spring Boot sử dụng IoC container và Dependency Injection để quản lý bean.\"}"))
@@ -195,27 +212,44 @@ class ConversationControllerTests {
     }
 
     @Test
-    void roleCandidateWithPrefix_isAllowed() throws Exception {
+    void roleCandidateWithPrefix_isAllowed_andSpoofedUserIdHeaderIsIgnored() throws Exception {
+        UUID realUserId = UUID.randomUUID();
+        UUID victimUserId = UUID.randomUUID();
+
+        // Victim creates a conversation
+        mockMvc.perform(post("/me/conversations")
+                        .header("Authorization", "Bearer " + jwt(victimUserId, "ROLE_CANDIDATE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"CAREER\",\"title\":\"Victim Private Chat\"}"))
+                .andExpect(status().isCreated());
+
+        // Real user sends spoofed X-User-Id = victimUserId -> must NOT see victim's conversations
         mockMvc.perform(get("/me/conversations")
-                        .header("X-User-Id", UUID.randomUUID().toString())
-                        .header("X-User-Role", "ROLE_CANDIDATE"))
-                .andExpect(status().isOk());
+                        .header("Authorization", "Bearer " + jwt(realUserId, "ROLE_CANDIDATE"))
+                        .header("X-User-Id", victimUserId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(0)));
     }
 
     @Test
-    void nonCandidateRole_isForbidden() throws Exception {
+    void nonCandidateRole_isForbidden_andUnauthenticatedIsUnauthorized() throws Exception {
         mockMvc.perform(get("/me/conversations")
                         .header("X-User-Id", UUID.randomUUID().toString())
-                        .header("X-User-Role", "HR"))
+                        .header("X-User-Role", "CANDIDATE"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/me/conversations")
+                        .header("Authorization", "Bearer " + jwt(UUID.randomUUID(), "HR")))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void deleteConversation_success() throws Exception {
         UUID userId = UUID.randomUUID();
+        String auth = "Bearer " + jwt(userId, "CANDIDATE");
+
         MvcResult createResult = mockMvc.perform(post("/me/conversations")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"mode\":\"CAREER\",\"title\":\"Test Conversation\"}"))
                 .andExpect(status().isCreated())
@@ -226,8 +260,7 @@ class ConversationControllerTests {
 
         // Send a message first
         mockMvc.perform(post("/me/conversations/" + convId + "/messages")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"Hello AI\"}"))
@@ -235,15 +268,13 @@ class ConversationControllerTests {
 
         // Delete conversation
         mockMvc.perform(delete("/me/conversations/" + convId)
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE"))
+                        .header("Authorization", auth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message", containsString("thành công")));
 
         // Verify conversation no longer in list
         mockMvc.perform(get("/me/conversations")
-                        .header("X-User-Id", userId.toString())
-                        .header("X-User-Role", "CANDIDATE"))
+                        .header("Authorization", auth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(0)));
     }

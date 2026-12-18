@@ -51,7 +51,7 @@ public class JobSearchService {
             UserPrincipal principal) {
 
         int safePage = Math.max(page, 0);
-        int safeSize = Math.min(Math.max(size, 1), 200);
+        int safeSize = Math.min(Math.max(size, 1), 100);
 
         String effectiveQuery = StringUtils.hasText(q) ? q : keyword;
         String effectiveType = StringUtils.hasText(type) ? type : jobType;

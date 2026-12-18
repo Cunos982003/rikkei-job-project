@@ -17,12 +17,30 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class NotificationSseService {
 
     private static final long EMITTER_TIMEOUT_MS = 30 * 60 * 1000L;
+    static final int MAX_CONNECTIONS_PER_USER = 5;
 
     private final ConcurrentHashMap<String, CopyOnWriteArrayList<SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
 
     public SseEmitter subscribe(String userId) {
         SseEmitter emitter = new SseEmitter(EMITTER_TIMEOUT_MS);
-        emittersByUser.computeIfAbsent(userId, ignored -> new CopyOnWriteArrayList<>()).add(emitter);
+        List<SseEmitter> evicted = new java.util.ArrayList<>();
+        emittersByUser.compute(userId, (ignored, existing) -> {
+            CopyOnWriteArrayList<SseEmitter> list = existing != null ? existing : new CopyOnWriteArrayList<>();
+            while (list.size() >= MAX_CONNECTIONS_PER_USER) {
+                SseEmitter oldest = list.remove(0);
+                if (oldest != null) {
+                    evicted.add(oldest);
+                }
+            }
+            list.add(emitter);
+            return list;
+        });
+        for (SseEmitter old : evicted) {
+            try {
+                old.complete();
+            } catch (Exception ignored) {
+            }
+        }
 
         Runnable cleanup = () -> removeEmitter(userId, emitter);
         emitter.onCompletion(cleanup);
@@ -75,7 +93,7 @@ public class NotificationSseService {
         });
     }
 
-    int activeConnectionCount(String userId) {
+    public int activeConnectionCount(String userId) {
         List<SseEmitter> emitters = emittersByUser.get(userId);
         return emitters == null ? 0 : emitters.size();
     }

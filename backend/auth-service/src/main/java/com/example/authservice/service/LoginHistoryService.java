@@ -5,6 +5,7 @@ import com.example.authservice.entity.User;
 import com.example.authservice.repository.LoginHistoryRepository;
 import com.example.authservice.repository.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
+import java.net.InetAddress;
 import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -108,19 +109,40 @@ public class LoginHistoryService {
         if (request == null) {
             return null;
         }
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (forwardedFor != null && !forwardedFor.isBlank()) {
-            String first = forwardedFor.split(",")[0].trim();
-            if (!first.isBlank()) {
-                return first;
+        String remoteAddr = request.getRemoteAddr();
+        String trimmedRemote = (remoteAddr != null && !remoteAddr.isBlank()) ? remoteAddr.trim() : null;
+
+        if (isTrustedProxy(trimmedRemote)) {
+            String forwardedFor = request.getHeader("X-Forwarded-For");
+            if (forwardedFor != null && !forwardedFor.isBlank()) {
+                String first = forwardedFor.split(",")[0].trim();
+                if (!first.isBlank()) {
+                    return first;
+                }
+            }
+            String realIp = request.getHeader("X-Real-IP");
+            if (realIp != null && !realIp.isBlank()) {
+                return realIp.trim();
             }
         }
-        String realIp = request.getHeader("X-Real-IP");
-        if (realIp != null && !realIp.isBlank()) {
-            return realIp.trim();
+        return trimmedRemote;
+    }
+
+    static boolean isTrustedProxy(String remoteAddr) {
+        if (remoteAddr == null || remoteAddr.isBlank()) {
+            return false;
         }
-        String remoteAddr = request.getRemoteAddr();
-        return (remoteAddr != null && !remoteAddr.isBlank()) ? remoteAddr.trim() : null;
+        try {
+            InetAddress addr = InetAddress.getByName(remoteAddr);
+            if (addr.isLoopbackAddress() || addr.isSiteLocalAddress() || addr.isLinkLocalAddress()) {
+                return true;
+            }
+            byte[] raw = addr.getAddress();
+            // IPv6 Unique Local Address (fc00::/7)
+            return raw.length == 16 && (raw[0] & 0xfe) == 0xfc;
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private static String normalizeEmail(String email) {

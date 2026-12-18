@@ -58,7 +58,7 @@ public class EducationController {
     public ResponseEntity<ApiResponse<EducationDto>> updateEducation(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
             @PathVariable UUID educationId,
-            @RequestBody EducationDto dto) {
+            @Valid @RequestBody EducationDto dto) {
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));

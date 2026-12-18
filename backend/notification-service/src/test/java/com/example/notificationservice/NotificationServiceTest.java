@@ -110,4 +110,56 @@ class NotificationServiceTest {
         PageResponse<NotificationDto> page = notificationService.getMyNotifications(userId, false, 0, 10);
         assertEquals(1, page.pagination().totalElements());
     }
+
+    @Test
+    @DisplayName("Tự động đánh dấu đã đọc các thông báo khớp ngữ cảnh trang đang mở (kể cả metadata jobId)")
+    void testMarkReadByContextMarksMatchingAndPreservesOthers() {
+        String staffUserId = "staff-auto-read-001";
+        String jobA = "3cf818f3-9890-48df-b257-645fa18d1327";
+        String jobB = "88888888-9890-48df-b257-645fa18d1327";
+
+        notificationService.createNotification(CreateNotificationRequest.builder()
+                .userId(staffUserId)
+                .recipientRole("STAFF")
+                .type(NotificationType.JOB_REVIEWED)
+                .title("Có tin tuyển dụng mới chờ duyệt (A)")
+                .body("Job A chờ duyệt")
+                .actionUrl("/staff/jobs")
+                .metadata("{\"kind\":\"JOB_PENDING_REVIEW\",\"jobId\":\"" + jobA + "\"}")
+                .build());
+
+        notificationService.createNotification(CreateNotificationRequest.builder()
+                .userId(staffUserId)
+                .recipientRole("STAFF")
+                .type(NotificationType.JOB_REVIEWED)
+                .title("HR đã chỉnh sửa JD Nội bộ (A)")
+                .body("HR cập nhật Job A")
+                .actionUrl("/staff/jobs/" + jobA)
+                .build());
+
+        notificationService.createNotification(CreateNotificationRequest.builder()
+                .userId(staffUserId)
+                .recipientRole("STAFF")
+                .type(NotificationType.JOB_REVIEWED)
+                .title("Có tin tuyển dụng mới chờ duyệt (B)")
+                .body("Job B chờ duyệt")
+                .actionUrl("/staff/jobs")
+                .metadata("{\"kind\":\"JOB_PENDING_REVIEW\",\"jobId\":\"" + jobB + "\"}")
+                .build());
+
+        notificationService.createNotification(CreateNotificationRequest.builder()
+                .userId(staffUserId)
+                .recipientRole("STAFF")
+                .type(NotificationType.SYSTEM_ANNOUNCEMENT)
+                .title("Thông báo bảo trì hệ thống")
+                .body("Không có actionUrl")
+                .build());
+
+        Map<String, Object> result = notificationService.markReadByContext(staffUserId, "/staff/jobs/" + jobA, "");
+        assertEquals(2, result.get("updatedCount"));
+        assertEquals(2L, result.get("unreadCount"));
+
+        // Verify exact remaining unread count in DB
+        assertEquals(2L, notificationService.getUnreadCount(staffUserId).get("unreadCount"));
+    }
 }

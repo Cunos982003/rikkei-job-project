@@ -2,6 +2,7 @@ package com.example.jobservice.internalproposal.service;
 
 import com.example.jobservice.auth.client.AuthClient;
 import com.example.jobservice.auth.client.AuthHrAccount;
+import com.example.jobservice.common.PageResult;
 import com.example.jobservice.common.exception.BadRequestException;
 import com.example.jobservice.common.exception.ConflictException;
 import com.example.jobservice.common.exception.ForbiddenException;
@@ -224,21 +225,35 @@ public class InternalProposalService {
 
     @Transactional(readOnly = true)
     public List<ProposalResponse> listMentorProposals(UserPrincipal mentor, String statusFilter) {
+        return listMentorProposals(mentor, statusFilter, 0, 100).items();
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ProposalResponse> listMentorProposals(UserPrincipal mentor, String statusFilter, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
         if (mentor == null || mentor.getId() == null) {
-            return List.of();
+            return paginateProposals(List.of(), safePage, safeSize);
         }
         ProposalStatus parsedStatus = parseOptionalStatus(statusFilter);
         List<InternalInternshipProposal> list = parsedStatus != null
                 ? proposalRepository.findByMentorIdAndStatusOrderByCreatedAtDesc(mentor.getId(), parsedStatus)
                 : proposalRepository.findByMentorIdOrderByCreatedAtDesc(mentor.getId());
-        return mapProposalList(list);
+        return paginateProposals(list, safePage, safeSize);
     }
 
     @Transactional(readOnly = true)
     public List<ProposalResponse> listHrProposals(UserPrincipal hr, String statusFilter) {
+        return listHrProposals(hr, statusFilter, 0, 100).items();
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ProposalResponse> listHrProposals(UserPrincipal hr, String statusFilter, int page, int size) {
         if (hr == null || hr.getCompanyId() == null) {
             throw new BadRequestException("Tài khoản HR chưa được liên kết với doanh nghiệp");
         }
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
         ProposalStatus parsedStatus = parseOptionalStatus(statusFilter);
         List<InternalInternshipProposal> list = parsedStatus != null
                 ? proposalRepository.findByCompanyIdAndStatusOrderByCreatedAtDesc(hr.getCompanyId(), parsedStatus)
@@ -248,7 +263,26 @@ public class InternalProposalService {
         List<InternalInternshipProposal> visible = list.stream()
                 .filter(p -> p.getTargetHrId() == null || (currentHrId != null && currentHrId.equals(p.getTargetHrId())))
                 .toList();
-        return mapProposalList(visible);
+        return paginateProposals(visible, safePage, safeSize);
+    }
+
+    private PageResult<ProposalResponse> paginateProposals(List<InternalInternshipProposal> all, int page, int size) {
+        int total = all.size();
+        int fromIndex = Math.min(page * size, total);
+        int toIndex = Math.min(fromIndex + size, total);
+        List<ProposalResponse> items = mapProposalList(all.subList(fromIndex, toIndex));
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / size);
+        PageResult.PaginationMeta meta = new PageResult.PaginationMeta(
+                page,
+                size,
+                total,
+                totalPages,
+                page == 0,
+                totalPages == 0 || page >= totalPages - 1,
+                totalPages > 0 && page < totalPages - 1,
+                page > 0 && total > 0
+        );
+        return new PageResult<>(items, meta);
     }
 
     @Transactional(readOnly = true)
@@ -414,6 +448,18 @@ public class InternalProposalService {
         if (proposal.getStatus() != ProposalStatus.PENDING && proposal.getStatus() != ProposalStatus.IN_DISCUSSION) {
             throw new ConflictException("Đề xuất đã được xử lý trước đó");
         }
+        if (proposal.isHrModified()) {
+            throw new ConflictException(
+                    "JD Nội bộ đã được HR chỉnh sửa so với bản đề xuất ban đầu của Staff. Vui lòng gửi lại Staff phê duyệt trước khi kích hoạt.");
+        }
+        if (jobRepository != null) {
+            Job linkedJob = jobRepository.findById(proposal.getCreatedJobId()).orElse(null);
+            if (linkedJob != null && linkedJob.getStatus() != JobStatus.DRAFT) {
+                throw new ConflictException(
+                        "JD Nội bộ không còn ở trạng thái chờ HR duyệt trực tiếp (trạng thái hiện tại: "
+                                + linkedJob.getStatus() + ").");
+            }
+        }
 
         Company company = companyRepository.findById(proposal.getCompanyId()).orElse(null);
         jobService.activateStaffProposedPrivateJob(proposal.getCreatedJobId(), hr);
@@ -427,6 +473,105 @@ public class InternalProposalService {
         return proposalRepository.findById(proposalId)
                 .map(p -> "STAFF".equalsIgnoreCase(p.getCreatedByRole()))
                 .orElse(false);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isProposalHrModified(UUID proposalId) {
+        if (proposalId == null) return false;
+        return proposalRepository.findById(proposalId)
+                .map(InternalInternshipProposal::isHrModified)
+                .orElse(false);
+    }
+
+    public void markProposalHrModified(UUID proposalId, Job updatedJob) {
+        if (proposalId == null) return;
+        proposalRepository.findById(proposalId).ifPresent(proposal -> {
+            if (!"STAFF".equalsIgnoreCase(proposal.getCreatedByRole())) return;
+            if (proposal.getStatus() == ProposalStatus.ACCEPTED
+                    || proposal.getStatus() == ProposalStatus.REJECTED
+                    || proposal.getStatus() == ProposalStatus.CANCELLED) {
+                return;
+            }
+            proposal.setHrModified(true);
+            syncProposalMetadataFromJob(proposal, updatedJob);
+            proposalRepository.save(proposal);
+        });
+    }
+
+    public void markStaffProposalPendingReapproval(UUID proposalId, Job submittedJob, String companyName, UserPrincipal hr) {
+        if (proposalId == null) return;
+        proposalRepository.findById(proposalId).ifPresent(proposal -> {
+            if (!"STAFF".equalsIgnoreCase(proposal.getCreatedByRole())) return;
+            proposal.setHrModified(true);
+            if (proposal.getStatus() == ProposalStatus.PENDING) {
+                proposal.setStatus(ProposalStatus.IN_DISCUSSION);
+            }
+            syncProposalMetadataFromJob(proposal, submittedJob);
+            proposalRepository.save(proposal);
+
+            String hrName = hr != null && StringUtils.hasText(hr.getFullName())
+                    ? hr.getFullName().trim()
+                    : (hr != null && StringUtils.hasText(hr.getEmail()) ? hr.getEmail().trim() : "HR doanh nghiệp");
+            InternalInternshipProposalMessage msg = new InternalInternshipProposalMessage();
+            msg.setProposalId(proposal.getId());
+            msg.setSenderId(hr != null && hr.getId() != null ? hr.getId() : proposal.getCompanyId());
+            msg.setSenderRole("HR");
+            msg.setSenderName(hrName);
+            msg.setContent("HR đã chỉnh sửa nội dung JD Nội bộ \"" + proposal.getTitle()
+                    + "\" và gửi lại Cán bộ vận hành (Staff) phê duyệt.");
+            messageRepository.save(msg);
+
+            if (notificationClient != null && proposal.getCreatedByUserId() != null) {
+                String link = submittedJob != null && submittedJob.getId() != null
+                        ? "/staff/jobs/" + submittedJob.getId()
+                        : "/staff/internal-proposals";
+                try {
+                    notificationClient.sendSystemNotification(
+                            proposal.getCreatedByUserId(),
+                            "HR đã chỉnh sửa JD Nội bộ và gửi lại bạn phê duyệt",
+                            hrName + " (" + (StringUtils.hasText(companyName) ? companyName : "Doanh nghiệp")
+                                    + ") đã điều chỉnh nội dung JD \"" + proposal.getTitle()
+                                    + "\" và gửi lại Cán bộ vận hành duyệt trước khi kích hoạt IOC.",
+                            link,
+                            Map.of(
+                                    "kind", "STAFF_PRIVATE_JD_MODIFIED_PENDING_APPROVAL",
+                                    "proposalId", proposal.getId().toString(),
+                                    "jobId", submittedJob != null && submittedJob.getId() != null ? submittedJob.getId().toString() : ""
+                            )
+                    );
+                } catch (Exception ex) {
+                    log.warn("Không gửi được thông báo HR sửa JD tới Staff {}: {}", proposal.getCreatedByUserId(), ex.getMessage());
+                }
+            }
+        });
+    }
+
+    private void syncProposalMetadataFromJob(InternalInternshipProposal proposal, Job job) {
+        if (proposal == null || job == null) return;
+        if (StringUtils.hasText(job.getTitle())) {
+            proposal.setTitle(job.getTitle().trim());
+            proposal.setTopicName(job.getTitle().trim());
+        }
+        if (StringUtils.hasText(job.getPosition())) {
+            proposal.setPosition(job.getPosition().trim());
+        }
+        if (StringUtils.hasText(job.getIocBatchId())) {
+            proposal.setIocBatchId(job.getIocBatchId().trim());
+            proposal.setIocBatchName(StringUtils.hasText(job.getIocBatchName())
+                    ? job.getIocBatchName().trim() : job.getIocBatchId().trim());
+        }
+        if (job.getDurationWeeks() != null) {
+            proposal.setDurationWeeks(job.getDurationWeeks());
+        }
+        if (job.getAssignedMentorId() != null) {
+            proposal.setMentorId(job.getAssignedMentorId());
+            if (StringUtils.hasText(job.getAssignedMentorEmail())) {
+                proposal.setMentorEmail(job.getAssignedMentorEmail().trim());
+            }
+            if (StringUtils.hasText(job.getAssignedMentorName())) {
+                proposal.setMentorName(job.getAssignedMentorName().trim());
+            }
+        }
     }
 
     @Transactional(readOnly = true)
@@ -1063,7 +1208,10 @@ public class InternalProposalService {
                 p.getCreatedByName(),
                 p.getTargetHrId(),
                 p.getTargetHrEmail(),
-                p.getTargetHrName()
+                p.getTargetHrName(),
+                p.isHrModified(),
+                linkedJob != null ? linkedJob.getSalaryMin() : null,
+                linkedJob != null ? linkedJob.getSalaryMax() : null
         );
     }
 

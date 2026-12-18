@@ -241,8 +241,9 @@ export function AdminUsersPage() {
     (summary?.byRole?.MENTOR ?? 0);
 
   const pageData = data?.data;
-  const users = pageData?.content ?? [];
-  const totalPages = pageData?.totalPages ?? 0;
+  const users = pageData?.items ?? pageData?.content ?? [];
+  const totalElements = pageData?.pagination?.totalElements ?? pageData?.totalElements ?? users.length;
+  const totalPages = pageData?.pagination?.totalPages ?? pageData?.totalPages ?? 0;
   const historyItems = historyRes?.data ?? [];
   const historySuccessCount = historyItems.filter((i) => i.status === "SUCCESS").length;
   const historyFailedCount = historyItems.length - historySuccessCount;
@@ -412,7 +413,7 @@ export function AdminUsersPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            Danh sách tài khoản ({pageData?.totalElements ?? users.length})
+            Danh sách tài khoản ({totalElements})
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">

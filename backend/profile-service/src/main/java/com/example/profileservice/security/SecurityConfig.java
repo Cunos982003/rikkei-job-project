@@ -73,14 +73,16 @@ public class SecurityConfig {
                 .authenticationEntryPoint((request, response, authException) -> {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                     response.setCharacterEncoding("UTF-8");
-                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    response.getWriter().write("{\"success\":false,\"statusCode\":401,\"message\":\"Chưa đăng nhập hoặc token không hợp lệ\"}");
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"success\":false,\"statusCode\":401,\"message\":\"Chưa đăng nhập hoặc token không hợp lệ\",\"data\":null,\"timestamp\":\""
+                            + java.time.Instant.now() + "\"}");
                 })
                 .accessDeniedHandler((request, response, accessDeniedException) -> {
                     response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                     response.setCharacterEncoding("UTF-8");
-                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    response.getWriter().write("{\"success\":false,\"statusCode\":403,\"message\":\"Bạn không có quyền truy cập tài nguyên này\"}");
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"success\":false,\"statusCode\":403,\"message\":\"Bạn không có quyền truy cập tài nguyên này\",\"data\":null,\"timestamp\":\""
+                            + java.time.Instant.now() + "\"}");
                 })
             )
             .authorizeHttpRequests(auth -> auth
@@ -92,6 +94,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/candidates", "/api/v1/candidates/**").hasAnyRole("HR", "STAFF", "ADMIN")
                 .requestMatchers("/api/v1/profiles/public/**").permitAll()
                 .requestMatchers("/api/v1/profiles/internal/**").hasRole("INTERNAL_SERVICE")
+                .requestMatchers(HttpMethod.GET, "/api/v1/files/sign").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/files/**").permitAll()
                 .requestMatchers("/h2-console/**").permitAll()
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/**", "/webjars/**").permitAll()

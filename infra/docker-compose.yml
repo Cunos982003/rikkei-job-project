@@ -73,6 +73,7 @@ services:
     profiles: [ "app" ]
     environment:
       PORT: 8080
+      JAVA_TOOL_OPTIONS: ${GATEWAY_JAVA_OPTS:--Djdk.httpclient.keepalive.timeout=25}
       REDIS_HOST: redis
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       GATEWAY_AUTH_URL: http://auth-service:8081
@@ -110,6 +111,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+      JWT_ENFORCE_STRONG_SECRET: ${JWT_ENFORCE_STRONG_SECRET:-false}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
@@ -169,7 +171,8 @@ services:
       LMS_BASE_URL: http://mock-api:9000
       INTEGRATIONS_PM_BASE_URL: http://mock-api:9000
       ASSESSMENT_SERVICE_URL: http://assessment-service:8084
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      AUDIT_SERVICE_URL: http://audit-service:8088
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-rikkei-internal-dev-token}
       MINIO_ENDPOINT: http://localstack:4566
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-test}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-test}
@@ -303,7 +306,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       PROFILE_SERVICE_URL: http://profile-service:8082
       ASSESSMENT_SERVICE_URL: http://assessment-service:8084
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      AUDIT_SERVICE_URL: http://audit-service:8088
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-rikkei-internal-dev-token}
       JOB_SERVICE_URL: http://job-service:8085
       AUTH_SERVICE_URL: http://auth-service:8081
       JOB_DETAILS_PATH: /api/v1/jobs/{jobId}
@@ -336,11 +340,11 @@ services:
       AI_DATABASE_URL: jdbc:postgresql://postgres:5432/ai_db
       AI_DATABASE_USERNAME: ${POSTGRES_USER:-postgres}
       AI_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
       PROFILE_SERVICE_URL: http://profile-service:8082
       ASSESSMENT_SERVICE_URL: http://assessment-service:8084
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       JOB_SERVICE_URL: http://job-service:8085
       AUTH_SERVICE_URL: http://auth-service:8081
       JOB_DETAILS_PATH: /api/v1/jobs/{jobId}
@@ -404,7 +408,11 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8081
       PROFILE_SERVICE_URL: http://profile-service:8082
       ASSESSMENT_SERVICE_URL: http://assessment-service:8084
+      AUDIT_SERVICE_URL: http://audit-service:8088
+      JOB_SERVICE_URL: http://job-service:8085
+      NOTIFICATION_SERVICE_URL: http://notification-service:8087
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-rikkei-internal-dev-token}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
@@ -428,6 +436,13 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-rikkei-internal-dev-token}
+      AUTH_SERVICE_URL: http://auth-service:8081
+      PROFILE_SERVICE_URL: http://profile-service:8082
+      JOB_SERVICE_URL: http://job-service:8085
+      RECRUITMENT_SERVICE_URL: http://recruitment-service:8086
+      NOTIFICATION_SERVICE_URL: http://notification-service:8087
+      AUDIT_SERVICE_URL: http://audit-service:8088
       LEARNING_SERVICE_URL: http://learning-service:8089
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
@@ -452,6 +467,8 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      AUTH_SERVICE_URL: http://auth-service:8081
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"

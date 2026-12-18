@@ -18,7 +18,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
   const containerRef = useRef<HTMLDivElement>(null);
   const prevUnreadCountRef = useRef<number | null>(null);
   const queryClient = useQueryClient();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
+  const canLoadNotifications = isAuthenticated && !user?.mustChangePassword;
 
   const invalidateNotificationRelatedQueries = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
@@ -31,7 +32,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
 
   // Kết nối SSE realtime; fallback polling khi SSE chưa sẵn sàng hoặc mất kết nối
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!canLoadNotifications) {
       return;
     }
 
@@ -125,9 +126,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
       }
       activeController?.abort();
     };
-  }, [isAuthenticated, invalidateNotificationRelatedQueries]);
+  }, [canLoadNotifications, invalidateNotificationRelatedQueries]);
 
-  const isSseActive = isAuthenticated && sseConnected;
+  const isSseActive = canLoadNotifications && sseConnected;
 
   // Kiểm tra thông báo mới định kỳ làm fallback (60s khi SSE đang kết nối, 15s khi fallback)
   const { data: unreadRes } = useQuery({
@@ -145,14 +146,14 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
     refetchInterval: isSseActive ? 60 * 1000 : 15 * 1000,
     refetchIntervalInBackground: false,
     staleTime: 5 * 1000,
-    enabled: isAuthenticated,
+    enabled: canLoadNotifications,
     retry: false,
   });
 
   const unreadCount = unreadRes?.data?.unreadCount ?? 0;
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!canLoadNotifications) {
       prevUnreadCountRef.current = null;
       return;
     }
@@ -160,7 +161,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
       invalidateNotificationRelatedQueries();
     }
     prevUnreadCountRef.current = unreadCount;
-  }, [isAuthenticated, unreadCount, invalidateNotificationRelatedQueries]);
+  }, [canLoadNotifications, unreadCount, invalidateNotificationRelatedQueries]);
 
   // Đóng dropdown khi click ra ngoài
   useEffect(() => {

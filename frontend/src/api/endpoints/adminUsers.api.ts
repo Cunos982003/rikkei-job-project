@@ -22,12 +22,26 @@ export interface AdminUserItem {
   emailSent?: boolean;
 }
 
-export interface AdminUserPage {
-  content: AdminUserItem[];
+export interface PaginationInfo {
+  page: number;
+  size: number;
   totalElements: number;
   totalPages: number;
-  number: number;
-  size: number;
+  isFirst: boolean;
+  isLast: boolean;
+  hasNext: boolean;
+  hasPrevious: boolean;
+}
+
+export interface AdminUserPage {
+  items: AdminUserItem[];
+  pagination: PaginationInfo;
+  // Optional fallback fields for backward compatibility with raw Spring Page payloads
+  content?: AdminUserItem[];
+  totalElements?: number;
+  totalPages?: number;
+  number?: number;
+  size?: number;
 }
 
 export interface AdminUserSummary {

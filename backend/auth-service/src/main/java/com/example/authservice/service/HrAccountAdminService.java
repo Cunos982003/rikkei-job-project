@@ -1,11 +1,13 @@
 package com.example.authservice.service;
 
+import com.example.authservice.client.AuditLogClient;
 import com.example.authservice.dto.CreateHrAccountAdminRequest;
 import com.example.authservice.dto.HrAccountAdminResponse;
 import com.example.authservice.entity.User;
 import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
+import com.example.authservice.security.TokenRevocationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -44,19 +46,43 @@ public class HrAccountAdminService {
     private final ObjectProvider<StringRedisTemplate> redisProvider;
     private final String fromEmail;
     private final long jwtExpirationSeconds;
+    private final boolean simulateLocal;
+    private final boolean emailEnabled;
     private com.example.authservice.metrics.EmailMetrics emailMetrics;
+    private AuditLogClient auditLogClient;
+    private TokenRevocationService tokenRevocationService;
 
     @Autowired(required = false)
     public void setEmailMetrics(com.example.authservice.metrics.EmailMetrics emailMetrics) {
         this.emailMetrics = emailMetrics;
     }
 
+    @Autowired(required = false)
+    public void setAuditLogClient(AuditLogClient auditLogClient) {
+        this.auditLogClient = auditLogClient;
+    }
+
+    @Autowired(required = false)
+    public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
+        this.tokenRevocationService = tokenRevocationService;
+    }
+
     public HrAccountAdminService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             ObjectProvider<JavaMailSender> mailSenderProvider,
-            @Value("${app.mail.from:no-reply@rikkei-jobs.vn}") String fromEmail) {
-        this(userRepository, passwordEncoder, mailSenderProvider, null, fromEmail, 28800L);
+            String fromEmail) {
+        this(userRepository, passwordEncoder, mailSenderProvider, null, fromEmail, 28800L, false, true);
+    }
+
+    public HrAccountAdminService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            ObjectProvider<JavaMailSender> mailSenderProvider,
+            ObjectProvider<StringRedisTemplate> redisProvider,
+            String fromEmail,
+            long jwtExpirationSeconds) {
+        this(userRepository, passwordEncoder, mailSenderProvider, redisProvider, fromEmail, jwtExpirationSeconds, false, true);
     }
 
     @Autowired
@@ -66,13 +92,17 @@ public class HrAccountAdminService {
             ObjectProvider<JavaMailSender> mailSenderProvider,
             ObjectProvider<StringRedisTemplate> redisProvider,
             @Value("${app.mail.from:no-reply@rikkei-jobs.vn}") String fromEmail,
-            @Value("${app.jwt.expiration-seconds:28800}") long jwtExpirationSeconds) {
+            @Value("${app.jwt.expiration-seconds:28800}") long jwtExpirationSeconds,
+            @Value("${app.mail.simulate-local:true}") boolean simulateLocal,
+            @Value("${app.mail.enabled:true}") boolean emailEnabled) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.mailSenderProvider = mailSenderProvider;
         this.redisProvider = redisProvider;
         this.fromEmail = fromEmail;
         this.jwtExpirationSeconds = jwtExpirationSeconds;
+        this.simulateLocal = simulateLocal;
+        this.emailEnabled = emailEnabled;
     }
 
     public static String generateTemporaryPassword() {
@@ -95,6 +125,11 @@ public class HrAccountAdminService {
 
     @Transactional
     public HrAccountAdminResponse createHrAccount(CreateHrAccountAdminRequest req) {
+        return createHrAccount(req, null);
+    }
+
+    @Transactional
+    public HrAccountAdminResponse createHrAccount(CreateHrAccountAdminRequest req, UUID actorId) {
         String email = req.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmail(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email đã tồn tại");
@@ -118,22 +153,36 @@ public class HrAccountAdminService {
 
         log.info("Cấp tài khoản HR thành công cho userId: {}", saved.getId());
 
-        boolean emailConfigured = mailSenderProvider.getIfAvailable() != null;
-        if (emailConfigured) {
-            java.util.concurrent.CompletableFuture.runAsync(() -> {
+        boolean emailDispatched = shouldDispatchEmail();
+        if (emailDispatched) {
+            java.util.concurrent.CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> {
                 sendTemporaryPasswordEmail(email, req.fullName().trim(), temporaryPassword);
-            });
+            }));
+        } else {
+            recordSkippedHrEmail(email);
         }
 
-        return toResponse(saved, temporaryPassword, emailConfigured);
+        recordAudit(actorId, "HR_ACCOUNT_CREATED", saved.getId(), Map.of(
+                "after", Map.of("role", UserRole.HR.name(), "status", saved.getStatus().name()),
+                "metadata", Map.of(
+                        "email", saved.getEmail(),
+                        "companyId", saved.getCompanyId() != null ? saved.getCompanyId().toString() : "")));
+
+        return toResponse(saved, temporaryPassword, emailDispatched);
     }
 
     @Transactional
     public HrAccountAdminResponse lockHrAccount(UUID id, String reason) {
+        return lockHrAccount(id, reason, null);
+    }
+
+    @Transactional
+    public HrAccountAdminResponse lockHrAccount(UUID id, String reason, UUID actorId) {
         User user = userRepository.findById(id)
                 .filter(this::isHrUser)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
 
+        UserStatus prevStatus = user.getStatus();
         user.setStatus(UserStatus.LOCKED);
         user.setLockedReason(reason);
         user.setLockedAt(Instant.now());
@@ -142,24 +191,48 @@ public class HrAccountAdminService {
 
         User saved = userRepository.save(user);
         markUserRevokedInRedis(saved.getId());
+
+        Map<String, Object> detail = new LinkedHashMap<>();
+        if (reason != null && !reason.isBlank()) {
+            detail.put("reason", reason.trim());
+        }
+        detail.put("before", Map.of("status", prevStatus != null ? prevStatus.name() : "ACTIVE"));
+        detail.put("after", Map.of("status", saved.getStatus().name()));
+        recordAudit(actorId, "HR_ACCOUNT_LOCKED", saved.getId(), detail);
+
         return toResponse(saved, null, false);
     }
 
     @Transactional
     public void deleteHrAccount(UUID id) {
+        deleteHrAccount(id, null);
+    }
+
+    @Transactional
+    public void deleteHrAccount(UUID id, UUID actorId) {
         User user = userRepository.findById(id)
                 .filter(this::isHrUser)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
+        String email = user.getEmail();
         userRepository.delete(user);
         markUserRevokedInRedis(id);
+
+        recordAudit(actorId, "HR_ACCOUNT_DELETED", id, Map.of(
+                "metadata", Map.of("email", email != null ? email : "")));
     }
 
     @Transactional
     public HrAccountAdminResponse unlockHrAccount(UUID id) {
+        return unlockHrAccount(id, null);
+    }
+
+    @Transactional
+    public HrAccountAdminResponse unlockHrAccount(UUID id, UUID actorId) {
         User user = userRepository.findById(id)
                 .filter(this::isHrUser)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
 
+        UserStatus prevStatus = user.getStatus();
         user.setStatus(UserStatus.ACTIVE);
         user.setLockedReason(null);
         user.setLockedAt(null);
@@ -169,10 +242,40 @@ public class HrAccountAdminService {
 
         User saved = userRepository.save(user);
         clearUserRevokedInRedis(saved.getId());
+
+        recordAudit(actorId, "HR_ACCOUNT_UNLOCKED", saved.getId(), Map.of(
+                "before", Map.of("status", prevStatus != null ? prevStatus.name() : "LOCKED"),
+                "after", Map.of("status", saved.getStatus().name())));
+
         return toResponse(saved, null, false);
     }
 
+    private void recordAudit(UUID actorId, String action, UUID targetId, Map<String, Object> detail) {
+        if (auditLogClient == null) {
+            return;
+        }
+        auditLogClient.recordAdminAction(actorId, action, "HR_ACCOUNT", targetId, detail);
+    }
+
+    private boolean shouldDispatchEmail() {
+        return emailEnabled && !simulateLocal && mailSenderProvider.getIfAvailable() != null;
+    }
+
+    private void recordSkippedHrEmail(String toEmail) {
+        if (emailMetrics != null) {
+            emailMetrics.recordSkipped(com.example.authservice.metrics.EmailMetrics.EmailTemplate.HR_ACCOUNT_CREATED);
+        }
+        if (simulateLocal || !emailEnabled) {
+            log.info("[DEV MOCK] Bypassing SMTP HR account email to {} (simulate-local={}, email-enabled={}).",
+                    com.example.authservice.metrics.EmailMetrics.maskEmail(toEmail), simulateLocal, emailEnabled);
+        }
+    }
+
     private void markUserRevokedInRedis(UUID userId) {
+        if (tokenRevocationService != null) {
+            tokenRevocationService.markUserRevoked(userId);
+            return;
+        }
         if (redisProvider == null) return;
         StringRedisTemplate redis = redisProvider.getIfAvailable();
         if (redis == null) return;
@@ -187,6 +290,10 @@ public class HrAccountAdminService {
     }
 
     private void clearUserRevokedInRedis(UUID userId) {
+        if (tokenRevocationService != null) {
+            tokenRevocationService.clearUserRevoked(userId);
+            return;
+        }
         if (redisProvider == null) return;
         StringRedisTemplate redis = redisProvider.getIfAvailable();
         if (redis == null) return;
