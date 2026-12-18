@@ -39,6 +39,11 @@ export interface MarkAllReadResponse {
   updatedCount: number;
 }
 
+export interface MarkReadByContextResponse {
+  updatedCount: number;
+  unreadCount: number;
+}
+
 export interface NotificationQueryParams {
   unreadOnly?: boolean;
   page?: number;
@@ -77,6 +82,17 @@ export const notificationApi = {
    */
   markAllAsRead(): Promise<ApiResponse<MarkAllReadResponse>> {
     return api.put<MarkAllReadResponse>("/notifications/read-all");
+  },
+
+  /**
+   * Tự động đánh dấu đã đọc các thông báo chưa đọc tương ứng với đường dẫn/mục người dùng vừa truy cập
+   */
+  markAsReadByContext(path: string, search?: string): Promise<ApiResponse<MarkReadByContextResponse>> {
+    return api.put<MarkReadByContextResponse>(
+      "/notifications/read-by-context",
+      { path, search: search || "" },
+      { silentError: true }
+    );
   },
 
   /**

@@ -3,6 +3,7 @@ package com.example.notificationservice.controller;
 import com.example.notificationservice.common.ApiResponse;
 import com.example.notificationservice.common.PageResponse;
 import com.example.notificationservice.dto.CreateNotificationRequest;
+import com.example.notificationservice.dto.MarkReadByContextRequest;
 import com.example.notificationservice.dto.NotificationDto;
 import com.example.notificationservice.service.NotificationService;
 import com.example.notificationservice.service.NotificationSseService;
@@ -88,6 +89,18 @@ public class NotificationController {
         String effectiveUserId = resolveUserId(authentication);
         Map<String, Object> result = notificationService.markAllAsRead(effectiveUserId);
         return ResponseEntity.ok(ApiResponse.success("Đánh dấu tất cả thông báo đã đọc thành công", result));
+    }
+
+    @PutMapping("/read-by-context")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> markAsReadByContext(
+            Authentication authentication,
+            @Valid @RequestBody(required = false) MarkReadByContextRequest request) {
+
+        String effectiveUserId = resolveUserId(authentication);
+        String path = request != null ? request.path() : null;
+        String search = request != null ? request.search() : null;
+        Map<String, Object> result = notificationService.markReadByContext(effectiveUserId, path, search);
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật trạng thái đã đọc theo trang thành công", result));
     }
 
     @DeleteMapping("/{id}")
