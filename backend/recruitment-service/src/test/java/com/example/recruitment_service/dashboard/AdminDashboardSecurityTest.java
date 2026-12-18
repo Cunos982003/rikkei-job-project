@@ -107,18 +107,21 @@ class AdminDashboardSecurityTest {
         mockMvc.perform(get("/api/v1/admin/dashboard/summary")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.users.total").value(10));
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.users.total").value(10));
 
         mockMvc.perform(get("/api/v1/admin/dashboard/trends")
                         .param("range", "week")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.range").value("week"));
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.range").value("week"));
 
         mockMvc.perform(get("/api/v1/admin/dashboard/alerts")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.degraded").value(false));
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.degraded").value(false));
     }
 
     private static String jwt(UUID userId, String role) {

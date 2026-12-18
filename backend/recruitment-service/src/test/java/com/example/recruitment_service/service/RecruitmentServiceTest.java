@@ -86,7 +86,7 @@ class RecruitmentServiceTest {
 
     @Test
     void recruitStoresPdfSnapshotAndCreatesInitialHistory() {
-        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"))).thenReturn(new JobServiceClient.JobDetails(
+        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"), any())).thenReturn(new JobServiceClient.JobDetails(
                 "APPROVED", Instant.now().plusSeconds(172800), UUID.randomUUID(), List.of("hr@example.test")));
         when(recruitmentRepository.save(any(Recruitment.class))).thenAnswer(invocation -> {
             Recruitment recruitment = invocation.getArgument(0);
@@ -113,7 +113,7 @@ class RecruitmentServiceTest {
 
     @Test
     void recruitUsesFallbackPdfSnapshotWhenNoCvSelected() {
-        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"))).thenReturn(jobDetails());
+        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"), any())).thenReturn(jobDetails());
         when(recruitmentRepository.existsActiveByJobAndUser(JOB_ID, USER_ID, RecruitmentStatus.WITHDRAWN))
                 .thenReturn(false);
         when(recruitmentRepository.save(any(Recruitment.class))).thenAnswer(invocation -> {
@@ -140,7 +140,7 @@ class RecruitmentServiceTest {
 
     @Test
     void recruitStoresCompanySnapshotFromJob() {
-        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"))).thenReturn(jobDetails());
+        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"), any())).thenReturn(jobDetails());
         when(recruitmentRepository.existsActiveByJobAndUser(JOB_ID, USER_ID, RecruitmentStatus.WITHDRAWN))
                 .thenReturn(false);
         when(recruitmentRepository.save(any(Recruitment.class))).thenAnswer(invocation -> {
@@ -159,7 +159,7 @@ class RecruitmentServiceTest {
 
     @Test
     void recruitRejectsSecondActiveRecruitmentForSameJob() {
-        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"))).thenReturn(new JobServiceClient.JobDetails(
+        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"), any())).thenReturn(new JobServiceClient.JobDetails(
                 "APPROVED", Instant.now().plusSeconds(172800), UUID.randomUUID(), List.of()));
         when(recruitmentRepository.existsActiveByJobAndUser(JOB_ID, USER_ID, RecruitmentStatus.WITHDRAWN))
                 .thenReturn(true);
@@ -175,7 +175,7 @@ class RecruitmentServiceTest {
 
     @Test
     void recruitAllowsNewRecruitmentAfterPreviousOneWasWithdrawn() {
-        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"))).thenReturn(new JobServiceClient.JobDetails(
+        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"), any())).thenReturn(new JobServiceClient.JobDetails(
                 "APPROVED", Instant.now().plusSeconds(172800), UUID.randomUUID(), List.of()));
         when(recruitmentRepository.existsActiveByJobAndUser(JOB_ID, USER_ID, RecruitmentStatus.WITHDRAWN))
                 .thenReturn(false);
@@ -196,7 +196,7 @@ class RecruitmentServiceTest {
 
     @Test
     void recruitRejectsUnapprovedJob() {
-        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"))).thenReturn(new JobServiceClient.JobDetails(
+        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"), any())).thenReturn(new JobServiceClient.JobDetails(
                 "PENDING", Instant.now().plusSeconds(172800), UUID.randomUUID(), List.of()));
 
         ApiException exception = assertThrows(
@@ -210,7 +210,7 @@ class RecruitmentServiceTest {
 
     @Test
     void recruitRejectsExpiredJob() {
-        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"))).thenReturn(new JobServiceClient.JobDetails(
+        when(jobServiceClient.getJob(eq(JOB_ID), eq(USER_ID.toString()), eq("CANDIDATE"), any())).thenReturn(new JobServiceClient.JobDetails(
                 "APPROVED", Instant.now().minusSeconds(1), UUID.randomUUID(), List.of()));
 
         ApiException exception = assertThrows(

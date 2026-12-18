@@ -732,7 +732,7 @@ async function requestHandler(req, res) {
           lmsUserId: target.lmsUserId,
           mentorEmail: target.mentorEmail,
           status: resp.status,
-          url: payload.url || null,
+          url: (payload && payload.data && payload.data.url) || payload.url || null,
           error: resp.ok ? null : (payload.message || 'Không thể sinh link')
         });
       } catch (err) {

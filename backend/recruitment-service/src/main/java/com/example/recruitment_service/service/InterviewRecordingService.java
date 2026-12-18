@@ -144,7 +144,7 @@ public class InterviewRecordingService {
             List<InterviewSchedule> stuck = scheduleRepository.findByRecordingStatus(InterviewRecordingStatus.PROCESSING);
             for (InterviewSchedule schedule : stuck) {
                 UUID scheduleId = schedule.getId();
-                if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+                if (schedule.getRecordingStatus() != InterviewRecordingStatus.PROCESSING) {
                     continue;
                 }
                 ReentrantLock lock = scheduleLocks.computeIfAbsent(scheduleId, id -> new ReentrantLock());
@@ -342,6 +342,12 @@ public class InterviewRecordingService {
         }
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Recording segment file is required");
+        }
+        if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Bản ghi phỏng vấn đang được xử lý ghép video, không thể tải thêm đoạn mới",
+                    "RECORDING_PROCESSING");
         }
 
         Path tmpDir = resolveScheduleTmpDir(scheduleId);

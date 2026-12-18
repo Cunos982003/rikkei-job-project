@@ -160,7 +160,7 @@ class OfferMetricsTest {
             when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(appId))
                     .thenReturn(List.of(passedRound));
             when(offerRepository.existsByRecruitment_Id(appId)).thenReturn(false);
-            when(jobServiceClient.getJob(jobId, hrId.toString(), "HR"))
+            when(jobServiceClient.getJob(jobId, hrId.toString(), "HR", "Bearer token"))
                     .thenReturn(new JobServiceClient.JobDetails("APPROVED", FIXED_NOW.plus(30, ChronoUnit.DAYS), companyId, List.of("hr@rikkeijobs.test")));
 
             SendOfferRequest req = new SendOfferRequest(
