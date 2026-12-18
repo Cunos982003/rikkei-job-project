@@ -248,7 +248,7 @@ class EvidenceReportControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("RESOLVED"));
 
-        verify(profileServiceClient).updateSkillEvidence(
+        verify(profileServiceClient).updateSkillEvidenceByMentor(
                 eq(evidenceId), eq(mentorId), eq("Đã kiểm tra và cập nhật điểm mới"),
                 eq((short) 90), eq(null), eq(true)
         );
@@ -295,5 +295,25 @@ class EvidenceReportControllerTest {
                 .andExpect(jsonPath("$.data.status").value("FORWARDED_TO_MENTOR"))
                 .andExpect(jsonPath("$.data.assignedMentorId").value(originalMentorId.toString()))
                 .andExpect(jsonPath("$.data.assignedMentorEmail").value("mentor.old@rikkei.edu.vn"));
+    }
+
+    @Test
+    void createEvidenceReport_blocksReportingAnotherUsersEvidence() throws Exception {
+        UUID attackerId = UUID.randomUUID();
+        UUID victimId = UUID.randomUUID();
+        UUID evidenceId = UUID.randomUUID();
+
+        when(profileServiceClient.getEvidenceInfo(evidenceId)).thenReturn(Optional.of(
+                new ProfileServiceClient.EvidenceOwnershipInfo(evidenceId, victimId, "MENTOR", UUID.randomUUID())
+        ));
+
+        mockMvc.perform(post("/reports")
+                        .header("Authorization", bearerToken(attackerId, "CANDIDATE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "evidenceId", evidenceId.toString(),
+                                "reason", "Cố tình báo sai bằng chứng của người khác"
+                        ))))
+                .andExpect(status().isForbidden());
     }
 }

@@ -35,15 +35,25 @@ public class EvidenceReportService {
 
     @Transactional
     public EvidenceReport createEvidenceReport(CreateEvidenceReportRequest req, UUID reporterId) {
-        UUID targetUserId = req.userId() != null ? req.userId() : reporterId;
-        if (targetUserId == null) {
+        if (reporterId == null) {
             throw new IllegalArgumentException("Không xác định được userId của bằng chứng");
+        }
+        if (req.userId() != null && !req.userId().equals(reporterId)) {
+            throw new org.springframework.security.access.AccessDeniedException("Không thể gửi báo sai bằng chứng cho người dùng khác");
+        }
+        UUID targetUserId = reporterId;
+        String normalizedTargetType = normalizeTargetType(req.targetType());
+        if ("SKILL_EVIDENCE".equals(normalizedTargetType)) {
+            profileServiceClient.getEvidenceInfo(req.evidenceId()).ifPresent(info -> {
+                if (info.userId() != null && !info.userId().equals(targetUserId)) {
+                    throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền báo sai bằng chứng của người dùng khác");
+                }
+            });
         }
         if (evidenceReportRepo.existsByEvidenceIdAndUserIdAndStatusIn(
                 req.evidenceId(), targetUserId, List.of("OPEN", "FORWARDED_TO_MENTOR"))) {
             throw new IllegalStateException("Bạn đã gửi báo sai đang chờ xử lý cho mục này");
         }
-        String normalizedTargetType = normalizeTargetType(req.targetType());
         String cleanTargetLabel = req.targetLabel() != null && !req.targetLabel().isBlank()
                 ? req.targetLabel().trim()
                 : null;
@@ -173,7 +183,7 @@ public class EvidenceReportService {
                 && (request.updatedScore() != null
                 || (request.updatedTitle() != null && !request.updatedTitle().isBlank())
                 || request.verified() != null)) {
-            profileServiceClient.updateSkillEvidence(
+            profileServiceClient.updateSkillEvidenceByMentor(
                     report.getEvidenceId(),
                     mentorId,
                     reason,

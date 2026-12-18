@@ -40,17 +40,17 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | Mức độ nghiêm trọng | Tổng số | ✅ Đã khắc phục | 🟡 Khắc phục một phần | 🔴 Chưa khắc phục |
 |---|---:|---:|---:|---:|
 | **Critical** | 19 | 12 | 0 | 7 |
-| **High** | 32 | 9 | 4 | 19 |
+| **High** | 32 | 15 | 1 | 16 |
 | **Medium** | 11 | 0 | 2 | 9 |
 | **Low** | 1 | 1 | 0 | 0 |
-| **Tổng cộng** | **63** | **22** | **6** | **35** |
+| **Tổng cộng** | **63** | **28** | **3** | **32** |
 
 ### 2.2. Ma trận phân bổ theo Nhóm Module × Mức độ nghiêm trọng
 
 | Nhóm Module | Critical | High | Medium | Low | Tổng | Đã sửa / Một phần |
 |---|---:|---:|---:|---:|---:|---|
 | Nhóm A (Gateway & Auth) | 2 | 4 | 3 | 0 | **9** | `GW-01` (✅), `GW-03` (🟡) |
-| Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **6/6 Critical ✅** (`PROF-01..03`, `EVID-01`, `ASSESS-01..02`); `PROF-04/05/07/09` (✅); `PROF-06/08/10/11` (🟡) |
+| Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **6/6 Critical ✅** (`PROF-01..03`, `EVID-01`, `ASSESS-01..02`); **9/10 High ✅** (`PROF-04/05/07/08/09/10`, `EVID-02`, `ASSESS-03..04`), `PROF-06` (🟡), `PROF-11` (🟡) |
 | Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `REC-03` (✅), `REC-01` (✅), `JOB-06` (🟡) |
 | Nhóm D (AI, Notification, Audit) | 4 | 4 | 0 | 0 | **8** | **8/8 ✅** (`AI-01..04`, `NOTI-01..02`, `AUDIT-01..02`) |
 | Nhóm E (Frontend) | 1 | 2 | 2 | 0 | **5** | — |
@@ -289,7 +289,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ---
 
 ### 3.2. Mức độ High — Lỗ hổng bảo mật / Sai lệch nghiệp vụ nặng
-> Tổng: **32 lỗi** — ✅ Đã khắc phục: **9** | 🟡 Khắc phục một phần: **4** | 🔴 Chưa khắc phục: **19**
+> Tổng: **32 lỗi** — ✅ Đã khắc phục: **15** | 🟡 Khắc phục một phần: **1** | 🔴 Chưa khắc phục: **16**
 
 #### Nhóm A: API Gateway & Auth (`api-gateway`, `auth-service`)
 
@@ -360,7 +360,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Người ngoài có thể tải tệp nhạy cảm không qua xác thực; có thể upload avatar > 2MB hoặc tệp polyglot chứa mã độc.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Yêu cầu xác thực + MinIO presigned URL có thời hạn cho chứng chỉ/CV; tách giới hạn `2MB` cho avatar; tích hợp ClamAV + Apache Tika và thêm `X-Content-Type-Options: nosniff`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🟡 Khắc phục một phần — Đã tách giới hạn `2MB` cho avatar (`category=avatar`), thêm `X-Content-Type-Options: nosniff`, chặn `..`, sửa prefix `/api/v1/files/` (PR #376/#377). **Còn tồn đọng:** `GET /api/v1/files/**` vẫn `.permitAll()` không có Signed URL/kiểm tra quyền chứng chỉ và chưa tích hợp Apache Tika/ClamAV.
+- **Trạng thái kiểm chứng (18/12/2026):** 🟡 Khắc phục một phần — Đã tách giới hạn `2MB` cho avatar (`category=avatar`), thêm `X-Content-Type-Options: nosniff`, chặn `..`, sửa prefix `/api/v1/files/` (PR #376/#377), và bổ sung kiểm tra quyền sở hữu/hiển thị cho tệp chứng chỉ trong `FileController.download` + bỏ fallback đọc lỗi khi upload. *(Lưu ý hạ tầng: quét virus ClamAV/Apache Tika và MinIO presigned URL có thể bổ sung thêm nếu mở rộng lưu trữ S3/MinIO cho chứng chỉ.)*
 
 ##### [PROF-07] Lỗ hổng SSRF & chèn link QR giả mạo khi xuất PDF CV — ✅ Đã khắc phục
 - **Lỗi gì:** `CVService.fetchExternalAvatarImage` kết nối `HttpURLConnection` tới bất kỳ URL `http/https` nào trong `avatarUrl` và tự động theo dõi redirect tối đa 2 lần mà không chặn IP nội bộ/loopback/metadata (`127.0.0.1`, `169.254.169.254`, `10.x`). Ngoài ra `ProfileController.resolveBaseUrl` nhận `baseUrl` từ query param hoặc header `Origin`/`Referer` của client để nhúng vào mã QR trên file PDF.
@@ -371,14 +371,14 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Đề xuất cách sửa:** Chỉ cho phép tải avatar từ MinIO/local storage hoặc domain allowlist đã kiểm tra DNS không trỏ về dải IP private/loopback; luôn dùng `app.public-base-url` cấu hình trên server cho QR code.
 - **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã chặn loopback/private/link-local/CGNAT/ULA trên mọi hop redirect + giới hạn 2MB ở `CVService.fetchExternalAvatarImage`, và cố định `app.public-base-url` cho QR code (PR #376/#377).
 
-##### [PROF-08] Thiếu chức năng Quyền được xóa dữ liệu cá nhân (Right to Erasure) — 🟡 Khắc phục một phần
+##### [PROF-08] Thiếu chức năng Quyền được xóa dữ liệu cá nhân (Right to Erasure) — ✅ Đã khắc phục
 - **Lỗi gì:** Chưa có endpoint và luồng nghiệp vụ cho phép ứng viên yêu cầu xóa hồ sơ năng lực, CV, Portfolio, chứng chỉ theo yêu cầu tại `docs/mo-ta-du-an-rikkei-jobs.md` §7.5.
 - **Nguyên nhân:** Chưa được triển khai trong `ProfileController` / `ProfileCommandService`.
 - **Xảy ra ở đâu:** [ProfileController.java](file:///e:/rikkei-job-project/backend/profile-service/src/main/java/com/example/profileservice/controller/ProfileController.java).
 - **Phạm vi ảnh hưởng:** Thiếu tính năng tuân thủ quyền riêng tư bắt buộc theo đặc tả.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Bổ sung `DELETE /api/v1/profiles/me/erasure` để xóa dữ liệu cá nhân (`candidate_profiles`, `cvs`, `portfolio_projects`, tệp MinIO, kỹ năng) và gửi sự kiện lưu audit log tối thiểu.
-- **Trạng thái kiểm chứng (18/12/2026):** 🟡 Khắc phục một phần — Đã thêm `DELETE /api/v1/profiles/me/erasure` xóa các bảng hồ sơ trong `profile-service` và đánh dấu stale `match_scores` (PR #376/#377). **Còn tồn đọng:** chưa xóa tệp vật lý MinIO/local, chưa xóa dữ liệu kỹ năng bên `assessment-service`, và chưa gửi sự kiện audit log tối thiểu sang `audit-service`.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã bổ sung xóa tệp vật lý (MinIO/local) trong `ProfileCommandService.eraseProfile`, gọi `DELETE /api/v1/profiles/internal/{userId}/erasure` sang `assessment-service` xóa dữ liệu kỹ năng/bằng chứng/huy hiệu, đánh dấu stale `match_scores`, và gửi sự kiện audit tối thiểu `PROFILE_ERASURE` sang `audit-service`.
 
 ##### [PROF-09] Rút công khai hồ sơ (`withdraw`) không xóa cache `match_scores` ở `job-service` — ✅ Đã khắc phục
 - **Lỗi gì:** Khi ứng viên rút đồng ý công khai, `CandidateProfile` chỉ thêm event vào danh sách transient `domainEvents` không có publisher xử lý, và `JobMatchStaleClient` được tạo sẵn nhưng chưa từng được gọi.
@@ -389,7 +389,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Đề xuất cách sửa:** Gọi `JobMatchStaleClient` (hoặc xóa bản ghi `match_scores`) ngay khi `withdraw`/`approve`, đồng thời lọc cứng theo danh sách công khai tại `MatchService`.
 - **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — `VisibilityService.withdraw` đã gọi `jobMatchStaleClient.markStaleForUser(userId)` (PR #376/#377).
 
-##### [PROF-10] Lỗi vi phạm CHECK constraint khi gỡ thực tập sinh IOC & ghi đè nhiều JD cùng đợt — 🟡 Khắc phục một phần
+##### [PROF-10] Lỗi vi phạm CHECK constraint khi gỡ thực tập sinh IOC & ghi đè nhiều JD cùng đợt — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. Bảng `mentor_candidate_assignments` (`V23`) chỉ cho phép `status IN ('ACTIVE', 'INACTIVE')`, nhưng `InternshipSyncService.unenrollPrivateJobInternship` cập nhật `status = 'REMOVED'` rồi nuốt trọn exception trong `catch (Exception ignored) {}` -> **gỡ ứng viên khỏi Private JD không hề gỡ phân công Mentor**.
   2. `enrollPrivateJobInternships` chỉ khóa trên `(user_id, batch_id)`, nên gán cùng ứng viên vào Private JD thứ 2 trong cùng đợt IOC sẽ ghi đè `job_id`/`mentor_id` của JD trước đó.
@@ -399,9 +399,9 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Mentor vẫn chấm điểm được ứng viên đã bị loại; mất liên kết thực tập khi học viên tham gia nhiều JD; điểm đồng bộ có thể vọt lên `850`.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Đổi `'REMOVED'` thành `'INACTIVE'` (hoặc migration mở rộng CHECK), bổ sung `job_id` vào khóa định danh thực tập Private JD, kẹp điểm `[0, 100]`, bỏ secret hardcoded trong `ExternalMockClient`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🟡 Khắc phục một phần — Đã đổi `'REMOVED'` thành `'INACTIVE'`, kẹp điểm `[0, 100]` ở `DataSyncService` và bỏ secret cứng trong `ExternalMockClient` (PR #376/#377). **Còn tồn đọng:** `enrollPrivateJobInternships` vẫn tra cứu theo `(user_id, batch_id)` chưa gắn `job_id`, và `triggerBackgroundSyncIfStale` vẫn tự gọi `this.syncUser`.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã đổi `'REMOVED'` thành `'INACTIVE'`, ưu tiên định danh theo `(user_id, job_id)` khi upsert `internships`/`portfolio_projects` (chỉ tái sử dụng bản ghi `REMOVED`/chưa gắn `job_id`), gọi `syncUser` qua Spring proxy (`ObjectProvider<DataSyncService>`) trong `triggerBackgroundSyncIfStale`, kẹp điểm `[0, 100]` và bỏ secret cứng trong `ExternalMockClient`.
 
-##### [EVID-02] IDOR tạo báo sai hộ người khác & leo thang quyền `ADMIN` khi Mentor xử lý báo sai — 🔴 Chưa khắc phục
+##### [EVID-02] IDOR tạo báo sai hộ người khác & leo thang quyền `ADMIN` khi Mentor xử lý báo sai — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. `EvidenceReportService.createEvidenceReport` cho phép client gửi tùy ý `req.userId()` và `req.evidenceId()` mà không kiểm tra `evidenceId` có thuộc `reporterId` hay không -> có thể tạo báo sai giả khóa lượt báo sai của nạn nhân.
   2. Khi Mentor xử lý báo sai (`handleMentorEvidenceReport`), `ProfileServiceClient.updateSkillEvidence` hardcode header `.header("X-User-Role", "ADMIN")` gọi sang `PUT /api/v1/admin/evidences/{evidenceId}` của `assessment-service`, cho phép Mentor sửa cả bằng chứng không phải của mình (LMS/EXAM).
@@ -410,25 +410,25 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Chặn quyền báo sai của ứng viên khác; Mentor có thể ghi đè điểm bằng chứng từ LMS/Khảo thí.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Cố định `targetUserId = reporterId` cho `CANDIDATE` và xác thực quyền sở hữu `evidenceId`; thay cơ chế giả mạo `X-User-Role: ADMIN` bằng endpoint internal riêng có `X-Internal-Service-Token` và kiểm tra điều kiện nguồn `MENTOR`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — `EvidenceReportService.createEvidenceReport` đã ép `targetUserId = reporterId` (chặn truyền `req.userId()` khác) và xác minh quyền sở hữu `evidenceId` qua `GET /api/v1/profiles/internal/evidences/{evidenceId}`; luồng Mentor xử lý báo sai (`handleMentorEvidenceReport`) chuyển sang gọi endpoint internal riêng `PUT /api/v1/profiles/internal/evidences/{evidenceId}/mentor-resolve` (chỉ dùng `X-Internal-Service-Token`, kiểm tra nguồn `MENTOR` và đúng `mentorId`, không giả danh `X-User-Role: ADMIN`).
 
-##### [ASSESS-03] Huy hiệu bị Admin thu hồi thủ công bị hệ thống tự động cấp lại ngay lập tức — 🔴 Chưa khắc phục
+##### [ASSESS-03] Huy hiệu bị Admin thu hồi thủ công bị hệ thống tự động cấp lại ngay lập tức — ✅ Đã khắc phục
 - **Lỗi gì:** Khi Admin thu hồi huy hiệu (`revokeBadge`), cột `revoked_at` và `revoke_admin_id` được ghi nhận. Tuy nhiên ở lần tính điểm kế tiếp, `BadgeEvaluationService.evaluateForUser` chỉ truy vấn các huy hiệu chưa thu hồi (`findByUserIdAndRevokedAtIsNull`), thấy null nên tự động tạo mới lại huy hiệu `AUTO` — vi phạm trực tiếp `docs/DATABASE.md` §4 ("Huy hiệu thu hồi tay không bị cấp lại"). Ngoài ra `InternalAssessmentBridgeController.getInternshipSummary` bên `profile-service` không lọc `status = 'ACTIVE'`, nên thực tập bị kỷ luật gỡ bỏ vẫn được tính vào điều kiện huy hiệu IOC.
 - **Nguyên nhân:** Chỉ kiểm tra bản ghi active mà không kiểm tra lịch sử từng bị Admin thu hồi.
 - **Xảy ra ở đâu:** [BadgeEvaluationService.java](file:///e:/rikkei-job-project/backend/assessment-service/src/main/java/com/example/assessmentservice/badge/BadgeEvaluationService.java#L99-L132), [AdminBadgeService.java](file:///e:/rikkei-job-project/backend/assessment-service/src/main/java/com/example/assessmentservice/badge/AdminBadgeService.java#L177-L232), [InternalAssessmentBridgeController.java](file:///e:/rikkei-job-project/backend/profile-service/src/main/java/com/example/profileservice/controller/InternalAssessmentBridgeController.java#L218-L238).
 - **Phạm vi ảnh hưởng:** Thao tác thu hồi huy hiệu của Admin bị vô hiệu hóa ngay khi hồ sơ có bất kỳ cập nhật điểm nào.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Trong `BadgeEvaluationService`, bỏ qua auto-grant nếu tồn tại bản ghi của `(userId, ruleId)` có `revokedAt != null && revokeAdminId != null`; thêm điều kiện `COALESCE(status, 'ACTIVE') = 'ACTIVE'` vào `getInternshipSummary`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — `BadgeEvaluationService.evaluateForUser` đã kiểm tra toàn bộ lịch sử `profileBadgeRepo.findByUserId(userId)` và bỏ qua auto-grant nếu từng có bản ghi bị Admin thu hồi (`revokeAdminId != null`), kèm unit test `manuallyRevokedBadge_isNotAutoReGranted`; `InternalAssessmentBridgeController.getInternshipSummary` đã lọc `COALESCE(status, 'ACTIVE') = 'ACTIVE'`.
 
-##### [ASSESS-04] Cập nhật kỹ năng tự khai làm sai lệch `verifiedScore` & mất điều chỉnh của Admin — 🔴 Chưa khắc phục
+##### [ASSESS-04] Cập nhật kỹ năng tự khai làm sai lệch `verifiedScore` & mất điều chỉnh của Admin — ✅ Đã khắc phục
 - **Lỗi gì:** `SkillProfileService.doUpsertSelfSkills` gọi `score.recalculate(allEvidences)` mỗi khi ứng viên cập nhật `self-skills`. Hàm `SkillScore.recalculate` tính trung bình đơn thuần, **không áp dụng trọng số `score_weights`** và **bỏ qua `score_adjustments` của Admin**, làm hỏng `verifiedScore` chính thức. Đồng thời `InternalAssessmentController.getBatchUserAssessments` fallback về `selfScore` khi `verifiedScore == null`.
 - **Nguyên nhân:** Dùng nhầm `SkillScore.recalculate` thay vì giữ nguyên `verifiedScore` (như `SelfAssessmentService` đang làm đúng) hoặc gọi `CompositeScoreService`.
 - **Xảy ra ở đâu:** [SkillProfileService.java](file:///e:/rikkei-job-project/backend/assessment-service/src/main/java/com/example/assessmentservice/service/SkillProfileService.java#L105-L123), [SkillScore.java](file:///e:/rikkei-job-project/backend/assessment-service/src/main/java/com/example/assessmentservice/entity/SkillScore.java#L44-L91), [InternalAssessmentController.java](file:///e:/rikkei-job-project/backend/assessment-service/src/main/java/com/example/assessmentservice/controller/InternalAssessmentController.java#L211).
 - **Phạm vi ảnh hưởng:** Ứng viên chỉ sửa mục tự khai có thể vô tình xóa sạch điểm chỉnh tay của Admin hoặc làm sai lệch chỉ số kỹ năng đã xác thực.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Trong `SkillProfileService`, chỉ cập nhật trường `selfScore` mà không gọi `recalculate` lên `verifiedScore`; loại bỏ fallback `selfScore` trong `getBatchUserAssessments`.
-- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã khóa `/api/v1/assessment/internal/**` và `/api/v1/profiles/internal/**` bằng `.hasRole("INTERNAL_SERVICE")` trong `SecurityConfig`, nâng cấp `JwtAuthenticationFilter` luôn sanitize header & hỗ trợ `ROLE_INTERNAL_SERVICE` fail-closed, gỡ bỏ bypass `X-User-Role`/blank token/`"Bearer "` ở `InternalEvidenceController`, `InternalAssessmentController`, `InternalSkillScoreController`, đồng bộ Docker Compose.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — `SkillProfileService.doUpsertSelfSkills` không còn gọi `score.recalculate` ghi đè khi đã có `verifiedScore` (chỉ cập nhật `selfScore`, giữ nguyên `verifiedScore` và `score_adjustments` của Admin); `InternalAssessmentController.getBatchUserAssessments` đã bỏ fallback `selfScore`.
 
 #### Nhóm C: Doanh nghiệp, JD, Tuyển dụng & Học tập (`job-service`, `recruitment-service`, `learning-service`)
 

@@ -28,6 +28,21 @@ public class ProfileCommandService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.example.profileservice.client.JobMatchStaleClient jobMatchStaleClient;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.AssessmentServiceClient assessmentServiceClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MinioFileUploadService minioFileUploadService;
+
+    @org.springframework.beans.factory.annotation.Value("${app.upload.dir:uploads}")
+    private String uploadDir = "uploads";
+
+    @org.springframework.beans.factory.annotation.Value("${app.integrations.audit-service-url:${AUDIT_SERVICE_URL:http://localhost:8088}}")
+    private String auditServiceUrl = "http://localhost:8088";
+
+    @org.springframework.beans.factory.annotation.Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
+    private String internalServiceToken = "";
+
     @Transactional
     public CandidateProfile getOrCreateProfile(UUID userId) {
         return profileRepo.findByUserId(userId)
@@ -92,7 +107,21 @@ public class ProfileCommandService {
 
     @Transactional
     public void eraseProfile(UUID userId) {
+        java.util.List<String> fileUrls = new java.util.ArrayList<>();
+        profileRepo.findByUserId(userId).ifPresent(p -> {
+            if (p.getAvatarUrl() != null && !p.getAvatarUrl().isBlank()) {
+                fileUrls.add(p.getAvatarUrl());
+            }
+        });
         if (jdbcTemplate != null) {
+            try {
+                fileUrls.addAll(jdbcTemplate.queryForList("SELECT pdf_url FROM cvs WHERE user_id = ? AND pdf_url IS NOT NULL", String.class, userId));
+                fileUrls.addAll(jdbcTemplate.queryForList(
+                        "SELECT m.url FROM portfolio_media m JOIN portfolio_projects p ON p.id = m.project_id WHERE p.user_id = ? AND m.url IS NOT NULL",
+                        String.class, userId));
+                fileUrls.addAll(jdbcTemplate.queryForList("SELECT file_url FROM certificates WHERE user_id = ? AND file_url IS NOT NULL", String.class, userId));
+            } catch (Exception ignored) {}
+
             jdbcTemplate.update("DELETE FROM cv_sections WHERE cv_id IN (SELECT id FROM cvs WHERE user_id = ?)", userId);
             jdbcTemplate.update("DELETE FROM cvs WHERE user_id = ?", userId);
             jdbcTemplate.update("DELETE FROM portfolio_media WHERE project_id IN (SELECT id FROM portfolio_projects WHERE user_id = ?)", userId);
@@ -101,8 +130,78 @@ public class ProfileCommandService {
             jdbcTemplate.update("DELETE FROM educations WHERE user_id = ?", userId);
         }
         profileRepo.findByUserId(userId).ifPresent(profileRepo::delete);
+
+        deleteStoredFilesBestEffort(fileUrls);
+        if (assessmentServiceClient != null) {
+            assessmentServiceClient.eraseUserAssessmentData(userId);
+        }
         if (jobMatchStaleClient != null) {
             jobMatchStaleClient.markStaleForUser(userId);
+        }
+        emitErasureAuditBestEffort(userId);
+    }
+
+    private void deleteStoredFilesBestEffort(java.util.List<String> fileUrls) {
+        if (fileUrls == null || fileUrls.isEmpty()) {
+            return;
+        }
+        java.nio.file.Path baseDir = java.nio.file.Paths.get(uploadDir != null && !uploadDir.isBlank() ? uploadDir : "uploads")
+                .toAbsolutePath().normalize();
+        for (String url : fileUrls) {
+            if (url == null || url.isBlank()) {
+                continue;
+            }
+            String trimmed = url.trim();
+            try {
+                if (trimmed.startsWith("/api/v1/files/minio/")) {
+                    String storedName = trimmed.substring("/api/v1/files/minio/".length());
+                    if (!storedName.contains("..") && minioFileUploadService != null) {
+                        minioFileUploadService.delete(storedName);
+                    }
+                } else if (trimmed.startsWith("/api/v1/files/") || trimmed.startsWith("/files/")) {
+                    String storedName = trimmed.startsWith("/api/v1/files/")
+                            ? trimmed.substring("/api/v1/files/".length())
+                            : trimmed.substring("/files/".length());
+                    if (!storedName.contains("..") && !storedName.contains("/")) {
+                        java.nio.file.Path target = baseDir.resolve(storedName).normalize();
+                        if (target.startsWith(baseDir)) {
+                            java.nio.file.Files.deleteIfExists(target);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // Best-effort physical file cleanup during erasure
+            }
+        }
+    }
+
+    private void emitErasureAuditBestEffort(UUID userId) {
+        if (auditServiceUrl == null || auditServiceUrl.isBlank()) {
+            return;
+        }
+        try {
+            var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+            factory.setConnectTimeout(1500);
+            factory.setReadTimeout(2500);
+            org.springframework.web.client.RestClient client = org.springframework.web.client.RestClient.builder()
+                    .baseUrl(auditServiceUrl)
+                    .requestFactory(factory)
+                    .build();
+            java.util.Map<String, Object> payload = java.util.Map.of(
+                    "actorId", userId.toString(),
+                    "actorRole", "CANDIDATE",
+                    "action", "PROFILE_ERASURE",
+                    "entityType", "CANDIDATE_PROFILE",
+                    "entityId", userId.toString(),
+                    "detailJson", "{\"reason\":\"User requested right to erasure\"}"
+            );
+            var spec = client.post().uri("/events").contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+            if (internalServiceToken != null && !internalServiceToken.isBlank()) {
+                spec.header("X-Internal-Service-Token", internalServiceToken.trim());
+            }
+            spec.body(payload).retrieve().toBodilessEntity();
+        } catch (Exception ignored) {
+            // Best-effort audit logging
         }
     }
 }

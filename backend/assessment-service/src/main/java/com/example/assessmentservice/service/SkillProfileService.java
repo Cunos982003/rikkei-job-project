@@ -1,5 +1,6 @@
 package com.example.assessmentservice.service;
 
+import com.example.assessmentservice.common.domain.Level;
 import com.example.assessmentservice.common.domain.Score;
 import com.example.assessmentservice.common.domain.UserId;
 import com.example.assessmentservice.dto.SelfSkillDto;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -102,24 +104,33 @@ public class SkillProfileService {
                             .skillId(skill.getId())
                             .build());
 
-            List<SkillEvidence> allEvidences = evidenceRepo.findByUserIdAndSkillId(userId.value(), skill.getId());
-            if (mappingRepo != null) {
-                Map<String, BigDecimal> weightMap = mappingRepo.findBySkillId(skill.getId()).stream()
-                        .filter(m -> m.getSource() != null && m.getSourceCode() != null && m.getWeight() != null)
-                        .collect(Collectors.toMap(
-                                m -> m.getSource().trim().toUpperCase(Locale.ROOT) + "|"
-                                        + m.getSourceCode().trim().toUpperCase(Locale.ROOT),
-                                SkillMapping::getWeight,
-                                (a, b) -> a));
-                for (SkillEvidence ev : allEvidences) {
-                    if (ev.isVerified() && ev.getSource() != null && ev.getSourceRef() != null) {
-                        String key = ev.getSource().trim().toUpperCase(Locale.ROOT) + "|"
-                                + ev.getSourceRef().trim().toUpperCase(Locale.ROOT);
-                        ev.setWeight(weightMap.getOrDefault(key, BigDecimal.ONE));
+            if (score.getVerifiedScore() == null) {
+                List<SkillEvidence> allEvidences = evidenceRepo.findByUserIdAndSkillId(userId.value(), skill.getId());
+                boolean hasVerifiedEvidence = allEvidences.stream().anyMatch(SkillEvidence::isVerified);
+                if (hasVerifiedEvidence) {
+                    if (mappingRepo != null) {
+                        Map<String, BigDecimal> weightMap = mappingRepo.findBySkillId(skill.getId()).stream()
+                                .filter(m -> m.getSource() != null && m.getSourceCode() != null && m.getWeight() != null)
+                                .collect(Collectors.toMap(
+                                        m -> m.getSource().trim().toUpperCase(Locale.ROOT) + "|"
+                                                + m.getSourceCode().trim().toUpperCase(Locale.ROOT),
+                                        SkillMapping::getWeight,
+                                        (a, b) -> a));
+                        for (SkillEvidence ev : allEvidences) {
+                            if (ev.isVerified() && ev.getSource() != null && ev.getSourceRef() != null) {
+                                String key = ev.getSource().trim().toUpperCase(Locale.ROOT) + "|"
+                                        + ev.getSourceRef().trim().toUpperCase(Locale.ROOT);
+                                ev.setWeight(weightMap.getOrDefault(key, BigDecimal.ONE));
+                            }
+                        }
                     }
+                    score.recalculate(allEvidences);
                 }
             }
-            score.recalculate(allEvidences);
+            // Always update self_score without overwriting existing weighted verified_score or Admin adjustments
+            score.setSelfScore(dto.getSelfScore().shortValue());
+            score.setLevel(Level.fromScore(score.getVerifiedScore()).label());
+            score.setUpdatedAt(OffsetDateTime.now());
             scoreRepo.save(score);
         }
     }

@@ -281,4 +281,36 @@ class Step3BadgeEvaluationTest {
         compositeScoreService.recomputeComposite(userId);
         assertThat(profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)).hasSize(1);
     }
+
+    @Test
+    void manuallyRevokedBadge_isNotAutoReGranted() {
+        UUID userId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+
+        BadgeRule rule = badgeRuleRepo.saveAndFlush(BadgeRule.builder()
+                .code("BR-IOC-MANUAL-REVOKE")
+                .name("Hoàn thành IOC")
+                .icon("check-circle")
+                .description("Hoàn thành kỳ thực tập IOC với điểm tổng kết >= 7.0")
+                .needInternshipTask(false)
+                .ruleJson("{\"type\":\"IOC_COMPLETION\",\"minFinalScore\":7.0}")
+                .build());
+
+        when(profileServiceClient.getInternshipSummary(userId))
+                .thenReturn(new InternshipSummary(List.of(8.5), true));
+        compositeScoreService.recomputeComposite(userId);
+
+        List<ProfileBadge> granted = profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId);
+        assertThat(granted).hasSize(1);
+
+        ProfileBadge badge = granted.get(0);
+        badge.setRevokedAt(OffsetDateTime.now());
+        badge.setRevokeAdminId(adminId);
+        badge.setRevokeReason("Admin thu hồi thủ công do vi phạm");
+        profileBadgeRepo.saveAndFlush(badge);
+
+        compositeScoreService.recomputeComposite(userId);
+        assertThat(profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)).isEmpty();
+        assertThat(profileBadgeRepo.findByUserIdOrderByGrantedAtDesc(userId)).hasSize(1);
+    }
 }
