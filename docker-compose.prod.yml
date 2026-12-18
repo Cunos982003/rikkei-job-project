@@ -54,7 +54,7 @@ services:
     pull_policy: always
     environment:
       PORT: ${GATEWAY_PORT:-8080}
-      JAVA_TOOL_OPTIONS: ${GATEWAY_JAVA_OPTS:--Xms64m -Xmx224m -XX:MaxMetaspaceSize=120m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${GATEWAY_JAVA_OPTS:--Xms64m -Xmx224m -XX:MaxMetaspaceSize=120m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError -Djdk.httpclient.keepalive.timeout=25}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: ${GATEWAY_TOMCAT_MAX_THREADS:-50}
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -118,7 +118,7 @@ services:
     pull_policy: always
     environment:
       SERVER_PORT: ${AUTH_PORT:-8081}
-      JAVA_TOOL_OPTIONS: ${AUTH_JAVA_OPTS:--Xms64m -Xmx192m -XX:MaxMetaspaceSize=120m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${AUTH_JAVA_OPTS:--Xms64m -Xmx224m -XX:MaxMetaspaceSize=140m -XX:ReservedCodeCacheSize=64m -Xss256k -XX:+ExitOnOutOfMemoryError}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: "30"
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -132,6 +132,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
+      JWT_ENFORCE_STRONG_SECRET: ${JWT_ENFORCE_STRONG_SECRET:-false}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
       AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
@@ -171,7 +172,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 384M
+          memory: 448M
 
   profile-service:
     image: ghcr.io/cunos982003/rikkei-job-project-profile-service:${IMAGE_TAG:-latest}
