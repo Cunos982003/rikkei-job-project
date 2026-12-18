@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
@@ -28,13 +29,15 @@ class ProfileAndJobClientTest {
     @Test
     @DisplayName("ProfileServiceClient: HTTP 200 mảng rỗng [] trả về danh sách rỗng hợp lệ")
     void profileClient_http200EmptyArray_returnsEmptyList() {
-        RestClient.Builder builder = RestClient.builder().baseUrl("http://localhost:8082");
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://localhost:8084");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        ProfileServiceClient client = new ProfileServiceClient(builder.build(), "http://localhost:8082", objectMapper);
+        ProfileServiceClient client = new ProfileServiceClient(
+                builder.build(), "http://localhost:8084", objectMapper, "internal-secret");
 
         UUID userId = UUID.randomUUID();
-        server.expect(requestTo("http://localhost:8082/api/v1/profiles/me/skills"))
+        server.expect(requestTo("http://localhost:8084/api/v1/profiles/internal/" + userId + "/skills"))
                 .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Internal-Service-Token", "internal-secret"))
                 .andRespond(withSuccess("{\"data\":[]}", MediaType.APPLICATION_JSON));
 
         List<ProfileSkillResponse> skills = client.getCandidateSkills(userId, "Bearer token");
@@ -47,13 +50,15 @@ class ProfileAndJobClientTest {
     @Test
     @DisplayName("ProfileServiceClient: HTTP 500 ném BusinessException 503 SERVICE_UNAVAILABLE")
     void profileClient_http500_throwsServiceUnavailable() {
-        RestClient.Builder builder = RestClient.builder().baseUrl("http://localhost:8082");
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://localhost:8084");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        ProfileServiceClient client = new ProfileServiceClient(builder.build(), "http://localhost:8082", objectMapper);
+        ProfileServiceClient client = new ProfileServiceClient(
+                builder.build(), "http://localhost:8084", objectMapper, "internal-secret");
 
         UUID userId = UUID.randomUUID();
-        server.expect(requestTo("http://localhost:8082/api/v1/profiles/me/skills"))
+        server.expect(requestTo("http://localhost:8084/api/v1/profiles/internal/" + userId + "/skills"))
                 .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Internal-Service-Token", "internal-secret"))
                 .andRespond(withServerError());
 
         BusinessException ex = assertThrows(BusinessException.class,
