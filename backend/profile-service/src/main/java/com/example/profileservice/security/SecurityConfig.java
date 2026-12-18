@@ -73,14 +73,16 @@ public class SecurityConfig {
                 .authenticationEntryPoint((request, response, authException) -> {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                     response.setCharacterEncoding("UTF-8");
-                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    response.getWriter().write("{\"success\":false,\"statusCode\":401,\"message\":\"Chưa đăng nhập hoặc token không hợp lệ\"}");
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"success\":false,\"statusCode\":401,\"message\":\"Chưa đăng nhập hoặc token không hợp lệ\",\"data\":null,\"timestamp\":\""
+                            + java.time.Instant.now() + "\"}");
                 })
                 .accessDeniedHandler((request, response, accessDeniedException) -> {
                     response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                     response.setCharacterEncoding("UTF-8");
-                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    response.getWriter().write("{\"success\":false,\"statusCode\":403,\"message\":\"Bạn không có quyền truy cập tài nguyên này\"}");
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"success\":false,\"statusCode\":403,\"message\":\"Bạn không có quyền truy cập tài nguyên này\",\"data\":null,\"timestamp\":\""
+                            + java.time.Instant.now() + "\"}");
                 })
             )
             .authorizeHttpRequests(auth -> auth

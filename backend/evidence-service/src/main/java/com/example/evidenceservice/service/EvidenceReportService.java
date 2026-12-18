@@ -372,6 +372,9 @@ public class EvidenceReportService {
                 case "USER" -> authServiceClient.lockViolatingUser(saved.getTargetId(), reason.trim(), adminId);
                 default -> false;
             };
+            if (!targetClosed) {
+                throw new IllegalStateException("Không thể khóa/đóng đối tượng vi phạm trên dịch vụ liên quan, đã hủy cập nhật trạng thái");
+            }
         }
 
         String auditAction = "RESOLVED".equals(nextStatus) ? "VIOLATION_REPORT_RESOLVED" : "VIOLATION_REPORT_DISMISSED";

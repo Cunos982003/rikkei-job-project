@@ -145,8 +145,15 @@ public class MentorJdEvaluationService {
             int submittedCount = (int) userEvals.stream()
                     .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()))
                     .count();
+            int submittedDistinctJobs = (int) userEvals.stream()
+                    .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()) && e.getJobId() != null)
+                    .map(Evaluation::getJobId)
+                    .distinct()
+                    .count();
             int jdCount = acc.jobIds.size();
-            int pendingCount = Math.max(0, Math.max(jdCount, acc.batchIds.size()) - submittedCount);
+            int pendingCount = jdCount > 0
+                    ? Math.max(0, jdCount - submittedDistinctJobs)
+                    : Math.max(0, acc.batchIds.size() - submittedCount);
 
             result.add(new AssignedCandidateItemDto(
                     acc.userId,

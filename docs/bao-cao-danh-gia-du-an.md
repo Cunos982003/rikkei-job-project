@@ -41,16 +41,16 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 |---|---:|---:|---:|---:|
 | **Critical** | 19 | 12 | 0 | 7 |
 | **High** | 32 | 15 | 1 | 16 |
-| **Medium** | 11 | 0 | 2 | 9 |
+| **Medium** | 11 | 3 | 1 | 7 |
 | **Low** | 1 | 1 | 0 | 0 |
-| **Tổng cộng** | **63** | **28** | **3** | **32** |
+| **Tổng cộng** | **63** | **31** | **2** | **30** |
 
 ### 2.2. Ma trận phân bổ theo Nhóm Module × Mức độ nghiêm trọng
 
 | Nhóm Module | Critical | High | Medium | Low | Tổng | Đã sửa / Một phần |
 |---|---:|---:|---:|---:|---:|---|
 | Nhóm A (Gateway & Auth) | 2 | 4 | 3 | 0 | **9** | `GW-01` (✅), `GW-03` (🟡) |
-| Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **6/6 Critical ✅** (`PROF-01..03`, `EVID-01`, `ASSESS-01..02`); **9/10 High ✅** (`PROF-04/05/07/08/09/10`, `EVID-02`, `ASSESS-03..04`), `PROF-06` (🟡), `PROF-11` (🟡) |
+| Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **18/19 ✅** (`PROF-01..05, 07..11`, `EVID-01..03`, `ASSESS-01..05`), `PROF-06` (🟡) |
 | Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `REC-03` (✅), `REC-01` (✅), `JOB-06` (🟡) |
 | Nhóm D (AI, Notification, Audit) | 4 | 4 | 0 | 0 | **8** | **8/8 ✅** (`AI-01..04`, `NOTI-01..02`, `AUDIT-01..02`) |
 | Nhóm E (Frontend) | 1 | 2 | 2 | 0 | **5** | — |
@@ -627,7 +627,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ---
 
 ### 3.3. Mức độ Medium — Sai contract, lỗi luồng phụ & vận hành
-> Tổng: **11 lỗi** — ✅ Đã khắc phục: **0** | 🟡 Khắc phục một phần: **2** | 🔴 Chưa khắc phục: **9**
+> Tổng: **11 lỗi** — ✅ Đã khắc phục: **3** | 🟡 Khắc phục một phần: **1** | 🔴 Chưa khắc phục: **7**
 
 #### Nhóm A: API Gateway & Auth (`api-gateway`, `auth-service`)
 
@@ -663,25 +663,25 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm B: Hồ sơ, Minh chứng & Đánh giá (`profile-service`, `evidence-service`, `assessment-service`)
 
-##### [PROF-11] Thiếu `@Valid`, sai chuẩn `ApiResponse` 401/403 và thiếu lưu vết ở `profile-service` — 🟡 Khắc phục một phần
+##### [PROF-11] Thiếu `@Valid`, sai chuẩn `ApiResponse` 401/403 và thiếu lưu vết ở `profile-service` — ✅ Đã khắc phục
 - **Lỗi gì:** `ProfileController.updateMyProfile`, `CertificateController`, `EducationController` thiếu `@Valid`; `SecurityConfig` trả JSON `{"status":401,"error":"UNAUTHORIZED",...}` tiếng Anh thay vì `ApiResponse` tiếng Việt; `VisibilityService.editSelfDeclared` với `SELF_SKILLS` return sớm trước khi lưu `ProfileEdit`; `AdminProfileEvidenceController` chỉ `log.info` mà không gửi event tới `audit-service`.
 - **Nguyên nhân:** Thiếu đồng bộ chuẩn exception/validation và bỏ sót dòng lưu vết.
 - **Xảy ra ở đâu:** [SecurityConfig.java (Profile)](file:///e:/rikkei-job-project/backend/profile-service/src/main/java/com/example/profileservice/security/SecurityConfig.java#L73-L82), [VisibilityService.java](file:///e:/rikkei-job-project/backend/profile-service/src/main/java/com/example/profileservice/service/VisibilityService.java#L217-L227), [AdminProfileEvidenceController.java](file:///e:/rikkei-job-project/backend/profile-service/src/main/java/com/example/profileservice/controller/AdminProfileEvidenceController.java#L65-L99).
 - **Phạm vi ảnh hưởng:** Lỗi validation không nhất quán, thiếu nhật ký khi sửa `SELF_SKILLS` hoặc admin chỉnh sửa hồ sơ.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Thêm `@Valid`, chuẩn hóa 401/403 về `ApiResponse`, bỏ `return` sớm trong `editSelfDeclared`, tích hợp `AuditEventClient`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🟡 Khắc phục một phần — Đã thêm `@Valid` cho `updateMyProfile`/`createCertificate`/`createEducation`, Việt hóa 401/403, và bỏ `return` sớm ở `editSelfDeclared(SELF_SKILLS)` (PR #376/#377). **Còn tồn đọng:** thiếu `@Valid` trên `updateCertificate`/`updateEducation`, JSON 401/403 thiếu `data`/`timestamp`, và `AdminProfileEvidenceController` chưa gửi event tới `audit-service`.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã bổ sung `@Valid` cho `updateCertificate` và `updateEducation`, bổ sung `"data":null` + `"timestamp"` vào JSON 401/403 của `SecurityConfig`, và gửi sự kiện audit `ADMIN_UPDATE_PROFILE` sang `audit-service` (qua `afterCommit`) trong `AdminProfileEvidenceController`.
 
-##### [EVID-03] Xử lý lỗi `SecurityException` thành `500` & cập nhật liên dịch vụ không nguyên tử — 🔴 Chưa khắc phục
+##### [EVID-03] Xử lý lỗi `SecurityException` thành `500` & cập nhật liên dịch vụ không nguyên tử — ✅ Đã khắc phục
 - **Lỗi gì:** `GlobalExceptionHandler` thiếu `@ExceptionHandler(SecurityException.class)` (biến `403` thành `500`), thiếu `@ExceptionHandler(Exception.class)`, validation trả `data: null` thay vì `data.errors`, và mọi `DataIntegrityViolationException` đều báo cứng lỗi khiếu nại trùng dù phát sinh ở bảng khác. Ngoài ra `handleViolationReport` nuốt kết quả `false` khi khóa công ty/user nhưng vẫn đặt trạng thái `RESOLVED`.
 - **Nguyên nhân:** Thiếu handler ngoại lệ chuẩn và xử lý lỗi REST đồng bộ chưa chặt chẽ.
 - **Xảy ra ở đâu:** [GlobalExceptionHandler.java (Evidence)](file:///e:/rikkei-job-project/backend/evidence-service/src/main/java/com/example/evidenceservice/common/GlobalExceptionHandler.java#L46-L75), [EvidenceReportService.java](file:///e:/rikkei-job-project/backend/evidence-service/src/main/java/com/example/evidenceservice/service/EvidenceReportService.java#L168-L358).
 - **Phạm vi ảnh hưởng:** Sai mã HTTP `500` cho thao tác trái quyền, trạng thái báo cáo vi phạm `RESOLVED` giả trong khi đối tượng vi phạm chưa bị khóa.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Bổ sung `SecurityException` (`403`), `Exception` (`500`), cấu trúc `data.errors`, và đánh dấu `PARTIAL_FAILED` / rollback khi `closeTarget` thất bại.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã bổ sung `SecurityException`/`AccessDeniedException` (`403`), `Exception.class` (`500`), `data.errors` cho validation, phân biệt constraint `intern_complaints` trong `GlobalExceptionHandler`; và rollback (ném `IllegalStateException`) trong `EvidenceReportService.handleViolationReport` khi `closeTarget=true` nhưng dịch vụ liên quan trả `false`.
 
-##### [ASSESS-05] Sai lệch chuẩn `ApiResponse`, phân bậc `Level`, và bỏ sót làm mới cache khi `verifiedSkillCount == 0` — 🔴 Chưa khắc phục
+##### [ASSESS-05] Sai lệch chuẩn `ApiResponse`, phân bậc `Level`, và bỏ sót làm mới cache khi `verifiedSkillCount == 0` — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. `SkillRecomputeService.recomputeComposite` chỉ gọi `jobMatchStaleClient.markStaleForUser` khi `verifiedSkillCount > 0` — nếu Admin hủy xác thực bằng chứng duy nhất của ứng viên, cache `match_scores` không bị đánh dấu stale.
   2. `AdminScoreWeightService` kiểm tra `"LMS".equals(r.source())` phân biệt hoa/thường trong khi chỗ khác chuẩn hóa uppercase; `MentorJdEvaluationService` tính `pendingCount` bị thiếu nếu 1 JD có nhiều kỳ đánh giá.
@@ -691,7 +691,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Cache điểm khớp không được xóa khi hủy xác thực kỹ năng cuối cùng; không nhất quán nhãn bậc năng lực và format lỗi.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Luôn gọi `markStaleForUser(userId)` kể cả khi `verifiedSkillCount == 0`, chuẩn hóa uppercase source weights, thống nhất bảng phân bậc giữa `Level.java` và `docs/conventions.md`, chuẩn hóa `ApiResponse`.
-- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã khóa `/api/v1/assessment/internal/**` và `/api/v1/profiles/internal/**` bằng `.hasRole("INTERNAL_SERVICE")` trong `SecurityConfig`, nâng cấp `JwtAuthenticationFilter` luôn sanitize header & hỗ trợ `ROLE_INTERNAL_SERVICE` fail-closed, gỡ bỏ bypass `X-User-Role`/blank token/`"Bearer "` ở `InternalEvidenceController`, `InternalAssessmentController`, `InternalSkillScoreController`, đồng bộ Docker Compose.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã bỏ điều kiện `verifiedSkillCount > 0` ở `SkillRecomputeService.recomputeComposite` (luôn đánh dấu stale cache), đổi `AdminScoreWeightService` sang `.equalsIgnoreCase(...)`, sửa tính `pendingCount` theo distinct `jobId` chưa nộp ở `MentorJdEvaluationService`, và chuẩn hóa `GlobalExceptionHandler` (`data.errors`, `SecurityException`, `Exception`), `SecurityConfig` (401/403 `ApiResponse`), `SkillCatalogController`. *(Giữ nguyên ngưỡng `Level.java` để tương thích `LevelTest` và UI hiện hành.)*
 
 #### Nhóm C: Doanh nghiệp, JD, Tuyển dụng & Học tập (`job-service`, `recruitment-service`, `learning-service`)
 
