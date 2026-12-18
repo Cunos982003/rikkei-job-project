@@ -1,256 +1,129 @@
-# Rikkei Jobs – Thiết kế cơ sở dữ liệu (MySQL 8.0)
+# Rikkei Jobs – Thiết Kế Cơ Sở Dữ Liệu (PostgreSQL 17 – Database-per-Service)
 
-Tài liệu này mô tả sơ đồ ERD và từ điển dữ liệu, khớp với file `schema.sql` (30 bảng + 1 view). Sơ đồ dùng Mermaid, hiển thị trực tiếp trên GitHub/GitLab, VS Code (extension Mermaid) hoặc https://mermaid.live.
+Tài liệu này mô tả kiến trúc dữ liệu thực tế của hệ thống **Rikkei Jobs** trên cụm **PostgreSQL 17** theo mô hình **Database-per-Service** gồm **10 cơ sở dữ liệu độc lập** (khởi tạo tự động bởi [infra/init-db/01-create-databases.sql](../infra/init-db/01-create-databases.sql)), quản lý phiên bản schema bằng **Flyway** (tổng cộng **108 migration**).
 
-## 1. Sơ đồ ERD tổng thể
+> **Nguyên tắc sở hữu dữ liệu:** Mỗi microservice chỉ kết nối và truy vấn duy nhất database của riêng mình (`ddl-auto: validate` & `validate-on-migrate: true` ở production). Mọi liên kết giữa các service được tham chiếu qua khóa logic (`UUID`, ví dụ `user_id`, `job_id`, `recruitment_id`) và trao đổi qua REST nội bộ (`X-Internal-Service-Token`).
+
+---
+
+## 1. Tổng quan 10 Cơ Sở Dữ Liệu
+
+| # | Database | Service sở hữu | Số Flyway Migrations | Nhóm nghiệp vụ chính |
+|---:|---|---|---:|---|
+| 1 | `auth_db` | `auth-service` (`:8081`) | 8 | Tài khoản, SSO ticket chống dùng lại, đặt lại mật khẩu, lịch sử đăng nhập, cấu hình hệ thống |
+| 2 | `profile_db` | `profile-service` (`:8082`) | 23 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, đồng bộ nguồn ngoài |
+| 3 | `evidence_db` | `evidence-service` (`:8083`) | 5 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
+| 4 | `assessment_db` | `assessment-service` (`:8084`) | 9 | Danh mục kỹ năng & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu (Badge) |
+| 5 | `job_db` | `job-service` (`:8085`) | 23 | Doanh nghiệp, JD (`PUBLIC` & `PRIVATE` IOC), kỹ năng JD, điểm khớp (`match_scores`), ứng viên ghi danh thực tập, đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời |
+| 6 | `recruitment_db` | `recruitment-service` (`:8086`) | 21 | Đơn ứng tuyển (`@Version`), lịch sử trạng thái, vòng/khung giờ/lịch/ghi hình phỏng vấn, Offer, đợt & phân công thực tập IOC, link đánh giá |
+| 7 | `notification_db` | `notification-service` (`:8087`) | 5 | Thông báo in-app (idempotency key), thông báo toàn hệ thống, mẫu email |
+| 8 | `audit_db` | `audit-service` (`:8088`) | 2 | Nhật ký thao tác bất biến (`audit_logs`) và lịch sử chỉnh sửa (`edit_history`) |
+| 9 | `learning_db` | `learning-service` (`:8089`) | 6 | Vị trí mục tiêu, phân tích Skill Gap, ánh xạ kỹ năng–khóa học LMS, ghi danh (`skill_synced`), lộ trình & bước học bổ sung |
+| 10 | `ai_db` | `ai_career_service` (`:8090`) | 6 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI |
+
+> **Giám sát CSDL:** Script [infra/init-db/02-create-monitoring-user.sql](../infra/init-db/02-create-monitoring-user.sql) tạo role chỉ đọc `prometheus_exporter` (quyền `pg_monitor`) để `postgres-exporter` thu thập metric cho Prometheus/Grafana trên toàn bộ 10 database.
+
+---
+
+## 2. Sơ đồ quan hệ tổng thể theo miền nghiệp vụ
 
 ```mermaid
-erDiagram
-  users ||--o| student_profiles : "có hồ sơ"
-  users ||--o{ files : "tải lên"
-  users ||--o{ notifications : "nhận"
-  users ||--o{ edit_history : "thực hiện"
-  users ||--o{ companies : "tạo"
-  users ||--o{ profile_reviews : "duyệt"
+flowchart TB
+    AUTH[("auth_db\nusers, used_sso_tickets,\npassword_reset_tokens,\nlogin_histories, system_settings")]
+    PROF[("profile_db\ncandidate_profiles, cvs, cv_sections,\nportfolio_projects, certificates, files,\ncontact_requests, external_records")]
+    ASSESS[("assessment_db\nskills, skill_evidences, skill_scores,\nscore_weights, evaluations,\nevaluation_jd_skill_scores, profile_badges")]
+    EVID[("evidence_db\nevidence_reports, violation_reports,\nintern_complaints, intern_complaint_histories")]
+    JOB[("job_db\ncompanies, jobs, job_skills,\nmatch_scores, job_enrolled_candidates,\ninternal_internship_proposals")]
+    REC[("recruitment_db\nrecruitments, recruitment_status_history,\ninterview_rounds/slots/schedules/recordings,\noffers, internship_batches/placements")]
+    LEARN[("learning_db\ncandidate_targets, gap_results,\nskill_course_mappings, enrollments,\nlearning_paths, learning_path_steps")]
+    AI[("ai_db\njob_recommendations, interview_practices,\nchat_conversations, ai_drafts,\nai_usage, ai_logs")]
+    NOTI[("notification_db\nnotifications, system_announcements,\nemail_templates")]
+    AUDIT[("audit_db\naudit_logs, edit_history\n(append-only)")]
 
-  student_profiles ||--o{ profile_reviews : "lịch sử duyệt"
-  student_profiles ||--o{ education_entries : "học vấn"
-  student_profiles ||--o{ projects : "dự án"
-  student_profiles ||--o{ certificates : "chứng chỉ"
-  student_profiles ||--o{ self_skills : "tự khai"
-  student_profiles ||--o{ evidences : "bằng chứng"
-  student_profiles ||--o{ competency_scores : "chỉ số"
-  student_profiles ||--o{ profile_badges : "huy hiệu"
-  student_profiles ||--o{ evidence_reports : "báo sai"
-  files |o--o{ certificates : "đính kèm"
-  files |o--o| student_profiles : "ảnh đại diện"
-
-  skills ||--o{ self_skills : ""
-  skills ||--o{ course_skill_map : ""
-  courses ||--o{ course_skill_map : "ánh xạ"
-  courses |o--o{ evidences : ""
-  skills |o--o{ evidences : ""
-  files |o--o{ evidences : "minh chứng"
-  skills ||--o{ competency_scores : ""
-  skills ||--o{ badge_rules : ""
-  badge_rules ||--o{ profile_badges : "cấp"
-
-  evidences ||--o{ evidence_reports : "bị báo sai"
-
-  companies ||--o{ partner_accounts : "có tài khoản"
-  partner_accounts ||--o{ password_reset_tokens : ""
-  companies ||--o{ shortlists : "quan tâm"
-  student_profiles ||--o{ shortlists : ""
-  companies ||--o{ interview_requests : "gửi"
-  partner_accounts ||--o{ interview_requests : "người gửi"
-  student_profiles ||--o{ interview_requests : "ứng viên"
-  interview_requests ||--o{ interview_request_history : "lịch sử"
-  interview_requests ||--o| contact_grants : "mở liên hệ"
-  partner_accounts ||--o{ profile_access_logs : "xem/tải PDF"
-  student_profiles ||--o{ profile_access_logs : ""
-
-  sync_runs ||--o{ sync_run_sources : "từng nguồn"
-
-  users {
-    bigint id PK
-    varchar lms_user_id UK
-    varchar email
-    varchar full_name
-    enum role "student|sale|admin"
-    tinyint is_active
-  }
-  student_profiles {
-    bigint id PK
-    bigint user_id FK,UK
-    varchar program "hệ đào tạo"
-    varchar class_name
-    varchar cohort "khoá"
-    bigint avatar_file_id FK
-    enum visibility_status "private|pending|public|rejected"
-    tinyint public_consent
-    datetime consent_revoked_at
-    varchar reject_reason
-    bigint reviewed_by FK
-  }
-  evidences {
-    bigint id PK
-    bigint profile_id FK
-    enum source "lms|exam|internship|staff"
-    varchar evidence_type
-    varchar source_ref "UK cùng profile+source"
-    bigint course_id FK
-    bigint skill_id FK
-    decimal source_value "giá trị nguồn"
-    decimal current_value "giá trị đang dùng"
-    tinyint is_verified
-    tinyint is_adjusted
-    tinyint is_hidden
-    tinyint is_manual
-    datetime recorded_at
-  }
-  competency_scores {
-    bigint profile_id PK,FK
-    bigint skill_id PK,FK
-    decimal score_calculated
-    decimal score_current "0-100"
-    tinyint is_adjusted
-  }
-  course_skill_map {
-    bigint course_id PK,FK
-    bigint skill_id PK,FK
-    decimal weight
-  }
-  badge_rules {
-    bigint id PK
-    varchar code UK
-    bigint skill_id FK
-    decimal min_score
-    tinyint need_internship_task
-  }
-  profile_badges {
-    bigint id PK
-    bigint profile_id FK
-    bigint badge_rule_id FK
-    enum granted_type "auto|manual"
-    datetime revoked_at
-  }
-  evidence_reports {
-    bigint id PK
-    bigint evidence_id FK
-    bigint profile_id FK
-    enum status "open|resolved|rejected"
-    bigint handled_by FK
-  }
-  companies {
-    bigint id PK
-    varchar name
-    enum status "active|locked"
-    bigint created_by FK
-  }
-  partner_accounts {
-    bigint id PK
-    bigint company_id FK
-    varchar email UK
-    varchar password_hash
-    tinyint must_change_password
-    tinyint failed_attempts
-    datetime locked_until
-  }
-  shortlists {
-    bigint company_id PK,FK
-    bigint profile_id PK,FK
-    text note
-  }
-  interview_requests {
-    bigint id PK
-    bigint company_id FK
-    bigint account_id FK
-    bigint profile_id FK
-    varchar position "UK cùng company+profile"
-    datetime proposed_time
-    enum status "pending|contact_opened|rejected|interviewed|closed"
-    enum result "hired|not_hired"
-    bigint handled_by FK
-  }
-  contact_grants {
-    bigint id PK
-    bigint request_id FK,UK
-    bigint company_id FK
-    bigint profile_id FK
-    bigint granted_by FK
-  }
-  edit_history {
-    bigint id PK
-    enum entity_type "evidence|competency_score|profile_badge"
-    bigint entity_id
-    enum action
-    json value_before
-    json value_after
-    varchar reason
-    bigint actor_id FK
-  }
-  audit_logs {
-    bigint id PK
-    enum actor_type
-    bigint actor_id
-    varchar action
-    varchar target_type
-    bigint target_id
-    json detail
-  }
+    AUTH -. "user_id (UUID)" .-> PROF
+    AUTH -. "user_id (UUID)" .-> JOB
+    AUTH -. "user_id (UUID)" .-> REC
+    AUTH -. "user_id (UUID)" .-> LEARN
+    AUTH -. "user_id (UUID)" .-> AI
+    PROF -. "profile / cv / skills" .-> ASSESS
+    JOB -. "job_id / company_id" .-> REC
+    JOB -. "job_id / skills" .-> LEARN
+    EVID -. "complaint / report" .-> ASSESS
+    EVID -. "disciplinary execution" .-> JOB
+    REC -. "events (REST)" .-> NOTI
+    JOB -. "events (REST)" .-> NOTI
+    LEARN -. "events (REST)" .-> NOTI
+    REC -. "audit (REST)" .-> AUDIT
+    EVID -. "audit (REST)" .-> AUDIT
+    ASSESS -. "audit (REST)" .-> AUDIT
 ```
 
-> `edit_history` và `audit_logs` dùng liên kết đa hình (`entity_type` + `entity_id`, `target_type` + `target_id`) nên không có khoá ngoại tới bảng đích; mối quan hệ chỉ thể hiện ở tầng ứng dụng.
+---
 
-## 2. Nhóm bảng
+## 3. Chi tiết bảng theo từng Database
 
-| Nhóm | Bảng | Vai trò |
-|---|---|---|
-| Danh tính | `users` | Sinh viên, sale, quản trị (đăng nhập một lần qua LMS) |
-| Tệp | `files` | Chứng chỉ, ảnh minh chứng, ảnh đại diện (PDF/JPG/PNG) |
-| Hồ sơ năng lực | `student_profiles`, `profile_reviews`, `education_entries`, `projects`, `certificates`, `self_skills` | Thông tin, trạng thái công khai, phần tự khai |
-| Danh mục | `skills`, `courses`, `course_skill_map`, `score_source_weights` | Kỹ năng, môn học, ánh xạ có trọng số, trọng số giữa các nguồn |
-| Bằng chứng & chỉ số | `evidences`, `competency_scores`, `badge_rules`, `profile_badges`, `evidence_reports` | Bằng chứng, chỉ số 0–100, huy hiệu, báo sai |
-| Đối tác | `companies`, `partner_accounts`, `password_reset_tokens`, `shortlists` | Doanh nghiệp, tài khoản riêng, danh sách quan tâm |
-| Phỏng vấn | `interview_requests`, `interview_request_history`, `contact_grants`, `profile_access_logs` | Yêu cầu, lịch sử trạng thái, mở liên hệ, giới hạn xem/tải |
-| Đồng bộ | `sync_runs`, `sync_run_sources` | Nhật ký đồng bộ đêm theo từng nguồn |
-| Kiểm soát | `edit_history`, `audit_logs`, `notifications` | Lịch sử chỉnh sửa, nhật ký thao tác, thông báo |
-| View | `v_partner_profiles` | Cổng đối tác chỉ thấy hồ sơ Công khai, không có email/số điện thoại |
+### 3.1. `auth_db` (`backend/auth-service`)
+- **`users`**: Tài khoản người dùng toàn hệ thống (`UUID id`, `email`, `password_hash` BCrypt, `role`, `lms_user_id`, `must_change_password`, `failed_attempts`, `locked_until`, trạng thái hoạt động).
+- **`used_sso_tickets`**: Lưu vé SSO đã tiêu thụ để chống phát lại (replay attack) trong khung hiệu lực 60 giây.
+- **`password_reset_tokens`**: Token đặt lại mật khẩu dạng băm (hết hạn 30 phút, dùng một lần).
+- **`login_histories`**: Nhật ký lịch sử đăng nhập theo tài khoản.
+- **`system_settings`**: Cấu hình vận hành hệ thống do `ADMIN` quản lý.
 
-## 3. Từ điển dữ liệu các bảng chính
+### 3.2. `profile_db` (`backend/profile-service`)
+- **Hồ sơ & CV**: `candidate_profiles` (trạng thái công khai, `public_consent`, duyệt hồ sơ), `cvs`, `cv_sections`, `educations`, `certificates`, `portfolio_projects`, `portfolio_media`, `files`.
+- **Duyệt hồ sơ & Quyền liên hệ**: `profile_reviews`, `profile_edits`, `contact_requests`, `contact_access_logs`.
+- **Thực tập & Đồng bộ nguồn ngoài**: `internships`, `internship_tasks`, `external_records`, `manual_overrides`, `sync_runs`, `sync_run_sources`, `mentor_candidate_assignments`.
+- **Bảng kế thừa giai đoạn chuyển giao sang `assessment-service`**: `skills`, `skill_mappings`, `skill_evidences`, `skill_scores`, `score_weights`, `score_source_weights`, `score_adjustments`, `candidate_composite_scores`, `badge_rules`, `profile_badges`, `evaluation_templates`, `evaluation_criteria`, `evaluations`, `evaluation_scores`, `change_logs`, `data_reports` *(nguồn dữ liệu chuẩn hiện tại nằm tại `assessment_db` và `evidence_db`)*.
 
-### `student_profiles`
-| Cột | Kiểu | Ý nghĩa |
-|---|---|---|
-| user_id | BIGINT UK | Mỗi sinh viên một hồ sơ |
-| program, class_name, cohort | VARCHAR | Hệ đào tạo, lớp, khoá (điền sẵn từ LMS) |
-| visibility_status | ENUM | `private` (mặc định) → `pending` → `public` / `rejected` |
-| public_consent, consent_at, consent_revoked_at | | Đồng ý / rút đồng ý công khai |
-| reject_reason, reviewed_by, reviewed_at | | Lý do và người duyệt |
+### 3.3. `assessment_db` (`backend/assessment-service`)
+- **Kỹ năng & Đề đánh giá**: `skills`, `skill_mappings`, `assessment_types`, `assessments`, `assessment_questions`, `assessment_attempts`.
+- **Bằng chứng & Chỉ số năng lực**: `skill_evidences`, `skill_scores`, `score_weights`, `score_adjustments`, `candidate_composite_scores`, `change_logs`.
+- **Phiếu đánh giá Mentor & Tự đánh giá**: `evaluation_templates`, `evaluation_criteria`, `evaluations`, `evaluation_scores`, `evaluation_jd_skill_scores` (đánh giá năng lực ứng viên theo từng kỹ năng JD), `self_assessments`, `self_assessment_scores`.
+- **Huy hiệu**: `badge_rules`, `profile_badges`.
 
-### `evidences`
-| Cột | Kiểu | Ý nghĩa |
-|---|---|---|
-| source | ENUM | `lms`, `exam`, `internship`, `staff` |
-| evidence_type | VARCHAR | course_score, attendance, assignment_rate, r_point, exam_result, task_accepted, final_accept_score… |
-| source_ref | VARCHAR | Khoá ở hệ nguồn; `UNIQUE(profile_id, source, source_ref)` để đồng bộ lại không nhân đôi |
-| source_value / current_value | DECIMAL | Giá trị nguồn / giá trị đang dùng |
-| is_verified, is_adjusted, is_hidden, is_manual | TINYINT | Đã xác thực, đã chỉnh tay, ẩn (không xoá), nhập thủ công |
-| recorded_at, synced_at | DATETIME | Ngày ghi nhận, lần đồng bộ gần nhất |
+### 3.4. `evidence_db` (`backend/evidence-service`)
+- **`evidence_reports`**: Yêu cầu "Báo sai" bằng chứng của ứng viên chờ quản trị xử lý.
+- **`violation_reports`**: Báo cáo vi phạm từ người dùng/doanh nghiệp.
+- **`intern_complaints`**, **`intern_complaint_histories`**: Khiếu nại trong quá trình thực tập IOC và lịch sử xử lý từng bước.
 
-### `interview_requests`
-| Cột | Ý nghĩa |
-|---|---|
-| `UNIQUE(company_id, profile_id, position)` | Không gửi trùng cùng ứng viên, cùng vị trí |
-| status | `pending` → `contact_opened` / `rejected` → `interviewed` → `closed` |
-| result | `hired` / `not_hired` |
-| handled_by | Sale xử lý |
+### 3.5. `job_db` (`backend/job-service`)
+- **Doanh nghiệp & Tin tuyển dụng**: `companies`, `company_actions`, `jobs` (hỗ trợ `visibility`: `PUBLIC` / `PRIVATE`, `status`: `DRAFT` / `PENDING` / `APPROVED` / `REJECTED` / `CLOSED`), `job_skills`, `users` (bản sao cục bộ tối thiểu phục vụ truy vấn).
+- **Tương tác & Điểm khớp**: `match_scores`, `saved_jobs`, `job_shortlists`, `job_invitations`, `job_views`.
+- **Thực tập nội bộ (IOC) & Kỷ luật**: `job_enrolled_candidates`, `internal_internship_proposals`, `internal_internship_proposal_candidates`, `internal_internship_proposal_messages`, `complaint_execution_logs`, `intern_disciplinary_restrictions`.
 
-## 4. Quy tắc nghiệp vụ được phản ánh trong CSDL
+### 3.6. `recruitment_db` (`backend/recruitment-service`)
+- **Đơn ứng tuyển**: `recruitments` (có cột `version` phục vụ optimistic locking `@Version`), `recruitment_status_history` (lưu vết chuyển trạng thái kèm lý do và nhãn vòng bị loại), `employment_records`.
+- **Phỏng vấn & Ghi hình**: `interview_rounds`, `interview_slots`, `interview_schedules` (có cột `version`), `interview_recordings`, `evaluation_links`.
+- **Offer**: `offers` (có cột `version`, tự động chuyển `EXPIRED` khi quá hạn phản hồi).
+- **Thực tập IOC**: `internship_batches`, `internship_placements` (có unique constraint chống trùng phân công active và trạng thái `COMPLETED`).
+- **Liên hệ & Shortlist kế thừa**: `partner_accounts`, `shortlists`, `interview_requests`, `interview_request_history`, `contact_grants`, `profile_access_logs`.
 
-| Quy tắc | Cách thể hiện |
-|---|---|
-| Hồ sơ mặc định riêng tư | `visibility_status` mặc định `private`, `public_consent` mặc định 0 |
-| Cổng đối tác chỉ đọc hồ sơ Công khai | View `v_partner_profiles` lọc `public` + `public_consent = 1`, không chứa email/điện thoại |
-| Doanh nghiệp chỉ thấy liên hệ sau khi sale duyệt | Bảng `contact_grants` (một dòng cho mỗi yêu cầu được duyệt), tra cứu theo `(company_id, profile_id)` |
-| Mở liên hệ vẫn được ghi sau khi sinh viên rút đồng ý | `contact_grants` không xoá khi hồ sơ về `private` |
-| Dữ liệu doanh nghiệp tách biệt | `shortlists`, `interview_requests` đều có `company_id` |
-| Đồng bộ không nhân đôi | `UNIQUE(profile_id, source, source_ref)` trên `evidences` |
-| Lỗi một nguồn không dừng cả lượt | `sync_run_sources` có trạng thái riêng cho từng nguồn |
-| Giữ 30 lượt đồng bộ gần nhất | Job dọn dẹp xoá `sync_runs` cũ (`ON DELETE CASCADE` xuống `sync_run_sources`) |
-| Bằng chứng giữ 3 giá trị | `source_value`, `current_value`, `is_adjusted` |
-| Ẩn chứ không xoá bằng chứng | Cột `is_hidden` |
-| Huy hiệu thu hồi tay không bị cấp lại | `profile_badges.revoked_at` + `UNIQUE(profile_id, badge_rule_id)` |
-| Chỉ số 0–100 | `CHECK` trên `competency_scores` |
-| Lịch sử chỉ thêm, không sửa, không xoá | Trigger chặn UPDATE/DELETE trên `edit_history`, `audit_logs` |
-| Khoá đăng nhập doanh nghiệp | `failed_attempts`, `locked_until` (5 lần sai → 15 phút) |
-| Liên kết quên mật khẩu | `password_reset_tokens` có `expires_at` (30 phút) và `used_at` (một lần) |
-| Giới hạn xem/tải hàng loạt | `profile_access_logs` + index `(account_id, access_type, created_at)` |
-| Giới hạn tệp | `files.mime_type` chỉ PDF/JPG/PNG; giới hạn dung lượng kiểm tra ở ứng dụng (5MB, avatar 2MB) |
+### 3.7. `learning_db` (`backend/learning-service`)
+- **Mục tiêu & Skill Gap**: `target_positions`, `position_skills`, `candidate_targets`, `gap_results`, `candidate_profiles` (snapshot tối thiểu phục vụ tra cứu upskilling).
+- **Khóa học & Ghi danh LMS**: `courses`, `course_skill_map`, `skill_course_mappings`, `enrollments` (có cờ `skill_synced BOOLEAN NOT NULL DEFAULT FALSE` từ `V6__add_enrollment_skill_synced.sql` để tự động retry đồng bộ bằng chứng kỹ năng khi `assessment-service` tạm gián đoạn).
+- **Lộ trình học bổ sung**: `learning_paths`, `learning_path_steps`.
 
-## 5. Ghi chú thiết kế
+### 3.8. `notification_db` (`backend/notification-service`)
+- **`notifications`**: Thông báo in-app theo người dùng, có khóa duy nhất `(user_id, idempotency_key)` để chống gửi trùng.
+- **`system_announcements`**: Thông báo toàn hệ thống.
+- **`email_templates`**: Mẫu nội dung email thông báo.
 
-- **Phân quyền**: `users.role` chứa một vai trò duy nhất (sinh viên, sale hoặc quản trị). Nếu cần một cán bộ giữ nhiều vai trò, tách thành bảng `user_roles`.
-- **Lý do bắt buộc khi chỉnh sửa**: cột `edit_history.reason` cho phép NULL ở mức CSDL vì thao tác khôi phục theo nguồn không cần lý do; ứng dụng phải bắt buộc lý do ở các thao tác còn lại.
-- **Kiểm tra quyền** nằm ở API, CSDL chỉ hỗ trợ bằng ràng buộc và view.
-- **Chỉ mục tìm ứng viên**: `competency_scores(skill_id, score_current)` phục vụ lọc theo kỹ năng và chỉ số.
+### 3.9. `audit_db` (`backend/audit-service`)
+- **`audit_logs`**: Nhật ký kiểm toán thao tác hệ thống (append-only, không cho phép sửa/xóa).
+- **`edit_history`**: Lịch sử chỉnh sửa dữ liệu nhạy cảm (`entity_type`, `entity_id`, giá trị trước/sau, lý do, người thực hiện).
+
+### 3.10. `ai_db` (`ai_career_service`)
+- **Tính năng AI**: `job_recommendations`, `interview_practices`, `practice_questions`, `chat_conversations`, `chat_messages`, `ai_drafts`.
+- **Kiểm soát & Giám sát AI**: `ai_usage`, `ai_draft_usage` (giới hạn quota theo ngày/tài khoản), `ai_config` (cấu hình provider/model động), `ai_logs` (nhật ký tương tác đã che PII, tự động dọn định kỳ).
+
+---
+
+## 4. Quy tắc quản lý Schema & Migration
+
+1. **Khóa chính**: Thống nhất dùng `UUID` cho các thực thể chính để dễ tham chiếu liên service.
+2. **Flyway Migration**:
+   - Đặt trong `src/main/resources/db/migration/` của từng service.
+   - Không bao giờ có 2 file trùng version prefix (`V<x>__` hoặc `V<YYYYMMDD_NN>__`) trong cùng một service.
+   - Môi trường production chạy `ddl-auto: validate` và `validate-on-migrate: true`.
+3. **Đồng thời (Concurrency)**: Các thực thể chuyển trạng thái nhạy cảm (`recruitments`, `offers`, `interview_schedules`) sử dụng cột `version` với JPA `@Version` (optimistic locking) để chống ghi đè khi nhiều người thao tác đồng thời.
+4. **Tính bất biến (Append-only)**: `audit_logs`, `edit_history`, `recruitment_status_history` chỉ thêm mới bản ghi, không sửa hoặc xóa.
