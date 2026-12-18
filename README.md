@@ -358,7 +358,7 @@ node mock/test.js
 | Đặc tả nghiệp vụ dự án | [docs/mo-ta-du-an-rikkei-jobs.md](docs/mo-ta-du-an-rikkei-jobs.md) |
 | Kiến trúc & cấu trúc thư mục | [docs/kien-truc-du-an.md](docs/kien-truc-du-an.md) |
 | Tech stack & quyết định kiến trúc | [docs/rikkei-jobs-tech-stack.md](docs/rikkei-jobs-tech-stack.md) |
-| Thiết kế cơ sở dữ liệu (10 DB PostgreSQL) | [docs/DATABASE.md](docs/DATABASE.md) |
+| Thiết kế cơ sở dữ liệu (ERD + 10 DBD PostgreSQL) | [docs/DATABASE.md](docs/DATABASE.md) & [docs/schema.dbml](docs/schema.dbml) |
 | Quy chuẩn dự án (Conventions) | [docs/conventions.md](docs/conventions.md) |
 | Quy chuẩn API Response | [docs/quy-chuan-api-response.md](docs/quy-chuan-api-response.md) |
 | Thuật toán Matching Score | [docs/matching.md](docs/matching.md) |

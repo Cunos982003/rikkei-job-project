@@ -1,0 +1,1542 @@
+// =============================================================================
+// Rikkei Jobs — Full Physical Database Schema (PostgreSQL 17, 10 Databases)
+// Auto-generated from 108 Flyway migrations in the repository.
+// Paste directly into https://dbdiagram.io to visualize & export PNG/SVG/PDF.
+// =============================================================================
+
+Project rikkei_jobs {
+  database_type: "PostgreSQL"
+  Note: "Rikkei Jobs Microservices — 10 isolated PostgreSQL 17 databases (108 active tables, 53 physical FKs)"
+}
+
+// -----------------------------------------------------------------------------
+// auth_db (auth-service :8081) — 5 tables, 1 FKs
+// -----------------------------------------------------------------------------
+TableGroup auth_db [color: #2563EB] {
+  auth_db.users
+  auth_db.used_sso_tickets
+  auth_db.password_reset_tokens
+  auth_db.login_histories
+  auth_db.system_settings
+}
+
+Table auth_db.users {
+  id uuid [pk]
+  lms_user_id varchar(100) [unique, not null]
+  email varchar(255) [unique, not null]
+  full_name varchar(255) [not null]
+  role varchar(50) [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  password varchar(255)
+  failed_login_attempts int [not null]
+  locked_until timestamptz
+  company_id uuid
+  must_change_password boolean [not null]
+  status varchar(20) [not null]
+  locked_reason varchar(500)
+  locked_at timestamptz
+}
+
+Table auth_db.used_sso_tickets {
+  id bigserial [pk]
+  ticket varchar(255) [unique, not null]
+  used_at timestamptz [not null]
+}
+
+Table auth_db.password_reset_tokens {
+  id bigserial [pk]
+  user_id uuid [not null]
+  token_hash varchar(64) [unique, not null]
+  expires_at timestamptz [not null]
+  used_at timestamptz
+  created_at timestamptz [not null]
+}
+
+Table auth_db.login_histories {
+  id uuid [pk]
+  user_id uuid
+  email varchar(255) [not null]
+  ip_address varchar(50)
+  user_agent varchar(500)
+  status varchar(20) [not null]
+  failure_reason varchar(255)
+  created_at timestamptz [not null]
+}
+
+Table auth_db.system_settings {
+  setting_key varchar(100) [pk]
+  setting_value text [not null]
+  category varchar(50) [not null]
+  description varchar(500)
+  updated_by uuid
+  updated_at timestamptz [not null]
+}
+
+Ref: auth_db.password_reset_tokens.user_id > auth_db.users.id
+
+// -----------------------------------------------------------------------------
+// profile_db (profile-service :8082) — 20 tables, 6 FKs
+// -----------------------------------------------------------------------------
+TableGroup profile_db [color: #0D9488] {
+  profile_db.internships
+  profile_db.internship_tasks
+  profile_db.portfolio_projects
+  profile_db.candidate_profiles
+  profile_db.educations
+  profile_db.certificates
+  profile_db.profile_reviews
+  profile_db.profile_edits
+  profile_db.files
+  profile_db.score_source_weights
+  profile_db.sync_runs
+  profile_db.sync_run_sources
+  profile_db.mentor_candidate_assignments
+  profile_db.portfolio_media
+  profile_db.contact_requests
+  profile_db.contact_access_logs
+  profile_db.external_records
+  profile_db.manual_overrides
+  profile_db.cvs
+  profile_db.cv_sections
+}
+
+Table profile_db.internships {
+  id uuid [pk]
+  user_id uuid [not null]
+  batch_id varchar(100) [not null]
+  batch_name varchar(200)
+  group_name varchar(200)
+  topic_name varchar(300)
+  mentor_email varchar(200)
+  start_date date
+  end_date date
+  final_score numeric(5,2)
+  synced_at timestamptz [not null]
+  job_id uuid
+  job_title varchar(255)
+  company_name varchar(255)
+  mentor_id uuid
+  source varchar(30) [not null]
+  status varchar(32) [not null]
+  removed_at timestamptz
+  removal_reason text
+}
+
+Table profile_db.internship_tasks {
+  id uuid [pk]
+  internship_id uuid [not null]
+  title varchar(300) [not null]
+  accepted_score numeric(5,2)
+  accepted_at timestamptz
+}
+
+Table profile_db.portfolio_projects {
+  id uuid [pk]
+  user_id uuid [not null]
+  source varchar(20) [not null]
+  source_ref varchar(100) [not null]
+  name varchar(300) [not null]
+  role varchar(300)
+  created_at timestamptz [not null]
+  internship_id uuid
+  description text
+  tech_stack text
+  repo_url varchar(500)
+  demo_url varchar(500)
+  start_date date
+  end_date date
+  visible boolean [not null]
+  sort_order int [not null]
+  updated_at timestamptz [not null]
+}
+
+Table profile_db.candidate_profiles {
+  user_id uuid [pk]
+  full_name varchar(200)
+  dob date
+  gender varchar(20)
+  phone varchar(50)
+  email varchar(200)
+  address varchar(500)
+  avatar_url varchar(500)
+  headline varchar(500)
+  summary text
+  program varchar(100)
+  class_code varchar(50)
+  course_name varchar(200)
+  visibility varchar(20) [not null]
+  consent_at timestamptz
+  consent_withdrawn_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  version bigint [not null]
+}
+
+Table profile_db.educations {
+  id uuid [pk]
+  user_id uuid [not null]
+  school varchar(200) [not null]
+  major varchar(200)
+  from_date date
+  to_date date
+  gpa numeric(3,2)
+  note text
+}
+
+Table profile_db.certificates {
+  id uuid [pk]
+  user_id uuid [not null]
+  name varchar(200) [not null]
+  issuer varchar(200)
+  issued_at date
+  expires_at date
+  file_url varchar(500)
+  file_type varchar(50)
+}
+
+Table profile_db.profile_reviews {
+  id uuid [pk]
+  user_id uuid [not null]
+  action varchar(20) [not null]
+  reason text
+  actor_id uuid [not null]
+  created_at timestamptz [not null]
+}
+
+Table profile_db.profile_edits {
+  id uuid [pk]
+  user_id uuid [not null]
+  field varchar(100) [not null]
+  old_value text
+  new_value text
+  reason text [not null]
+  staff_id uuid [not null]
+  created_at timestamptz [not null]
+}
+
+Table profile_db.files {
+  id uuid [pk]
+  user_id uuid [not null]
+  filename varchar(255) [not null]
+  content_type varchar(100) [not null]
+  size_bytes bigint [not null]
+  storage_path varchar(500) [not null]
+  purpose varchar(30) [not null]
+  created_at timestamptz [not null]
+}
+
+Table profile_db.score_source_weights {
+  source varchar(20) [pk]
+  weight numeric(3,2) [not null]
+}
+
+Table profile_db.sync_runs {
+  id uuid [pk]
+  started_at timestamptz [not null]
+  completed_at timestamptz
+  status varchar(20) [not null]
+  error text
+  trigger varchar(20)
+  user_id uuid
+  finished_at timestamptz
+  counts jsonb
+}
+
+Table profile_db.sync_run_sources {
+  id uuid [pk]
+  run_id uuid [not null]
+  source varchar(20) [not null]
+  status varchar(20) [not null]
+  started_at timestamptz [not null]
+  completed_at timestamptz
+  records_processed int [not null]
+  error text
+}
+
+Table profile_db.mentor_candidate_assignments {
+  id uuid [pk]
+  mentor_id uuid [not null]
+  mentor_email varchar(200) [not null]
+  candidate_user_id uuid [not null]
+  batch_id varchar(100) [not null]
+  job_id uuid
+  source varchar(30) [not null]
+  status varchar(20) [not null]
+  assigned_by uuid
+  assigned_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table profile_db.portfolio_media {
+  id uuid [pk]
+  project_id uuid [not null]
+  url varchar(500) [not null]
+  media_type varchar(20) [not null]
+  sort_order int [not null]
+  created_at timestamptz [not null]
+}
+
+Table profile_db.contact_requests {
+  id uuid [pk]
+  company_id uuid [not null]
+  user_id uuid [not null]
+  job_id uuid
+  reason text [not null]
+  status varchar(20) [not null]
+  reviewed_by uuid
+  reviewed_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table profile_db.contact_access_logs {
+  id uuid [pk]
+  company_id uuid [not null]
+  hr_id uuid [not null]
+  user_id uuid [not null]
+  via varchar(30) [not null]
+  created_at timestamptz [not null]
+}
+
+Table profile_db.external_records {
+  id uuid [pk]
+  user_id uuid [not null]
+  source varchar(20) [not null]
+  source_key varchar(100) [not null]
+  payload jsonb [not null]
+  synced_at timestamptz [not null]
+}
+
+Table profile_db.manual_overrides {
+  id uuid [pk]
+  record_id uuid [not null]
+  field varchar(50) [not null]
+  value text [not null]
+  reason text [not null]
+  staff_id uuid [not null]
+  created_at timestamptz [not null]
+}
+
+Table profile_db.cvs {
+  id uuid [pk]
+  user_id uuid [not null]
+  title varchar(200) [not null]
+  public_token varchar(64) [unique, not null]
+  is_public boolean [not null]
+  pdf_url varchar(500)
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  target_position varchar(200)
+  template varchar(50) [not null]
+}
+
+Table profile_db.cv_sections {
+  id uuid [pk]
+  cv_id uuid [not null]
+  section_type varchar(50) [not null]
+  sort_order int [not null]
+  item_ids jsonb [not null]
+  included boolean [not null]
+}
+
+Ref: profile_db.internship_tasks.internship_id > profile_db.internships.id
+Ref: profile_db.sync_run_sources.run_id > profile_db.sync_runs.id
+Ref: profile_db.portfolio_media.project_id > profile_db.portfolio_projects.id
+Ref: profile_db.portfolio_projects.internship_id > profile_db.internships.id
+Ref: profile_db.manual_overrides.record_id > profile_db.external_records.id
+Ref: profile_db.cv_sections.cv_id > profile_db.cvs.id
+
+// -----------------------------------------------------------------------------
+// evidence_db (evidence-service :8083) — 4 tables, 1 FKs
+// -----------------------------------------------------------------------------
+TableGroup evidence_db [color: #D97706] {
+  evidence_db.evidence_reports
+  evidence_db.violation_reports
+  evidence_db.intern_complaints
+  evidence_db.intern_complaint_histories
+}
+
+Table evidence_db.evidence_reports {
+  id uuid [pk]
+  evidence_id uuid [not null]
+  user_id uuid [not null]
+  reporter_id uuid
+  reason text [not null]
+  status varchar(20) [not null]
+  handled_by uuid
+  created_at timestamptz [not null]
+  resolved_at timestamptz
+  resolution_note text
+  target_type varchar(30) [not null]
+  target_label varchar(255)
+  assigned_mentor_id uuid
+  assigned_mentor_email varchar(200)
+  forwarded_by uuid
+  forwarded_at timestamptz
+  admin_note text
+}
+
+Table evidence_db.violation_reports {
+  id uuid [pk]
+  target_type varchar(30) [not null]
+  target_id uuid [not null]
+  target_label varchar(255)
+  reporter_id uuid
+  category varchar(50) [not null]
+  reason text [not null]
+  status varchar(20) [not null]
+  resolution_note text
+  handled_by uuid
+  created_at timestamptz [not null]
+  resolved_at timestamptz
+}
+
+Table evidence_db.intern_complaints {
+  id uuid [pk]
+  version bigint [not null]
+  job_id uuid [not null]
+  job_title varchar(255) [not null]
+  company_id uuid [not null]
+  company_name varchar(255) [not null]
+  ioc_batch_id varchar(64) [not null]
+  ioc_batch_name varchar(255)
+  hr_user_id uuid [not null]
+  hr_name varchar(255)
+  violating_user_id uuid [not null]
+  violating_user_name varchar(255)
+  violating_user_email varchar(255)
+  mentor_id uuid [not null]
+  mentor_name varchar(255)
+  mentor_email varchar(255)
+  violation_type varchar(64) [not null]
+  confirmed_violation_type varchar(64)
+  title varchar(255) [not null]
+  description text [not null]
+  evidence_note text
+  status varchar(40) [not null]
+  revision_round int [not null]
+  staff_reviewer_id uuid
+  staff_review_note text
+  staff_reviewed_at timestamptz
+  proposed_action varchar(40)
+  mentor_resolution_note text
+  replacement_user_id uuid
+  replacement_user_name varchar(255)
+  replacement_user_email varchar(255)
+  mentor_responded_at timestamptz
+  staff_approver_id uuid
+  staff_rejection_reason text
+  staff_suggestion text
+  staff_approval_note text
+  executed_at timestamptz
+  execution_error text
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table evidence_db.intern_complaint_histories {
+  id uuid [pk]
+  complaint_id uuid [not null]
+  round_no int [not null]
+  event_type varchar(50) [not null]
+  actor_id uuid
+  actor_role varchar(32) [not null]
+  actor_name varchar(255)
+  from_status varchar(40)
+  to_status varchar(40) [not null]
+  proposed_action varchar(40)
+  replacement_user_id uuid
+  replacement_user_name varchar(255)
+  reason text
+  suggestion text
+  created_at timestamptz [not null]
+}
+
+Ref: evidence_db.intern_complaint_histories.complaint_id > evidence_db.intern_complaints.id
+
+// -----------------------------------------------------------------------------
+// assessment_db (assessment-service :8084) — 21 tables, 19 FKs
+// -----------------------------------------------------------------------------
+TableGroup assessment_db [color: #7C3AED] {
+  assessment_db.assessment_types
+  assessment_db.assessments
+  assessment_db.assessment_questions
+  assessment_db.assessment_attempts
+  assessment_db.skills
+  assessment_db.skill_mappings
+  assessment_db.skill_evidences
+  assessment_db.skill_scores
+  assessment_db.score_weights
+  assessment_db.score_adjustments
+  assessment_db.candidate_composite_scores
+  assessment_db.badge_rules
+  assessment_db.profile_badges
+  assessment_db.evaluation_templates
+  assessment_db.evaluation_criteria
+  assessment_db.evaluations
+  assessment_db.evaluation_scores
+  assessment_db.change_logs
+  assessment_db.self_assessments
+  assessment_db.self_assessment_scores
+  assessment_db.evaluation_jd_skill_scores
+}
+
+Table assessment_db.assessment_types {
+  id uuid [pk]
+  code varchar(50) [unique, not null]
+  name varchar(255) [not null]
+  description text
+  duration_minutes int
+  max_score smallint
+  created_at timestamptz [not null]
+}
+
+Table assessment_db.assessments {
+  id uuid [pk]
+  type_id uuid [not null]
+  title varchar(255) [not null]
+  description text
+  instructions text
+  passing_score smallint
+  time_limit_minutes int
+  is_active boolean [not null]
+  created_by uuid
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table assessment_db.assessment_questions {
+  id uuid [pk]
+  assessment_id uuid [not null]
+  question_text text [not null]
+  question_type varchar(30) [not null]
+  options jsonb
+  correct_answer jsonb
+  explanation text
+  points smallint
+  order_index int [not null]
+  created_at timestamptz [not null]
+}
+
+Table assessment_db.assessment_attempts {
+  id uuid [pk]
+  assessment_id uuid [not null]
+  user_id uuid [not null]
+  started_at timestamptz [not null]
+  completed_at timestamptz
+  score smallint
+  max_score smallint
+  percentage decimal(5,2)
+  status varchar(20) [not null]
+  answers jsonb
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table assessment_db.skills {
+  id uuid [pk]
+  code varchar(50) [unique, not null]
+  name varchar(100) [not null]
+  group varchar(50) [not null]
+  active boolean [not null]
+}
+
+Table assessment_db.skill_mappings {
+  id uuid [pk]
+  source varchar(20) [not null]
+  source_code varchar(50) [not null]
+  skill_id uuid [not null]
+  weight numeric(3,2) [not null]
+}
+
+Table assessment_db.skill_evidences {
+  id uuid [pk]
+  user_id uuid [not null]
+  skill_id uuid [not null]
+  source varchar(20) [not null]
+  source_ref varchar(100) [not null]
+  title varchar(200) [not null]
+  score smallint [not null]
+  recorded_at timestamptz [not null]
+  verified boolean [not null]
+}
+
+Table assessment_db.skill_scores {
+  user_id uuid [pk]
+  skill_id uuid [pk]
+  verified_score smallint
+  self_score smallint
+  level varchar(20) [not null]
+  updated_at timestamptz [not null]
+}
+
+Table assessment_db.score_weights {
+  id uuid [pk]
+  source varchar(20) [unique, not null]
+  weight numeric(5,2) [not null]
+  updated_at timestamptz [not null]
+  updated_by uuid
+}
+
+Table assessment_db.score_adjustments {
+  id uuid [pk]
+  user_id uuid [not null]
+  skill_id uuid [not null]
+  old_score smallint
+  new_score smallint [not null]
+  reason text [not null]
+  admin_id uuid [not null]
+  created_at timestamptz [not null]
+  removed_at timestamptz
+}
+
+Table assessment_db.candidate_composite_scores {
+  user_id uuid [pk]
+  overall_score smallint [not null]
+  level varchar(20) [not null]
+  verified_skill_count int [not null]
+  updated_at timestamptz [not null]
+}
+
+Table assessment_db.badge_rules {
+  id uuid [pk]
+  code varchar(50) [unique, not null]
+  name varchar(150)
+  icon varchar(50)
+  description text
+  skill_id uuid
+  min_score numeric(5,2)
+  need_internship_task boolean [not null]
+  rule_json text
+}
+
+Table assessment_db.profile_badges {
+  id uuid [pk]
+  user_id uuid [not null]
+  badge_rule_id uuid [not null]
+  granted_type varchar(10) [not null]
+  granted_at timestamptz [not null]
+  revoked_at timestamptz
+  grant_reason text
+  grant_admin_id uuid
+  revoke_reason text
+  revoke_admin_id uuid
+}
+
+Table assessment_db.evaluation_templates {
+  id uuid [pk]
+  name varchar(200) [not null]
+  description text
+  position varchar(120)
+  context varchar(20) [not null]
+  active boolean [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  created_by uuid
+  batch_id varchar(100)
+  batch_name varchar(200)
+}
+
+Table assessment_db.evaluation_criteria {
+  id uuid [pk]
+  template_id uuid [not null]
+  skill_id uuid [not null]
+  category varchar(80)
+  description text
+  weight numeric(5,2) [not null]
+  min_score smallint [not null]
+  required boolean [not null]
+  created_at timestamptz [not null]
+}
+
+Table assessment_db.evaluations {
+  id uuid [pk]
+  template_id uuid [not null]
+  user_id uuid [not null]
+  mentor_id uuid [not null]
+  context varchar(20) [not null]
+  batch_id varchar(100)
+  interview_round_id uuid
+  period_label varchar(120)
+  status varchar(20) [not null]
+  overall_comment text
+  submitted_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  evaluation_mode varchar(20) [not null]
+  job_id uuid
+  job_title_snapshot varchar(255)
+  company_name_snapshot varchar(255)
+  job_visibility_snapshot varchar(20)
+}
+
+Table assessment_db.evaluation_scores {
+  evaluation_id uuid [pk]
+  criterion_id uuid [pk]
+  score smallint [not null]
+  comment text
+}
+
+Table assessment_db.change_logs {
+  id uuid [pk]
+  entity varchar(50) [not null]
+  entity_id uuid [not null]
+  field varchar(100) [not null]
+  old_value text
+  new_value text
+  reason text [not null]
+  admin_id uuid [not null]
+  created_at timestamptz [not null]
+}
+
+Table assessment_db.self_assessments {
+  id uuid [pk]
+  user_id uuid [not null]
+  template_id uuid [not null]
+  submitted_at timestamptz [not null]
+}
+
+Table assessment_db.self_assessment_scores {
+  assessment_id uuid [pk]
+  skill_id uuid [pk]
+  score smallint [not null]
+  note text
+}
+
+Table assessment_db.evaluation_jd_skill_scores {
+  id uuid [pk]
+  evaluation_id uuid [not null]
+  skill_id uuid
+  job_skill_ref varchar(64) [not null]
+  skill_code varchar(64)
+  skill_name varchar(150) [not null]
+  required boolean [not null]
+  min_score smallint [not null]
+  weight numeric(5,2) [not null]
+  score smallint [not null]
+  comment text
+  created_at timestamptz [not null]
+}
+
+Ref: assessment_db.assessments.type_id > assessment_db.assessment_types.id
+Ref: assessment_db.assessment_questions.assessment_id > assessment_db.assessments.id
+Ref: assessment_db.assessment_attempts.assessment_id > assessment_db.assessments.id
+Ref: assessment_db.skill_mappings.skill_id > assessment_db.skills.id
+Ref: assessment_db.skill_evidences.skill_id > assessment_db.skills.id
+Ref: assessment_db.skill_scores.skill_id > assessment_db.skills.id
+Ref: assessment_db.score_adjustments.skill_id > assessment_db.skills.id
+Ref: assessment_db.badge_rules.skill_id > assessment_db.skills.id
+Ref: assessment_db.profile_badges.badge_rule_id > assessment_db.badge_rules.id
+Ref: assessment_db.evaluation_criteria.template_id > assessment_db.evaluation_templates.id
+Ref: assessment_db.evaluation_criteria.skill_id > assessment_db.skills.id
+Ref: assessment_db.evaluations.template_id > assessment_db.evaluation_templates.id
+Ref: assessment_db.evaluation_scores.evaluation_id > assessment_db.evaluations.id
+Ref: assessment_db.evaluation_scores.criterion_id > assessment_db.evaluation_criteria.id
+Ref: assessment_db.self_assessments.template_id > assessment_db.evaluation_templates.id
+Ref: assessment_db.self_assessment_scores.assessment_id > assessment_db.self_assessments.id
+Ref: assessment_db.self_assessment_scores.skill_id > assessment_db.skills.id
+Ref: assessment_db.evaluation_jd_skill_scores.evaluation_id > assessment_db.evaluations.id
+Ref: assessment_db.evaluation_jd_skill_scores.skill_id > assessment_db.skills.id
+
+// -----------------------------------------------------------------------------
+// job_db (job-service :8085) — 15 tables, 11 FKs
+// -----------------------------------------------------------------------------
+TableGroup job_db [color: #059669] {
+  job_db.job_shortlists
+  job_db.job_invitations
+  job_db.job_views
+  job_db.saved_jobs
+  job_db.companies
+  job_db.job_enrolled_candidates
+  job_db.internal_internship_proposals
+  job_db.internal_internship_proposal_candidates
+  job_db.internal_internship_proposal_messages
+  job_db.complaint_execution_logs
+  job_db.intern_disciplinary_restrictions
+  job_db.jobs
+  job_db.job_skills
+  job_db.match_scores
+  job_db.company_actions
+}
+
+Table job_db.job_shortlists {
+  job_id uuid [pk]
+  user_id uuid [pk]
+  created_at timestamptz [not null]
+}
+
+Table job_db.job_invitations {
+  id uuid [pk]
+  job_id uuid [not null]
+  company_id uuid [not null]
+  candidate_user_id uuid [not null]
+  status varchar(20) [not null]
+  message text
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table job_db.job_views {
+  id uuid [pk]
+  job_id uuid [not null]
+  user_id uuid
+  viewed_at timestamptz [not null]
+}
+
+Table job_db.saved_jobs {
+  id uuid [pk]
+  user_id uuid [not null]
+  job_id uuid [not null]
+  saved_at timestamptz [not null]
+}
+
+Table job_db.companies {
+  id uuid [pk]
+  name varchar(255) [not null]
+  tax_code varchar(13) [unique, not null]
+  industry varchar(255)
+  size varchar(20)
+  address varchar(500)
+  city varchar(100)
+  website varchar(255)
+  logo_url varchar(500)
+  description text
+  status varchar(20) [not null]
+  created_by varchar(100)
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table job_db.job_enrolled_candidates {
+  id uuid [pk]
+  job_id uuid [not null]
+  user_id uuid [not null]
+  candidate_email varchar(200)
+  candidate_name varchar(200)
+  batch_id varchar(100)
+  status varchar(20) [not null]
+  enrolled_by uuid
+  enrolled_at timestamptz [not null]
+  removed_at timestamptz
+  removal_reason text
+  source_complaint_id uuid
+}
+
+Table job_db.internal_internship_proposals {
+  id uuid [pk]
+  mentor_id uuid [not null]
+  mentor_email varchar(200) [not null]
+  mentor_name varchar(200)
+  company_id uuid [not null]
+  target_hr_id uuid
+  title varchar(255) [not null]
+  position varchar(255) [not null]
+  ioc_batch_id varchar(100) [not null]
+  ioc_batch_name varchar(200)
+  group_name varchar(200)
+  topic_name varchar(300)
+  duration_weeks int
+  start_date date
+  end_date date
+  message text
+  hr_note text
+  status varchar(20) [not null]
+  created_job_id uuid
+  reviewed_by uuid
+  reviewed_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  created_by_role varchar(20) [not null]
+  created_by_user_id uuid
+  created_by_name varchar(200)
+  target_hr_email varchar(200)
+  target_hr_name varchar(200)
+  hr_modified boolean [not null]
+}
+
+Table job_db.internal_internship_proposal_candidates {
+  id uuid [pk]
+  proposal_id uuid [not null]
+  user_id uuid [not null]
+  candidate_email varchar(200)
+  candidate_name varchar(200)
+  note varchar(500)
+}
+
+Table job_db.internal_internship_proposal_messages {
+  id uuid [pk]
+  proposal_id uuid [not null]
+  sender_id uuid [not null]
+  sender_role varchar(20) [not null]
+  sender_name varchar(200)
+  content text [not null]
+  created_at timestamptz [not null]
+}
+
+Table job_db.complaint_execution_logs {
+  complaint_id uuid [pk]
+  job_id uuid [not null]
+  action_type varchar(40) [not null]
+  violation_type varchar(64) [not null]
+  violating_user_id uuid [not null]
+  replacement_user_id uuid
+  sync_status varchar(32) [not null]
+  sync_warnings text
+  executed_by uuid
+  executed_at timestamptz [not null]
+}
+
+Table job_db.intern_disciplinary_restrictions {
+  id uuid [pk]
+  user_id uuid [not null]
+  source_complaint_id uuid [unique, not null]
+  restriction_type varchar(40) [not null]
+  scope_batch_id varchar(64)
+  reason text
+  active boolean [not null]
+  created_by uuid
+  created_at timestamptz [not null]
+  lifted_by uuid
+  lifted_at timestamptz
+}
+
+Table job_db.jobs {
+  id uuid [pk]
+  company_id uuid [not null]
+  title varchar(255) [not null]
+  position varchar(255) [not null]
+  level varchar(20) [not null]
+  type varchar(20) [not null]
+  quantity int [not null]
+  city varchar(100)
+  address varchar(500)
+  work_mode varchar(20) [not null]
+  salary_min numeric(15,0)
+  salary_max numeric(15,0)
+  description text
+  requirements text
+  benefits text
+  deadline date [not null]
+  status varchar(20) [not null]
+  rejected_reason varchar(1000)
+  created_by varchar(100)
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  reviewed_by varchar(100)
+  reviewed_at timestamptz
+}
+
+Table job_db.job_skills {
+  job_id uuid [pk]
+  skill_id varchar(64) [pk]
+  skill_code varchar(64)
+  skill_name varchar(255) [not null]
+  required boolean [not null]
+  min_score int [not null]
+}
+
+Table job_db.match_scores {
+  job_id uuid [pk]
+  user_id uuid [pk]
+  score numeric(5,1) [not null]
+  below_minimum boolean [not null]
+  detail text
+  stale boolean [not null]
+  computed_at timestamptz [not null]
+}
+
+Table job_db.company_actions {
+  id uuid [pk]
+  company_id uuid [not null]
+  action varchar(20) [not null]
+  target_id uuid
+  reason varchar(1000)
+  staff_id varchar(100)
+  created_at timestamptz [not null]
+}
+
+Ref: job_db.saved_jobs.job_id > job_db.jobs.id
+Ref: job_db.job_enrolled_candidates.job_id > job_db.jobs.id
+Ref: job_db.internal_internship_proposals.company_id > job_db.companies.id
+Ref: job_db.internal_internship_proposals.created_job_id > job_db.jobs.id
+Ref: job_db.internal_internship_proposal_candidates.proposal_id > job_db.internal_internship_proposals.id
+Ref: job_db.internal_internship_proposal_messages.proposal_id > job_db.internal_internship_proposals.id
+Ref: job_db.complaint_execution_logs.job_id > job_db.jobs.id
+Ref: job_db.jobs.company_id > job_db.companies.id
+Ref: job_db.job_skills.job_id > job_db.jobs.id
+Ref: job_db.match_scores.job_id > job_db.jobs.id
+Ref: job_db.company_actions.company_id > job_db.companies.id
+
+// -----------------------------------------------------------------------------
+// recruitment_db (recruitment-service :8086) — 17 tables, 8 FKs
+// -----------------------------------------------------------------------------
+TableGroup recruitment_db [color: #DC2626] {
+  recruitment_db.partner_accounts
+  recruitment_db.shortlists
+  recruitment_db.interview_requests
+  recruitment_db.interview_request_history
+  recruitment_db.contact_grants
+  recruitment_db.profile_access_logs
+  recruitment_db.evaluation_links
+  recruitment_db.interview_recordings
+  recruitment_db.internship_placements
+  recruitment_db.internship_batches
+  recruitment_db.recruitments
+  recruitment_db.recruitment_status_history
+  recruitment_db.interview_rounds
+  recruitment_db.interview_slots
+  recruitment_db.interview_schedules
+  recruitment_db.offers
+  recruitment_db.employment_records
+}
+
+Table recruitment_db.partner_accounts {
+  id uuid [pk]
+  company_id uuid [not null]
+  email varchar(255) [unique, not null]
+  password_hash varchar(255) [not null]
+  full_name varchar(255)
+  must_change_password boolean [not null]
+  failed_attempts int [not null]
+  locked_until timestamptz
+  created_at timestamptz [not null]
+}
+
+Table recruitment_db.shortlists {
+  company_id uuid [pk]
+  user_id uuid [pk]
+  note text
+  created_at timestamptz [not null]
+}
+
+Table recruitment_db.interview_requests {
+  id uuid [pk]
+  company_id uuid [not null]
+  account_id uuid
+  user_id uuid [not null]
+  position varchar(255) [not null]
+  proposed_time timestamptz
+  status varchar(30) [not null]
+  result varchar(20)
+  handled_by uuid
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table recruitment_db.interview_request_history {
+  id uuid [pk]
+  request_id uuid [not null]
+  status_from varchar(30)
+  status_to varchar(30) [not null]
+  actor_id uuid
+  note text
+  created_at timestamptz [not null]
+}
+
+Table recruitment_db.contact_grants {
+  id uuid [pk]
+  request_id uuid [unique, not null]
+  company_id uuid [not null]
+  user_id uuid [not null]
+  granted_by uuid
+  granted_at timestamptz [not null]
+}
+
+Table recruitment_db.profile_access_logs {
+  id bigserial [pk]
+  account_id uuid [not null]
+  user_id uuid [not null]
+  access_type varchar(20) [not null]
+  created_at timestamptz [not null]
+}
+
+Table recruitment_db.evaluation_links {
+  id uuid [pk]
+  token_hash varchar(64) [unique, not null]
+  mentor_email varchar(255) [not null]
+  user_id uuid [not null]
+  batch_id uuid [not null]
+  evaluation_id uuid
+  expires_at timestamptz [not null]
+  used_at timestamptz
+  created_at timestamptz [not null]
+  lms_user_id varchar(120)
+}
+
+Table recruitment_db.interview_recordings {
+  id uuid [pk]
+  schedule_id uuid [not null]
+  version_no int [not null]
+  file_path varchar(500) [not null]
+  duration_seconds int
+  size_bytes bigint
+  recorded_at timestamptz [not null]
+  created_at timestamptz [not null]
+  downloaded_at timestamptz
+}
+
+Table recruitment_db.internship_placements {
+  id uuid [pk]
+  job_id uuid [not null]
+  user_id uuid [not null]
+  application_id uuid [not null]
+  batch_id varchar(100) [not null]
+  status varchar(20) [not null]
+  placed_by uuid
+  placed_at timestamptz [not null]
+  cancelled_by uuid
+  cancelled_at timestamptz
+  source varchar(30) [not null]
+  mentor_id uuid
+  mentor_email varchar(200)
+  completed_by uuid
+  completed_at timestamptz
+}
+
+Table recruitment_db.internship_batches {
+  id uuid [pk]
+  batch_code varchar(64) [unique, not null]
+  name varchar(255) [not null]
+  start_date date [not null]
+  end_date date [not null]
+  status varchar(32) [not null]
+  description text
+  created_by uuid
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table recruitment_db.recruitments {
+  id uuid [pk]
+  job_id uuid [not null]
+  company_id uuid
+  user_id uuid [not null]
+  cv_id uuid
+  cv_snapshot_url varchar(500)
+  cover_letter text
+  candidate_email varchar(255)
+  status smallint [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table recruitment_db.recruitment_status_history {
+  id uuid [pk]
+  recruitment_id uuid [not null]
+  from_status smallint [not null]
+  to_status smallint [not null]
+  actor_id uuid [not null]
+  note text
+  created_at timestamp [not null]
+}
+
+Table recruitment_db.interview_rounds {
+  id uuid [pk]
+  recruitment_id uuid [not null]
+  round_no int [not null]
+  name varchar(255) [not null]
+  interviewer_email varchar(255)
+  scheduled_at timestamp
+  result varchar(20) [not null]
+  score int
+  note text
+  created_at timestamp
+}
+
+Table recruitment_db.interview_slots {
+  id uuid [pk]
+  round_id uuid [not null]
+  start_at timestamptz [not null]
+  end_at timestamptz [not null]
+  status varchar(20) [not null]
+  created_at timestamptz [not null]
+}
+
+Table recruitment_db.interview_schedules {
+  id uuid [pk]
+  round_id uuid [not null]
+  slot_id uuid [not null]
+  meet_url varchar(500) [not null]
+  reminded_24h_at timestamptz
+  reminded_1h_at timestamptz
+  status varchar(20) [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table recruitment_db.offers {
+  id uuid [pk]
+  application_id uuid [unique, not null]
+  company_name varchar(255)
+  position varchar(255) [not null]
+  salary numeric(15,2) [not null]
+  start_date date [not null]
+  work_location varchar(500) [not null]
+  note text
+  response_deadline timestamptz [not null]
+  status varchar(20) [not null]
+  responded_at timestamptz
+  decline_reason text
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table recruitment_db.employment_records {
+  id uuid [pk]
+  user_id uuid [not null]
+  company_id uuid [not null]
+  company_name varchar(255)
+  job_id uuid [not null]
+  application_id uuid [unique]
+  position varchar(255) [not null]
+  start_date date [not null]
+  confirmed_at timestamptz
+  created_at timestamptz [not null]
+}
+
+Ref: recruitment_db.interview_request_history.request_id > recruitment_db.interview_requests.id
+Ref: recruitment_db.contact_grants.request_id > recruitment_db.interview_requests.id
+Ref: recruitment_db.interview_recordings.schedule_id > recruitment_db.interview_schedules.id
+Ref: recruitment_db.interview_rounds.recruitment_id > recruitment_db.recruitments.id
+Ref: recruitment_db.interview_slots.round_id > recruitment_db.interview_rounds.id
+Ref: recruitment_db.interview_schedules.round_id > recruitment_db.interview_rounds.id
+Ref: recruitment_db.interview_schedules.slot_id > recruitment_db.interview_slots.id
+Ref: recruitment_db.offers.application_id > recruitment_db.recruitments.id
+
+// -----------------------------------------------------------------------------
+// notification_db (notification-service :8087) — 3 tables, 0 FKs
+// -----------------------------------------------------------------------------
+TableGroup notification_db [color: #0284C7] {
+  notification_db.notifications
+  notification_db.system_announcements
+  notification_db.email_templates
+}
+
+Table notification_db.notifications {
+  id uuid [pk]
+  user_id uuid [not null]
+  type varchar(50) [not null]
+  title varchar(255) [not null]
+  body text
+  read_at timestamptz
+  created_at timestamptz [not null]
+  recipient_role varchar(50)
+  action_url varchar(500)
+  metadata text
+  idempotency_key varchar(255)
+}
+
+Table notification_db.system_announcements {
+  id uuid [pk]
+  title varchar(255) [not null]
+  content text [not null]
+  target_roles text [not null]
+  created_by uuid [not null]
+  created_at timestamptz [not null]
+  recipient_count int [not null]
+  status varchar(20) [not null]
+  sent_at timestamptz
+  completed_at timestamptz
+  error_message text
+}
+
+Table notification_db.email_templates {
+  code varchar(50) [pk]
+  subject varchar(255) [not null]
+  body text [not null]
+  variables jsonb [not null]
+  default_subject varchar(255) [not null]
+  default_body text [not null]
+  updated_by uuid
+  updated_at timestamptz [not null]
+}
+
+// -----------------------------------------------------------------------------
+// audit_db (audit-service :8088) — 2 tables, 0 FKs
+// -----------------------------------------------------------------------------
+TableGroup audit_db [color: #475569] {
+  audit_db.edit_history
+  audit_db.audit_logs
+}
+
+Table audit_db.edit_history {
+  id uuid [pk]
+  entity_type varchar(30) [not null]
+  entity_id uuid [not null]
+  action varchar(20) [not null]
+  value_before jsonb
+  value_after jsonb
+  reason varchar(500)
+  actor_id uuid [not null]
+  created_at timestamptz [not null]
+}
+
+Table audit_db.audit_logs {
+  id uuid [pk]
+  actor_type varchar(20) [not null]
+  actor_id uuid
+  action varchar(100) [not null]
+  target_type varchar(50) [not null]
+  target_id uuid
+  detail jsonb
+  created_at timestamptz [not null]
+  event_id uuid
+}
+
+// -----------------------------------------------------------------------------
+// learning_db (learning-service :8089) — 11 tables, 4 FKs
+// -----------------------------------------------------------------------------
+TableGroup learning_db [color: #EA580C] {
+  learning_db.target_positions
+  learning_db.position_skills
+  learning_db.candidate_targets
+  learning_db.gap_results
+  learning_db.courses
+  learning_db.course_skill_map
+  learning_db.skill_course_mappings
+  learning_db.enrollments
+  learning_db.learning_paths
+  learning_db.learning_path_steps
+  learning_db.candidate_profiles
+}
+
+Table learning_db.target_positions {
+  id uuid [pk]
+  code varchar(64) [unique, not null]
+  name varchar(255) [not null]
+  description text
+  created_at timestamptz [not null]
+}
+
+Table learning_db.position_skills {
+  position_id uuid [pk]
+  skill_id varchar(64) [pk]
+  skill_name varchar(255) [not null]
+  min_score int [not null]
+  is_mandatory boolean [not null]
+}
+
+Table learning_db.candidate_targets {
+  user_id uuid [pk]
+  target_type varchar(32) [not null]
+  position_id uuid
+  job_id varchar(64)
+  chosen_at timestamptz [not null]
+}
+
+Table learning_db.gap_results {
+  id uuid [pk]
+  user_id uuid [not null]
+  target_type varchar(32) [not null]
+  target_id varchar(64) [not null]
+  skill_id varchar(64) [not null]
+  skill_name varchar(255) [not null]
+  required int [not null]
+  current int [not null]
+  gap int [not null]
+  priority varchar(32) [not null]
+  computed_at timestamptz [not null]
+}
+
+Table learning_db.courses {
+  id uuid [pk]
+  code varchar(64) [unique, not null]
+  name varchar(255) [not null]
+  description text
+  level varchar(32)
+  created_at timestamptz [not null]
+}
+
+Table learning_db.course_skill_map {
+  course_id uuid [pk]
+  skill_id varchar(64) [pk]
+  weight numeric(3,2) [not null]
+}
+
+Table learning_db.skill_course_mappings {
+  id uuid [pk]
+  skill_id varchar(64) [not null]
+  lms_course_id varchar(64) [not null]
+  course_name varchar(255) [not null]
+  lesson_hint text
+  level_from int [not null]
+  level_to int [not null]
+  created_at timestamptz [not null]
+}
+
+Table learning_db.enrollments {
+  id uuid [pk]
+  user_id uuid [not null]
+  lms_course_id varchar(64) [not null]
+  skill_id varchar(64) [not null]
+  status varchar(32) [not null]
+  progress numeric(5,2) [not null]
+  score numeric(5,2)
+  enrolled_at timestamptz [not null]
+  completed_at timestamptz
+  skill_synced boolean [not null]
+}
+
+Table learning_db.learning_paths {
+  id uuid [pk]
+  user_id uuid [not null]
+  target_type varchar(32) [not null]
+  target_id varchar(64) [not null]
+  readiness_at_start numeric(5,2) [not null]
+  status varchar(32) [not null]
+  created_at timestamptz [not null]
+}
+
+Table learning_db.learning_path_steps {
+  id uuid [pk]
+  path_id uuid [not null]
+  step_order int [not null]
+  skill_id varchar(64) [not null]
+  lms_course_id varchar(64) [not null]
+  status varchar(32) [not null]
+  done_at timestamptz
+}
+
+Table learning_db.candidate_profiles {
+  user_id uuid [pk]
+  full_name varchar(200) [not null]
+  email varchar(200)
+  phone varchar(50)
+  class_code varchar(50)
+  course_name varchar(200)
+  created_at timestamptz [not null]
+}
+
+Ref: learning_db.position_skills.position_id > learning_db.target_positions.id
+Ref: learning_db.candidate_targets.position_id > learning_db.target_positions.id
+Ref: learning_db.course_skill_map.course_id > learning_db.courses.id
+Ref: learning_db.learning_path_steps.path_id > learning_db.learning_paths.id
+
+// -----------------------------------------------------------------------------
+// ai_db (ai_career_service :8090) — 10 tables, 3 FKs
+// -----------------------------------------------------------------------------
+TableGroup ai_db [color: #9333EA] {
+  ai_db.job_recommendations
+  ai_db.interview_practices
+  ai_db.practice_questions
+  ai_db.chat_conversations
+  ai_db.chat_messages
+  ai_db.ai_usage
+  ai_db.ai_drafts
+  ai_db.ai_draft_usage
+  ai_db.ai_config
+  ai_db.ai_logs
+}
+
+Table ai_db.job_recommendations {
+  id uuid [pk]
+  user_id uuid [not null]
+  job_id uuid [not null]
+  score double [not null]
+  explanation varchar(1000) [not null]
+  created_at timestamptz [not null]
+  input_hash varchar(64) [not null]
+}
+
+Table ai_db.interview_practices {
+  id uuid [pk]
+  user_id uuid [not null]
+  job_id uuid [not null]
+  job_title varchar(500)
+  status varchar(20) [not null]
+  overall_score double
+  summary text
+  created_at timestamptz [not null]
+}
+
+Table ai_db.practice_questions {
+  id uuid [pk]
+  practice_id uuid [not null]
+  q_order int [not null]
+  question text [not null]
+  type varchar(20) [not null]
+  answer text
+  score int
+  feedback text
+  suggestion text
+  started_at timestamptz
+  deadline_at timestamptz
+  timed_out boolean [not null]
+}
+
+Table ai_db.chat_conversations {
+  id uuid [pk]
+  user_id uuid [not null]
+  title varchar(255) [not null]
+  mode varchar(20) [not null]
+  job_id uuid
+  practice_id uuid
+  created_at timestamptz [not null]
+}
+
+Table ai_db.chat_messages {
+  id uuid [pk]
+  conversation_id uuid [not null]
+  role varchar(20) [not null]
+  content text [not null]
+  tokens int [not null]
+  created_at timestamptz [not null]
+}
+
+Table ai_db.ai_usage {
+  user_id uuid [pk]
+  date date [pk]
+  count int [not null]
+}
+
+Table ai_db.ai_drafts {
+  id uuid [pk]
+  user_id uuid [not null]
+  cv_id uuid [not null]
+  section varchar(30) [not null]
+  project_id uuid
+  target_job_id uuid
+  input_snapshot jsonb [not null]
+  output text [not null]
+  warnings jsonb [not null]
+  status varchar(30) [not null]
+  created_at timestamptz [not null]
+}
+
+Table ai_db.ai_draft_usage {
+  user_id uuid [pk]
+  date date [pk]
+  count int [not null]
+}
+
+Table ai_db.ai_config {
+  id uuid [pk]
+  provider varchar(32) [not null]
+  model varchar(120) [not null]
+  temperature double [not null]
+  max_tokens int [not null]
+  daily_limit_per_user int [not null]
+  enabled boolean [not null]
+  updated_by uuid
+  updated_at timestamptz [not null]
+}
+
+Table ai_db.ai_logs {
+  id uuid [pk]
+  user_id uuid
+  feature varchar(20) [not null]
+  provider varchar(32) [not null]
+  model varchar(120) [not null]
+  prompt_masked text [not null]
+  response text
+  tokens_in int [not null]
+  tokens_out int [not null]
+  latency_ms bigint [not null]
+  status varchar(20) [not null]
+  created_at timestamptz [not null]
+}
+
+Ref: ai_db.practice_questions.practice_id > ai_db.interview_practices.id
+Ref: ai_db.chat_conversations.practice_id > ai_db.interview_practices.id
+Ref: ai_db.chat_messages.conversation_id > ai_db.chat_conversations.id
