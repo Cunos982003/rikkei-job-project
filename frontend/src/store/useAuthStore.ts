@@ -33,6 +33,7 @@ interface AuthState {
   login: (email: string, password: string) => Promise<AuthResponseData>;
   ssoLogin: (ticket: string) => Promise<AuthResponseData>;
   setSession: (accessToken: string, user: UserProfile) => void;
+  refreshTokenAndUser: (accessToken: string, user?: Partial<UserProfile>) => void;
   fetchMe: () => Promise<void>;
   logout: () => void;
   updateUser: (partial: Partial<UserProfile>) => void;
@@ -122,6 +123,26 @@ export const useAuthStore = create<AuthState>()(
           accessToken: token,
           isAuthenticated: true,
           isLoading: false,
+        });
+      },
+
+      refreshTokenAndUser: (token, partialUser) => {
+        setAccessToken(token);
+        const currentUser = get().user;
+        const mergedUser =
+          partialUser && currentUser
+            ? normalizeUser({ ...currentUser, ...partialUser })
+            : partialUser && partialUser.id
+              ? normalizeUser(partialUser as UserProfile)
+              : currentUser;
+        if (mergedUser) {
+          setCurrentUserId(mergedUser.id);
+          syncMonitoringUserContext(mergedUser);
+        }
+        set({
+          accessToken: token,
+          user: mergedUser,
+          isAuthenticated: true,
         });
       },
 

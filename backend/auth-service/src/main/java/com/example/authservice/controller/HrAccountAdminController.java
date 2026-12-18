@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -27,9 +28,10 @@ public class HrAccountAdminController {
 
     @PostMapping
     public ResponseEntity<ApiResponse<HrAccountAdminResponse>> createHrAccount(
-        @Valid @RequestBody CreateHrAccountAdminRequest request
+        @Valid @RequestBody CreateHrAccountAdminRequest request,
+        Authentication authentication
     ) {
-        HrAccountAdminResponse response = hrAccountAdminService.createHrAccount(request);
+        HrAccountAdminResponse response = hrAccountAdminService.createHrAccount(request, resolveActorId(authentication));
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.created("Tạo tài khoản HR thành công", response));
     }
@@ -37,23 +39,28 @@ public class HrAccountAdminController {
     @PostMapping("/{id}/lock")
     public ResponseEntity<ApiResponse<HrAccountAdminResponse>> lockHrAccount(
         @PathVariable UUID id,
-        @Valid @RequestBody LockHrAccountAdminRequest request
+        @Valid @RequestBody LockHrAccountAdminRequest request,
+        Authentication authentication
     ) {
-        HrAccountAdminResponse response = hrAccountAdminService.lockHrAccount(id, request.reason());
+        HrAccountAdminResponse response = hrAccountAdminService.lockHrAccount(id, request.reason(), resolveActorId(authentication));
         return ResponseEntity.ok(ApiResponse.ok("Khóa tài khoản HR thành công", response));
     }
 
     @PostMapping("/{id}/unlock")
     public ResponseEntity<ApiResponse<HrAccountAdminResponse>> unlockHrAccount(
-        @PathVariable UUID id
+        @PathVariable UUID id,
+        Authentication authentication
     ) {
-        HrAccountAdminResponse response = hrAccountAdminService.unlockHrAccount(id);
+        HrAccountAdminResponse response = hrAccountAdminService.unlockHrAccount(id, resolveActorId(authentication));
         return ResponseEntity.ok(ApiResponse.ok("Mở khóa tài khoản HR thành công", response));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteHrAccount(@PathVariable UUID id) {
-        hrAccountAdminService.deleteHrAccount(id);
+    public ResponseEntity<ApiResponse<Void>> deleteHrAccount(
+        @PathVariable UUID id,
+        Authentication authentication
+    ) {
+        hrAccountAdminService.deleteHrAccount(id, resolveActorId(authentication));
         return ResponseEntity.ok(ApiResponse.ok("Xóa tài khoản HR thành công", null));
     }
 
@@ -86,6 +93,17 @@ public class HrAccountAdminController {
             ex.getReason() != null ? ex.getReason() : ex.getMessage()
         );
         return ResponseEntity.status(ex.getStatusCode()).body(err);
+    }
+
+    private UUID resolveActorId(Authentication authentication) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(authentication.getName().trim());
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 }
 

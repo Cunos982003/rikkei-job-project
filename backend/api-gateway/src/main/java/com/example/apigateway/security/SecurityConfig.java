@@ -1,5 +1,7 @@
 package com.example.apigateway.security;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.List;
 
@@ -9,6 +11,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpMethod;
@@ -30,15 +34,16 @@ public class SecurityConfig {
             GatewayMetricsConfig.RateLimitFailOpenMonitor failOpenMonitor,
             @Value("${app.jwt.secret}") String secret,
             @Value("${app.gateway.rate-limit-per-minute}") int limit,
+            @Value("${app.gateway.auth-rate-limit-per-minute:20}") int authRateLimit,
             @Value("${app.gateway.rate-limit-fail-open:true}") boolean rateLimitFailOpen,
             @Value("${app.gateway.auth-fallback-rate-limit-per-minute:10}") int authFallbackLimit) throws Exception {
         MeterRegistry meterRegistry = meterRegistryProvider.getIfAvailable();
         JwtAuthenticationFilter jwt = new JwtAuthenticationFilter(secret, redis, meterRegistry);
         MaintenanceModeFilter maintenanceMode = new MaintenanceModeFilter(redis);
         RateLimitFilter.IpRateLimitFilter ipRateLimit = new RateLimitFilter.IpRateLimitFilter(
-                redis, limit, rateLimitFailOpen, authFallbackLimit, meterRegistry, failOpenMonitor);
+                redis, limit, authRateLimit, rateLimitFailOpen, authFallbackLimit, meterRegistry, failOpenMonitor);
         RateLimitFilter.UserRateLimitFilter userRateLimit = new RateLimitFilter.UserRateLimitFilter(
-                redis, limit, rateLimitFailOpen, authFallbackLimit, meterRegistry, failOpenMonitor);
+                redis, limit, authRateLimit, rateLimitFailOpen, authFallbackLimit, meterRegistry, failOpenMonitor);
         return http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
@@ -57,20 +62,41 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(
-                                "/actuator/**",
+                                "/actuator/health",
+                                "/actuator/health/liveness",
+                                "/actuator/health/readiness",
                                 "/error")
                         .permitAll()
+                        .requestMatchers("/actuator/prometheus")
+                        .access((authenticationSupplier, context) -> {
+                            boolean internalIp = isInternalNetworkIp(context.getRequest().getRemoteAddr());
+                            boolean isAdmin = authenticationSupplier.get() != null
+                                    && authenticationSupplier.get().isAuthenticated()
+                                    && authenticationSupplier.get().getAuthorities().stream()
+                                            .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+                            return new AuthorizationDecision(internalIp || isAdmin);
+                        })
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/v1/profiles/me/internships",
                                 "/api/services/profile/api/v1/profiles/me/internships").denyAll()
                         .requestMatchers(
+                                "/internal/**",
+                                "/auth/internal/**",
+                                "/ai-career/internal/**",
                                 "/api/v1/*/internal/**",
+                                "/api/services/*/internal/**",
+                                "/api/services/*/*/internal/**",
                                 "/api/services/*/api/v1/*/internal/**",
                                 "/jobs/internal/**",
                                 "/api/services/job/jobs/internal/**",
                                 "/api/services/recruitment/integrations/**",
                                 "/api/services/audit/events",
-                                "/api/services/audit/internal/**").denyAll()
+                                "/api/services/audit/internal/**",
+                                "/api/services/*/actuator/**",
+                                "/api/services/*/h2-console/**",
+                                "/api/services/*/swagger-ui/**",
+                                "/api/services/*/v3/api-docs/**").denyAll()
                         // Public Auth APIs
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/sso", "/api/v1/auth/login",
                                 "/api/v1/auth/hr/login", "/api/v1/auth/forgot-password",
@@ -88,21 +114,32 @@ public class SecurityConfig {
                                 "/api/v1/interviews/confirmation",
                                 "/api/services/recruitment/api/v1/interviews/confirmation",
                                 "/integrations/pm/evaluation-links").permitAll()
-                        // Require authentication for enrolled-interns detail before public jobs wildcard
-                        .requestMatchers(HttpMethod.GET, "/api/v1/jobs/*/enrolled-interns", "/jobs/*/enrolled-interns").authenticated()
-                        // Public GET APIs cho khách chưa đăng nhập tra cứu thông tin
+                        // Sensitive sub-resources under /files and /jobs require authentication
+                        // (CV downloads also accept short-lived HMAC signed URLs verified by profile-service SignedFileUrlService)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/files/minio/cvs/**")
+                        .access((authentication, context) -> {
+                            var auth = authentication.get();
+                            if (auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken)) {
+                                return new AuthorizationDecision(true);
+                            }
+                            String exp = context.getRequest().getParameter("exp");
+                            String sig = context.getRequest().getParameter("sig");
+                            boolean hasSignedParams = exp != null && !exp.isBlank() && sig != null && !sig.isBlank();
+                            return new AuthorizationDecision(hasSignedParams);
+                        })
                         .requestMatchers(HttpMethod.GET,
-                                "/api/v1/jobs", "/api/v1/jobs/**", "/jobs", "/jobs/**",
+                                "/api/v1/jobs/*/enrolled-interns",
+                                "/jobs/*/enrolled-interns").authenticated()
+                        // Narrow public GET APIs (single-segment /jobs/* prevents exposing /board, /candidates, /match, /shortlist, /invitations)
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/jobs", "/api/v1/jobs/*", "/jobs", "/jobs/*",
                                 "/api/v1/skills", "/api/v1/skills/**",
                                 "/api/v1/skill-catalog", "/api/v1/skill-catalog/**",
-                                "/api/v1/candidates", "/api/v1/candidates/**",
-                                "/api/v1/candidate-directory/**",
                                 "/api/v1/learning/target-positions", "/api/v1/learning/target-positions/**",
                                 "/api/v1/files/**",
                                 "/api/v1/profiles/public/**",
                                 "/api/v1/interviews/*/recording",
-                                "/evaluate/**", "/api/v1/evaluate/**",
-                                "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                                "/evaluate/**", "/api/v1/evaluate/**").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/monitoring/session").permitAll()
                         .requestMatchers("/api/v1/monitoring/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
@@ -132,5 +169,17 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cors);
         return source;
+    }
+
+    static boolean isInternalNetworkIp(String remoteAddr) {
+        if (remoteAddr == null || remoteAddr.isBlank()) {
+            return false;
+        }
+        try {
+            InetAddress address = InetAddress.getByName(remoteAddr.trim());
+            return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress();
+        } catch (UnknownHostException ex) {
+            return false;
+        }
     }
 }

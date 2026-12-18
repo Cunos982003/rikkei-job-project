@@ -2,6 +2,7 @@ package com.example.apigateway.security;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import javax.crypto.SecretKey;
@@ -19,6 +20,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -93,10 +95,17 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                     return;
                 }
 
-                String role = claims.get("role", String.class);
-                if (role == null || role.isBlank()) {
-                    role = claims.get("roles", String.class);
+                if (isMustChangePasswordClaim(claims) && !isAllowedDuringPasswordChange(request)) {
+                    SecurityContextHolder.clearContext();
+                    GatewayMetricsConfig.recordAuthFailure(meterRegistry, "403");
+                    GatewayError.write(
+                            response,
+                            HttpServletResponse.SC_FORBIDDEN,
+                            "Bắt buộc phải đổi mật khẩu lần đầu trước khi tiếp tục sử dụng hệ thống");
+                    return;
                 }
+
+                String role = extractRole(claims);
                 String companyId = claims.get("companyId", String.class);
                 String email = claims.get("email", String.class);
                 if (email != null) {
@@ -128,6 +137,51 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
         return uri != null && uri.startsWith("/api/v1/monitoring/");
     }
 
+    private static boolean isMustChangePasswordClaim(Claims claims) {
+        Object raw = claims.get("mustChangePassword");
+        if (raw instanceof Boolean b) {
+            return b;
+        }
+        if (raw instanceof String s) {
+            return Boolean.parseBoolean(s.trim());
+        }
+        return false;
+    }
+
+    static boolean isAllowedDuringPasswordChange(HttpServletRequest request) {
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            return true;
+        }
+        String uri = request.getRequestURI();
+        if (uri == null || uri.isBlank()) {
+            return false;
+        }
+        String normalized = uri.replaceAll("/+", "/");
+        if (normalized.endsWith("/") && normalized.length() > 1) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        String method = request.getMethod();
+        if ("DELETE".equalsIgnoreCase(method) && "/api/v1/monitoring/session".equals(normalized)) {
+            return true;
+        }
+        if ("GET".equalsIgnoreCase(method) && (
+                "/api/v1/auth/me".equals(normalized)
+                        || "/auth/me".equals(normalized)
+                        || "/api/services/auth/api/v1/auth/me".equals(normalized)
+                        || "/api/services/auth/auth/me".equals(normalized))) {
+            return true;
+        }
+        return "POST".equalsIgnoreCase(method) && (
+                "/api/v1/auth/first-time-password".equals(normalized)
+                        || "/auth/first-time-password".equals(normalized)
+                        || "/api/v1/auth/change-password".equals(normalized)
+                        || "/auth/change-password".equals(normalized)
+                        || "/api/services/auth/api/v1/auth/first-time-password".equals(normalized)
+                        || "/api/services/auth/auth/first-time-password".equals(normalized)
+                        || "/api/services/auth/api/v1/auth/change-password".equals(normalized)
+                        || "/api/services/auth/auth/change-password".equals(normalized));
+    }
+
     private static String extractCookieToken(HttpServletRequest request, String cookieName) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {
@@ -136,6 +190,29 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
         for (Cookie cookie : cookies) {
             if (cookieName.equals(cookie.getName()) && cookie.getValue() != null && !cookie.getValue().isBlank()) {
                 return cookie.getValue().trim();
+            }
+        }
+        return null;
+    }
+
+    static String extractRole(Claims claims) {
+        Object rawRole = claims.get("role");
+        if (rawRole instanceof String roleStr && !roleStr.isBlank()) {
+            return roleStr.trim();
+        }
+        Object rawRoles = claims.get("roles");
+        if (rawRoles instanceof String rolesStr && !rolesStr.isBlank()) {
+            String first = rolesStr.split(",")[0].trim();
+            return first.isBlank() ? null : first;
+        }
+        if (rawRoles instanceof Collection<?> rolesCollection) {
+            for (Object item : rolesCollection) {
+                if (item != null) {
+                    String candidate = item.toString().trim();
+                    if (!candidate.isBlank()) {
+                        return candidate;
+                    }
+                }
             }
         }
         return null;
@@ -150,16 +227,31 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
             return null;
         }
         try {
-            String locked = redis.opsForValue().get(REVOKED_USER_KEY_PREFIX + userId);
+            ValueOperations<String, String> ops = redis.opsForValue();
+            if (ops == null) {
+                return null;
+            }
+            String userKey = REVOKED_USER_KEY_PREFIX + userId;
+            String beforeKey = REVOKED_BEFORE_KEY_PREFIX + userId;
+            List<String> values = ops.multiGet(List.of(userKey, beforeKey));
+            String locked = (values != null && !values.isEmpty()) ? values.get(0) : null;
+            String revokedBeforeRaw = (values != null && values.size() > 1) ? values.get(1) : null;
+            if (values == null) {
+                locked = ops.get(userKey);
+                revokedBeforeRaw = ops.get(beforeKey);
+            }
             if (locked != null && !locked.isBlank()) {
                 return "Tài khoản đã bị khóa";
             }
-            String revokedBeforeRaw = redis.opsForValue().get(REVOKED_BEFORE_KEY_PREFIX + userId);
             if (revokedBeforeRaw != null && !revokedBeforeRaw.isBlank()) {
-                long revokedBeforeEpochSec = Long.parseLong(revokedBeforeRaw.trim());
-                long iatEpochSec = issuedAt != null ? issuedAt.toInstant().getEpochSecond() : 0L;
-                if (iatEpochSec <= revokedBeforeEpochSec) {
-                    return "Phiên đăng nhập đã hết hiệu lực, vui lòng đăng nhập lại";
+                try {
+                    long revokedBeforeEpochSec = Long.parseLong(revokedBeforeRaw.trim());
+                    long iatEpochSec = issuedAt != null ? issuedAt.toInstant().getEpochSecond() : 0L;
+                    if (iatEpochSec <= revokedBeforeEpochSec) {
+                        return "Phiên đăng nhập đã hết hiệu lực, vui lòng đăng nhập lại";
+                    }
+                } catch (NumberFormatException ex) {
+                    log.warn("Malformed auth:revoked-before value for userId={}: '{}'", userId, revokedBeforeRaw);
                 }
             }
         } catch (Exception ex) {

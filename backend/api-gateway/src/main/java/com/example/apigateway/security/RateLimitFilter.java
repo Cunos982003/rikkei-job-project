@@ -38,12 +38,16 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
     private static final long LOCAL_WINDOW_MS = 60_000L;
     private static final int LOCAL_MAX_ENTRIES = 10_000;
     private static final Pattern SENSITIVE_AUTH_PATH = Pattern.compile(
-            "^(/api/services/(auth|job))?(/api/v1)?/auth/(login|hr/login|sso|forgot-password|reset-password)/?$");
+            "^((/api/services/(auth|job))?(/api/v1)?/auth/(login|hr/login|sso|forgot-password|reset-password|change-password|first-time-password)/?|"
+                    + "(/api/services/recruitment)?(/api/v1)?/evaluate/.+|"
+                    + "(/api/services/recruitment)?(/api/v1)?/interviews/confirmation/?)$");
 
     private final StringRedisTemplate redis;
     private final int limit;
+    private final int authRateLimit;
     private final boolean failOpen;
     private final int authFallbackLimit;
+    private final int localMaxEntries;
     private final Clock clock;
     private final MeterRegistry meterRegistry;
     private final GatewayMetricsConfig.RateLimitFailOpenMonitor failOpenMonitor;
@@ -88,16 +92,38 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             Clock clock,
             MeterRegistry meterRegistry,
             GatewayMetricsConfig.RateLimitFailOpenMonitor failOpenMonitor) {
+        this(redis, limit, limit, failOpen, authFallbackLimit, LOCAL_MAX_ENTRIES, clock, meterRegistry,
+                failOpenMonitor);
+    }
+
+    RateLimitFilter(
+            StringRedisTemplate redis,
+            int limit,
+            int authRateLimit,
+            boolean failOpen,
+            int authFallbackLimit,
+            int localMaxEntries,
+            Clock clock,
+            MeterRegistry meterRegistry,
+            GatewayMetricsConfig.RateLimitFailOpenMonitor failOpenMonitor) {
         if (limit < 1) {
             throw new IllegalArgumentException("Rate limit must be at least one request per minute");
+        }
+        if (authRateLimit < 1) {
+            throw new IllegalArgumentException("Auth rate limit must be at least one request per minute");
         }
         if (authFallbackLimit < 1) {
             throw new IllegalArgumentException("Auth fallback rate limit must be at least one request per minute");
         }
+        if (localMaxEntries < 1) {
+            throw new IllegalArgumentException("Local max entries must be at least 1");
+        }
         this.redis = redis;
         this.limit = limit;
+        this.authRateLimit = Math.min(limit, authRateLimit);
         this.failOpen = failOpen;
         this.authFallbackLimit = authFallbackLimit;
+        this.localMaxEntries = localMaxEntries;
         this.clock = clock;
         this.meterRegistry = meterRegistry;
         this.failOpenMonitor = failOpenMonitor != null
@@ -137,7 +163,12 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
         }
 
         try {
-            Long allowed = redis.execute(SCRIPT, List.of("gateway:rate:" + identity), Integer.toString(limit));
+            boolean sensitiveAuth = isSensitiveAuthRequest(request);
+            boolean useAuthBucket = sensitiveAuth && authRateLimit < limit;
+            String redisKey = useAuthBucket ? "gateway:rate:auth:" + identity : "gateway:rate:" + identity;
+            int effectiveLimit = useAuthBucket ? authRateLimit : limit;
+
+            Long allowed = redis.execute(SCRIPT, List.of(redisKey), Integer.toString(effectiveLimit));
             if (allowed == null) {
                 if (handleRedisUnavailable(request, response, identity, now,
                         "Redis returned no result for gateway rate limit")) {
@@ -148,7 +179,10 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
             failOpenMonitor.markFailOpen(false);
             if (allowed != 1L) {
                 GatewayMetricsConfig.recordRateLimited(meterRegistry, limiterType());
-                GatewayError.write(response, 429, "Bạn đã gửi quá nhiều yêu cầu, vui lòng thử lại sau");
+                GatewayError.write(response, 429,
+                        useAuthBucket
+                                ? "Bạn đã gửi quá nhiều yêu cầu xác thực, vui lòng thử lại sau"
+                                : "Bạn đã gửi quá nhiều yêu cầu, vui lòng thử lại sau");
                 return;
             }
         } catch (DataAccessException ex) {
@@ -212,10 +246,12 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private boolean allowLocalAuthFallback(String identity, long now) {
-        if (localAuthCounters.size() >= LOCAL_MAX_ENTRIES) {
+        if (localAuthCounters.size() >= localMaxEntries) {
             localAuthCounters.entrySet().removeIf(e -> now - e.getValue().windowStartMs >= LOCAL_WINDOW_MS);
-            if (localAuthCounters.size() >= LOCAL_MAX_ENTRIES) {
-                localAuthCounters.clear();
+            if (!localAuthCounters.containsKey(identity) && localAuthCounters.size() >= localMaxEntries) {
+                // Fail-closed for brand-new identities when map is full of active windows;
+                // never clear() active throttled counters.
+                return false;
             }
         }
         WindowCounter updated = localAuthCounters.compute(identity, (k, existing) -> {
@@ -287,6 +323,32 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
         IpRateLimitFilter(
                 StringRedisTemplate redis,
                 int limit,
+                int authRateLimit,
+                boolean failOpen,
+                int authFallbackLimit,
+                MeterRegistry meterRegistry,
+                GatewayMetricsConfig.RateLimitFailOpenMonitor failOpenMonitor) {
+            super(redis, limit, authRateLimit, failOpen, authFallbackLimit, LOCAL_MAX_ENTRIES,
+                    Clock.systemUTC(), meterRegistry, failOpenMonitor);
+        }
+
+        IpRateLimitFilter(
+                StringRedisTemplate redis,
+                int limit,
+                int authRateLimit,
+                boolean failOpen,
+                int authFallbackLimit,
+                int localMaxEntries,
+                Clock clock,
+                MeterRegistry meterRegistry,
+                GatewayMetricsConfig.RateLimitFailOpenMonitor failOpenMonitor) {
+            super(redis, limit, authRateLimit, failOpen, authFallbackLimit, localMaxEntries,
+                    clock, meterRegistry, failOpenMonitor);
+        }
+
+        IpRateLimitFilter(
+                StringRedisTemplate redis,
+                int limit,
                 boolean failOpen,
                 int authFallbackLimit,
                 Clock clock,
@@ -331,6 +393,18 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
         UserRateLimitFilter(
                 StringRedisTemplate redis,
                 int limit,
+                int authRateLimit,
+                boolean failOpen,
+                int authFallbackLimit,
+                MeterRegistry meterRegistry,
+                GatewayMetricsConfig.RateLimitFailOpenMonitor failOpenMonitor) {
+            super(redis, limit, authRateLimit, failOpen, authFallbackLimit, LOCAL_MAX_ENTRIES,
+                    Clock.systemUTC(), meterRegistry, failOpenMonitor);
+        }
+
+        UserRateLimitFilter(
+                StringRedisTemplate redis,
+                int limit,
                 boolean failOpen,
                 int authFallbackLimit,
                 MeterRegistry meterRegistry,
@@ -342,7 +416,8 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
         protected String identity(HttpServletRequest request) {
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
             return authentication != null && authentication.isAuthenticated()
-                    ? "user:" + digest(authentication.getName()) : null;
+                    ? "user:" + digest(authentication.getName())
+                    : null;
         }
 
         @Override

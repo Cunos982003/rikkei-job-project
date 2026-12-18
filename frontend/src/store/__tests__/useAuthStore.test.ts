@@ -92,4 +92,25 @@ describe("useAuthStore", () => {
     expect(localStorage.getItem("rikkei_user_id")).toBeNull();
     expect(queryClient.getQueryData(["user-data"])).toBeUndefined();
   });
+
+  it("refreshes access token and merges user flags without clearing session on password change", () => {
+    useAuthStore.getState().setSession("temp-token", {
+      id: "hr-99",
+      email: "hr99@rikkei.vn",
+      fullName: "New HR",
+      role: "HR",
+      mustChangePassword: true,
+    });
+
+    useAuthStore.getState().refreshTokenAndUser("upgraded-token", {
+      mustChangePassword: false,
+    });
+
+    const state = useAuthStore.getState();
+    expect(state.isAuthenticated).toBe(true);
+    expect(state.accessToken).toBe("upgraded-token");
+    expect(clientModule.getAccessToken()).toBe("upgraded-token");
+    expect(state.user?.id).toBe("hr-99");
+    expect(state.user?.mustChangePassword).toBe(false);
+  });
 });

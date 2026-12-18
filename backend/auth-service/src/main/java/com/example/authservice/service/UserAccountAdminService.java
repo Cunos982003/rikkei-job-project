@@ -13,6 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -37,6 +38,7 @@ import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.LoginHistoryRepository;
 import com.example.authservice.repository.UserRepository;
+import com.example.authservice.security.TokenRevocationService;
 
 @Service
 public class UserAccountAdminService {
@@ -54,11 +56,19 @@ public class UserAccountAdminService {
     private final AuditLogClient auditLogClient;
     private final String fromEmail;
     private final long jwtExpirationSeconds;
+    private final boolean simulateLocal;
+    private final boolean emailEnabled;
     private com.example.authservice.metrics.EmailMetrics emailMetrics;
+    private TokenRevocationService tokenRevocationService;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     public void setEmailMetrics(com.example.authservice.metrics.EmailMetrics emailMetrics) {
         this.emailMetrics = emailMetrics;
+    }
+
+    @Autowired(required = false)
+    public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     public UserAccountAdminService(
@@ -68,8 +78,24 @@ public class UserAccountAdminService {
             ObjectProvider<JavaMailSender> mailSenderProvider,
             ObjectProvider<StringRedisTemplate> redisProvider,
             AuditLogClient auditLogClient,
+            String fromEmail,
+            long jwtExpirationSeconds) {
+        this(userRepository, loginHistoryRepository, passwordEncoder, mailSenderProvider, redisProvider,
+                auditLogClient, fromEmail, jwtExpirationSeconds, false, true);
+    }
+
+    @Autowired
+    public UserAccountAdminService(
+            UserRepository userRepository,
+            LoginHistoryRepository loginHistoryRepository,
+            PasswordEncoder passwordEncoder,
+            ObjectProvider<JavaMailSender> mailSenderProvider,
+            ObjectProvider<StringRedisTemplate> redisProvider,
+            AuditLogClient auditLogClient,
             @Value("${app.mail.from:no-reply@rikkeijobs.local}") String fromEmail,
-            @Value("${app.jwt.expiration-seconds:28800}") long jwtExpirationSeconds) {
+            @Value("${app.jwt.expiration-seconds:28800}") long jwtExpirationSeconds,
+            @Value("${app.mail.simulate-local:true}") boolean simulateLocal,
+            @Value("${app.mail.enabled:true}") boolean emailEnabled) {
         this.userRepository = userRepository;
         this.loginHistoryRepository = loginHistoryRepository;
         this.passwordEncoder = passwordEncoder;
@@ -78,6 +104,8 @@ public class UserAccountAdminService {
         this.auditLogClient = auditLogClient;
         this.fromEmail = fromEmail;
         this.jwtExpirationSeconds = jwtExpirationSeconds;
+        this.simulateLocal = simulateLocal;
+        this.emailEnabled = emailEnabled;
     }
 
     @Transactional(readOnly = true)
@@ -182,14 +210,16 @@ public class UserAccountAdminService {
 
         User saved = userRepository.save(user);
 
-        boolean emailConfigured = mailSenderProvider.getIfAvailable() != null;
-        if (emailConfigured) {
-            CompletableFuture.runAsync(() -> sendAccountEmail(
+        boolean emailDispatched = shouldDispatchEmail();
+        if (emailDispatched) {
+            CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> sendAccountEmail(
                     email,
                     saved.getFullName(),
                     saved.getRole().name(),
                     tempPassword,
-                    false));
+                    false)));
+        } else {
+            recordSkippedAccountEmail(email);
         }
 
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -197,7 +227,7 @@ public class UserAccountAdminService {
         detail.put("metadata", Map.of("email", saved.getEmail()));
         auditLogClient.recordAdminAction(actorId, "USER_CREATED", "USER_ACCOUNT", saved.getId(), detail);
 
-        return toResponse(saved, tempPassword, emailConfigured);
+        return toResponse(saved, tempPassword, emailDispatched);
     }
 
     @Transactional
@@ -269,14 +299,16 @@ public class UserAccountAdminService {
 
         markRevokedBeforeNowInRedis(saved.getId());
 
-        boolean emailConfigured = mailSenderProvider.getIfAvailable() != null;
-        if (emailConfigured) {
-            CompletableFuture.runAsync(() -> sendAccountEmail(
+        boolean emailDispatched = shouldDispatchEmail();
+        if (emailDispatched) {
+            CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> sendAccountEmail(
                     saved.getEmail(),
                     saved.getFullName(),
                     saved.getRole().name(),
                     tempPassword,
-                    true));
+                    true)));
+        } else {
+            recordSkippedAccountEmail(saved.getEmail());
         }
 
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -284,7 +316,7 @@ public class UserAccountAdminService {
         detail.put("metadata", Map.of("mustChangePassword", true));
         auditLogClient.recordAdminAction(actorId, "USER_PASSWORD_RESET", "USER_ACCOUNT", saved.getId(), detail);
 
-        return toResponse(saved, tempPassword, emailConfigured);
+        return toResponse(saved, tempPassword, emailDispatched);
     }
 
     @Transactional
@@ -321,6 +353,10 @@ public class UserAccountAdminService {
     }
 
     private void markUserRevokedInRedis(UUID userId) {
+        if (tokenRevocationService != null) {
+            tokenRevocationService.markUserRevoked(userId);
+            return;
+        }
         StringRedisTemplate redis = redisProvider.getIfAvailable();
         if (redis == null) return;
         try {
@@ -334,6 +370,10 @@ public class UserAccountAdminService {
     }
 
     private void clearUserRevokedInRedis(UUID userId) {
+        if (tokenRevocationService != null) {
+            tokenRevocationService.clearUserRevoked(userId);
+            return;
+        }
         StringRedisTemplate redis = redisProvider.getIfAvailable();
         if (redis == null) return;
         try {
@@ -344,6 +384,10 @@ public class UserAccountAdminService {
     }
 
     private void markRevokedBeforeNowInRedis(UUID userId) {
+        if (tokenRevocationService != null) {
+            tokenRevocationService.markRevokedBeforeNow(userId);
+            return;
+        }
         StringRedisTemplate redis = redisProvider.getIfAvailable();
         if (redis == null) return;
         try {
@@ -353,6 +397,20 @@ public class UserAccountAdminService {
                     Duration.ofSeconds(Math.max(60, jwtExpirationSeconds)));
         } catch (Exception ex) {
             log.warn("Could not write revoked-before key to Redis for userId={}: {}", userId, ex.getMessage());
+        }
+    }
+
+    private boolean shouldDispatchEmail() {
+        return emailEnabled && !simulateLocal && mailSenderProvider.getIfAvailable() != null;
+    }
+
+    private void recordSkippedAccountEmail(String toEmail) {
+        if (emailMetrics != null) {
+            emailMetrics.recordSkipped(com.example.authservice.metrics.EmailMetrics.EmailTemplate.ADMIN_ACCOUNT);
+        }
+        if (simulateLocal || !emailEnabled) {
+            log.info("[DEV MOCK] Bypassing SMTP admin account email to {} (simulate-local={}, email-enabled={}).",
+                    com.example.authservice.metrics.EmailMetrics.maskEmail(toEmail), simulateLocal, emailEnabled);
         }
     }
 

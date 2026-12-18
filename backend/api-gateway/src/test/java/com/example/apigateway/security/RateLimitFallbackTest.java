@@ -85,6 +85,10 @@ class RateLimitFallbackTest {
         assertThat(RateLimitFilter.isSensitiveAuthRequest(new MockHttpServletRequest("POST", "/api/v1/auth/login"))).isTrue();
         assertThat(RateLimitFilter.isSensitiveAuthRequest(new MockHttpServletRequest("POST", "/api/v1/auth/hr/login"))).isTrue();
         assertThat(RateLimitFilter.isSensitiveAuthRequest(new MockHttpServletRequest("POST", "/api/v1/auth/sso"))).isTrue();
+        assertThat(RateLimitFilter.isSensitiveAuthRequest(new MockHttpServletRequest("POST", "/api/v1/auth/change-password"))).isTrue();
+        assertThat(RateLimitFilter.isSensitiveAuthRequest(new MockHttpServletRequest("POST", "/api/v1/auth/first-time-password"))).isTrue();
+        assertThat(RateLimitFilter.isSensitiveAuthRequest(new MockHttpServletRequest("GET", "/api/v1/evaluate/token-abc"))).isTrue();
+        assertThat(RateLimitFilter.isSensitiveAuthRequest(new MockHttpServletRequest("POST", "/api/v1/interviews/confirmation"))).isTrue();
         assertThat(RateLimitFilter.isSensitiveAuthRequest(new MockHttpServletRequest("POST", "/auth/login"))).isTrue();
         assertThat(RateLimitFilter.isSensitiveAuthRequest(new MockHttpServletRequest("POST", "/api/services/auth/api/v1/auth/login"))).isTrue();
         assertThat(RateLimitFilter.isSensitiveAuthRequest(new MockHttpServletRequest("POST", "/api/services/job/api/v1/auth/login"))).isTrue();
@@ -106,5 +110,44 @@ class RateLimitFallbackTest {
         filter.doFilter(req, res, new MockFilterChain());
 
         assertThat(res.getStatus()).isEqualTo(503);
+    }
+
+    @Test
+    void doesNotClearBlockedCountersWhenLocalAuthMapReachesCapacity() throws Exception {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString()))
+                .thenThrow(new RedisConnectionFailureException("Redis down"));
+
+        Clock fixedClock = Clock.fixed(Instant.ofEpochMilli(1_700_000_000_000L), ZoneOffset.UTC);
+        RateLimitFilter.IpRateLimitFilter filter = new RateLimitFilter.IpRateLimitFilter(
+                redis, 60, 20, true, 1, 2, fixedClock, null, null);
+
+        // Attacker IP consumes its 1 allowed attempt and gets blocked
+        MockHttpServletRequest r1 = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        r1.setRemoteAddr("198.51.100.1");
+        MockHttpServletResponse res1 = new MockHttpServletResponse();
+        filter.doFilter(r1, res1, new MockFilterChain());
+        assertThat(res1.getStatus()).isEqualTo(200);
+
+        // 2nd distinct IP fills map capacity (maxEntries=2)
+        MockHttpServletRequest r2 = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        r2.setRemoteAddr("198.51.100.2");
+        MockHttpServletResponse res2 = new MockHttpServletResponse();
+        filter.doFilter(r2, res2, new MockFilterChain());
+        assertThat(res2.getStatus()).isEqualTo(200);
+
+        // 3rd brand-new IP when map is full must be rejected fail-closed (429), NOT trigger clear()
+        MockHttpServletRequest r3 = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        r3.setRemoteAddr("198.51.100.3");
+        MockHttpServletResponse res3 = new MockHttpServletResponse();
+        filter.doFilter(r3, res3, new MockFilterChain());
+        assertThat(res3.getStatus()).isEqualTo(429);
+
+        // Original attacker IP MUST remain throttled (429) — proving map was not cleared
+        MockHttpServletRequest r1Again = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        r1Again.setRemoteAddr("198.51.100.1");
+        MockHttpServletResponse res1Again = new MockHttpServletResponse();
+        filter.doFilter(r1Again, res1Again, new MockFilterChain());
+        assertThat(res1Again.getStatus()).isEqualTo(429);
     }
 }
