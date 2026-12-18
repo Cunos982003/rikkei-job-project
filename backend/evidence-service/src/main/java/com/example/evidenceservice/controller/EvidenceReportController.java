@@ -33,7 +33,7 @@ public class EvidenceReportController {
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
             @Valid @RequestBody CreateEvidenceReportRequest request
     ) {
-        if (userId == null && (userRole == null || userRole.isBlank())) {
+        if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
         }
@@ -79,6 +79,10 @@ public class EvidenceReportController {
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
             @Valid @RequestBody ResolveReportRequest request
     ) {
+        if (adminId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
+        }
         ResponseEntity<ApiResponse<EvidenceReport>> authError = requireRoles(userRole, "ADMIN");
         if (authError != null) return authError;
         return ResponseEntity.ok(ApiResponse.success(
@@ -93,6 +97,10 @@ public class EvidenceReportController {
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
             @Valid @RequestBody ResolveReportRequest request
     ) {
+        if (adminId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
+        }
         ResponseEntity<ApiResponse<EvidenceReport>> authError = requireRoles(userRole, "ADMIN");
         if (authError != null) return authError;
         return ResponseEntity.ok(ApiResponse.success(
@@ -119,6 +127,10 @@ public class EvidenceReportController {
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
             @Valid @RequestBody ForwardToMentorRequest request
     ) {
+        if (adminId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
+        }
         ResponseEntity<ApiResponse<EvidenceReport>> authError = requireRoles(userRole, "ADMIN");
         if (authError != null) return authError;
         return ResponseEntity.ok(ApiResponse.success(
@@ -187,7 +199,7 @@ public class EvidenceReportController {
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
             @Valid @RequestBody CreateViolationReportRequest request
     ) {
-        if (userId == null && (userRole == null || userRole.isBlank())) {
+        if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
         }
@@ -218,6 +230,10 @@ public class EvidenceReportController {
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
             @Valid @RequestBody ResolveReportRequest request
     ) {
+        if (adminId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
+        }
         ResponseEntity<ApiResponse<ViolationReport>> authError = requireRoles(userRole, "ADMIN");
         if (authError != null) return authError;
         return ResponseEntity.ok(ApiResponse.success(
@@ -232,6 +248,10 @@ public class EvidenceReportController {
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
             @Valid @RequestBody ResolveReportRequest request
     ) {
+        if (adminId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản"));
+        }
         ResponseEntity<ApiResponse<ViolationReport>> authError = requireRoles(userRole, "ADMIN");
         if (authError != null) return authError;
         return ResponseEntity.ok(ApiResponse.success(

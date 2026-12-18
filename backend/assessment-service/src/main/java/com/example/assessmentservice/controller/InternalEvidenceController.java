@@ -54,9 +54,8 @@ public class InternalEvidenceController {
     @PostMapping("/lms-evidence")
     public ResponseEntity<ApiResponse<Map<String, Object>>> addLmsEvidence(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole,
             @RequestBody LmsEvidenceRequest request) {
-        if (!isAuthorizedInternalCall(serviceToken, userRole)) {
+        if (!isAuthorizedInternalCall(serviceToken)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
         }
@@ -103,7 +102,7 @@ public class InternalEvidenceController {
         return ResponseEntity.ok(ApiResponse.success("Đã cập nhật bằng chứng LMS và tính toán lại điểm kỹ năng", data));
     }
 
-    private boolean isAuthorizedInternalCall(String providedToken, String userRole) {
+    private boolean isAuthorizedInternalCall(String providedToken) {
         if (internalServiceToken != null && !internalServiceToken.isBlank()
                 && providedToken != null && !providedToken.isBlank()
                 && MessageDigest.isEqual(
@@ -111,10 +110,8 @@ public class InternalEvidenceController {
                         internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
             return true;
         }
-        if (userRole != null && !userRole.isBlank()) {
-            String normalized = userRole.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "");
-            return "ADMIN".equals(normalized) || "STAFF".equals(normalized);
-        }
-        return internalServiceToken == null || internalServiceToken.isBlank();
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_INTERNAL_SERVICE".equals(a.getAuthority()));
     }
 }

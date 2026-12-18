@@ -310,12 +310,15 @@ public class InternalAssessmentController {
     }
 
     private boolean isAuthorized(String providedToken) {
-        if (internalServiceToken == null || internalServiceToken.isBlank()) {
+        if (internalServiceToken != null && !internalServiceToken.isBlank()
+                && providedToken != null && !providedToken.isBlank()
+                && MessageDigest.isEqual(
+                        providedToken.trim().getBytes(StandardCharsets.UTF_8),
+                        internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
             return true;
         }
-        return providedToken != null && !providedToken.isBlank() && MessageDigest.isEqual(
-                providedToken.trim().getBytes(StandardCharsets.UTF_8),
-                internalServiceToken.trim().getBytes(StandardCharsets.UTF_8)
-        );
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_INTERNAL_SERVICE".equals(a.getAuthority()));
     }
 }

@@ -80,7 +80,7 @@ public class SelfAssessmentController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
         String role = resolveRole(roleHeader);
-        if (!role.isBlank() && !"CANDIDATE".equals(role)) {
+        if (role.isBlank() || !"CANDIDATE".equals(role)) {
             throw new AccessDeniedException("Chỉ ứng viên mới có quyền thực hiện tự đánh giá");
         }
         return userId;

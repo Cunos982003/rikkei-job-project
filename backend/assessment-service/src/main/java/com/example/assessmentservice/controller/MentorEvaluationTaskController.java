@@ -91,10 +91,15 @@ public class MentorEvaluationTaskController {
     public ResponseEntity<ApiResponse<CandidateEvaluationSummaryDto>> getCandidateSummary(
             @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
             @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String emailHeader,
             @PathVariable UUID userId,
             @RequestParam(required = false) String batchId) {
         UUID mentorId = resolveUserId(userIdHeader);
         requireMentorRole(mentorId, roleHeader);
+        if (mentorJdEvaluationService != null) {
+            mentorJdEvaluationService.enforceMentorAssignmentAccess(
+                    mentorId, resolveMentorEmail(emailHeader), resolveRole(roleHeader), userId);
+        }
         CandidateEvaluationSummaryDto summary = mentorTaskService.getCandidateSummary(userId, batchId);
         return ResponseEntity.ok(ApiResponse.success("Lấy tóm tắt ứng viên thành công", summary));
     }
@@ -200,7 +205,7 @@ public class MentorEvaluationTaskController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
         String role = resolveRole(roleHeader);
-        if (!role.isBlank() && !"MENTOR".equals(role) && !"STAFF".equals(role) && !"ADMIN".equals(role)) {
+        if (role.isBlank() || (!"MENTOR".equals(role) && !"STAFF".equals(role) && !"ADMIN".equals(role))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ Mentor/Staff/Admin mới có quyền truy cập");
         }
     }

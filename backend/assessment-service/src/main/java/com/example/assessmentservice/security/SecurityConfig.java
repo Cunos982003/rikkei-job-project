@@ -50,7 +50,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/skills/**", "/api/v1/skill-catalog/**").permitAll()
                         .requestMatchers("/api/v1/profiles/public/**").permitAll()
-                        .requestMatchers("/api/v1/assessment/internal/**", "/api/v1/profiles/internal/**").permitAll()
+                        .requestMatchers("/api/v1/assessment/internal/**", "/api/v1/profiles/internal/**").hasRole("INTERNAL_SERVICE")
                         .requestMatchers("/api/v1/staff/**", "/api/v1/admin/**").hasAnyRole("STAFF", "ADMIN")
                         .anyRequest().authenticated()
                 )

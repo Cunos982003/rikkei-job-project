@@ -5,9 +5,12 @@ import com.example.evidenceservice.service.NotificationClient;
 import com.example.evidenceservice.service.ProfileServiceClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -16,6 +19,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -28,6 +33,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -40,6 +46,9 @@ class EvidenceReportControllerTest {
 
     @Autowired
     private WebApplicationContext webApplicationContext;
+
+    @Value("${app.jwt.secret}")
+    private String jwtSecret;
 
     @MockitoBean
     private ProfileServiceClient profileServiceClient;
@@ -54,7 +63,47 @@ class EvidenceReportControllerTest {
 
     @BeforeEach
     void setUp() {
-        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .apply(springSecurity())
+                .build();
+    }
+
+    private String bearerToken(UUID userId, String role) {
+        return "Bearer " + Jwts.builder()
+                .subject(userId.toString())
+                .claim("role", role.startsWith("ROLE_") ? role : "ROLE_" + role)
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 3600_000L))
+                .signWith(Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+    }
+
+    @Test
+    void unauthenticatedOrSpoofedHeader_isRejected() throws Exception {
+        UUID victimId = UUID.randomUUID();
+
+        // Raw X-User-Role: ADMIN without JWT must return 401
+        mockMvc.perform(get("/reports")
+                        .header("X-User-Id", victimId.toString())
+                        .header("X-User-Role", "ADMIN"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false));
+
+        // Candidate JWT attempting to spoof X-User-Role: ADMIN must return 403
+        mockMvc.perform(get("/reports")
+                        .header("Authorization", bearerToken(victimId, "CANDIDATE"))
+                        .header("X-User-Role", "ADMIN"))
+                .andExpect(status().isForbidden());
+
+        // Invalid JWT signature must return 401
+        String forged = "Bearer " + Jwts.builder()
+                .subject(victimId.toString())
+                .claim("role", "ROLE_ADMIN")
+                .signWith(Keys.hmacShaKeyFor("wrong-secret-key-must-be-at-least-32-bytes-long!".getBytes(StandardCharsets.UTF_8)))
+                .compact();
+        mockMvc.perform(get("/reports")
+                        .header("Authorization", forged))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -64,8 +113,7 @@ class EvidenceReportControllerTest {
         UUID adminId = UUID.randomUUID();
 
         MvcResult createResult = mockMvc.perform(post("/reports")
-                        .header("X-User-Id", candidateId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "evidenceId", evidenceId.toString(),
@@ -81,19 +129,18 @@ class EvidenceReportControllerTest {
 
         // Candidate cannot list admin reports
         mockMvc.perform(get("/reports")
-                        .header("X-User-Role", "CANDIDATE"))
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE")))
                 .andExpect(status().isForbidden());
 
         // Admin lists and resolves
         mockMvc.perform(get("/reports")
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", bearerToken(adminId, "ADMIN"))
                         .param("status", "OPEN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].id").value(reportId));
 
         mockMvc.perform(post("/reports/{id}/resolve", reportId)
-                        .header("X-User-Id", adminId.toString())
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", bearerToken(adminId, "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Đã đối chiếu lại chứng chỉ gốc"))))
                 .andExpect(status().isOk())
@@ -107,8 +154,7 @@ class EvidenceReportControllerTest {
         UUID adminId = UUID.randomUUID();
 
         MvcResult createResult = mockMvc.perform(post("/violations")
-                        .header("X-User-Id", reporterId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", bearerToken(reporterId, "CANDIDATE"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "targetType", "JOB_POSTING",
@@ -125,8 +171,7 @@ class EvidenceReportControllerTest {
                 .path("data").path("id").asText();
 
         mockMvc.perform(post("/violations/{id}/dismiss", violationId)
-                        .header("X-User-Id", adminId.toString())
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", bearerToken(adminId, "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Đã kiểm tra, thông tin khớp với JD đã duyệt"))))
                 .andExpect(status().isOk())
@@ -139,8 +184,7 @@ class EvidenceReportControllerTest {
         UUID internshipId = UUID.randomUUID();
 
         mockMvc.perform(post("/reports")
-                        .header("X-User-Id", candidateId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "evidenceId", internshipId.toString(),
@@ -163,8 +207,7 @@ class EvidenceReportControllerTest {
         ));
 
         MvcResult createResult = mockMvc.perform(post("/reports")
-                        .header("X-User-Id", candidateId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "evidenceId", evidenceId.toString(),
@@ -179,8 +222,7 @@ class EvidenceReportControllerTest {
                 .path("data").path("id").asText();
 
         mockMvc.perform(post("/reports/{id}/forward-mentor", reportId)
-                        .header("X-User-Id", adminId.toString())
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", bearerToken(adminId, "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "mentorId", mentorId.toString(),
@@ -191,14 +233,12 @@ class EvidenceReportControllerTest {
                 .andExpect(jsonPath("$.data.assignedMentorId").value(mentorId.toString()));
 
         mockMvc.perform(get("/reports/mentor")
-                        .header("X-User-Id", mentorId.toString())
-                        .header("X-User-Role", "MENTOR"))
+                        .header("Authorization", bearerToken(mentorId, "MENTOR")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].id").value(reportId));
 
         mockMvc.perform(post("/reports/{id}/mentor-resolve", reportId)
-                        .header("X-User-Id", mentorId.toString())
-                        .header("X-User-Role", "MENTOR")
+                        .header("Authorization", bearerToken(mentorId, "MENTOR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "reason", "Đã kiểm tra và cập nhật điểm mới",
@@ -231,8 +271,7 @@ class EvidenceReportControllerTest {
         ));
 
         MvcResult createResult = mockMvc.perform(post("/reports")
-                        .header("X-User-Id", candidateId.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "evidenceId", evidenceId.toString(),
@@ -247,8 +286,7 @@ class EvidenceReportControllerTest {
                 .path("data").path("id").asText();
 
         mockMvc.perform(post("/reports/{id}/forward-mentor", reportId)
-                        .header("X-User-Id", adminId.toString())
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", bearerToken(adminId, "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "adminNote", "Tự động chuyển lại cho Mentor đã chấm"

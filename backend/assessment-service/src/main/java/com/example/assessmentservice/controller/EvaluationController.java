@@ -78,10 +78,11 @@ public class EvaluationController {
     public ResponseEntity<ApiResponse<EvaluationDetailResponse>> createEvaluation(
             @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
             @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String emailHeader,
             @Valid @RequestBody CreateEvaluationRequest request) {
         UUID mentorId = resolveUserId(userIdHeader);
-        requireMentorOrStaff(mentorId, roleHeader);
-        EvaluationDetailResponse created = mentorEvaluationService.createEvaluation(mentorId, request);
+        String role = requireMentorOrStaff(mentorId, roleHeader);
+        EvaluationDetailResponse created = mentorEvaluationService.createEvaluation(mentorId, emailHeader, role, request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created("Tạo phiếu đánh giá nháp thành công", created));
     }
@@ -146,14 +147,15 @@ public class EvaluationController {
         return null;
     }
 
-    private void requireMentorOrStaff(UUID userId, String roleHeader) {
+    private String requireMentorOrStaff(UUID userId, String roleHeader) {
         if (userId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
         String role = resolveRole(roleHeader);
-        if (!role.isBlank() && !"MENTOR".equals(role) && !"STAFF".equals(role) && !"ADMIN".equals(role)) {
+        if (role.isBlank() || (!"MENTOR".equals(role) && !"STAFF".equals(role) && !"ADMIN".equals(role))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ Mentor/Staff/Admin mới có quyền thực hiện đánh giá");
         }
+        return role;
     }
 
     private String resolveRole(String roleHeader) {
