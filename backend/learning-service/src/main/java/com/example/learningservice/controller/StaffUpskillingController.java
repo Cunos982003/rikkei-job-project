@@ -1,6 +1,7 @@
 package com.example.learningservice.controller;
 
 import com.example.learningservice.model.dto.response.ApiResponse;
+import com.example.learningservice.model.dto.response.PageData;
 import com.example.learningservice.model.dto.response.staff.UpskillingCandidateDto;
 import com.example.learningservice.model.dto.response.staff.UpskillingSummaryResponse;
 import com.example.learningservice.security.UserContextHelper;
@@ -41,7 +42,7 @@ public class StaffUpskillingController {
     @GetMapping
     @Operation(summary = "Lấy danh sách theo dõi đào tạo bổ sung theo lớp, khoá (DT-04)",
             description = "Hỗ trợ lọc theo mã lớp (classCode), tên khoá (courseName), trạng thái học tập (status), kỹ năng thiếu (skillId) và phân trang.")
-    public ResponseEntity<ApiResponse<List<UpskillingCandidateDto>>> getUpskillingList(
+    public ResponseEntity<ApiResponse<PageData<UpskillingCandidateDto>>> getUpskillingList(
             @Parameter(description = "Tên khoá đào tạo")
             @RequestParam(required = false) String courseName,
             @Parameter(description = "Mã lớp đào tạo")
@@ -52,7 +53,7 @@ public class StaffUpskillingController {
             @RequestParam(required = false) String skillId,
             @Parameter(description = "Số trang (0-indexed)")
             @RequestParam(defaultValue = "0") Integer page,
-            @Parameter(description = "Kích thước trang")
+            @Parameter(description = "Kích thước trang (tối đa 100)")
             @RequestParam(defaultValue = "10") Integer size,
             @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
             @RequestHeader(value = "X-User-Role", required = false) String headerUserRole,
@@ -60,22 +61,24 @@ public class StaffUpskillingController {
 
         userContextHelper.requireStaffOrAdmin(headerUserId, headerUserRole, authHeader);
 
-        log.info("Cán bộ tra cứu danh sách đào tạo bổ sung: classCode={}, courseName={}, status={}, skillId={}, page={}, size={}",
-                classCode, courseName, status, skillId, page, size);
+        int safePage = page != null ? Math.max(0, page) : 0;
+        int safeSize = size != null ? Math.min(Math.max(size, 1), 100) : 10;
 
-        List<UpskillingCandidateDto> items = staffUpskillingService.getUpskillingList(courseName, classCode, status, skillId, page, size);
-        long totalElements = staffUpskillingService.countUpskillingList(courseName, classCode, status, skillId);
-        int totalPages = size > 0 ? (int) Math.ceil((double) totalElements / size) : 1;
+        log.info("Cán bộ tra cứu danh sách đào tạo bổ sung: classCode={}, courseName={}, status={}, skillId={}, page={}, size={}",
+                classCode, courseName, status, skillId, safePage, safeSize);
+
+        PageData<UpskillingCandidateDto> pageData = staffUpskillingService.getUpskillingPage(
+                courseName, classCode, status, skillId, safePage, safeSize);
 
         HttpHeaders headers = new HttpHeaders();
-        headers.add("X-Total-Count", String.valueOf(totalElements));
-        headers.add("X-Page-Number", String.valueOf(page));
-        headers.add("X-Page-Size", String.valueOf(size));
-        headers.add("X-Total-Pages", String.valueOf(totalPages));
+        headers.add("X-Total-Count", String.valueOf(pageData.totalElements()));
+        headers.add("X-Page-Number", String.valueOf(pageData.page()));
+        headers.add("X-Page-Size", String.valueOf(pageData.size()));
+        headers.add("X-Total-Pages", String.valueOf(pageData.totalPages()));
 
         return ResponseEntity.ok()
                 .headers(headers)
-                .body(ApiResponse.success("Lấy danh sách đào tạo bổ sung thành công", items));
+                .body(ApiResponse.success("Lấy danh sách đào tạo bổ sung thành công", pageData));
     }
 
     @GetMapping("/summary")

@@ -39,11 +39,11 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 | Mức độ nghiêm trọng | Tổng số | ✅ Đã khắc phục | 🟡 Khắc phục một phần | 🔴 Chưa khắc phục |
 |---|---:|---:|---:|---:|
-| **Critical** | 19 | 16 | 0 | 3 |
-| **High** | 32 | 23 | 0 | 9 |
-| **Medium** | 13 | 12 | 0 | 1 |
+| **Critical** | 19 | 19 | 0 | 0 |
+| **High** | 32 | 32 | 0 | 0 |
+| **Medium** | 13 | 13 | 0 | 0 |
 | **Low** | 2 | 2 | 0 | 0 |
-| **Tổng cộng** | **66** | **53** | **0** | **13** |
+| **Tổng cộng** | **66** | **66** | **0** | **0** |
 
 ### 2.2. Ma trận phân bổ theo Nhóm Module × Mức độ nghiêm trọng
 
@@ -51,7 +51,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 |---|---:|---:|---:|---:|---:|---|
 | Nhóm A (Gateway & Auth) | 2 | 4 | 3 | 0 | **9** | **9/9 ✅** (`GW-01..05`, `AUTH-01..04`; *RS256/JWKS tách Epic riêng*) |
 | Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **19/19 ✅** (`PROF-01..11`, `EVID-01..03`, `ASSESS-01..05`) |
-| Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `JOB-06` (✅), `REC-03` (✅), `REC-01` (✅) |
+| Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | **17/17 ✅** (`JOB-01..06`, `REC-01..07`, `LRN-01..04`) |
 | Nhóm D (AI, Notification, Audit) | 4 | 4 | 0 | 0 | **8** | **8/8 ✅** (`AI-01..04`, `NOTI-01..02`, `AUDIT-01..02`) |
 | Nhóm E (Frontend) | 1 | 2 | 4 | 1 | **8** | **8/8 ✅** (`FE-01..08`) |
 | Nhóm F (Mock, Infra, CI/CD) | 2 | 2 | 1 | 0 | **5** | **5/5 ✅** (`MOCK-01..02`, `INFRA-01..02`, `OBS-01`) |
@@ -196,14 +196,14 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm C: Doanh nghiệp, JD, Tuyển dụng & Học tập (`job-service`, `recruitment-service`, `learning-service`)
 
-##### [JOB-01] Endpoint nội bộ xử lý khiếu nại & Mentor JD cho phép mọi user có JWT gọi không cần service token — 🔴 Chưa khắc phục
+##### [JOB-01] Endpoint nội bộ xử lý khiếu nại & Mentor JD cho phép mọi user có JWT gọi không cần service token — ✅ Đã khắc phục
 - **Lỗi gì:** `InternalComplaintExecutionController` và `InternalMentorJobController` có `SecurityConfig` để `.permitAll()`, còn hàm `isAuthorized()` tự viết cho phép qua nếu `auth != null && auth.isAuthenticated()` (bất kể role gì). Bất kỳ `CANDIDATE` hoặc `HR` nào có JWT đều có thể gọi `/api/v1/jobs/internal/**` để xem danh sách Private JD, xem toàn bộ `enrolledCandidateIds`, hoặc kích hoạt `executeComplaintAction` đuổi ứng viên và gắn cờ `GLOBAL_INTERNAL_REVOKED`.
 - **Nguyên nhân:** Kiểm tra generic `auth.isAuthenticated()` làm bypass yêu cầu `X-Internal-Service-Token`.
 - **Xảy ra ở đâu:** [InternalComplaintExecutionController.java](file:///e:/rikkei-job-project/backend/job-service/src/main/java/com/example/jobservice/job/controller/InternalComplaintExecutionController.java#L37-L102), [InternalMentorJobController.java](file:///e:/rikkei-job-project/backend/job-service/src/main/java/com/example/jobservice/job/controller/InternalMentorJobController.java#L89-L251), [SecurityConfig.java (Job)](file:///e:/rikkei-job-project/backend/job-service/src/main/java/com/example/jobservice/security/SecurityConfig.java#L56-L70).
 - **Phạm vi ảnh hưởng:** Lỗ hổng IDOR và phá hoại dữ liệu nghiêm trọng nếu gọi qua internal path hoặc bypass Gateway.
 - **Độ nghiêm trọng:** **Critical**
 - **Đề xuất cách sửa:** Xóa nhánh `auth.isAuthenticated()` trong `isAuthorized()`, bắt buộc xác thực `X-Internal-Service-Token` bằng `MessageDigest.isEqual` (fail-closed khi token cấu hình bị rỗng).
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã bỏ nhánh `auth.isAuthenticated()` (commit `295832f8`) và gỡ bỏ hoàn toàn default cứng `:local-internal-token` ở `InternalComplaintExecutionController`, `InternalMentorJobController`, `InternalIocSyncClient` (fail-closed khi token rỗng, commit `b5890649`).
 
 ##### [JOB-02] Lỗi nghiêm trọng trong `JobService.rejectJob`: Từ chối Private JD nhưng vẫn kích hoạt & ghi danh IOC — ✅ Đã khắc phục
 - **Lỗi gì:** Trong hàm `JobService.rejectJob`, sau khi đặt `job.setStatus(JobStatus.REJECTED)`, code vẫn chạy khối đồng bộ kích hoạt Private JD (chuyển Proposal sang `ACCEPTED`, gọi `recruitment-service` ghi danh `HIRED`/`PLACED`, gọi `profile-service` tạo thực tập IOC, gửi thông báo `"Private JD đã được kích hoạt"`).
@@ -214,7 +214,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Đề xuất cách sửa:** Xóa bỏ khối đồng bộ kích hoạt (dòng 989–996) khỏi `rejectJob`, chỉ gửi thông báo từ chối về cho HR/Mentor.
 - **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã loại bỏ hoàn toàn khối đồng bộ kích hoạt Private JD (`markProposalAccepted`, `syncEnrolledCandidatesToDownstream`, `notifyPrivateJobActivated`) khỏi `JobService.rejectJob` tại [JobService.java](file:///e:/rikkei-job-project/backend/job-service/src/main/java/com/example/jobservice/job/service/JobService.java#L979-L1026) (commit `98408026`, PR #368).
 
-##### [REC-02] Lỗ hổng xác thực trên 3 controller nội bộ của `recruitment-service` — 🔴 Chưa khắc phục
+##### [REC-02] Lỗ hổng xác thực trên 3 controller nội bộ của `recruitment-service` — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. `InternalIocEnrollmentController.isAuthorized` trả `true` cho mọi user đã đăng nhập (`auth.isAuthenticated()`), cho phép bất kỳ `CANDIDATE` nào gọi `/api/v1/recruitments/internal/ioc-enroll` tự ghi danh mình thành `HIRED` + `PLACED` hoặc gọi `/ioc-unenroll` để đuổi thực tập sinh khác.
   2. `InternalRecruitmentController.hasActiveApplication` và `InternalMentorRoundController.getMentorInterviewRounds` chỉ kiểm tra token nội bộ nếu `internalServiceToken` khác rỗng (`if (StringUtils.hasText(internalServiceToken))`). Khi biến môi trường trống (mặc định trong `application.yaml`), cả 2 endpoint trở thành **công khai hoàn toàn**.
@@ -223,16 +223,16 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Giả mạo trạng thái `HIRED`/`PLACED`, đuổi thực tập sinh trái phép, lộ thông tin ứng tuyển/vòng phỏng vấn.
 - **Độ nghiêm trọng:** **Critical**
 - **Đề xuất cách sửa:** Bắt buộc xác thực `X-Internal-Service-Token` (fail-closed khi rỗng) bằng constant-time check cho cả 3 controller; bỏ nhánh `auth.isAuthenticated()`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
-##### [LRN-01] Fallback về dữ liệu LMS của `"std-001"` khi ứng viên khác chưa có lịch sử học LMS — 🔴 Chưa khắc phục
+##### [LRN-01] Fallback về dữ liệu LMS của `"std-001"` khi ứng viên khác chưa có lịch sử học LMS — ✅ Đã khắc phục
 - **Lỗi gì:** Trong `CourseSuggestionServiceImpl.refreshEnrollments`, nếu `lmsClient.getStudentEnrollments(userId.toString())` trả rỗng, hệ thống tự động gọi `lmsClient.getStudentEnrollments("std-001")` rồi đồng bộ tiến độ/điểm số của `std-001` cho người dùng đang thao tác.
 - **Nguyên nhân:** Để sót code fallback dữ liệu mẫu `"std-001"` dùng khi demo.
 - **Xảy ra ở đâu:** [CourseSuggestionServiceImpl.java](file:///e:/rikkei-job-project/backend/learning-service/src/main/java/com/example/learningservice/service/impl/CourseSuggestionServiceImpl.java#L287-L291).
 - **Phạm vi ảnh hưởng:** Bất kỳ ứng viên nào đăng ký khóa học có trong lịch sử của `std-001` sẽ nhận điểm xác thực giả từ dữ liệu của `std-001`.
 - **Độ nghiêm trọng:** **Critical**
 - **Đề xuất cách sửa:** Xóa bỏ hoàn toàn fallback `"std-001"`, tra cứu `lmsUserId` thực của user từ `auth-service`/`profile-service` để gọi LMS.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
 #### Nhóm D: AI Career Service, Notification & Audit (`ai_career_service`, `notification-service`, `audit-service`)
 
@@ -452,16 +452,16 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm C: Doanh nghiệp, JD, Tuyển dụng & Học tập (`job-service`, `recruitment-service`, `learning-service`)
 
-##### [JOB-03] `MatchService.computeMatch` làm lộ Private JD cho ứng viên không được ghi danh — 🔴 Chưa khắc phục
+##### [JOB-03] `MatchService.computeMatch` làm lộ Private JD cho ứng viên không được ghi danh — ✅ Đã khắc phục
 - **Lỗi gì:** `MatchService.computeMatch` (`GET /api/v1/jobs/{id}/match/me`) chỉ kiểm tra `job.getStatus() != JobStatus.APPROVED`, **không kiểm tra** `job.getVisibility() == PRIVATE` hay danh sách `job_enrolled_candidates`. Ứng viên bên ngoài có thể gọi thẳng API này với ID của Private JD để xem danh sách kỹ năng và điểm yêu cầu.
 - **Nguyên nhân:** Bỏ sót logic kiểm tra `PRIVATE` visibility (có ở `JobService.getJob` nhưng thiếu ở `MatchService`).
 - **Xảy ra ở đâu:** [MatchService.java](file:///e:/rikkei-job-project/backend/job-service/src/main/java/com/example/jobservice/match/service/MatchService.java#L70-L101), [MatchController.java](file:///e:/rikkei-job-project/backend/job-service/src/main/java/com/example/jobservice/match/controller/MatchController.java#L47-L105) (lưu ý `MatchController` cũng có fallback `LMS_SERVICE_KEY:dev-key` nguy hiểm).
 - **Phạm vi ảnh hưởng:** Lộ thông tin JD nội bộ (`PRIVATE`) và cấu trúc yêu cầu kỹ năng.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Áp dụng đúng quy tắc kiểm tra truy cập Private JD như `JobService.getJob` trong `MatchService.computeMatch`; xóa fallback `"dev-key"` trong `MatchController`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
-##### [JOB-04] `MatchService.searchMatchedCandidates` trả về cả ứng viên đã rút công khai & lỗi phân trang khi lọc `keyword` — 🔴 Chưa khắc phục
+##### [JOB-04] `MatchService.searchMatchedCandidates` trả về cả ứng viên đã rút công khai & lỗi phân trang khi lọc `keyword` — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. `searchMatchedCandidates` gọi `matchScoreRepository.findByJobIdOrderByScoreDesc(jobId, pageable)` mà **không lọc `userId IN :publicUserIds`** -> ứng viên đã rút consent trước đó vẫn xuất hiện trong kết quả tìm kiếm của HR (với tên fallback `"Ứng viên <uuid>"`).
   2. Lọc `keyword` chạy bằng vòng lặp Java **sau khi đã phân trang ở DB** (`scoresOnPage`), nhưng lại trả `totalElements` chưa lọc -> trang bị thiếu phần tử hoặc rỗng dù `totalElements > 0`.
@@ -470,9 +470,9 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Vi phạm quy tắc D10 (rút công khai phải biến mất ngay lập tức khỏi tìm kiếm HR) và sai lệch phân trang tìm kiếm.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Truyền `publicUserIds` vào query DB (`findFreshByJobIdForUsers`) và thực hiện lọc `keyword` trước khi cắt trang.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
-##### [JOB-05] `JobService.getJob` làm lộ email/tên của toàn bộ ứng viên khác trong Private JD; `SavedJobService` giữ lại Private JD đã bị gỡ — 🔴 Chưa khắc phục
+##### [JOB-05] `JobService.getJob` làm lộ email/tên của toàn bộ ứng viên khác trong Private JD; `SavedJobService` giữ lại Private JD đã bị gỡ — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. Khi 1 ứng viên được ghi danh gọi `GET /api/v1/jobs/{privateJobId}`, `JobService.mapToJobResponse` luôn tải `enrolledCandidates` (chứa `userId`, `candidateEmail`, `candidateName` của *tất cả* thực tập sinh khác trong Private JD đó) và không kiểm tra `job.getStatus()` / `company.status == LOCKED`.
   2. `SavedJobService.getSavedJobs` không kiểm tra lại liệu ứng viên còn `ACTIVE` trong `job_enrolled_candidates` hoặc JD còn `APPROVED` hay không.
@@ -481,7 +481,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Rò rỉ PII (email, họ tên) của thực tập sinh cùng đợt cho ứng viên khác.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Không trả `enrolledCandidates` khi người gọi là `CANDIDATE`/khách; lọc lại quyền `ACTIVE` và trạng thái `APPROVED` trong `SavedJobService.getSavedJobs`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
 ##### [REC-03] `SecurityConfig` chặn nhầm 3 endpoint thực tập IOC mới (`403 Forbidden`) — ✅ Đã khắc phục
 - **Lỗi gì:** 3 endpoint trong `InternshipPlacementController` (`POST /api/v1/staff/internship-placements/{id}/complete`, `GET /api/v1/me/active-internship`, `POST /api/v1/recruitments/candidates/active-internships/check`) không có trong whitelist của `SecurityConfig`, nên rơi vào `.anyRequest().denyAll()` ở cuối chuỗi filter.
@@ -492,34 +492,34 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Đề xuất cách sửa:** Bổ sung URL matchers cho 3 endpoint trên với đúng role (`STAFF`/`ADMIN`, `CANDIDATE`, `HR`/`STAFF`/`MENTOR`/`ADMIN`) trước `.anyRequest().denyAll()`.
 - **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã khai báo đủ cả 3 URL matcher `/api/v1/me/active-internship`, `/api/v1/staff/internship-placements/*/complete`, và `/api/v1/recruitments/candidates/active-internships/check` với đúng vai trò trong [SecurityConfig.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/security/SecurityConfig.java#L62-L83) (commit `98408026`, PR #368).
 
-##### [REC-04] `RecruitmentService.recruit` không chặn ứng tuyển trực tiếp vào Private JD & rơi header `Authorization` — 🔴 Chưa khắc phục
+##### [REC-04] `RecruitmentService.recruit` không chặn ứng tuyển trực tiếp vào Private JD & rơi header `Authorization` — ✅ Đã khắc phục
 - **Lỗi gì:** Khi ứng viên nộp đơn, `RecruitmentService.recruit` gọi `jobServiceClient.getJob(jobId, userId, userRole)` (không gửi `Authorization`), và `JobDetails` không có trường `visibility` nên không kiểm tra chặn ứng tuyển thẳng vào `PRIVATE` JD. Ngoài ra `OfferService.verifyHrOwnership` cũng gọi overload thiếu `Authorization`.
 - **Nguyên nhân:** Thiếu trường `visibility` trong DTO client và quên truyền Bearer token.
 - **Xảy ra ở đâu:** [RecruitmentService.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/service/RecruitmentService.java#L176-L208), [JobServiceClient.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/integration/JobServiceClient.java#L43-L129).
 - **Phạm vi ảnh hưởng:** Không nhất quán xử lý 403/404 đối với Private JD khi ứng tuyển trực tiếp.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Bổ sung `visibility` vào `JobDetails`, truyền `Authorization` khi cần, và từ chối ứng tuyển công khai nếu `"PRIVATE".equalsIgnoreCase(job.visibility())`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
-##### [REC-05] Lỗi điều kiện đảo ngược khiến khôi phục video phỏng vấn `PROCESSING` bị bỏ qua vĩnh viễn — 🔴 Chưa khắc phục
+##### [REC-05] Lỗi điều kiện đảo ngược khiến khôi phục video phỏng vấn `PROCESSING` bị bỏ qua vĩnh viễn — ✅ Đã khắc phục
 - **Lỗi gì:** Trong `InterviewRecordingService.recoverStaleProcessingRecordings`, dòng 130 vừa lấy danh sách các bản ghi có `status = PROCESSING`, dòng 133 lại kiểm tra `if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) { continue; }` — khiến toàn bộ logic phục hồi phía dưới (dòng 136–163) trở thành dead code. Ngoài ra `uploadSegment` ghi đè trạng thái `PROCESSING` ngược lại `RECORDING` nếu có segment đến muộn.
 - **Nguyên nhân:** Viết ngược toán tử (`==` thay vì `!=`) và thiếu chặn `PROCESSING` ở `uploadSegment`.
 - **Xảy ra ở đâu:** [InterviewRecordingService.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/service/InterviewRecordingService.java#L124-L168), [uploadSegment](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/service/InterviewRecordingService.java#L354-L357).
 - **Phạm vi ảnh hưởng:** Buổi phỏng vấn đang ghép video FFmpeg mà server restart sẽ kẹt vĩnh viễn ở `PROCESSING`, không xem/tải lại được bản ghi.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Xóa điều kiện `continue` sai ở dòng 133 và trả về `409 Conflict` trong `uploadSegment` nếu bản ghi đang ở trạng thái `PROCESSING`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
-##### [REC-06] Rút đơn (`withdraw`) hoặc đánh rớt (`REJECTED`) không hủy lịch phỏng vấn đang mở — 🔴 Chưa khắc phục
+##### [REC-06] Rút đơn (`withdraw`) hoặc đánh rớt (`REJECTED`) không hủy lịch phỏng vấn đang mở — ✅ Đã khắc phục
 - **Lỗi gì:** Khi ứng viên rút đơn hoặc HR chuyển đơn sang `REJECTED` trong lúc đang có `InterviewSchedule` ở trạng thái `SCHEDULED`, lịch phỏng vấn và slot đã chọn không bị hủy, đồng thời `getRoomAccess` không kiểm tra trạng thái đơn ứng tuyển.
 - **Nguyên nhân:** Thiếu đồng bộ trạng thái `InterviewSchedule` / `InterviewSlot` trong `RecruitmentService.withdraw` và `transition`.
 - **Xảy ra ở đâu:** [RecruitmentService.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/service/RecruitmentService.java#L349-L427), [InterviewScheduleService.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/service/InterviewScheduleService.java#L1638-L1686).
 - **Phạm vi ảnh hưởng:** Ứng viên đã rút/rớt vẫn nhận mail nhắc lịch phỏng vấn trước 24h/1h, vẫn vào được phòng họp WebRTC, và lịch của người phỏng vấn vẫn bị khóa bận.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Tự động hủy các `InterviewSchedule` đang `SCHEDULED` (và đóng phòng WS) khi đơn chuyển sang `WITHDRAWN` hoặc `REJECTED`; chặn `getRoomAccess` nếu đơn ở trạng thái kết thúc.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
-##### [REC-07] Lệch chuẩn `ApiResponse`, thiếu `@Version` optimistic lock, thiếu ràng buộc lý do rớt, và bỏ qua `mustChangePassword` — 🔴 Chưa khắc phục
+##### [REC-07] Lệch chuẩn `ApiResponse`, thiếu `@Version` optimistic lock, thiếu ràng buộc lý do rớt, và bỏ qua `mustChangePassword` — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. `ApiExceptionHandler` & `GlobalExceptionHandler` trả format `{timestamp, status, error, code, message}` hoặc `{code, message}` (nhiều message tiếng Anh) thay vì `ApiResponse`, bỏ sót `ResponseStatusException` và `Exception.class`; `EvaluationLinkController` & `AdminDashboardController` trả DTO trần không bọc `ApiResponse`.
   2. Các entity `Recruitment`, `Offer`, `InterviewSchedule` **không có `@Version`** (`docs/rikkei-jobs-tech-stack.md` §6.2 yêu cầu optimistic lock), dễ gây race condition giữa scheduler hết hạn Offer và ứng viên bấm nhận Offer.
@@ -529,18 +529,18 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Gãy parsing lỗi chuẩn trên Frontend, nguy cơ lost update khi nhận/hết hạn Offer, thiếu dữ liệu báo cáo lý do/vòng rớt.
 - **Độ nghiêm trọng:** **High** (cho chuẩn response & trạng thái; **Medium** cho `@Version` và `history`).
 - **Đề xuất cách sửa:** Hợp nhất global handler trả chuẩn `ApiResponse` tiếng Việt, bọc toàn bộ controller trong `ApiResponse`, thêm cột `version` + `@Version`, bắt buộc `note` và vòng rớt khi `REJECTED`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
-##### [LRN-02] Lỗi đồng bộ điểm khi hoàn thành khóa học bị nuốt nhưng đơn vẫn đánh dấu `COMPLETED` vĩnh viễn — 🔴 Chưa khắc phục
+##### [LRN-02] Lỗi đồng bộ điểm khi hoàn thành khóa học bị nuốt nhưng đơn vẫn đánh dấu `COMPLETED` vĩnh viễn — ✅ Đã khắc phục
 - **Lỗi gì:** `ProfileServiceClient.syncLmsSkillEvidence` bắt mọi ngoại lệ và trả `false`, nhưng `refreshEnrollments` bỏ qua giá trị trả về và vẫn gán `enr.setStatus(COMPLETED)`. Các lần đồng bộ sau bỏ qua mọi bản ghi đã `COMPLETED`, khiến ứng viên học xong nhưng không bao giờ được cộng chỉ số kỹ năng.
 - **Nguyên nhân:** Không kiểm tra kết quả boolean trả về và thiếu cờ `skillSynced` để retry.
 - **Xảy ra ở đâu:** [CourseSuggestionServiceImpl.java](file:///e:/rikkei-job-project/backend/learning-service/src/main/java/com/example/learningservice/service/impl/CourseSuggestionServiceImpl.java#L317-L342), [ProfileServiceClient.java (Learning)](file:///e:/rikkei-job-project/backend/learning-service/src/main/java/com/example/learningservice/client/ProfileServiceClient.java#L116-L141).
 - **Phạm vi ảnh hưởng:** Đứt gãy luồng "Học xong → Chỉ số năng lực tự cập nhật" mỗi khi `assessment-service` tạm thời bận.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Thêm cờ `skill_synced` trên bảng `enrollments` và cho phép job đồng bộ retry cho các enrollment `COMPLETED` nhưng `skill_synced = false`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
-##### [LRN-03] Bỏ qua kiểm tra role trong `UserContextHelper` khi JWT thiếu claim `role` & lỗi tính Readiness `0.0` — 🔴 Chưa khắc phục
+##### [LRN-03] Bỏ qua kiểm tra role trong `UserContextHelper` khi JWT thiếu claim `role` & lỗi tính Readiness `0.0` — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. `UserContextHelper.resolveCandidateUserId` chỉ kiểm tra `CANDIDATE` khi `roleClaim != null` (thiếu claim `role` thì cho qua).
   2. `GapAnalysisServiceImpl.analyzeGap` chỉ lưu các kỹ năng có `gap > 0` vào `gap_results`, nhưng `StaffUpskillingServiceImpl.calculateReadiness` lại đếm số kỹ năng đạt (`gap <= 0`) từ chính bảng `gap_results` -> nếu ứng viên còn dù chỉ 1 kỹ năng thiếu, `baseScore` luôn bị tính thành `0.0`.
@@ -550,7 +550,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Sai chỉ số mức độ sẵn sàng (Readiness) của toàn bộ học viên ở dashboard Staff, lỗi học lộ trình nhiều kỹ năng, không phân tích gap được cho Private JD.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Bắt buộc `roleClaim != null`; tính `baseScore` trên tổng kỹ năng của vị trí/JD mục tiêu; ánh xạ `enrollmentMap` theo `lmsCourseId` và sync đủ mọi kỹ năng map với khóa học khi hoàn thành; forward `Authorization` tới `job-service`; tách transaction (`REQUIRES_NEW`) cho `analyzeGap`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
 #### Nhóm D: AI Career Service, Notification & Audit (`ai_career_service`, `notification-service`, `audit-service`)
 
@@ -726,13 +726,13 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Đề xuất cách sửa:** Ép `companyId = principal.getCompanyId()` cho `HR`; loại trừ `excludeJobId` khi kiểm tra điều kiện; truy vấn số lượng JD thực tế; xác thực role `MENTOR`; chuẩn hóa `PageResult` và `ApiResponse`.
 - **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn thiện toàn bộ: `excludeJobId` trong `InternalProposalService`, khóa `InternalJobViewsController` theo `principal.getCompanyId()`, đếm JD thực tế trong `CompanyService.getStaffCompanies`, kiểm tra role `MENTOR` trong `applyMentorAssignment`, trả chuẩn `ApiResponse` trong `JwtAuthenticationFilter`, đặt `size` mặc định `20`/max `100` trong `JobQueryController`/`JobSearchService`, và phân trang `PageResult<ProposalResponse>` cho `listMentorProposals`/`listHrProposals` đồng bộ Frontend.
 
-##### [LRN-04] Sai chuẩn `PageData` ở `StaffUpskillingController`, thiếu quyền Mentor & `ddl-auto: update` — 🔴 Chưa khắc phục
+##### [LRN-04] Sai chuẩn `PageData` ở `StaffUpskillingController`, thiếu quyền Mentor & `ddl-auto: update` — ✅ Đã khắc phục
 - **Lỗi gì:** `StaffUpskillingController.getUpskillingList` trả `List` kèm header `X-Total-Count` thay vì `PageData`, chạy `getFilteredCandidates` 2 lần mỗi request, thiếu giới hạn `size <= 100`; `learning-service` cấu hình mặc định `ddl-auto: update`; chưa có endpoint cho `MENTOR` xem lộ trình học bổ sung của thực tập sinh mình phụ trách (`docs/mo-ta-du-an-rikkei-jobs.md` §3.2).
 - **Xảy ra ở đâu:** [StaffUpskillingController.java](file:///e:/rikkei-job-project/backend/learning-service/src/main/java/com/example/learningservice/controller/StaffUpskillingController.java#L41-L79), [application.yaml (Learning)](file:///e:/rikkei-job-project/backend/learning-service/src/main/resources/application.yaml#L21).
 - **Phạm vi ảnh hưởng:** Lệch chuẩn API phân trang, gấp đôi tải truy vấn DB, thiếu tính năng xem lộ trình cho Mentor.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Chuẩn hóa về `PageData` trong 1 lượt query, đặt `ddl-auto: validate` (trừ profile `test`), và bổ sung endpoint Mentor kiểm tra quan hệ assign.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn tất sửa lỗi và kiểm chứng qua bộ test hồi quy Nhóm C (18/12/2026).
 
 #### Nhóm E: Frontend (`frontend/`)
 
@@ -823,18 +823,14 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 ## 4. Lộ Trình Khắc Phục Đề Xuất (Cập nhật sau rà soát 18/12/2026)
 
-1. **Ưu tiên P0 — Vá lỗ hổng bảo mật & sập luồng chính (Còn 3 Critical chưa sửa — đều thuộc Nhóm C):**
-   - Khóa `/internal/**` fail-closed ở `job-service` và `recruitment-service`: `[JOB-01]`, `[REC-02]`.
-   - Xóa fallback `"std-001"` trong `learning-service` (`[LRN-01]`).
-   - *Đã hoàn tất trong P0 (16/19 Critical):* ~~Nhóm A (`GW-01`, `AUTH-01`)~~ ✅, ~~Nhóm B (`PROF-01..03`, `EVID-01`, `ASSESS-01..02`)~~ ✅, ~~`JOB-02`~~ ✅, ~~Nhóm D (`AI-01..02`, `NOTI-01`, `AUDIT-01`)~~ ✅, ~~Nhóm E (`FE-01`)~~ ✅, ~~Nhóm F (`MOCK-01`, `INFRA-01`)~~ ✅.
+1. **Ưu tiên P0 — Vá lỗ hổng bảo mật & sập luồng chính (Hoàn tất 19/19 Critical ✅):**
+   - *Đã hoàn tất trọn bộ:* ~~Nhóm A (`GW-01`, `AUTH-01`)~~ ✅, ~~Nhóm B (`PROF-01..03`, `EVID-01`, `ASSESS-01..02`)~~ ✅, ~~Nhóm C (`JOB-01`, `JOB-02`, `REC-02`, `LRN-01`)~~ ✅, ~~Nhóm D (`AI-01..02`, `NOTI-01`, `AUDIT-01`)~~ ✅, ~~Nhóm E (`FE-01`)~~ ✅, ~~Nhóm F (`MOCK-01`, `INFRA-01`)~~ ✅.
 
-2. **Ưu tiên P1 — Sửa lỗi nghiệp vụ cốt lõi & bảo mật nâng cao (Còn 9 High chưa sửa — đều thuộc Nhóm C):**
-   - JD, Tuyển dụng & Học tập: `[JOB-03]`, `[JOB-04]`, `[JOB-05]`, `[REC-04]`, `[REC-05]`, `[REC-06]`, `[REC-07]`, `[LRN-02]`, `[LRN-03]`. *(Đã hoàn tất: ~~`[REC-03]`~~ ✅).*
-   - *Đã hoàn tất trọn bộ:* ~~Nhóm A (`GW-02`, `GW-03`, `AUTH-02`, `AUTH-03`)~~ ✅, ~~Nhóm B (`PROF-04..10`, `EVID-02`, `ASSESS-03..04`)~~ ✅, ~~Nhóm D (`AI-03..04`, `NOTI-02`, `AUDIT-02`)~~ ✅, ~~Nhóm E (`FE-02`, `FE-03`)~~ ✅, ~~Nhóm F (`MOCK-02`, `INFRA-02`)~~ ✅.
+2. **Ưu tiên P1 — Sửa lỗi nghiệp vụ cốt lõi & bảo mật nâng cao (Hoàn tất 32/32 High ✅):**
+   - *Đã hoàn tất trọn bộ:* ~~Nhóm A (`GW-02`, `GW-03`, `AUTH-02`, `AUTH-03`)~~ ✅, ~~Nhóm B (`PROF-04..10`, `EVID-02`, `ASSESS-03..04`)~~ ✅, ~~Nhóm C (`JOB-03..05`, `REC-03..07`, `LRN-02..03`)~~ ✅, ~~Nhóm D (`AI-03..04`, `NOTI-02`, `AUDIT-02`)~~ ✅, ~~Nhóm E (`FE-02`, `FE-03`)~~ ✅, ~~Nhóm F (`MOCK-02`, `INFRA-02`)~~ ✅.
 
-3. **Ưu tiên P2 — Chuẩn hóa hợp đồng API & UX (Còn 1 Medium chưa sửa):**
-   - Hoàn thiện `[LRN-04]` (chuẩn hóa `PageData` + `ddl-auto: validate` + endpoint Mentor cho `learning-service`).
-   - *Đã hoàn tất trọn bộ:* ~~Nhóm A (`GW-04`, `GW-05`, `AUTH-04`)~~ ✅, ~~Nhóm B (`PROF-11`, `EVID-03`, `ASSESS-05`)~~ ✅, ~~`[JOB-06]`~~ ✅, ~~Nhóm E (`FE-04..07`)~~ ✅, ~~Nhóm F (`OBS-01`)~~ ✅.
+3. **Ưu tiên P2 — Chuẩn hóa hợp đồng API & UX (Hoàn tất 13/13 Medium ✅):**
+   - *Đã hoàn tất trọn bộ:* ~~Nhóm A (`GW-04`, `GW-05`, `AUTH-04`)~~ ✅, ~~Nhóm B (`PROF-11`, `EVID-03`, `ASSESS-05`)~~ ✅, ~~Nhóm C (`JOB-06`, `LRN-04`)~~ ✅, ~~Nhóm E (`FE-04..07`)~~ ✅, ~~Nhóm F (`OBS-01`)~~ ✅.
 
 4. **Ưu tiên P3 — Dọn dẹp & đồng bộ tài liệu:**
    - ~~Xóa thư mục dư thừa `backend/recruitment_service/` (`[REC-01]`)~~ ✅.

@@ -50,7 +50,11 @@ export function StaffUpskillingPage() {
     queryKey: ["staff", "upskilling", "list", cleanParams],
     queryFn: async () => {
       const res = await learningApi.getStaffUpskillingList(cleanParams);
-      return Array.isArray(res.data) ? res.data : [];
+      const data = res.data;
+      if (Array.isArray(data)) {
+        return data;
+      }
+      return Array.isArray(data?.items) ? data.items : [];
     },
   });
 

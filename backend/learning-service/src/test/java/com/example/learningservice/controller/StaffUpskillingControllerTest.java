@@ -1,6 +1,7 @@
 package com.example.learningservice.controller;
 
 import com.example.learningservice.advice.GlobalHandleException;
+import com.example.learningservice.model.dto.response.PageData;
 import com.example.learningservice.model.dto.response.staff.CandidateInfoDto;
 import com.example.learningservice.model.dto.response.staff.EnrollmentProgressDto;
 import com.example.learningservice.model.dto.response.staff.MissingSkillDto;
@@ -101,12 +102,10 @@ class StaffUpskillingControllerTest {
     }
 
     @Test
-    @DisplayName("STAFF gọi GET /staff/upskilling trả về 200 và danh sách ứng viên")
+    @DisplayName("STAFF gọi GET /staff/upskilling trả về 200 và PageData ứng viên")
     void getUpskillingList_asStaff_returns200() throws Exception {
-        when(staffUpskillingService.getUpskillingList(any(), any(), any(), any(), anyInt(), anyInt()))
-                .thenReturn(List.of(createSampleCandidate()));
-        when(staffUpskillingService.countUpskillingList(any(), any(), any(), any()))
-                .thenReturn(1L);
+        when(staffUpskillingService.getUpskillingPage(any(), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(PageData.of(List.of(createSampleCandidate()), 0, 10, 1L));
 
         mockMvc.perform(get("/api/v1/staff/upskilling")
                         .header("X-User-Id", STAFF_ID.toString())
@@ -116,22 +115,21 @@ class StaffUpskillingControllerTest {
                         .param("size", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
-                .andExpect(jsonPath("$.data", hasSize(1)))
-                .andExpect(jsonPath("$.data[0].candidate.fullName", is("Nguyễn Văn An")))
-                .andExpect(jsonPath("$.data[0].classCode", is("RA-JAVA-2026")))
-                .andExpect(jsonPath("$.data[0].target", is("Java Backend Fresher")))
-                .andExpect(jsonPath("$.data[0].missingSkills[0].skillId", is("JAVA_CORE")))
-                .andExpect(jsonPath("$.data[0].enrollments[0].status", is("COMPLETED")))
+                .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.totalElements", is(1)))
+                .andExpect(jsonPath("$.data.items[0].candidate.fullName", is("Nguyễn Văn An")))
+                .andExpect(jsonPath("$.data.items[0].classCode", is("RA-JAVA-2026")))
+                .andExpect(jsonPath("$.data.items[0].target", is("Java Backend Fresher")))
+                .andExpect(jsonPath("$.data.items[0].missingSkills[0].skillId", is("JAVA_CORE")))
+                .andExpect(jsonPath("$.data.items[0].enrollments[0].status", is("COMPLETED")))
                 .andExpect(header().string("X-Total-Count", "1"));
     }
 
     @Test
     @DisplayName("ADMIN gọi GET /staff/upskilling trả về 200")
     void getUpskillingList_asAdmin_returns200() throws Exception {
-        when(staffUpskillingService.getUpskillingList(any(), any(), any(), any(), anyInt(), anyInt()))
-                .thenReturn(List.of(createSampleCandidate()));
-        when(staffUpskillingService.countUpskillingList(any(), any(), any(), any()))
-                .thenReturn(1L);
+        when(staffUpskillingService.getUpskillingPage(any(), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(PageData.of(List.of(createSampleCandidate()), 0, 10, 1L));
 
         mockMvc.perform(get("/api/v1/staff/upskilling")
                         .header("X-User-Id", STAFF_ID.toString())

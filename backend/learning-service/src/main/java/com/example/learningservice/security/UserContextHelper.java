@@ -41,9 +41,10 @@ public class UserContextHelper {
             try {
                 Claims claims = parseJwtClaims(token);
                 Object roleClaim = claims.get("role");
-                if (roleClaim != null) {
-                    validateCandidateRole(roleClaim.toString());
+                if (roleClaim == null || roleClaim.toString().isBlank()) {
+                    throw new ForbiddenException("Bạn không có quyền thực hiện thao tác này. Token thiếu vai trò hợp lệ.");
                 }
+                validateCandidateRole(roleClaim.toString());
                 String subject = claims.get("userId") != null
                         ? claims.get("userId").toString()
                         : claims.getSubject();
@@ -111,6 +112,47 @@ public class UserContextHelper {
         }
 
         throw new UnauthorizedException("Vui lòng đăng nhập với quyền Cán bộ để thực hiện thao tác này.");
+    }
+
+    public record ActorContext(UUID userId, String role, String email) {}
+
+    public ActorContext resolveMentorOrStaffContext(String headerUserId, String headerUserRole, String authHeader) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            String token = authHeader.substring(7).trim();
+            try {
+                Claims claims = parseJwtClaims(token);
+                Object roleClaim = claims.get("role");
+                if (roleClaim == null || roleClaim.toString().isBlank()) {
+                    throw new ForbiddenException("Token thiếu thông tin vai trò.");
+                }
+                String normalized = roleClaim.toString().trim().toUpperCase().replace("ROLE_", "");
+                if (!"MENTOR".equals(normalized) && !"STAFF".equals(normalized) && !"ADMIN".equals(normalized)) {
+                    throw new ForbiddenException("Bạn không có quyền xem lộ trình học tập của thực tập sinh.");
+                }
+                String subject = claims.get("userId") != null ? claims.get("userId").toString() : claims.getSubject();
+                if (subject == null || subject.isBlank()) {
+                    throw new UnauthorizedException("Token không chứa thông tin định danh người dùng.");
+                }
+                String email = claims.get("email") != null ? claims.get("email").toString() : null;
+                return new ActorContext(parseOrDeterministicUuid(subject.trim()), normalized, email);
+            } catch (ForbiddenException | UnauthorizedException e) {
+                throw e;
+            } catch (Exception e) {
+                log.warn("Lỗi giải mã JWT: {}", e.getMessage());
+                throw new UnauthorizedException("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
+            }
+        }
+
+        if (allowHeaderFallback && headerUserRole != null && !headerUserRole.isBlank()
+                && headerUserId != null && !headerUserId.isBlank()) {
+            String normalized = headerUserRole.trim().toUpperCase().replace("ROLE_", "");
+            if ("MENTOR".equals(normalized) || "STAFF".equals(normalized) || "ADMIN".equals(normalized)) {
+                return new ActorContext(parseOrDeterministicUuid(headerUserId.trim()), normalized, null);
+            }
+            throw new ForbiddenException("Bạn không có quyền xem lộ trình học tập của thực tập sinh.");
+        }
+
+        throw new UnauthorizedException("Vui lòng đăng nhập với quyền Mentor hoặc Cán bộ để thực hiện thao tác này.");
     }
 
     private UUID parseOrDeterministicUuid(String rawId) {

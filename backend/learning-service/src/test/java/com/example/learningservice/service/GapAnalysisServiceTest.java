@@ -182,7 +182,7 @@ class GapAnalysisServiceTest {
                 ))
                 .build();
 
-        when(jobServiceClient.getJobById(jobId)).thenReturn(mockJob);
+        when(jobServiceClient.getJobById(eq(jobId), any())).thenReturn(mockJob);
 
         List<ProfileSkillResponse> candidateSkills = List.of(
                 ProfileSkillResponse.builder().skillId("1").skillCode("JAVA_CORE").skillName("Java Core").verifiedScore(80).build(),
@@ -224,7 +224,7 @@ class GapAnalysisServiceTest {
                 ))
                 .build();
 
-        when(jobServiceClient.getJobById(jobId)).thenReturn(mockJob);
+        when(jobServiceClient.getJobById(eq(jobId), any())).thenReturn(mockJob);
 
         List<ProfileSkillResponse> candidateSkills = List.of(
                 ProfileSkillResponse.builder().skillId("1").skillCode("SKILL_HIGH").skillName("Skill High").verifiedScore(50).build(),
@@ -267,7 +267,7 @@ class GapAnalysisServiceTest {
                 ))
                 .build();
 
-        when(jobServiceClient.getJobById(jobId)).thenReturn(mockJob);
+        when(jobServiceClient.getJobById(eq(jobId), any())).thenReturn(mockJob);
         when(profileServiceClient.getCandidateSkills(eq(userId), any())).thenReturn(List.of(
                 ProfileSkillResponse.builder()
                         .skillId("5382647b-987f-4854-9d9b-9a847facadfa")
@@ -314,7 +314,7 @@ class GapAnalysisServiceTest {
                 ))
                 .build();
 
-        when(jobServiceClient.getJobById(jobId)).thenReturn(mockJob);
+        when(jobServiceClient.getJobById(eq(jobId), any())).thenReturn(mockJob);
         when(profileServiceClient.getCandidateSkills(eq(userId), any())).thenReturn(List.of(
                 ProfileSkillResponse.builder()
                         .skillId("37bf8910-6d44-485b-b927-82a753d27477")
@@ -353,7 +353,7 @@ class GapAnalysisServiceTest {
                 .requiredSkills(List.of("Java Core", "PostgreSQL"))
                 .build();
 
-        when(jobServiceClient.getJobById(jobId)).thenReturn(mockJob);
+        when(jobServiceClient.getJobById(eq(jobId), any())).thenReturn(mockJob);
         when(profileServiceClient.getCandidateSkills(eq(userId), any())).thenReturn(List.of(
                 ProfileSkillResponse.builder()
                         .skillId("37bf8910-6d44-485b-b927-82a753d27477")
@@ -386,7 +386,7 @@ class GapAnalysisServiceTest {
                 ))
                 .build();
 
-        when(jobServiceClient.getJobById(jobId)).thenReturn(mockJob);
+        when(jobServiceClient.getJobById(eq(jobId), any())).thenReturn(mockJob);
         when(profileServiceClient.getCandidateSkills(eq(userId), any()))
                 .thenThrow(new BusinessException("Service unavailable", HttpStatus.SERVICE_UNAVAILABLE));
 
