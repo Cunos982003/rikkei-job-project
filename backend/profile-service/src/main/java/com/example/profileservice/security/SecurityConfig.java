@@ -72,13 +72,15 @@ public class SecurityConfig {
             .exceptionHandling(exceptions -> exceptions
                 .authenticationEntryPoint((request, response, authException) -> {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setCharacterEncoding("UTF-8");
                     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    response.getWriter().write("{\"status\":401,\"error\":\"UNAUTHORIZED\",\"message\":\"Authentication required: Full authentication is required to access this resource\"}");
+                    response.getWriter().write("{\"success\":false,\"statusCode\":401,\"message\":\"Chưa đăng nhập hoặc token không hợp lệ\"}");
                 })
                 .accessDeniedHandler((request, response, accessDeniedException) -> {
                     response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    response.setCharacterEncoding("UTF-8");
                     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    response.getWriter().write("{\"status\":403,\"error\":\"FORBIDDEN\",\"message\":\"Access denied: Insufficient permissions\"}");
+                    response.getWriter().write("{\"success\":false,\"statusCode\":403,\"message\":\"Bạn không có quyền truy cập tài nguyên này\"}");
                 })
             )
             .authorizeHttpRequests(auth -> auth
@@ -86,14 +88,10 @@ public class SecurityConfig {
                 .requestMatchers("/error").permitAll()
                 // Public endpoints - MUST come before HttpMethod-specific matchers
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/candidates/**", "/api/v1/candidate-directory/**", "/api/v1/skills/**", "/api/v1/skill-catalog/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/candidate-directory/**", "/api/v1/skills/**", "/api/v1/skill-catalog/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/candidates", "/api/v1/candidates/**").hasAnyRole("HR", "STAFF", "ADMIN")
                 .requestMatchers("/api/v1/profiles/public/**").permitAll()
-                .requestMatchers("/api/v1/profiles/internal/candidate-courses",
-                        "/api/v1/profiles/internal/batch-candidate-names",
-                        "/api/v1/profiles/internal/visibility/**",
-                        "/api/v1/profiles/internal/candidates/**",
-                        "/api/v1/profiles/internal/internships/**",
-                        "/api/v1/profiles/internal/mentor/**").permitAll()
+                .requestMatchers("/api/v1/profiles/internal/**").hasRole("INTERNAL_SERVICE")
                 .requestMatchers(HttpMethod.GET, "/api/v1/files/**").permitAll()
                 .requestMatchers("/h2-console/**").permitAll()
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/**", "/webjars/**").permitAll()

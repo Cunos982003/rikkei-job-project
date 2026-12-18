@@ -544,14 +544,22 @@ export const profileApi = {
   // ===== Tệp đính kèm =====
 
   /**
-   * Tải tệp lên (PDF, JPG, PNG — tối đa 5MB, kiểm tra bằng magic bytes).
+   * Tải tệp lên (PDF, JPG, PNG — tối đa 5MB; riêng avatar tối đa 2MB).
    * @returns URL tương đối của tệp đã lưu
    */
-  uploadFile(file: File): Promise<ApiResponse<{ url: string }>> {
+  uploadFile(file: File, category?: "avatar" | "certificate" | "portfolio"): Promise<ApiResponse<{ url: string }>> {
     const formData = new FormData();
     formData.append("file", file);
+    const url = category ? `/files?category=${encodeURIComponent(category)}` : "/files";
 
-    return api.post<{ url: string }>("/files", formData);
+    return api.post<{ url: string }>(url, formData);
+  },
+
+  /**
+   * Quyền được xóa dữ liệu cá nhân (Right to Erasure - PROF-08).
+   */
+  eraseMyProfile(): Promise<ApiResponse<null>> {
+    return api.delete<null>("/profiles/me/erasure");
   },
 
   // ===== HS-06 Staff Profile Review =====

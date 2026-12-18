@@ -19,7 +19,7 @@ import java.util.UUID;
 public class FileUploadService {
 
     public static final long MAX_SIZE_BYTES = 5L * 1024 * 1024;
-    public static final String URL_PREFIX = "/files/";
+    public static final String URL_PREFIX = "/api/v1/files/";
 
     private static final Logger log = LoggerFactory.getLogger(FileUploadService.class);
 

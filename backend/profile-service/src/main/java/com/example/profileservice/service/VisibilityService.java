@@ -42,6 +42,9 @@ public class VisibilityService {
     private final ContactAccessService contactAccessService;
     private final MeterRegistry meterRegistry;
 
+    @Autowired(required = false)
+    private com.example.profileservice.client.JobMatchStaleClient jobMatchStaleClient;
+
     public VisibilityService(
             CandidateProfileRepository profileRepo,
             ProfileReviewRepository reviewRepo,
@@ -124,6 +127,9 @@ public class VisibilityService {
         CandidateProfile profile = requireProfileForUpdate(userId);
         profile.withdraw(userId);
         profileRepo.save(profile);
+        if (jobMatchStaleClient != null) {
+            jobMatchStaleClient.markStaleForUser(userId);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -217,13 +223,6 @@ public class VisibilityService {
             case SELF_SKILLS -> {
                 oldValue = "[]";
                 assessmentServiceClient.upsertSelfSkillsFromJson(userId, newValue);
-                profileRepo.save(profile);
-                return StaffEditSelfDeclaredResponse.builder()
-                        .userId(userId)
-                        .field(field)
-                        .oldValue(oldValue)
-                        .newValue(newValue)
-                        .build();
             }
             default -> throw new IllegalArgumentException("Trường không được phép sửa: " + field);
         }
