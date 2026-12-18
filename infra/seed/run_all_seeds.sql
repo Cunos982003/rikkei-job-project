@@ -10,7 +10,7 @@
 \c auth_db
 \ir 01_seed_auth_db.sql
 
-\echo '>>> [2] Seeding profile_db (skills, mappings, profiles, educations, certs, portfolios, badges, UT-03, CVs)...'
+\echo '>>> [2] Seeding profile_db (profiles, educations, certs, internships, portfolios, UT-03, CVs)...'
 \c profile_db
 \ir 02_seed_profile_db.sql
 \ir 09_seed_contact_access_control.sql
@@ -31,7 +31,7 @@
 \c learning_db
 \ir 05_seed_learning_db.sql
 
-\echo '>>> [6] Seeding assessment_db (types, assessments, questions, attempts)...'
+\echo '>>> [6] Seeding assessment_db (types, assessments, questions, attempts, skills, mappings, weights, badges, scores, evidences)...'
 \c assessment_db
 \ir 06_seed_assessment_db.sql
 

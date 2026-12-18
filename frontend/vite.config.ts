@@ -102,12 +102,12 @@ export default defineConfig(({ command, mode }) => {
           target: env.VITE_AUTH_SERVICE_URL || env.VITE_GATEWAY_URL || 'http://localhost:8081',
           changeOrigin: true
         },
-        // 2.1 Đánh giá Mentor & Tự đánh giá -> API Gateway (:8080) -> assessment-service (:8084)
-        '^/api/v1/profiles/[^/]+/evaluations': {
+        // 2.1 Đánh giá Mentor, Kỹ năng, Huy hiệu, Năng lực & Tự đánh giá -> API Gateway (:8080) -> assessment-service (:8084)
+        '^/api/v1/profiles/[^/]+/(evaluations|skills|badges|competency)': {
           target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
-        '/api/v1/profiles/me/evaluations': {
+        '^/api/v1/profiles/me/(evaluations|skills|self-skills|badges|competency)': {
           target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
@@ -123,7 +123,7 @@ export default defineConfig(({ command, mode }) => {
           target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
-        // 3. Hồ sơ ứng viên, danh mục ứng viên & kỹ năng -> profile-service (:8082)
+        // 3. Hồ sơ ứng viên, danh mục ứng viên & kỹ năng -> profile-service (:8082) / assessment-service (:8084 qua Gateway)
         '/api/v1/profiles': {
           target: env.VITE_PROFILE_SERVICE_URL || 'http://localhost:8082',
           changeOrigin: true
@@ -133,7 +133,7 @@ export default defineConfig(({ command, mode }) => {
           changeOrigin: true
         },
         '/api/v1/skills': {
-          target: env.VITE_SKILLS_SERVICE_URL || env.VITE_PROFILE_SERVICE_URL || env.VITE_GATEWAY_URL || 'http://localhost:8080',
+          target: env.VITE_SKILLS_SERVICE_URL || env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         '/api/v1/files': {
