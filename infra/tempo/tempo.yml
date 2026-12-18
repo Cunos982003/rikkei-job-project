@@ -12,7 +12,14 @@ distributor:
 
 compactor:
   compaction:
-    block_retention: 168h
+    block_retention: 48h
+    compacted_block_retention: 30m
+    max_block_bytes: 104857600
+
+ingester:
+  trace_idle_period: 5s
+  max_block_duration: 10m
+  max_block_bytes: 52428800
 
 storage:
   trace:
