@@ -96,6 +96,15 @@ public class JwtTokenProvider {
         return claims.get("fullName", String.class);
     }
 
+    public String getCompanyId(String token) {
+        Claims claims = getClaims(token);
+        Object raw = claims.get("companyId");
+        if (raw == null) {
+            raw = claims.get("company_id");
+        }
+        return raw != null ? raw.toString() : null;
+    }
+
     public List<String> getRoles(String token) {
         Claims claims = getClaims(token);
         @SuppressWarnings("unchecked")

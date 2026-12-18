@@ -32,17 +32,22 @@ public class FileController {
 
     @PostMapping
     public ResponseEntity<ApiResponse<FileUploadResponse>> upload(
-            @RequestParam(value = "file", required = false) MultipartFile file) {
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "category", required = false) String category) {
         if (file == null || file.isEmpty()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Thiếu tệp tải lên"));
         }
+        boolean isAvatar = "avatar".equalsIgnoreCase(category != null ? category.trim() : null);
         String url;
         try {
             byte[] bytes = file.getBytes();
             MagicBytesValidator.FileType detected = MagicBytesValidator.detect(bytes).orElse(null);
             if (detected == MagicBytesValidator.FileType.JPG || detected == MagicBytesValidator.FileType.PNG) {
-                url = minioFileUploadService.store(file);
+                url = isAvatar ? minioFileUploadService.storeAvatar(file) : minioFileUploadService.store(file);
+            } else if (isAvatar) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Ảnh đại diện chỉ chấp nhận định dạng JPG hoặc PNG"));
             } else {
                 url = fileUploadService.store(file);
             }
@@ -54,8 +59,12 @@ public class FileController {
 
     @GetMapping("/{storedName}")
     public ResponseEntity<Resource> download(@PathVariable String storedName) {
+        if (storedName == null || storedName.contains("..")) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+        }
         Path path = fileUploadService.resolve(storedName);
         return ResponseEntity.ok()
+                .header("X-Content-Type-Options", "nosniff")
                 .contentType(mediaTypeFor(storedName))
                 .body(new FileSystemResource(path));
     }
@@ -64,6 +73,9 @@ public class FileController {
     public ResponseEntity<Resource> downloadFromMinio(
             @PathVariable String storedName,
             @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader) {
+        if (storedName == null || storedName.contains("..")) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+        }
         // Check authorization for CV PDFs (stored as "cvs/{uuid}.pdf")
         if (storedName.startsWith("cvs/") && storedName.endsWith(".pdf")) {
             UUID userId = resolveUserId(userIdHeader);
@@ -83,6 +95,7 @@ public class FileController {
 
         InputStream inputStream = minioFileUploadService.getObject("/files/" + storedName);
         return ResponseEntity.ok()
+                .header("X-Content-Type-Options", "nosniff")
                 .contentType(mediaTypeFor(storedName))
                 .body(new InputStreamResource(inputStream));
     }

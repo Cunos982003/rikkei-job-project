@@ -48,6 +48,10 @@ public class ProfileController {
     private final CVService cvService;
     private final MinioFileUploadService minioFileUploadService;
     private final com.example.profileservice.service.DataSyncService dataSyncService;
+    private final com.example.profileservice.service.ProfileVisibilityService profileVisibilityService;
+
+    @org.springframework.beans.factory.annotation.Value("${app.public-base-url:http://localhost:5173}")
+    private String publicBaseUrl;
 
     private UUID resolveUserId(Object headerUserId) {
         if (headerUserId instanceof UUID uuid) {
@@ -85,7 +89,7 @@ public class ProfileController {
     @PutMapping("/me")
     public ResponseEntity<ApiResponse<CandidateProfile>> updateMyProfile(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
-            @RequestBody UpdateProfileRequest update) {
+            @Valid @RequestBody UpdateProfileRequest update) {
         UUID effectiveUserId = resolveUserId(userId);
         if (effectiveUserId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -123,6 +127,18 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Rút hồ sơ thành công", profile));
     }
 
+    @DeleteMapping("/me/erasure")
+    public ResponseEntity<ApiResponse<Void>> eraseMyProfile(
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
+        UUID effectiveUserId = resolveUserId(userId);
+        if (effectiveUserId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
+        }
+        profileCommandService.eraseProfile(effectiveUserId);
+        return ResponseEntity.ok(ApiResponse.success("Đã xóa toàn bộ dữ liệu hồ sơ cá nhân", null));
+    }
+
     @GetMapping("/me/review-history")
     public ResponseEntity<ApiResponse<List<ReviewHistoryItemDto>>> reviewHistory(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
@@ -157,7 +173,14 @@ public class ProfileController {
 
     @GetMapping("/{userId}/portfolio")
     public ResponseEntity<ApiResponse<List<PortfolioProjectDto>>> getPublicPortfolio(
-            @PathVariable UUID userId) {
+            @PathVariable UUID userId,
+            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole) {
+        UUID effectiveRequesterId = resolveUserId(requesterId);
+        if (!profileVisibilityService.canViewProfile(effectiveRequesterId, userId, requesterRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Bạn không có quyền xem portfolio của hồ sơ riêng tư"));
+        }
         List<PortfolioProjectDto> portfolio = portfolioService.getPublicPortfolio(userId);
         return ResponseEntity.ok(ApiResponse.success("Lấy portfolio công khai thành công", portfolio));
     }
@@ -489,22 +512,8 @@ public class ProfileController {
     }
 
     private String resolveBaseUrl(String baseUrlParam, HttpServletRequest request) {
-        if (baseUrlParam != null && !baseUrlParam.isBlank()) {
-            return baseUrlParam.trim();
-        }
-        if (request != null) {
-            String origin = request.getHeader("Origin");
-            if (origin != null && !origin.isBlank()) {
-                return origin.trim();
-            }
-            String referer = request.getHeader("Referer");
-            if (referer != null && (referer.startsWith("http://") || referer.startsWith("https://"))) {
-                try {
-                    java.net.URI uri = java.net.URI.create(referer);
-                    int port = uri.getPort();
-                    return uri.getScheme() + "://" + uri.getHost() + (port > 0 ? ":" + port : "");
-                } catch (Exception ignored) {}
-            }
+        if (publicBaseUrl != null && !publicBaseUrl.isBlank()) {
+            return publicBaseUrl.trim().replaceAll("/+$", "");
         }
         return null;
     }

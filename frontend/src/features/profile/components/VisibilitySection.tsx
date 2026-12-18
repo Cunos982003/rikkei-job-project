@@ -1,8 +1,12 @@
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../../components/common/Card";
 import { Badge } from "../../../components/common/Badge";
 import { Button } from "../../../components/common/Button";
+import { Modal } from "../../../components/common/Modal";
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
   EyeOff,
@@ -10,9 +14,10 @@ import {
   Loader2,
   Send,
   ShieldAlert,
+  Trash2,
   Undo2,
 } from "lucide-react";
-import type { ReviewAction, Visibility } from "../../../api/endpoints/profile.api";
+import { profileApi, type ReviewAction, type Visibility } from "../../../api/endpoints/profile.api";
 import {
   usePublishProfile,
   useReviewHistory,
@@ -80,10 +85,25 @@ interface VisibilitySectionProps {
 
 export function VisibilitySection({ visibility, userId }: VisibilitySectionProps) {
   const [consent, setConsent] = useState(false);
+  const [isErasureModalOpen, setIsErasureModalOpen] = useState(false);
+  const [erasureConfirmText, setErasureConfirmText] = useState("");
+  const queryClient = useQueryClient();
 
   const { data: historyData, isLoading: historyLoading } = useReviewHistory();
   const publishMutation = usePublishProfile();
   const withdrawMutation = useWithdrawProfile();
+  const erasureMutation = useMutation({
+    mutationFn: () => profileApi.eraseMyProfile(),
+    onSuccess: async () => {
+      toast.success("Đã xóa toàn bộ dữ liệu hồ sơ cá nhân theo yêu cầu.");
+      setIsErasureModalOpen(false);
+      setErasureConfirmText("");
+      await queryClient.invalidateQueries();
+    },
+    onError: () => {
+      toast.error("Không thể xóa dữ liệu hồ sơ lúc này. Vui lòng thử lại.");
+    },
+  });
 
   const history = historyData?.data ?? [];
   const latestRejection = history.find((item) => item.action === "REJECT");
@@ -224,7 +244,89 @@ export function VisibilitySection({ visibility, userId }: VisibilitySectionProps
             </div>
           )}
         </div>
+
+        {/* Quyền được xóa dữ liệu cá nhân (PROF-08) */}
+        <div className="pt-4 border-t border-border-subtle">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-red-200 bg-red-50/60">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm font-semibold text-red-700">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>Quyền được xóa dữ liệu cá nhân</span>
+              </div>
+              <p className="text-xs text-red-600/90 leading-relaxed">
+                Xóa vĩnh viễn hồ sơ năng lực, CV, Portfolio, chứng chỉ và học vấn của bạn khỏi hệ thống tìm kiếm doanh nghiệp.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              className="shrink-0"
+              onClick={() => setIsErasureModalOpen(true)}
+            >
+              <Trash2 className="h-4 w-4" />
+              Xóa dữ liệu hồ sơ
+            </Button>
+          </div>
+        </div>
       </CardContent>
+
+      <Modal
+        isOpen={isErasureModalOpen}
+        onClose={() => {
+          if (!erasureMutation.isPending) {
+            setIsErasureModalOpen(false);
+            setErasureConfirmText("");
+          }
+        }}
+        title="Xác nhận xóa dữ liệu cá nhân"
+        size="md"
+        footer={
+          <div className="flex items-center justify-end gap-2 w-full">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={erasureMutation.isPending}
+              onClick={() => {
+                setIsErasureModalOpen(false);
+                setErasureConfirmText("");
+              }}
+            >
+              Hủy bỏ
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              isLoading={erasureMutation.isPending}
+              disabled={erasureConfirmText.trim().toUpperCase() !== "XOA"}
+              onClick={() => erasureMutation.mutate()}
+            >
+              <Trash2 className="h-4 w-4" />
+              Xác nhận xóa vĩnh viễn
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs leading-relaxed">
+            Hành động này không thể hoàn tác. Toàn bộ CV, dự án Portfolio, chứng chỉ, học vấn và thông tin hồ sơ của bạn sẽ bị xóa khỏi hệ thống và ẩn ngay khỏi kết quả tìm kiếm của nhà tuyển dụng.
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-foreground">
+              Nhập <span className="font-bold text-red-600">XOA</span> để xác nhận:
+            </label>
+            <input
+              type="text"
+              value={erasureConfirmText}
+              onChange={(e) => setErasureConfirmText(e.target.value)}
+              placeholder="Nhập XOA"
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-red-500/20"
+            />
+          </div>
+        </div>
+      </Modal>
     </Card>
   );
 }

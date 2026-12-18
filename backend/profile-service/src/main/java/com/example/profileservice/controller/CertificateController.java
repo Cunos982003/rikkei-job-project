@@ -3,6 +3,7 @@ package com.example.profileservice.controller;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.dto.CertificateDto;
 import com.example.profileservice.service.CertificateService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,7 +22,7 @@ public class CertificateController {
     @PostMapping
     public ResponseEntity<ApiResponse<CertificateDto>> createCertificate(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
-            @RequestBody CertificateDto dto) {
+            @Valid @RequestBody CertificateDto dto) {
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));

@@ -623,13 +623,13 @@ public class InternshipSyncService {
             if (cmd.jobId() != null) {
                 jdbc.update("""
                         UPDATE mentor_candidate_assignments
-                        SET status = 'REMOVED', updated_at = CURRENT_TIMESTAMP
+                        SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP
                         WHERE candidate_user_id = ? AND job_id = ?
                         """, userId, cmd.jobId());
             } else if (batchId != null && !batchId.isBlank()) {
                 jdbc.update("""
                         UPDATE mentor_candidate_assignments
-                        SET status = 'REMOVED', updated_at = CURRENT_TIMESTAMP
+                        SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP
                         WHERE candidate_user_id = ? AND batch_id = ?
                         """, userId, batchId);
             }
