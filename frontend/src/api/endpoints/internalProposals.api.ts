@@ -65,10 +65,51 @@ export interface ProposalResponse {
   createdJobRejectedReason?: string | null;
   createdJobReviewedBy?: string | null;
   createdJobReviewedAt?: string | null;
+  createdByRole?: "MENTOR" | "STAFF" | string | null;
+  createdByUserId?: string | null;
+  createdByName?: string | null;
+  targetHrId?: string | null;
+  targetHrEmail?: string | null;
+  targetHrName?: string | null;
   createdAt: string;
   updatedAt: string;
   candidates: ProposalCandidateDto[];
   messages: ProposalMessageDto[];
+}
+
+export interface CompanyHrOptionDto {
+  id: string;
+  email: string;
+  fullName: string;
+  status: string;
+  locked: boolean;
+}
+
+export interface CreateStaffPrivateJdProposalRequest {
+  companyId: string;
+  targetHrId: string;
+  title: string;
+  position: string;
+  level: "INTERN" | "FRESHER" | "JUNIOR" | "MIDDLE" | "SENIOR";
+  quantity: number;
+  city?: string;
+  address?: string;
+  workMode: "ONSITE" | "REMOTE" | "HYBRID";
+  salaryMin?: number;
+  salaryMax?: number;
+  description?: string;
+  requirements?: string;
+  benefits?: string;
+  deadline: string;
+  iocBatchId: string;
+  iocBatchName?: string;
+  durationWeeks?: number;
+  assignedMentorId: string;
+  evaluationTemplateId?: string;
+  evaluationTemplateName?: string;
+  enrolledCandidateIds: string[];
+  skills: Array<{ skillId: string; required: boolean; minScore: number }>;
+  message?: string;
 }
 
 export interface MentorLookupDto {
@@ -147,8 +188,28 @@ export const internalProposalsApi = {
     return api.post<ProposalResponse>(`/internal-proposals/by-job/${jobId}/messages`, { content });
   },
 
+  acceptStaffProposal(id: string): Promise<ApiResponse<ProposalResponse>> {
+    return api.post<ProposalResponse>(`/hr/internal-proposals/${id}/accept`);
+  },
+
   rejectProposal(id: string, reason: string): Promise<ApiResponse<ProposalResponse>> {
     return api.post<ProposalResponse>(`/hr/internal-proposals/${id}/reject`, { reason });
+  },
+
+  listStaffProposals(status?: string): Promise<ApiResponse<ProposalResponse[]>> {
+    return api.get<ProposalResponse[]>("/staff/internal-proposals", {
+      params: { status: status && status !== "ALL" ? status : undefined },
+    });
+  },
+
+  createStaffPrivateJdProposal(
+    body: CreateStaffPrivateJdProposalRequest
+  ): Promise<ApiResponse<ProposalResponse>> {
+    return api.post<ProposalResponse>("/staff/internal-proposals/private-jd", body);
+  },
+
+  listCompanyHrAccounts(companyId: string): Promise<ApiResponse<CompanyHrOptionDto[]>> {
+    return api.get<CompanyHrOptionDto[]>(`/internal-proposals/companies/${companyId}/hr-accounts`);
   },
 
   listMentors(q?: string): Promise<ApiResponse<MentorLookupDto[]>> {

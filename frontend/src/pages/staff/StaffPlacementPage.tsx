@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +19,8 @@ import {
   XCircle,
   Plus,
   Pencil,
+  Send,
+  FileText,
 } from "lucide-react";
 import { internshipsApi, type InternshipBatch } from "@/api/endpoints/internships.api";
 import { calcInclusiveWeeks } from "@/api/endpoints/internComplaints.api";
@@ -25,6 +28,7 @@ import { Modal } from "@/components/common/Modal";
 import { Button } from "@/components/common/Button";
 
 export default function StaffPlacementPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [selections, setSelections] = useState<Record<string, string>>({});
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
@@ -229,6 +233,22 @@ export default function StaffPlacementPage() {
           <Badge variant="outline" className="bg-primary-light text-primary border-primary-border px-3 py-1 text-xs">
             {totalPendingCandidates} ứng viên đang chờ ghép đợt
           </Badge>
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<FileText className="w-4 h-4" />}
+            onClick={() => navigate("/staff/internal-proposals")}
+          >
+            Đề xuất đã gửi
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            leftIcon={<Send className="w-4 h-4" />}
+            onClick={() => navigate("/staff/internal-proposals/new")}
+          >
+            Đề xuất JD nội bộ
+          </Button>
           <Button size="sm" variant="primary" leftIcon={<Plus className="w-4 h-4" />} onClick={openCreateBatch}>
             Tạo đợt thực tập IOC
           </Button>

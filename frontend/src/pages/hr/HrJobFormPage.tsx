@@ -367,6 +367,21 @@ export function HrJobFormPage() {
 
   const job: JobResponse | null = jobData ?? null;
 
+  const { data: editingProposalDetail } = useQuery({
+    queryKey: ["internal-proposal-detail", job?.proposalId],
+    queryFn: async () => (await internalProposalsApi.getProposalDetail(job!.proposalId!)).data ?? null,
+    enabled: Boolean(
+      isEditing && job?.visibility === "PRIVATE" && job?.status === "DRAFT" && job?.proposalId
+    ),
+  });
+
+  const isStaffProposedDraft = Boolean(
+    isEditing &&
+      job?.visibility === "PRIVATE" &&
+      job?.status === "DRAFT" &&
+      editingProposalDetail?.createdByRole === "STAFF"
+  );
+
   const defaultJobSkills = useMemo<SelectedSkillItem[]>(
     () =>
       job?.skills
@@ -739,11 +754,13 @@ export function HrJobFormPage() {
       if (savedId) {
         await hrJobsApi.submitJob(savedId);
         toast.success(
-          visibility === "PRIVATE"
-            ? "Đã gửi JD Nội bộ tới Cán bộ vận hành (Staff) chờ phê duyệt. Sau khi Staff duyệt, hệ thống sẽ tự động ghi danh ứng viên vào đợt IOC!"
-            : "Đã gửi duyệt tin tuyển dụng thành công"
+          isStaffProposedDraft
+            ? "Đã chấp nhận & kích hoạt JD Nội bộ thành công! Hệ thống đã đồng bộ ghi danh học viên vào đợt IOC."
+            : visibility === "PRIVATE"
+              ? "Đã gửi JD Nội bộ tới Cán bộ vận hành (Staff) chờ phê duyệt. Sau khi Staff duyệt, hệ thống sẽ tự động ghi danh ứng viên vào đợt IOC!"
+              : "Đã gửi duyệt tin tuyển dụng thành công"
         );
-        navigate("/hr/jobs");
+        navigate(isStaffProposedDraft ? "/hr/internal-proposals" : "/hr/jobs");
       }
     } catch (err: unknown) {
       const errorWithResponse = err as { response?: { data?: { detail?: string; message?: string } } };
@@ -807,6 +824,21 @@ export function HrJobFormPage() {
       </div>
 
       {/* Banners thông báo trạng thái */}
+      {isStaffProposedDraft && (
+        <div className="p-4 rounded-xl border border-sky-200 bg-sky-50 flex items-start gap-3 text-sky-900">
+          <ShieldCheck className="h-5 w-5 shrink-0 mt-0.5 text-sky-600" />
+          <div className="text-sm">
+            <p className="font-bold">
+              Đề xuất JD Nội bộ từ Cán bộ vận hành ({editingProposalDetail?.createdByName || "Staff"})
+            </p>
+            <p className="mt-1 text-xs text-sky-800 leading-relaxed">
+              Bạn có thể xem lại, bổ sung thông tin (mức lương, phúc lợi, mô tả công việc, tiêu chí kỹ năng...) rồi nhấn{" "}
+              <strong>Chấp nhận &amp; Kích hoạt JD Nội bộ</strong>. JD sẽ được kích hoạt ngay và đồng bộ học viên vào đợt IOC mà không cần chờ Staff duyệt lại.
+            </p>
+          </div>
+        </div>
+      )}
+
       {job?.status === "REJECTED" && (
         <div className="p-4 rounded-xl border border-rose-200 bg-rose-50 flex items-start gap-3 text-danger">
           <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
@@ -1664,7 +1696,11 @@ export function HrJobFormPage() {
                     isLoading={isSaving}
                     leftIcon={<Send className="h-4 w-4" />}
                   >
-                    {visibility === "PRIVATE" ? "Gửi Staff phê duyệt JD Nội bộ" : "Gửi duyệt"}
+                    {isStaffProposedDraft
+                      ? "Chấp nhận & Kích hoạt JD Nội bộ"
+                      : visibility === "PRIVATE"
+                        ? "Gửi Staff phê duyệt JD Nội bộ"
+                        : "Gửi duyệt"}
                   </Button>
                 )}
               </div>
@@ -1692,7 +1728,11 @@ export function HrJobFormPage() {
               isLoading={isSaving}
               leftIcon={<Send className="h-4 w-4" />}
             >
-              {visibility === "PRIVATE" ? "Gửi Staff phê duyệt JD Nội bộ" : "Gửi duyệt"}
+              {isStaffProposedDraft
+                ? "Chấp nhận & Kích hoạt JD Nội bộ"
+                : visibility === "PRIVATE"
+                  ? "Gửi Staff phê duyệt JD Nội bộ"
+                  : "Gửi duyệt"}
             </Button>
           )}
         </div>
