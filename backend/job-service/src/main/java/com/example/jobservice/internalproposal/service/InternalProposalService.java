@@ -1175,7 +1175,9 @@ public class InternalProposalService {
                 p.getTargetHrId(),
                 p.getTargetHrEmail(),
                 p.getTargetHrName(),
-                p.isHrModified()
+                p.isHrModified(),
+                linkedJob != null ? linkedJob.getSalaryMin() : null,
+                linkedJob != null ? linkedJob.getSalaryMax() : null
         );
     }
 

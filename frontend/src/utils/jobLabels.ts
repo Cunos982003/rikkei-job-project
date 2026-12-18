@@ -65,9 +65,16 @@ export function formatSalary(min?: number | null, max?: number | null): string {
 export function formatSalaryVND(min?: number | null, max?: number | null): string {
   if (min == null && max == null) return "Thỏa thuận";
   if (min != null && max != null) {
-    return `${Number(min).toLocaleString("vi-VN")} - ${Number(max).toLocaleString("vi-VN")} đ`;
+    const nMin = Number(min);
+    const nMax = Number(max);
+    if (nMin === 0 && nMax === 0) return "Không trợ cấp (0 đ)";
+    if (nMin === nMax) return `${nMin.toLocaleString("vi-VN")} đ`;
+    return `${nMin.toLocaleString("vi-VN")} - ${nMax.toLocaleString("vi-VN")} đ`;
   }
-  if (min != null) return `Từ ${Number(min).toLocaleString("vi-VN")} đ`;
+  if (min != null) {
+    const nMin = Number(min);
+    return nMin === 0 ? "Từ 0 đ" : `Từ ${nMin.toLocaleString("vi-VN")} đ`;
+  }
   return `Lên đến ${Number(max).toLocaleString("vi-VN")} đ`;
 }
 
