@@ -32,6 +32,7 @@ import { Input } from "../../components/common/Input";
 import { Card, CardHeader, CardTitle, CardContent } from "../../components/common/Card";
 import { JobSkillPicker, type SelectedSkillItem } from "../../components/hr/JobSkillPicker";
 import { toCanonicalSkillCode } from "../../utils/skillUtils";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 function toLocalDateInput(date: Date): string {
@@ -422,6 +423,7 @@ export function StaffProposePrivateJdPage() {
   };
 
   const handleSubmitProposal = async () => {
+    if (isSubmitting) return;
     const ok = await validateStep1AndFocusFirstError();
     if (!ok) return;
 
@@ -484,12 +486,14 @@ export function StaffProposePrivateJdPage() {
       queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
       navigate("/staff/internal-proposals");
     } catch (err: unknown) {
-      const apiErr = err as { response?: { data?: { message?: string; detail?: string } } };
-      toast.error(
-        apiErr?.response?.data?.message ||
-          apiErr?.response?.data?.detail ||
-          "Không thể gửi đề xuất JD Nội bộ, vui lòng kiểm tra lại thông tin"
-      );
+      if (shouldToastInCatch(err)) {
+        toast.error(
+          extractJobErrorMessage(
+            err,
+            "Không thể gửi đề xuất JD Nội bộ, vui lòng kiểm tra lại thông tin"
+          )
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
