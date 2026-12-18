@@ -22,6 +22,8 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
 
     Page<Notification> findByUserIdAndReadAtIsNullOrderByCreatedAtDesc(String userId, Pageable pageable);
 
+    List<Notification> findByUserIdAndReadAtIsNull(String userId);
+
     long countByUserIdAndReadAtIsNull(String userId);
 
     Optional<Notification> findByIdAndUserId(UUID id, String userId);
@@ -34,4 +36,11 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     @Modifying
     @Query("UPDATE Notification n SET n.readAt = :now WHERE n.userId = :userId AND n.readAt IS NULL")
     int markAllAsRead(@Param("userId") String userId, @Param("now") OffsetDateTime now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Notification n SET n.readAt = :now WHERE n.userId = :userId AND n.id IN :ids AND n.readAt IS NULL")
+    int markAsReadByIds(
+            @Param("userId") String userId,
+            @Param("ids") Collection<UUID> ids,
+            @Param("now") OffsetDateTime now);
 }
