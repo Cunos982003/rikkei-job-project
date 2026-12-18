@@ -199,7 +199,7 @@ export default defineConfig(({ command, mode }) => {
           changeOrigin: true
         },
         '/api/v1/candidate/saved-jobs': {
-          target: env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_JOB_SERVICE_URL || 'http://localhost:8085',
           changeOrigin: true
         },
         // 5.1. Phân hệ Đào tạo bổ sung LMS -> learning-service (:8089), API Gateway (:8080), hoặc Mock Server (:9000)

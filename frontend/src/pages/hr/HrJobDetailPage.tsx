@@ -36,6 +36,7 @@ import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 const OPEN_COMPLAINT_STATUSES = new Set([
@@ -100,8 +101,9 @@ export function HrJobDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
     },
     onError: (err: unknown) => {
-      const apiErr = err as { response?: { data?: { message?: string; detail?: string } } };
-      toast.error(apiErr?.response?.data?.message || apiErr?.response?.data?.detail || "Không thể gửi tin nhắn trao đổi");
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi tin nhắn trao đổi"));
+      }
     },
   });
 
@@ -153,8 +155,9 @@ export function HrJobDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["hr", "intern-complaints"] });
     },
     onError: (err: unknown) => {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(msg || "Không thể gửi đơn khiếu nại học viên");
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi đơn khiếu nại học viên"));
+      }
     },
   });
 
@@ -357,13 +360,13 @@ export function HrJobDetailPage() {
                   {/* Skills & scores */}
                   <div className="space-y-1.5">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                      Kỹ năng hiện có ({intern.skills.length})
+                      Kỹ năng hiện có ({(intern.skills ?? []).length})
                     </p>
-                    {intern.skills.length === 0 ? (
+                    {(intern.skills ?? []).length === 0 ? (
                       <p className="text-xs text-muted italic">Chưa có dữ liệu kỹ năng tổng hợp.</p>
                     ) : (
                       <div className="flex flex-wrap gap-1.5">
-                        {intern.skills.slice(0, 8).map((sk) => {
+                        {(intern.skills ?? []).slice(0, 8).map((sk) => {
                           const requiredMin = jdRequiredSkillMap.get(sk.name.toLowerCase());
                           const meetsJd = requiredMin != null && sk.score != null && sk.score >= requiredMin;
                           return (

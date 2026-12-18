@@ -43,6 +43,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "../../components/commo
 import { Modal } from "../../components/common/Modal";
 import { JobSkillPicker, type SelectedSkillItem } from "../../components/hr/JobSkillPicker";
 import { toCanonicalSkillCode } from "../../utils/skillUtils";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { JobStatusBadge } from "../../components/hr/JobStatusBadge";
 import { cn } from "../../utils/cn";
 
@@ -568,10 +569,11 @@ export function HrJobFormPage() {
     [setSelectedSkills]
   );
 
-  // Hàm lưu dữ liệu chung (tạo mới hoặc sửa + replace skills)
+  // Hàm lưu dữ liệu chung (tạo mới kèm skills/activateImmediately hoặc sửa kèm skills)
   const saveJobData = async (
-    formValues: JobFormValues
-  ): Promise<string | null> => {
+    formValues: JobFormValues,
+    options?: { activateImmediately?: boolean }
+  ): Promise<{ id: string; status: JobResponse["status"] } | null> => {
     const selectedMentor = mentorOptions.find((m) => m.id === assignedMentorId);
     const effectiveType = visibility === "PRIVATE" ? "INTERNSHIP" : formValues.type;
     const resolvedBatchId =
@@ -626,22 +628,30 @@ export function HrJobFormPage() {
     }));
 
     const effectiveJobId = id || createdJobId;
-    let targetJobId = effectiveJobId;
 
     if (!effectiveJobId) {
-      // 1. Tạo mới JD (DRAFT) rồi cập nhật danh sách kỹ năng
-      const createRes = await hrJobsApi.createJob(payload);
-      targetJobId = createRes.data.id;
-      setCreatedJobId(createRes.data.id);
-      if (targetJobId) {
-        await hrJobsApi.replaceJobSkills(targetJobId, skillItems);
+      // 1. Tạo mới JD kèm danh sách kỹ năng (và activateImmediately cho JD PRIVATE khi gửi duyệt ngay)
+      const shouldActivateImmediately =
+        visibility === "PRIVATE" && Boolean(options?.activateImmediately);
+      const createRes = await hrJobsApi.createJob({
+        ...payload,
+        skills: skillItems,
+        ...(shouldActivateImmediately ? { activateImmediately: true } : {}),
+      });
+      const created = createRes.data;
+      if (!created?.id) {
+        return null;
       }
-    } else {
-      // 2. Cập nhật JD kèm kỹ năng trong cùng một request để không lỗi 409 khi APPROVED -> PENDING
-      await hrJobsApi.updateJob(effectiveJobId, { ...payload, skills: skillItems });
+      setCreatedJobId(created.id);
+      return { id: created.id, status: created.status };
     }
 
-    return targetJobId || null;
+    // 2. Cập nhật JD kèm kỹ năng trong cùng một request để không lỗi 409 khi APPROVED -> PENDING
+    const updateRes = await hrJobsApi.updateJob(effectiveJobId, { ...payload, skills: skillItems });
+    return {
+      id: updateRes.data?.id || effectiveJobId,
+      status: updateRes.data?.status ?? job?.status ?? "DRAFT",
+    };
   };
 
   // Tự động cuộn mượt và focus vào trường bắt buộc đầu tiên còn thiếu/lỗi
@@ -764,6 +774,7 @@ export function HrJobFormPage() {
 
   // Nút "Lưu nháp"
   const handleSaveDraft = async () => {
+    if (isSaving) return;
     const isValid = await validateStep1AndFocusFirstError({ requireCandidates: false });
     if (!isValid) {
       return;
@@ -779,25 +790,28 @@ export function HrJobFormPage() {
   };
 
   const executeSaveDraft = async () => {
+    if (isSaving) return;
     try {
       setIsSaving(true);
       const values = getValues();
-      const savedId = await saveJobData(values);
+      const saved = await saveJobData(values);
+      if (!saved?.id) {
+        toast.error("Không nhận được mã tin tuyển dụng sau khi lưu. Vui lòng thử lại.");
+        return;
+      }
 
       toast.success("Đã lưu nháp tin tuyển dụng thành công");
 
-      if (!isEditing && savedId) {
-        navigate(`/hr/jobs/${savedId}/edit`);
+      if (!isEditing) {
+        navigate(`/hr/jobs/${saved.id}/edit`);
       } else {
         queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", job?.proposalId] });
         queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
         refetch();
       }
     } catch (err: unknown) {
-      const errorWithResponse = err as { response?: { data?: { detail?: string; message?: string } } };
-      const detail = errorWithResponse.response?.data?.detail;
-      if (detail) {
-        toast.error(detail);
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể lưu tin tuyển dụng. Vui lòng thử lại."));
       }
     } finally {
       setIsSaving(false);
@@ -807,6 +821,7 @@ export function HrJobFormPage() {
 
   // Nút "Gửi duyệt"
   const handleSubmitForReview = async () => {
+    if (isSaving) return;
     const isValid = await validateStep1AndFocusFirstError({ requireCandidates: true });
     if (!isValid) {
       return;
@@ -835,29 +850,38 @@ export function HrJobFormPage() {
       }
 
       const values = getValues();
-      const savedId = await saveJobData(values);
+      const isNewPrivateSubmit = !id && !createdJobId && visibility === "PRIVATE";
+      const saved = await saveJobData(values, { activateImmediately: isNewPrivateSubmit });
+      if (!saved?.id) {
+        toast.error("Không nhận được mã tin tuyển dụng sau khi lưu. Vui lòng thử lại.");
+        return;
+      }
 
-      if (savedId) {
-        await hrJobsApi.submitJob(savedId);
-        queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
-        queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
-        if (job?.proposalId) {
-          queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", job.proposalId] });
-        }
-        toast.success(
-          requiresStaffReapproval
-            ? "Đã lưu chỉnh sửa và gửi lại JD Nội bộ tới Cán bộ vận hành (Staff) chờ phê duyệt!"
+      let finalStatus = saved.status;
+      if (!isNewPrivateSubmit || finalStatus === "DRAFT") {
+        const submitRes = await hrJobsApi.submitJob(saved.id);
+        finalStatus = submitRes.data?.status ?? finalStatus;
+      }
+
+      queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+      queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
+      if (job?.proposalId) {
+        queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", job.proposalId] });
+      }
+
+      toast.success(
+        requiresStaffReapproval
+          ? "Đã lưu chỉnh sửa và gửi lại JD Nội bộ tới Cán bộ vận hành (Staff) chờ phê duyệt!"
+          : visibility === "PRIVATE" && finalStatus === "APPROVED"
+            ? "Đã chấp nhận & kích hoạt JD Nội bộ thành công! Hệ thống đã đồng bộ ghi danh học viên vào đợt IOC."
             : visibility === "PRIVATE"
               ? "Đã gửi JD Nội bộ tới Cán bộ vận hành (Staff) chờ phê duyệt. Sau khi Staff duyệt, hệ thống sẽ tự động ghi danh ứng viên vào đợt IOC!"
               : "Đã gửi duyệt tin tuyển dụng thành công"
-        );
-        navigate(isStaffProposedEditable ? "/hr/internal-proposals" : "/hr/jobs");
-      }
+      );
+      navigate(isStaffProposedEditable ? "/hr/internal-proposals" : "/hr/jobs");
     } catch (err: unknown) {
-      const errorWithResponse = err as { response?: { data?: { detail?: string; message?: string } } };
-      const detail = errorWithResponse.response?.data?.detail;
-      if (detail) {
-        toast.error(detail);
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi duyệt tin tuyển dụng. Vui lòng thử lại."));
       }
     } finally {
       setIsSaving(false);
