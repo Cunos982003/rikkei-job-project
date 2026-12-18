@@ -271,7 +271,7 @@ export function StaffCompaniesPage() {
                       <td className="px-6 py-4 text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 font-medium text-foreground">
                           <Users className="h-3.5 w-3.5 text-muted" />
-                          {company.totalHr}
+                          {company.totalHr ?? 0}
                         </span>
                       </td>
 
@@ -279,7 +279,7 @@ export function StaffCompaniesPage() {
                       <td className="px-6 py-4 text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 font-medium text-foreground">
                           <Briefcase className="h-3.5 w-3.5 text-muted" />
-                          {company.totalJd}
+                          {company.totalJd ?? 0}
                         </span>
                       </td>
 

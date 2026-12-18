@@ -30,6 +30,7 @@ import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 const STATUS_META: Record<ProposalStatus, { label: string; className: string }> = {
@@ -166,7 +167,11 @@ export function HrInternalProposalsPage() {
       }
       queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
     },
-    onError: () => toast.error("Không thể gửi tin nhắn trao đổi"),
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi tin nhắn trao đổi"));
+      }
+    },
   });
 
   const acceptStaffMutation = useMutation({
@@ -185,12 +190,9 @@ export function HrInternalProposalsPage() {
       queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
     },
     onError: (err: unknown) => {
-      const apiErr = err as { response?: { data?: { detail?: string; message?: string } } };
-      toast.error(
-        apiErr?.response?.data?.detail ||
-          apiErr?.response?.data?.message ||
-          "Không thể chấp nhận đề xuất JD Nội bộ"
-      );
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể chấp nhận đề xuất JD Nội bộ"));
+      }
     },
     onSettled: () => {
       setAcceptingProposalId(null);
@@ -239,12 +241,9 @@ export function HrInternalProposalsPage() {
       queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
     },
     onError: (err: unknown) => {
-      const apiErr = err as { response?: { data?: { detail?: string; message?: string } } };
-      toast.error(
-        apiErr?.response?.data?.detail ||
-          apiErr?.response?.data?.message ||
-          "Không thể từ chối đề xuất"
-      );
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể từ chối đề xuất"));
+      }
     },
   });
 

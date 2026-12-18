@@ -28,6 +28,7 @@ import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
+import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 const STAFF_PROPOSAL_STATUS_META: Record<ProposalStatus, { label: string; className: string }> = {
@@ -126,7 +127,11 @@ export function StaffInternalProposalsPage() {
       }
       queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
     },
-    onError: () => toast.error("Không thể gửi tin nhắn trao đổi"),
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể gửi tin nhắn trao đổi"));
+      }
+    },
   });
 
   return (

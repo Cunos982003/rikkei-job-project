@@ -298,9 +298,12 @@ axiosInstance.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // Lấy message chuẩn từ Backend Envelope nếu có
+    // Lấy message chuẩn từ Backend Envelope hoặc ProblemDetail nếu có
+    const errorDetail = (errorData as { detail?: string } | undefined)?.detail;
     if (errorData?.message) {
       errorMessage = errorData.message;
+    } else if (errorDetail) {
+      errorMessage = errorDetail;
     } else {
       switch (status) {
         case 400:

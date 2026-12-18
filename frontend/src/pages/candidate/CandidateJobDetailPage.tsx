@@ -15,6 +15,7 @@ import {
   Compass,
   Flag,
 } from "lucide-react";
+import axios from "axios";
 import { toast } from "sonner";
 import { jobsApi, type JobPostingItem } from "../../api/endpoints/jobs.api";
 import { candidateJobsApi } from "../../api/endpoints/candidateJobs.api";
@@ -29,6 +30,7 @@ import { ApplyJobModal } from "./components/ApplyJobModal";
 import { cn } from "../../utils/cn";
 import { useAuthStore } from "../../store/useAuthStore";
 import { MatchScorePanel } from "../../components/match/MatchScorePanel";
+import { extractJobErrorMessage, shouldToastInCatch, toSafeExternalUrl } from "../../utils/jobSafety";
 
 // Fallback jobs nếu chưa kết nối server
 const FALLBACK_JOBS: JobPostingItem[] = [
@@ -121,7 +123,7 @@ const FALLBACK_JOBS: JobPostingItem[] = [
   },
 ];
 
-function getCompanyInitials(name: string): string {
+function getCompanyInitials(name?: string): string {
   if (!name) return "RJ";
   const words = name.trim().split(/\s+/);
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
@@ -146,7 +148,7 @@ export function CandidateJobDetailPage() {
   } | null>(null);
 
   // 1. Lấy chi tiết công việc
-  const { data: jobRes, isLoading, isError } = useQuery({
+  const { data: jobRes, isLoading, isError, error, refetch } = useQuery({
     queryKey: candidateKeys.jobs.detail(id),
     queryFn: async () => {
       if (!id) return null;
@@ -156,11 +158,14 @@ export function CandidateJobDetailPage() {
     staleTime: 5 * 60 * 1000,
   });
 
+  const errorStatus = axios.isAxiosError(error) ? error.response?.status : undefined;
+
   const job: JobPostingItem | undefined = useMemo(() => {
     if (jobRes?.data) return jobRes.data;
+    if (errorStatus === 404) return undefined;
     // Chỉ dùng dữ liệu mẫu nếu ID khớp trực tiếp với danh sách FALLBACK_JOBS (không fallback sang job-001 khi xem UUID không tồn tại)
     return FALLBACK_JOBS.find((j) => j.id === id);
-  }, [jobRes, id]);
+  }, [jobRes, id, errorStatus]);
 
   // 2. Lấy danh sách việc làm đã lưu
   const { data: savedJobsRes } = useQuery({
@@ -229,11 +234,13 @@ export function CandidateJobDetailPage() {
 
       return { previous };
     },
-    onError: (_err, _vars, context) => {
+    onError: (err, _vars, context) => {
       if (context?.previous) {
         queryClient.setQueryData(candidateKeys.jobs.saved(), context.previous);
       }
-      toast.error("Không thể cập nhật danh sách việc làm đã lưu!");
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể cập nhật danh sách việc làm đã lưu!"));
+      }
     },
     onSuccess: () => {
       if (isSaved) {
@@ -258,8 +265,9 @@ export function CandidateJobDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["candidate", "active-internship"] });
     },
     onError: (err: unknown) => {
-      const e = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(e?.response?.data?.message || "Không thể nộp đơn ứng tuyển. Vui lòng thử lại.");
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể nộp đơn ứng tuyển. Vui lòng thử lại."));
+      }
     },
   });
 
@@ -285,24 +293,34 @@ export function CandidateJobDetailPage() {
   }
 
   if (!job) {
+    const isNotFound = !isError || errorStatus === 404;
+
     return (
       <div className="max-w-2xl mx-auto py-16 px-4 text-center space-y-4">
         <h2 className="text-xl font-bold text-foreground">
-          {isError ? "Không thể tải thông tin tin tuyển dụng" : "Không tìm thấy tin tuyển dụng này"}
+          {isNotFound ? "Không tìm thấy tin tuyển dụng" : "Không thể tải thông tin tin tuyển dụng"}
         </h2>
         <p className="text-sm text-muted">
-          {isError
-            ? "Tin tuyển dụng không tồn tại, đã hết hạn hoặc máy chủ đang tạm thời gián đoạn."
-            : "Tin tuyển dụng có thể đã hết hạn hoặc bị gỡ bỏ."}
+          {isNotFound
+            ? "Tin tuyển dụng không tồn tại, đã đóng hoặc bạn không có quyền xem tin này."
+            : "Đã xảy ra sự cố khi kết nối máy chủ. Vui lòng thử lại sau."}
         </p>
-        <Button variant="primary" onClick={() => navigate("/candidate/jobs")}>
-          Quay lại danh sách việc làm
-        </Button>
+        <div className="flex items-center justify-center gap-2">
+          <Button variant="primary" onClick={() => navigate("/candidate/jobs")}>
+            Quay lại danh sách việc làm
+          </Button>
+          {!isNotFound && (
+            <Button variant="outline" onClick={() => void refetch()}>
+              Thử lại
+            </Button>
+          )}
+        </div>
       </div>
     );
   }
 
   const initials = getCompanyInitials(job.companyName);
+  const safeCompanyWebsite = toSafeExternalUrl(job.companyWebsite);
 
   return (
     <div className="max-w-7xl mx-auto py-4 sm:py-6 space-y-6 pb-16">
@@ -633,14 +651,18 @@ export function CandidateJobDetailPage() {
               {job.companyWebsite && (
                 <div className="flex items-center gap-2">
                   <Building2 className="h-4 w-4 text-muted shrink-0" />
-                  <a
-                    href={job.companyWebsite.startsWith("http") ? job.companyWebsite : `https://${job.companyWebsite}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary hover:underline truncate"
-                  >
-                    {job.companyWebsite}
-                  </a>
+                  {safeCompanyWebsite ? (
+                    <a
+                      href={safeCompanyWebsite}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline truncate"
+                    >
+                      {job.companyWebsite}
+                    </a>
+                  ) : (
+                    <span className="text-muted truncate">{job.companyWebsite}</span>
+                  )}
                 </div>
               )}
               {job.companyDescription && (
@@ -673,7 +695,7 @@ export function CandidateJobDetailPage() {
               <div className="flex items-center justify-between">
                 <span className="text-muted">Ngày đăng tin:</span>
                 <span className="font-semibold text-foreground">
-                  {new Date(job.createdAt).toLocaleDateString("vi-VN")}
+                  {job.createdAt ? new Date(job.createdAt).toLocaleDateString("vi-VN") : "—"}
                 </span>
               </div>
             </div>
