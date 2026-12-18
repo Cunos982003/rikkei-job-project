@@ -241,6 +241,9 @@ export const recruitmentApi = {
    */
   openCvSnapshot: async (id: string): Promise<void> => {
     const popup = window.open("", "_blank");
+    if (popup) {
+      popup.opener = null;
+    }
     try {
       const token = getAccessToken();
       const headers: Record<string, string> = {};

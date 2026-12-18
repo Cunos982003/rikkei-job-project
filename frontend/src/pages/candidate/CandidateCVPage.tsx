@@ -2500,7 +2500,7 @@ export function CandidateCVPage() {
                       variant="primary"
                       size="sm"
                       leftIcon={<QrCode className="h-4 w-4" />}
-                      onClick={() => window.open(`${publicBaseUrl}/p/${selectedCVForPreview.publicToken}`, "_blank")}
+                      onClick={() => window.open(`${publicBaseUrl}/p/${selectedCVForPreview.publicToken}`, "_blank", "noopener,noreferrer")}
                     >
                       Mở trang xem QR (PDF)
                     </Button>

@@ -69,6 +69,21 @@ class InterviewRoomSignalingHandlerTest {
                 .isTrue();
         assertThat(attrs.get(InterviewRoomHandshakeInterceptor.ATTR_SCHEDULE_ID)).isEqualTo(scheduleId);
         assertThat(attrs.get(InterviewRoomHandshakeInterceptor.ATTR_ROLE_IN_ROOM)).isEqualTo("HOST");
+
+        // Subprotocol header auth without putting roomToken in URL query string
+        ServerHttpRequest headerReq = mock(ServerHttpRequest.class);
+        ServerHttpResponse headerRes = mock(ServerHttpResponse.class);
+        org.springframework.http.HttpHeaders reqHeaders = new org.springframework.http.HttpHeaders();
+        reqHeaders.add("Sec-WebSocket-Protocol", "rikkei-meet, bearer." + token);
+        org.springframework.http.HttpHeaders resHeaders = new org.springframework.http.HttpHeaders();
+        when(headerReq.getURI()).thenReturn(URI.create("http://localhost:8086/ws/interviews"));
+        when(headerReq.getHeaders()).thenReturn(reqHeaders);
+        when(headerRes.getHeaders()).thenReturn(resHeaders);
+        Map<String, Object> headerAttrs = new HashMap<>();
+        assertThat(interceptor.beforeHandshake(headerReq, headerRes, mock(WebSocketHandler.class), headerAttrs))
+                .isTrue();
+        assertThat(headerAttrs.get(InterviewRoomHandshakeInterceptor.ATTR_SCHEDULE_ID)).isEqualTo(scheduleId);
+        assertThat(resHeaders.getFirst("Sec-WebSocket-Protocol")).isEqualTo("rikkei-meet");
     }
 
     @Test

@@ -1,8 +1,10 @@
 package com.example.recruitment_service.websocket;
 
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
@@ -26,6 +28,8 @@ public class InterviewRoomHandshakeInterceptor implements HandshakeInterceptor {
     public static final String ATTR_USER_ID = "userId";
     public static final String ATTR_ROLE_IN_ROOM = "roleInRoom";
     public static final String ATTR_DISPLAY_NAME = "displayName";
+    private static final String WS_SUBPROTOCOL_NAME = "rikkei-meet";
+    private static final String WS_TOKEN_PROTOCOL_PREFIX = "bearer.";
 
     private final InterviewRoomTokenService roomTokenService;
     private final InterviewScheduleRepository scheduleRepository;
@@ -48,14 +52,37 @@ public class InterviewRoomHandshakeInterceptor implements HandshakeInterceptor {
             ServerHttpResponse response,
             WebSocketHandler wsHandler,
             Map<String, Object> attributes) {
-        MultiValueMap<String, String> queryParams = UriComponentsBuilder
-                .fromUri(request.getURI())
-                .build()
-                .getQueryParams();
-        String token = queryParams.getFirst("token");
+        String token = null;
+        String matchedSubprotocol = null;
+        HttpHeaders reqHeaders = request.getHeaders();
+        List<String> protocolHeaders = reqHeaders != null ? reqHeaders.get("Sec-WebSocket-Protocol") : null;
+        if (protocolHeaders != null) {
+            for (String headerLine : protocolHeaders) {
+                if (headerLine == null) continue;
+                for (String rawPart : headerLine.split(",")) {
+                    String part = rawPart.trim();
+                    if (WS_SUBPROTOCOL_NAME.equals(part)) {
+                        matchedSubprotocol = WS_SUBPROTOCOL_NAME;
+                    } else if (part.startsWith(WS_TOKEN_PROTOCOL_PREFIX)
+                            && part.length() > WS_TOKEN_PROTOCOL_PREFIX.length()) {
+                        token = part.substring(WS_TOKEN_PROTOCOL_PREFIX.length()).trim();
+                    }
+                }
+            }
+        }
+        if (!StringUtils.hasText(token)) {
+            MultiValueMap<String, String> queryParams = UriComponentsBuilder
+                    .fromUri(request.getURI())
+                    .build()
+                    .getQueryParams();
+            token = queryParams.getFirst("token");
+        }
         if (!StringUtils.hasText(token)) {
             response.setStatusCode(HttpStatus.UNAUTHORIZED);
             return false;
+        }
+        if (matchedSubprotocol != null && response.getHeaders() != null) {
+            response.getHeaders().set("Sec-WebSocket-Protocol", matchedSubprotocol);
         }
         try {
             RoomTokenPayload payload = roomTokenService.parseRoomToken(token.trim());

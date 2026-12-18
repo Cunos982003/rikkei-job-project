@@ -1845,7 +1845,7 @@ export function CandidateProfilePage() {
                                                     className="h-7 w-7 bg-white/90 backdrop-blur"
                                                     onClick={(e) => {
                                                       e.stopPropagation();
-                                                      window.open(resolveAssetUrl(media.url), "_blank");
+                                                      window.open(resolveAssetUrl(media.url), "_blank", "noopener,noreferrer");
                                                     }}
                                                     title="Xem ảnh lớn"
                                                 >

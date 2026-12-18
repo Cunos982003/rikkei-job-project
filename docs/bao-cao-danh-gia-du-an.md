@@ -41,9 +41,9 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 |---|---:|---:|---:|---:|
 | **Critical** | 19 | 13 | 0 | 6 |
 | **High** | 32 | 18 | 0 | 14 |
-| **Medium** | 13 | 4 | 1 | 8 |
+| **Medium** | 13 | 8 | 0 | 5 |
 | **Low** | 2 | 1 | 0 | 1 |
-| **Tổng cộng** | **66** | **36** | **1** | **29** |
+| **Tổng cộng** | **66** | **40** | **0** | **26** |
 
 ### 2.2. Ma trận phân bổ theo Nhóm Module × Mức độ nghiêm trọng
 
@@ -53,7 +53,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **19/19 ✅** (`PROF-01..11`, `EVID-01..03`, `ASSESS-01..05`) |
 | Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `JOB-06` (✅), `REC-03` (✅), `REC-01` (✅) |
 | Nhóm D (AI, Notification, Audit) | 4 | 4 | 0 | 0 | **8** | **8/8 ✅** (`AI-01..04`, `NOTI-01..02`, `AUDIT-01..02`) |
-| Nhóm E (Frontend) | 1 | 2 | 4 | 1 | **8** | `FE-01..03` (✅), `FE-05` (🟡) |
+| Nhóm E (Frontend) | 1 | 2 | 4 | 1 | **8** | `FE-01..07` (✅) |
 | Nhóm F (Mock, Infra, CI/CD) | 2 | 2 | 1 | 0 | **5** | — |
 
 ### 2.3. Tổng hợp các lỗi đã khắc phục / khắc phục một phần
@@ -82,7 +82,10 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | **`NOTI-02`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã sửa [NotificationController.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/controller/NotificationController.java) đọc `userId` từ `Authentication.getName()`, sanitize `X-User-Id`/`X-User-Role` & dùng `MessageDigest.isEqual` trong [JwtAuthenticationFilter.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/security/JwtAuthenticationFilter.java), thêm `@ExceptionHandler(ResponseStatusException.class)` trong [GlobalExceptionHandler.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/common/GlobalExceptionHandler.java), giới hạn tối đa 5 SSE emitter/user trong [NotificationSseService.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/service/NotificationSseService.java), và đặt `ddl-auto: validate` tại [application.yaml](file:///e:/rikkei-job-project/backend/notification-service/src/main/resources/application.yaml). |
 | **`AUDIT-02`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã thêm migration [V2__audit_immutability_and_event_id.sql](file:///e:/rikkei-job-project/backend/audit-service/src/main/resources/db/migration/V2__audit_immutability_and_event_id.sql) (trigger `BEFORE TRUNCATE` + cột `event_id` unique index), chống trùng idempotent `eventId` & escape `LIKE` trong [AuditLogService.java](file:///e:/rikkei-job-project/backend/audit-service/src/main/java/com/example/auditservice/service/AuditLogService.java), chuẩn hóa `GlobalExceptionHandler` (`data.errors`, `Exception.class`), và mask PII trong `stackTrace` tại `StructuredJsonLayout` (`audit-service`, `notification-service`, `ai_career_service`, `api-gateway`). *(Lưu ý hạ tầng: việc tách DB user riêng không phải superuser `postgres` thực hiện ở bước cấu hình PostgreSQL prod.)* |
 | **`JOB-06`** | Medium | Nhóm C (Job, Recruitment, Learning) | ✅ Đã khắc phục | Đã xử lý đầy đủ: `excludeJobId` (`InternalProposalService`), phạm vi `HR` theo `companyId` (`InternalJobViewsController`), đếm JD thực tế (`CompanyService`), kiểm tra role `MENTOR` (`applyMentorAssignment`), chuẩn `ApiResponse` (`JwtAuthenticationFilter`), chuẩn phân trang `20/100` (`JobQueryController`/`JobSearchService`), và phân trang `PageResult` cho `listMentorProposals`/`listHrProposals` đồng bộ Frontend. |
-| **`FE-05`** | Medium | Nhóm E (Frontend) | 🟡 Khắc phục một phần | Đã gộp `skills` + `activateImmediately` trong [HrJobFormPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrJobFormPage.tsx#L632-L655) và sửa Vite proxy `/api/v1/candidate/saved-jobs` sang `:8085`. **Còn tồn đọng:** proxy `:9000` cho `evaluations`/`self-assessment`/`hr/interns`/`staff/placements`, `/staff/ioc` placeholder, `auth.api.ts` `/auth/sso`, redirect `LoginPage`, và `page=1` cho `change-logs`. |
+| **`FE-04`** | Medium | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã giới hạn auto-redirect nháp cũ tại [MentorEvaluationFormPage.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/MentorEvaluationFormPage.tsx) chỉ chạy khi `formMode === 'TEMPLATE'`, kèm xác nhận khi rời form hoặc đổi tab khi `jdFlowDirty = true`; bổ sung SPA link blocker (`click` capture) trong [MentorJdEvaluationFlow.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/MentorJdEvaluationFlow.tsx). |
+| **`FE-05`** | Medium | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã chuyển các route Vite proxy (`evaluations`, `self-assessment*`, `skill-comparison`, `/api/v1/skills`, `upskilling`, `hr/interns`, `staff/placements`) từ `:9000` sang `api-gateway` (`:8080`) tại [vite.config.ts](file:///e:/rikkei-job-project/frontend/vite.config.ts); chuyển hướng `/staff/ioc` -> `/staff/placements` trong [AppRoutes.tsx](file:///e:/rikkei-job-project/frontend/src/routes/AppRoutes.tsx) & gỡ menu trùng ở [AppHeader.tsx](file:///e:/rikkei-job-project/frontend/src/components/layout/AppHeader.tsx); đồng bộ redirect `LoginPage.getRoleHomePath` (`STAFF -> /staff/companies`, `ADMIN -> /admin/dashboard`). *(Đã đối chiếu BE: `AdminChangeLogController` dùng `page=1` 1-indexed và `AuthController` mở `/sso`, khớp FE hiện tại).* |
+| **`FE-06`** | Medium | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã thêm state `page` (reset khi đổi filter) và thanh phân trang Trước/Sau theo `totalPages` dựa trên `PageResult` cho [HrInternalProposalsPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrInternalProposalsPage.tsx) & [MentorInternalProposalsPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/mentor/MentorInternalProposalsPage.tsx) (`size = 20`). *(Đã kiểm tra `listStaffProposals` không có màn hình FE gọi trực tiếp).* |
+| **`FE-07`** | Medium | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã bổ sung `"noopener,noreferrer"` cho toàn bộ `window.open(..., "_blank")` mở CV/tài nguyên ngoài và `popup.opener = null` trong [recruitment.api.ts](file:///e:/rikkei-job-project/frontend/src/api/endpoints/recruitment.api.ts); chuyển `roomToken` WebSocket từ query param `?token=` sang header `Sec-WebSocket-Protocol` (`["rikkei-meet", "bearer.<token>"]`) ở [useInterviewWebRtcRoom.ts](file:///e:/rikkei-job-project/frontend/src/features/interview-room/useInterviewWebRtcRoom.ts) & [InterviewRoomHandshakeInterceptor.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/websocket/InterviewRoomHandshakeInterceptor.java) kèm test trong `InterviewRoomSignalingHandlerTest`. |
 | **`REC-01`** | Low | Nhóm C (Job, Recruitment, Learning) | ✅ Đã khắc phục | Đã xóa bỏ thư mục dư thừa `backend/recruitment_service/` (chỉ còn `backend/recruitment-service/`). |
 
 ---
@@ -631,7 +634,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ---
 
 ### 3.3. Mức độ Medium — Sai contract, lỗi luồng phụ & vận hành
-> Tổng: **13 lỗi** — ✅ Đã khắc phục: **4** | 🟡 Khắc phục một phần: **1** | 🔴 Chưa khắc phục: **8**
+> Tổng: **13 lỗi** — ✅ Đã khắc phục: **8** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **5**
 
 #### Nhóm A: API Gateway & Auth (`api-gateway`, `auth-service`)
 
@@ -720,16 +723,16 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm E: Frontend (`frontend/`)
 
-##### [FE-04] Form đánh giá Mentor 3 bước tự động chuyển hướng nhầm sang phiếu nháp `TEMPLATE` cũ — 🔴 Chưa khắc phục
+##### [FE-04] Form đánh giá Mentor 3 bước tự động chuyển hướng nhầm sang phiếu nháp `TEMPLATE` cũ — ✅ Đã khắc phục
 - **Lỗi gì:** Khi Mentor truy cập `/mentor/evaluations/create` (mặc định `formMode === 'JD_SKILL'`), hook vẫn gọi danh sách task `TEMPLATE` cũ và nếu `availableTasks[0]` có `evaluationId` (bản nháp cũ), `useEffect` lập tức `navigate('/mentor/evaluations/' + evaluationId)` khiến Mentor bị đá khỏi luồng 3 bước mới. Ngoài ra `MentorJdEvaluationFlow` thiếu chặn điều hướng trong SPA (chỉ có `beforeunload`).
 - **Nguyên nhân:** `useEffect` tự redirect không kiểm tra `formMode === 'TEMPLATE'`.
 - **Xảy ra ở đâu:** [MentorEvaluationFormPage.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/MentorEvaluationFormPage.tsx#L62-L138), [MentorJdEvaluationFlow.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/MentorJdEvaluationFlow.tsx#L162-L171).
 - **Phạm vi ảnh hưởng:** Mentor còn bản nháp cũ sẽ không bao giờ mở được màn hình chấm điểm 3 bước `JD_SKILL`.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Chỉ chạy redirect nháp tự động khi `formMode === 'TEMPLATE'`; thêm blocker xác nhận chuyển trang nội bộ khi `isDirty = true` ở `MentorJdEvaluationFlow`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã giới hạn redirect nháp tự động chỉ chạy khi `formMode === 'TEMPLATE'`, bảo vệ nút quay lại/đổi tab bằng xác nhận `jdFlowDirty`, và bổ sung SPA link click confirmation trong `MentorJdEvaluationFlow`.
 
-##### [FE-05] Proxy Vite trỏ nhầm sang Mock, trang `/staff/ioc` còn Placeholder & lệch Pagination (`change-logs`) — 🟡 Khắc phục một phần
+##### [FE-05] Proxy Vite trỏ nhầm sang Mock, trang `/staff/ioc` còn Placeholder & lệch Pagination (`change-logs`) — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. ~~`HrJobFormPage.saveJobData` chia 3 HTTP request rời và thiếu `activateImmediately: true`~~ ✅ *(Đã gộp gửi `skills` và `activateImmediately` trong `createJob`/`updateJob`).*
   2. `vite.config.ts` ~~trỏ `/candidate/saved-jobs`~~ ✅ *(đã chuyển sang `:8085`)*, nhưng vẫn trỏ các route `/api/v1/profiles/*/evaluations`, `/api/v1/profiles/me/evaluations`, `/api/v1/me/self-assessment*`, `/api/v1/me/skill-comparison`, `/api/v1/hr/interns`, `/api/v1/staff/placements` về **Mock Server (`:9000`)** thay vì `api-gateway` (`:8080`).
@@ -739,18 +742,18 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Môi trường dev frontend chạy nhầm mock thay vì backend thật; trang `/staff/ioc` chưa dùng được; lỗi phân trang `change-logs`.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Trỏ toàn bộ Vite proxy mặc định qua Gateway `:8080`; hoàn thiện hoặc chuyển hướng `/staff/ioc` về `/staff/placements`; thống nhất redirect theo role và chuẩn `page=0` cho `change-logs`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🟡 Khắc phục một phần — Đã hoàn thành phần gộp atomic tại `HrJobFormPage.saveJobData` và chuyển proxy `/api/v1/candidate/saved-jobs` sang `:8085`; các mục 2 (còn lại), 3, 4 vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã chuyển toàn bộ route Vite proxy còn lại sang `api-gateway` (`:8080`), chuyển hướng `/staff/ioc` -> `/staff/placements` & bỏ mục menu trùng, và đồng bộ `LoginPage.getRoleHomePath` (`STAFF -> /staff/companies`, `ADMIN -> /admin/dashboard`). *(Đã đối chiếu BE: `AdminChangeLogController` nhận 1-indexed `page` và `AuthController` mở `/sso` nên giữ nguyên để khớp contract thực tế).*
 
-##### [FE-06] Thiếu UI phân trang ở màn Đề xuất Nội bộ HR/Mentor sau `JOB-06`, cắt ngầm dữ liệu > 50 bản ghi — 🔴 Chưa khắc phục
+##### [FE-06] Thiếu UI phân trang ở màn Đề xuất Nội bộ HR/Mentor sau `JOB-06`, cắt ngầm dữ liệu > 50 bản ghi — ✅ Đã khắc phục
 - **Lỗi gì:** Sau khi backend chuyển `GET /hr/internal-proposals` và `GET /mentor/internal-proposals` sang `PageResult` (`JOB-06`), `HrInternalProposalsPage` và `MentorInternalProposalsPage` đã đọc `.data?.items ?? []` nhưng không truyền tham số `page`/`size` và không render thanh phân trang, nên luôn bị giới hạn cứng tại `page = 0, size = 50` trong `internalProposalsApi`. *(Ngoài ra `listStaffProposals` ở FE & `InternalProposalController` vẫn đang trả `List` chưa phân trang).*
 - **Nguyên nhân:** Chỉ cập nhật unwrap `.items` khi đồng bộ với `JOB-06` mà chưa bổ sung state/UI phân trang.
 - **Xảy ra ở đâu:** [HrInternalProposalsPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrInternalProposalsPage.tsx#L134-L136), [MentorInternalProposalsPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/mentor/MentorInternalProposalsPage.tsx#L119-L122), [internalProposals.api.ts](file:///e:/rikkei-job-project/frontend/src/api/endpoints/internalProposals.api.ts#L166-L206).
 - **Phạm vi ảnh hưởng:** HR hoặc Mentor có trên 50 đề xuất sẽ bị ẩn âm thầm các đề xuất cũ hơn mà không có nút chuyển trang.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Bổ sung `page` state + điều khiển phân trang (Previous/Next hoặc Load more) dựa trên `pagination` cho cả màn HR/Mentor và chuẩn hóa phân trang cho `listStaffProposals`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Phát hiện mới sau khi đối chiếu nhánh `fix/general-fix`.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã bổ sung `page` state (reset khi đổi filter) và thanh phân trang Trước/Sau theo `pagination.totalPages` trên cả `HrInternalProposalsPage` và `MentorInternalProposalsPage` (`size = 20`). `listStaffProposals` hiện không được sử dụng trên giao diện FE.
 
-##### [FE-07] Reverse Tabnabbing trên `window.open(..., "_blank")` & truyền `roomToken` WebSocket qua query param — 🔴 Chưa khắc phục
+##### [FE-07] Reverse Tabnabbing trên `window.open(..., "_blank")` & truyền `roomToken` WebSocket qua query param — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. Nhiều vị trí mở tab ngoài gọi `window.open(url, "_blank")` thiếu `"noopener,noreferrer"` (cho phép tab mới truy cập `window.opener`).
   2. `useInterviewWebRtcRoom` nối `?token=${encodeURIComponent(access.roomToken)}` trực tiếp vào URL WebSocket (`/ws/interviews?token=...`), khiến `roomToken` có thể lọt vào access log của proxy/Nginx. *(Trong khi SSE thông báo ở `NotificationBell.tsx` đã chuyển sang `fetch` + header `Authorization: Bearer ...`).*
@@ -758,7 +761,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Rủi ro tabnabbing ở các liên kết ngoài (LMS/CV/media) và rò rỉ `roomToken` vào log máy chủ/proxy.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Truyền `"noopener,noreferrer"` cho toàn bộ `window.open(..., "_blank")` mở tài nguyên ngoài/blob; cân nhắc gửi `roomToken` qua message xác thực đầu tiên trên WebSocket hoặc subprotocol thay vì query param.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Phát hiện mới khi rà soát bảo mật Frontend.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã thêm `"noopener,noreferrer"` (và `popup.opener = null` cho `openCvSnapshot`) ở toàn bộ 6 vị trí mở tab ngoài; đã chuyển `roomToken` WebSocket sang `Sec-WebSocket-Protocol` (`["rikkei-meet", "bearer.<token>"]`) ở FE & BE (`InterviewRoomHandshakeInterceptor`, giữ fallback `?token=` tương thích ngược) kèm unit test.
 
 #### Nhóm F: Mock Server (`mock/`), Hạ tầng (`infra/`, `docker-compose.prod.yml`) & CI/CD (`.github/workflows/*`)
 
@@ -819,10 +822,10 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
    - JD, Tuyển dụng & Học tập: `[JOB-03]`, `[JOB-04]`, `[JOB-05]`, `[REC-04]`, `[REC-05]`, `[REC-06]`, `[REC-07]`, `[LRN-02]`, `[LRN-03]`. *(Đã hoàn tất: ~~`[REC-03]`~~ ✅).*
    - Frontend & Infra: `[MOCK-02]`, `[INFRA-02]`. *(Đã hoàn tất toàn bộ Nhóm D: ~~`[AI-03]`~~ ✅, ~~`[AI-04]`~~ ✅, ~~`[NOTI-02]`~~ ✅, ~~`[AUDIT-02]`~~ ✅; Nhóm E High: ~~`[FE-02]`~~ ✅, ~~`[FE-03]`~~ ✅).*
 
-3. **Ưu tiên P2 — Chuẩn hóa hợp đồng API, Observability & CI/CD (8 Medium chưa sửa + 1 Medium một phần):**
-   - Thu hẹp `permitAll()` và chuẩn hóa `GatewayError`/`JwtAuthenticationFilter` (`[GW-04]`, `[GW-05]`), chuẩn hóa `auth-service`/`profile-service`/`evidence-service`/`assessment-service`/`learning-service` (`[AUTH-04]`, `[PROF-11]`, `[EVID-03]`, `[ASSESS-05]`, `[LRN-04]`).
-   - *Đã hoàn tất:* ~~`[JOB-06]`~~ ✅.
-   - Sửa `[FE-04]`, phần còn lại của `[FE-05]` (Vite proxy `:9000`, `/staff/ioc`, `/auth/sso`, `page=0` cho `change-logs`), `[FE-06]` (phân trang đề xuất nội bộ HR/Mentor), `[FE-07]` (`noopener,noreferrer` & WebSocket token), và `[OBS-01]` (đồng bộ `TracingClientHttpRequestInterceptor`, tách `prometheus.yml`, sửa CI/CD).
+3. **Ưu tiên P2 — Chuẩn hóa hợp đồng API, Observability & CI/CD (5 Medium chưa sửa):**
+   - Thu hẹp `permitAll()` và chuẩn hóa `GatewayError`/`JwtAuthenticationFilter` (`[GW-04]`, `[GW-05]`), chuẩn hóa `auth-service`/`learning-service` (`[AUTH-04]`, `[LRN-04]`). *(Đã hoàn tất toàn bộ Nhóm B: ~~`[PROF-11]`~~ ✅, ~~`[EVID-03]`~~ ✅, ~~`[ASSESS-05]`~~ ✅).*
+   - *Đã hoàn tất:* ~~`[JOB-06]`~~ ✅, ~~`[FE-04]`~~ ✅, ~~`[FE-05]`~~ ✅, ~~`[FE-06]`~~ ✅, ~~`[FE-07]`~~ ✅.
+   - Sửa `[OBS-01]` (đồng bộ `TracingClientHttpRequestInterceptor`, tách `prometheus.yml`, sửa CI/CD).
 
 4. **Ưu tiên P3 — Dọn dẹp & đồng bộ tài liệu:**
    - ~~Xóa thư mục dư thừa `backend/recruitment_service/` (`[REC-01]`)~~ ✅.

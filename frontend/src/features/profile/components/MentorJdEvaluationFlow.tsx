@@ -42,6 +42,7 @@ interface Props {
   initialJobId?: string;
   initialBatchId?: string;
   existingEvaluation?: EvaluationDetailResponse | null;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const PERIOD_PRESETS = [
@@ -62,6 +63,7 @@ export function MentorJdEvaluationFlow({
   initialJobId = "",
   initialBatchId = "",
   existingEvaluation = null,
+  onDirtyChange,
 }: Props) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -158,7 +160,12 @@ export function MentorJdEvaluationFlow({
     }
   }, [existingEvaluation, evalContext, selectedUserId, selectedJobId, allowNewPeriod]);
 
-  // Warn before browser refresh / tab close when dirty
+  // Warn before browser refresh / tab close or SPA link click when dirty
+  useEffect(() => {
+    onDirtyChange?.(isDirty && !isExistingSubmitted);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, isExistingSubmitted, onDirtyChange]);
+
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
       if (isDirty && !isExistingSubmitted) {
@@ -166,8 +173,23 @@ export function MentorJdEvaluationFlow({
         e.returnValue = "";
       }
     };
+    const onLinkClick = (e: MouseEvent) => {
+      if (!isDirty || isExistingSubmitted) return;
+      const anchor = (e.target as HTMLElement | null)?.closest("a[href]");
+      if (!anchor) return;
+      const href = anchor.getAttribute("href") || "";
+      if (!href || href.startsWith("#")) return;
+      if (!window.confirm("Bạn đang có điểm đánh giá chưa lưu. Bạn có chắc muốn rời khỏi trang này?")) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
     window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
+    document.addEventListener("click", onLinkClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", handler);
+      document.removeEventListener("click", onLinkClick, true);
+    };
   }, [isDirty, isExistingSubmitted]);
 
   const displayedSkills = useMemo(() => {
