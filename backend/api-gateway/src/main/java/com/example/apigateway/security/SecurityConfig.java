@@ -118,8 +118,9 @@ public class SecurityConfig {
                         // (CV downloads also accept short-lived HMAC signed URLs verified by profile-service SignedFileUrlService)
                         .requestMatchers(HttpMethod.GET, "/api/v1/files/minio/cvs/**")
                         .access((authentication, context) -> {
-                            var auth = authentication.get();
-                            if (auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken)) {
+                            var currentAuth = authentication.get();
+                            if (currentAuth != null && currentAuth.isAuthenticated()
+                                    && !(currentAuth instanceof AnonymousAuthenticationToken)) {
                                 return new AuthorizationDecision(true);
                             }
                             String exp = context.getRequest().getParameter("exp");
