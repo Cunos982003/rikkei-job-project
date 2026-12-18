@@ -88,7 +88,12 @@ export function useAutoReadNotificationsByRoute() {
     void notificationApi
       .markAsReadByContext(pathname, search)
       .then((res) => {
-        if (cancelled) return;
+        if (cancelled) {
+          if (lastSyncedKeyRef.current === routeKey) {
+            lastSyncedKeyRef.current = null;
+          }
+          return;
+        }
         const updatedCount = res?.data?.updatedCount ?? 0;
         if (updatedCount > 0) {
           const nextUnread = Math.max(0, res.data.unreadCount ?? unreadCount - updatedCount);
@@ -109,7 +114,10 @@ export function useAutoReadNotificationsByRoute() {
         }
       })
       .catch(() => {
-        // Không hiển thị lỗi gây phiền khi người dùng chuyển trang
+        // Cho phép thử lại ở lần chuyển route / cập nhật tiếp theo nếu lỗi mạng tạm thời
+        if (lastSyncedKeyRef.current === routeKey) {
+          lastSyncedKeyRef.current = null;
+        }
       });
 
     return () => {

@@ -12,7 +12,7 @@
 ### 1.1. Điểm mạnh đã đạt được
 - **Độ phủ nghiệp vụ rộng và bám sát bài toán thực tế:** Dự án đã triển khai đầy đủ các luồng cốt lõi từ SSO/HR login, Skill Profile + CV + Portfolio, quy trình tuyển dụng Kanban nhiều vòng + Offer + WebRTC/FFmpeg phỏng vấn trực tuyến (Rikkei Meet), thực tập IOC (bao gồm luồng mới Private JD + đề xuất 2 chiều Mentor ↔ HR), đánh giá Mentor 3 bước (`JD_SKILL`) song song mẫu cũ (`TEMPLATE`), đào tạo bổ sung LMS, đến AI Career Assistant và hệ thống giám sát Prometheus/Grafana/Loki/Tempo.
 - **Công thức lõi quan trọng được cài đặt chuẩn:** Thuật toán tính điểm khớp JD (`MatchCalculator.computeMatch`) bám sát đặc tả `docs/matching.md` (làm tròn `BigDecimal HALF_UP` 1 chữ số thập phân, chặn `ratio` tại `1.0`, tuyệt đối không dùng `selfScore`, quy tắc biên `belowMinimum` nghiêm ngặt `< 0.5 * minScore`).
-- **Frontend lint ổn định:** Kiểm thử trên `frontend/` ghi nhận `oxlint` đạt **0 errors** (4 warnings `react(set-state-in-effect)`).
+- **Frontend lint ổn định:** Kiểm thử trên `frontend/` ghi nhận `oxlint` đạt **0 errors, 0 warnings** trên toàn bộ mã nguồn sau khi hoàn tất Nhóm E.
 
 ### 1.2. Sai lệch kiến trúc giữa Tài liệu (`docs/`) và Mã nguồn thực tế
 Nhiều quyết định kiến trúc (ADR) trong `docs/rikkei-jobs-tech-stack.md` và `docs/mo-ta-du-an-rikkei-jobs.md` đã thay đổi trong quá trình phát triển nhưng tài liệu chưa được cập nhật đồng bộ:
@@ -42,8 +42,8 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | **Critical** | 19 | 13 | 0 | 6 |
 | **High** | 32 | 18 | 0 | 14 |
 | **Medium** | 13 | 8 | 0 | 5 |
-| **Low** | 2 | 1 | 0 | 1 |
-| **Tổng cộng** | **66** | **40** | **0** | **26** |
+| **Low** | 2 | 2 | 0 | 0 |
+| **Tổng cộng** | **66** | **41** | **0** | **25** |
 
 ### 2.2. Ma trận phân bổ theo Nhóm Module × Mức độ nghiêm trọng
 
@@ -53,7 +53,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **19/19 ✅** (`PROF-01..11`, `EVID-01..03`, `ASSESS-01..05`) |
 | Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `JOB-06` (✅), `REC-03` (✅), `REC-01` (✅) |
 | Nhóm D (AI, Notification, Audit) | 4 | 4 | 0 | 0 | **8** | **8/8 ✅** (`AI-01..04`, `NOTI-01..02`, `AUDIT-01..02`) |
-| Nhóm E (Frontend) | 1 | 2 | 4 | 1 | **8** | `FE-01..07` (✅) |
+| Nhóm E (Frontend) | 1 | 2 | 4 | 1 | **8** | **8/8 ✅** (`FE-01..08`) |
 | Nhóm F (Mock, Infra, CI/CD) | 2 | 2 | 1 | 0 | **5** | — |
 
 ### 2.3. Tổng hợp các lỗi đã khắc phục / khắc phục một phần
@@ -87,6 +87,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | **`FE-06`** | Medium | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã thêm state `page` (reset khi đổi filter) và thanh phân trang Trước/Sau theo `totalPages` dựa trên `PageResult` cho [HrInternalProposalsPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrInternalProposalsPage.tsx) & [MentorInternalProposalsPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/mentor/MentorInternalProposalsPage.tsx) (`size = 20`). *(Đã kiểm tra `listStaffProposals` không có màn hình FE gọi trực tiếp).* |
 | **`FE-07`** | Medium | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã bổ sung `"noopener,noreferrer"` cho toàn bộ `window.open(..., "_blank")` mở CV/tài nguyên ngoài và `popup.opener = null` trong [recruitment.api.ts](file:///e:/rikkei-job-project/frontend/src/api/endpoints/recruitment.api.ts); chuyển `roomToken` WebSocket từ query param `?token=` sang header `Sec-WebSocket-Protocol` (`["rikkei-meet", "bearer.<token>"]`) ở [useInterviewWebRtcRoom.ts](file:///e:/rikkei-job-project/frontend/src/features/interview-room/useInterviewWebRtcRoom.ts) & [InterviewRoomHandshakeInterceptor.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/websocket/InterviewRoomHandshakeInterceptor.java) kèm test trong `InterviewRoomSignalingHandlerTest`. |
 | **`REC-01`** | Low | Nhóm C (Job, Recruitment, Learning) | ✅ Đã khắc phục | Đã xóa bỏ thư mục dư thừa `backend/recruitment_service/` (chỉ còn `backend/recruitment-service/`). |
+| **`FE-08`** | Low | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã reset `lastSyncedKeyRef` khi request lỗi/bị hủy trong [useAutoReadNotificationsByRoute.ts](file:///e:/rikkei-job-project/frontend/src/hooks/useAutoReadNotificationsByRoute.ts) kèm unit test retry; chuẩn hóa `getLogoUrl` qua `resolveAssetUrl` ở [HrCompanyPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrCompanyPage.tsx); xử lý sạch toàn bộ 4 warning `react(set-state-in-effect)` (`oxlint` 0 warnings); xóa file mock thừa `components/profile/page.tsx` và bỏ `FALLBACK_JOBS` ở [CandidateJobDetailPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/candidate/CandidateJobDetailPage.tsx). |
 
 ---
 
@@ -779,7 +780,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ---
 
 ### 3.4. Mức độ Low — Vệ sinh mã nguồn / sai lệch nhẹ
-> Tổng: **2 lỗi** — ✅ Đã khắc phục: **1** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **1**
+> Tổng: **2 lỗi** — ✅ Đã khắc phục: **2** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **0**
 
 #### Nhóm C: Doanh nghiệp, JD, Tuyển dụng & Học tập (`job-service`, `recruitment-service`, `learning-service`)
 
@@ -794,17 +795,17 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm E: Frontend (`frontend/`)
 
-##### [FE-08] Lỗi mạng không retry ở `useAutoReadNotificationsByRoute`, 4 warning React Compiler & code mock/URL không đồng nhất — 🔴 Chưa khắc phục
+##### [FE-08] Lỗi mạng không retry ở `useAutoReadNotificationsByRoute`, 4 warning React Compiler & code mock/URL không đồng nhất — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. `useAutoReadNotificationsByRoute` gán `lastSyncedKeyRef.current = routeKey` trước khi `markAsReadByContext(pathname, search)` hoàn tất và nuốt lỗi trong `.catch(() => {})` mà không reset ref -> lỗi mạng tạm thời sẽ không tự retry khi giữ/quay lại cùng `routeKey`.
   2. `oxlint` báo 4 warning `react(set-state-in-effect)` làm React Compiler bỏ qua tối ưu tại `MentorJdEvaluationFlow.tsx`, `EvaluationTemplateManager.tsx`, `HrJobFormPage.tsx`.
   3. `HrCompanyPage.getLogoUrl` tự ghép `new URL(logoUrl, window.location.origin)` thay vì dùng `resolveAssetUrl` như `StaffCompanyDetailPage.tsx`.
   4. Còn sót file mock không được import (`components/profile/page.tsx` chứa `mockInternshipData`) và `FALLBACK_JOBS` trong `CandidateJobDetailPage.tsx`.
-- **Xảy ra ở đâu:** [useAutoReadNotificationsByRoute.ts](file:///e:/rikkei-job-project/frontend/src/hooks/useAutoReadNotificationsByRoute.ts#L80-L113), [MentorJdEvaluationFlow.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/MentorJdEvaluationFlow.tsx#L140), [EvaluationTemplateManager.tsx](file:///e:/rikkei-job-project/frontend/src/features/evaluation-templates/EvaluationTemplateManager.tsx#L185), [HrJobFormPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrJobFormPage.tsx#L323), [HrCompanyPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrCompanyPage.tsx#L62-L66), [components/profile/page.tsx](file:///e:/rikkei-job-project/frontend/src/components/profile/page.tsx), [CandidateJobDetailPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/candidate/CandidateJobDetailPage.tsx#L36-L167).
+- **Xảy ra ở đâu:** [useAutoReadNotificationsByRoute.ts](file:///e:/rikkei-job-project/frontend/src/hooks/useAutoReadNotificationsByRoute.ts#L80-L113), [MentorJdEvaluationFlow.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/MentorJdEvaluationFlow.tsx#L140), [EvaluationTemplateManager.tsx](file:///e:/rikkei-job-project/frontend/src/features/evaluation-templates/EvaluationTemplateManager.tsx#L185), [HrJobFormPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrJobFormPage.tsx#L323), [HrCompanyPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrCompanyPage.tsx#L62-L66), `frontend/src/components/profile/page.tsx` *(đã xóa)*, [CandidateJobDetailPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/candidate/CandidateJobDetailPage.tsx#L36-L167).
 - **Phạm vi ảnh hưởng:** Trải nghiệm thông báo tự động đọc khi mạng chập chờn, tối ưu React Compiler, và gãy ảnh logo HR nếu chạy API khác origin.
 - **Độ nghiêm trọng:** **Low**
 - **Đề xuất cách sửa:** Chỉ gán `lastSyncedKeyRef` khi `markAsReadByContext` thành công (hoặc reset trong `.catch`); sửa 4 warning `set-state-in-effect`; dùng `resolveAssetUrl` ở `HrCompanyPage`; dọn `components/profile/page.tsx`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Phát hiện mới khi rà soát Nhóm E.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã reset `lastSyncedKeyRef` khi lỗi/hủy trong `useAutoReadNotificationsByRoute` kèm unit test retry; chuẩn hóa `HrCompanyPage.getLogoUrl` bằng `resolveAssetUrl`; loại bỏ 4 warning `react(set-state-in-effect)` (`oxlint` đạt 0 errors, 0 warnings); xóa file mock thừa `components/profile/page.tsx` và gỡ `FALLBACK_JOBS` khỏi `CandidateJobDetailPage.tsx`.
 
 ---
 
@@ -829,5 +830,5 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 4. **Ưu tiên P3 — Dọn dẹp & đồng bộ tài liệu:**
    - ~~Xóa thư mục dư thừa `backend/recruitment_service/` (`[REC-01]`)~~ ✅.
-   - Dọn `[FE-08]` (retry `useAutoReadNotificationsByRoute`, 4 warning `oxlint`, `resolveAssetUrl` ở `HrCompanyPage`, xóa mock dư thừa).
+   - ~~Dọn `[FE-08]` (retry `useAutoReadNotificationsByRoute`, 4 warning `oxlint`, `resolveAssetUrl` ở `HrCompanyPage`, xóa mock dư thừa).~~ ✅
    - Cập nhật tài liệu `docs/` (ADR/tech-stack) khớp với kiến trúc thực tế (10 Java services + Gradle + HS256/RS256 + REST sync).
