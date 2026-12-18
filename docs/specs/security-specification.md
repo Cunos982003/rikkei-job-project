@@ -1,0 +1,65 @@
+# Đặc Tả Bảo Mật Hệ Thống (Security Specification)
+
+Tài liệu này tổng hợp toàn bộ cơ chế bảo mật đang được thực thi trong mã nguồn **Rikkei Jobs** ở tầng xác thực, phân quyền, giao tiếp nội bộ, bảo vệ dữ liệu cá nhân (PII), upload tệp và quản lý bí mật (Secrets).
+
+---
+
+## 1. Xác thực người dùng (Authentication)
+
+### 1.1. JWT (`HS256`)
+- Phát hành bởi `auth-service` và xác thực đồng nhất tại `api-gateway` cùng toàn bộ 10 backend service bằng cùng khóa `JWT_SECRET`.
+- **Yêu cầu độ mạnh khóa ở production**: `JWT_SECRET` tối thiểu **32 byte** (khuyến nghị sinh bằng `openssl rand -hex 32`). `auth-service` cảnh báo/chặn khởi động nếu phát hiện khóa yếu khi bật `JWT_ENFORCE_STRONG_SECRET=true`.
+- **Fail-closed khi thiếu `role` claim**: Các bộ giải mã JWT (như `UserContextHelper` ở `learning-service`, `JwtAuthenticationFilter` ở các service) bắt buộc từ chối (`403 Forbidden` / `401 Unauthorized`) nếu token thiếu hoặc rỗng trường `role`.
+- **Tắt mật khẩu tự sinh mặc định của Spring Security**: Toàn bộ các service stateless JWT (`api-gateway`, `assessment`, `audit`, `evidence`, `job`, `notification`, `recruitment`, `ai_career_service`) đều cấu hình `@Bean UserDetailsService` fail-closed (`throw UsernameNotFoundException`), tuyệt đối không dùng tài khoản `user` + generated password mặc định.
+
+### 1.2. Đăng nhập SSO & Tài khoản HR
+- **SSO (Nội bộ: `CANDIDATE`, `MENTOR`, `STAFF`, `ADMIN`)**: dùng vé một lần từ LMS có hiệu lực tối đa **60 giây**, lưu bảng `used_sso_tickets` để chặn replay attack.
+- **HR Account**:
+  - Mật khẩu băm bằng **`BCryptPasswordEncoder`**.
+  - Bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên (`must_change_password`).
+  - Khóa tài khoản **15 phút** sau **5 lần nhập sai** liên tiếp (`failed_attempts`, `locked_until`).
+  - Liên kết quên mật khẩu lưu dạng băm trong `password_reset_tokens`, dùng một lần và hết hạn sau **30 phút**.
+
+---
+
+## 2. Phân quyền theo vai trò & Quyền sở hữu (RBAC + Ownership)
+
+Hệ thống áp dụng **Defense-in-Depth**: Frontend route guard chỉ phục vụ trải nghiệm UI; mọi kiểm tra quyền thực sự đều nằm ở Backend API:
+
+| Vai trò | Phạm vi quyền cốt lõi ở Backend |
+|---|---|
+| `CANDIDATE` | Chỉ sửa hồ sơ/CV/portfolio/consent của chính mình; ứng tuyển `PUBLIC` JD (bị chặn `403 PRIVATE_JOB_DIRECT_APPLY_FORBIDDEN` với `PRIVATE` JD); rút đơn; tự đánh giá; xem lộ trình học bù & dùng AI trên dữ liệu của chính mình |
+| `HR` | Chỉ thao tác trên công ty/JD/đơn ứng tuyển thuộc doanh nghiệp của mình (`verifyHrOwnership`); không thấy Email/SĐT ứng viên khi tìm kiếm công khai cho đến khi ứng viên nộp đơn vào JD của mình hoặc được `STAFF` duyệt mở khóa |
+| `MENTOR` | Chấm phiếu đánh giá & kỹ năng JD cho ứng viên thuộc phạm vi phân công; xem lộ trình học bù của thực tập sinh mình phụ trách (`JobServiceClient.isMentorAssignedToCandidate`) |
+| `STAFF` | Duyệt hồ sơ công khai, duyệt JD (`PUBLIC` & `PRIVATE` IOC), ghép đợt thực tập IOC, mở khóa liên hệ, theo dõi đào tạo bổ sung, xem audit log |
+| `ADMIN` | Toàn quyền cấu hình hệ thống (`system_settings`, `ai_config`), quản lý tài khoản, danh mục kỹ năng/trọng số/huy hiệu, xử lý báo sai & khiếu nại, xem audit log bất biến |
+
+---
+
+## 3. Bảo mật giao tiếp nội bộ & Hệ thống ngoài
+
+| Kênh | Cơ chế xác thực | Chính sách khi thiếu/sai |
+|---|---|---|
+| **Service ↔ Service (`/internal/**`)** | Header `X-Internal-Service-Token` khớp `INTERNAL_SERVICE_TOKEN` (so sánh `MessageDigest.isEqual`) | **Fail-closed → `403 Forbidden`** (không có giá trị fallback hardcoded, không bypass bằng JWT user) |
+| **Backend → LMS / Exam / PM / Mock** | Header `X-Service-Key` khớp `LMS_SERVICE_KEY` | Trả `401 Unauthorized` |
+| **Client → Gateway (`X-User-Id`)** | `IdentityHeaderFilter` xóa header client gửi và ghi đè từ JWT đã xác minh | Chống giả mạo danh tính (Header Spoofing) |
+
+---
+
+## 4. Bảo vệ dữ liệu cá nhân (PII), Upload & Audit Log
+
+1. **Consent công khai tức thì**: Hồ sơ mặc định riêng tư; chỉ xuất hiện với doanh nghiệp khi có cả `public_consent = true` và phê duyệt của `STAFF`. Thu hồi công khai có hiệu lực ngay tại thời điểm truy vấn (ngoại lệ: doanh nghiệp đã nhận đơn trước khi rút).
+2. **Che PII trước khi gọi AI (`AiPiiMasker`)**: Tự động che Email, SĐT, mã học viên/CCCD trước khi gửi prompt ra LLM ngoài; không lưu dữ liệu nhạy cảm thô trong `ai_logs` và tự động dọn log sau `AI_LOG_RETENTION_DAYS=90`.
+3. **Che PII trong Log hệ thống**: Các service dùng `PiiMaskingConverter` + `StructuredJsonLayout` (không in mật khẩu, token, thông tin liên hệ thô ra log Loki).
+4. **Upload tệp an toàn (`profile-service`, `job-service`, `recruitment-service`)**:
+   - Giới hạn dung lượng (chứng chỉ ≤ 5 MB, avatar ≤ 2 MB).
+   - Kiểm tra phần mở rộng + **magic bytes/MIME thật**, chặn tuyệt đối `.svg`, `.html`, `.js` để chống Stored XSS.
+5. **Audit Log bất biến**: `audit_logs` và `edit_history` (`audit_db`) ghi theo cơ chế append-only (không cung cấp API sửa/xóa kể cả với `ADMIN`).
+
+---
+
+## 5. Quản lý Secrets & Cấu hình Production
+
+- **Tuyệt đối không commit** `.env`, `.env.prod`, khóa API hay mật khẩu vào Git.
+- Toàn bộ biến bắt buộc ở production (`POSTGRES_PASSWORD`, `JWT_SECRET`, `INTERNAL_SERVICE_TOKEN`, `LMS_SERVICE_KEY`, `TURN_PASSWORD`...) được khai báo cú pháp fail-fast `${VAR:?Set VAR in .env.prod}` trong [docker-compose.prod.yml](../../docker-compose.prod.yml).
+- Production tắt Swagger/OpenAPI công khai (`SPRINGDOC_API_DOCS_ENABLED=false`, `SPRINGDOC_SWAGGER_UI_ENABLED=false`) và đặt `management.endpoint.health.show-details=never`.

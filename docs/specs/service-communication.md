@@ -1,0 +1,93 @@
+# Đặc Tả Giao Tiếp Liên Dịch Vụ (Service Communication Specification)
+
+Tài liệu này quy định cơ chế giao tiếp giữa 11 microservice trong **Rikkei Jobs**, bao gồm giao thức, xác thực nội bộ, timeout, lan truyền trace, ranh giới transaction và chiến lược chịu lỗi.
+
+---
+
+## 1. Giao thức giao tiếp đang sử dụng
+
+| Kênh giao tiếp | Công nghệ | Phạm vi sử dụng |
+|---|---|---|
+| **Client → Gateway** | HTTP/1.1 REST (JSON `ApiResponse<T>`) & WebSocket | Toàn bộ API từ Frontend SPA đi qua Nginx → `api-gateway` (`:8080`) |
+| **Service ↔ Service (nội bộ)** | HTTP/1.1 REST đồng bộ qua Spring `RestClient` | Tra cứu dữ liệu, đồng bộ trạng thái, ghi audit, gửi thông báo |
+| **Thời gian thực (Real-time)** | WebSocket + WebRTC (`coturn` STUN/TURN) | Đẩy thông báo in-app (`notification-service`), signaling phòng phỏng vấn trực tuyến (`recruitment-service`) |
+| **Tích hợp ngoài** | HTTP/1.1 REST + SMTP | LMS / Khảo thí / PM (`X-Service-Key`), LLM Providers (OpenAI/Gemini/Claude), SMTP Email |
+
+> **Lưu ý kiến trúc:** Hệ thống **không dùng Apache Kafka** ở bản triển khai hiện tại. Mọi tích hợp liên service chạy qua REST nội bộ có timeout ngắn, idempotency key và cơ chế retry/afterCommit để giữ hạ tầng gọn nhẹ trên VPS.
+
+---
+
+## 2. Ma trận giao tiếp liên dịch vụ (Outbound → Inbound)
+
+```mermaid
+flowchart LR
+    GW["api-gateway :8080"] --> ALL["10 Backend Services"]
+    REC["recruitment :8086"] -->|"JD, Private JD check"| JOB["job :8085"]
+    REC -->|"CV snapshot, unlock contact"| PROF["profile :8082"]
+    REC -->|"Skills, evaluations"| ASSESS["assessment :8084"]
+    REC -->|"User lookup"| AUTH["auth :8081"]
+    REC -->|"In-app + Email"| NOTI["notification :8087"]
+    REC -->|"Audit log"| AUDIT["audit :8088"]
+
+    JOB -->|"Public profiles"| PROF
+    JOB -->|"Verified skills"| ASSESS
+    JOB -->|"IOC enroll/unenroll"| REC
+    JOB -->|"Notifications"| NOTI
+
+    LEARN["learning :8089"] -->|"Resolve lmsUserId"| AUTH
+    LEARN -->|"Read skills & sync LMS evidence"| ASSESS
+    LEARN -->|"Read JD & check mentor scope"| JOB
+    LEARN -->|"Notifications"| NOTI
+
+    EVID["evidence :8083"] -->|"Evidence/score check"| ASSESS
+    EVID -->|"Disciplinary restriction"| JOB
+    EVID -->|"Audit log"| AUDIT
+
+    AI["ai-career :8090"] -->|"CV & profile (forward JWT)"| PROF
+    AI -->|"Verified skills"| ASSESS
+    AI -->|"Jobs list"| JOB
+```
+
+---
+
+## 3. Xác thực nội bộ & Lan truyền ngữ cảnh
+
+### 3.1. Xác thực nội bộ fail-closed (`X-Internal-Service-Token`)
+- Mọi endpoint thuộc `/internal/**` (hoặc `/api/v1/*/internal/**`) **bắt buộc** kiểm tra header `X-Internal-Service-Token` khớp biến môi trường `INTERNAL_SERVICE_TOKEN` (so sánh hằng thời gian `MessageDigest.isEqual`).
+- **Quy tắc fail-closed**: Nếu `INTERNAL_SERVICE_TOKEN` bị bỏ trống hoặc header không khớp, service đích trả ngay **`403 Forbidden`** (tuyệt đối không fallback về giá trị mặc định hay cho qua khi có JWT thông thường).
+
+### 3.2. Forward `Authorization` khi đọc tài nguyên theo quyền người dùng
+- Khi một service thay mặt người dùng gọi service khác để đọc tài nguyên có kiểm tra quyền hiển thị (ví dụ `recruitment-service` hoặc `learning-service` gọi `job-service` đọc **Private JD**, hoặc `ai_career_service` gọi `profile-service` đọc CV của chính ứng viên), service gọi đi **bắt buộc forward header `Authorization: Bearer <JWT>`**.
+
+### 3.3. Lan truyền Distributed Trace (`traceparent`)
+- Các `RestClient` nội bộ gắn `TracingClientHttpRequestInterceptor` để tự động chèn header W3C `traceparent` / `tracestate`, giúp Grafana Tempo nối liền toàn bộ span từ `api-gateway` xuyên qua mọi service đích.
+
+---
+
+## 4. Timeout, Retry, Idempotency & Ranh giới Transaction
+
+| Hạng mục | Quy chuẩn thực tế trong mã nguồn |
+|---|---|
+| **Connect Timeout** | `2s – 3s` (tránh treo thread Tomcat khi service đích đang khởi động lại) |
+| **Read Timeout** | `3s – 5s` cho gọi nội bộ; riêng `ai_career_service` gọi LLM dùng `AI_RECOMMENDATION_TIMEOUT_SECONDS=10` (mặc định `10s`) |
+| **Ranh giới `@Transactional`** | **Không** gọi side-effect (gửi thông báo, đóng phòng WebSocket `signalingHandler.closeRoom`, gửi email) bên trong transaction đang giữ kết nối DB; đẩy sang `TransactionSynchronizationManager.registerSynchronization(afterCommit)` hoặc tác vụ bất đồng bộ. |
+| **Transaction tách biệt (`REQUIRES_NEW`)** | `GapAnalysisServiceImpl.analyzeGap` dùng `@Transactional(propagation = REQUIRES_NEW, noRollbackFor = {BusinessException.class, ResourceNotFoundException.class})` để lỗi gọi `job-service`/`assessment-service` không làm rollback transaction của `LearningPathService`. |
+| **Idempotency** | `notification-service` dùng khóa duy nhất `(user_id, idempotency_key)` để tránh gửi trùng thông báo khi retry. |
+| **Retry có trạng thái** | `learning-service` dùng cột `enrollments.skill_synced = false` để `DailyEnrollmentSyncJob` tự động đồng bộ lại bằng chứng kỹ năng sang `assessment-service` nếu lần gọi trước thất bại. |
+| **Degradation an toàn** | `AdminDashboardController` (`recruitment-service`) đánh dấu cờ `degraded: true` khi một service phụ tạm thời không phản hồi thay vì làm sập toàn bộ dashboard. |
+
+---
+
+## 5. Quy tắc địa chỉ dịch vụ trong Docker
+
+Trong `infra/docker-compose.yml` và `docker-compose.prod.yml`, toàn bộ biến `*_SERVICE_URL` phải trỏ tới **tên service nội bộ của Docker network** (`http://<service-name>:<port>`), tuyệt đối không để fallback về `localhost` trong container:
+- `AUTH_SERVICE_URL=http://auth-service:8081`
+- `PROFILE_SERVICE_URL=http://profile-service:8082`
+- `EVIDENCE_SERVICE_URL=http://evidence-service:8083`
+- `ASSESSMENT_SERVICE_URL=http://assessment-service:8084`
+- `JOB_SERVICE_URL=http://job-service:8085`
+- `RECRUITMENT_SERVICE_URL=http://recruitment-service:8086`
+- `NOTIFICATION_SERVICE_URL=http://notification-service:8087`
+- `AUDIT_SERVICE_URL=http://audit-service:8088`
+- `LEARNING_SERVICE_URL=http://learning-service:8089`
+- `AI_CAREER_SERVICE_URL=http://ai-career-service:8090`

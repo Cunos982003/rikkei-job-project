@@ -359,6 +359,13 @@ node mock/test.js
 | Kiến trúc & cấu trúc thư mục | [docs/kien-truc-du-an.md](docs/kien-truc-du-an.md) |
 | Tech stack & quyết định kiến trúc | [docs/rikkei-jobs-tech-stack.md](docs/rikkei-jobs-tech-stack.md) |
 | Thiết kế cơ sở dữ liệu (ERD + 10 DBD PostgreSQL) | [docs/DATABASE.md](docs/DATABASE.md) & [docs/schema.dbml](docs/schema.dbml) |
+| Đặc tả chi tiết 11 Microservices | [docs/specs/service-specifications.md](docs/specs/service-specifications.md) |
+| Giao tiếp liên dịch vụ (REST/WS, Timeout, Retry) | [docs/specs/service-communication.md](docs/specs/service-communication.md) |
+| Đặc tả API Gateway (Routing, JWT, Rate Limit) | [docs/specs/api-gateway-specification.md](docs/specs/api-gateway-specification.md) |
+| Đặc tả Bảo mật (JWT, RBAC, Secrets, PII) | [docs/specs/security-specification.md](docs/specs/security-specification.md) |
+| Đặc tả Tích hợp AI (`ai_career_service`) | [docs/specs/ai-integration-specification.md](docs/specs/ai-integration-specification.md) |
+| Đặc tả CI/CD, Deploy & Rollback | [docs/specs/cicd-and-deployment.md](docs/specs/cicd-and-deployment.md) |
+| Đặc tả Backup & Recovery (10 DB + Volumes) | [docs/specs/backup-and-recovery.md](docs/specs/backup-and-recovery.md) |
 | Quy chuẩn dự án (Conventions) | [docs/conventions.md](docs/conventions.md) |
 | Quy chuẩn API Response | [docs/quy-chuan-api-response.md](docs/quy-chuan-api-response.md) |
 | Thuật toán Matching Score | [docs/matching.md](docs/matching.md) |
