@@ -34,16 +34,19 @@ public class ProfileMaskingService {
 
     /**
      * Mask contact info in a ProfileContactInfo value object.
-     * Returns a new ProfileContactInfo with masked email and phone.
+     * Returns masked email and phone strings without exposing raw PII.
      */
-    public ProfileContactInfo maskContactInfo(ProfileContactInfo contactInfo) {
+    public MaskedContact maskContact(ProfileContactInfo contactInfo) {
         if (contactInfo == null) {
             return null;
         }
-        return ProfileContactInfo.of(
-                contactInfo.getEmail() != null ? Email.of(contactInfo.getEmail().value()) : null,
-                contactInfo.getPhone() != null ? Phone.of(contactInfo.getPhone().value()) : null,
-                contactInfo.getAddress()
+        return new MaskedContact(
+                maskEmail(contactInfo.getEmail()),
+                maskPhone(contactInfo.getPhone()),
+                null
         );
+    }
+
+    public record MaskedContact(String email, String phone, String address) {
     }
 }

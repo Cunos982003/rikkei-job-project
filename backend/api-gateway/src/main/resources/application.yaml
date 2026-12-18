@@ -181,7 +181,7 @@ spring:
               uri: ${GATEWAY_JOB_URL:http://localhost:8085}
               order: -1
               predicates:
-                - Path=/api/v1/mentor/internal-proposals,/api/v1/mentor/internal-proposals/**,/api/v1/hr/internal-proposals,/api/v1/hr/internal-proposals/**,/api/v1/internal-proposals,/api/v1/internal-proposals/**,/api/v1/hr/mentors,/api/v1/hr/mentors/**,/api/v1/staff/intern-restrictions,/api/v1/staff/intern-restrictions/**
+                - Path=/api/v1/mentor/internal-proposals,/api/v1/mentor/internal-proposals/**,/api/v1/hr/internal-proposals,/api/v1/hr/internal-proposals/**,/api/v1/staff/internal-proposals,/api/v1/staff/internal-proposals/**,/api/v1/internal-proposals,/api/v1/internal-proposals/**,/api/v1/hr/mentors,/api/v1/hr/mentors/**,/api/v1/staff/intern-restrictions,/api/v1/staff/intern-restrictions/**
               filters: *cors-response-filters
             - id: assessment-self-assessment
               uri: ${GATEWAY_ASSESSMENT_URL:http://localhost:8084}

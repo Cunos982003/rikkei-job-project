@@ -1117,7 +1117,11 @@ export function CandidateProfilePage() {
                                   } catch {
                                     // Fallback to original file if browser cannot decode via createImageBitmap
                                   }
-                                  const res = await profileApi.uploadFile(uploadTarget);
+                                  if (uploadTarget.size > 2 * 1024 * 1024) {
+                                    toast.error("Ảnh đại diện vượt quá dung lượng cho phép (tối đa 2MB).");
+                                    return;
+                                  }
+                                  const res = await profileApi.uploadFile(uploadTarget, "avatar");
                                   const uploadedUrl = res.data?.url;
                                   if (uploadedUrl) {
                                     setProfileForm((prev) => ({ ...prev, avatarUrl: uploadedUrl }));

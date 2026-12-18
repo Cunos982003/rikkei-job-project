@@ -22,6 +22,12 @@ public class ProfileCommandService {
     private final CandidateProfileRepository profileRepo;
     private final LmsProfileService lmsProfileService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.JobMatchStaleClient jobMatchStaleClient;
+
     @Transactional
     public CandidateProfile getOrCreateProfile(UUID userId) {
         return profileRepo.findByUserId(userId)
@@ -82,5 +88,21 @@ public class ProfileCommandService {
     @Transactional
     public CandidateProfile updateProfile(UserId userId, UpdateProfileRequest update) {
         return updateProfile(userId.value(), update);
+    }
+
+    @Transactional
+    public void eraseProfile(UUID userId) {
+        if (jdbcTemplate != null) {
+            jdbcTemplate.update("DELETE FROM cv_sections WHERE cv_id IN (SELECT id FROM cvs WHERE user_id = ?)", userId);
+            jdbcTemplate.update("DELETE FROM cvs WHERE user_id = ?", userId);
+            jdbcTemplate.update("DELETE FROM portfolio_media WHERE project_id IN (SELECT id FROM portfolio_projects WHERE user_id = ?)", userId);
+            jdbcTemplate.update("DELETE FROM portfolio_projects WHERE user_id = ?", userId);
+            jdbcTemplate.update("DELETE FROM certificates WHERE user_id = ?", userId);
+            jdbcTemplate.update("DELETE FROM educations WHERE user_id = ?", userId);
+        }
+        profileRepo.findByUserId(userId).ifPresent(profileRepo::delete);
+        if (jobMatchStaleClient != null) {
+            jobMatchStaleClient.markStaleForUser(userId);
+        }
     }
 }

@@ -31,7 +31,7 @@ public class ExternalMockClient {
 
     public ExternalMockClient(
             @Value("${app.sync.mock-base-url:${app.lms.base-url:http://localhost:9000}}") String baseUrl,
-            @Value("${app.sync.service-key:fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}") String serviceKey,
+            @Value("${app.sync.service-key:${app.lms.service-key:${LMS_SERVICE_KEY:}}}") String serviceKey,
             @Value("${app.sync.timeout-seconds:5}") int timeoutSeconds,
             @Value("${app.sync.max-retries:2}") int maxRetries,
             ObjectMapper objectMapper) {

@@ -69,6 +69,8 @@ const MentorStudentsPage = lazy(() => import("../pages/mentor/MentorStudentsPage
 const MentorReportsPage = lazy(() => import("../pages/mentor/MentorReportsPage").then(m => ({ default: m.MentorReportsPage })));
 const MentorInternalProposalsPage = lazy(() => import("../pages/mentor/MentorInternalProposalsPage").then(m => ({ default: m.MentorInternalProposalsPage })));
 const HrInternalProposalsPage = lazy(() => import("../pages/hr/HrInternalProposalsPage").then(m => ({ default: m.HrInternalProposalsPage })));
+const StaffInternalProposalsPage = lazy(() => import("../pages/staff/StaffInternalProposalsPage").then(m => ({ default: m.StaffInternalProposalsPage })));
+const StaffProposePrivateJdPage = lazy(() => import("../pages/staff/StaffProposePrivateJdPage").then(m => ({ default: m.StaffProposePrivateJdPage })));
 const HrInternComplaintsPage = lazy(() => import("../pages/hr/HrInternComplaintsPage").then(m => ({ default: m.HrInternComplaintsPage })));
 const StaffInternComplaintsPage = lazy(() => import("../pages/staff/StaffInternComplaintsPage").then(m => ({ default: m.StaffInternComplaintsPage })));
 const MentorInternComplaintsPage = lazy(() => import("../pages/mentor/MentorInternComplaintsPage").then(m => ({ default: m.MentorInternComplaintsPage })));
@@ -553,6 +555,16 @@ export function AppRoutes() {
                             <Route
                                 path="/staff/placements"
                                 element={<StaffPlacementPage />}
+                            />
+
+                            <Route
+                                path="/staff/internal-proposals"
+                                element={<StaffInternalProposalsPage />}
+                            />
+
+                            <Route
+                                path="/staff/internal-proposals/new"
+                                element={<StaffProposePrivateJdPage />}
                             />
 
                             <Route

@@ -105,6 +105,17 @@ public class InternalProposalController {
                 proposalService.postMessageByJobId(jobId, principal, request)));
     }
 
+    @PostMapping("/api/v1/hr/internal-proposals/{id}/accept")
+    @PreAuthorize("hasRole('HR')")
+    @Operation(summary = "HR chấp nhận & kích hoạt đề xuất JD Nội bộ do Staff gửi tới")
+    public ResponseEntity<ApiResponse<ProposalResponse>> acceptStaffProposal(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã chấp nhận đề xuất và kích hoạt JD Nội bộ thành công",
+                proposalService.acceptStaffProposal(id, principal)));
+    }
+
     @PostMapping("/api/v1/hr/internal-proposals/{id}/reject")
     @PreAuthorize("hasRole('HR')")
     @Operation(summary = "HR từ chối đề xuất thực tập nội bộ")
@@ -115,6 +126,37 @@ public class InternalProposalController {
         return ResponseEntity.ok(ApiResponse.success(
                 "Đã từ chối đề xuất thực tập nội bộ",
                 proposalService.rejectProposal(id, principal, request)));
+    }
+
+    @PostMapping("/api/v1/staff/internal-proposals/private-jd")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    @Operation(summary = "Staff tạo & gửi đề xuất JD Nội bộ tới Công ty và tài khoản HR chỉ định")
+    public ResponseEntity<ApiResponse<ProposalResponse>> createStaffPrivateJdProposal(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody CreateStaffPrivateJdProposalRequest request) {
+        ProposalResponse response = proposalService.createStaffPrivateJdProposal(principal, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.created("Đã gửi đề xuất JD Nội bộ tới HR thành công", response));
+    }
+
+    @GetMapping("/api/v1/staff/internal-proposals")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    @Operation(summary = "Danh sách đề xuất JD Nội bộ do Staff đã gửi tới HR các doanh nghiệp")
+    public ResponseEntity<ApiResponse<List<ProposalResponse>>> listStaffProposals(
+            @RequestParam(required = false) String status) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách đề xuất JD Nội bộ của Staff thành công",
+                proposalService.listStaffProposals(status)));
+    }
+
+    @GetMapping("/api/v1/internal-proposals/companies/{companyId}/hr-accounts")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    @Operation(summary = "Danh sách tài khoản HR thuộc công ty để Staff chọn gửi đề xuất JD Nội bộ")
+    public ResponseEntity<ApiResponse<List<CompanyHrOptionDto>>> listCompanyHrAccounts(
+            @PathVariable UUID companyId) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách tài khoản HR theo doanh nghiệp thành công",
+                proposalService.listCompanyHrAccounts(companyId)));
     }
 
     @GetMapping("/api/v1/hr/mentors")
