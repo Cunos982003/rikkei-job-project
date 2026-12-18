@@ -182,7 +182,15 @@ export function EvaluationTemplateManager({ mode, onDataChanged, refreshSignal }
   }, [templateApi]);
 
   useEffect(() => {
-    void loadData();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) {
+        return loadData();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadData, refreshSignal]);
 
   const templateCountByBatch = useMemo(() => {

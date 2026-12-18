@@ -219,6 +219,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
         return uri.contains("/login")
             || uri.contains("/sso")
+            || uri.contains("/refresh")
+            || uri.contains("/logout")
             || uri.contains("/forgot-password")
             || uri.contains("/reset-password");
     }

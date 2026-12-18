@@ -115,17 +115,20 @@ export function MentorInternalProposalsPage() {
   const [message, setMessage] = useState("");
   const [candKeyword, setCandKeyword] = useState("");
   const [selectedCandidates, setSelectedCandidates] = useState<CandidateLookupDto[]>([]);
+  const [page, setPage] = useState(0);
 
-  const { data: proposals = [], isLoading, isFetching, refetch } = useQuery({
-    queryKey: ["mentor-internal-proposals", statusFilter],
+  const { data: proposalPage, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ["mentor-internal-proposals", statusFilter, page],
     queryFn: async () => {
-      const res = await internalProposalsApi.listMentorProposals(statusFilter);
-      return res.data?.items ?? [];
+      const res = await internalProposalsApi.listMentorProposals(statusFilter, page, 20);
+      return res.data ?? null;
     },
     refetchInterval: 5_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
+  const proposals = proposalPage?.items ?? [];
+  const pagination = proposalPage?.pagination;
 
   const { data: liveProposalDetail, isFetching: isLiveChatFetching } = useQuery({
     queryKey: ["internal-proposal-detail", selectedProposalId],
@@ -362,7 +365,10 @@ export function MentorInternalProposalsPage() {
           <button
             key={tab.value}
             type="button"
-            onClick={() => setStatusFilter(tab.value)}
+            onClick={() => {
+              setStatusFilter(tab.value);
+              setPage(0);
+            }}
             className={cn(
               "px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
               statusFilter === tab.value
@@ -488,6 +494,33 @@ export function MentorInternalProposalsPage() {
               </Card>
             );
           })}
+        </div>
+      )}
+
+      {!isLoading && pagination && ((pagination.totalPages ?? 1) > 1 || page > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
+          <p className="text-xs text-muted">
+            Trang {(pagination.page ?? page) + 1} / {Math.max(1, pagination.totalPages ?? 1)} • Tổng{" "}
+            {pagination.totalElements ?? proposals.length} đề xuất
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 0 || isFetching}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+            >
+              Trang trước
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pagination.hasNext === false || (page + 1) >= (pagination.totalPages ?? 1) || isFetching}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Trang sau
+            </Button>
+          </div>
         </div>
       )}
 

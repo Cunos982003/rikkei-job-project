@@ -38,13 +38,16 @@ interface RemotePeerState {
 function buildWebSocketUrl(access: InterviewRoomAccess): string {
   const configuredBase = import.meta.env.VITE_RECRUITMENT_WS_URL as string | undefined;
   const path = access.wsPath || "/ws/interviews";
-  const tokenParam = `token=${encodeURIComponent(access.roomToken)}`;
   if (configuredBase && configuredBase.trim()) {
     const clean = configuredBase.replace(/\/+$/, "");
-    return `${clean}${path}?${tokenParam}`;
+    return `${clean}${path}`;
   }
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.host}${path}?${tokenParam}`;
+  return `${protocol}//${window.location.host}${path}`;
+}
+
+function buildWebSocketProtocols(access: InterviewRoomAccess): string[] {
+  return ["rikkei-meet", `bearer.${access.roomToken}`];
 }
 
 function toRtcIceServers(access: InterviewRoomAccess | null): RTCIceServer[] {
@@ -484,7 +487,10 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       setRoomPhase("connecting");
       intentionalCloseRef.current = false;
 
-      const ws = new WebSocket(buildWebSocketUrl(accessRef.current));
+      const ws = new WebSocket(
+        buildWebSocketUrl(accessRef.current),
+        buildWebSocketProtocols(accessRef.current)
+      );
       wsRef.current = ws;
 
       ws.onopen = () => {

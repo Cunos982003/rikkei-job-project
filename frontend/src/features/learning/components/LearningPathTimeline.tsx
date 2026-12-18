@@ -247,7 +247,7 @@ export const LearningPathTimeline: React.FC<LearningPathTimelineProps> = ({
                         <Button
                           variant="secondary"
                           size="sm"
-                          onClick={() => window.open(lmsBaseUrl, "_blank")}
+                          onClick={() => window.open(lmsBaseUrl, "_blank", "noopener,noreferrer")}
                           rightIcon={<ExternalLink className="h-3 w-3" />}
                           className="text-xs"
                         >
@@ -259,7 +259,7 @@ export const LearningPathTimeline: React.FC<LearningPathTimelineProps> = ({
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => window.open(lmsBaseUrl, "_blank")}
+                          onClick={() => window.open(lmsBaseUrl, "_blank", "noopener,noreferrer")}
                           rightIcon={<ExternalLink className="h-3 w-3" />}
                           className="text-xs text-slate-600 hover:text-slate-900"
                         >

@@ -400,6 +400,26 @@ class GatewayIntegrationTest {
         }
     }
 
+    @Test
+    void permitsRefreshAndLogoutWithoutActiveTokenAndRejectsRefreshTokenAsBearer() throws Exception {
+        HttpResponse<String> refreshRes = send("POST", "/api/v1/auth/refresh", null);
+        assertThat(refreshRes.statusCode()).isEqualTo(200);
+        assertThat(refreshRes.headers().firstValue("X-Test-Upstream")).contains("auth");
+
+        String expiredToken = token(Instant.now().minusSeconds(60));
+        HttpResponse<String> logoutRes = send("POST", "/api/v1/auth/logout", expiredToken);
+        assertThat(logoutRes.statusCode()).isEqualTo(200);
+        assertThat(logoutRes.headers().firstValue("X-Test-Upstream")).contains("auth");
+
+        String refreshJwt = Jwts.builder()
+                .subject("user-123")
+                .claim("tokenUse", "refresh")
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+        assertThat(send("GET", "/api/v1/profiles/me", refreshJwt).statusCode()).isEqualTo(401);
+    }
+
     private HttpResponse<String> send(String method, String path, String token) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
         if (token != null) {

@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import { Input } from "../../components/common/Input";
 import { Skeleton } from "../../components/feedback/Skeleton";
 import { companiesApi, type CompanyProfile, type UpdateCompanyProfileRequest } from "../../api/endpoints/companies.api";
+import { resolveAssetUrl } from "../../api/client";
 import { toSafeExternalUrl } from "../../utils/jobSafety";
 
 const companyProfileSchema = z.object({
@@ -61,8 +62,7 @@ function toFormValues(company: CompanyProfile): CompanyProfileFormValues {
 
 function getLogoUrl(logoUrl: string | null): string | null {
   if (!logoUrl) return null;
-  if (/^https?:\/\//i.test(logoUrl)) return logoUrl;
-  return new URL(logoUrl, window.location.origin).toString();
+  return resolveAssetUrl(logoUrl) || null;
 }
 
 function CompanyProfileSkeleton() {

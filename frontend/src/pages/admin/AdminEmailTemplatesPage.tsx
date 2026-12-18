@@ -60,6 +60,21 @@ function formatDate(iso?: string | null): string {
   }
 }
 
+/**
+ * Cô lập HTML email preview trong iframe sandbox="" để chặn thực thi JS/XSS và truy cập DOM/storage.
+ */
+function SafeEmailPreviewFrame({ html, className }: { html: string; className?: string }) {
+  const safeDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:12px;font-family:system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.5;color:#0f172a;word-break:break-word;}</style></head><body>${html || ""}</body></html>`;
+  return (
+    <iframe
+      title="Xem trước nội dung email"
+      sandbox=""
+      srcDoc={safeDoc}
+      className={cn("w-full border-0 bg-white rounded", className)}
+    />
+  );
+}
+
 function StatusBadge({ isCustomized }: { isCustomized: boolean }) {
   return (
     <Badge variant={isCustomized ? "default" : "outline"} className="gap-1">
@@ -403,8 +418,8 @@ export const AdminEmailTemplatesPage: React.FC = () => {
                       </div>
                       <div>
                         <label className="block text-sm font-medium mb-1">Body (rendered)</label>
-                        <div className="p-3 bg-slate-50 rounded-lg border min-h-[200px]">
-                          <div dangerouslySetInnerHTML={{ __html: previewData.body }} />
+                        <div className="p-2 bg-slate-50 rounded-lg border min-h-[240px]">
+                          <SafeEmailPreviewFrame html={previewData.body} className="min-h-[240px]" />
                         </div>
                       </div>
                     </div>
@@ -486,8 +501,8 @@ export const AdminEmailTemplatesPage: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">Body</label>
-                  <div className="p-3 bg-slate-50 rounded-lg border min-h-[300px] max-h-[400px] overflow-y-auto">
-                    <div dangerouslySetInnerHTML={{ __html: previewData.body }} />
+                  <div className="p-2 bg-slate-50 rounded-lg border min-h-[320px]">
+                    <SafeEmailPreviewFrame html={previewData.body} className="min-h-[340px]" />
                   </div>
                 </div>
               </div>

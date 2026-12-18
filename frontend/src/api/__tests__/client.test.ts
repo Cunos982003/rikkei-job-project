@@ -1,14 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  axiosInstance,
   buildDevIdentityHeaders,
   clearAuthSession,
   getAccessToken,
   getCurrentUserId,
+  getCurrentUserRole,
   handleUnauthorizedSession,
+  refreshAccessToken,
+  registerTokenRefreshHandler,
   registerUnauthorizedHandler,
   resolveAssetUrl,
   setAccessToken,
   setCurrentUserId,
+  setCurrentUserRole,
 } from "@/api/client";
 
 describe("api/client", () => {
@@ -16,6 +21,7 @@ describe("api/client", () => {
     vi.useFakeTimers();
     localStorage.clear();
     sessionStorage.clear();
+    registerTokenRefreshHandler(null);
     clearAuthSession();
   });
 
@@ -23,17 +29,33 @@ describe("api/client", () => {
     vi.advanceTimersByTime(600);
     vi.useRealTimers();
     vi.unstubAllEnvs();
+    registerTokenRefreshHandler(null);
     registerUnauthorizedHandler(() => {});
   });
 
-  it("clears only auth keys and preserves sessionStorage on handleUnauthorizedSession", () => {
-    localStorage.setItem("rikkei_access_token", "jwt-abc");
+  it("stores accessToken and user identity in memory only without writing to localStorage", () => {
+    setAccessToken("jwt-memory-only");
+    setCurrentUserId("user-123");
+    setCurrentUserRole("HR");
+
+    expect(getAccessToken()).toBe("jwt-memory-only");
+    expect(getCurrentUserId()).toBe("user-123");
+    expect(getCurrentUserRole()).toBe("HR");
+    expect(localStorage.getItem("rikkei_access_token")).toBeNull();
+    expect(localStorage.getItem("rikkei_user_id")).toBeNull();
+    expect(localStorage.getItem("rikkei_auth_storage")).toBeNull();
+    expect(axiosInstance.defaults.withCredentials).toBe(true);
+  });
+
+  it("clears in-memory auth session and purges legacy auth keys while preserving sessionStorage", () => {
+    localStorage.setItem("rikkei_access_token", "legacy-jwt-abc");
     localStorage.setItem("rikkei_user_id", "user-123");
     localStorage.setItem("rikkei_auth_storage", JSON.stringify({ state: { user: { id: "user-123" } } }));
     localStorage.setItem("unrelated_theme_pref", "dark");
     sessionStorage.setItem("rikkei_meet_filter", "keep-me");
     setAccessToken("jwt-abc");
     setCurrentUserId("user-123");
+    setCurrentUserRole("CANDIDATE");
 
     const onUnauthorized = vi.fn();
     registerUnauthorizedHandler(onUnauthorized);
@@ -43,11 +65,31 @@ describe("api/client", () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     expect(getAccessToken()).toBeNull();
     expect(getCurrentUserId()).toBeNull();
+    expect(getCurrentUserRole()).toBeNull();
     expect(localStorage.getItem("rikkei_access_token")).toBeNull();
     expect(localStorage.getItem("rikkei_user_id")).toBeNull();
     expect(localStorage.getItem("rikkei_auth_storage")).toBeNull();
     expect(localStorage.getItem("unrelated_theme_pref")).toBe("dark");
     expect(sessionStorage.getItem("rikkei_meet_filter")).toBe("keep-me");
+  });
+
+  it("coalesces concurrent refreshAccessToken calls into a single request", async () => {
+    const refreshMock = vi.fn().mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          setTimeout(() => resolve("rotated-access-token"), 50);
+        })
+    );
+    registerTokenRefreshHandler(refreshMock);
+
+    const p1 = refreshAccessToken();
+    const p2 = refreshAccessToken();
+    vi.advanceTimersByTime(50);
+
+    const [t1, t2] = await Promise.all([p1, p2]);
+    expect(t1).toBe("rotated-access-token");
+    expect(t2).toBe("rotated-access-token");
+    expect(refreshMock).toHaveBeenCalledTimes(1);
   });
 
   it("debounces repeated 401 unauthorized callbacks within 500ms", () => {
@@ -82,12 +124,9 @@ describe("api/client", () => {
     expect(resolveAssetUrl("uploads/cv.pdf")).toBe("https://api.rikkei.vn/uploads/cv.pdf");
   });
 
-  it("builds dev identity headers only in DEV mode when user info exists", () => {
+  it("builds dev identity headers only in DEV mode from in-memory user info", () => {
     setCurrentUserId("user-77");
-    localStorage.setItem(
-      "rikkei_auth_storage",
-      JSON.stringify({ state: { user: { role: "ADMIN" } } })
-    );
+    setCurrentUserRole("ADMIN");
 
     expect(buildDevIdentityHeaders()).toEqual({
       "X-User-Id": "user-77",
