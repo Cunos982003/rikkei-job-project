@@ -1160,10 +1160,6 @@ public class JobService {
         Company company = companyRepository.findById(saved.getCompanyId()).orElse(null);
         String companyName = company != null ? company.getName() : "Không xác định";
 
-        if (saved.getVisibility() == JobVisibility.PRIVATE && saved.getProposalId() != null && internalProposalService != null) {
-            internalProposalService.notifyHrStaffRejectedModifiedJob(saved.getProposalId(), saved, reason.trim(), staffName);
-        }
-
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
                 .map(s -> new JobSkillResponse(

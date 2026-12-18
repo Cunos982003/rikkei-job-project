@@ -512,44 +512,6 @@ public class InternalProposalService {
         });
     }
 
-    public void notifyHrStaffRejectedModifiedJob(UUID proposalId, Job rejectedJob, String reason, String staffName) {
-        if (notificationClient == null || proposalId == null || rejectedJob == null) return;
-        proposalRepository.findById(proposalId).ifPresent(proposal -> {
-            Set<UUID> recipients = new LinkedHashSet<>();
-            if (proposal.getTargetHrId() != null) {
-                recipients.add(proposal.getTargetHrId());
-            } else {
-                List<AuthHrAccount> hrs = authClient.listHrAccounts(proposal.getCompanyId());
-                if (hrs != null) {
-                    for (AuthHrAccount hr : hrs) {
-                        if (hr != null && hr.id() != null) {
-                            recipients.add(hr.id());
-                        }
-                    }
-                }
-            }
-            String reviewer = StringUtils.hasText(staffName) ? staffName : "Cán bộ vận hành (Staff)";
-            for (UUID hrId : recipients) {
-                try {
-                    notificationClient.sendSystemNotification(
-                            hrId,
-                            "Staff trả lại bản chỉnh sửa JD Nội bộ",
-                            reviewer + " đã trả lại JD Nội bộ \"" + rejectedJob.getTitle()
-                                    + "\" với lý do: " + (StringUtils.hasText(reason) ? reason.trim() : "Cần điều chỉnh lại nội dung."),
-                            "/hr/jobs/" + rejectedJob.getId() + "/edit",
-                            Map.of(
-                                    "kind", "PRIVATE_JD_REJECTED_BY_STAFF",
-                                    "proposalId", proposal.getId().toString(),
-                                    "jobId", rejectedJob.getId().toString()
-                            )
-                    );
-                } catch (Exception ex) {
-                    log.warn("Không gửi được thông báo Staff trả lại JD tới HR {}: {}", hrId, ex.getMessage());
-                }
-            }
-        });
-    }
-
     private void syncProposalMetadataFromJob(InternalInternshipProposal proposal, Job job) {
         if (proposal == null || job == null) return;
         if (StringUtils.hasText(job.getTitle())) {
