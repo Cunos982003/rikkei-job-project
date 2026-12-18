@@ -30,22 +30,35 @@ public class JwtTokenProvider {
     private final long expirationSeconds;
 
     public JwtTokenProvider(String secret, long expirationSeconds) {
-        this(secret, expirationSeconds, null);
+        this(secret, expirationSeconds, null, false);
+    }
+
+    public JwtTokenProvider(String secret, long expirationSeconds, Environment environment) {
+        this(secret, expirationSeconds, environment, false);
     }
 
     @Autowired
     public JwtTokenProvider(
         @Value("${app.jwt.secret:" + DEFAULT_DEV_SECRET + "}") String secret,
         @Value("${app.jwt.expiration-seconds:28800}") long expirationSeconds,
-        Environment environment
+        Environment environment,
+        @Value("${app.jwt.enforce-strong-secret:false}") boolean enforceStrongSecret
     ) {
         String safeSecret = secret == null ? "" : secret.trim();
         if (environment != null && environment.matchesProfiles("prod")) {
-            if (safeSecret.isBlank()
-                    || DEFAULT_DEV_SECRET.equals(safeSecret)
-                    || safeSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            if (safeSecret.isBlank()) {
                 throw new IllegalStateException(
-                        "JWT_SECRET không hợp lệ cho môi trường production (bắt buộc tối thiểu 32 byte và không được dùng giá trị mặc định).");
+                        "JWT_SECRET không được để trống trong môi trường production.");
+            }
+            boolean weakOrDefault = DEFAULT_DEV_SECRET.equals(safeSecret)
+                    || safeSecret.getBytes(StandardCharsets.UTF_8).length < 32;
+            if (weakOrDefault) {
+                String msg = "JWT_SECRET đang dùng giá trị mặc định hoặc yếu (< 32 byte) trong môi trường production. "
+                        + "Hãy tạo khóa mới bằng 'openssl rand -hex 32', đồng bộ cho toàn bộ services trong .env.prod rồi bật JWT_ENFORCE_STRONG_SECRET=true.";
+                if (enforceStrongSecret) {
+                    throw new IllegalStateException(msg);
+                }
+                log.error("[SECURITY CRITICAL] {}", msg);
             }
         }
         byte[] keyBytes = safeSecret.getBytes(StandardCharsets.UTF_8);

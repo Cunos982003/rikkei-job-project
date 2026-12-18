@@ -137,7 +137,7 @@ jobs:
               for svc in $(docker compose --env-file .env.prod -f docker-compose.prod.yml ps --services 2>/dev/null || true); do
                 st="$(docker inspect -f '{{.State.Status}}:{{if .State.Health}}{{.State.Health.Status}}{{end}}' "rikkei-job-project-${svc}-1" 2>/dev/null || true)"
                 case "$st" in
-                  *unhealthy*|exited*|dead*)
+                  *unhealthy*|exited*|dead*|restarting*)
                     echo "--- Logs for $svc ($st) ---"
                     docker compose --env-file .env.prod -f docker-compose.prod.yml logs --tail 60 "$svc" || true
                     ;;
