@@ -76,7 +76,7 @@ public class InternalMentorJobController {
             JobSkillRepository jobSkillRepository,
             JobEnrolledCandidateRepository enrolledRepository,
             CompanyRepository companyRepository,
-            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:${internal.service.token:local-internal-token}}}") String internalServiceToken) {
+            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:${internal.service.token:}}}") String internalServiceToken) {
         this.jobRepository = jobRepository;
         this.jobSkillRepository = jobSkillRepository;
         this.enrolledRepository = enrolledRepository;

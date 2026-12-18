@@ -68,7 +68,7 @@ public class InternalIocSyncClient {
     public InternalIocSyncClient(
             @Value("${recruitment.base-url:${RECRUITMENT_SERVICE_URL:http://localhost:8086}}") String recruitmentUrl,
             @Value("${candidate.skills.base-url:${PROFILE_SERVICE_URL:http://localhost:8082}}") String profileUrl,
-            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:${internal.service.token:local-internal-token}}}") String internalServiceToken,
+            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:${internal.service.token:}}}") String internalServiceToken,
             @Autowired(required = false) ObjectMapper objectMapper) {
         this.recruitmentClient = buildClient(recruitmentUrl);
         this.profileClient = buildClient(profileUrl);

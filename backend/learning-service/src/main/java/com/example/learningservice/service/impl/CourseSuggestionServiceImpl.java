@@ -1,5 +1,6 @@
 package com.example.learningservice.service.impl;
 
+import com.example.learningservice.client.AuthServiceClient;
 import com.example.learningservice.client.LearningNotificationClient;
 import com.example.learningservice.client.LmsClient;
 import com.example.learningservice.client.ProfileServiceClient;
@@ -60,10 +61,16 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
     private final LearningPathRepository learningPathRepository;
     private final LearningPathStepRepository learningPathStepRepository;
     private LearningNotificationClient notificationClient;
+    private AuthServiceClient authServiceClient;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setNotificationClient(LearningNotificationClient notificationClient) {
         this.notificationClient = notificationClient;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAuthServiceClient(AuthServiceClient authServiceClient) {
+        this.authServiceClient = authServiceClient;
     }
 
     @Override
@@ -229,8 +236,8 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
             );
         }
 
-        // 2. AC4: Gọi Mock LMS POST /lms/enrollments. Nếu mock lỗi -> ném Exception, không lưu DB
-        LmsEnrollmentDto lmsRes = lmsClient.enrollCourse(userId.toString(), lmsCourseId);
+        // 2. AC4: Gọi Mock LMS POST /lms/enrollments theo lmsUserId thực. Nếu mock lỗi -> ném Exception, không lưu DB
+        LmsEnrollmentDto lmsRes = lmsClient.enrollCourse(resolveLmsStudentId(userId), lmsCourseId);
 
         // 3. Mock thành công -> Lưu vào cơ sở dữ liệu
         Enrollment enrollment = Enrollment.builder()
@@ -303,10 +310,14 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
                     .build();
         }
 
-        // Gọi Mock LMS lấy danh sách ghi danh theo mã học viên
-        List<LmsEnrollmentDto> lmsList = lmsClient.getStudentEnrollments(userId.toString());
-        if (lmsList == null || lmsList.isEmpty()) {
-            lmsList = lmsClient.getStudentEnrollments("std-001");
+        // Tra cứu lmsUserId thực từ auth-service; không dùng fallback dữ liệu mẫu "std-001"
+        String lmsStudentId = resolveLmsStudentId(userId);
+        List<LmsEnrollmentDto> lmsList = lmsClient.getStudentEnrollments(lmsStudentId);
+        if ((lmsList == null || lmsList.isEmpty()) && !userId.toString().equals(lmsStudentId)) {
+            lmsList = lmsClient.getStudentEnrollments(userId.toString());
+        }
+        if (lmsList == null) {
+            lmsList = Collections.emptyList();
         }
 
         Map<String, LmsEnrollmentDto> lmsMap = lmsList.stream()
@@ -419,6 +430,13 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
         } catch (Exception ex) {
             log.warn("Không thể cập nhật trạng thái bước học sang DONE cho userId={}: {}", userId, ex.getMessage());
         }
+    }
+
+    private String resolveLmsStudentId(UUID userId) {
+        if (authServiceClient != null) {
+            return authServiceClient.resolveLmsUserId(userId).orElse(userId.toString());
+        }
+        return userId.toString();
     }
 
     private EnrollmentResponse toEnrollmentResponse(Enrollment enr, String courseName) {
