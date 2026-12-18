@@ -86,6 +86,35 @@ public class NotificationService {
     }
 
     @Transactional
+    public Map<String, Object> markReadByContext(String userId, String path, String search) {
+        if (!NotificationContextMatcher.isTrackablePath(path)) {
+            long unreadCount = notificationRepository.countByUserIdAndReadAtIsNull(userId);
+            return Map.of("updatedCount", 0, "unreadCount", unreadCount);
+        }
+
+        List<Notification> unread = notificationRepository.findByUserIdAndReadAtIsNull(userId);
+        if (unread.isEmpty()) {
+            return Map.of("updatedCount", 0, "unreadCount", 0L);
+        }
+
+        List<UUID> matchedIds = unread.stream()
+                .filter(item -> NotificationContextMatcher.matches(item, path, search))
+                .map(Notification::getId)
+                .toList();
+
+        if (matchedIds.isEmpty()) {
+            return Map.of("updatedCount", 0, "unreadCount", (long) unread.size());
+        }
+
+        int updated = notificationRepository.markAsReadByIds(userId, matchedIds, OffsetDateTime.now());
+        long remaining = Math.max(0L, (long) unread.size() - updated);
+        if (updated > 0) {
+            log.info("Tự động đánh dấu đã đọc {} thông báo theo ngữ cảnh route '{}' cho user {}", updated, path, userId);
+        }
+        return Map.of("updatedCount", updated, "unreadCount", remaining);
+    }
+
+    @Transactional
     public void deleteNotification(String userId, UUID notificationId) {
         Notification notification = notificationRepository.findByIdAndUserId(notificationId, userId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông báo hoặc bạn không có quyền xóa"));

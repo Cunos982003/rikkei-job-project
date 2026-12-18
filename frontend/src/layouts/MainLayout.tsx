@@ -4,12 +4,15 @@ import { AppHeader } from "../components/layout/AppHeader";
 import { Footer } from "../components/layout/Footer";
 import { ForceChangePasswordModal } from "../components/auth/ForceChangePasswordModal";
 import { RouteLoadingFallback } from "../components/feedback/RouteLoadingFallback";
+import { useAutoReadNotificationsByRoute } from "../hooks/useAutoReadNotificationsByRoute";
 import { useAuthStore } from "../store/useAuthStore";
 
 export function MainLayout() {
   const { user } = useAuthStore();
   const { pathname } = useLocation();
   const mainRef = useRef<HTMLElement>(null);
+
+  useAutoReadNotificationsByRoute();
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0, behavior: "auto" });

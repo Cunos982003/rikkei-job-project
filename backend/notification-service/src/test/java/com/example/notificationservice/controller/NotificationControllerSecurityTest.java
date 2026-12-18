@@ -28,6 +28,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -106,5 +107,25 @@ class NotificationControllerSecurityTest {
         var handler = new GlobalExceptionHandler();
         var res = handler.handleResponseStatus(new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden"));
         assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void markReadByContextUsesAuthenticatedSubjectAndIgnoresSpoofedHeader() throws Exception {
+        UUID realUserId = UUID.randomUUID();
+        UUID victimUserId = UUID.randomUUID();
+        when(notificationService.markReadByContext(realUserId.toString(), "/staff/jobs/abc", ""))
+                .thenReturn(java.util.Map.of("updatedCount", 2, "unreadCount", 1L));
+
+        mockMvc.perform(put("/api/v1/notifications/read-by-context")
+                        .header("Authorization", "Bearer " + jwt(realUserId, "STAFF"))
+                        .header("X-User-Id", victimUserId.toString())
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"path\":\"/staff/jobs/abc\",\"search\":\"\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.updatedCount").value(2))
+                .andExpect(jsonPath("$.data.unreadCount").value(1));
+
+        verify(notificationService).markReadByContext(realUserId.toString(), "/staff/jobs/abc", "");
     }
 }
