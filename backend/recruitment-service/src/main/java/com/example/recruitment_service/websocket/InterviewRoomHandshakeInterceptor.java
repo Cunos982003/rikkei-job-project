@@ -81,9 +81,6 @@ public class InterviewRoomHandshakeInterceptor implements HandshakeInterceptor {
             response.setStatusCode(HttpStatus.UNAUTHORIZED);
             return false;
         }
-        if (matchedSubprotocol != null && response.getHeaders() != null) {
-            response.getHeaders().set("Sec-WebSocket-Protocol", matchedSubprotocol);
-        }
         try {
             RoomTokenPayload payload = roomTokenService.parseRoomToken(token.trim());
             if (scheduleRepository != null) {
@@ -95,6 +92,9 @@ public class InterviewRoomHandshakeInterceptor implements HandshakeInterceptor {
                         return false;
                     }
                 }
+            }
+            if (matchedSubprotocol != null && response.getHeaders() != null) {
+                response.getHeaders().set("Sec-WebSocket-Protocol", matchedSubprotocol);
             }
             attributes.put(ATTR_SCHEDULE_ID, payload.scheduleId());
             attributes.put(ATTR_USER_ID, payload.userId());

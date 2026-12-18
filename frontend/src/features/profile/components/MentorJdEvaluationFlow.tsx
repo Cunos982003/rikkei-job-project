@@ -175,8 +175,9 @@ export function MentorJdEvaluationFlow({
     };
     const onLinkClick = (e: MouseEvent) => {
       if (!isDirty || isExistingSubmitted) return;
-      const anchor = (e.target as HTMLElement | null)?.closest("a[href]");
+      const anchor = (e.target as Element | null)?.closest("a[href]");
       if (!anchor) return;
+      if (anchor.getAttribute("target") === "_blank") return;
       const href = anchor.getAttribute("href") || "";
       if (!href || href.startsWith("#")) return;
       if (!window.confirm("Bạn đang có điểm đánh giá chưa lưu. Bạn có chắc muốn rời khỏi trang này?")) {

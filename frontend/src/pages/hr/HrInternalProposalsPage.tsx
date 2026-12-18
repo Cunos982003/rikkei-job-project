@@ -542,33 +542,33 @@ export function HrInternalProposalsPage() {
               </Card>
             );
           })}
+        </div>
+      )}
 
-          {pagination && (pagination.totalPages ?? 1) > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
-              <p className="text-xs text-muted">
-                Trang {(pagination.page ?? page) + 1} / {Math.max(1, pagination.totalPages ?? 1)} • Tổng{" "}
-                {pagination.totalElements ?? proposals.length} đề xuất
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 0 || isFetching}
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
-                >
-                  Trang trước
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={pagination.hasNext === false || (page + 1) >= (pagination.totalPages ?? 1) || isFetching}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Trang sau
-                </Button>
-              </div>
-            </div>
-          )}
+      {!isLoading && pagination && ((pagination.totalPages ?? 1) > 1 || page > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
+          <p className="text-xs text-muted">
+            Trang {(pagination.page ?? page) + 1} / {Math.max(1, pagination.totalPages ?? 1)} • Tổng{" "}
+            {pagination.totalElements ?? proposals.length} đề xuất
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 0 || isFetching}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+            >
+              Trang trước
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pagination.hasNext === false || (page + 1) >= (pagination.totalPages ?? 1) || isFetching}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Trang sau
+            </Button>
+          </div>
         </div>
       )}
 

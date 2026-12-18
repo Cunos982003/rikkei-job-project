@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.SubProtocolCapable;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
@@ -27,8 +28,9 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 @Component
-public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
+public class InterviewRoomSignalingHandler extends TextWebSocketHandler implements SubProtocolCapable {
     private static final String ROLE_HOST = "HOST";
+    private static final List<String> SUPPORTED_SUBPROTOCOLS = List.of("rikkei-meet");
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
@@ -40,6 +42,11 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler {
     public InterviewRoomSignalingHandler(InterviewScheduleRepository scheduleRepository) {
         this.objectMapper = new ObjectMapper();
         this.scheduleRepository = scheduleRepository;
+    }
+
+    @Override
+    public List<String> getSubProtocols() {
+        return SUPPORTED_SUBPROTOCOLS;
     }
 
     public InterviewRoomSignalingHandler() {
