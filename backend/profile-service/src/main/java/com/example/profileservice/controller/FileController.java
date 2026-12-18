@@ -84,10 +84,10 @@ public class FileController {
         if (storedName == null || storedName.contains("..")) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
+        Path path = fileUploadService.resolve(storedName);
         if (!canAccessCertificateFile(storedName, userIdHeader, roleHeader)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
-        Path path = fileUploadService.resolve(storedName);
         return ResponseEntity.ok()
                 .header("X-Content-Type-Options", "nosniff")
                 .contentType(mediaTypeFor(storedName))

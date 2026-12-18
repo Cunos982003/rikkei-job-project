@@ -33,7 +33,6 @@ public class EvidenceReportService {
     private final NotificationClient notificationClient;
     private final AuthServiceClient authServiceClient;
 
-    @Transactional
     public EvidenceReport createEvidenceReport(CreateEvidenceReportRequest req, UUID reporterId) {
         if (reporterId == null) {
             throw new IllegalArgumentException("Không xác định được userId của bằng chứng");
@@ -50,6 +49,14 @@ public class EvidenceReportService {
                 }
             });
         }
+        return saveEvidenceReport(req, reporterId, targetUserId, normalizedTargetType);
+    }
+
+    protected EvidenceReport saveEvidenceReport(
+            CreateEvidenceReportRequest req,
+            UUID reporterId,
+            UUID targetUserId,
+            String normalizedTargetType) {
         if (evidenceReportRepo.existsByEvidenceIdAndUserIdAndStatusIn(
                 req.evidenceId(), targetUserId, List.of("OPEN", "FORWARDED_TO_MENTOR"))) {
             throw new IllegalStateException("Bạn đã gửi báo sai đang chờ xử lý cho mục này");

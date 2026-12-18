@@ -131,14 +131,27 @@ public class ProfileCommandService {
         }
         profileRepo.findByUserId(userId).ifPresent(profileRepo::delete);
 
-        deleteStoredFilesBestEffort(fileUrls);
-        if (assessmentServiceClient != null) {
-            assessmentServiceClient.eraseUserAssessmentData(userId);
+        Runnable afterCommitSideEffects = () -> {
+            deleteStoredFilesBestEffort(fileUrls);
+            if (assessmentServiceClient != null) {
+                assessmentServiceClient.eraseUserAssessmentData(userId);
+            }
+            if (jobMatchStaleClient != null) {
+                jobMatchStaleClient.markStaleForUser(userId);
+            }
+            emitErasureAuditBestEffort(userId);
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            afterCommitSideEffects.run();
+                        }
+                    });
+        } else {
+            afterCommitSideEffects.run();
         }
-        if (jobMatchStaleClient != null) {
-            jobMatchStaleClient.markStaleForUser(userId);
-        }
-        emitErasureAuditBestEffort(userId);
     }
 
     private void deleteStoredFilesBestEffort(java.util.List<String> fileUrls) {
