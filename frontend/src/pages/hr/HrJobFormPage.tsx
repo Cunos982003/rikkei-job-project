@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, type SetStateAction } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef, type SetStateAction } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -162,6 +162,7 @@ export function HrJobFormPage() {
   const [candidateSearch, setCandidateSearch] = useState<string>("");
   const [proposalHydrated, setProposalHydrated] = useState(false);
   const [hydratedJobKey, setHydratedJobKey] = useState<string>("");
+  const proposalResetRef = useRef<string | null>(null);
   const [privateFieldErrors, setPrivateFieldErrors] = useState<{
     batch?: string;
     mentor?: string;
@@ -336,7 +337,8 @@ export function HrJobFormPage() {
   }
 
   useEffect(() => {
-    if (proposalDetail && !isEditing) {
+    if (proposalDetail && !isEditing && proposalResetRef.current !== proposalDetail.id) {
+      proposalResetRef.current = proposalDetail.id;
       reset({
         title: proposalDetail.title || "",
         position: proposalDetail.position || "",
