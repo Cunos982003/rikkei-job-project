@@ -1,6 +1,7 @@
 [
   {
     "id": "eval-101",
+    "status": "SUBMITTED",
     "templateName": "Java Backend – Thực tập",
     "mentorName": "Phạm Minh Đức",
     "context": "INTERNSHIP",
@@ -39,6 +40,7 @@
   },
   {
     "id": "eval-102",
+    "status": "SUBMITTED",
     "templateName": "Phỏng vấn kỹ thuật chung",
     "mentorName": "Trần Thị Mentor",
     "context": "INTERVIEW",

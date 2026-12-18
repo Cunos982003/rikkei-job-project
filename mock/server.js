@@ -574,10 +574,16 @@ async function requestHandler(req, res) {
     const targets = [];
     if (body.lmsUserId && body.mentorEmail) {
       targets.push({ lmsUserId: String(body.lmsUserId), mentorEmail: String(body.mentorEmail) });
-    } else if (Array.isArray(pmData.internships)) {
-      for (const item of pmData.internships) {
-        if (item.batchId === batchId && item.lmsUserId && item.mentorEmail) {
-          targets.push({ lmsUserId: String(item.lmsUserId), mentorEmail: String(item.mentorEmail) });
+    } else if (pmData.internships && typeof pmData.internships === 'object') {
+      const entries = Array.isArray(pmData.internships)
+        ? pmData.internships.map(item => [item.lmsUserId, [item]])
+        : Object.entries(pmData.internships);
+      for (const [lmsUserId, list] of entries) {
+        const items = Array.isArray(list) ? list : [];
+        for (const item of items) {
+          if (item.batchId === batchId && (item.lmsUserId || lmsUserId) && item.mentorEmail) {
+            targets.push({ lmsUserId: String(item.lmsUserId || lmsUserId), mentorEmail: String(item.mentorEmail) });
+          }
         }
       }
     }
@@ -822,7 +828,7 @@ async function requestHandler(req, res) {
       return sendJson(res, 200, { success: true, statusCode: 200, message: "OK", data: evaluationsData });
     }
     const matched = evaluationsData.filter(e => e.userId === targetId || e.candidateId === targetId);
-    return sendJson(res, 200, { success: true, statusCode: 200, message: "OK", data: matched.length > 0 ? matched : evaluationsData });
+    return sendJson(res, 200, { success: true, statusCode: 200, message: "OK", data: matched });
   }
 
   // 1.25.1 GET /api/v1/me/self-assessment/template
@@ -2423,8 +2429,12 @@ ${sheetRows}  </sheetData>
   }
 
   // Gắn định danh người gọi và trạng thái mặc định để FE và luồng HS-05 dùng chung một id
+  const resolvedRequestUser = resolveUserFromRequest(req);
+  const currentUserId = req.headers['x-user-id']
+    || (resolvedRequestUser ? resolvedRequestUser.id : null)
+    || (currentCandidate ? currentCandidate.userId : 'user-001');
   if (currentCandidate) {
-    currentCandidate.userId = req.headers['x-user-id'] || (currentUser ? currentUser.id : 'user-001');
+    currentCandidate.userId = currentUserId;
     if (!currentCandidate.visibility) currentCandidate.visibility = 'PRIVATE';
   }
 
