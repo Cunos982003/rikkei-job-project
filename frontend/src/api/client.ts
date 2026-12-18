@@ -9,48 +9,43 @@ import { toast } from "sonner";
 import type { ApiResponse, CustomRequestConfig, ApiErrorDetail } from "./types/api";
 
 declare module "axios" {
-  export interface AxiosRequestConfig extends CustomRequestConfig {}
-  export interface InternalAxiosRequestConfig extends CustomRequestConfig {}
+  export interface AxiosRequestConfig extends CustomRequestConfig {
+    _retry?: boolean;
+  }
+  export interface InternalAxiosRequestConfig extends CustomRequestConfig {
+    _retry?: boolean;
+  }
 }
 
-const TOKEN_STORAGE_KEY = "rikkei_access_token";
-const USER_ID_STORAGE_KEY = "rikkei_user_id";
-const AUTH_STORAGE_KEY = "rikkei_auth_storage";
+const LEGACY_TOKEN_STORAGE_KEY = "rikkei_access_token";
+const LEGACY_USER_ID_STORAGE_KEY = "rikkei_user_id";
+const LEGACY_AUTH_STORAGE_KEY = "rikkei_auth_storage";
+
+let inMemoryAccessToken: string | null = null;
+let inMemoryUserId: string | null = null;
+let inMemoryUserRole: string | null = null;
+let onUnauthorizedCallback: (() => void) | null = null;
+let refreshAccessTokenHandler: (() => Promise<string | null>) | null = null;
+let refreshInFlightPromise: Promise<string | null> | null = null;
+let isHandlingUnauthorized = false;
 
 export const getCurrentUserRole = (): string | null => {
-  if (typeof window === "undefined") return null;
-  try {
-    const stored = localStorage.getItem(AUTH_STORAGE_KEY);
-    if (!stored) return null;
-    const parsed = JSON.parse(stored);
-    return parsed.state?.user?.role || null;
-  } catch {
-    return null;
-  }
+  return inMemoryUserRole;
 };
 
-let inMemoryAccessToken: string | null =
-  typeof window !== "undefined" ? localStorage.getItem(TOKEN_STORAGE_KEY) : null;
-let inMemoryUserId: string | null =
-  typeof window !== "undefined" ? localStorage.getItem(USER_ID_STORAGE_KEY) : null;
-let onUnauthorizedCallback: (() => void) | null = null;
-let isHandlingUnauthorized = false;
+export const setCurrentUserRole = (role: string | null) => {
+  inMemoryUserRole = role;
+  if (import.meta.env.DEV && role) {
+    axiosInstance.defaults.headers.common["X-User-Role"] = role;
+  } else {
+    delete axiosInstance.defaults.headers.common["X-User-Role"];
+  }
+};
 
 export const setAccessToken = (token: string | null) => {
   inMemoryAccessToken = token;
   if (token) {
     isHandlingUnauthorized = false;
-  }
-  if (typeof window !== "undefined") {
-    if (token) {
-      try {
-        localStorage.setItem(TOKEN_STORAGE_KEY, token);
-      } catch {}
-    } else {
-      try {
-        localStorage.removeItem(TOKEN_STORAGE_KEY);
-      } catch {}
-    }
   }
   if (token) {
     axiosInstance.defaults.headers.common["Authorization"] = `Bearer ${token}`;
@@ -60,14 +55,7 @@ export const setAccessToken = (token: string | null) => {
 };
 
 export const getAccessToken = (): string | null => {
-  if (inMemoryAccessToken) return inMemoryAccessToken;
-  if (typeof window !== "undefined") {
-    try {
-      inMemoryAccessToken = localStorage.getItem(TOKEN_STORAGE_KEY);
-      return inMemoryAccessToken;
-    } catch {}
-  }
-  return null;
+  return inMemoryAccessToken;
 };
 
 /**
@@ -76,17 +64,6 @@ export const getAccessToken = (): string | null => {
  */
 export const setCurrentUserId = (userId: string | null) => {
   inMemoryUserId = userId;
-  if (typeof window !== "undefined") {
-    if (userId) {
-      try {
-        localStorage.setItem(USER_ID_STORAGE_KEY, userId);
-      } catch {}
-    } else {
-      try {
-        localStorage.removeItem(USER_ID_STORAGE_KEY);
-      } catch {}
-    }
-  }
   if (import.meta.env.DEV && userId) {
     axiosInstance.defaults.headers.common["X-User-Id"] = userId;
   } else {
@@ -115,17 +92,17 @@ export const buildDevIdentityHeaders = (): Record<string, string> => {
 };
 
 /**
- * Xóa sạch toàn bộ phiên đăng nhập (Access Token, User ID, Storage và Axios Headers)
- * khi người dùng Đăng xuất để đảm bảo không còn sót lại dữ liệu/token của tài khoản cũ.
+ * Xóa sạch toàn bộ phiên đăng nhập trong RAM, Axios headers và dọn key legacy nếu còn sót trong localStorage.
  */
 export const clearAuthSession = () => {
   inMemoryAccessToken = null;
   inMemoryUserId = null;
+  inMemoryUserRole = null;
   if (typeof window !== "undefined") {
     try {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-      localStorage.removeItem(USER_ID_STORAGE_KEY);
-      localStorage.removeItem(AUTH_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_USER_ID_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_AUTH_STORAGE_KEY);
     } catch {}
   }
   delete axiosInstance.defaults.headers.common["Authorization"];
@@ -134,29 +111,35 @@ export const clearAuthSession = () => {
 };
 
 export const getCurrentUserId = (): string | null => {
-  if (inMemoryUserId) return inMemoryUserId;
-  if (typeof window !== "undefined") {
-    try {
-      inMemoryUserId = localStorage.getItem(USER_ID_STORAGE_KEY);
-      return inMemoryUserId;
-    } catch {}
-  }
-  return null;
+  return inMemoryUserId;
 };
 
 export const registerUnauthorizedHandler = (handler: () => void) => {
   onUnauthorizedCallback = handler;
 };
 
+export const registerTokenRefreshHandler = (handler: (() => Promise<string | null>) | null) => {
+  refreshAccessTokenHandler = handler;
+};
+
+export const refreshAccessToken = async (): Promise<string | null> => {
+  if (!refreshAccessTokenHandler) {
+    return null;
+  }
+  if (!refreshInFlightPromise) {
+    refreshInFlightPromise = refreshAccessTokenHandler()
+      .catch(() => null)
+      .finally(() => {
+        refreshInFlightPromise = null;
+      });
+  }
+  return refreshInFlightPromise;
+};
+
 export const handleUnauthorizedSession = () => {
   if (isHandlingUnauthorized) return;
 
-  const hadSession = Boolean(
-    inMemoryAccessToken ||
-      inMemoryUserId ||
-      (typeof window !== "undefined" &&
-        (localStorage.getItem(TOKEN_STORAGE_KEY) || localStorage.getItem(AUTH_STORAGE_KEY)))
-  );
+  const hadSession = Boolean(inMemoryAccessToken || inMemoryUserId || inMemoryUserRole);
 
   isHandlingUnauthorized = true;
   try {
@@ -210,6 +193,7 @@ export function resolveAssetUrl(path: string | null | undefined): string {
 export const axiosInstance: AxiosInstance = axios.create({
   baseURL: "/api/v1",
   timeout: 30000,
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
   },
@@ -225,9 +209,15 @@ axiosInstance.interceptors.request.use(
       config.headers.delete("Content-Type");
     }
 
+    const requestUrl = config.url || "";
+    const skipBearerHeader = /\/auth\/(login|hr\/login|sso|refresh|logout|forgot-password|reset-password)/.test(
+      requestUrl
+    );
     const token = getAccessToken();
-    if (token) {
+    if (token && !skipBearerHeader) {
       config.headers.set("Authorization", `Bearer ${token}`);
+    } else if (skipBearerHeader) {
+      config.headers.delete("Authorization");
     }
 
     const devHeaders = buildDevIdentityHeaders();
@@ -285,7 +275,8 @@ axiosInstance.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    const isSilent = error.config?.silentError === true;
+    const originalRequest = error.config;
+    const isSilent = originalRequest?.silentError === true;
     const status = error.response?.status;
     const errorData = error.response?.data;
 
@@ -296,6 +287,31 @@ axiosInstance.interceptors.response.use(
       errorMessage = "Không thể kết nối đến máy chủ. Vui lòng kiểm tra đường truyền mạng";
       if (!isSilent) showDeduplicatedErrorToast(errorMessage);
       return Promise.reject(error);
+    }
+
+    const requestUrl = originalRequest?.url || "";
+    const isAuthCredentialEndpoint =
+      /\/auth\/(login|hr\/login|sso|refresh|logout|change-password|first-time-password|forgot-password|reset-password)/.test(
+        requestUrl
+      );
+
+    // Tự động làm mới access token qua HttpOnly refresh cookie một lần (single-flight) khi gặp 401
+    if (
+      status === 401 &&
+      !isAuthCredentialEndpoint &&
+      originalRequest &&
+      !originalRequest._retry &&
+      refreshAccessTokenHandler
+    ) {
+      originalRequest._retry = true;
+      return refreshAccessToken().then((nextToken) => {
+        if (nextToken) {
+          originalRequest.headers.set("Authorization", `Bearer ${nextToken}`);
+          return axiosInstance.request(originalRequest);
+        }
+        handleUnauthorizedSession();
+        return Promise.reject(error);
+      });
     }
 
     // Lấy message chuẩn từ Backend Envelope hoặc ProblemDetail nếu có
@@ -336,11 +352,6 @@ axiosInstance.interceptors.response.use(
     }
 
     // Xử lý riêng mã 401 Unauthorized (bỏ qua các endpoint xác thực mật khẩu/login để tránh đá đăng xuất nhầm)
-    const requestUrl = error.config?.url || "";
-    const isAuthCredentialEndpoint =
-      /\/auth\/(login|sso|change-password|first-time-password|forgot-password|reset-password)/.test(
-        requestUrl
-      );
     if (status === 401 && !isAuthCredentialEndpoint) {
       handleUnauthorizedSession();
     }

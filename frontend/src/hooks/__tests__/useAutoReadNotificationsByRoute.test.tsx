@@ -146,4 +146,51 @@ describe("useAutoReadNotificationsByRoute", () => {
 
     expect(markSpy).not.toHaveBeenCalled();
   });
+
+  it("retries markAsReadByContext after a transient network rejection", async () => {
+    const jobPath = "/staff/jobs/3cf818f3-9890-48df-b257-645fa18d1327";
+    queryClient.setQueryData(notificationKeys.unreadCount(), {
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: new Date().toISOString(),
+      data: { unreadCount: 2 },
+    });
+
+    const markSpy = vi
+      .spyOn(notificationApi, "markAsReadByContext")
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce({
+        success: true,
+        statusCode: 200,
+        message: "OK",
+        timestamp: new Date().toISOString(),
+        data: { updatedCount: 1, unreadCount: 1 },
+      });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[jobPath]}>
+          <TestHarness />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(markSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Simulate subsequent unreadCount update (e.g. refetch/SSE) triggering retry for same route
+    queryClient.setQueryData(notificationKeys.unreadCount(), {
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: new Date().toISOString(),
+      data: { unreadCount: 3 },
+    });
+
+    await waitFor(() => {
+      expect(markSpy).toHaveBeenCalledTimes(2);
+    });
+  });
 });

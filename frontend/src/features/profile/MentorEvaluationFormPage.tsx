@@ -76,6 +76,7 @@ export default function MentorEvaluationFormPage() {
     const [overallComment, setOverallComment] = useState('');
     const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
     const [isDirty, setIsDirty] = useState(false);
+    const [jdFlowDirty, setJdFlowDirty] = useState(false);
     const hydratedEvalIdRef = useRef<string | null>(null);
 
     // 1. Load existing evaluation when editing/viewing by UUID
@@ -130,12 +131,12 @@ export default function MentorEvaluationFormPage() {
         existingEvaluation?.interviewRoundId ?? selectedTask?.interviewRoundId ?? (queryInterviewRoundId || undefined);
     const isSubmitted = existingEvaluation?.status === 'SUBMITTED';
 
-    // Redirect immediately to existing evaluation UUID if the chosen task already has a DRAFT/SUBMITTED record (only in default fill-pending flow, not in Hướng B mode=new)
+    // Chỉ tự chuyển hướng sang phiếu nháp cũ khi đang ở chế độ TEMPLATE mặc định (không đá khỏi luồng 3 bước JD_SKILL)
     useEffect(() => {
-        if (!isExistingId && !isCreateNewMode && selectedTask?.evaluationId) {
+        if (!isExistingId && !isCreateNewMode && formMode === 'TEMPLATE' && selectedTask?.evaluationId) {
             navigate(`/mentor/evaluations/${selectedTask.evaluationId}`, { replace: true });
         }
-    }, [isExistingId, isCreateNewMode, selectedTask, navigate]);
+    }, [isExistingId, isCreateNewMode, formMode, selectedTask, navigate]);
 
     // 3. Load active templates (with criteria) for active context
     const { data: templates = [], isLoading: templatesLoading } = useQuery({
@@ -466,7 +467,12 @@ export default function MentorEvaluationFormPage() {
                     <div>
                         <button
                             type="button"
-                            onClick={() => navigate('/mentor/evaluations')}
+                            onClick={() => {
+                                if (jdFlowDirty && !window.confirm('Bạn còn điểm đánh giá chưa lưu. Bạn có chắc muốn rời khỏi trang này?')) {
+                                    return;
+                                }
+                                navigate('/mentor/evaluations');
+                            }}
                             className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-primary mb-2 cursor-pointer"
                         >
                             <ArrowLeft className="w-3.5 h-3.5" /> Quay lại danh sách đánh giá
@@ -489,7 +495,12 @@ export default function MentorEvaluationFormPage() {
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setFormMode('TEMPLATE')}
+                                onClick={() => {
+                                    if (jdFlowDirty && !window.confirm('Bạn còn thay đổi chưa lưu ở luồng kỹ năng JD. Chuyển chế độ sẽ bỏ thay đổi chưa lưu?')) {
+                                        return;
+                                    }
+                                    setFormMode('TEMPLATE');
+                                }}
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
                             >
                                 <FileText className="w-3.5 h-3.5" /> Theo mẫu / Phỏng vấn
@@ -503,6 +514,7 @@ export default function MentorEvaluationFormPage() {
                     initialJobId={queryJobId}
                     initialBatchId={queryBatchId}
                     existingEvaluation={isExistingJdSkill ? existingEvaluation : null}
+                    onDirtyChange={setJdFlowDirty}
                 />
             </div>
         );

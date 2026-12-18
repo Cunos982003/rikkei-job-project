@@ -31,7 +31,7 @@ describe("useAuthStore", () => {
     expect(normalized.role).toBe("MENTOR");
   });
 
-  it("sets token, normalized user, and clears prior cache on login", async () => {
+  it("sets token in memory only (not localStorage), normalizes user, and clears prior cache on login", async () => {
     queryClient.setQueryData(["stale-key"], { stale: true });
     const clearSpy = vi.spyOn(queryClient, "clear");
     const loginSpy = vi.spyOn(authApi, "login").mockResolvedValue({
@@ -62,12 +62,22 @@ describe("useAuthStore", () => {
     expect(state.user?.role).toBe("HR");
     expect(clientModule.getAccessToken()).toBe("fresh-jwt-token");
     expect(clientModule.getCurrentUserId()).toBe("hr-42");
+    expect(clientModule.getCurrentUserRole()).toBe("HR");
+    expect(localStorage.getItem("rikkei_access_token")).toBeNull();
+    expect(localStorage.getItem("rikkei_auth_storage")).toBeNull();
     expect(state.hasRole(["ADMIN", "HR"])).toBe(true);
     expect(state.isHr()).toBe(true);
     expect(state.isAdmin()).toBe(false);
   });
 
-  it("clears auth session, storage, and query cache on logout", () => {
+  it("calls backend logout, clears auth session, legacy storage, and query cache on logout", () => {
+    const logoutSpy = vi.spyOn(authApi, "logout").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: new Date().toISOString(),
+      data: null,
+    });
     queryClient.setQueryData(["user-data"], { ok: true });
     localStorage.setItem("rikkei_access_token", "tok");
     localStorage.setItem("rikkei_user_id", "u-9");
@@ -84,6 +94,7 @@ describe("useAuthStore", () => {
 
     useAuthStore.getState().logout();
 
+    expect(logoutSpy).toHaveBeenCalledTimes(1);
     const state = useAuthStore.getState();
     expect(state.isAuthenticated).toBe(false);
     expect(state.accessToken).toBeNull();
@@ -91,6 +102,33 @@ describe("useAuthStore", () => {
     expect(localStorage.getItem("rikkei_access_token")).toBeNull();
     expect(localStorage.getItem("rikkei_user_id")).toBeNull();
     expect(queryClient.getQueryData(["user-data"])).toBeUndefined();
+  });
+
+  it("bootstraps session via HttpOnly refresh cookie into memory", async () => {
+    const refreshSpy = vi.spyOn(authApi, "refresh").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: new Date().toISOString(),
+      data: {
+        accessToken: "bootstrapped-token",
+        user: {
+          id: "cand-1",
+          email: "cand1@rikkei.vn",
+          fullName: "Candidate 1",
+          role: "CANDIDATE",
+        },
+      },
+    });
+
+    const ok = await useAuthStore.getState().bootstrapSession();
+
+    expect(ok).toBe(true);
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(useAuthStore.getState().accessToken).toBe("bootstrapped-token");
+    expect(clientModule.getAccessToken()).toBe("bootstrapped-token");
+    expect(localStorage.getItem("rikkei_auth_storage")).toBeNull();
   });
 
   it("refreshes access token and merges user flags without clearing session on password change", () => {

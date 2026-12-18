@@ -56,7 +56,7 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String header = request.getHeader("Authorization");
         String token = null;
-        if (header != null) {
+        if (header != null && !isPublicRefreshOrLogout(request)) {
             if (!header.startsWith("Bearer ")) {
                 GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
                 GatewayError.write(response, HttpServletResponse.SC_UNAUTHORIZED, "Yêu cầu xác thực");
@@ -78,6 +78,9 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                 if (MonitoringAuthController.GRAFANA_SSO_TOKEN_TYPE.equals(tokenType)
                         && !isMonitoringEndpoint(request)) {
                     throw new IllegalArgumentException("Grafana SSO token cannot be used outside monitoring endpoints");
+                }
+                if ("refresh".equals(claims.get("tokenUse", String.class))) {
+                    throw new IllegalArgumentException("Refresh token cannot be used as Bearer access token");
                 }
                 String userId = claims.get("userId", String.class);
                 if (userId == null || userId.isBlank()) {
@@ -176,10 +179,40 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                         || "/auth/first-time-password".equals(normalized)
                         || "/api/v1/auth/change-password".equals(normalized)
                         || "/auth/change-password".equals(normalized)
+                        || "/api/v1/auth/refresh".equals(normalized)
+                        || "/auth/refresh".equals(normalized)
+                        || "/api/v1/auth/logout".equals(normalized)
+                        || "/auth/logout".equals(normalized)
                         || "/api/services/auth/api/v1/auth/first-time-password".equals(normalized)
                         || "/api/services/auth/auth/first-time-password".equals(normalized)
                         || "/api/services/auth/api/v1/auth/change-password".equals(normalized)
-                        || "/api/services/auth/auth/change-password".equals(normalized));
+                        || "/api/services/auth/auth/change-password".equals(normalized)
+                        || "/api/services/auth/api/v1/auth/refresh".equals(normalized)
+                        || "/api/services/auth/auth/refresh".equals(normalized)
+                        || "/api/services/auth/api/v1/auth/logout".equals(normalized)
+                        || "/api/services/auth/auth/logout".equals(normalized));
+    }
+
+    private static boolean isPublicRefreshOrLogout(HttpServletRequest request) {
+        if (!"POST".equalsIgnoreCase(request.getMethod())) {
+            return false;
+        }
+        String uri = request.getRequestURI();
+        if (uri == null || uri.isBlank()) {
+            return false;
+        }
+        String normalized = uri.replaceAll("/+", "/");
+        if (normalized.endsWith("/") && normalized.length() > 1) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return "/api/v1/auth/refresh".equals(normalized)
+                || "/auth/refresh".equals(normalized)
+                || "/api/v1/auth/logout".equals(normalized)
+                || "/auth/logout".equals(normalized)
+                || "/api/services/auth/api/v1/auth/refresh".equals(normalized)
+                || "/api/services/auth/auth/refresh".equals(normalized)
+                || "/api/services/auth/api/v1/auth/logout".equals(normalized)
+                || "/api/services/auth/auth/logout".equals(normalized);
     }
 
     private static String extractCookieToken(HttpServletRequest request, String cookieName) {

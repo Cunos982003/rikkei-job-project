@@ -49,9 +49,9 @@ const getRoleHomePath = (role: string): string => {
     case "MENTOR":
       return "/mentor/students";
     case "STAFF":
-      return "/staff/jobs";
+      return "/staff/companies";
     case "ADMIN":
-      return "/admin/skills";
+      return "/admin/dashboard";
     case "CANDIDATE":
     default:
       return "/candidate/jobs";

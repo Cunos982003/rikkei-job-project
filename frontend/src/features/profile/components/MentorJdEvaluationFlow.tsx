@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -42,6 +42,7 @@ interface Props {
   initialJobId?: string;
   initialBatchId?: string;
   existingEvaluation?: EvaluationDetailResponse | null;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const PERIOD_PRESETS = [
@@ -62,6 +63,7 @@ export function MentorJdEvaluationFlow({
   initialJobId = "",
   initialBatchId = "",
   existingEvaluation = null,
+  onDirtyChange,
 }: Props) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -93,7 +95,7 @@ export function MentorJdEvaluationFlow({
   const [isDirty, setIsDirty] = useState(false);
   const [lastSavedText, setLastSavedText] = useState<string | null>(null);
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
-  const hydratedKeyRef = useRef<string>("");
+  const [hydratedKey, setHydratedKey] = useState<string>("");
 
   // STEP 1: Assigned candidates of current mentor
   const { data: assignedCandidates = [], isLoading: candidatesLoading } = useQuery({
@@ -127,22 +129,21 @@ export function MentorJdEvaluationFlow({
     enabled: Boolean(selectedUserId && selectedJobId),
   });
 
-  // Hydrate draft / existing evaluation once per target pair
-  useEffect(() => {
-    const source = existingEvaluation || (!allowNewPeriod ? evalContext?.existingDraft : null);
-    const key = `${selectedUserId}|${selectedJobId}|${source?.id || "new"}|${allowNewPeriod}`;
-    if (hydratedKeyRef.current === key) return;
-    if (!selectedUserId || !selectedJobId) return;
-    if (!existingEvaluation && !evalContext) return;
-
-    hydratedKeyRef.current = key;
-    if (source) {
-      setActiveEvalId(source.id);
-      setPeriodLabel(source.periodLabel || "Đánh giá định kỳ");
-      setOverallComment(source.overallComment || "");
+  // Hydrate draft / existing evaluation once per target pair during render
+  const hydrateSource = existingEvaluation || (!allowNewPeriod ? evalContext?.existingDraft : null);
+  const nextHydrationKey =
+    selectedUserId && selectedJobId && (existingEvaluation || evalContext)
+      ? `${selectedUserId}|${selectedJobId}|${hydrateSource?.id || "new"}|${allowNewPeriod}`
+      : "";
+  if (nextHydrationKey && hydratedKey !== nextHydrationKey) {
+    setHydratedKey(nextHydrationKey);
+    if (hydrateSource) {
+      setActiveEvalId(hydrateSource.id);
+      setPeriodLabel(hydrateSource.periodLabel || "Đánh giá định kỳ");
+      setOverallComment(hydrateSource.overallComment || "");
       const nextScores: Record<string, number> = {};
       const nextComments: Record<string, string> = {};
-      for (const s of source.jdSkillScores || []) {
+      for (const s of hydrateSource.jdSkillScores || []) {
         nextScores[s.jobSkillRef] = s.score;
         if (s.comment) nextComments[s.jobSkillRef] = s.comment;
       }
@@ -156,9 +157,14 @@ export function MentorJdEvaluationFlow({
       setOverallComment("");
       setIsDirty(false);
     }
-  }, [existingEvaluation, evalContext, selectedUserId, selectedJobId, allowNewPeriod]);
+  }
 
-  // Warn before browser refresh / tab close when dirty
+  // Warn before browser refresh / tab close or SPA link click when dirty
+  useEffect(() => {
+    onDirtyChange?.(isDirty && !isExistingSubmitted);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, isExistingSubmitted, onDirtyChange]);
+
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
       if (isDirty && !isExistingSubmitted) {
@@ -166,8 +172,24 @@ export function MentorJdEvaluationFlow({
         e.returnValue = "";
       }
     };
+    const onLinkClick = (e: MouseEvent) => {
+      if (!isDirty || isExistingSubmitted) return;
+      const anchor = (e.target as Element | null)?.closest("a[href]");
+      if (!anchor) return;
+      if (anchor.getAttribute("target") === "_blank") return;
+      const href = anchor.getAttribute("href") || "";
+      if (!href || href.startsWith("#")) return;
+      if (!window.confirm("Bạn đang có điểm đánh giá chưa lưu. Bạn có chắc muốn rời khỏi trang này?")) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
     window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
+    document.addEventListener("click", onLinkClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", handler);
+      document.removeEventListener("click", onLinkClick, true);
+    };
   }, [isDirty, isExistingSubmitted]);
 
   const displayedSkills = useMemo(() => {
@@ -327,7 +349,7 @@ export function MentorJdEvaluationFlow({
     setOverallComment("");
     setIsDirty(false);
     setLastSavedText(null);
-    hydratedKeyRef.current = "";
+    setHydratedKey("");
   };
 
   const handleSelectJob = (jobId: string, batchId?: string | null) => {
@@ -341,7 +363,7 @@ export function MentorJdEvaluationFlow({
     setAllowNewPeriod(false);
     setIsDirty(false);
     setLastSavedText(null);
-    hydratedKeyRef.current = "";
+    setHydratedKey("");
   };
 
   const missingSkillNames = useMemo(() => {

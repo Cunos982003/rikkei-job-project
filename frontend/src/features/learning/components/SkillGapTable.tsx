@@ -177,7 +177,7 @@ export const SkillGapTable: React.FC<SkillGapTableProps> = ({ items }) => {
                       className="text-xs text-primary hover:text-primary-hover hover:bg-primary-light"
                       rightIcon={<ArrowUpRight className="h-3.5 w-3.5" />}
                       onClick={() => {
-                        window.open(getLmsBaseUrl(), "_blank");
+                        window.open(getLmsBaseUrl(), "_blank", "noopener,noreferrer");
                       }}
                     >
                       Học trên LMS

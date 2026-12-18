@@ -426,12 +426,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
         icon: Layers,
         items: [
           {
-            title: "Ghép đợt IOC",
-            description: "Điều phối và phân bổ chỉ tiêu thực tập doanh nghiệp",
-            path: "/staff/ioc",
-            icon: Layers,
-          },
-          {
             title: "Ghép thực tập & Đợt IOC",
             description: "Quản lý danh mục đợt thực tập IOC và ghép nối sinh viên vào doanh nghiệp",
             path: "/staff/placements",

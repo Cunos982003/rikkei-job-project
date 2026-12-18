@@ -102,25 +102,25 @@ export default defineConfig(({ command, mode }) => {
           target: env.VITE_AUTH_SERVICE_URL || env.VITE_GATEWAY_URL || 'http://localhost:8081',
           changeOrigin: true
         },
-        // 2.1 Đánh giá Mentor & Tự đánh giá -> Mock Server (:9000)
+        // 2.1 Đánh giá Mentor & Tự đánh giá -> API Gateway (:8080) -> assessment-service (:8084)
         '^/api/v1/profiles/[^/]+/evaluations': {
-          target: env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         '/api/v1/profiles/me/evaluations': {
-          target: env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         '/api/v1/me/self-assessment': {
-          target: env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         '/api/v1/me/self-assessments': {
-          target: env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         '/api/v1/me/skill-comparison': {
-          target: env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         // 3. Hồ sơ ứng viên, danh mục ứng viên & kỹ năng -> profile-service (:8082)
@@ -133,7 +133,7 @@ export default defineConfig(({ command, mode }) => {
           changeOrigin: true
         },
         '/api/v1/skills': {
-          target: env.VITE_SKILLS_SERVICE_URL || env.VITE_PROFILE_SERVICE_URL || env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_SKILLS_SERVICE_URL || env.VITE_PROFILE_SERVICE_URL || env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         '/api/v1/files': {
@@ -208,19 +208,19 @@ export default defineConfig(({ command, mode }) => {
           changeOrigin: true
         },
         '/api/v1/staff/upskilling': {
-          target: env.VITE_LEARNING_SERVICE_URL || env.VITE_GATEWAY_URL || env.VITE_BACKEND_URL || env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_LEARNING_SERVICE_URL || env.VITE_GATEWAY_URL || env.VITE_BACKEND_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         '/staff/upskilling': {
-          target: env.VITE_LEARNING_SERVICE_URL || env.VITE_GATEWAY_URL || env.VITE_BACKEND_URL || env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_LEARNING_SERVICE_URL || env.VITE_GATEWAY_URL || env.VITE_BACKEND_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         '/api/v1/hr/interns': {
-          target: env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         '/api/v1/staff/placements': {
-          target: env.VITE_MOCK_API_URL || 'http://localhost:9000',
+          target: env.VITE_GATEWAY_URL || 'http://localhost:8080',
           changeOrigin: true
         },
         '/api/v1/hr/applications': {
