@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping({"/api/v1/admin/evaluation-templates", "/api/v1/staff/evaluation-templates"})
 @RequiredArgsConstructor
@@ -103,6 +104,7 @@ public class AdminEvaluationTemplateController {
 
     private record Actor(UUID userId, boolean isAdmin) {}
 
+    @Operation(summary = "Lấy tất cả mẫu")
     @GetMapping
     public ResponseEntity<ApiResponse<List<EvaluationTemplateDto>>> getAllTemplates(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
@@ -117,6 +119,7 @@ public class AdminEvaluationTemplateController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách mẫu phiếu thành công", templates));
     }
 
+    @Operation(summary = "Lấy mẫu")
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<EvaluationTemplateDto>> getTemplate(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
@@ -128,6 +131,7 @@ public class AdminEvaluationTemplateController {
         return ResponseEntity.ok(ApiResponse.success("Lấy mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
     }
 
+    @Operation(summary = "Tạo mới mẫu")
     @PostMapping
     public ResponseEntity<ApiResponse<EvaluationTemplateDto>> createTemplate(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
@@ -148,6 +152,7 @@ public class AdminEvaluationTemplateController {
                 .body(ApiResponse.created("Tạo mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
     }
 
+    @Operation(summary = "Cập nhật mẫu")
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<EvaluationTemplateDto>> updateTemplate(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
@@ -169,6 +174,7 @@ public class AdminEvaluationTemplateController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
     }
 
+    @Operation(summary = "Tạo mới / gửi clone mẫu tới hàng loạt")
     @PostMapping("/{id}/clone-to-batch")
     public ResponseEntity<ApiResponse<EvaluationTemplateDto>> cloneTemplateToBatch(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
@@ -187,6 +193,7 @@ public class AdminEvaluationTemplateController {
                 .body(ApiResponse.created("Đã sao chép mẫu đánh giá sang đợt thực tập", EvaluationTemplateDto.from(cloned)));
     }
 
+    @Operation(summary = "Bật/tắt mẫu đang hoạt động")
     @PatchMapping("/{id}/active")
     public ResponseEntity<ApiResponse<EvaluationTemplateDto>> toggleTemplateActive(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
@@ -199,6 +206,7 @@ public class AdminEvaluationTemplateController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật trạng thái mẫu phiếu thành công", EvaluationTemplateDto.from(template)));
     }
 
+    @Operation(summary = "Xóa mẫu")
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteTemplate(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
@@ -210,6 +218,7 @@ public class AdminEvaluationTemplateController {
         return ResponseEntity.ok(ApiResponse.success("Xóa mẫu phiếu thành công", null));
     }
 
+    @Operation(summary = "Thêm tiêu chí")
     @PostMapping("/{templateId}/criteria")
     public ResponseEntity<ApiResponse<EvaluationCriteriaDto>> addCriteria(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
@@ -231,6 +240,7 @@ public class AdminEvaluationTemplateController {
                 .body(ApiResponse.created("Thêm tiêu chí thành công", EvaluationCriteriaDto.from(criteria)));
     }
 
+    @Operation(summary = "Cập nhật tiêu chí")
     @PutMapping("/{templateId}/criteria/{criteriaId}")
     public ResponseEntity<ApiResponse<EvaluationCriteriaDto>> updateCriteria(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,
@@ -252,6 +262,7 @@ public class AdminEvaluationTemplateController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật tiêu chí thành công", EvaluationCriteriaDto.from(criteria)));
     }
 
+    @Operation(summary = "Xóa tiêu chí")
     @DeleteMapping("/{templateId}/criteria/{criteriaId}")
     public ResponseEntity<ApiResponse<Void>> deleteCriteria(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerUserId,

@@ -67,7 +67,7 @@ Tài liệu này phản ánh chính xác kiến trúc, công nghệ, luồng gia
 | Boilerplate | Lombok | Dùng ở 9/11 service (trừ `auth-service`, `job-service`) |
 | Migration | Flyway | 108 file migration trên 10 database PostgreSQL |
 | HTTP Client | Spring `RestClient` | Kèm timeout + `TracingClientHttpRequestInterceptor` |
-| Tài liệu API | `springdoc-openapi` | Bật ở dev, tắt ở production (`SPRINGDOC_SWAGGER_UI_ENABLED=false`) |
+| Tài liệu API | `springdoc-openapi` (`3.2.0`) | Đồng bộ trên **11/11 service** kèm `@Operation(summary)` tiếng Việt (`428` endpoint); bật ở dev, tắt ở production (`SPRINGDOC_API_DOCS_ENABLED=false`, `SPRINGDOC_SWAGGER_UI_ENABLED=false`) |
 | Logging & Tracing | SLF4J + Logback JSON + OpenTelemetry OTLP | Gắn `traceId`, `spanId`, `service`, `userId`, `role`; xuất trace sang Tempo |
 | Metrics | Micrometer + Actuator `/actuator/prometheus` | Scrape bởi Prometheus |
 | Kiểm thử | JUnit 5, Mockito, AssertJ, Spring MockMvc, H2 | Unit test, controller security test, context load test |

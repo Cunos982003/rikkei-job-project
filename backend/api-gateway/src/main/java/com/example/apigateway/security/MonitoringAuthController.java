@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.swagger.v3.oas.annotations.Operation;
 /**
  * Endpoints phục vụ Grafana Auth Proxy + Nginx auth_request:
  * - {@code POST /api/v1/monitoring/session}: đổi Bearer JWT (ROLE_ADMIN) thành HttpOnly cookie chứa Grafana SSO JWT (8 giờ) cho path {@code /grafana}.
@@ -43,6 +44,7 @@ public class MonitoringAuthController {
         this.sessionTtlSeconds = Math.max(60L, sessionTtlSeconds);
     }
 
+    @Operation(summary = "Tạo mới phiên")
     @PostMapping("/session")
     public ResponseEntity<Void> createSession(HttpServletRequest request, Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof GatewayPrincipal principal)) {
@@ -74,6 +76,7 @@ public class MonitoringAuthController {
                 .build();
     }
 
+    @Operation(summary = "Xóa clear phiên")
     @DeleteMapping("/session")
     public ResponseEntity<Void> clearSession(HttpServletRequest request) {
         ResponseCookie cleared = ResponseCookie.from(GRAFANA_COOKIE_NAME, "")
@@ -90,6 +93,7 @@ public class MonitoringAuthController {
                 .build();
     }
 
+    @Operation(summary = "Xác minh xác thực proxy")
     @GetMapping("/auth-proxy")
     public ResponseEntity<Void> verifyAuthProxy(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof GatewayPrincipal principal)) {

@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/profiles")
 @Validated
@@ -71,6 +72,7 @@ public class ProfileController {
         return null;
     }
 
+    @Operation(summary = "Lấy hồ sơ năng lực của tôi")
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<CandidateProfile>> getMyProfile(
             @RequestHeader(value = "X-User-Id", required = false) Object userId) {
@@ -86,6 +88,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy hồ sơ thành công", profile));
     }
 
+    @Operation(summary = "Cập nhật hồ sơ năng lực của tôi")
     @PutMapping("/me")
     public ResponseEntity<ApiResponse<CandidateProfile>> updateMyProfile(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -99,6 +102,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật hồ sơ thành công", updated));
     }
 
+    @Operation(summary = "Xuất bản hồ sơ năng lực")
     @PostMapping("/me/publish")
     public ResponseEntity<ApiResponse<CandidateProfile>> publish(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -114,6 +118,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Gửi hồ sơ duyệt thành công", profile));
     }
 
+    @Operation(summary = "Rút hồ sơ năng lực")
     @PostMapping("/me/withdraw")
     public ResponseEntity<ApiResponse<CandidateProfile>> withdraw(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
@@ -127,6 +132,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Rút hồ sơ thành công", profile));
     }
 
+    @Operation(summary = "Xóa erase hồ sơ năng lực của tôi")
     @DeleteMapping("/me/erasure")
     public ResponseEntity<ApiResponse<Void>> eraseMyProfile(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
@@ -139,6 +145,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Đã xóa toàn bộ dữ liệu hồ sơ cá nhân", null));
     }
 
+    @Operation(summary = "Duyệt lịch sử")
     @GetMapping("/me/review-history")
     public ResponseEntity<ApiResponse<List<ReviewHistoryItemDto>>> reviewHistory(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
@@ -155,6 +162,7 @@ public class ProfileController {
 
     // ========== Portfolio Endpoints (HS-03) ==========
 
+    @Operation(summary = "Lấy portfolio của tôi")
     @GetMapping("/me/portfolio")
     public ResponseEntity<ApiResponse<List<PortfolioProjectDto>>> getMyPortfolio(
             @RequestHeader(value = "X-User-Id", required = false) Object userId) {
@@ -171,6 +179,7 @@ public class ProfileController {
         }
     }
 
+    @Operation(summary = "Lấy công khai portfolio")
     @GetMapping("/{userId}/portfolio")
     public ResponseEntity<ApiResponse<List<PortfolioProjectDto>>> getPublicPortfolio(
             @PathVariable UUID userId,
@@ -185,6 +194,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy portfolio công khai thành công", portfolio));
     }
 
+    @Operation(summary = "Tạo mới dự án")
     @PostMapping("/me/portfolio")
     public ResponseEntity<ApiResponse<PortfolioProjectDto>> createProject(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -199,6 +209,7 @@ public class ProfileController {
                 .body(ApiResponse.success("Tạo dự án portfolio thành công", created));
     }
 
+    @Operation(summary = "Cập nhật dự án")
     @PutMapping("/me/portfolio/{projectId}")
     public ResponseEntity<ApiResponse<PortfolioProjectDto>> updateProject(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -213,6 +224,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật dự án portfolio thành công", updated));
     }
 
+    @Operation(summary = "Xóa dự án")
     @DeleteMapping("/me/portfolio/{projectId}")
     public ResponseEntity<ApiResponse<Void>> deleteProject(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -226,6 +238,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Xóa dự án portfolio thành công", null));
     }
 
+    @Operation(summary = "Cập nhật reorder dự án")
     @PutMapping("/me/portfolio/order")
     public ResponseEntity<ApiResponse<List<PortfolioProjectDto>>> reorderProjects(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -239,6 +252,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Sắp xếp lại portfolio thành công", reordered));
     }
 
+    @Operation(summary = "Tải lên tệp đa phương tiện")
     @PostMapping("/me/portfolio/{projectId}/media")
     public ResponseEntity<ApiResponse<PortfolioProjectDto.PortfolioMediaDto>> uploadMedia(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -254,6 +268,7 @@ public class ProfileController {
                 .body(ApiResponse.success("Tải lên ảnh portfolio thành công", media));
     }
 
+    @Operation(summary = "Xóa tệp đa phương tiện")
     @DeleteMapping("/me/portfolio/{projectId}/media/{mediaId}")
     public ResponseEntity<ApiResponse<Void>> deleteMedia(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -268,6 +283,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Xóa ảnh portfolio thành công", null));
     }
 
+    @Operation(summary = "Cập nhật reorder tệp đa phương tiện")
     @PutMapping("/me/portfolio/{projectId}/media/order")
     public ResponseEntity<ApiResponse<Void>> reorderMedia(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -284,6 +300,7 @@ public class ProfileController {
 
     // ========== CV Endpoints (HS-04) ==========
 
+    @Operation(summary = "Lấy c vs của tôi")
     @GetMapping("/me/cvs")
     public ResponseEntity<ApiResponse<List<CVDto>>> getMyCVs(
             @RequestHeader(value = "X-User-Id", required = false) Object userId) {
@@ -296,6 +313,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách CV thành công", cvs));
     }
 
+    @Operation(summary = "Lấy CV của tôi")
     @GetMapping("/me/cvs/{cvId}")
     public ResponseEntity<ApiResponse<CVDto>> getMyCV(
             @RequestHeader(value = "X-User-Id", required = false) Object userId,
@@ -309,6 +327,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy CV thành công", cv));
     }
 
+    @Operation(summary = "Tạo mới CV")
     @PostMapping("/me/cvs")
     public ResponseEntity<ApiResponse<CVDto>> createCV(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -323,6 +342,7 @@ public class ProfileController {
                 .body(ApiResponse.success("Tạo CV thành công", created));
     }
 
+    @Operation(summary = "Cập nhật CV")
     @PutMapping("/me/cvs/{cvId}")
     public ResponseEntity<ApiResponse<CVDto>> updateCV(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -337,6 +357,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật CV thành công", updated));
     }
 
+    @Operation(summary = "Xóa CV")
     @DeleteMapping("/me/cvs/{cvId}")
     public ResponseEntity<ApiResponse<Void>> deleteCV(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -350,6 +371,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Xóa CV thành công", null));
     }
 
+    @Operation(summary = "Lấy CV các mục CV")
     @GetMapping("/me/cvs/{cvId}/sections")
     public ResponseEntity<ApiResponse<List<CVDto.CVSectionDto>>> getCVSections(
             @RequestHeader(value = "X-User-Id", required = false) Object userId,
@@ -366,6 +388,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách sections thành công", sections));
     }
 
+    @Operation(summary = "Tạo hoặc cập nhật mục CV")
     @PutMapping("/me/cvs/{cvId}/sections")
     public ResponseEntity<ApiResponse<CVDto.CVSectionDto>> upsertSection(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -380,6 +403,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật section thành công", section));
     }
 
+    @Operation(summary = "Xóa mục CV")
     @DeleteMapping("/me/cvs/{cvId}/sections/{sectionType}")
     public ResponseEntity<ApiResponse<Void>> deleteSection(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -394,6 +418,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Xóa section thành công", null));
     }
 
+    @Operation(summary = "Cập nhật reorder các mục CV")
     @PutMapping("/me/cvs/{cvId}/sections/order")
     public ResponseEntity<ApiResponse<Void>> reorderSections(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -408,6 +433,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Sắp xếp lại sections thành công", null));
     }
 
+    @Operation(summary = "Lấy CV preview")
     @GetMapping("/me/cvs/{cvId}/preview")
     public ResponseEntity<ApiResponse<CVDto.CVPreviewResponse>> getCVPreview(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -421,6 +447,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy xem trước CV thành công", preview));
     }
 
+    @Operation(summary = "Sinh PDF")
     @PostMapping("/me/cvs/{cvId}/generate-pdf")
     public ResponseEntity<ApiResponse<CVDto.GeneratePDFResponse>> generatePDF(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -442,6 +469,7 @@ public class ProfileController {
     }
 
     // Public access without auth
+    @Operation(summary = "Lấy công khai CV")
     @GetMapping("/public/{publicToken}")
     public ResponseEntity<ApiResponse<CVDto>> getPublicCV(
             @PathVariable String publicToken) {
@@ -450,6 +478,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy CV công khai thành công", cv));
     }
 
+    @Operation(summary = "Lấy công khai CV preview")
     @GetMapping("/public/{publicToken}/preview")
     public ResponseEntity<ApiResponse<CVDto.CVPreviewResponse>> getPublicCVPreview(
             @PathVariable String publicToken) {
@@ -463,6 +492,7 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy xem trước CV công khai thành công", preview));
     }
 
+    @Operation(summary = "Tải xuống công khai PDF")
     @GetMapping("/public/{publicToken}/pdf")
     public ResponseEntity<org.springframework.core.io.Resource> downloadPublicPdf(
             @PathVariable String publicToken,
@@ -479,6 +509,7 @@ public class ProfileController {
         }
     }
 
+    @Operation(summary = "Tải xuống nội bộ PDF")
     @GetMapping("/me/cvs/{cvId}/pdf")
     public ResponseEntity<org.springframework.core.io.Resource> downloadPrivatePdf(
             @RequestHeader(value = "X-User-Id", required = false) Object userId,

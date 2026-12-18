@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class InternalAiStatsController {
 
@@ -56,6 +57,7 @@ public class InternalAiStatsController {
         this.clock = clock;
     }
 
+    @Operation(summary = "Lấy AI thống kê (nội bộ)")
     @GetMapping("/internal/v1/ai/stats")
     public ResponseEntity<ApiResponse<InternalAiStatsResponse>> getAiStats(
             @RequestParam(defaultValue = "24") int windowHours,

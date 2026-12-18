@@ -13,12 +13,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequiredArgsConstructor
 public class InternComplaintController {
 
     private final InternComplaintService complaintService;
 
+    @Operation(summary = "Tạo mới khiếu nại")
     @PostMapping("/api/v1/hr/intern-complaints")
     public ResponseEntity<ApiResponse<InternComplaintResponse>> createComplaint(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -34,6 +36,7 @@ public class InternComplaintController {
                 .body(ApiResponse.created("Gửi đơn khiếu nại học viên vi phạm thành công", created));
     }
 
+    @Operation(summary = "Lấy danh sách HR khiếu nại")
     @GetMapping("/api/v1/hr/intern-complaints")
     public ResponseEntity<ApiResponse<List<InternComplaintResponse>>> listHrComplaints(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -49,6 +52,7 @@ public class InternComplaintController {
                 complaintService.listForHr(companyId, status, jobId)));
     }
 
+    @Operation(summary = "Lấy danh sách Cán bộ khiếu nại")
     @GetMapping("/api/v1/staff/intern-complaints")
     public ResponseEntity<ApiResponse<List<InternComplaintResponse>>> listStaffComplaints(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -64,6 +68,7 @@ public class InternComplaintController {
                 complaintService.listForStaff(status, companyId, jobId)));
     }
 
+    @Operation(summary = "Tạo mới / gửi Cán bộ duyệt step1")
     @PostMapping("/api/v1/staff/intern-complaints/{id}/review")
     public ResponseEntity<ApiResponse<InternComplaintResponse>> staffReviewStep1(
             @PathVariable UUID id,
@@ -79,6 +84,7 @@ public class InternComplaintController {
                 complaintService.staffReviewStep1(id, userId, userEmail, request)));
     }
 
+    @Operation(summary = "Tạo mới / gửi Cán bộ resolution decision")
     @PostMapping("/api/v1/staff/intern-complaints/{id}/resolution-decision")
     public ResponseEntity<ApiResponse<InternComplaintResponse>> staffResolutionDecision(
             @PathVariable UUID id,
@@ -94,6 +100,7 @@ public class InternComplaintController {
                 complaintService.staffResolutionDecision(id, userId, userEmail, request)));
     }
 
+    @Operation(summary = "Tạo mới / gửi retry execution")
     @PostMapping("/api/v1/staff/intern-complaints/{id}/retry-execution")
     public ResponseEntity<ApiResponse<InternComplaintResponse>> retryExecution(
             @PathVariable UUID id,
@@ -108,6 +115,7 @@ public class InternComplaintController {
                 complaintService.retryExecution(id, userId, userEmail)));
     }
 
+    @Operation(summary = "Lấy danh sách Mentor khiếu nại")
     @GetMapping("/api/v1/mentor/intern-complaints")
     public ResponseEntity<ApiResponse<List<InternComplaintResponse>>> listMentorComplaints(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -121,6 +129,7 @@ public class InternComplaintController {
                 complaintService.listForMentor(userId, status)));
     }
 
+    @Operation(summary = "Tạo mới / gửi Mentor propose resolution")
     @PostMapping("/api/v1/mentor/intern-complaints/{id}/propose-resolution")
     public ResponseEntity<ApiResponse<InternComplaintResponse>> mentorProposeResolution(
             @PathVariable UUID id,
@@ -136,6 +145,7 @@ public class InternComplaintController {
                 complaintService.mentorProposeResolution(id, userId, userEmail, request)));
     }
 
+    @Operation(summary = "Hủy khiếu nại")
     @PostMapping("/api/v1/intern-complaints/{id}/cancel")
     public ResponseEntity<ApiResponse<InternComplaintResponse>> cancelComplaint(
             @PathVariable UUID id,
@@ -153,6 +163,7 @@ public class InternComplaintController {
                 complaintService.cancelComplaint(id, userId, userRole, companyId, userEmail, reason)));
     }
 
+    @Operation(summary = "Lấy chi tiết")
     @GetMapping("/api/v1/intern-complaints/{id}")
     public ResponseEntity<ApiResponse<InternComplaintResponse>> getDetail(
             @PathVariable UUID id,

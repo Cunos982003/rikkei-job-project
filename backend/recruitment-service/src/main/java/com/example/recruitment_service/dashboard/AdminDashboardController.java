@@ -12,6 +12,7 @@ import com.example.recruitment_service.dashboard.AdminDashboardDtos.AdminDashboa
 import com.example.recruitment_service.dashboard.AdminDashboardDtos.AdminDashboardTrendsResponse;
 import com.example.recruitment_service.dto.ApiResponse;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping({"/api/v1/admin/dashboard", "/admin/dashboard"})
 @PreAuthorize("hasRole('ADMIN')")
@@ -23,17 +24,20 @@ public class AdminDashboardController {
         this.dashboardService = dashboardService;
     }
 
+    @Operation(summary = "Lấy tổng hợp")
     @GetMapping("/summary")
     public ResponseEntity<ApiResponse<AdminDashboardSummaryResponse>> getSummary() {
         return ResponseEntity.ok(ApiResponse.success("OK", dashboardService.getSummary()));
     }
 
+    @Operation(summary = "Lấy trends")
     @GetMapping("/trends")
     public ResponseEntity<ApiResponse<AdminDashboardTrendsResponse>> getTrends(
             @RequestParam(defaultValue = "week") String range) {
         return ResponseEntity.ok(ApiResponse.success("OK", dashboardService.getTrends(range)));
     }
 
+    @Operation(summary = "Lấy alerts")
     @GetMapping("/alerts")
     public ResponseEntity<ApiResponse<AdminDashboardAlertsResponse>> getAlerts() {
         return ResponseEntity.ok(ApiResponse.success("OK", dashboardService.getAlerts()));

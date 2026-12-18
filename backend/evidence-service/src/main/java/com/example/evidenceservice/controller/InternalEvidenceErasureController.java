@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/profiles/internal")
 @RequiredArgsConstructor
@@ -28,6 +29,7 @@ public class InternalEvidenceErasureController {
     @Value("${app.internal.service-token:${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}}")
     private String internalServiceToken;
 
+    @Operation(summary = "Xóa erase người dùng bằng chứng dữ liệu (nội bộ)")
     @DeleteMapping("/{userId}/erasure")
     @Transactional
     public ResponseEntity<ApiResponse<Void>> eraseUserEvidenceData(

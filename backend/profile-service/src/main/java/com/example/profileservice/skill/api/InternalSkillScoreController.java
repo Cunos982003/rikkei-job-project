@@ -17,6 +17,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/profiles/internal")
@@ -26,6 +27,7 @@ public class InternalSkillScoreController {
     private final CandidateProfileRepository profileRepo;
     private final AssessmentServiceClient assessmentServiceClient;
 
+    @Operation(summary = "Lấy công khai người dùng danh sách ID (nội bộ)")
     @GetMapping("/public-user-ids")
     public ResponseEntity<ApiResponse<List<UUID>>> getPublicUserIds() {
         log.info("Lấy danh sách ID ứng viên công khai nội bộ");
@@ -33,6 +35,7 @@ public class InternalSkillScoreController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ID ứng viên công khai thành công", ids));
     }
 
+    @Operation(summary = "Lấy hàng loạt ứng viên summaries (nội bộ)")
     @PostMapping("/batch-summary")
     public ResponseEntity<ApiResponse<List<CandidateSummaryDto>>> getBatchCandidateSummaries(
             @RequestBody List<UUID> userIds) {

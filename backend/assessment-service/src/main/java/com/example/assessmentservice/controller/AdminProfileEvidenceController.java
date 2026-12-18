@@ -20,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/admin")
 @RequiredArgsConstructor
@@ -53,6 +54,7 @@ public class AdminProfileEvidenceController {
             Boolean verified
     ) {}
 
+    @Operation(summary = "Cập nhật bằng chứng")
     @PutMapping("/evidences/{evidenceId}")
     @Transactional
     public ResponseEntity<ApiResponse<SkillEvidence>> updateEvidence(
@@ -131,6 +133,7 @@ public class AdminProfileEvidenceController {
 
     public record EvidenceMentorInfo(UUID evidenceId, String source, UUID mentorId) {}
 
+    @Operation(summary = "Lấy bằng chứng Mentor")
     @GetMapping("/evidences/{evidenceId}/mentor")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<EvidenceMentorInfo>> getEvidenceMentor(

@@ -1,62 +1,39 @@
-# Tài Liệu Đặc Tả API - API Gateway (Cổng Giao Tiếp Hợp Nhất & Điều Hướng)
+# API Documentation — `api-gateway`
 
-> **Dự án**: Rikkei Jobs  
-> **Service**: `api-gateway`  
-> **Cổng chính thức**: `http://localhost:8080`  
-> **Đối chiếu quy chuẩn phản hồi**: [docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)
+| Thông tin | Chi tiết |
+|---|---|
+| **Service** | `api-gateway` (Java 17 / Spring Boot `4.1.2` / Gradle) |
+| **Cổng nội bộ** | `:8080` (`http://api-gateway:8080` trong Docker network) |
+| **Cơ sở dữ liệu** | `Redis (rate limit)` |
+| **Số Controller / Endpoint** | `1` controller · `3` endpoint |
+| **Trách nhiệm chính** | Định tuyến tập trung, xác thực JWT HS256, rate limit Redis, CORS |
 
----
-
-## 1. Vai Trò Của API Gateway
-
-API Gateway là điểm truy cập duy nhất (Single Point of Entry) cho toàn bộ ứng dụng Frontend và Client:
-1. **Định tuyến (Routing)**: Tiếp nhận request tại cổng `8080` và chuyển tiếp đến đúng microservice đích.
-2. **Xác thực tập trung (JWT Authentication)**: Giải mã JWT token trong header `Authorization: Bearer <TOKEN>`, trích xuất thông tin người dùng và gắn thêm 2 header gửi xuống downstream services:
-   - `X-User-Id`: UUID của người dùng.
-   - `X-User-Role`: Vai trò (`CANDIDATE`, `HR`, `STAFF`, `ADMIN`, `MENTOR`).
-3. **Giới hạn lưu lượng (Rate Limiting)**: Sử dụng Redis để giới hạn 100 request/phút theo từng địa chỉ IP, trả về `429 Too Many Requests` khi vượt ngưỡng.
-4. **CORS & Bảo mật**: Xử lý toàn diện CORS Header cho Frontend (`http://localhost:5173`).
+> **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
 
 ---
 
-## 2. Bảng Ma Trận Định Tuyến Của API Gateway
+## 1. Kiến trúc định tuyến Gateway
 
-| Service Đích | Cổng Nội Bộ | Tiền Tố Đường Dẫn (Routing Path) | Quy Tắc Rewrite / Filter |
-| :----------- | :---------: | :-------------------------------- | :----------------------- |
-| **`auth-service`** | `:8081` | `/api/v1/auth/**`, `/auth/**` | Chuyển tiếp trực tiếp, lọc CORS trùng lặp |
-| **`profile-service`** | `:8082` | `/api/v1/profiles/**`, `/api/v1/files/**`, `/api/v1/candidates/**`, `/api/v1/skills`, `/api/v1/staff/profile-reviews`, `/api/v1/staff/profiles/**` | Chuyển tiếp trực tiếp, gắn `X-User-Id`, `X-User-Role` |
-| **`evidence-service`** | `:8083` | `/api/services/evidence/**` | `StripPrefix=3` |
-| **`assessment-service`** | `:8084` | `/api/services/assessment/**` | `StripPrefix=3` |
-| **`job-service`** | `:8085` | `/api/v1/jobs/**`, `/api/v1/companies/**`, `/api/v1/staff/**` | `RewritePath=/api/v1/(?<segment>.*), /${segment}` |
-| **`recruitment-service`**| `:8086` | `/api/v1/jobs/*/recruit`, `/api/v1/me/recruitments/**`, `/api/v1/recruitments/**`, `/api/v1/rounds/**`, `/api/v1/me/interviews/**`, `/api/v1/companies/me/interviews`, `/api/v1/hr/applications/**`, `/api/v1/me/offers/**` | Chuyển tiếp trực tiếp kèm Bearer Token |
-| **`notification-service`**| `:8087`| `/api/services/notification/**` | `StripPrefix=3` |
-| **`audit-service`** | `:8088` | `/api/services/audit/**` | `StripPrefix=3` |
-| **`learning-service`** | `:8089` | `/api/v1/learning/**`, `/api/v1/me/target`, `/api/v1/me/gap-analysis`, `/api/v1/me/course-suggestions`, `/api/v1/me/enrollments/**`, `/api/v1/me/learning-path/**` | Chuyển tiếp trực tiếp kèm Bearer Token |
-| **`ai_career_service`** | `:8090` | `/me/job-recommendations/**`, `/ai-career/**` | StripPrefix=1 đối với `/ai-career/**` |
+`api-gateway` là điểm vào duy nhất (cổng `8080`), định tuyến toàn bộ request tới 10 backend service với chuỗi filter `TraceCorrelation → MaintenanceMode → RateLimit (Redis) → JwtAuthentication (HS256) → IdentityHeader` và xóa header CORS từ downstream.
+
+Xem bảng routing đầy đủ, rate limit và chính sách CORS tại **[docs/specs/api-gateway-specification.md](../../docs/specs/api-gateway-specification.md)**.
 
 ---
 
-## 3. Định Dạng Phản Hồi Lỗi Tại Gateway (`GatewayError.java`)
+## 2. Endpoint trực tiếp trên API Gateway
 
-Khi request bị chặn tại Gateway (chưa kịp đến microservice downstream), Gateway trả về lỗi dạng:
+### 1. `MonitoringAuthController`
 
-```json
-{
-  "timestamp": "2026-11-20T08:00:00.1234567",
-  "path": "/api/v1/profiles/me",
-  "status": 401,
-  "error": "Unauthorized",
-  "message": "Token JWT không hợp lệ hoặc đã hết hạn",
-  "requestId": "gw-req-12345"
-}
-```
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `POST` | `/api/v1/monitoring/session` | JWT Bearer | — | Tạo mới phiên |
+| `DELETE` | `/api/v1/monitoring/session` | JWT Bearer | — | Xóa clear phiên |
+| `GET` | `/api/v1/monitoring/auth-proxy` | JWT Bearer | — | Xác minh xác thực proxy |
 
 ---
 
-## 4. Đánh Giá Đối Chiếu Quy Chuẩn Response (`quy-chuan-api-response.md`)
+## Health & Observability
 
-| Tiêu Chí Đánh Giá | Hiện Trạng Của `api-gateway` | Mức Độ Tuân Thủ | Ghi Chú |
-| :---------------- | :--------------------------- | :-------------: | :------ |
-| **Lọc và chuyển tiếp Header** | Giải mã và forward đầy đủ `X-User-Id`, `X-User-Role`, `Authorization` đến các microservice. | ✅ **Đạt** | Đảm bảo tính nhất quán định danh trên toàn bộ hệ thống. |
-| **Phản hồi lỗi tại Gateway** | Lớp `GatewayError` sử dụng định dạng Spring WebFlux chuẩn `{ timestamp, path, status, error, message, requestId }` thay vì `ApiResponse<T>`. | ⚠️ **Cần chuẩn hóa** | Cần đồng bộ cấu trúc lỗi tại Gateway về Envelope `{ success: false, statusCode, message, data: null, timestamp }`. |
-
+- `GET /actuator/health` — Kiểm tra tình trạng container (`healthcheck` Docker).
+- `GET /actuator/prometheus` — Xuất metric JVM/HTTP cho Prometheus.
+- Swagger UI (môi trường dev): `http://localhost:8080/swagger-ui/index.html` *(tắt ở production)*.

@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/recruitment/internal")
 public class InternalMentorRoundController {
@@ -48,6 +49,7 @@ public class InternalMentorRoundController {
             String candidateEmail
     ) {}
 
+    @Operation(summary = "Lấy Mentor phỏng vấn vòng phỏng vấn (nội bộ)")
     @GetMapping("/mentor-rounds")
     public ResponseEntity<List<MentorInterviewRoundDto>> getMentorInterviewRounds(
             @RequestParam String email,

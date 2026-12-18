@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/profiles/me/educations")
 @RequiredArgsConstructor
@@ -19,6 +20,7 @@ public class EducationController {
 
     private final EducationService educationService;
 
+    @Operation(summary = "Tạo mới học vấn")
     @PostMapping
     public ResponseEntity<ApiResponse<EducationDto>> createEducation(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -31,6 +33,7 @@ public class EducationController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created("Tạo học vấn thành công", created));
     }
 
+    @Operation(summary = "Lấy học vấn")
     @GetMapping
     public ResponseEntity<ApiResponse<List<EducationDto>>> getEducations(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
@@ -42,6 +45,7 @@ public class EducationController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách học vấn thành công", educations));
     }
 
+    @Operation(summary = "Lấy học vấn")
     @GetMapping("/{educationId}")
     public ResponseEntity<ApiResponse<EducationDto>> getEducation(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -54,6 +58,7 @@ public class EducationController {
         return ResponseEntity.ok(ApiResponse.success("Lấy học vấn thành công", education));
     }
 
+    @Operation(summary = "Cập nhật học vấn")
     @PutMapping("/{educationId}")
     public ResponseEntity<ApiResponse<EducationDto>> updateEducation(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -67,6 +72,7 @@ public class EducationController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật học vấn thành công", updated));
     }
 
+    @Operation(summary = "Xóa học vấn")
     @DeleteMapping("/{educationId}")
     public ResponseEntity<ApiResponse<Void>> deleteEducation(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,

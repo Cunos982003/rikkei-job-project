@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 /**
  * Internal endpoint cung cấp classCode (khoá học) của ứng viên cho báo cáo UT-05.
  */
@@ -38,6 +39,7 @@ public class InternalCandidateCoursesController {
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
+    @Operation(summary = "Lấy ứng viên khóa học (nội bộ)")
     @GetMapping("/api/v1/profiles/internal/candidate-courses")
     public ResponseEntity<ApiResponse<CandidateCoursesResponse>> getCandidateCourses(
             @RequestParam(required = false) List<UUID> userIds,
@@ -45,6 +47,7 @@ public class InternalCandidateCoursesController {
         return buildCandidateCoursesResponse(userIds, requestToken);
     }
 
+    @Operation(summary = "Gửi ứng viên khóa học (nội bộ)")
     @PostMapping("/api/v1/profiles/internal/candidate-courses")
     public ResponseEntity<ApiResponse<CandidateCoursesResponse>> postCandidateCourses(
             @RequestBody(required = false) CandidateCoursesRequest request,

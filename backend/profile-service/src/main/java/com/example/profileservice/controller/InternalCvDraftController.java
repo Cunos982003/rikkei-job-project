@@ -22,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/profiles/internal/cvs")
@@ -36,6 +37,7 @@ public class InternalCvDraftController {
     private final EducationRepository educationRepository;
     private final JdbcTemplate jdbcTemplate;
 
+    @Operation(summary = "Lấy CV bản nháp bản chụp CV (nội bộ)")
     @GetMapping("/{cvId}/snapshot")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<Map<String, Object>>> getCvDraftSnapshot(
@@ -124,6 +126,7 @@ public class InternalCvDraftController {
         return ResponseEntity.ok(ApiResponse.success("Lấy dữ liệu hồ sơ cho AI viết CV thành công", snapshot));
     }
 
+    @Operation(summary = "Ứng tuyển bản nháp tới CV (nội bộ)")
     @PostMapping("/{cvId}/apply-draft")
     @Transactional
     public ResponseEntity<ApiResponse<Map<String, Object>>> applyDraftToCv(
