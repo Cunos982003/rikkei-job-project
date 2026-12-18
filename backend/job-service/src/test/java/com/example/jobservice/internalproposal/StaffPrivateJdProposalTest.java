@@ -3,8 +3,10 @@ package com.example.jobservice.internalproposal;
 import com.example.jobservice.auth.client.AuthClient;
 import com.example.jobservice.auth.client.AuthHrAccount;
 import com.example.jobservice.common.exception.BadRequestException;
+import com.example.jobservice.common.exception.ConflictException;
 import com.example.jobservice.common.exception.ForbiddenException;
 import com.example.jobservice.company.domain.Company;
+import com.example.jobservice.company.domain.CompanyActionRepository;
 import com.example.jobservice.company.domain.CompanyRepository;
 import com.example.jobservice.company.domain.CompanyStatus;
 import com.example.jobservice.internalproposal.client.InternalIocSyncClient;
@@ -18,7 +20,9 @@ import com.example.jobservice.internalproposal.repository.InternalInternshipProp
 import com.example.jobservice.internalproposal.repository.InternalInternshipProposalRepository;
 import com.example.jobservice.internalproposal.service.InternalProposalService;
 import com.example.jobservice.invitation.client.NotificationClient;
+import com.example.jobservice.job.catalog.SkillCatalogClient;
 import com.example.jobservice.job.domain.*;
+import com.example.jobservice.job.dto.JobResponse;
 import com.example.jobservice.job.dto.JobSkillItem;
 import com.example.jobservice.job.service.JobService;
 import com.example.jobservice.security.UserPrincipal;
@@ -28,7 +32,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -232,5 +239,109 @@ class StaffPrivateJdProposalTest {
         verify(jobService).closeRejectedStaffProposalJob(eq(jobId), eq("Chưa đủ chỉ tiêu đợt này"));
         verify(notificationClient).sendSystemNotification(
                 eq(staffId), contains("từ chối"), contains("Chưa đủ chỉ tiêu đợt này"), eq("/staff/internal-proposals"), anyMap());
+    }
+
+    @Test
+    void acceptStaffProposal_blocksDirectActivationWhenHrModifiedDraft() {
+        UUID companyId = UUID.randomUUID();
+        UUID targetHrId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        UUID proposalId = UUID.randomUUID();
+
+        InternalInternshipProposal proposal = new InternalInternshipProposal();
+        proposal.setId(proposalId);
+        proposal.setCreatedByRole("STAFF");
+        proposal.setCompanyId(companyId);
+        proposal.setTargetHrId(targetHrId);
+        proposal.setCreatedJobId(jobId);
+        proposal.setStatus(ProposalStatus.PENDING);
+        proposal.setHrModified(true);
+
+        UserPrincipal targetHr = new UserPrincipal(targetHrId, "hr2@test.com", "HR Hai", "HR", companyId, false, null);
+        when(proposalRepository.findById(proposalId)).thenReturn(Optional.of(proposal));
+
+        assertThrows(ConflictException.class, () -> service.acceptStaffProposal(proposalId, targetHr));
+        verify(jobService, never()).activateStaffProposedPrivateJob(any(), any());
+    }
+
+    @Test
+    void submitJob_differentiatesHrModifiedVsUntouchedStaffProposal() {
+        UUID companyId = UUID.randomUUID();
+        UUID targetHrId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        UUID proposalId = UUID.randomUUID();
+
+        JobSkillRepository jobSkillRepository = mock(JobSkillRepository.class);
+        SkillCatalogClient skillCatalogClient = mock(SkillCatalogClient.class);
+        CompanyActionRepository companyActionRepository = mock(CompanyActionRepository.class);
+        InternalProposalService proposalSvcMock = mock(InternalProposalService.class);
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-18T02:00:00Z"), ZoneOffset.UTC);
+
+        JobService realJobService = new JobService(
+                jobRepository,
+                jobSkillRepository,
+                companyRepository,
+                skillCatalogClient,
+                authClient,
+                fixedClock,
+                companyActionRepository);
+        realJobService.setInternalProposalService(proposalSvcMock);
+        realJobService.setEnrolledCandidateRepository(enrolledCandidateRepository);
+        realJobService.setNotificationClient(notificationClient);
+
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+        company.setStatus(CompanyStatus.ACTIVE);
+
+        Job job = new Job();
+        job.setId(jobId);
+        job.setCompanyId(companyId);
+        job.setTitle("Thực tập sinh Backend (HR đã sửa lương)");
+        job.setPosition("Backend Intern");
+        job.setLevel(JobLevel.INTERN);
+        job.setType(JobType.INTERNSHIP);
+        job.setWorkMode(WorkMode.ONSITE);
+        job.setQuantity(2);
+        job.setVisibility(JobVisibility.PRIVATE);
+        job.setStatus(JobStatus.DRAFT);
+        job.setDeadline(LocalDate.of(2027, 2, 1));
+        job.setIocBatchId("1212");
+        job.setAssignedMentorId(UUID.randomUUID());
+        job.setAssignedMentorEmail("mentor2@rikkeijobs.test");
+        job.setAssignedMentorName("Vũ Hoàng Nam");
+        job.setProposalId(proposalId);
+
+        JobSkill skill = new JobSkill();
+        skill.setJobId(jobId);
+        skill.setSkillId("JAVA");
+        skill.setSkillCode("JAVA");
+        skill.setSkillName("Java");
+        skill.setRequired(true);
+        skill.setMinScore(60);
+
+        UserPrincipal targetHr = new UserPrincipal(targetHrId, "hr2@test.com", "Lê Tuyển Dụng", "HR", companyId, false, null);
+
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+        when(jobRepository.findByIdAndCompanyId(jobId, companyId)).thenReturn(Optional.of(job));
+        when(jobSkillRepository.findByJobId(jobId)).thenReturn(List.of(skill));
+        when(jobRepository.save(any(Job.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(proposalSvcMock.isStaffOriginatedProposal(proposalId)).thenReturn(true);
+
+        // Case 1: HR edited the JD -> must go back to PENDING for Staff approval
+        when(proposalSvcMock.isProposalHrModified(proposalId)).thenReturn(true);
+        JobResponse submittedEdited = realJobService.submitJob(jobId, targetHr);
+
+        assertEquals(JobStatus.PENDING, submittedEdited.status());
+        verify(proposalSvcMock).markStaffProposalPendingReapproval(eq(proposalId), eq(job), eq("Rikkeisoft"), eq(targetHr));
+        verify(proposalSvcMock, never()).notifyStaffProposalAccepted(any(), any(), any());
+
+        // Case 2: HR did NOT edit the JD -> activates immediately (APPROVED)
+        job.setStatus(JobStatus.DRAFT);
+        when(proposalSvcMock.isProposalHrModified(proposalId)).thenReturn(false);
+        JobResponse submittedUntouched = realJobService.submitJob(jobId, targetHr);
+
+        assertEquals(JobStatus.APPROVED, submittedUntouched.status());
+        verify(proposalSvcMock).notifyStaffProposalAccepted(eq(proposalId), eq("Rikkeisoft"), eq(targetHr));
     }
 }

@@ -58,6 +58,24 @@ function getStaffProposalBadge(p: ProposalResponse): { label: string; className:
   if (p.status === "REJECTED") {
     return STAFF_PROPOSAL_STATUS_META.REJECTED;
   }
+  if (p.createdJobStatus === "PENDING") {
+    return {
+      label: "HR đã chỉnh sửa • Chờ Staff duyệt",
+      className: "bg-amber-50 text-amber-800 border-amber-200",
+    };
+  }
+  if (p.createdJobStatus === "REJECTED") {
+    return {
+      label: "Staff đã trả lại bản sửa",
+      className: "bg-rose-50 text-rose-700 border-rose-200",
+    };
+  }
+  if (p.hrModified && p.createdJobStatus === "DRAFT") {
+    return {
+      label: "HR đang chỉnh sửa nháp",
+      className: "bg-blue-50 text-blue-700 border-blue-200",
+    };
+  }
   return STAFF_PROPOSAL_STATUS_META[p.status] ?? STAFF_PROPOSAL_STATUS_META.PENDING;
 }
 
@@ -244,6 +262,15 @@ export function StaffInternalProposalsPage() {
                       </div>
                     )}
 
+                    {p.createdJobStatus === "REJECTED" && p.createdJobRejectedReason && (
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 flex items-start gap-2">
+                        <XCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Lý do Staff trả lại bản chỉnh sửa:</strong> {p.createdJobRejectedReason}
+                        </span>
+                      </div>
+                    )}
+
                     {p.message && (
                       <p className="text-xs text-slate-600 line-clamp-2 bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
                         “{p.message}”
@@ -279,12 +306,12 @@ export function StaffInternalProposalsPage() {
                     </Button>
                     {p.createdJobId && (
                       <Button
-                        variant="outline"
+                        variant={p.createdJobStatus === "PENDING" ? "primary" : "outline"}
                         size="sm"
                         leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
                         onClick={() => navigate(`/staff/jobs/${p.createdJobId}`)}
                       >
-                        Xem JD Nội bộ
+                        {p.createdJobStatus === "PENDING" ? "Xem & Duyệt JD" : "Xem JD Nội bộ"}
                       </Button>
                     )}
                   </div>
