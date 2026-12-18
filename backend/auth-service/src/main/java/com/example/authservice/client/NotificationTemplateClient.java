@@ -41,6 +41,7 @@ public class NotificationTemplateClient {
         return RestClient.builder()
                 .baseUrl(resolved)
                 .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
     }
 

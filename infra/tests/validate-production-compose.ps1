@@ -27,6 +27,10 @@ $requiredServices = @(
     'recruitment-service',
     'learning-service',
     'ai-career-service',
+    'audit-service',
+    'assessment-service',
+    'evidence-service',
+    'notification-service',
     'frontend'
 )
 $serviceNames = @($config.services.PSObject.Properties.Name)
@@ -47,11 +51,7 @@ if ($recruitmentEnvironment.AI_CAREER_SERVICE_URL -ne 'http://ai-career-service:
 $forbiddenServices = @(
     'wiremock',
     'mock-api',
-    'mailpit',
-    'audit-service',
-    'assessment-service',
-    'evidence-service',
-    'notification-service'
+    'mailpit'
 )
 foreach ($serviceName in $forbiddenServices) {
     if ($serviceName -in $serviceNames) {

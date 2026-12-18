@@ -1,5 +1,6 @@
 package com.example.profileservice.controller;
 
+import com.example.profileservice.client.ProfileNotificationClient;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.repository.CandidateProfileRepository;
@@ -25,6 +26,9 @@ public class AdminProfileEvidenceController {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.example.profileservice.client.ProfileAuditClient profileAuditClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ProfileNotificationClient notificationClient;
 
     // ========== PROFILE UPDATE ==========
 
@@ -104,7 +108,20 @@ public class AdminProfileEvidenceController {
         String oldStr = oldValues.toString();
         String newStr = newValues.toString();
         String reason = request.reason();
-        Runnable emitAudit = () -> emitProfileUpdateAuditBestEffort(adminId, userId, reason, oldStr, newStr);
+        Runnable emitAudit = () -> {
+            emitProfileUpdateAuditBestEffort(adminId, userId, reason, oldStr, newStr);
+            if (notificationClient != null && userId != null) {
+                notificationClient.sendNotification(
+                        userId,
+                        "CANDIDATE",
+                        "PROFILE_REVIEWED",
+                        "Quản trị viên đã cập nhật thông tin hồ sơ của bạn",
+                        "Quản trị viên vừa điều chỉnh thông tin hồ sơ của bạn. Lý do: " + reason.trim(),
+                        "/candidate/profile",
+                        java.util.Map.of("kind", "ADMIN_PROFILE_UPDATED", "userId", userId.toString()),
+                        null);
+            }
+        };
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {

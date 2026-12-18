@@ -53,7 +53,12 @@ public class EmailTemplateService {
         EmailTemplate template = templateRepository.findById(upperCode)
                 .orElseThrow(() -> new IllegalArgumentException("Template không tồn tại: " + code));
 
-        // Validate variables in new body
+        // Validate variables in both subject and body
+        TemplateValidationService.ValidationResult subjectValidation = validationService.validateVariables(
+                request.subject(), template.getVariables());
+        if (!subjectValidation.valid()) {
+            throw new IllegalArgumentException(String.join("; ", subjectValidation.errors()));
+        }
         TemplateValidationService.ValidationResult validation = validationService.validateVariables(
                 request.body(), template.getVariables());
         if (!validation.valid()) {

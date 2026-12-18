@@ -1,5 +1,6 @@
 package com.example.learningservice.service.impl;
 
+import com.example.learningservice.client.LearningNotificationClient;
 import com.example.learningservice.client.LmsClient;
 import com.example.learningservice.client.ProfileServiceClient;
 import com.example.learningservice.exception.BusinessException;
@@ -58,6 +59,12 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
     private final LmsClient lmsClient;
     private final LearningPathRepository learningPathRepository;
     private final LearningPathStepRepository learningPathStepRepository;
+    private LearningNotificationClient notificationClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setNotificationClient(LearningNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
 
     @Override
     @Transactional
@@ -243,6 +250,18 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
                 .map(SkillCourseMapping::getCourseName)
                 .orElse(lmsCourseId);
 
+        if (notificationClient != null) {
+            notificationClient.sendNotification(
+                    userId,
+                    "CANDIDATE",
+                    "LEARNING_MILESTONE",
+                    "Ghi danh khóa học thành công",
+                    "Bạn đã ghi danh thành công khóa học \"" + courseName + "\" để bổ sung kỹ năng " + skillId + ".",
+                    "/candidate/learning",
+                    Map.of("kind", "COURSE_ENROLLED", "lmsCourseId", lmsCourseId, "skillId", skillId),
+                    "course-enroll:" + saved.getId());
+        }
+
         return toEnrollmentResponse(saved, courseName);
     }
 
@@ -331,6 +350,23 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
 
                         profileServiceClient.syncLmsSkillEvidence(userId, enr.getSkillId(), enr.getLmsCourseId(), courseName, scoreVal);
 
+                        if (notificationClient != null) {
+                            notificationClient.sendNotification(
+                                    userId,
+                                    "CANDIDATE",
+                                    "LMS_SYNC",
+                                    "Chúc mừng! Bạn đã hoàn thành khóa học",
+                                    "Bạn đã hoàn thành khóa học \"" + courseName + "\" với điểm " + scoreVal
+                                            + "/100. Hệ thống đã cập nhật bằng chứng và điểm kỹ năng trên hồ sơ của bạn.",
+                                    "/candidate/learning",
+                                    Map.of(
+                                            "kind", "COURSE_COMPLETED",
+                                            "lmsCourseId", enr.getLmsCourseId(),
+                                            "skillId", enr.getSkillId(),
+                                            "score", String.valueOf(scoreVal)),
+                                    "lms-course-completed:" + userId + ":" + enr.getLmsCourseId());
+                        }
+
                         // DT-03: Tự động chuyển bước tương ứng trong active learning path sang DONE
                         updateLearningPathStepToDone(userId, enr.getLmsCourseId(), enr.getSkillId(), enr.getCompletedAt());
                     }
@@ -363,6 +399,20 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
                                 step.setDoneAt(completedAt != null ? completedAt : Instant.now());
                                 learningPathStepRepository.save(step);
                                 log.info("DT-03: Đã cập nhật bước học trong lộ trình (order={}) sang DONE cho userId: {}", step.getStepOrder(), userId);
+                                if (notificationClient != null && path.getSteps() != null && !path.getSteps().isEmpty()) {
+                                    boolean allDone = path.getSteps().stream().allMatch(s -> s.getStatus() == StepStatus.DONE);
+                                    if (allDone) {
+                                        notificationClient.sendNotification(
+                                                userId,
+                                                "CANDIDATE",
+                                                "LEARNING_MILESTONE",
+                                                "Chúc mừng! Bạn đã hoàn thành 100% lộ trình học tập",
+                                                "Tất cả các bước trong lộ trình học tập mục tiêu của bạn đã hoàn thành. Hãy cập nhật hồ sơ và khám phá việc làm phù hợp!",
+                                                "/candidate/learning",
+                                                Map.of("kind", "LEARNING_PATH_COMPLETED", "pathId", String.valueOf(path.getId())),
+                                                "learning-path-done:" + path.getId());
+                                    }
+                                }
                             }
                         });
             });

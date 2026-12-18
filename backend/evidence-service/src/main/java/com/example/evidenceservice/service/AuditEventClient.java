@@ -62,7 +62,11 @@ public class AuditEventClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(3000);
-        return RestClient.builder().requestFactory(factory).baseUrl(auditBaseUrl).build();
+        return RestClient.builder()
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(auditBaseUrl)
+                .build();
     }
 
     @Autowired(required = false)

@@ -2,6 +2,11 @@ package com.example.common.logging;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
+import io.opentelemetry.context.Scope;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
@@ -127,5 +132,34 @@ class DistributedTracingTest {
         assertTrue(downstreamVerified.get(), "Downstream filterChain must execute and verify trace propagation");
         assertEquals(originalTraceId, downstreamResponse.getHeader("X-Correlation-Id"));
         assertNull(MDC.get("traceId"), "MDC must be cleared after request");
+    }
+
+    @Test
+    @DisplayName("OBS-01: RestClient Interceptor uses active OpenTelemetry Span.current() spanId instead of random UUID")
+    void shouldUseActiveOtelSpanIdInsteadOfRandomUuid() throws IOException {
+        String activeTraceId = "0123456789abcdef0123456789abcdef";
+        String activeSpanId = "1122334455667788";
+        SpanContext activeCtx = SpanContext.create(
+                activeTraceId,
+                activeSpanId,
+                TraceFlags.getSampled(),
+                TraceState.getDefault());
+
+        MockClientHttpRequest request = new MockClientHttpRequest(
+                HttpMethod.GET,
+                URI.create("http://profile-service/api/v1/profiles/internal/test"));
+
+        try (Scope ignored = Span.wrap(activeCtx).makeCurrent()) {
+            interceptor.intercept(
+                    request,
+                    new byte[0],
+                    (req, b) -> new MockClientHttpResponse(new byte[0], org.springframework.http.HttpStatus.OK));
+        }
+
+        assertEquals(activeTraceId, request.getHeaders().getFirst("X-Correlation-Id"));
+        assertEquals(
+                "00-" + activeTraceId + "-" + activeSpanId + "-01",
+                request.getHeaders().getFirst("traceparent"),
+                "traceparent must propagate active Span.current() spanId");
     }
 }

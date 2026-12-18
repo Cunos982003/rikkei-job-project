@@ -62,7 +62,7 @@ jobs:
             echo "Changed files:"
             echo "$changed"
 
-            if echo "$changed" | grep -qE '^(backend/common/|backend/common-actuator\.yaml|\.github/workflows/docker-build\.yml)'; then
+            if echo "$changed" | grep -qE '^(backend/common-actuator\.yaml|\.github/workflows/docker-build\.yml)'; then
               build_all="true"
             fi
 

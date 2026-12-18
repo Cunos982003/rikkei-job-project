@@ -1,5 +1,7 @@
 package com.example.assessmentservice.service;
 
+import com.example.assessmentservice.client.AssessmentNotificationClient;
+import com.example.assessmentservice.client.AuthClient;
 import com.example.assessmentservice.entity.EvaluationCriteria;
 import com.example.assessmentservice.entity.EvaluationTemplate;
 import com.example.assessmentservice.entity.Skill;
@@ -10,16 +12,23 @@ import com.example.assessmentservice.repository.EvaluationTemplateRepository;
 import com.example.assessmentservice.repository.SkillRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 @RequiredArgsConstructor
@@ -35,6 +44,15 @@ public class AdminEvaluationTemplateService {
 
     @Autowired(required = false)
     private EvaluationScoreRepository scoreRepository;
+
+    @Autowired(required = false)
+    private AssessmentNotificationClient notificationClient;
+
+    @Autowired(required = false)
+    private AuthClient authClient;
+
+    @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
+    private String internalServiceToken = "";
 
     @Transactional(readOnly = true)
     public List<EvaluationTemplate> getAllTemplates() {
@@ -180,6 +198,7 @@ public class AdminEvaluationTemplateService {
                     "Mẫu đánh giá phải có ít nhất 1 tiêu chí trước khi bật trạng thái hoạt động");
         }
 
+        boolean prevActive = Boolean.TRUE.equals(template.getActive());
         template.setName(cleanName);
         template.setDescription(cleanDesc);
         template.setPosition(cleanPosition);
@@ -194,6 +213,19 @@ public class AdminEvaluationTemplateService {
         String newSnapshot = String.format("name=%s, context=%s, batchId=%s, position=%s, active=%s, description=%s",
                 cleanName, cleanContext, cleanBatchId, cleanPosition, nextActive, cleanDesc);
         changeLogService.logChange("TEMPLATE", saved.getId(), "update", oldSnapshot, newSnapshot, actorId);
+
+        if (cleanBatchId != null && prevActive != nextActive) {
+            String batchLabel = cleanBatchName != null && !cleanBatchName.isBlank() ? cleanBatchName : cleanBatchId;
+            String title = nextActive
+                    ? "Mẫu đánh giá đợt thực tập đã được kích hoạt"
+                    : "Mẫu đánh giá đợt thực tập đã tạm tắt";
+            String body = String.format(
+                    "Mẫu đánh giá \"%s\" của đợt %s vừa được %s.",
+                    saved.getName(),
+                    batchLabel,
+                    nextActive ? "kích hoạt để sử dụng chấm điểm" : "tạm tắt trạng thái hoạt động");
+            notifyMentorsBatchTemplateChanged(saved, actorId, title, body, nextActive ? "TEMPLATE_ACTIVATED" : "TEMPLATE_DEACTIVATED");
+        }
 
         return saved;
     }
@@ -254,7 +286,65 @@ public class AdminEvaluationTemplateService {
                         clonedName, cleanBatchId, saved.getCriteria().size()),
                 actorId);
 
+        String batchLabel = cleanBatchName != null && !cleanBatchName.isBlank() ? cleanBatchName : cleanBatchId;
+        notifyMentorsBatchTemplateChanged(
+                saved,
+                actorId,
+                "Có mẫu đánh giá mới cho đợt thực tập",
+                String.format("Mẫu đánh giá \"%s\" (%d tiêu chí) vừa được nhân bản cho đợt %s.",
+                        clonedName, saved.getCriteria().size(), batchLabel),
+                "TEMPLATE_CLONED");
+
         return saved;
+    }
+
+    private void notifyMentorsBatchTemplateChanged(
+            EvaluationTemplate template,
+            UUID actorId,
+            String title,
+            String body,
+            String kind) {
+        if (notificationClient == null || authClient == null || template == null) {
+            return;
+        }
+        UUID templateId = template.getId();
+        String batchId = template.getBatchId();
+        long minuteBucket = Instant.now().getEpochSecond() / 60L;
+        Runnable dispatch = () -> CompletableFuture.runAsync(() -> {
+            List<UUID> mentorIds = authClient.listActiveMentorIds(internalServiceToken);
+            Map<String, String> meta = new LinkedHashMap<>();
+            meta.put("kind", kind);
+            if (templateId != null) {
+                meta.put("templateId", templateId.toString());
+            }
+            if (batchId != null && !batchId.isBlank()) {
+                meta.put("batchId", batchId);
+            }
+            for (UUID mentorId : mentorIds) {
+                if (mentorId == null || mentorId.equals(actorId)) {
+                    continue;
+                }
+                notificationClient.sendNotification(
+                        mentorId,
+                        "MENTOR",
+                        "INTERNSHIP_PLACEMENT",
+                        title,
+                        body,
+                        "/mentor/evaluations",
+                        meta,
+                        "eval-template:" + kind + ":" + templateId + ":" + mentorId + ":" + minuteBucket);
+            }
+        });
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatch.run();
+                }
+            });
+        } else {
+            dispatch.run();
+        }
     }
 
     @Transactional

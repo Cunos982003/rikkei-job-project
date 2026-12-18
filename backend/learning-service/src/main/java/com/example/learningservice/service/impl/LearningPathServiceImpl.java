@@ -1,5 +1,6 @@
 package com.example.learningservice.service.impl;
 
+import com.example.learningservice.client.LearningNotificationClient;
 import com.example.learningservice.exception.BusinessException;
 import com.example.learningservice.model.dto.response.GapAnalysisResponse;
 import com.example.learningservice.model.dto.response.GapItemResponse;
@@ -50,6 +51,12 @@ public class LearningPathServiceImpl implements LearningPathService {
     private final EnrollmentRepository enrollmentRepository;
     private final CandidateTargetRepository candidateTargetRepository;
     private final GapAnalysisService gapAnalysisService;
+    private LearningNotificationClient notificationClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setNotificationClient(LearningNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
 
     @Override
     @Transactional
@@ -268,6 +275,20 @@ public class LearningPathServiceImpl implements LearningPathService {
 
         if (changed) {
             learningPathRepository.save(path);
+            if (notificationClient != null && path.getSteps() != null && !path.getSteps().isEmpty()) {
+                boolean allDone = path.getSteps().stream().allMatch(s -> s.getStatus() == StepStatus.DONE);
+                if (allDone) {
+                    notificationClient.sendNotification(
+                            userId,
+                            "CANDIDATE",
+                            "LEARNING_MILESTONE",
+                            "Chúc mừng! Bạn đã hoàn thành 100% lộ trình học tập",
+                            "Tất cả các bước trong lộ trình học tập mục tiêu của bạn đã hoàn thành. Hãy kiểm tra mức độ sẵn sàng nghề nghiệp mới nhất!",
+                            "/candidate/learning",
+                            Map.of("kind", "LEARNING_PATH_COMPLETED", "pathId", String.valueOf(path.getId())),
+                            "learning-path-done:" + path.getId());
+                }
+            }
         }
     }
 

@@ -3,7 +3,7 @@ import { Bell } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { notificationApi } from "../../api/endpoints/notification.api";
 import { getAccessToken, refreshAccessToken } from "../../api/client";
-import { notificationKeys } from "../../api/queryKeys";
+import { candidateKeys, jobCandidateKeys, notificationKeys } from "../../api/queryKeys";
 import { useAuthStore } from "../../store/useAuthStore";
 import { NotificationDropdown } from "./NotificationDropdown";
 import { cn } from "../../utils/cn";
@@ -23,11 +23,34 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
 
   const invalidateNotificationRelatedQueries = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
+    void queryClient.invalidateQueries({ queryKey: candidateKeys.all });
+    void queryClient.invalidateQueries({ queryKey: jobCandidateKeys.all });
     void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+    void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
+    void queryClient.invalidateQueries({ queryKey: ["companyInterviewInvitations"] });
     void queryClient.invalidateQueries({ queryKey: ["me", "interviews"] });
     void queryClient.invalidateQueries({ queryKey: ["hrApplications"] });
     void queryClient.invalidateQueries({ queryKey: ["candidateRecruitments"] });
     void queryClient.invalidateQueries({ queryKey: ["candidateOffers"] });
+    void queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
+    void queryClient.invalidateQueries({ queryKey: ["hr", "intern-complaints"] });
+    void queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+    void queryClient.invalidateQueries({ queryKey: ["company", "interns"] });
+    void queryClient.invalidateQueries({ queryKey: ["staff", "jobs"] });
+    void queryClient.invalidateQueries({ queryKey: ["staff", "profile-reviews"] });
+    void queryClient.invalidateQueries({ queryKey: ["staff", "contact-requests"] });
+    void queryClient.invalidateQueries({ queryKey: ["staff", "intern-complaints"] });
+    void queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
+    void queryClient.invalidateQueries({ queryKey: ["mentor-internal-proposals"] });
+    void queryClient.invalidateQueries({ queryKey: ["mentor", "intern-complaints"] });
+    void queryClient.invalidateQueries({ queryKey: ["mentor-evidence-reports"] });
+    void queryClient.invalidateQueries({ queryKey: ["mentor-students"] });
+    void queryClient.invalidateQueries({ queryKey: ["mentor-student-evaluations"] });
+    void queryClient.invalidateQueries({ queryKey: ["mentor-assigned-candidates"] });
+    void queryClient.invalidateQueries({ queryKey: ["mentor-candidate-jds"] });
+    void queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail"] });
+    void queryClient.invalidateQueries({ queryKey: ["internal-proposal-by-job"] });
+    void queryClient.invalidateQueries({ queryKey: ["interview-practices"] });
   }, [queryClient]);
 
   // Kết nối SSE realtime; fallback polling khi SSE chưa sẵn sàng hoặc mất kết nối

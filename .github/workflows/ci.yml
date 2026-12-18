@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, main, develop]
   pull_request:
-    branches: [dev]
+    branches: [dev, main, develop]
 
 permissions:
   contents: read
@@ -37,7 +37,12 @@ jobs:
 
           StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, no_duplicate_keys)
 
-          for path in ("docker-compose.prod.yml", "infra/docker-compose.yml"):
+          for path in (
+              "docker-compose.prod.yml",
+              "infra/docker-compose.yml",
+              "infra/monitoring/prometheus/prometheus.yml",
+              "infra/monitoring/prometheus/prometheus.dev.yml",
+          ):
               with open(path, encoding="utf-8") as f:
                   yaml.load(f, Loader=StrictLoader)
               print(f"{path}: OK")
@@ -52,16 +57,17 @@ jobs:
     secrets: inherit
 
   docker:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
     uses: ./.github/workflows/docker-build.yml
     secrets: inherit
     needs: [backend, frontend]
 
   deploy:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
     uses: ./.github/workflows/deploy.yml
     with:
       built_services: ${{ needs.docker.outputs.built_services }}
+      image_tag: ${{ github.sha }}
     secrets: inherit
     needs: [backend, frontend, docker]
 
@@ -90,7 +96,7 @@ jobs:
             exit 1
           fi
 
-          if [[ "${{ github.event_name }}" == "push" ]]; then
+          if [[ "${{ github.event_name }}" == "push" && ("${{ github.ref }}" == "refs/heads/dev" || "${{ github.ref }}" == "refs/heads/main") ]]; then
             if [[ "${{ needs.docker.result }}" != "success" ]]; then
               echo "Docker build failed"
               exit 1

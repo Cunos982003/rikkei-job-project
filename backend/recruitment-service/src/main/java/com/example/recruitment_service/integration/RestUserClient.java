@@ -47,6 +47,7 @@ public class RestUserClient implements UserClient {
         this.restClient = RestClient.builder()
                 .requestFactory(factory)
                 .baseUrl(authServiceUrl)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .requestInterceptor((request, body, execution) -> {
                     if (!this.internalServiceToken.isBlank()) {
                         request.getHeaders().set("X-Internal-Service-Token", this.internalServiceToken);
@@ -57,6 +58,7 @@ public class RestUserClient implements UserClient {
         this.profileRestClient = RestClient.builder()
                 .requestFactory(factory)
                 .baseUrl(profileServiceUrl)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .requestInterceptor((request, body, execution) -> {
                     if (!this.internalServiceToken.isBlank()) {
                         request.getHeaders().set("X-Internal-Service-Token", this.internalServiceToken);

@@ -41,6 +41,7 @@ public class AuthServiceClient {
         return RestClient.builder()
                 .baseUrl(authServiceBaseUrl)
                 .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                 .build();
     }

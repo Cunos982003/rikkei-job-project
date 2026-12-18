@@ -7,6 +7,7 @@ const { EventEmitter } = require('events');
 
 const TEST_SERVICE_KEY = 'test-only-service-key';
 process.env.LMS_SERVICE_KEY = TEST_SERVICE_KEY;
+process.env.NODE_ENV = 'test';
 
 const { requestHandler } = require('./server');
 
@@ -160,8 +161,9 @@ async function runTests() {
 
   // TEST 13: Danh sách đánh giá Mentor từ evaluations.json
   const res13 = await simulateRequest({ method: 'GET', url: '/api/v1/profiles/me/evaluations' });
-  assert(res13.statusCode === 200 && Array.isArray(res13.body) && res13.body.length >= 2 && res13.body[0].scores,
-    '13. Endpoint /api/v1/profiles/me/evaluations trả về phiếu đánh giá mentor từ mock/data/evaluations.json');
+  const evalList13 = Array.isArray(res13.body) ? res13.body : (res13.body?.data || []);
+  assert(res13.statusCode === 200 && Array.isArray(evalList13) && evalList13.length >= 2 && evalList13[0].scores && evalList13[0].status === 'SUBMITTED',
+    '13. Endpoint /api/v1/profiles/me/evaluations trả về phiếu đánh giá mentor có status SUBMITTED');
 
   // TEST 14: Danh sách tài khoản demo phục vụ đăng nhập nhanh
   const res14 = await simulateRequest({ method: 'GET', url: '/api/v1/auth/demo-accounts' });
@@ -442,6 +444,159 @@ async function runTests() {
     res38.statusCode === 200 && res38.body.success === true &&
     Array.isArray(res38.body.data) && res38.body.data.length >= 1,
     '38. [HS-03] Lấy danh sách dự án Portfolio cá nhân trả về HTTP 200'
+  );
+
+  // 39. [MOCK-01] currentUserId declared: POST /profiles/me/educations, /publish & GET /staff/profile-reviews không crash 500
+  const res39Edu = await simulateRequest({
+    method: 'POST',
+    url: '/api/v1/profiles/me/educations',
+    headers: { 'x-user-id': 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'x-user-role': 'CANDIDATE' }
+  }, { school: 'Đại học Bách Khoa', major: 'CNTT', startYear: 2022, endYear: 2026 });
+  const res39Pub = await simulateRequest({
+    method: 'POST',
+    url: '/api/v1/profiles/me/publish',
+    headers: { 'x-user-id': 'ed854c07-f3eb-48f1-a186-4e7135f54645', 'x-user-role': 'CANDIDATE' }
+  }, { consent: true });
+  const res39Staff = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/staff/profile-reviews?status=PENDING',
+    headers: { 'x-user-id': 'febb9201-6c38-4ee4-a293-4144ef2c6142', 'x-user-role': 'STAFF' }
+  });
+  assert(
+    (res39Edu.statusCode === 200 || res39Edu.statusCode === 201) &&
+    (res39Pub.statusCode === 200 || res39Pub.statusCode === 409) &&
+    res39Staff.statusCode === 200,
+    '39. [MOCK-01] POST /profiles/me/educations, /publish và /staff/profile-reviews không crash ReferenceError currentUserId',
+    `edu=${res39Edu.statusCode}, pub=${res39Pub.statusCode}, staff=${res39Staff.statusCode}`
+  );
+
+  // 40. [MOCK-02] GET /jobs/:id ẩn Private JD khỏi khách ẩn danh nhưng cho phép mentor/ứng viên ghi danh
+  const res40Anon = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/jobs/d0000000-0000-4000-8000-000000000092'
+  });
+  const res40Mentor = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/jobs/d0000000-0000-4000-8000-000000000092',
+    headers: { 'x-user-id': '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 'x-user-role': 'MENTOR' }
+  });
+  assert(
+    (res40Anon.statusCode === 404 || res40Anon.statusCode === 403) && res40Mentor.statusCode === 200,
+    '40. [MOCK-02] GET /api/v1/jobs/:id chặn truy cập trái phép Private JD và mở cho Mentor phụ trách',
+    `anon=${res40Anon.statusCode}, mentor=${res40Mentor.statusCode}`
+  );
+
+  // 41. [MOCK-02] GET /profiles/:userId/evaluations không fallback trả full bảng cho user lạ
+  const res41Unknown = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/profiles/00000000-0000-0000-0000-000000000999/evaluations'
+  });
+  const res41Seeded = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/profiles/ed854c07-f3eb-48f1-a186-4e7135f54645/evaluations'
+  });
+  assert(
+    res41Unknown.statusCode === 200 && Array.isArray(res41Unknown.body?.data) && res41Unknown.body.data.length === 0 &&
+    res41Seeded.statusCode === 200 && Array.isArray(res41Seeded.body?.data) && res41Seeded.body.data.length >= 2 &&
+    res41Seeded.body.data.every(e => e.status === 'SUBMITTED'),
+    '41. [MOCK-02] GET /profiles/:userId/evaluations trả [] cho user lạ và trả đủ SUBMITTED cho candidate1',
+    `unknownLen=${res41Unknown.body?.data?.length}, seededLen=${res41Seeded.body?.data?.length}`
+  );
+
+  // 42. [MOCK-02] POST /pm/batches/:id/evaluation-links duyệt được pmData.internships dạng object map
+  const res42Links = await simulateRequest({
+    method: 'POST',
+    url: '/pm/batches/IOC-2026-B1/evaluation-links',
+    headers: { 'x-service-key': TEST_SERVICE_KEY }
+  }, {});
+  assert(
+    res42Links.statusCode === 200 && Array.isArray(res42Links.body?.links) && res42Links.body.links.length >= 6,
+    '42. [MOCK-02] POST /pm/batches/IOC-2026-B1/evaluation-links tìm đủ thực tập sinh trong pmData.internships',
+    `status=${res42Links.statusCode}, count=${res42Links.body?.links?.length}`
+  );
+
+  // 43. [MOCK-02] SSO ticket là một lần dùng (single-use) và từ chối ticket giả mạo bằng 401
+  const res43Issue = await simulateRequest({
+    method: 'POST',
+    url: '/lms/sso/tickets'
+  }, { lmsUserId: 'std-003' });
+  const res43First = await simulateRequest({
+    method: 'POST',
+    url: '/api/v1/auth/sso'
+  }, { ticket: res43Issue.body.ticket });
+  const res43Replay = await simulateRequest({
+    method: 'POST',
+    url: '/api/v1/auth/sso'
+  }, { ticket: res43Issue.body.ticket });
+  const res43Forged = await simulateRequest({
+    method: 'POST',
+    url: '/api/v1/auth/sso'
+  }, { ticket: 'TICKET-STD-001-FORGED' });
+  assert(
+    res43First.statusCode === 200 && res43Replay.statusCode === 401 && res43Forged.statusCode === 401,
+    '43. [MOCK-02] Vé SSO chỉ dùng 1 lần và từ chối ticket giả mạo bằng HTTP 401',
+    `first=${res43First.statusCode}, replay=${res43Replay.statusCode}, forged=${res43Forged.statusCode}`
+  );
+
+  // 44. [MOCK-02] mentor2 sở hữu JD Private -0093 của std-005 & evaluation-context chặn trái quyền
+  const res44Jds = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/mentor/assigned-candidates/6257a31f-e618-4ec1-ad25-67574b41a04e/jds',
+    headers: { 'x-user-id': '3670bafc-9fef-40b2-a8b2-9cbab0804253', 'x-user-role': 'MENTOR' }
+  });
+  const res44CtxNoAuth = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/mentor/jds/d0000000-0000-4000-8000-000000000093/evaluation-context?userId=6257a31f-e618-4ec1-ad25-67574b41a04e'
+  });
+  const res44CtxWrongMentor = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/mentor/jds/d0000000-0000-4000-8000-000000000093/evaluation-context?userId=6257a31f-e618-4ec1-ad25-67574b41a04e',
+    headers: { 'x-user-id': '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 'x-user-role': 'MENTOR' }
+  });
+  const res44CtxMentor2 = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/mentor/jds/d0000000-0000-4000-8000-000000000093/evaluation-context?userId=6257a31f-e618-4ec1-ad25-67574b41a04e',
+    headers: { 'x-user-id': '3670bafc-9fef-40b2-a8b2-9cbab0804253', 'x-user-role': 'MENTOR' }
+  });
+  assert(
+    res44Jds.statusCode === 200 &&
+    Array.isArray(res44Jds.body?.data) &&
+    res44Jds.body.data.some(j => j.jobId === 'd0000000-0000-4000-8000-000000000093' && j.isAssignedToMe === true) &&
+    (res44CtxNoAuth.statusCode === 401 || res44CtxNoAuth.statusCode === 403) &&
+    res44CtxWrongMentor.statusCode === 403 &&
+    res44CtxMentor2.statusCode === 200,
+    '44. [MOCK-02] Đồng bộ mentor2 với JD -0093 cho std-005 và chặn truy cập evaluation-context trái quyền',
+    `jds=${JSON.stringify(res44Jds.body?.data?.map(j => ({ id: j.jobId, mine: j.isAssignedToMe })))}, noAuth=${res44CtxNoAuth.statusCode}, wrong=${res44CtxWrongMentor.statusCode}, ok=${res44CtxMentor2.statusCode}`
+  );
+
+  // 45. [MOCK-02] evaluation-context kiểm tra cả quyền sở hữu Private JD của Mentor lẫn việc ứng viên có tham gia JD
+  const res45CrossJd = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/mentor/jds/d0000000-0000-4000-8000-000000000093/evaluation-context?userId=ed854c07-f3eb-48f1-a186-4e7135f54645',
+    headers: { 'x-user-id': '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 'x-user-role': 'MENTOR' }
+  });
+  const res45WrongOwnJd = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/mentor/jds/d0000000-0000-4000-8000-000000000092/evaluation-context?userId=ed854c07-f3eb-48f1-a186-4e7135f54645',
+    headers: { 'x-user-id': '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 'x-user-role': 'MENTOR' }
+  });
+  const res45OwnJd = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/mentor/jds/d0000000-0000-4000-8000-000000000091/evaluation-context?userId=ed854c07-f3eb-48f1-a186-4e7135f54645',
+    headers: { 'x-user-id': '6d92183c-1eff-4ce5-9896-de3d1b9b364c', 'x-user-role': 'MENTOR' }
+  });
+  const res45StaffUnenrolled = await simulateRequest({
+    method: 'GET',
+    url: '/api/v1/mentor/jds/d0000000-0000-4000-8000-000000000093/evaluation-context?userId=ed854c07-f3eb-48f1-a186-4e7135f54645',
+    headers: { 'x-user-id': '29f1a68e-3c80-4c9d-9a4a-4b02b92a1111', 'x-user-role': 'STAFF' }
+  });
+  assert(
+    res45CrossJd.statusCode === 403 &&
+    res45WrongOwnJd.statusCode === 403 &&
+    res45OwnJd.statusCode === 200 &&
+    res45StaffUnenrolled.statusCode === 403,
+    '45. [MOCK-02] evaluation-context chặn Mentor đọc Private JD của Mentor khác & chặn ứng viên không thuộc JD',
+    `crossJd=${res45CrossJd.statusCode}, wrongOwnJd=${res45WrongOwnJd.statusCode}, ownJd=${res45OwnJd.statusCode}, staffUnenrolled=${res45StaffUnenrolled.statusCode}`
   );
 
   console.log('\n====================================================');

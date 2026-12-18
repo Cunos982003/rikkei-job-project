@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.authservice.client.AuditLogClient;
+import com.example.authservice.client.InAppNotificationClient;
 import com.example.authservice.dto.AdminUserResponse;
 import com.example.authservice.dto.AdminUserSummaryResponse;
 import com.example.authservice.dto.CreateInternalUserRequest;
@@ -60,6 +61,7 @@ public class UserAccountAdminService {
     private final boolean emailEnabled;
     private com.example.authservice.metrics.EmailMetrics emailMetrics;
     private TokenRevocationService tokenRevocationService;
+    private InAppNotificationClient inAppNotificationClient;
 
     @Autowired(required = false)
     public void setEmailMetrics(com.example.authservice.metrics.EmailMetrics emailMetrics) {
@@ -69,6 +71,11 @@ public class UserAccountAdminService {
     @Autowired(required = false)
     public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
         this.tokenRevocationService = tokenRevocationService;
+    }
+
+    @Autowired(required = false)
+    public void setInAppNotificationClient(InAppNotificationClient inAppNotificationClient) {
+        this.inAppNotificationClient = inAppNotificationClient;
     }
 
     public UserAccountAdminService(
@@ -227,6 +234,19 @@ public class UserAccountAdminService {
         detail.put("metadata", Map.of("email", saved.getEmail()));
         auditLogClient.recordAdminAction(actorId, "USER_CREATED", "USER_ACCOUNT", saved.getId(), detail);
 
+        if (inAppNotificationClient != null) {
+            inAppNotificationClient.sendNotificationAsync(
+                    saved.getId(),
+                    saved.getRole().name(),
+                    "ACCOUNT_SECURITY",
+                    "Chào mừng bạn đến với Rikkei Jobs",
+                    "Tài khoản nội bộ với vai trò " + saved.getRole().name()
+                            + " của bạn đã được khởi tạo. Vui lòng đổi mật khẩu trong lần đăng nhập đầu tiên.",
+                    null,
+                    Map.of("kind", "ACCOUNT_CREATED", "role", saved.getRole().name()),
+                    "user-created:" + saved.getId());
+        }
+
         return toResponse(saved, tempPassword, emailDispatched);
     }
 
@@ -258,6 +278,14 @@ public class UserAccountAdminService {
         detail.put("after", Map.of("status", saved.getStatus().name()));
         auditLogClient.recordAdminAction(actorId, "USER_LOCKED", "USER_ACCOUNT", saved.getId(), detail);
 
+        dispatchLifecycleEmail(
+                saved.getEmail(),
+                "[Rikkei Jobs] Thông báo khóa tài khoản",
+                "Xin chào " + saved.getFullName() + ",\n\n"
+                        + "Tài khoản Rikkei Jobs (" + saved.getEmail() + ") của bạn đã bị Quản trị viên tạm khóa.\n"
+                        + "Lý do: " + reason.trim() + "\n\n"
+                        + "Nếu có thắc mắc, vui lòng liên hệ quản trị viên hệ thống.");
+
         return toResponse(saved, null, false);
     }
 
@@ -281,6 +309,24 @@ public class UserAccountAdminService {
         detail.put("before", Map.of("status", prevStatus.name()));
         detail.put("after", Map.of("status", saved.getStatus().name()));
         auditLogClient.recordAdminAction(actorId, "USER_UNLOCKED", "USER_ACCOUNT", saved.getId(), detail);
+
+        dispatchLifecycleEmail(
+                saved.getEmail(),
+                "[Rikkei Jobs] Tài khoản của bạn đã được mở khóa",
+                "Xin chào " + saved.getFullName() + ",\n\n"
+                        + "Quản trị viên đã mở khóa tài khoản Rikkei Jobs (" + saved.getEmail() + ") của bạn. "
+                        + "Bạn đã có thể đăng nhập và sử dụng hệ thống bình thường.");
+        if (inAppNotificationClient != null) {
+            inAppNotificationClient.sendNotificationAsync(
+                    saved.getId(),
+                    saved.getRole().name(),
+                    "ACCOUNT_SECURITY",
+                    "Tài khoản của bạn đã được mở khóa",
+                    "Quản trị viên đã mở khóa tài khoản của bạn. Bạn có thể tiếp tục sử dụng đầy đủ tính năng trên hệ thống.",
+                    null,
+                    Map.of("kind", "ACCOUNT_UNLOCKED"),
+                    null);
+        }
 
         return toResponse(saved, null, false);
     }
@@ -316,6 +362,18 @@ public class UserAccountAdminService {
         detail.put("metadata", Map.of("mustChangePassword", true));
         auditLogClient.recordAdminAction(actorId, "USER_PASSWORD_RESET", "USER_ACCOUNT", saved.getId(), detail);
 
+        if (inAppNotificationClient != null) {
+            inAppNotificationClient.sendNotificationAsync(
+                    saved.getId(),
+                    saved.getRole().name(),
+                    "ACCOUNT_SECURITY",
+                    "Mật khẩu tài khoản vừa được Quản trị viên cấp lại",
+                    "Quản trị viên vừa cấp lại mật khẩu tạm thời cho tài khoản của bạn. Vui lòng đổi mật khẩu ở lần đăng nhập kế tiếp.",
+                    null,
+                    Map.of("kind", "ADMIN_PASSWORD_RESET"),
+                    null);
+        }
+
         return toResponse(saved, tempPassword, emailDispatched);
     }
 
@@ -349,7 +407,58 @@ public class UserAccountAdminService {
         detail.put("after", Map.of("role", saved.getRole().name()));
         auditLogClient.recordAdminAction(actorId, "USER_ROLE_CHANGED", "USER_ACCOUNT", saved.getId(), detail);
 
+        String reasonLine = (reason != null && !reason.isBlank()) ? " Lý do: " + reason.trim() : "";
+        String roleMsg = "Quản trị viên đã thay đổi vai trò tài khoản của bạn từ "
+                + prevRole.name() + " sang " + saved.getRole().name() + "." + reasonLine
+                + " Vui lòng đăng nhập lại để cập nhật quyền hạn mới.";
+        dispatchLifecycleEmail(
+                saved.getEmail(),
+                "[Rikkei Jobs] Vai trò tài khoản của bạn đã được cập nhật",
+                "Xin chào " + saved.getFullName() + ",\n\n" + roleMsg);
+        if (inAppNotificationClient != null) {
+            inAppNotificationClient.sendNotificationAsync(
+                    saved.getId(),
+                    saved.getRole().name(),
+                    "ACCOUNT_SECURITY",
+                    "Vai trò tài khoản của bạn đã thay đổi",
+                    roleMsg,
+                    null,
+                    Map.of("kind", "USER_ROLE_CHANGED", "fromRole", prevRole.name(), "toRole", saved.getRole().name()),
+                    null);
+        }
+
         return toResponse(saved, null, false);
+    }
+
+    private void dispatchLifecycleEmail(String toEmail, String subject, String body) {
+        if (toEmail == null || toEmail.isBlank()) return;
+        if (!shouldDispatchEmail()) {
+            recordSkippedAccountEmail(toEmail);
+            return;
+        }
+        CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> {
+            JavaMailSender sender = mailSenderProvider.getIfAvailable();
+            if (sender == null) return;
+            try {
+                SimpleMailMessage msg = new SimpleMailMessage();
+                msg.setFrom(fromEmail);
+                msg.setTo(toEmail);
+                msg.setSubject(subject);
+                msg.setText(body);
+                if (emailMetrics != null) {
+                    emailMetrics.execute(
+                            com.example.authservice.metrics.EmailMetrics.EmailTemplate.ADMIN_ACCOUNT,
+                            () -> sender.send(msg));
+                } else {
+                    sender.send(msg);
+                }
+            } catch (Exception ex) {
+                log.warn("Failed to send lifecycle email to {}: [{}] {}",
+                        com.example.authservice.metrics.EmailMetrics.maskEmail(toEmail),
+                        ex.getClass().getSimpleName(),
+                        com.example.authservice.metrics.EmailMetrics.sanitizeMessage(ex.getMessage()));
+            }
+        }));
     }
 
     private void markUserRevokedInRedis(UUID userId) {

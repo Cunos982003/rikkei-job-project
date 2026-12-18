@@ -8,6 +8,7 @@ import com.example.jobservice.company.domain.CompanyRepository;
 import com.example.jobservice.internalproposal.client.InternalIocSyncClient;
 import com.example.jobservice.internalproposal.dto.InternalProposalDtos.CandidateLookupDto;
 import com.example.jobservice.internalproposal.dto.InternalProposalDtos.IocBatchOptionDto;
+import com.example.jobservice.invitation.client.NotificationClient;
 import com.example.jobservice.job.domain.*;
 import com.example.jobservice.match.client.CandidateSkillClient;
 import com.example.jobservice.match.client.CandidateSkillScore;
@@ -134,6 +135,12 @@ public class ComplaintExecutionService {
     private final InternDisciplinaryRestrictionRepository restrictionRepository;
     private final InternalIocSyncClient iocSyncClient;
     private final CandidateSkillClient candidateSkillClient;
+    private NotificationClient notificationClient;
+
+    @Autowired(required = false)
+    public void setNotificationClient(NotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
 
     @Autowired
     public ComplaintExecutionService(
@@ -569,6 +576,25 @@ public class ComplaintExecutionService {
         r.setLiftedBy(staffId);
         r.setLiftedAt(OffsetDateTime.now(ZoneOffset.UTC));
         InternDisciplinaryRestriction saved = restrictionRepository.save(r);
+        if (notificationClient != null && saved.getUserId() != null) {
+            try {
+                String scopeDesc = InternDisciplinaryRestriction.TYPE_GLOBAL_INTERNAL_REVOKED.equals(saved.getRestrictionType())
+                        ? "hạn chế quyền tham gia thực tập nội bộ toàn hệ thống"
+                        : ("đình chỉ thực tập nội bộ đợt " + (StringUtils.hasText(saved.getScopeBatchId()) ? saved.getScopeBatchId() : "IOC"));
+                notificationClient.sendNotification(
+                        saved.getUserId(),
+                        "CANDIDATE",
+                        "INTERN_COMPLAINT",
+                        "Hạn chế kỷ luật thực tập của bạn đã được gỡ bỏ",
+                        "Cán bộ vận hành đã gỡ bỏ " + scopeDesc + ". Bạn đã có thể tiếp tục tham gia các đợt thực tập nội bộ IOC.",
+                        "/profile/internships",
+                        Map.of("kind", "RESTRICTION_LIFTED", "restrictionId", saved.getId().toString()),
+                        "restriction-lifted:" + saved.getId()
+                );
+            } catch (Exception ex) {
+                log.warn("Không gửi được thông báo gỡ hạn chế kỷ luật cho userId={}: {}", saved.getUserId(), ex.getMessage());
+            }
+        }
         return new DisciplinaryRestrictionDto(
                 saved.getId(), saved.getUserId(), saved.getSourceComplaintId(), saved.getRestrictionType(),
                 saved.getScopeBatchId(), saved.getReason(), saved.isActive(), saved.getCreatedAt(), saved.getLiftedAt());

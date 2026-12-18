@@ -73,6 +73,15 @@ class NotificationContextMatcherTest {
 
         assertThat(NotificationContextMatcher.matches(
                 notif("/mentor/evaluations/create", null), "/mentor/evaluations", "")).isTrue();
+
+        assertThat(NotificationContextMatcher.matches(
+                notif("/candidate/profile", null), "/profile/skills", "")).isTrue();
+        assertThat(NotificationContextMatcher.matches(
+                notif("/candidate/profile", null), "/profile/internships", "")).isTrue();
+        assertThat(NotificationContextMatcher.matches(
+                notif("/hr/interviews", null), "/hr/interview-invitations", "")).isTrue();
+        assertThat(NotificationContextMatcher.matches(
+                notif("/hr/interviews", null), "/hr/interview-history", "")).isTrue();
     }
 
     @Test

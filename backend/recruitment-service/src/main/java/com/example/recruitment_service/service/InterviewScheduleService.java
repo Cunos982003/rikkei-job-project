@@ -100,6 +100,7 @@ public class InterviewScheduleService {
     private final Clock clock;
     private InterviewRoomSignalingHandler signalingHandler;
     private InterviewMetricsService interviewMetricsService;
+    private RecruitmentEmailNotifier emailNotifier;
 
     @Autowired(required = false)
     public void setSignalingHandler(InterviewRoomSignalingHandler signalingHandler) {
@@ -109,6 +110,11 @@ public class InterviewScheduleService {
     @Autowired(required = false)
     public void setInterviewMetricsService(InterviewMetricsService interviewMetricsService) {
         this.interviewMetricsService = interviewMetricsService;
+    }
+
+    @Autowired(required = false)
+    public void setEmailNotifier(RecruitmentEmailNotifier emailNotifier) {
+        this.emailNotifier = emailNotifier;
     }
 
     @Value("${app.interview.stun-urls:stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}")
@@ -392,6 +398,15 @@ public class InterviewScheduleService {
                 createdSlots.size(),
                 hadExpiredSlots || round.getRecruitment().getInterviewExpiredCount() > 0,
                 true);
+        if (!activeSchedules.isEmpty() && emailNotifier != null && StringUtils.hasText(round.getInterviewerEmail())) {
+            String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
+            emailNotifier.sendInterviewerEmail(
+                    round.getInterviewerEmail(),
+                    "Lịch phỏng vấn đã được dời lại: " + roundLabel,
+                    "Nhà tuyển dụng đã hủy lịch phỏng vấn cũ của " + roundLabel
+                            + " và gửi " + createdSlots.size() + " khung giờ mới cho ứng viên chọn lại.",
+                    round.getId());
+        }
         return new RescheduleResponse(
                 roundId,
                 activeSchedules.size(),
@@ -770,12 +785,17 @@ public class InterviewScheduleService {
         int sent24h = 0;
         List<InterviewSchedule> due24h = scheduleRepository.findDueFor24hReminder(oneHourLater, twentyFourHoursLater);
         for (InterviewSchedule schedule : due24h) {
-            if (!dispatch24hConfirmationEmailIfEligible(schedule, now)) {
+            boolean confirmDispatched = dispatch24hConfirmationEmailIfEligible(schedule, now);
+            if (!confirmDispatched) {
+                // Vẫn phát nhắc lịch In-App (idempotent), giữ nguyên confirmationStatus/reminded24hAt để có thể retry mail xác nhận
+                publishReminder(schedule, "24 giờ", true, true);
                 continue;
             }
             schedule.setReminded24hAt(now);
             scheduleRepository.save(schedule);
-            publishReminder(schedule, "24 giờ");
+            boolean sentConfirmMail = confirmationEmailService != null
+                    && schedule.getConfirmationStatus() == InterviewConfirmationStatus.PENDING;
+            publishReminder(schedule, "24 giờ", false, sentConfirmMail);
             sent24h++;
         }
 
@@ -784,16 +804,20 @@ public class InterviewScheduleService {
         for (InterviewSchedule schedule : due1h) {
             schedule.setReminded1hAt(now);
             scheduleRepository.save(schedule);
-            publishReminder(schedule, "1 giờ");
+            publishReminder(schedule, "1 giờ", false, false);
             sent1h++;
         }
 
         return new ReminderRunResult(sent24h, sent1h);
     }
 
-    private void publishReminder(InterviewSchedule schedule, String milestone) {
+    private void publishReminder(InterviewSchedule schedule, String milestone, boolean inAppOnly, boolean skipCandidateEmail) {
         InterviewRound round = schedule.getRound();
         Recruitment recruitment = round.getRecruitment();
+        if (recruitment != null && (recruitment.getStatus() == RecruitmentStatus.WITHDRAWN
+                || recruitment.getStatus() == RecruitmentStatus.REJECTED)) {
+            return;
+        }
         InterviewSlot slot = schedule.getSlot();
         List<String> hrRecipients = StringUtils.hasText(round.getInterviewerEmail())
                 ? List.of(round.getInterviewerEmail().trim())
@@ -809,7 +833,9 @@ public class InterviewScheduleService {
                 hrRecipients,
                 slot.getStartAt(),
                 slot.getEndAt(),
-                schedule.getMeetUrl()));
+                schedule.getMeetUrl(),
+                inAppOnly,
+                skipCandidateEmail));
     }
 
     private InterviewRound getOwnedRoundForHr(UUID roundId, UserPrincipal actor, String authorization, String userId, String userRole) {
@@ -1456,6 +1482,31 @@ public class InterviewScheduleService {
                             "recruitmentId", recruitment.getId().toString(),
                             "roundId", round.getId().toString(),
                             "expiredCount", String.valueOf(newExpiredCount)));
+
+            List<UUID> hrUserIds = resolveHrUserIds(round, recruitment);
+            if (!hrUserIds.isEmpty()) {
+                String candidateDisplay = StringUtils.hasText(recruitment.getCandidate_email())
+                        ? recruitment.getCandidate_email()
+                        : "Ứng viên";
+                Map<String, String> hrMeta = Map.of(
+                        "kind", "INTERVIEW_INVITATION_EXPIRED",
+                        "recruitmentId", recruitment.getId().toString(),
+                        "roundId", round.getId().toString(),
+                        "expiredCount", String.valueOf(newExpiredCount));
+                for (UUID hrUserId : hrUserIds) {
+                    notificationClient.sendNotification(
+                            hrUserId,
+                            "HR",
+                            "INTERVIEW_INVITATION",
+                            "Ứng viên quá hạn chọn lịch phỏng vấn (Lần " + newExpiredCount + "/"
+                                    + MAX_EXPIRATIONS_BEFORE_AUTO_REJECT + ")",
+                            candidateDisplay + " đã quá hạn chọn khung giờ cho " + roundLabel
+                                    + ". Vui lòng đề xuất khung giờ mới để tiếp tục phỏng vấn.",
+                            "/hr/interviews",
+                            hrMeta,
+                            "interview-wave-expired-hr:" + round.getId() + ":" + newExpiredCount + ":" + hrUserId);
+                }
+            }
         }
         return false;
     }
@@ -1503,6 +1554,13 @@ public class InterviewScheduleService {
                         "recruitmentId", recruitment.getId().toString(),
                         "roundId", round.getId().toString(),
                         "slotsCount", String.valueOf(slotsCount)));
+        if (emailNotifier != null && StringUtils.hasText(recruitment.getCandidate_email())) {
+            emailNotifier.sendSlotsProposedEmail(
+                    recruitment.getCandidate_email(),
+                    title + ": " + roundLabel,
+                    body,
+                    round.getId());
+        }
     }
 
     private void notifyHrSlotConfirmed(
@@ -1656,6 +1714,13 @@ public class InterviewScheduleService {
 
         InterviewRound round = schedule.getRound();
         Recruitment recruitment = round.getRecruitment();
+        if (recruitment != null && (recruitment.getStatus() == RecruitmentStatus.WITHDRAWN
+                || recruitment.getStatus() == RecruitmentStatus.REJECTED)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Đơn ứng tuyển đã kết thúc hoặc bị từ chối",
+                    "RECRUITMENT_TERMINAL");
+        }
         InterviewSlot slot = schedule.getSlot();
 
         String roleInRoom;

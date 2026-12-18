@@ -1,5 +1,6 @@
 package com.example.assessmentservice.service;
 
+import com.example.assessmentservice.client.AssessmentNotificationClient;
 import com.example.assessmentservice.entity.ScoreWeight;
 import com.example.assessmentservice.repository.ScoreWeightRepository;
 import com.example.assessmentservice.repository.SkillScoreRepository;
@@ -8,13 +9,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Service
@@ -25,6 +30,7 @@ public class AdminScoreWeightService {
     private final AdminChangeLogService changeLogService;
     private SkillScoreRepository skillScoreRepository;
     private SkillRecomputeService skillRecomputeService;
+    private AssessmentNotificationClient notificationClient;
 
     @Autowired(required = false)
     public void setSkillScoreRepository(SkillScoreRepository skillScoreRepository) {
@@ -34,6 +40,11 @@ public class AdminScoreWeightService {
     @Autowired(required = false)
     public void setSkillRecomputeService(SkillRecomputeService skillRecomputeService) {
         this.skillRecomputeService = skillRecomputeService;
+    }
+
+    @Autowired(required = false)
+    public void setNotificationClient(AssessmentNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
     }
 
     private static final List<String> VALID_SOURCES = List.of("LMS", "EXAM", "INTERNSHIP", "MENTOR");
@@ -93,6 +104,34 @@ public class AdminScoreWeightService {
         List<UUID> userIds = skillScoreRepository.findDistinctUserIds();
         for (UUID userId : userIds) {
             skillRecomputeService.recomputeComposite(userId);
+        }
+        if (notificationClient != null && !userIds.isEmpty()) {
+            List<UUID> targets = List.copyOf(userIds);
+            long minuteBucket = Instant.now().getEpochSecond() / 60L;
+            Runnable dispatch = () -> CompletableFuture.runAsync(() -> {
+                for (UUID targetUserId : targets) {
+                    if (targetUserId == null) continue;
+                    notificationClient.sendNotification(
+                            targetUserId,
+                            "CANDIDATE",
+                            "PROFILE_REVIEWED",
+                            "Điểm kỹ năng tổng hợp đã được tính lại",
+                            "Quản trị viên vừa cập nhật trọng số đánh giá kỹ năng toàn hệ thống. Hồ sơ điểm năng lực của bạn đã được đồng bộ lại.",
+                            "/profile/skills",
+                            Map.of("kind", "SCORE_WEIGHT_UPDATED"),
+                            "score-weight-recompute:" + targetUserId + ":" + minuteBucket);
+                }
+            });
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        dispatch.run();
+                    }
+                });
+            } else {
+                dispatch.run();
+            }
         }
     }
 

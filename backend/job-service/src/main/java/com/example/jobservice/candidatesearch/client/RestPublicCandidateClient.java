@@ -51,6 +51,7 @@ public class RestPublicCandidateClient implements PublicCandidateClient {
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
         this.mapper = mapper != null ? mapper : new ObjectMapper().findAndRegisterModules();

@@ -107,7 +107,7 @@ describe("useAutoReadNotificationsByRoute", () => {
     );
     first.unmount();
 
-    // Case 2: ignored route /notifications with unreadCount = 5
+    // Case 2: ignored route /notifications (case-insensitive) with unreadCount = 5
     queryClient.setQueryData(notificationKeys.unreadCount(), {
       success: true,
       statusCode: 200,
@@ -118,7 +118,7 @@ describe("useAutoReadNotificationsByRoute", () => {
 
     const second = render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/notifications"]}>
+        <MemoryRouter initialEntries={["/Notifications/"]}>
           <TestHarness />
         </MemoryRouter>
       </QueryClientProvider>

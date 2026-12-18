@@ -29,7 +29,11 @@ public class ProfileServiceClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(8000);
-        this.assessmentRestClient = RestClient.builder().requestFactory(factory).baseUrl(assessmentBaseUrl).build();
+        this.assessmentRestClient = RestClient.builder()
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(assessmentBaseUrl)
+                .build();
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
 

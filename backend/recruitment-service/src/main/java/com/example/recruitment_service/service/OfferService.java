@@ -51,6 +51,7 @@ public class OfferService {
     private NotificationClient notificationClient;
     private AuthHrClient authHrClient;
     private OfferMetricsService offerMetricsService;
+    private RecruitmentEmailNotifier emailNotifier;
 
     @Autowired(required = false)
     public void setNotificationClient(NotificationClient notificationClient) {
@@ -65,6 +66,11 @@ public class OfferService {
     @Autowired(required = false)
     public void setOfferMetricsService(OfferMetricsService offerMetricsService) {
         this.offerMetricsService = offerMetricsService;
+    }
+
+    @Autowired(required = false)
+    public void setEmailNotifier(RecruitmentEmailNotifier emailNotifier) {
+        this.emailNotifier = emailNotifier;
     }
 
     @Autowired
@@ -279,10 +285,13 @@ public class OfferService {
 
         eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
                 savedRecruitment.getId(),
+                savedRecruitment.getCompany_id(),
                 savedRecruitment.getUser_id(),
                 savedRecruitment.getCandidate_email(),
                 previousStatus,
-                RecruitmentStatus.HIRED));
+                RecruitmentStatus.HIRED,
+                true,
+                true));
 
         notifyHrOfferStatusChanged(savedRecruitment, savedOffer, "ACCEPTED", null);
 
@@ -333,10 +342,13 @@ public class OfferService {
 
         eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
                 savedRecruitment.getId(),
+                savedRecruitment.getCompany_id(),
                 savedRecruitment.getUser_id(),
                 savedRecruitment.getCandidate_email(),
                 previousStatus,
-                RecruitmentStatus.REJECTED));
+                RecruitmentStatus.REJECTED,
+                true,
+                true));
 
         notifyHrOfferStatusChanged(savedRecruitment, savedOffer, "DECLINED", trimmedReason);
 
@@ -413,11 +425,15 @@ public class OfferService {
                 recordStatus(saved, saved.getUser_id(), previous, "Offer hết hạn phản hồi (EXPIRED)");
                 eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
                         saved.getId(),
+                        saved.getCompany_id(),
                         saved.getUser_id(),
                         saved.getCandidate_email(),
                         previous,
-                        RecruitmentStatus.REJECTED));
+                        RecruitmentStatus.REJECTED,
+                        true,
+                        false));
                 notifyCandidateOfferExpired(saved, offer);
+                notifyHrOfferStatusChanged(saved, offer, "EXPIRED", null);
             }
         }
         return overdueOffers.size();
@@ -465,27 +481,56 @@ public class OfferService {
                 ? recruitment.getCandidate_email()
                 : "Ứng viên";
         String position = StringUtils.hasText(offer.getPosition()) ? offer.getPosition() : "vị trí đã ứng tuyển";
-        String title = "ACCEPTED".equals(status)
-                ? "Ứng viên đã chấp nhận offer"
-                : "Ứng viên đã từ chối offer";
-        String body = "ACCEPTED".equals(status)
-                ? candidateLabel + " đã chấp nhận offer cho vị trí " + position + "."
-                : candidateLabel + " đã từ chối offer cho vị trí " + position
-                        + (StringUtils.hasText(reason) ? " (Lý do: " + reason + ")." : ".");
+        String title = switch (status) {
+            case "ACCEPTED" -> "Ứng viên đã chấp nhận offer";
+            case "EXPIRED" -> "Offer đã hết hạn phản hồi";
+            default -> "Ứng viên đã từ chối offer";
+        };
+        String body = switch (status) {
+            case "ACCEPTED" -> candidateLabel + " đã chấp nhận offer cho vị trí " + position + ".";
+            case "EXPIRED" -> "Offer gửi tới " + candidateLabel + " cho vị trí " + position
+                    + " đã quá hạn phản hồi và tự động đóng.";
+            default -> candidateLabel + " đã từ chối offer cho vị trí " + position
+                    + (StringUtils.hasText(reason) ? " (Lý do: " + reason + ")." : ".");
+        };
         Map<String, String> metadata = Map.of(
                 "offerId", offer.getId().toString(),
                 "recruitmentId", recruitment.getId().toString(),
                 "status", status);
-        for (UUID hrUserId : authHrClient.findActiveHrUserIdsByCompany(recruitment.getCompany_id())) {
-            notificationClient.sendNotification(
-                    hrUserId,
-                    "HR",
-                    "OFFER_STATUS_CHANGED",
-                    title,
-                    body,
-                    "/hr/applications/" + recruitment.getId(),
-                    metadata,
-                    "offer-status-hr:" + offer.getId() + ":" + status + ":" + hrUserId);
+        List<AuthHrClient.HrAccount> hrAccounts = authHrClient.findActiveHrAccountsByCompany(recruitment.getCompany_id());
+        if (hrAccounts != null && !hrAccounts.isEmpty()) {
+            for (AuthHrClient.HrAccount hr : hrAccounts) {
+                if (hr == null || hr.id() == null) continue;
+                notificationClient.sendNotification(
+                        hr.id(),
+                        "HR",
+                        "OFFER_STATUS_CHANGED",
+                        title,
+                        body,
+                        "/hr/applications/" + recruitment.getId(),
+                        metadata,
+                        "offer-status-hr:" + offer.getId() + ":" + status + ":" + hr.id());
+            }
+            if (emailNotifier != null) {
+                List<String> hrEmails = hrAccounts.stream()
+                        .map(AuthHrClient.HrAccount::email)
+                        .filter(StringUtils::hasText)
+                        .distinct()
+                        .toList();
+                emailNotifier.sendHrOfferStatusEmail(hrEmails, title, body, offer.getId());
+            }
+        } else {
+            for (UUID hrUserId : authHrClient.findActiveHrUserIdsByCompany(recruitment.getCompany_id())) {
+                notificationClient.sendNotification(
+                        hrUserId,
+                        "HR",
+                        "OFFER_STATUS_CHANGED",
+                        title,
+                        body,
+                        "/hr/applications/" + recruitment.getId(),
+                        metadata,
+                        "offer-status-hr:" + offer.getId() + ":" + status + ":" + hrUserId);
+            }
         }
     }
 
@@ -501,7 +546,7 @@ public class OfferService {
                 "OFFER_STATUS_CHANGED",
                 "Offer đã hết hạn phản hồi",
                 "Offer từ " + company + " cho vị trí " + position + " đã quá hạn phản hồi và tự động đóng.",
-                "/candidate/applications/" + recruitment.getId(),
+                "/candidate/offers",
                 Map.of(
                         "offerId", offer.getId().toString(),
                         "recruitmentId", recruitment.getId().toString(),

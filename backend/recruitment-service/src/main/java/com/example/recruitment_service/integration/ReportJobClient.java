@@ -41,6 +41,7 @@ public class ReportJobClient {
         factory.setReadTimeout(5000);
         this.restClient = RestClient.builder()
                 .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .baseUrl(jobServiceUrl)
                 .build();
     }

@@ -151,6 +151,11 @@ spring:
   config:
     activate:
       on-profile: prod
+app:
+  internal-service-token: ${INTERNAL_SERVICE_TOKEN}
+  jwt:
+    secret: ${JWT_SECRET}
+    enforce-strong-secret: ${JWT_ENFORCE_STRONG_SECRET:false}
 management:
   tracing:
     sampling:

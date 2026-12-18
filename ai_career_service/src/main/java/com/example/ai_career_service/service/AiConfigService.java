@@ -1,9 +1,12 @@
 package com.example.ai_career_service.service;
 
+import com.example.ai_career_service.client.AiNotificationClient;
 import com.example.ai_career_service.model.AiConfig;
 import com.example.ai_career_service.repository.AiConfigRepository;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +27,12 @@ public class AiConfigService {
     private final int defaultDailyLimit;
 
     private volatile CachedAiConfig cachedConfig;
+    private AiNotificationClient notificationClient;
+
+    @Autowired(required = false)
+    public void setNotificationClient(AiNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
 
     @Autowired
     public AiConfigService(
@@ -72,6 +81,8 @@ public class AiConfigService {
         AiConfig config = repository.findById(AiConfig.DEFAULT_CONFIG_ID)
                 .or(() -> repository.findFirstByOrderByUpdatedAtDesc())
                 .orElseGet(this::buildDefaultConfig);
+        boolean prevEnabled = config.isEnabled();
+        int prevDailyLimit = config.getDailyLimitPerUser();
         if (config.getId() == null) {
             config.setId(AiConfig.DEFAULT_CONFIG_ID);
         }
@@ -86,7 +97,57 @@ public class AiConfigService {
 
         AiConfig saved = repository.save(config);
         this.cachedConfig = new CachedAiConfig(saved, System.nanoTime() + CACHE_TTL_NANOS);
+        notifyAdminsOnCriticalConfigChange(prevEnabled, prevDailyLimit, saved, updatedBy);
         return saved;
+    }
+
+    private void notifyAdminsOnCriticalConfigChange(
+            boolean prevEnabled,
+            int prevDailyLimit,
+            AiConfig saved,
+            UUID updatedBy) {
+        if (notificationClient == null) {
+            return;
+        }
+        boolean enabledChanged = saved.isEnabled() != prevEnabled;
+        boolean limitChanged = saved.getDailyLimitPerUser() != prevDailyLimit;
+        if (!enabledChanged && !limitChanged) {
+            return;
+        }
+        String title = enabledChanged
+                ? (saved.isEnabled() ? "Dịch vụ AI đã được bật lại" : "Dịch vụ AI đã bị tạm tắt")
+                : "Hạn mức sử dụng AI theo ngày đã thay đổi";
+        StringBuilder body = new StringBuilder("Cấu hình AI toàn hệ thống vừa được cập nhật");
+        if (enabledChanged) {
+            body.append(": trạng thái ")
+                    .append(prevEnabled ? "Đang bật" : "Đang tắt")
+                    .append(" → ")
+                    .append(saved.isEnabled() ? "Đang bật" : "Đang tắt");
+        }
+        if (limitChanged) {
+            body.append(enabledChanged ? "; " : ": ")
+                    .append("hạn mức/ngày ")
+                    .append(prevDailyLimit)
+                    .append(" → ")
+                    .append(saved.getDailyLimitPerUser());
+        }
+        body.append(" (Provider: ").append(saved.getProvider())
+                .append(", Model: ").append(saved.getModel()).append(").");
+
+        Map<String, String> metadata = new LinkedHashMap<>();
+        metadata.put("kind", "AI_CONFIG_CHANGED");
+        metadata.put("enabled", String.valueOf(saved.isEnabled()));
+        metadata.put("dailyLimitPerUser", String.valueOf(saved.getDailyLimitPerUser()));
+        metadata.put("provider", saved.getProvider());
+        long stamp = saved.getUpdatedAt() != null ? saved.getUpdatedAt().toEpochMilli() : System.currentTimeMillis();
+        notificationClient.notifyAdminsAsync(
+                updatedBy,
+                "AI_ALERT",
+                title,
+                body.toString(),
+                "/admin/ai-config",
+                metadata,
+                "ai-config:" + stamp);
     }
 
     public void evictCache() {

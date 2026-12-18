@@ -31,6 +31,7 @@ import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.integration.AuthHrClient;
 import com.example.recruitment_service.integration.NotificationClient;
+import com.example.recruitment_service.integration.UserClient;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -49,10 +50,30 @@ public class RecruitmentEmailNotifier {
     private final NotificationClient notificationClient;
     private final AuthHrClient authHrClient;
     private com.example.recruitment_service.metrics.EmailMetrics emailMetrics;
+    private UserClient userClient;
 
     @Autowired(required = false)
     public void setEmailMetrics(com.example.recruitment_service.metrics.EmailMetrics emailMetrics) {
         this.emailMetrics = emailMetrics;
+    }
+
+    @Autowired(required = false)
+    public void setUserClient(UserClient userClient) {
+        this.userClient = userClient;
+    }
+
+    private String resolveCandidateDisplayName(UUID userId, String email) {
+        if (userClient != null && userId != null) {
+            try {
+                Map<UUID, String> names = userClient.getUserNamesByIds(Set.of(userId));
+                String fetched = names != null ? names.get(userId) : null;
+                if (StringUtils.hasText(fetched) && !"Không có tên".equalsIgnoreCase(fetched.trim())) {
+                    return fetched.trim();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return StringUtils.hasText(email) ? email.trim() : "Ứng viên";
     }
 
     private void recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate template) {
@@ -161,9 +182,11 @@ public class RecruitmentEmailNotifier {
                 message.setFrom(senderAddress);
             }
             message.setTo(recipients.toArray(String[]::new));
-            message.setSubject("New recruitment received");
-            message.setText("A candidate has applied for job " + event.jobId()
-                    + ". Recruitment ID: " + event.recruitmentId() + ".");
+            String candidateLabel = resolveCandidateDisplayName(event.candidateUserId(), event.candidateEmail());
+            message.setSubject("[Rikkei Jobs] Có hồ sơ ứng tuyển mới");
+            message.setText("Ứng viên " + candidateLabel + " vừa nộp hồ sơ ứng tuyển cho tin tuyển dụng "
+                    + event.jobId() + ".\nMã đơn ứng tuyển: " + event.recruitmentId()
+                    + ".\nVui lòng đăng nhập Rikkei Jobs để xem chi tiết hồ sơ.");
             io.opentelemetry.api.trace.Span emailSpan = io.opentelemetry.api.GlobalOpenTelemetry.getTracer("recruitment-service")
                     .spanBuilder("email.send")
                     .setAttribute("email.type", "hr_notification")
@@ -258,6 +281,13 @@ public class RecruitmentEmailNotifier {
         try {
             runInAppSafely("notifyCandidateStatus", event.recruitmentId(), () -> sendInAppCandidateNotification(event));
             runInAppSafely("notifyHrWithdrawn", event.recruitmentId(), () -> sendInAppHrWithdrawnNotification(event));
+            if (event.toStatus() == RecruitmentStatus.WITHDRAWN) {
+                sendHrWithdrawnEmail(event);
+                return;
+            }
+            if (event.skipCandidateEmail()) {
+                return;
+            }
             if (!StringUtils.hasText(event.candidateEmail())) {
                 recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_STATUS_CANDIDATE);
                 log.error("No candidate email is recorded for recruitment {}", event.recruitmentId());
@@ -280,9 +310,10 @@ public class RecruitmentEmailNotifier {
                 message.setFrom(senderAddress);
             }
             message.setTo(event.candidateEmail());
-            message.setSubject("Recruitment status updated");
-            message.setText("The status of your recruitment " + event.recruitmentId()
-                    + " changed from " + event.fromStatus() + " to " + event.toStatus() + ".");
+            message.setSubject("[Rikkei Jobs] Cập nhật trạng thái đơn ứng tuyển");
+            message.setText("Trạng thái đơn ứng tuyển " + event.recruitmentId()
+                    + " của bạn đã chuyển từ " + event.fromStatus() + " sang " + event.toStatus()
+                    + ".\nVui lòng đăng nhập Rikkei Jobs để xem chi tiết.");
             sendWithMetrics(
                     com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_STATUS_CANDIDATE,
                     () -> mailSender.send(message));
@@ -294,9 +325,31 @@ public class RecruitmentEmailNotifier {
         }
     }
 
+    private void sendHrWithdrawnEmail(RecruitmentStatusChangedEvent event) {
+        if (authHrClient == null || event.companyId() == null) {
+            return;
+        }
+        List<String> hrEmails = authHrClient.findActiveHrAccountsByCompany(event.companyId()).stream()
+                .map(AuthHrClient.HrAccount::email)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .toList();
+        if (hrEmails.isEmpty()) {
+            return;
+        }
+        String candidateDisplay = resolveCandidateDisplayName(event.candidateUserId(), event.candidateEmail());
+        sendPlainEmailSafely(
+                hrEmails,
+                "[Rikkei Jobs] Ứng viên đã rút hồ sơ ứng tuyển",
+                candidateDisplay + " đã rút hồ sơ ứng tuyển (Mã đơn: " + event.recruitmentId() + ").",
+                com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.RECRUITMENT_STATUS_CANDIDATE,
+                event.recruitmentId());
+    }
+
     private void sendInAppCandidateNotification(RecruitmentStatusChangedEvent event) {
         if (notificationClient == null
                 || event.candidateUserId() == null
+                || event.skipCandidateInApp()
                 || event.toStatus() == RecruitmentStatus.WITHDRAWN) {
             return;
         }
@@ -363,34 +416,48 @@ public class RecruitmentEmailNotifier {
                 log.warn("JavaMailSender is unavailable; cannot send interview invite for schedule {}", event.scheduleId());
                 return;
             }
-            String subject = "[Rikkei Jobs] Xác nhận lịch phỏng vấn: " + event.roundName();
-            String body = "Lịch phỏng vấn vòng \"" + event.roundName() + "\" đã được xác nhận.\n"
-                    + "Thời gian: " + formatVietnamTimeRange(event.startAt(), event.endAt()) + "\n"
+            String timeRange = formatVietnamTimeRange(event.startAt(), event.endAt());
+            String candSubject = "[Rikkei Jobs] Xác nhận lịch phỏng vấn: " + event.roundName();
+            String candBody = "Lịch phỏng vấn vòng \"" + event.roundName() + "\" đã được xác nhận.\n"
+                    + "Thời gian: " + timeRange + "\n"
                     + "Phòng họp Rikkei Meet: " + event.meetUrl() + "\n"
                     + "Đính kèm file lịch (.ics) để bạn thêm vào Google Calendar / Outlook.";
-            boolean isHtml = false;
-            if (notificationClient != null) {
+            boolean candIsHtml = false;
+            if (notificationClient != null && StringUtils.hasText(event.candidateEmail())) {
                 var renderedOpt = notificationClient.renderEmailTemplate(
                         "INTERVIEW_INVITATION",
                         Map.of(
-                                "candidateName", StringUtils.hasText(event.candidateEmail()) ? event.candidateEmail() : "Ứng viên",
+                                "candidateName", event.candidateEmail(),
                                 "jobTitle", StringUtils.hasText(event.roundName()) ? event.roundName() : "",
                                 "companyName", "Rikkei Jobs",
-                                "interviewTime", formatVietnamTimeRange(event.startAt(), event.endAt()),
+                                "interviewTime", timeRange,
                                 "interviewLocation", StringUtils.hasText(event.meetUrl()) ? event.meetUrl() : ""
                         )
                 );
                 if (renderedOpt.isPresent()) {
-                    subject = renderedOpt.get().subject();
-                    body = renderedOpt.get().body();
-                    isHtml = true;
+                    candSubject = renderedOpt.get().subject();
+                    candBody = renderedOpt.get().body();
+                    candIsHtml = true;
                 }
             }
+            String hrSubject = "[Rikkei Jobs] Ứng viên đã xác nhận lịch phỏng vấn: " + event.roundName();
+            String hrBody = "Ứng viên " + (StringUtils.hasText(event.candidateEmail()) ? event.candidateEmail() : "")
+                    + " đã chọn khung giờ cho vòng \"" + event.roundName() + "\".\n"
+                    + "Thời gian: " + timeRange + "\n"
+                    + "Phòng họp Rikkei Meet: " + event.meetUrl() + "\n"
+                    + "Đính kèm file lịch (.ics) để thêm vào lịch làm việc.";
             byte[] icsBytes = event.icsContent() != null
                     ? event.icsContent().getBytes(StandardCharsets.UTF_8)
                     : new byte[0];
 
+            String normalizedCandidateEmail = StringUtils.hasText(event.candidateEmail())
+                    ? event.candidateEmail().trim() : null;
             for (String recipient : recipients) {
+                boolean isCandidateRecipient = normalizedCandidateEmail != null
+                        && normalizedCandidateEmail.equalsIgnoreCase(recipient);
+                String mailSubject = isCandidateRecipient ? candSubject : hrSubject;
+                String mailBody = isCandidateRecipient ? candBody : hrBody;
+                boolean mailIsHtml = isCandidateRecipient && candIsHtml;
                 try {
                     MimeMessage mimeMessage = mailSender.createMimeMessage();
                     MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
@@ -398,8 +465,8 @@ public class RecruitmentEmailNotifier {
                         helper.setFrom(senderAddress);
                     }
                     helper.setTo(recipient);
-                    helper.setSubject(subject);
-                    helper.setText(body, isHtml);
+                    helper.setSubject(mailSubject);
+                    helper.setText(mailBody, mailIsHtml);
                     if (icsBytes.length > 0) {
                         helper.addAttachment("interview-" + event.scheduleId() + ".ics",
                                 new ByteArrayResource(icsBytes), "text/calendar; charset=UTF-8");
@@ -426,7 +493,12 @@ public class RecruitmentEmailNotifier {
     public void notifyInterviewReminder(InterviewReminderEvent event) {
         try {
             runInAppSafely("notifyInterviewReminder", event.scheduleId(), () -> sendInAppInterviewReminder(event));
-            List<String> recipients = collectRecipients(event.candidateEmail(), event.hrRecipients());
+            if (event.inAppOnly()) {
+                return;
+            }
+            List<String> recipients = collectRecipients(
+                    event.skipCandidateEmail() ? null : event.candidateEmail(),
+                    event.hrRecipients());
             if (recipients.isEmpty()) {
                 recordEmailSkipped(com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER);
                 log.warn("No email recipients recorded for interview reminder {}", event.scheduleId());
@@ -444,39 +516,55 @@ public class RecruitmentEmailNotifier {
                 log.warn("JavaMailSender is unavailable; cannot send interview reminder for schedule {}", event.scheduleId());
                 return;
             }
-            String subject = "[Rikkei Jobs] Nhắc lịch phỏng vấn (" + event.milestone() + "): " + event.roundName();
-            String body = "Nhắc lịch phỏng vấn sắp diễn ra trong " + event.milestone() + ".\n"
+            String timeRange = formatVietnamTimeRange(event.startAt(), event.endAt());
+            String candidateDisplay = resolveCandidateDisplayName(event.candidateUserId(), event.candidateEmail());
+            String candSubject = "[Rikkei Jobs] Nhắc lịch phỏng vấn (" + event.milestone() + "): " + event.roundName();
+            String candBody = "Nhắc lịch phỏng vấn sắp diễn ra trong " + event.milestone() + ".\n"
                     + "Vòng phỏng vấn: " + event.roundName() + "\n"
-                    + "Thời gian: " + formatVietnamTimeRange(event.startAt(), event.endAt()) + "\n"
+                    + "Thời gian: " + timeRange + "\n"
                     + "Link phòng họp Rikkei Meet: " + event.meetUrl();
-            boolean isHtml = false;
-            if (notificationClient != null) {
+            boolean candIsHtml = false;
+            if (!event.skipCandidateEmail() && notificationClient != null && StringUtils.hasText(event.candidateEmail())) {
                 var renderedOpt = notificationClient.renderEmailTemplate(
                         "SCHEDULE_REMINDER",
                         Map.of(
-                                "candidateName", StringUtils.hasText(event.candidateEmail()) ? event.candidateEmail() : "Ứng viên",
+                                "candidateName", candidateDisplay,
                                 "jobTitle", StringUtils.hasText(event.roundName()) ? event.roundName() : "",
-                                "interviewTime", formatVietnamTimeRange(event.startAt(), event.endAt()),
+                                "interviewTime", timeRange + " (còn " + event.milestone() + ")",
                                 "interviewLocation", StringUtils.hasText(event.meetUrl()) ? event.meetUrl() : ""
                         )
                 );
                 if (renderedOpt.isPresent()) {
-                    subject = renderedOpt.get().subject();
-                    body = renderedOpt.get().body();
-                    isHtml = true;
+                    candSubject = renderedOpt.get().subject() + " (" + event.milestone() + ")";
+                    candBody = renderedOpt.get().body();
+                    candIsHtml = true;
                 }
             }
+            String hrSubject = "[Rikkei Jobs] Nhắc lịch phỏng vấn với ứng viên (" + event.milestone() + "): " + event.roundName();
+            String hrBody = "Nhắc lịch buổi phỏng vấn với ứng viên " + candidateDisplay
+                    + " sắp diễn ra trong " + event.milestone() + ".\n"
+                    + "Vòng phỏng vấn: " + event.roundName() + "\n"
+                    + "Thời gian: " + timeRange + "\n"
+                    + "Link phòng họp Rikkei Meet: " + event.meetUrl();
+
+            String normalizedCandidateEmail = StringUtils.hasText(event.candidateEmail())
+                    ? event.candidateEmail().trim() : null;
             for (String recipient : recipients) {
+                boolean isCandidateRecipient = normalizedCandidateEmail != null
+                        && normalizedCandidateEmail.equalsIgnoreCase(recipient);
+                String mailSubject = isCandidateRecipient ? candSubject : hrSubject;
+                String mailBody = isCandidateRecipient ? candBody : hrBody;
+                boolean mailIsHtml = isCandidateRecipient && candIsHtml;
                 try {
-                    if (isHtml) {
+                    if (mailIsHtml) {
                         MimeMessage mimeMessage = mailSender.createMimeMessage();
                         MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
                         if (StringUtils.hasText(senderAddress)) {
                             helper.setFrom(senderAddress);
                         }
                         helper.setTo(recipient);
-                        helper.setSubject(subject);
-                        helper.setText(body, true);
+                        helper.setSubject(mailSubject);
+                        helper.setText(mailBody, true);
                         sendWithMetrics(
                                 com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER,
                                 () -> mailSender.send(mimeMessage));
@@ -486,8 +574,8 @@ public class RecruitmentEmailNotifier {
                             message.setFrom(senderAddress);
                         }
                         message.setTo(recipient);
-                        message.setSubject(subject);
-                        message.setText(body);
+                        message.setSubject(mailSubject);
+                        message.setText(mailBody);
                         sendWithMetrics(
                                 com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_REMINDER,
                                 () -> mailSender.send(message));
@@ -626,14 +714,16 @@ public class RecruitmentEmailNotifier {
                     + "\nVui lòng đăng nhập Rikkei Jobs để Chấp nhận hoặc Từ chối offer trước thời hạn.";
             boolean offerHtml = false;
             if (notificationClient != null) {
+                String candidateDisplay = resolveCandidateDisplayName(event.candidateUserId(), event.candidateEmail());
                 var renderedOpt = notificationClient.renderEmailTemplate(
                         "OFFER_SENT",
                         Map.of(
-                                "candidateName", StringUtils.hasText(event.candidateEmail()) ? event.candidateEmail() : "Ứng viên",
+                                "candidateName", candidateDisplay,
                                 "jobTitle", StringUtils.hasText(event.position()) ? event.position() : "",
                                 "companyName", StringUtils.hasText(event.companyName()) ? event.companyName() : "",
                                 "salary", event.salary() != null ? event.salary() + " VND" : "",
                                 "startDate", event.startDate() != null ? event.startDate().toString() : "",
+                                "workLocation", StringUtils.hasText(event.workLocation()) ? event.workLocation() : "",
                                 "responseDeadline", event.responseDeadline() != null ? event.responseDeadline().toString() : ""
                         )
                 );
@@ -759,5 +849,89 @@ public class RecruitmentEmailNotifier {
                         "recruitmentId", event.recruitmentId().toString(),
                         "roundId", event.roundId().toString(),
                         "result", event.result().name()));
+    }
+
+    public void sendHrOfferStatusEmail(List<String> hrEmails, String subject, String body, UUID offerId) {
+        sendPlainEmailSafely(
+                hrEmails,
+                "[Rikkei Jobs] " + subject,
+                body + "\nVui lòng đăng nhập Rikkei Jobs để xem chi tiết đơn ứng tuyển.",
+                com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.OFFER_SENT,
+                offerId);
+    }
+
+    public void sendSlotsProposedEmail(
+            String candidateEmail,
+            String subject,
+            String body,
+            UUID roundId) {
+        if (!StringUtils.hasText(candidateEmail)) return;
+        sendPlainEmailSafely(
+                List.of(candidateEmail.trim()),
+                "[Rikkei Jobs] " + subject,
+                body,
+                com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED,
+                roundId);
+    }
+
+    public void sendInterviewerEmail(
+            String interviewerEmail,
+            String subject,
+            String body,
+            UUID refId) {
+        if (!StringUtils.hasText(interviewerEmail)) return;
+        sendPlainEmailSafely(
+                List.of(interviewerEmail.trim()),
+                "[Rikkei Jobs] " + subject,
+                body,
+                com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED,
+                refId);
+    }
+
+    public void sendRoundCancelledEmails(
+            String candidateEmail,
+            String interviewerEmail,
+            String roundLabel,
+            UUID roundId) {
+        List<String> recipients = collectRecipients(candidateEmail,
+                StringUtils.hasText(interviewerEmail) ? List.of(interviewerEmail) : List.of());
+        if (recipients.isEmpty()) return;
+        sendPlainEmailSafely(
+                recipients,
+                "[Rikkei Jobs] Vòng phỏng vấn đã bị hủy: " + roundLabel,
+                "Nhà tuyển dụng đã hủy " + roundLabel + " cùng các lịch phỏng vấn liên quan.\n"
+                        + "Vui lòng kiểm tra mục Lịch phỏng vấn trên Rikkei Jobs để theo dõi cập nhật mới nhất.",
+                com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate.INTERVIEW_SCHEDULED,
+                roundId);
+    }
+
+    private void sendPlainEmailSafely(
+            List<String> recipients,
+            String subject,
+            String body,
+            com.example.recruitment_service.metrics.EmailMetrics.EmailTemplate template,
+            Object refId) {
+        if (recipients == null || recipients.isEmpty()) return;
+        if (!StringUtils.hasText(smtpHost)) {
+            recordEmailSkipped(template);
+            return;
+        }
+        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+        if (mailSender == null) {
+            recordEmailSkipped(template);
+            return;
+        }
+        try {
+            SimpleMailMessage message = new SimpleMailMessage();
+            if (StringUtils.hasText(senderAddress)) {
+                message.setFrom(senderAddress);
+            }
+            message.setTo(recipients.toArray(String[]::new));
+            message.setSubject(subject);
+            message.setText(body);
+            sendWithMetrics(template, () -> mailSender.send(message));
+        } catch (Exception ex) {
+            handleAfterCommitFailure(template, refId, ex);
+        }
     }
 }
