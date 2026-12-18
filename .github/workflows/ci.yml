@@ -11,6 +11,38 @@ permissions:
   packages: write
 
 jobs:
+  validate-yaml:
+    name: Validate Compose YAML
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Docker Compose YAML for syntax and duplicate keys
+        shell: bash
+        run: |
+          python3 -c "import yaml" 2>/dev/null || pip install --quiet pyyaml
+          python3 - <<'EOF'
+          import yaml
+
+          class StrictLoader(yaml.SafeLoader):
+              pass
+
+          def no_duplicate_keys(loader, node, deep=False):
+              mapping = {}
+              for key_node, value_node in node.value:
+                  key = loader.construct_object(key_node, deep=deep)
+                  if key in mapping:
+                      raise ValueError(f"Duplicate YAML key '{key}' at line {key_node.start_mark.line + 1}")
+                  mapping[key] = loader.construct_object(value_node, deep=deep)
+              return mapping
+
+          StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, no_duplicate_keys)
+
+          for path in ("docker-compose.prod.yml", "infra/docker-compose.yml"):
+              with open(path, encoding="utf-8") as f:
+                  yaml.load(f, Loader=StrictLoader)
+              print(f"{path}: OK")
+          EOF
+
   backend:
     uses: ./.github/workflows/backend-ci.yml
     secrets: inherit
@@ -36,13 +68,18 @@ jobs:
   summary:
     name: CI Summary
     runs-on: ubuntu-latest
-    needs: [backend, frontend, docker, deploy]
+    needs: [validate-yaml, backend, frontend, docker, deploy]
     if: always()
 
     steps:
       - name: Check job statuses
         shell: bash
         run: |
+          if [[ "${{ needs.validate-yaml.result }}" != "success" ]]; then
+            echo "Validate Compose YAML failed"
+            exit 1
+          fi
+
           if [[ "${{ needs.backend.result }}" != "success" ]]; then
             echo "Backend CI failed"
             exit 1
