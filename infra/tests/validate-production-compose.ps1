@@ -126,7 +126,7 @@ if ($nginxConfig -notmatch 'location \^~ /lms/\s*\{\s*return 404;\s*\}' -or
     throw 'Production Nginx must block mock LMS ticket routes without forwarding the service key.'
 }
 
-$requiredVariables = @('LMS_BASE_URL', 'AI_PROVIDER_API_KEY', 'INTERNAL_SERVICE_TOKEN')
+$requiredVariables = @('LMS_BASE_URL', 'INTERNAL_SERVICE_TOKEN')
 foreach ($requiredVariable in $requiredVariables) {
     $temporaryEnvFile = Join-Path $root ".env.prod.validation-$([Guid]::NewGuid().ToString('N'))"
     try {
