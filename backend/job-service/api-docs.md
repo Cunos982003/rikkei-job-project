@@ -18,7 +18,7 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/jobs/{jobId}/candidates` | JWT: HR | query: `minScore`, `skills`, `keyword`, `page`, `size` | Has Role |
+| `GET` | `/api/v1/jobs/{jobId}/candidates` | JWT: HR | query: `minScore`, `skills`, `keyword`, `page`, `size` | Lấy thông tin has vai trò |
 
 ### 2. Companies (`CompanyController`)
 *API quản lý hồ sơ doanh nghiệp dành cho HR*
@@ -80,21 +80,21 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/jobs/me/invitations` | JWT: CANDIDATE | — | Has Role |
-| `POST` | `/api/v1/jobs/me/invitations/{id}/decline` | JWT: CANDIDATE | — | Has Role |
+| `GET` | `/api/v1/jobs/me/invitations` | JWT: CANDIDATE | — | Lấy thông tin has vai trò |
+| `POST` | `/api/v1/jobs/me/invitations/{id}/decline` | JWT: CANDIDATE | — | Tạo mới / gửi has vai trò |
 
 ### 7. `InvitationController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/jobs/{jobId}/invitations/{userId}` | JWT: HR | JSON body | Has Role |
-| `GET` | `/api/v1/jobs/{jobId}/invitations` | JWT: HR | — | Has Role |
+| `POST` | `/api/v1/jobs/{jobId}/invitations/{userId}` | JWT: HR | JSON body | Tạo mới / gửi has vai trò |
+| `GET` | `/api/v1/jobs/{jobId}/invitations` | JWT: HR | — | Lấy thông tin has vai trò |
 
 ### 8. `JobQueryController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/jobs` / `/api/v1/jobs` | JWT Bearer | query: `q`, `keyword`, `position`, `level`, `type`... | List Jobs |
+| `GET` | `/jobs` / `/api/v1/jobs` | JWT Bearer | query: `q`, `keyword`, `position`, `level`, `type`... | Lấy danh sách tin tuyển dụng (JD) |
 
 ### 9. Private JD Interns & Complaint Execution Facade (`InternalComplaintExecutionController`)
 *API xem học viên JD nội bộ, hạn chế kỷ luật và facade thực thi khiếu nại*
@@ -111,27 +111,27 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/jobs/internal/internship-demands` / `/jobs/internal/internship-demands` | `X-Internal-Service-Token` (Internal) | — | Get Approved Internship Demands |
+| `GET` | `/api/v1/jobs/internal/internship-demands` / `/jobs/internal/internship-demands` | `X-Internal-Service-Token` (Internal) | — | Lấy approved thực tập IOC nhu cầu thực tập (nội bộ) |
 
 ### 11. `InternalJobAdminStatsController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/jobs/internal/admin-stats` | `X-Internal-Service-Token` (Internal) | query: `stalePendingHours` | Get Admin Stats |
+| `GET` | `/api/v1/jobs/internal/admin-stats` | `X-Internal-Service-Token` (Internal) | query: `stalePendingHours` | Lấy Quản trị viên thống kê (nội bộ) |
 
 ### 12. `InternalJobViewsController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/internal/job-views/stats` / `/api/v1/jobs/internal/job-views/stats` | `X-Internal-Service-Token` (Internal) | query: `from`, `to`, `companyId`, `jobId` | Get Job Views Stats |
+| `GET` | `/internal/job-views/stats` / `/api/v1/jobs/internal/job-views/stats` | `X-Internal-Service-Token` (Internal) | query: `from`, `to`, `companyId`, `jobId` | Lấy tin tuyển dụng (JD) lượt xem thống kê (nội bộ) |
 
 ### 13. `InternalMentorJobController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/jobs/internal/mentor/{mentorId}/enrolled-candidates` | `X-Internal-Service-Token` (Internal) | query: `mentorEmail` | Get Mentor Enrolled Candidates |
-| `GET` | `/api/v1/jobs/internal/candidates/{userId}/jds` | `X-Internal-Service-Token` (Internal) | query: `extraJobIds` | Get Candidate Jds |
-| `GET` | `/api/v1/jobs/internal/{jobId}/skills-detail` | `X-Internal-Service-Token` (Internal) | — | Get Job Skills Detail |
+| `GET` | `/api/v1/jobs/internal/mentor/{mentorId}/enrolled-candidates` | `X-Internal-Service-Token` (Internal) | query: `mentorEmail` | Lấy Mentor đã ghi danh ứng viên (nội bộ) |
+| `GET` | `/api/v1/jobs/internal/candidates/{userId}/jds` | `X-Internal-Service-Token` (Internal) | query: `extraJobIds` | Lấy ứng viên jds (nội bộ) |
+| `GET` | `/api/v1/jobs/internal/{jobId}/skills-detail` | `X-Internal-Service-Token` (Internal) | — | Lấy tin tuyển dụng (JD) kỹ năng chi tiết (nội bộ) |
 
 ### 14. Tin tuyển dụng (`JobController`)
 *API quản lý tin tuyển dụng (JD) theo vị trí và kỹ năng yêu cầu*
@@ -166,7 +166,7 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/companies/me/jobs/summary` | JWT: HR | — | Has Role |
+| `GET` | `/api/v1/companies/me/jobs/summary` | JWT: HR | — | Lấy thông tin has vai trò |
 
 ### 17. Độ khớp kỹ năng ứng viên với JD (`MatchController`)
 *API tính toán điểm khớp ứng viên với JD theo kỹ năng (DN-06)*
@@ -182,9 +182,9 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/jobs/{jobId}/shortlist/{userId}` | JWT: HR | — | Has Role |
-| `DELETE` | `/api/v1/jobs/{jobId}/shortlist/{userId}` | JWT: HR | — | Has Role |
-| `GET` | `/api/v1/jobs/{jobId}/shortlist` | JWT: HR | — | Has Role |
+| `POST` | `/api/v1/jobs/{jobId}/shortlist/{userId}` | JWT: HR | — | Tạo mới / gửi has vai trò |
+| `DELETE` | `/api/v1/jobs/{jobId}/shortlist/{userId}` | JWT: HR | — | Xóa has vai trò |
+| `GET` | `/api/v1/jobs/{jobId}/shortlist` | JWT: HR | — | Lấy thông tin has vai trò |
 
 ---
 

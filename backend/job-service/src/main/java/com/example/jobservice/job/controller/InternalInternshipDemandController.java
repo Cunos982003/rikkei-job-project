@@ -23,6 +23,7 @@ import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.*;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class InternalInternshipDemandController {
 
@@ -39,6 +40,7 @@ public class InternalInternshipDemandController {
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
+    @Operation(summary = "Lấy approved thực tập IOC nhu cầu thực tập (nội bộ)")
     @GetMapping({"/api/v1/jobs/internal/internship-demands", "/jobs/internal/internship-demands"})
     public ResponseEntity<ApiResponse<List<InternshipDemandItem>>> getApprovedInternshipDemands(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {

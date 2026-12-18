@@ -19,6 +19,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/profiles/internal")
 @RequiredArgsConstructor
@@ -36,6 +37,7 @@ public class InternalCandidateSearchController {
                 || (authHeader != null && authHeader.startsWith("Bearer "));
     }
 
+    @Operation(summary = "Tìm kiếm ứng viên search (nội bộ)")
     @GetMapping("/public-candidates")
     public ResponseEntity<ApiResponse<Map<String, Object>>> search(
             @RequestParam(required = false) String skillCodes,
@@ -97,6 +99,7 @@ public class InternalCandidateSearchController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên PUBLIC thành công", data));
     }
 
+    @Operation(summary = "Xử lý hàng loạt theo người dùng danh sách ID (nội bộ)")
     @PostMapping("/batch-public-candidates")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> batchByUserIds(
             @RequestBody List<UUID> userIds,
@@ -137,6 +140,7 @@ public class InternalCandidateSearchController {
         return responseBuilder.body(ApiResponse.success("Lấy danh sách ứng viên thành công", items));
     }
 
+    @Operation(summary = "Xử lý hàng loạt ứng viên names (nội bộ)")
     @PostMapping("/batch-candidate-names")
     public ResponseEntity<ApiResponse<Map<String, String>>> batchCandidateNames(
             @RequestBody List<UUID> userIds,

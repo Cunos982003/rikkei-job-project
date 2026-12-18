@@ -18,64 +18,64 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/me/job-recommendations` / `/api/v1/me/job-recommendations` | JWT Bearer | query: `diverse` | Get Recommendations |
+| `GET` | `/me/job-recommendations` / `/api/v1/me/job-recommendations` | JWT Bearer | query: `diverse` | Lấy gợi ý việc làm AI |
 
 ### 2. `AIDraftController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/ai-drafts/quota` / `/api/v1/ai-drafts/quota` | JWT Bearer | — | Get Draft Quota |
-| `POST` | `/` | JWT Bearer | JSON body | Create Draft |
-| `POST` | `/` | JWT Bearer | — | Accept |
-| `POST` | `/` | JWT Bearer | — | Discard |
-| `GET` | `/` | JWT Bearer | — | Get History |
+| `GET` | `/ai-drafts/quota` / `/api/v1/ai-drafts/quota` | JWT Bearer | — | Lấy bản nháp hạn mức sử dụng |
+| `POST` | `/` | JWT Bearer | JSON body | Tạo mới bản nháp |
+| `POST` | `/` | JWT Bearer | — | Chấp nhận AI bản nháp |
+| `POST` | `/` | JWT Bearer | — | Hủy bỏ AI bản nháp |
+| `GET` | `/` | JWT Bearer | — | Lấy lịch sử |
 
 ### 3. `AdminAiController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/admin/ai-config` / `/api/v1/admin/ai-config` | JWT: ADMIN | — | Get Config |
-| `PUT` | `/admin/ai-config` / `/api/v1/admin/ai-config` | JWT: ADMIN | JSON body | Update Config |
-| `GET` | `/admin/ai-logs` / `/api/v1/admin/ai-logs` | JWT: ADMIN | query: `feature`, `userId`, `status`, `from`, `to` | Get Logs |
-| `GET` | `/admin/ai-usage/summary` / `/api/v1/admin/ai-usage/summary` | JWT: ADMIN | query: `from`, `to` | Get Usage Summary |
+| `GET` | `/admin/ai-config` / `/api/v1/admin/ai-config` | JWT: ADMIN | — | Lấy cấu hình |
+| `PUT` | `/admin/ai-config` / `/api/v1/admin/ai-config` | JWT: ADMIN | JSON body | Cập nhật cấu hình |
+| `GET` | `/admin/ai-logs` / `/api/v1/admin/ai-logs` | JWT: ADMIN | query: `feature`, `userId`, `status`, `from`, `to` | Lấy nhật ký |
+| `GET` | `/admin/ai-usage/summary` / `/api/v1/admin/ai-usage/summary` | JWT: ADMIN | query: `from`, `to` | Lấy lượt sử dụng tổng hợp |
 
 ### 4. `ConversationController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/me/conversations` / `/api/v1/me/conversations` | JWT Bearer | JSON body | Create Conversation |
-| `GET` | `/me/conversations` / `/api/v1/me/conversations` | JWT Bearer | — | List Conversations |
-| `GET` | `/me/conversations/quota` / `/api/v1/me/conversations/quota` | JWT Bearer | — | Get Quota |
-| `GET` | `/me/conversations/{id}/messages` / `/api/v1/me/conversations/{id}/messages` | JWT Bearer | — | Get Messages |
-| `DELETE` | `/me/conversations/{id}` / `/api/v1/me/conversations/{id}` | JWT Bearer | — | Delete Conversation |
-| `POST` | `/me/conversations/{id}/messages` / `/api/v1/me/conversations/{id}/messages` | JWT Bearer | JSON body | Send Message |
-| `POST` | `/me/conversations/{id}/messages` / `/api/v1/me/conversations/{id}/messages` | JWT Bearer | JSON body | Stream Message |
+| `POST` | `/me/conversations` / `/api/v1/me/conversations` | JWT Bearer | JSON body | Tạo mới hội thoại AI |
+| `GET` | `/me/conversations` / `/api/v1/me/conversations` | JWT Bearer | — | Lấy danh sách hội thoại AI |
+| `GET` | `/me/conversations/quota` / `/api/v1/me/conversations/quota` | JWT Bearer | — | Lấy hạn mức sử dụng |
+| `GET` | `/me/conversations/{id}/messages` / `/api/v1/me/conversations/{id}/messages` | JWT Bearer | — | Lấy tin nhắn |
+| `DELETE` | `/me/conversations/{id}` / `/api/v1/me/conversations/{id}` | JWT Bearer | — | Xóa hội thoại AI |
+| `POST` | `/me/conversations/{id}/messages` / `/api/v1/me/conversations/{id}/messages` | JWT Bearer | JSON body | Gửi tin nhắn |
+| `POST` | `/me/conversations/{id}/messages` / `/api/v1/me/conversations/{id}/messages` | JWT Bearer | JSON body | Phát trực tiếp tin nhắn |
 
 ### 5. `InternalAiStatsController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/internal/v1/ai/stats` | `X-Internal-Service-Token` (Internal) | query: `windowHours` | Get Ai Stats |
+| `GET` | `/internal/v1/ai/stats` | `X-Internal-Service-Token` (Internal) | query: `windowHours` | Lấy AI thống kê (nội bộ) |
 
 ### 6. `InterviewPracticeController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/me/interview-practices` / `/api/v1/me/interview-practices` | JWT Bearer | JSON body | Create Practice |
-| `GET` | `/me/interview-practices/quota` / `/api/v1/me/interview-practices/quota` | JWT Bearer | — | Get Practice Quota |
-| `GET` | `/me/interview-practices` / `/api/v1/me/interview-practices` | JWT Bearer | — | List Practices |
-| `GET` | `/me/interview-practices/{id}` / `/api/v1/me/interview-practices/{id}` | JWT Bearer | — | Get Practice |
-| `POST` | `/me/interview-practices/{id}/questions/{qid}/start` / `/api/v1/me/interview-practices/{id}/questions/{qid}/start` | JWT Bearer | — | Start Question |
-| `POST` | `/me/interview-practices/{id}/questions/{qid}/answer` / `/api/v1/me/interview-practices/{id}/questions/{qid}/answer` | JWT Bearer | JSON body | Submit Answer |
-| `POST` | `/me/interview-practices/{id}/finish` / `/api/v1/me/interview-practices/{id}/finish` | JWT Bearer | — | Finish Practice |
-| `DELETE` | `/me/interview-practices/{id}` / `/api/v1/me/interview-practices/{id}` | JWT Bearer | — | Delete Practice |
+| `POST` | `/me/interview-practices` / `/api/v1/me/interview-practices` | JWT Bearer | JSON body | Tạo mới luyện phỏng vấn AI |
+| `GET` | `/me/interview-practices/quota` / `/api/v1/me/interview-practices/quota` | JWT Bearer | — | Lấy luyện phỏng vấn AI hạn mức sử dụng |
+| `GET` | `/me/interview-practices` / `/api/v1/me/interview-practices` | JWT Bearer | — | Lấy danh sách luyện phỏng vấn AI |
+| `GET` | `/me/interview-practices/{id}` / `/api/v1/me/interview-practices/{id}` | JWT Bearer | — | Lấy luyện phỏng vấn AI |
+| `POST` | `/me/interview-practices/{id}/questions/{qid}/start` / `/api/v1/me/interview-practices/{id}/questions/{qid}/start` | JWT Bearer | — | Bắt đầu câu hỏi |
+| `POST` | `/me/interview-practices/{id}/questions/{qid}/answer` / `/api/v1/me/interview-practices/{id}/questions/{qid}/answer` | JWT Bearer | JSON body | Gửi answer |
+| `POST` | `/me/interview-practices/{id}/finish` / `/api/v1/me/interview-practices/{id}/finish` | JWT Bearer | — | Hoàn tất luyện phỏng vấn AI |
+| `DELETE` | `/me/interview-practices/{id}` / `/api/v1/me/interview-practices/{id}` | JWT Bearer | — | Xóa luyện phỏng vấn AI |
 
 ### 7. `RecruitmentMatchScoreController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/recruitments/{userId}/jobs/{jobId}/match-score` | `X-Internal-Service-Token` (Internal) | — | Get Match Score |
-| `GET` | `/internal/v1/recruitments/{userId}/jobs/{jobId}/match-score` | `X-Internal-Service-Token` (Internal) | — | Get Internal Match Score |
+| `GET` | `/api/v1/recruitments/{userId}/jobs/{jobId}/match-score` | JWT Bearer | — | Lấy điểm khớp điểm số |
+| `GET` | `/internal/v1/recruitments/{userId}/jobs/{jobId}/match-score` | `X-Internal-Service-Token` (Internal) | — | Lấy nội bộ điểm khớp điểm số |
 
 ---
 

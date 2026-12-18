@@ -2,7 +2,7 @@
 
 Tài liệu này chuẩn hóa đặc tả cho **toàn bộ 11 microservice** trong dự án **Rikkei Jobs** theo cùng một khuôn mẫu: *Trách nhiệm chính → Cơ sở dữ liệu & lưu trữ → Phụ thuộc (Inbound / Outbound) → Biến môi trường bắt buộc → Tài liệu API chi tiết*.
 
-> Tất cả 11 service sử dụng **Java 17**, **Spring Boot 4.1.2**, **Gradle**, xuất log JSON (Loki), metric `/actuator/prometheus` (Prometheus) và OpenTelemetry trace (Tempo).
+> Tất cả 11 service sử dụng **Java 17**, **Spring Boot 4.1.2**, **Gradle**, chuẩn hóa **`springdoc-openapi` + `@Operation(summary)` tiếng Việt** (`428` endpoint đồng bộ với 11 file `api-docs.md`), xuất log JSON (Loki), metric `/actuator/prometheus` (Prometheus) và OpenTelemetry trace (Tempo).
 
 ---
 

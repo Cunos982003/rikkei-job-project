@@ -18,10 +18,10 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/events` / `/internal/audit-logs` | `X-Internal-Service-Token` (Internal) | JSON body | Record Event |
-| `GET` | `/logs/summary` | JWT Bearer | — | Get Summary |
-| `GET` | `/logs` | JWT Bearer | query: `actorType`, `actorId`, `action`, `targetType`, `targetId`... | Get Logs |
-| `GET` | `/logs/export` | JWT Bearer | query: `format`, `actorType`, `actorId`, `action`, `targetType`... | Export Logs |
+| `POST` | `/events` / `/internal/audit-logs` | `X-Internal-Service-Token` (Internal) | JSON body | Ghi nhận event |
+| `GET` | `/logs/summary` | JWT Bearer | — | Lấy tổng hợp |
+| `GET` | `/logs` | JWT Bearer | query: `actorType`, `actorId`, `action`, `targetType`, `targetId`... | Lấy nhật ký |
+| `GET` | `/logs/export` | JWT Bearer | query: `format`, `actorType`, `actorId`, `action`, `targetType`... | Xuất nhật ký |
 
 ---
 

@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class EvaluationLinkController {
 
@@ -30,6 +31,7 @@ public class EvaluationLinkController {
     /**
      * POST /integrations/pm/evaluation-links
      */
+    @Operation(summary = "Tạo mới phiếu đánh giá liên kết")
     @PostMapping("/integrations/pm/evaluation-links")
     @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<EvaluationLinkResponse>> createEvaluationLink(
@@ -55,6 +57,7 @@ public class EvaluationLinkController {
     /**
      * GET /evaluate/{token}
      */
+    @Operation(summary = "Xử lý phiếu đánh giá liên kết")
     @GetMapping("/evaluate/{token}")
     public ResponseEntity<ApiResponse<EvaluationFormResponse>> resolveEvaluationLink(@PathVariable String token) {
         return ResponseEntity.ok(ApiResponse.success("OK", linkService.resolveAndBuildForm(token)));

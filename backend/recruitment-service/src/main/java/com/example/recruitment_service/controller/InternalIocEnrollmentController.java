@@ -20,6 +20,7 @@ import java.security.MessageDigest;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/recruitments/internal")
 public class InternalIocEnrollmentController {
@@ -46,6 +47,7 @@ public class InternalIocEnrollmentController {
         this.eligibilityService = eligibilityService;
     }
 
+    @Operation(summary = "Xử lý hàng loạt enroll IOC (nội bộ)")
     @PostMapping("/ioc-enroll")
     public ResponseEntity<ApiResponse<?>> bulkEnrollIoc(
             @RequestBody InternalIocEnrollRequest request,
@@ -58,6 +60,7 @@ public class InternalIocEnrollmentController {
         return ResponseEntity.ok(ApiResponse.success("Ghi danh thực tập nội bộ IOC thành công", response));
     }
 
+    @Operation(summary = "Hủy ghi danh IOC (nội bộ)")
     @PostMapping("/ioc-unenroll")
     public ResponseEntity<ApiResponse<?>> unenrollIoc(
             @RequestBody InternalIocUnenrollRequest request,
@@ -70,6 +73,7 @@ public class InternalIocEnrollmentController {
         return ResponseEntity.ok(ApiResponse.success("Đã gỡ thực tập sinh khỏi đợt thực tập IOC", response));
     }
 
+    @Operation(summary = "Lấy ứng viên phân công thực tập IOC (nội bộ)")
     @GetMapping("/candidates/{userId}/placements")
     public ResponseEntity<ApiResponse<?>> getCandidatePlacements(
             @PathVariable UUID userId,
@@ -81,6 +85,7 @@ public class InternalIocEnrollmentController {
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCandidateActivePlacements(userId)));
     }
 
+    @Operation(summary = "Lấy IOC đợt thực tập IOC (nội bộ)")
     @GetMapping("/ioc-batches")
     public ResponseEntity<ApiResponse<?>> getIocBatches(
             @RequestParam(defaultValue = "false") boolean includeClosed,
@@ -95,6 +100,7 @@ public class InternalIocEnrollmentController {
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getAvailableBatches()));
     }
 
+    @Operation(summary = "Lấy ứng viên đang hoạt động thực tập IOC (nội bộ)")
     @GetMapping("/candidates/{userId}/active-internship")
     public ResponseEntity<ApiResponse<?>> getCandidateActiveInternship(
             @PathVariable UUID userId,
@@ -111,6 +117,7 @@ public class InternalIocEnrollmentController {
 
     public record ActiveInternshipBatchCheckRequest(List<UUID> userIds) {}
 
+    @Operation(summary = "Kiểm tra ứng viên đang hoạt động thực tập IOC (nội bộ)")
     @PostMapping("/candidates/active-internships/check")
     public ResponseEntity<ApiResponse<?>> checkCandidatesActiveInternships(
             @RequestBody ActiveInternshipBatchCheckRequest request,

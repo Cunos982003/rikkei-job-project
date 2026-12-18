@@ -26,9 +26,9 @@ Xem bảng routing đầy đủ, rate limit và chính sách CORS tại **[docs/
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/monitoring/session` | JWT Bearer | — | Create Session |
-| `DELETE` | `/api/v1/monitoring/session` | JWT Bearer | — | Clear Session |
-| `GET` | `/api/v1/monitoring/auth-proxy` | JWT Bearer | — | Verify Auth Proxy |
+| `POST` | `/api/v1/monitoring/session` | JWT Bearer | — | Tạo mới phiên |
+| `DELETE` | `/api/v1/monitoring/session` | JWT Bearer | — | Xóa clear phiên |
+| `GET` | `/api/v1/monitoring/auth-proxy` | JWT Bearer | — | Xác minh xác thực proxy |
 
 ---
 

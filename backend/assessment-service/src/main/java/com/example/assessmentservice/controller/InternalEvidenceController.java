@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/profiles/internal")
@@ -73,6 +74,7 @@ public class InternalEvidenceController {
             Boolean verified
     ) {}
 
+    @Operation(summary = "Lấy bằng chứng thông tin (nội bộ)")
     @GetMapping("/evidences/{evidenceId}")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<InternalEvidenceInfo>> getEvidenceInfo(
@@ -95,6 +97,7 @@ public class InternalEvidenceController {
         ));
     }
 
+    @Operation(summary = "Cập nhật Mentor resolve bằng chứng (nội bộ)")
     @PutMapping("/evidences/{evidenceId}/mentor-resolve")
     @Transactional
     public ResponseEntity<ApiResponse<Map<String, Object>>> mentorResolveEvidence(
@@ -161,6 +164,7 @@ public class InternalEvidenceController {
                 Map.of("evidenceId", saved.getId().toString(), "userId", saved.getUserId().toString())));
     }
 
+    @Operation(summary = "Thêm LMS bằng chứng (nội bộ)")
     @PostMapping("/lms-evidence")
     public ResponseEntity<ApiResponse<Map<String, Object>>> addLmsEvidence(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,

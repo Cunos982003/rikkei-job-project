@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class ShortlistController {
     private final ShortlistService service;
@@ -24,6 +25,7 @@ public class ShortlistController {
         this.service = service;
     }
 
+    @Operation(summary = "Tạo mới / gửi has vai trò")
     @PostMapping("/api/v1/jobs/{jobId}/shortlist/{userId}")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<Void>> shortlist(@PathVariable UUID jobId, @PathVariable UUID userId,
@@ -32,6 +34,7 @@ public class ShortlistController {
         return ResponseEntity.ok(ApiResponse.success("Đã thêm ứng viên vào danh sách quan tâm", null));
     }
 
+    @Operation(summary = "Xóa has vai trò")
     @DeleteMapping("/api/v1/jobs/{jobId}/shortlist/{userId}")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<Void>> unshortlist(@PathVariable UUID jobId, @PathVariable UUID userId,
@@ -40,6 +43,7 @@ public class ShortlistController {
         return ResponseEntity.ok(ApiResponse.success("Đã bỏ ứng viên khỏi danh sách quan tâm", null));
     }
 
+    @Operation(summary = "Lấy thông tin has vai trò")
     @GetMapping("/api/v1/jobs/{jobId}/shortlist")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<List<ShortlistItem>>> listShortlist(@PathVariable UUID jobId,

@@ -23,6 +23,7 @@ import com.example.authservice.service.SystemSettingService;
 
 import jakarta.validation.Valid;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/admin/settings")
 @PreAuthorize("hasRole('ADMIN')")
@@ -34,12 +35,14 @@ public class SystemSettingAdminController {
         this.systemSettingService = systemSettingService;
     }
 
+    @Operation(summary = "Lấy danh sách cấu hình hệ thống")
     @GetMapping
     public ResponseEntity<ApiResponse<List<SystemSettingDto>>> listSettings() {
         List<SystemSettingDto> result = systemSettingService.listAllSettings();
         return ResponseEntity.ok(ApiResponse.ok("Lấy danh sách cấu hình hệ thống thành công", result));
     }
 
+    @Operation(summary = "Cập nhật cấu hình hệ thống")
     @PutMapping("/{key}")
     public ResponseEntity<ApiResponse<SystemSettingDto>> updateSetting(
             @PathVariable String key,

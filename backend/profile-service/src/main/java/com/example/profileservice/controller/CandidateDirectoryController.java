@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
@@ -41,6 +42,7 @@ public class CandidateDirectoryController {
     private final AssessmentServiceClient assessmentServiceClient;
     private final ContactAccessService contactAccessService;
 
+    @Operation(summary = "Lấy danh sách kỹ năng")
     @GetMapping("/candidate-directory/skills")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listSkills() {
         List<Map<String, Object>> result = assessmentServiceClient.getSkillCatalog().stream()
@@ -57,6 +59,7 @@ public class CandidateDirectoryController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách kỹ năng thành công", result));
     }
 
+    @Operation(summary = "Lấy danh sách ứng viên")
     @GetMapping("/candidates")
     public ResponseEntity<ApiResponse<PageData<Map<String, Object>>>> listCandidates(
             @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
@@ -94,6 +97,7 @@ public class CandidateDirectoryController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên thành công", PageData.from(pageResult)));
     }
 
+    @Operation(summary = "Lấy ứng viên theo ID")
     @GetMapping("/candidates/{userId}")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getCandidateById(
             @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,

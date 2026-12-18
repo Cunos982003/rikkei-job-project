@@ -20,6 +20,7 @@ import org.springframework.web.client.RestTemplate;
 import java.util.Map;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 /**
  * Màn cán bộ tuyển dụng: duyệt hoặc trả lại hồ sơ ứng viên.
  *
@@ -35,6 +36,7 @@ public class StaffProfileController {
     private final ContactAccessService contactAccessService;
     private final RestTemplate restTemplate;
 
+    @Operation(summary = "Lấy danh sách hồ sơ năng lực duyệt")
     @GetMapping("/profile-reviews")
     public ResponseEntity<ApiResponse<PageData<PendingReviewDto>>> listProfileReviews(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
@@ -61,6 +63,7 @@ public class StaffProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách hồ sơ chờ duyệt thành công", PageData.from(pageResult)));
     }
 
+    @Operation(summary = "Xem trước hồ sơ năng lực")
     @GetMapping("/profiles/{userId}/preview")
     public ResponseEntity<ApiResponse<StaffPreviewProfileDto>> previewProfile(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
@@ -87,6 +90,7 @@ public class StaffProfileController {
         return null;
     }
 
+    @Operation(summary = "Chỉnh sửa tự đánh giá declared")
     @PutMapping("/profiles/{userId}/self-declared")
     public ResponseEntity<ApiResponse<StaffEditSelfDeclaredResponse>> editSelfDeclared(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
@@ -102,6 +106,7 @@ public class StaffProfileController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật trường tự khai thành công", response));
     }
 
+    @Operation(summary = "Phê duyệt Cán bộ hồ sơ năng lực")
     @PostMapping("/profiles/{userId}/approve")
     public ResponseEntity<ApiResponse<Map<String, Object>>> approve(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
@@ -119,6 +124,7 @@ public class StaffProfileController {
         return ResponseEntity.ok(ApiResponse.success("Duyệt hồ sơ thành công", data));
     }
 
+    @Operation(summary = "Từ chối Cán bộ hồ sơ năng lực")
     @PostMapping("/profiles/{userId}/reject")
     public ResponseEntity<ApiResponse<Map<String, Object>>> reject(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,

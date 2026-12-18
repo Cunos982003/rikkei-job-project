@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class JobQueryController {
 
@@ -30,6 +31,7 @@ public class JobQueryController {
         this.jobLatencyMetrics = jobLatencyMetrics;
     }
 
+    @Operation(summary = "Lấy danh sách tin tuyển dụng (JD)")
     @GetMapping({ "/jobs", "/api/v1/jobs" })
     public ResponseEntity<ApiResponse<PageResult<Map<String, Object>>>> listJobs(
             @RequestParam(required = false) String q,

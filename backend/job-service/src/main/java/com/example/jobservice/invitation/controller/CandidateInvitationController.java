@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class CandidateInvitationController {
     private final InvitationService service;
@@ -23,6 +24,7 @@ public class CandidateInvitationController {
         this.service = service;
     }
 
+    @Operation(summary = "Lấy thông tin has vai trò")
     @GetMapping("/api/v1/jobs/me/invitations")
     @PreAuthorize("hasRole('CANDIDATE')")
     public ResponseEntity<ApiResponse<List<InvitationResponse>>> myInvitations(
@@ -31,6 +33,7 @@ public class CandidateInvitationController {
                 service.myInvitations(principal)));
     }
 
+    @Operation(summary = "Tạo mới / gửi has vai trò")
     @PostMapping("/api/v1/jobs/me/invitations/{id}/decline")
     @PreAuthorize("hasRole('CANDIDATE')")
     public ResponseEntity<ApiResponse<InvitationResponse>> decline(@PathVariable UUID id,

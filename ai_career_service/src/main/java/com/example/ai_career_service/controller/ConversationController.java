@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping({"/me/conversations", "/api/v1/me/conversations"})
 @RequiredArgsConstructor
@@ -38,6 +39,7 @@ public class ConversationController {
     private final ConversationService conversationService;
     private final AiUsageService aiUsageService;
 
+    @Operation(summary = "Tạo mới hội thoại AI")
     @PostMapping
     public ResponseEntity<ApiResponse<ConversationResponse>> createConversation(
             Principal principal,
@@ -50,6 +52,7 @@ public class ConversationController {
                 .body(ApiResponse.created("Tạo cuộc hội thoại thành công", created));
     }
 
+    @Operation(summary = "Lấy danh sách hội thoại AI")
     @GetMapping
     public ResponseEntity<ApiResponse<List<ConversationResponse>>> listConversations(
             Principal principal,
@@ -61,6 +64,7 @@ public class ConversationController {
                 conversationService.listConversations(userId)));
     }
 
+    @Operation(summary = "Lấy hạn mức sử dụng")
     @GetMapping("/quota")
     public ResponseEntity<ApiResponse<AiQuotaResponse>> getQuota(
             Principal principal,
@@ -72,6 +76,7 @@ public class ConversationController {
                 aiUsageService.getQuota(userId)));
     }
 
+    @Operation(summary = "Lấy tin nhắn")
     @GetMapping("/{id}/messages")
     public ResponseEntity<ApiResponse<List<ChatMessageResponse>>> getMessages(
             Principal principal,
@@ -84,6 +89,7 @@ public class ConversationController {
                 conversationService.getMessages(userId, id)));
     }
 
+    @Operation(summary = "Xóa hội thoại AI")
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteConversation(
             Principal principal,
@@ -95,6 +101,7 @@ public class ConversationController {
         return ResponseEntity.ok(ApiResponse.success("Xóa cuộc hội thoại thành công", null));
     }
 
+    @Operation(summary = "Gửi tin nhắn")
     @PostMapping(value = "/{id}/messages", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<SendMessageResponse>> sendMessage(
             Principal principal,
@@ -108,6 +115,7 @@ public class ConversationController {
         return ResponseEntity.ok(ApiResponse.success("Gửi tin nhắn thành công", response));
     }
 
+    @Operation(summary = "Phát trực tiếp tin nhắn")
     @PostMapping(value = "/{id}/messages", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamMessage(
             Principal principal,

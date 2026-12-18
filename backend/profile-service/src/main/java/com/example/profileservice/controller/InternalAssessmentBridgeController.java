@@ -25,6 +25,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
 
+import io.swagger.v3.oas.annotations.Operation;
 /**
  * Internal bridge endpoints in profile-service consumed by assessment-service.
  */
@@ -121,6 +122,7 @@ public class InternalAssessmentBridgeController {
             long acceptedTaskCount
     ) {}
 
+    @Operation(summary = "Kiểm tra trạng thái công khai (nội bộ)")
     @GetMapping("/visibility/{userId}")
     public ResponseEntity<ApiResponse<Boolean>> checkVisibility(
             @PathVariable UUID userId,
@@ -134,6 +136,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", visible));
     }
 
+    @Operation(summary = "Lấy ứng viên tổng hợp (nội bộ)")
     @GetMapping("/candidates/{userId}")
     public ResponseEntity<ApiResponse<CandidateSummary>> getCandidateSummary(
             @PathVariable UUID userId,
@@ -147,6 +150,7 @@ public class InternalAssessmentBridgeController {
                         .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Candidate not found")));
     }
 
+    @Operation(summary = "Lấy ứng viên summaries (nội bộ)")
     @PostMapping("/candidates/batch")
     public ResponseEntity<ApiResponse<List<CandidateSummary>>> getCandidateSummaries(
             @RequestBody(required = false) List<UUID> userIds,
@@ -164,6 +168,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", result));
     }
 
+    @Operation(summary = "Tìm kiếm ứng viên (nội bộ)")
     @GetMapping("/candidates/search")
     public ResponseEntity<ApiResponse<List<CandidateSummary>>> searchCandidates(
             @RequestParam(required = false, defaultValue = "") String keyword,
@@ -208,6 +213,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", new ArrayList<>(deduped.values())));
     }
 
+    @Operation(summary = "Lấy thực tập IOC tổng hợp (nội bộ)")
     @GetMapping("/internships/user/{userId}/summary")
     public ResponseEntity<ApiResponse<InternshipSummary>> getInternshipSummary(
             @PathVariable UUID userId,
@@ -242,6 +248,7 @@ public class InternalAssessmentBridgeController {
         ));
     }
 
+    @Operation(summary = "Lấy Mentor thực tập IOC (nội bộ)")
     @GetMapping("/internships/mentor")
     public ResponseEntity<ApiResponse<List<MentorInternshipRow>>> getMentorInternships(
             @RequestParam String email,
@@ -299,6 +306,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", rows));
     }
 
+    @Operation(summary = "Lấy ứng viên thực tập IOC nhiệm vụ (nội bộ)")
     @GetMapping("/internships/user/{userId}/tasks")
     public ResponseEntity<ApiResponse<List<InternshipTaskRow>>> getCandidateInternshipTasks(
             @PathVariable UUID userId,
@@ -347,6 +355,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", rows));
     }
 
+    @Operation(summary = "Ghi danh nội bộ tin tuyển dụng (JD) thực tập IOC")
     @PostMapping("/internships/enroll")
     public ResponseEntity<ApiResponse<Map<String, Object>>> enrollPrivateJobInternships(
             @RequestBody InternshipSyncService.EnrollPrivateJobInternshipsCommand command,
@@ -358,6 +367,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("Đồng bộ thực tập IOC thành công", Map.of("syncedCount", synced)));
     }
 
+    @Operation(summary = "Hủy ghi danh nội bộ tin tuyển dụng (JD) thực tập IOC")
     @PostMapping("/internships/unenroll")
     public ResponseEntity<ApiResponse<Map<String, Object>>> unenrollPrivateJobInternship(
             @RequestBody InternshipSyncService.UnenrollPrivateJobInternshipCommand command,
@@ -369,6 +379,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("Đã cập nhật gỡ thực tập IOC", Map.of("removed", removed)));
     }
 
+    @Operation(summary = "Lấy ứng viên thực tập IOC (nội bộ)")
     @GetMapping("/internships/user/{userId}")
     public ResponseEntity<ApiResponse<List<CandidateInternshipDetailRow>>> getCandidateInternships(
             @PathVariable UUID userId,
@@ -429,6 +440,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", rows));
     }
 
+    @Operation(summary = "Lấy Mentor được phân công ứng viên (nội bộ)")
     @GetMapping("/mentor/assigned-candidates")
     public ResponseEntity<ApiResponse<List<MentorAssignedCandidateRow>>> getMentorAssignedCandidates(
             @RequestParam(required = false) UUID mentorId,

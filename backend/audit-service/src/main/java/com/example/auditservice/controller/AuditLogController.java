@@ -24,6 +24,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequiredArgsConstructor
 public class AuditLogController {
@@ -33,6 +34,7 @@ public class AuditLogController {
     @Value("${app.internal.service-token:}")
     private String internalServiceToken;
 
+    @Operation(summary = "Ghi nhận event")
     @PostMapping({"/events", "/internal/audit-logs"})
     public ResponseEntity<ApiResponse<AuditLogResponse>> recordEvent(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String token,
@@ -47,6 +49,7 @@ public class AuditLogController {
                 .body(ApiResponse.created("Ghi nhận sự kiện kiểm toán thành công", created));
     }
 
+    @Operation(summary = "Lấy tổng hợp")
     @GetMapping("/logs/summary")
     public ResponseEntity<ApiResponse<AuditLogSummaryResponse>> getSummary(Authentication authentication) {
         ResponseEntity<ApiResponse<AuditLogSummaryResponse>> authError = checkAuditViewerRole(authentication);
@@ -56,6 +59,7 @@ public class AuditLogController {
         return ResponseEntity.ok(ApiResponse.success("Lấy thống kê nhật ký kiểm toán thành công", auditLogService.getSummary()));
     }
 
+    @Operation(summary = "Lấy nhật ký")
     @GetMapping("/logs")
     public ResponseEntity<ApiResponse<PageData<AuditLogResponse>>> getLogs(
             Authentication authentication,
@@ -81,6 +85,7 @@ public class AuditLogController {
         return ResponseEntity.ok(ApiResponse.success("Lấy nhật ký kiểm toán thành công", result));
     }
 
+    @Operation(summary = "Xuất nhật ký")
     @GetMapping("/logs/export")
     public ResponseEntity<?> exportLogs(
             Authentication authentication,

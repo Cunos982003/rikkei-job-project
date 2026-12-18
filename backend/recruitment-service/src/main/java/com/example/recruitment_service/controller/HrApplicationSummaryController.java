@@ -10,12 +10,14 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/hr/applications")
 @RequiredArgsConstructor
 public class HrApplicationSummaryController {
  private final EntityManager entityManager;
  public record Summary(UUID jobId,long submitted,long screening,long interview,long offer,long hired,long rejected){}
+ @Operation(summary = "Lấy thông tin has vai trò")
  @GetMapping("/summary")
  @PreAuthorize("hasRole('HR')")
  public ResponseEntity<ApiResponse<List<Summary>>> summary(@AuthenticationPrincipal UserPrincipal hr){

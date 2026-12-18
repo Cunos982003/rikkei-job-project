@@ -1,17 +1,17 @@
 # Kế Hoạch Tối Ưu RAM Cho Dự Án Rikkei Jobs
 
-> **Bối cảnh thực tế:** Hệ thống trên VPS production ([docker-compose.prod.yml](file:///e:/rikkei-job-project/docker-compose.prod.yml)) đang chạy đồng thời **25 container** (11 dịch vụ Java Spring Boot, `postgres`, `redis`, `frontend` Nginx, `coturn`, `mailpit`, và 9 container giám sát Prometheus/Loki/Promtail/Tempo/Grafana/Exporters), khiến mức sử dụng RAM luôn ở ngưỡng cao (~75%).
+> **Bối cảnh thực tế:** Hệ thống trên VPS production ([docker-compose.prod.yml](../docker-compose.prod.yml)) đang chạy đồng thời **25 container** (11 dịch vụ Java Spring Boot, `postgres`, `redis`, `frontend` Nginx, `coturn`, `mailpit`, và 9 container giám sát Prometheus/Loki/Promtail/Tempo/Grafana/Exporters), khiến mức sử dụng RAM luôn ở ngưỡng cao (~75%).
 
 ---
 
 ## 1. Phân Tích Nguyên Nhân Ngốn RAM Hiện Tại
 
 1. **Quá nhiều JVM chạy song song (11 container Spring Boot):**
-   - Tổng giới hạn bộ nhớ cấp riêng cho 11 container Java trong [docker-compose.prod.yml](file:///e:/rikkei-job-project/docker-compose.prod.yml) lên tới **5.5 GB** (`512M` × 5 + `640M` + `1G` + `384M` × 4), tổng `-Xmx` heap cộng lại là **~2.94 GB** — chưa tính **Metaspace, Thread Stack, CodeCache, Direct Memory và Native OTel overhead** (mỗi JVM Spring Boot thực tế thường ăn thêm 120–180 MB ngoài Heap).
+   - Tổng giới hạn bộ nhớ cấp riêng cho 11 container Java trong [docker-compose.prod.yml](../docker-compose.prod.yml) lên tới **5.5 GB** (`512M` × 5 + `640M` + `1G` + `384M` × 4), tổng `-Xmx` heap cộng lại là **~2.94 GB** — chưa tính **Metaspace, Thread Stack, CodeCache, Direct Memory và Native OTel overhead** (mỗi JVM Spring Boot thực tế thường ăn thêm 120–180 MB ngoài Heap).
    - Các service tải rất nhẹ (`audit-service`, `evidence-service`, `notification-service`) vẫn đang tốn riêng mỗi service ~250–380 MB RAM chỉ để giữ Spring Boot + Hibernate + Tomcat + OTel.
 2. **Tham số JVM & Pool mặc định chưa siết cho môi trường VPS nhỏ:**
    - Thiếu `-XX:MaxMetaspaceSize`, `-Xss256k`, `-XX:ReservedCodeCacheSize`, `-XX:MaxDirectMemorySize` và `-XX:+UseSerialGC` (hoặc tinh chỉnh G1GC) cho các service nhỏ.
-   - Tomcat mặc định mở tối đa **200 threads** mỗi service; HikariCP mặc định mở **10 connections** mỗi service; `postgres` đang đặt `max_connections=300` ([dòng 4](file:///e:/rikkei-job-project/docker-compose.prod.yml#L4)).
+   - Tomcat mặc định mở tối đa **200 threads** mỗi service; HikariCP mặc định mở **10 connections** mỗi service; `postgres` đang đặt `max_connections=300` ([dòng 4](../docker-compose.prod.yml#L4)).
    - `springdoc-openapi` (Swagger UI) vẫn được bật ở production trên một số service (`profile-service`, `assessment-service`, `job-service`...), giữ metadata hàng trăm DTO/API trong RAM.
 3. **Stack Giám sát & Tiện ích không giới hạn RAM:**
    - `loki`, `tempo`, `grafana`, `cadvisor`, `promtail`, `postgres`, `redis`, `coturn`, `mailpit` **chưa có `deploy.resources.limits.memory`**.
@@ -19,7 +19,7 @@
    - `cadvisor` mặc định thu thập toàn bộ per-CPU/disk/tcp metrics với tần suất cao (thường ngốn 300–500 MB RAM).
    - `mailpit` đang chạy thường trực trên production dù chỉ phục vụ test/dev.
 4. **Redis chưa có `--maxmemory`:**
-   - [docker-compose.prod.yml](file:///e:/rikkei-job-project/docker-compose.prod.yml#L25) chạy `redis-server` chỉ có `--appendonly yes` mà chưa giới hạn trần RAM, có thể phình dần theo dữ liệu rate-limit và session.
+   - [docker-compose.prod.yml](../docker-compose.prod.yml#L25) chạy `redis-server` chỉ có `--appendonly yes` mà chưa giới hạn trần RAM, có thể phình dần theo dữ liệu rate-limit và session.
 
 ---
 
@@ -48,9 +48,9 @@ JAVA_TOOL_OPTIONS: >-
 > - `-XX:MaxMetaspaceSize=110m`: Chặn Metaspace phình quá mức (tăng lên `140m` riêng cho `profile-service` vì có `iText7` + `Tika` + `MinIO`).
 
 ### 2.2. Đặt `memory` limit & tối ưu cho Postgres, Redis và Stack Monitoring
-1. **Redis ([docker-compose.prod.yml](file:///e:/rikkei-job-project/docker-compose.prod.yml#L25)):**
+1. **Redis ([docker-compose.prod.yml](../docker-compose.prod.yml#L25)):**
    - Thêm `--maxmemory 128mb --maxmemory-policy allkeys-lru` và `deploy.resources.limits.memory: 192M`.
-2. **PostgreSQL ([docker-compose.prod.yml](file:///e:/rikkei-job-project/docker-compose.prod.yml#L4)):**
+2. **PostgreSQL ([docker-compose.prod.yml](../docker-compose.prod.yml#L4)):**
    - Giảm `max_connections=300` xuống `150` (đủ cho 11 service × pool 5–8 connections + exporter).
    - Bổ sung tham số `-c shared_buffers=256MB -c work_mem=4MB -c effective_cache_size=512MB` và giới hạn container `memory: 768M`.
 3. **Prometheus, Loki, Tempo, Grafana, cAdvisor:**
@@ -112,7 +112,7 @@ spring:
 
 ### 3.4. Kiểm tra các điểm giữ bộ nhớ lớn trong code nghiệp vụ
 - **`recruitment-service` (hiện đang cấp `1G` RAM / `-Xmx512m`):**
-  - Khi ghép video phỏng vấn bằng FFmpeg ([InterviewRecordingService.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/service/InterviewRecordingService.java)), cần đảm bảo stream ghi segment ra đĩa (`/app/uploads`) thay vì giữ `byte[]` lớn trong Heap, và giới hạn số job FFmpeg chạy đồng thời (`Semaphore(1)` hoặc `2`) để tránh spike RAM OOM.
+  - Khi ghép video phỏng vấn bằng FFmpeg ([InterviewRecordingService.java](../backend/recruitment-service/src/main/java/com/example/recruitment_service/service/InterviewRecordingService.java)), cần đảm bảo stream ghi segment ra đĩa (`/app/uploads`) thay vì giữ `byte[]` lớn trong Heap, và giới hạn số job FFmpeg chạy đồng thời (`Semaphore(1)` hoặc `2`) để tránh spike RAM OOM.
 - **`profile-service` (`640M` RAM / `-Xmx320m`):**
   - Đã thêm `apache-tika-core` và `iText7`: tránh khởi tạo mới `new Tika()` nhiều lần (hiện đã dùng `static final TIKA` — tốt); khi đọc file upload, luôn giới hạn `spring.servlet.multipart.max-file-size: 5MB` để Tomcat không buffer file quá lớn vào RAM.
 
@@ -160,6 +160,6 @@ Hiện hệ thống đang tách thành **11 Spring Boot microservice** cho một
 
 ### Nguyên tắc triển khai an toàn (Canary / Rollback nhanh)
 1. **Làm từng bước, đo trước – chỉnh sau:** Lưu ảnh chụp/giá trị RAM hiện tại của từng container (`docker stats --no-stream`) trước khi sửa, sau đó chỉ áp dụng **Bước 1** trước rồi theo dõi 24 giờ.
-2. **Kiểm tra YAML strict trước khi deploy:** Luôn chạy kiểm tra duplicate key và syntax `docker-compose.prod.yml` (đã tích hợp sẵn ở job `validate-yaml` trong [ci.yml](file:///e:/rikkei-job-project/.github/workflows/ci.yml)).
+2. **Kiểm tra YAML strict trước khi deploy:** Luôn chạy kiểm tra duplicate key và syntax `docker-compose.prod.yml` (đã tích hợp sẵn ở job `validate-yaml` trong [ci.yml](../.github/workflows/ci.yml)).
 3. **Chuẩn bị sẵn rollback:** Mọi thay đổi ở Bước 1 chỉ nằm trong `docker-compose.prod.yml`, nếu service nào bị OOM hoặc chậm bất thường có thể hoàn nguyên (`git revert`) trong dưới 2 phút.
 

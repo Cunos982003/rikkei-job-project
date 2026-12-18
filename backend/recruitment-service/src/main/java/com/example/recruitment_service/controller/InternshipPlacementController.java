@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1")
 public class InternshipPlacementController {
@@ -46,6 +47,7 @@ public class InternshipPlacementController {
         this.eligibilityService = eligibilityService;
     }
 
+    @Operation(summary = "Lấy thông tin has any vai trò")
     @GetMapping("/staff/internship-batches")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<?>> getInternshipBatches() {
@@ -55,6 +57,7 @@ public class InternshipPlacementController {
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getAvailableBatches()));
     }
 
+    @Operation(summary = "Tạo mới / gửi has any vai trò")
     @PostMapping("/staff/internship-batches")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<InternshipBatchDto>> createInternshipBatch(
@@ -66,6 +69,7 @@ public class InternshipPlacementController {
                 .body(ApiResponse.success("Tạo đợt thực tập IOC thành công", created));
     }
 
+    @Operation(summary = "Cập nhật has any vai trò")
     @PutMapping("/staff/internship-batches/{id}")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<InternshipBatchDto>> updateInternshipBatch(
@@ -76,6 +80,7 @@ public class InternshipPlacementController {
                 batchService.updateBatch(id, request)));
     }
 
+    @Operation(summary = "Cập nhật has any vai trò")
     @PatchMapping("/staff/internship-batches/{id}/status")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<InternshipBatchDto>> updateInternshipBatchStatus(
@@ -87,18 +92,21 @@ public class InternshipPlacementController {
                 batchService.updateStatus(id, status)));
     }
 
+    @Operation(summary = "Lấy thông tin has any vai trò")
     @GetMapping("/staff/internship-demands")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<List<InternshipDemandDto>>> getInternshipDemands() {
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getInternshipDemands()));
     }
 
+    @Operation(summary = "Lấy thông tin has any vai trò")
     @GetMapping("/staff/internship-placements/history")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<List<InternshipPlacementService.PlacementHistoryItem>>> getPlacementHistory() {
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getPlacementHistory()));
     }
 
+    @Operation(summary = "Tạo mới / gửi has any vai trò")
     @PostMapping("/staff/internship-placements")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<PlacementResponse>> createPlacement(
@@ -109,6 +117,7 @@ public class InternshipPlacementController {
                 placementService.placeIntern(request, actorId)));
     }
 
+    @Operation(summary = "Tạo mới / gửi has any vai trò")
     @PostMapping("/staff/internship-placements/{id}/cancel")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<PlacementResponse>> cancelPlacement(
@@ -119,6 +128,7 @@ public class InternshipPlacementController {
                 placementService.cancelPlacement(id, actorId)));
     }
 
+    @Operation(summary = "Tạo mới / gửi has any vai trò")
     @PostMapping("/staff/internship-placements/{id}/complete")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<PlacementResponse>> completePlacement(
@@ -129,6 +139,7 @@ public class InternshipPlacementController {
                 placementService.completePlacement(id, actorId)));
     }
 
+    @Operation(summary = "Lấy thông tin has vai trò")
     @GetMapping("/companies/me/interns")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<List<CompanyInternDto>>> getCompanyInterns(
@@ -137,6 +148,7 @@ public class InternshipPlacementController {
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInterns(companyId)));
     }
 
+    @Operation(summary = "Lấy thông tin has vai trò")
     @GetMapping("/companies/me/interns/{userId}")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<InternshipPlacementService.CompanyInternDetailDto>> getCompanyInternDetail(
@@ -146,6 +158,7 @@ public class InternshipPlacementController {
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInternDetail(companyId, userId)));
     }
 
+    @Operation(summary = "Lấy thông tin has vai trò")
     @GetMapping("/me/active-internship")
     @PreAuthorize("hasRole('CANDIDATE')")
     public ResponseEntity<ApiResponse<ActiveInternshipInfo>> getMyActiveInternship(
@@ -159,6 +172,7 @@ public class InternshipPlacementController {
 
     public record CheckCandidatesActiveInternshipRequest(List<UUID> userIds) {}
 
+    @Operation(summary = "Tạo mới / gửi has any vai trò")
     @PostMapping("/recruitments/candidates/active-internships/check")
     @PreAuthorize("hasAnyRole('HR', 'STAFF', 'MENTOR', 'ADMIN')")
     public ResponseEntity<ApiResponse<List<ActiveInternshipInfo>>> checkCandidatesActiveInternships(

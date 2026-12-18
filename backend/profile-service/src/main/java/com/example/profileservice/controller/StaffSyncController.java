@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping({"/api/v1/staff", "/staff"})
@@ -41,6 +42,7 @@ public class StaffSyncController {
     /**
      * Kích hoạt đồng bộ lại cho một ứng viên cụ thể
      */
+    @Operation(summary = "Đồng bộ ứng viên")
     @PostMapping("/sync/{userId}")
     public ResponseEntity<ApiResponse<SyncRunResponseDto>> syncCandidate(
             @PathVariable UUID userId,
@@ -66,6 +68,7 @@ public class StaffSyncController {
     /**
      * Kích hoạt chạy thủ công Job đêm (Nightly Job) cho toàn bộ ứng viên
      */
+    @Operation(summary = "Kích hoạt nightly đồng bộ")
     @PostMapping("/sync/trigger-nightly")
     public ResponseEntity<ApiResponse<SyncRunResponseDto>> triggerNightlySync(
             @RequestHeader(value = "X-User-Id", required = false) UUID headerStaffId,
@@ -85,6 +88,7 @@ public class StaffSyncController {
     /**
      * Lấy lịch sử các lần chạy đồng bộ
      */
+    @Operation(summary = "Lấy đồng bộ lượt chạy")
     @GetMapping("/sync-runs")
     public ResponseEntity<ApiResponse<PageData<SyncRunResponseDto>>> getSyncRuns(
             @RequestParam(value = "status", required = false) String status,
@@ -124,6 +128,7 @@ public class StaffSyncController {
     /**
      * Lấy danh sách bản ghi nguồn ngoài của ứng viên kèm thông tin sửa tay
      */
+    @Operation(summary = "Lấy nguồn ngoài bản ghi")
     @GetMapping("/external-records")
     public ResponseEntity<ApiResponse<List<ExternalRecordDetailDto>>> getExternalRecords(
             @RequestParam(value = "userId", required = false) UUID userId,
@@ -183,6 +188,7 @@ public class StaffSyncController {
     /**
      * Cán bộ can thiệp sửa tay một trường của bản ghi ngoài
      */
+    @Operation(summary = "Cập nhật chỉnh sửa tay field")
     @PutMapping("/external-records/{id}/override")
     public ResponseEntity<ApiResponse<ManualOverrideDto>> overrideField(
             @PathVariable UUID id,

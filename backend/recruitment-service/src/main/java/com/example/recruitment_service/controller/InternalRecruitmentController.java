@@ -18,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.repository.RecruitmentRepository;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/recruitment/applications")
 public class InternalRecruitmentController {
@@ -32,6 +33,7 @@ public class InternalRecruitmentController {
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
+    @Operation(summary = "Lấy thông tin has đang hoạt động đơn ứng tuyển")
     @GetMapping("/check")
     public ResponseEntity<Boolean> hasActiveApplication(
             @RequestParam UUID companyId,

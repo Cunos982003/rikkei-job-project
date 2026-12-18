@@ -42,6 +42,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping({"/api/v1/auth", "/auth"})
 public class AuthController {
@@ -78,6 +79,7 @@ public class AuthController {
         this.jwtTokenProvider = jwtTokenProvider;
     }
 
+    @Operation(summary = "Tạo mới / gửi SSO login")
     @PostMapping("/sso")
     public ResponseEntity<ApiResponse<AuthResponse>> ssoLogin(
             @Valid @RequestBody SsoRequest request,
@@ -94,6 +96,7 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Đăng nhập SSO thành công", response));
     }
 
+    @Operation(summary = "Tạo mới / gửi HR login")
     @PostMapping({"/login", "/hr/login"})
     public ResponseEntity<ApiResponse<AuthResponse>> hrLogin(
             @Valid @RequestBody LoginRequest request,
@@ -115,6 +118,7 @@ public class AuthController {
         }
     }
 
+    @Operation(summary = "Yêu cầu đặt lại mật khẩu")
     @PostMapping("/forgot-password")
     public ResponseEntity<ApiResponse<MessageResponse>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
         authMetricsService.recordPasswordResetRequest();
@@ -122,6 +126,7 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Yêu cầu đặt lại mật khẩu đã được xử lý", response));
     }
 
+    @Operation(summary = "Thay đổi mật khẩu")
     @PostMapping("/change-password")
     public ResponseEntity<ApiResponse<AuthResponse>> changePassword(
             @Valid @RequestBody ChangePasswordRequest request,
@@ -137,6 +142,7 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Đổi mật khẩu thành công", response));
     }
 
+    @Operation(summary = "Tạo mới / gửi first time mật khẩu")
     @PostMapping("/first-time-password")
     public ResponseEntity<ApiResponse<AuthResponse>> firstTimePassword(
             @Valid @RequestBody FirstTimePasswordRequest request,
@@ -163,6 +169,7 @@ public class AuthController {
                 .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, code, message));
     }
 
+    @Operation(summary = "Làm mới phiên")
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<?>> refreshSession(
             HttpServletRequest servletRequest,
@@ -231,6 +238,7 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Làm mới phiên đăng nhập thành công", response));
     }
 
+    @Operation(summary = "Đăng xuất xác thực")
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(
             Authentication authentication,
@@ -298,6 +306,7 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Đăng xuất thành công", null));
     }
 
+    @Operation(summary = "Đặt lại mật khẩu")
     @PostMapping("/reset-password")
     public ResponseEntity<ApiResponse<MessageResponse>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         MessageResponse response = hrAuthService.resetPassword(request);
@@ -305,6 +314,7 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Đặt lại mật khẩu thành công", response));
     }
 
+    @Operation(summary = "Lấy hiện tại người dùng")
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<UserDto>> getCurrentUser(Authentication authentication) {
         User user = resolveAuthenticatedUser(authentication);

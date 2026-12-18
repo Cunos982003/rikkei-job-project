@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/admin")
@@ -44,6 +45,7 @@ public class AdminProfileEvidenceController {
             String summary
     ) {}
 
+    @Operation(summary = "Cập nhật hồ sơ năng lực")
     @PutMapping("/profiles/{userId}")
     @Transactional
     public ResponseEntity<ApiResponse<CandidateProfile>> updateProfile(

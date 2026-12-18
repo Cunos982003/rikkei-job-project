@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class JobSummaryController {
     private final JobSummaryService service;
@@ -18,6 +19,7 @@ public class JobSummaryController {
         this.service = service;
     }
 
+    @Operation(summary = "Lấy thông tin has vai trò")
     @GetMapping("/api/v1/companies/me/jobs/summary")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<List<JobSummaryResponse>>> summaries(@AuthenticationPrincipal UserPrincipal principal) {

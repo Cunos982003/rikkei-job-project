@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/files")
 @RequiredArgsConstructor
@@ -48,6 +49,7 @@ public class FileController {
 
     public record FileUploadResponse(String url) {}
 
+    @Operation(summary = "Tải lên tệp")
     @PostMapping
     public ResponseEntity<ApiResponse<FileUploadResponse>> upload(
             @RequestParam(value = "file", required = false) MultipartFile file,
@@ -80,6 +82,7 @@ public class FileController {
         return ResponseEntity.ok(ApiResponse.success("Tải tệp lên thành công", new FileUploadResponse(url)));
     }
 
+    @Operation(summary = "Lấy thông tin sign tệp URL")
     @GetMapping("/sign")
     public ResponseEntity<ApiResponse<FileUploadResponse>> signFileUrl(
             @RequestParam("path") String path,
@@ -117,6 +120,7 @@ public class FileController {
         return ResponseEntity.ok(ApiResponse.success("Tạo liên kết tải tệp thành công", new FileUploadResponse(signed)));
     }
 
+    @Operation(summary = "Tải xuống tệp")
     @GetMapping("/{storedName}")
     public ResponseEntity<Resource> download(
             @PathVariable String storedName,
@@ -175,6 +179,7 @@ public class FileController {
         return false;
     }
 
+    @Operation(summary = "Tải xuống từ minio")
     @GetMapping("/minio/{storedName:.+}")
     public ResponseEntity<Resource> downloadFromMinio(
             @PathVariable String storedName,

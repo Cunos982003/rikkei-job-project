@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/admin/users")
 @RequiredArgsConstructor
@@ -63,6 +64,7 @@ public class AdminSkillAdjustmentController {
             String reason
     ) {}
 
+    @Operation(summary = "Cập nhật adjust kỹ năng điểm số")
     @PutMapping("/{id}/skills/{skillId}/score")
     @Transactional
     public ResponseEntity<ApiResponse<ScoreAdjustmentDto>> adjustSkillScore(
@@ -138,6 +140,7 @@ public class AdminSkillAdjustmentController {
         ));
     }
 
+    @Operation(summary = "Xóa kỹ năng điểm số điều chỉnh điểm")
     @DeleteMapping("/{id}/skills/{skillId}/score")
     @Transactional
     public ResponseEntity<ApiResponse<ScoreAdjustmentDto>> removeSkillScoreAdjustment(
@@ -226,6 +229,7 @@ public class AdminSkillAdjustmentController {
         }
     }
 
+    @Operation(summary = "Lấy điều chỉnh điểm")
     @GetMapping("/{id}/skills/adjustments")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<List<ScoreAdjustmentDto>>> getAdjustments(

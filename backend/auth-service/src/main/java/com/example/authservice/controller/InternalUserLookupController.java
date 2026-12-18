@@ -31,6 +31,7 @@ import com.example.authservice.repository.UserRepository;
 import com.example.authservice.security.JwtTokenProvider;
 import com.example.authservice.service.UserAccountAdminService;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/auth/internal")
 @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
@@ -54,6 +55,7 @@ public class InternalUserLookupController {
         this.userAccountAdminService = userAccountAdminService;
     }
 
+    @Operation(summary = "Lấy người dùng thống kê")
     @GetMapping("/users/stats")
     public ResponseEntity<ApiResponse<InternalUserStatsResponse>> getUserStats() {
         Map<String, Long> byRole = new LinkedHashMap<>();
@@ -100,6 +102,7 @@ public class InternalUserLookupController {
                 recentLocked)));
     }
 
+    @Operation(summary = "Lấy người dùng theo ID")
     @GetMapping("/users/{userId:[0-9a-fA-F-]{36}}")
     public ResponseEntity<ApiResponse<InternalUserSummary>> getUserById(@PathVariable UUID userId) {
         User user = userRepository.findById(userId)
@@ -112,6 +115,7 @@ public class InternalUserLookupController {
                 user.getLmsUserId())));
     }
 
+    @Operation(summary = "Lấy người dùng theo email")
     @GetMapping("/users/by-email")
     public ResponseEntity<ApiResponse<InternalUserSummary>> getUserByEmail(@RequestParam String email) {
         if (email == null || email.isBlank()) {
@@ -127,6 +131,7 @@ public class InternalUserLookupController {
                 user.getLmsUserId())));
     }
 
+    @Operation(summary = "Lấy danh sách Mentor")
     @GetMapping("/users/mentors")
     public ResponseEntity<ApiResponse<List<InternalUserSummary>>> listMentors(
             @RequestParam(required = false) String q) {
@@ -145,18 +150,21 @@ public class InternalUserLookupController {
         return ResponseEntity.ok(ApiResponse.ok("OK", mentors));
     }
 
+    @Operation(summary = "Lấy danh sách đang hoạt động Quản trị viên danh sách ID")
     @GetMapping("/users/admins")
     public ResponseEntity<ApiResponse<List<UUID>>> listActiveAdminIds() {
         List<UUID> adminIds = userRepository.findUserIdsByRoles(Set.of(UserRole.ADMIN));
         return ResponseEntity.ok(ApiResponse.ok("OK", adminIds));
     }
 
+    @Operation(summary = "Lấy danh sách đang hoạt động reviewer danh sách ID")
     @GetMapping("/users/reviewers")
     public ResponseEntity<ApiResponse<List<UUID>>> listActiveReviewerIds() {
         List<UUID> reviewerIds = userRepository.findUserIdsByRoles(Set.of(UserRole.ADMIN, UserRole.STAFF));
         return ResponseEntity.ok(ApiResponse.ok("OK", reviewerIds));
     }
 
+    @Operation(summary = "Lấy người dùng theo LMS ID")
     @GetMapping("/users/by-lms-id")
     public ResponseEntity<ApiResponse<InternalUserSummary>> getUserByLmsId(@RequestParam String lmsUserId) {
         if (lmsUserId == null || lmsUserId.isBlank()) {
@@ -192,6 +200,7 @@ public class InternalUserLookupController {
             String accessToken
     ) {}
 
+    @Operation(summary = "Cấp Mentor phiên")
     @PostMapping("/users/mentor-session")
     public ResponseEntity<ApiResponse<MentorSessionResponse>> issueMentorSession(
             @RequestBody MentorSessionRequest request) {
@@ -265,6 +274,7 @@ public class InternalUserLookupController {
             Instant lockedUntil) {
     }
 
+    @Operation(summary = "Lấy người dùng counts theo vai trò")
     @GetMapping("/user-counts-by-roles")
     public ResponseEntity<ApiResponse<UserCountResponse>> getUserCountsByRoles(
             @RequestParam(value = "roles", required = false, defaultValue = "") String rolesParam) {
@@ -284,6 +294,7 @@ public class InternalUserLookupController {
         return ResponseEntity.ok(ApiResponse.ok("OK", new UserCountResponse(total, byRole)));
     }
 
+    @Operation(summary = "Lấy người dùng danh sách ID theo vai trò")
     @GetMapping("/user-ids-by-roles")
     public ResponseEntity<ApiResponse<List<String>>> getUserIdsByRoles(
             @RequestParam(value = "roles", required = false, defaultValue = "") String rolesParam) {
@@ -293,6 +304,7 @@ public class InternalUserLookupController {
         return ResponseEntity.ok(ApiResponse.ok("OK", userIdStrings));
     }
 
+    @Operation(summary = "Khóa người dùng nội bộ")
     @PostMapping("/users/{id}/lock")
     public ResponseEntity<ApiResponse<Map<String, Object>>> lockUserInternal(
             @PathVariable UUID id,
@@ -323,6 +335,7 @@ public class InternalUserLookupController {
         return ResponseEntity.ok(ApiResponse.ok("Đã khóa tài khoản vi phạm", Map.of("userId", id.toString(), "status", UserStatus.LOCKED.name())));
     }
 
+    @Operation(summary = "Lấy đang hoạt động người dùng theo vai trò")
     @GetMapping("/active-users-by-roles")
     public ResponseEntity<ApiResponse<List<ActiveUserRecipient>>> getActiveUsersByRoles(
             @RequestParam(value = "roles", required = false, defaultValue = "") String rolesParam) {

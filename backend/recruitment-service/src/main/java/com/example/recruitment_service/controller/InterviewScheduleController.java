@@ -42,6 +42,7 @@ import com.example.recruitment_service.service.InterviewScheduleService;
 
 import jakarta.validation.Valid;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @Validated
 @RequestMapping("/api/v1")
@@ -61,6 +62,7 @@ public class InterviewScheduleController {
         this(interviewScheduleService, null);
     }
 
+    @Operation(summary = "Tạo mới / gửi propose khung giờ phỏng vấn")
     @PostMapping("/rounds/{roundId}/slots")
     public ResponseEntity<ApiResponse<List<InterviewSlotResponse>>> proposeSlots(
             @PathVariable UUID roundId,
@@ -74,6 +76,7 @@ public class InterviewScheduleController {
         return ResponseEntity.status(201).body(ApiResponse.created("Đề xuất khung giờ phỏng vấn thành công", created));
     }
 
+    @Operation(summary = "Lấy danh sách vòng phỏng vấn khung giờ phỏng vấn")
     @GetMapping("/rounds/{roundId}/slots")
     public ResponseEntity<ApiResponse<List<InterviewSlotResponse>>> listRoundSlots(
             @PathVariable UUID roundId,
@@ -85,6 +88,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách khung giờ phỏng vấn thành công", slots));
     }
 
+    @Operation(summary = "Đổi lịch phỏng vấn lịch phỏng vấn")
     @PostMapping("/rounds/{roundId}/reschedule")
     public ResponseEntity<ApiResponse<RescheduleResponse>> reschedule(
             @PathVariable UUID roundId,
@@ -98,6 +102,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Đổi lịch phỏng vấn thành công", response));
     }
 
+    @Operation(summary = "Lấy danh sách phỏng vấn của tôi")
     @GetMapping("/me/interviews")
     public ResponseEntity<ApiResponse<List<CandidateInterviewResponse>>> listMyInterviews(
             @AuthenticationPrincipal UserPrincipal candidate) {
@@ -105,6 +110,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách lịch phỏng vấn thành công", interviews));
     }
 
+    @Operation(summary = "Chọn khung giờ phỏng vấn")
     @PostMapping("/me/interviews/{roundId}/pick")
     public ResponseEntity<ApiResponse<InterviewScheduleResponse>> pickSlot(
             @PathVariable UUID roundId,
@@ -118,6 +124,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Xác nhận lịch phỏng vấn thành công", schedule));
     }
 
+    @Operation(summary = "Lấy danh sách doanh nghiệp phỏng vấn")
     @GetMapping("/companies/me/interviews")
     public ResponseEntity<ApiResponse<List<CompanyInterviewResponse>>> listCompanyInterviews(
             @AuthenticationPrincipal UserPrincipal actor,
@@ -127,6 +134,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Lấy lịch phỏng vấn doanh nghiệp thành công", schedules));
     }
 
+    @Operation(summary = "Lấy danh sách doanh nghiệp phỏng vấn lời mời ứng tuyển")
     @GetMapping("/companies/me/interview-invitations")
     public ResponseEntity<ApiResponse<List<CompanyInterviewInvitationResponse>>> listCompanyInterviewInvitations(
             @AuthenticationPrincipal UserPrincipal actor,
@@ -138,6 +146,7 @@ public class InterviewScheduleController {
                 ApiResponse.success("Lấy danh sách lời mời phỏng vấn đã gửi thành công", invitations));
     }
 
+    @Operation(summary = "Lấy phòng phỏng vấn truy cập")
     @GetMapping("/interviews/{scheduleId}/room-access")
     public ResponseEntity<ApiResponse<InterviewRoomAccessResponse>> getRoomAccess(
             @PathVariable UUID scheduleId,
@@ -146,6 +155,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Lấy thông tin phòng phỏng vấn thành công", access));
     }
 
+    @Operation(summary = "Hoàn tất phỏng vấn")
     @PostMapping("/interviews/{scheduleId}/complete")
     public ResponseEntity<ApiResponse<InterviewScheduleResponse>> completeInterview(
             @PathVariable UUID scheduleId,
@@ -154,6 +164,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Kết thúc buổi phỏng vấn thành công", schedule));
     }
 
+    @Operation(summary = "Lấy danh sách doanh nghiệp phỏng vấn lịch sử")
     @GetMapping("/companies/me/interview-history")
     public ResponseEntity<ApiResponse<List<CompanyInterviewResponse>>> listCompanyInterviewHistory(
             @AuthenticationPrincipal UserPrincipal actor,
@@ -164,6 +175,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Lấy lịch sử phỏng vấn thành công", history));
     }
 
+    @Operation(summary = "Lấy danh sách bản ghi hình")
     @GetMapping("/interviews/{scheduleId}/recordings")
     public ResponseEntity<ApiResponse<List<InterviewRecordingVersionResponse>>> listRecordings(
             @PathVariable UUID scheduleId,
@@ -172,6 +184,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách video ghi hình thành công", versions));
     }
 
+    @Operation(summary = "Cấp bản ghi hình stream token")
     @GetMapping("/interviews/{scheduleId}/recordings/stream-token")
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> issueRecordingStreamToken(
             @PathVariable UUID scheduleId,
@@ -180,6 +193,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Cấp token phát video thành công", tokenInfo));
     }
 
+    @Operation(summary = "Lấy bản ghi hình trạng thái")
     @GetMapping("/interviews/{scheduleId}/recordings/status")
     public ResponseEntity<ApiResponse<InterviewRecordingResponse>> getRecordingStatus(
             @PathVariable UUID scheduleId,
@@ -188,6 +202,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Lấy trạng thái ghi hình thành công", response));
     }
 
+    @Operation(summary = "Tải lên bản ghi hình đoạn ghi hình")
     @PostMapping(value = "/interviews/{scheduleId}/recordings/segments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<InterviewRecordingResponse>> uploadRecordingSegment(
             @PathVariable UUID scheduleId,
@@ -199,6 +214,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Tải lên đoạn ghi hình thành công", response));
     }
 
+    @Operation(summary = "Hoàn tất bản ghi hình")
     @PostMapping("/interviews/{scheduleId}/recordings/finalize")
     public ResponseEntity<ApiResponse<InterviewRecordingResponse>> finalizeRecording(
             @PathVariable UUID scheduleId,
@@ -209,6 +225,7 @@ public class InterviewScheduleController {
         return ResponseEntity.ok(ApiResponse.success("Tổng hợp video phỏng vấn thành công", response));
     }
 
+    @Operation(summary = "Phát trực tiếp bản ghi hình")
     @GetMapping("/interviews/{scheduleId}/recording")
     public ResponseEntity<?> streamRecording(
             @PathVariable UUID scheduleId,
@@ -220,6 +237,7 @@ public class InterviewScheduleController {
         return interviewRecordingService.streamRecording(scheduleId, actor, streamToken, recordingId, headers, download);
     }
 
+    @Operation(summary = "Xác nhận attendance")
     @PostMapping("/interviews/confirmation")
     public ResponseEntity<ApiResponse<InterviewConfirmationResponse>> confirmAttendance(
             @RequestBody ConfirmAttendanceRequest request) {

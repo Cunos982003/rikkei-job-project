@@ -39,6 +39,7 @@ import com.example.recruitment_service.service.RecruitmentService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @Validated
 @RequestMapping("/api/v1")
@@ -49,6 +50,7 @@ public class RecruitmentController {
         this.recruitmentService = recruitmentService;
     }
 
+    @Operation(summary = "Ứng tuyển đơn ứng tuyển")
     @PostMapping({"/jobs/{id}/recruit", "/jobs/{id}/apply"})
     public ResponseEntity<ApiResponse<RecruitmentSummary>> recruit(
             @PathVariable UUID id,
@@ -62,6 +64,7 @@ public class RecruitmentController {
         return ResponseEntity.status(201).body(ApiResponse.created("Nộp đơn ứng tuyển thành công", summary));
     }
 
+    @Operation(summary = "Lấy danh sách đơn ứng tuyển")
     @GetMapping("/me/recruitments")
     public ResponseEntity<ApiResponse<List<RecruitmentSummary>>> list(
             @AuthenticationPrincipal UserPrincipal candidate,
@@ -70,6 +73,7 @@ public class RecruitmentController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đơn ứng tuyển thành công", result));
     }
 
+    @Operation(summary = "Lấy đơn ứng tuyển")
     @GetMapping("/me/recruitments/{id}")
     public ResponseEntity<ApiResponse<RecruitmentDetails>> get(
             @PathVariable UUID id,
@@ -78,6 +82,7 @@ public class RecruitmentController {
         return ResponseEntity.ok(ApiResponse.success("Lấy chi tiết đơn ứng tuyển thành công", details));
     }
 
+    @Operation(summary = "Lấy cho duyệt")
     @GetMapping({"/recruitments/{id}", "/applications/{id}"})
     public ResponseEntity<ApiResponse<RecruitmentReviewDetails>> getForReview(
             @PathVariable UUID id,
@@ -89,6 +94,7 @@ public class RecruitmentController {
         return ResponseEntity.ok(ApiResponse.success("Lấy chi tiết đánh giá ứng viên thành công", details));
     }
 
+    @Operation(summary = "Chuyển trạng thái đơn ứng tuyển")
     @PostMapping({"/recruitments/{id}/transition", "/applications/{id}/transition"})
     public ResponseEntity<ApiResponse<RecruitmentSummary>> transition(
             @PathVariable UUID id,
@@ -101,6 +107,7 @@ public class RecruitmentController {
         return ResponseEntity.ok(ApiResponse.success("Chuyển trạng thái tuyển dụng thành công", summary));
     }
 
+    @Operation(summary = "Tạo mới vòng phỏng vấn")
     @PostMapping({"/recruitments/{id}/rounds", "/applications/{id}/rounds"})
     public ResponseEntity<ApiResponse<InterviewRoundSummary>> createRound(
             @PathVariable UUID id,
@@ -114,6 +121,7 @@ public class RecruitmentController {
         return ResponseEntity.status(201).body(ApiResponse.created("Tạo vòng phỏng vấn thành công", round));
     }
 
+    @Operation(summary = "Cập nhật vòng phỏng vấn")
     @PutMapping({"/recruitments/{id}/rounds/{roundId}", "/applications/{id}/rounds/{roundId}"})
     public ResponseEntity<ApiResponse<InterviewRoundSummary>> updateRound(
             @PathVariable UUID id,
@@ -128,6 +136,7 @@ public class RecruitmentController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật vòng phỏng vấn thành công", round));
     }
 
+    @Operation(summary = "Xóa vòng phỏng vấn")
     @DeleteMapping({"/recruitments/{id}/rounds/{roundId}", "/applications/{id}/rounds/{roundId}"})
     public ResponseEntity<ApiResponse<Void>> deleteRound(
             @PathVariable UUID id,
@@ -140,6 +149,7 @@ public class RecruitmentController {
         return ResponseEntity.ok(ApiResponse.success("Xóa vòng phỏng vấn thành công", null));
     }
 
+    @Operation(summary = "Lấy danh sách cho Cán bộ")
     @GetMapping({"/staff/recruitments", "/staff/applications"})
     public ResponseEntity<ApiResponse<PageResult<RecruitmentStaffSummary>>> listForStaff(
             @RequestParam(required = false) UUID companyId,
@@ -150,6 +160,7 @@ public class RecruitmentController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đơn ứng tuyển cho cán bộ thành công", PageResult.from(result)));
     }
 
+    @Operation(summary = "Rút đơn ứng tuyển")
     @PostMapping("/me/recruitments/{id}/withdraw")
     public ResponseEntity<ApiResponse<RecruitmentSummary>> withdraw(
             @PathVariable UUID id,
@@ -159,6 +170,7 @@ public class RecruitmentController {
         return ResponseEntity.ok(ApiResponse.success("Rút đơn ứng tuyển thành công", summary));
     }
 
+    @Operation(summary = "Lấy CV bản chụp CV")
     @GetMapping("/recruitments/{id}/cv-snapshot")
     public ResponseEntity<byte[]> getCvSnapshot(
             @PathVariable UUID id,

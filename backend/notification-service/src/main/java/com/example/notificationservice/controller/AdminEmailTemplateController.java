@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping({"/api/v1/admin/email-templates", "/admin/email-templates"})
@@ -27,12 +28,14 @@ public class AdminEmailTemplateController {
 
     private final EmailTemplateService templateService;
 
+    @Operation(summary = "Lấy tất cả mẫu")
     @GetMapping
     public ResponseEntity<ApiResponse<List<EmailTemplateDto>>> getAllTemplates() {
         List<EmailTemplateDto> templates = templateService.getAllTemplates();
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách template thành công", templates));
     }
 
+    @Operation(summary = "Lấy mẫu")
     @GetMapping("/{code}")
     public ResponseEntity<ApiResponse<EmailTemplateDto>> getTemplate(@PathVariable String code) {
         return templateService.getTemplate(code)
@@ -41,6 +44,7 @@ public class AdminEmailTemplateController {
                         .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Template không tồn tại: " + code)));
     }
 
+    @Operation(summary = "Cập nhật mẫu")
     @PutMapping("/{code}")
     public ResponseEntity<ApiResponse<EmailTemplateDto>> updateTemplate(
             @PathVariable String code,
@@ -51,6 +55,7 @@ public class AdminEmailTemplateController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật template thành công", updated));
     }
 
+    @Operation(summary = "Xem trước mẫu")
     @PostMapping("/{code}/preview")
     public ResponseEntity<ApiResponse<PreviewEmailTemplateResponse>> previewTemplate(
             @PathVariable String code,
@@ -59,6 +64,7 @@ public class AdminEmailTemplateController {
         return ResponseEntity.ok(ApiResponse.success("Xem trước template thành công", preview));
     }
 
+    @Operation(summary = "Đặt lại mẫu")
     @PostMapping("/{code}/reset")
     public ResponseEntity<ApiResponse<EmailTemplateDto>> resetTemplate(
             @PathVariable String code,

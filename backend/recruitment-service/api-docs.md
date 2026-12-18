@@ -18,118 +18,118 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/jobs/{id}/board` | JWT: ADMIN, HR, STAFF | — | Get Board |
+| `GET` | `/api/v1/jobs/{id}/board` | JWT: ADMIN, HR, STAFF | — | Lấy bảng Kanban tuyển dụng |
 
 ### 2. `EvaluationLinkController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/integrations/pm/evaluation-links` | JWT Bearer | JSON body | Create Evaluation Link |
-| `GET` | `/evaluate/{token}` | JWT Bearer | — | Resolve Evaluation Link |
+| `POST` | `/integrations/pm/evaluation-links` | JWT Bearer | JSON body | Tạo mới phiếu đánh giá liên kết |
+| `GET` | `/evaluate/{token}` | JWT Bearer | — | Xử lý phiếu đánh giá liên kết |
 
 ### 3. `HrApplicationSummaryController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/hr/applications/summary` | JWT: HR | — | Has Role |
+| `GET` | `/api/v1/hr/applications/summary` | JWT: HR | — | Lấy thông tin has vai trò |
 
 ### 4. `HrJobApplicantsController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/hr/jobs/{jobId}/applicants` | JWT: ADMIN, HR, STAFF | query: `keyword`, `workPhase`, `status`, `page`, `size` | Has Any Role |
+| `GET` | `/api/v1/hr/jobs/{jobId}/applicants` | JWT: ADMIN, HR, STAFF | query: `keyword`, `workPhase`, `status`, `page`, `size` | Lấy thông tin has any vai trò |
 
 ### 5. `InternalIocEnrollmentController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/recruitments/internal/ioc-enroll` | `X-Internal-Service-Token` (Internal) | JSON body | Bulk Enroll Ioc |
-| `POST` | `/api/v1/recruitments/internal/ioc-unenroll` | `X-Internal-Service-Token` (Internal) | JSON body | Unenroll Ioc |
-| `GET` | `/api/v1/recruitments/internal/candidates/{userId}/placements` | `X-Internal-Service-Token` (Internal) | — | Get Candidate Placements |
-| `GET` | `/api/v1/recruitments/internal/ioc-batches` | `X-Internal-Service-Token` (Internal) | query: `includeClosed` | Get Ioc Batches |
-| `GET` | `/api/v1/recruitments/internal/candidates/{userId}/active-internship` | `X-Internal-Service-Token` (Internal) | — | Get Candidate Active Internship |
-| `POST` | `/api/v1/recruitments/internal/candidates/active-internships/check` | `X-Internal-Service-Token` (Internal) | JSON body | Check Candidates Active Internships |
+| `POST` | `/api/v1/recruitments/internal/ioc-enroll` | `X-Internal-Service-Token` (Internal) | JSON body | Xử lý hàng loạt enroll IOC (nội bộ) |
+| `POST` | `/api/v1/recruitments/internal/ioc-unenroll` | `X-Internal-Service-Token` (Internal) | JSON body | Hủy ghi danh IOC (nội bộ) |
+| `GET` | `/api/v1/recruitments/internal/candidates/{userId}/placements` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên phân công thực tập IOC (nội bộ) |
+| `GET` | `/api/v1/recruitments/internal/ioc-batches` | `X-Internal-Service-Token` (Internal) | query: `includeClosed` | Lấy IOC đợt thực tập IOC (nội bộ) |
+| `GET` | `/api/v1/recruitments/internal/candidates/{userId}/active-internship` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên đang hoạt động thực tập IOC (nội bộ) |
+| `POST` | `/api/v1/recruitments/internal/candidates/active-internships/check` | `X-Internal-Service-Token` (Internal) | JSON body | Kiểm tra ứng viên đang hoạt động thực tập IOC (nội bộ) |
 
 ### 6. `InternalMentorRoundController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/recruitment/internal/mentor-rounds` | `X-Internal-Service-Token` (Internal) | query: `email` | Get Mentor Interview Rounds |
+| `GET` | `/api/v1/recruitment/internal/mentor-rounds` | `X-Internal-Service-Token` (Internal) | query: `email` | Lấy Mentor phỏng vấn vòng phỏng vấn (nội bộ) |
 
 ### 7. `InternalRecruitmentController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/recruitment/applications/check` | `X-Internal-Service-Token` (Internal) | query: `companyId`, `userId` | Has Active Application |
+| `GET` | `/api/v1/recruitment/applications/check` | `X-Internal-Service-Token` (Internal) | query: `companyId`, `userId` | Lấy thông tin has đang hoạt động đơn ứng tuyển |
 
 ### 8. `InternshipPlacementController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/staff/internship-batches` | JWT: ADMIN, STAFF | — | Has Any Role |
-| `POST` | `/api/v1/staff/internship-batches` | JWT: ADMIN, STAFF | JSON body | Has Any Role |
-| `PUT` | `/api/v1/staff/internship-batches/{id}` | JWT: ADMIN, STAFF | JSON body | Has Any Role |
-| `PATCH` | `/api/v1/staff/internship-batches/{id}/status` | JWT: ADMIN, STAFF | JSON body | Has Any Role |
-| `GET` | `/api/v1/staff/internship-demands` | JWT: ADMIN, STAFF | — | Has Any Role |
-| `GET` | `/api/v1/staff/internship-placements/history` | JWT: ADMIN, STAFF | — | Has Any Role |
-| `POST` | `/api/v1/staff/internship-placements` | JWT: ADMIN, STAFF | JSON body | Has Any Role |
-| `POST` | `/api/v1/staff/internship-placements/{id}/cancel` | JWT: ADMIN, STAFF | — | Has Any Role |
-| `POST` | `/api/v1/staff/internship-placements/{id}/complete` | JWT: ADMIN, STAFF | — | Has Any Role |
-| `GET` | `/api/v1/companies/me/interns` | JWT: ADMIN, STAFF | — | Has Role |
-| `GET` | `/api/v1/companies/me/interns/{userId}` | JWT: HR | — | Has Role |
-| `GET` | `/api/v1/me/active-internship` | JWT: HR | — | Has Role |
-| `POST` | `/api/v1/recruitments/candidates/active-internships/check` | JWT: ADMIN, HR, MENTOR, STAFF | JSON body | Has Any Role |
+| `GET` | `/api/v1/staff/internship-batches` | JWT: ADMIN, STAFF | — | Lấy thông tin has any vai trò |
+| `POST` | `/api/v1/staff/internship-batches` | JWT: ADMIN, STAFF | JSON body | Tạo mới / gửi has any vai trò |
+| `PUT` | `/api/v1/staff/internship-batches/{id}` | JWT: ADMIN, STAFF | JSON body | Cập nhật has any vai trò |
+| `PATCH` | `/api/v1/staff/internship-batches/{id}/status` | JWT: ADMIN, STAFF | JSON body | Cập nhật has any vai trò |
+| `GET` | `/api/v1/staff/internship-demands` | JWT: ADMIN, STAFF | — | Lấy thông tin has any vai trò |
+| `GET` | `/api/v1/staff/internship-placements/history` | JWT: ADMIN, STAFF | — | Lấy thông tin has any vai trò |
+| `POST` | `/api/v1/staff/internship-placements` | JWT: ADMIN, STAFF | JSON body | Lấy thông tin has any vai trò |
+| `POST` | `/api/v1/staff/internship-placements/{id}/cancel` | JWT: ADMIN, STAFF | — | Tạo mới / gửi has any vai trò |
+| `POST` | `/api/v1/staff/internship-placements/{id}/complete` | JWT: ADMIN, STAFF | — | Tạo mới / gửi has any vai trò |
+| `GET` | `/api/v1/companies/me/interns` | JWT: HR | — | Lấy thông tin has vai trò |
+| `GET` | `/api/v1/companies/me/interns/{userId}` | JWT: HR | — | Lấy thông tin has vai trò |
+| `GET` | `/api/v1/me/active-internship` | JWT: CANDIDATE | — | Lấy thông tin has vai trò |
+| `POST` | `/api/v1/recruitments/candidates/active-internships/check` | JWT: ADMIN, HR, MENTOR, STAFF | JSON body | Tạo mới / gửi has any vai trò |
 
 ### 9. `InterviewScheduleController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/rounds/{roundId}/slots` | JWT Bearer | JSON body | Propose Slots |
-| `GET` | `/api/v1/rounds/{roundId}/slots` | JWT Bearer | — | List Round Slots |
-| `POST` | `/api/v1/rounds/{roundId}/reschedule` | JWT Bearer | JSON body | Reschedule |
-| `GET` | `/api/v1/me/interviews` | JWT Bearer | — | List My Interviews |
-| `POST` | `/api/v1/me/interviews/{roundId}/pick` | JWT Bearer | JSON body | Pick Slot |
-| `GET` | `/api/v1/companies/me/interviews` | JWT Bearer | — | List Company Interviews |
-| `GET` | `/api/v1/companies/me/interview-invitations` | JWT Bearer | query: `status`, `q` | List Company Interview Invitations |
-| `GET` | `/api/v1/interviews/{scheduleId}/room-access` | JWT Bearer | — | Get Room Access |
-| `POST` | `/api/v1/interviews/{scheduleId}/complete` | JWT Bearer | — | Complete Interview |
-| `GET` | `/api/v1/companies/me/interview-history` | JWT Bearer | query: `result`, `q` | List Company Interview History |
-| `GET` | `/api/v1/interviews/{scheduleId}/recordings` | JWT Bearer | — | List Recordings |
-| `GET` | `/api/v1/interviews/{scheduleId}/recordings/stream-token` | JWT Bearer | — | Issue Recording Stream Token |
-| `GET` | `/api/v1/interviews/{scheduleId}/recordings/status` | JWT Bearer | — | Get Recording Status |
-| `POST` | `/api/v1/interviews/{scheduleId}/recordings/segments` | JWT Bearer | multipart/form-data; query: `segmentIndex`, `file` | Upload Recording Segment |
-| `POST` | `/api/v1/interviews/{scheduleId}/recordings/finalize` | JWT Bearer | query: `durationSeconds` | Finalize Recording |
-| `GET` | `/api/v1/interviews/{scheduleId}/recording` | JWT Bearer | query: `download`, `streamToken`, `recordingId` | Stream Recording |
-| `POST` | `/api/v1/interviews/confirmation` | JWT Bearer | JSON body | Confirm Attendance |
+| `POST` | `/api/v1/rounds/{roundId}/slots` | JWT Bearer | JSON body | Tạo mới / gửi propose khung giờ phỏng vấn |
+| `GET` | `/api/v1/rounds/{roundId}/slots` | JWT Bearer | — | Lấy danh sách vòng phỏng vấn khung giờ phỏng vấn |
+| `POST` | `/api/v1/rounds/{roundId}/reschedule` | JWT Bearer | JSON body | Đổi lịch phỏng vấn lịch phỏng vấn |
+| `GET` | `/api/v1/me/interviews` | JWT Bearer | — | Lấy danh sách phỏng vấn của tôi |
+| `POST` | `/api/v1/me/interviews/{roundId}/pick` | JWT Bearer | JSON body | Chọn khung giờ phỏng vấn |
+| `GET` | `/api/v1/companies/me/interviews` | JWT Bearer | — | Lấy danh sách doanh nghiệp phỏng vấn |
+| `GET` | `/api/v1/companies/me/interview-invitations` | JWT Bearer | query: `status`, `q` | Lấy danh sách doanh nghiệp phỏng vấn lời mời ứng tuyển |
+| `GET` | `/api/v1/interviews/{scheduleId}/room-access` | JWT Bearer | — | Lấy phòng phỏng vấn truy cập |
+| `POST` | `/api/v1/interviews/{scheduleId}/complete` | JWT Bearer | — | Hoàn tất phỏng vấn |
+| `GET` | `/api/v1/companies/me/interview-history` | JWT Bearer | query: `result`, `q` | Lấy danh sách doanh nghiệp phỏng vấn lịch sử |
+| `GET` | `/api/v1/interviews/{scheduleId}/recordings` | JWT Bearer | — | Lấy danh sách bản ghi hình |
+| `GET` | `/api/v1/interviews/{scheduleId}/recordings/stream-token` | JWT Bearer | — | Cấp bản ghi hình stream token |
+| `GET` | `/api/v1/interviews/{scheduleId}/recordings/status` | JWT Bearer | — | Lấy bản ghi hình trạng thái |
+| `POST` | `/api/v1/interviews/{scheduleId}/recordings/segments` | JWT Bearer | multipart/form-data; query: `segmentIndex`, `file` | Tải lên bản ghi hình đoạn ghi hình |
+| `POST` | `/api/v1/interviews/{scheduleId}/recordings/finalize` | JWT Bearer | query: `durationSeconds` | Hoàn tất bản ghi hình |
+| `GET` | `/api/v1/interviews/{scheduleId}/recording` | JWT Bearer | query: `download`, `streamToken`, `recordingId` | Phát trực tiếp bản ghi hình |
+| `POST` | `/api/v1/interviews/confirmation` | JWT Bearer | JSON body | Xác nhận attendance |
 
 ### 10. `OfferController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1` | JWT Bearer | JSON body | Send Offer |
-| `POST` | `/api/v1` | JWT Bearer | — | Confirm Onboard |
-| `GET` | `/api/v1/hr/applications` / `/api/v1/applications` | JWT: HR (hoặc STAFF/ADMIN) | query: `jobId`, `status` | List For Hr |
-| `GET` | `/api/v1/me/offers` | JWT Bearer | — | List My Offers |
-| `GET` | `/api/v1/me/offers/{id}` | JWT Bearer | — | Get My Offer |
-| `POST` | `/api/v1/me/offers/{id}/accept` | JWT Bearer | — | Accept Offer |
-| `POST` | `/api/v1/me/offers/{id}/decline` | JWT Bearer | JSON body | Decline Offer |
-| `GET` | `/api/v1/me/employment-records` | JWT Bearer | — | List My Employment Records |
+| `POST` | `/api/v1` | JWT Bearer | JSON body | Gửi thư mời nhận việc (Offer) |
+| `POST` | `/api/v1` | JWT Bearer | — | Xác nhận onboard |
+| `GET` | `/api/v1/hr/applications` / `/api/v1/applications` | JWT: HR (hoặc STAFF/ADMIN) | query: `jobId`, `status` | Lấy danh sách cho HR |
+| `GET` | `/api/v1/me/offers` | JWT Bearer | — | Lấy danh sách thư mời nhận việc (Offer) của tôi |
+| `GET` | `/api/v1/me/offers/{id}` | JWT Bearer | — | Lấy thư mời nhận việc (Offer) của tôi |
+| `POST` | `/api/v1/me/offers/{id}/accept` | JWT Bearer | — | Chấp nhận thư mời nhận việc (Offer) |
+| `POST` | `/api/v1/me/offers/{id}/decline` | JWT Bearer | JSON body | Từ chối thư mời nhận việc (Offer) |
+| `GET` | `/api/v1/me/employment-records` | JWT Bearer | — | Lấy danh sách nhận việc bản ghi của tôi |
 
 ### 11. `RecruitmentController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1` | JWT Bearer | JSON body | Recruit |
-| `GET` | `/api/v1/me/recruitments` | JWT Bearer | query: `status` | List |
-| `GET` | `/api/v1/me/recruitments/{id}` | JWT Bearer | — | Get |
-| `GET` | `/api/v1` | JWT Bearer | — | Get For Review |
-| `POST` | `/api/v1` | JWT Bearer | JSON body | Transition |
-| `POST` | `/api/v1` | JWT Bearer | JSON body | Create Round |
-| `PUT` | `/api/v1` | JWT Bearer | JSON body | Update Round |
-| `DELETE` | `/api/v1` | JWT Bearer | — | Delete Round |
-| `GET` | `/api/v1/staff/recruitments` / `/api/v1/staff/applications` | JWT: STAFF, ADMIN | query: `companyId`, `jobId`, `status` | List For Staff |
-| `POST` | `/api/v1/me/recruitments/{id}/withdraw` | JWT Bearer | JSON body | Withdraw |
-| `GET` | `/api/v1/recruitments/{id}/cv-snapshot` | JWT Bearer | — | Get Cv Snapshot |
+| `POST` | `/api/v1` | JWT Bearer | JSON body | Ứng tuyển đơn ứng tuyển |
+| `GET` | `/api/v1/me/recruitments` | JWT Bearer | query: `status` | Lấy danh sách đơn ứng tuyển |
+| `GET` | `/api/v1/me/recruitments/{id}` | JWT Bearer | — | Lấy đơn ứng tuyển |
+| `GET` | `/api/v1` | JWT Bearer | — | Lấy cho duyệt |
+| `POST` | `/api/v1` | JWT Bearer | JSON body | Chuyển trạng thái đơn ứng tuyển |
+| `POST` | `/api/v1` | JWT Bearer | JSON body | Tạo mới vòng phỏng vấn |
+| `PUT` | `/api/v1` | JWT Bearer | JSON body | Cập nhật vòng phỏng vấn |
+| `DELETE` | `/api/v1` | JWT Bearer | — | Xóa vòng phỏng vấn |
+| `GET` | `/api/v1/staff/recruitments` / `/api/v1/staff/applications` | JWT: STAFF, ADMIN | query: `companyId`, `jobId`, `status` | Lấy danh sách cho Cán bộ |
+| `POST` | `/api/v1/me/recruitments/{id}/withdraw` | JWT Bearer | JSON body | Rút đơn ứng tuyển |
+| `GET` | `/api/v1/recruitments/{id}/cv-snapshot` | JWT Bearer | — | Lấy CV bản chụp CV |
 
 ### 12. Recruitment Reports (`RecruitmentReportController`)
 *Báo cáo hiệu quả tuyển dụng & xuất Excel (UT-05)*
@@ -143,9 +143,9 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/admin/dashboard/summary` / `/admin/dashboard/summary` | JWT: ADMIN | — | Get Summary |
-| `GET` | `/api/v1/admin/dashboard/trends` / `/admin/dashboard/trends` | JWT: ADMIN | query: `range` | Get Trends |
-| `GET` | `/api/v1/admin/dashboard/alerts` / `/admin/dashboard/alerts` | JWT: ADMIN | — | Get Alerts |
+| `GET` | `/api/v1/admin/dashboard/summary` / `/admin/dashboard/summary` | JWT: ADMIN | — | Lấy tổng hợp |
+| `GET` | `/api/v1/admin/dashboard/trends` / `/admin/dashboard/trends` | JWT: ADMIN | query: `range` | Lấy tổng hợp |
+| `GET` | `/api/v1/admin/dashboard/alerts` / `/admin/dashboard/alerts` | JWT: ADMIN | — | Lấy trends |
 
 ---
 

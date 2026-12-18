@@ -18,86 +18,86 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `PUT` | `/api/v1/admin/profiles/{userId}` | JWT: ADMIN | JSON body | Update Profile |
+| `PUT` | `/api/v1/admin/profiles/{userId}` | JWT: ADMIN | JSON body | Cập nhật hồ sơ năng lực |
 
 ### 2. `CandidateDirectoryController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/candidate-directory/skills` | JWT Bearer | — | List Skills |
-| `GET` | `/api/v1/candidates` | JWT Bearer | query: `keyword`, `page`, `size` | List Candidates |
-| `GET` | `/api/v1/candidates/{userId}` | JWT Bearer | — | Get Candidate By Id |
+| `GET` | `/api/v1/candidate-directory/skills` | JWT Bearer | — | Lấy danh sách kỹ năng |
+| `GET` | `/api/v1/candidates` | JWT Bearer | query: `keyword`, `page`, `size` | Lấy danh sách ứng viên |
+| `GET` | `/api/v1/candidates/{userId}` | JWT Bearer | — | Lấy ứng viên theo ID |
 
 ### 3. `CertificateController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/profiles/me/certificates` | JWT Bearer | JSON body | Create Certificate |
-| `GET` | `/api/v1/profiles/me/certificates` | JWT Bearer | — | Get Certificates |
-| `GET` | `/api/v1/profiles/me/certificates/{certificateId}` | JWT Bearer | — | Get Certificate |
-| `PUT` | `/api/v1/profiles/me/certificates/{certificateId}` | JWT Bearer | JSON body | Update Certificate |
-| `DELETE` | `/api/v1/profiles/me/certificates/{certificateId}` | JWT Bearer | — | Delete Certificate |
+| `POST` | `/api/v1/profiles/me/certificates` | JWT Bearer | JSON body | Tạo mới chứng chỉ |
+| `GET` | `/api/v1/profiles/me/certificates` | JWT Bearer | — | Lấy chứng chỉ |
+| `GET` | `/api/v1/profiles/me/certificates/{certificateId}` | JWT Bearer | — | Lấy chứng chỉ |
+| `PUT` | `/api/v1/profiles/me/certificates/{certificateId}` | JWT Bearer | JSON body | Cập nhật chứng chỉ |
+| `DELETE` | `/api/v1/profiles/me/certificates/{certificateId}` | JWT Bearer | — | Xóa chứng chỉ |
 
 ### 4. `ContactController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/candidates/{userId}/contact-requests` | JWT Bearer | JSON body | Has Any Role |
-| `GET` | `/api/v1/candidates/{userId}/contact` | JWT Bearer | — | Has Any Role |
-| `GET` | `/api/v1/me/contact-access-logs` | JWT Bearer | — | Get My Access Logs |
-| `GET` | `/api/v1/staff/contact-requests` | JWT: STAFF, ADMIN | — | Get Contact Requests |
-| `POST` | `/api/v1/staff/contact-requests/{id}/approve` | JWT: STAFF, ADMIN | — | Approve Request |
-| `POST` | `/api/v1/staff/contact-requests/{id}/reject` | JWT: STAFF, ADMIN | JSON body | Reject Request |
-| `GET` | `/api/v1/staff/contact-access-logs` | JWT: STAFF, ADMIN | query: `companyId`, `userId`, `from`, `to` | Get Staff Access Logs |
+| `POST` | `/api/v1/candidates/{userId}/contact-requests` | JWT Bearer | JSON body | Tạo mới / gửi has any vai trò |
+| `GET` | `/api/v1/candidates/{userId}/contact` | JWT Bearer | — | Lấy thông tin has any vai trò |
+| `GET` | `/api/v1/me/contact-access-logs` | JWT Bearer | — | Lấy truy cập nhật ký của tôi |
+| `GET` | `/api/v1/staff/contact-requests` | JWT: STAFF, ADMIN | — | Lấy thông tin liên hệ yêu cầu |
+| `POST` | `/api/v1/staff/contact-requests/{id}/approve` | JWT: STAFF, ADMIN | — | Phê duyệt yêu cầu |
+| `POST` | `/api/v1/staff/contact-requests/{id}/reject` | JWT: STAFF, ADMIN | JSON body | Từ chối yêu cầu |
+| `GET` | `/api/v1/staff/contact-access-logs` | JWT: STAFF, ADMIN | query: `companyId`, `userId`, `from`, `to` | Lấy Cán bộ truy cập nhật ký |
 
 ### 5. `EducationController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/profiles/me/educations` | JWT Bearer | JSON body | Create Education |
-| `GET` | `/api/v1/profiles/me/educations` | JWT Bearer | — | Get Educations |
-| `GET` | `/api/v1/profiles/me/educations/{educationId}` | JWT Bearer | — | Get Education |
-| `PUT` | `/api/v1/profiles/me/educations/{educationId}` | JWT Bearer | JSON body | Update Education |
-| `DELETE` | `/api/v1/profiles/me/educations/{educationId}` | JWT Bearer | — | Delete Education |
+| `POST` | `/api/v1/profiles/me/educations` | JWT Bearer | JSON body | Tạo mới học vấn |
+| `GET` | `/api/v1/profiles/me/educations` | JWT Bearer | — | Lấy học vấn |
+| `GET` | `/api/v1/profiles/me/educations/{educationId}` | JWT Bearer | — | Lấy học vấn |
+| `PUT` | `/api/v1/profiles/me/educations/{educationId}` | JWT Bearer | JSON body | Cập nhật học vấn |
+| `DELETE` | `/api/v1/profiles/me/educations/{educationId}` | JWT Bearer | — | Xóa học vấn |
 
 ### 6. `FileController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/files` | JWT Bearer | multipart/form-data; query: `file`, `category` | Upload |
-| `GET` | `/api/v1/files/sign` | JWT Bearer | query: `path` | Sign File Url |
-| `GET` | `/api/v1/files/{storedName}` | JWT Bearer | query: `exp`, `sig` | Download |
-| `GET` | `/api/v1/files/minio/{storedName:.+}` | JWT Bearer | query: `exp`, `sig` | Download From Minio |
+| `POST` | `/api/v1/files` | JWT Bearer | multipart/form-data; query: `file`, `category` | Tải lên tệp |
+| `GET` | `/api/v1/files/sign` | JWT Bearer | query: `path` | Lấy thông tin sign tệp URL |
+| `GET` | `/api/v1/files/{storedName}` | JWT Bearer | query: `exp`, `sig` | Tải xuống tệp |
+| `GET` | `/api/v1/files/minio/{storedName:.+}` | JWT Bearer | query: `exp`, `sig` | Tải xuống từ minio |
 
 ### 7. `InternalAssessmentBridgeController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/profiles/internal/visibility/{userId}` | `X-Internal-Service-Token` (Internal) | — | Check Visibility |
-| `GET` | `/api/v1/profiles/internal/candidates/{userId}` | `X-Internal-Service-Token` (Internal) | — | Get Candidate Summary |
-| `POST` | `/api/v1/profiles/internal/candidates/batch` | `X-Internal-Service-Token` (Internal) | JSON body | Get Candidate Summaries |
-| `GET` | `/api/v1/profiles/internal/candidates/search` | `X-Internal-Service-Token` (Internal) | query: `keyword` | Search Candidates |
-| `GET` | `/api/v1/profiles/internal/internships/user/{userId}/summary` | `X-Internal-Service-Token` (Internal) | — | Get Internship Summary |
-| `GET` | `/api/v1/profiles/internal/internships/mentor` | `X-Internal-Service-Token` (Internal) | query: `email` | Get Mentor Internships |
-| `GET` | `/api/v1/profiles/internal/internships/user/{userId}/tasks` | `X-Internal-Service-Token` (Internal) | query: `mentorEmail`, `batchId` | Get Candidate Internship Tasks |
-| `POST` | `/api/v1/profiles/internal/internships/enroll` | `X-Internal-Service-Token` (Internal) | JSON body | Enroll Private Job Internships |
-| `POST` | `/api/v1/profiles/internal/internships/unenroll` | `X-Internal-Service-Token` (Internal) | JSON body | Unenroll Private Job Internship |
-| `GET` | `/api/v1/profiles/internal/internships/user/{userId}` | `X-Internal-Service-Token` (Internal) | — | Get Candidate Internships |
-| `GET` | `/api/v1/profiles/internal/mentor/assigned-candidates` | `X-Internal-Service-Token` (Internal) | query: `mentorId`, `mentorEmail` | Get Mentor Assigned Candidates |
+| `GET` | `/api/v1/profiles/internal/visibility/{userId}` | `X-Internal-Service-Token` (Internal) | — | Kiểm tra trạng thái công khai (nội bộ) |
+| `GET` | `/api/v1/profiles/internal/candidates/{userId}` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên tổng hợp (nội bộ) |
+| `POST` | `/api/v1/profiles/internal/candidates/batch` | `X-Internal-Service-Token` (Internal) | JSON body | Lấy ứng viên summaries (nội bộ) |
+| `GET` | `/api/v1/profiles/internal/candidates/search` | `X-Internal-Service-Token` (Internal) | query: `keyword` | Tìm kiếm ứng viên (nội bộ) |
+| `GET` | `/api/v1/profiles/internal/internships/user/{userId}/summary` | `X-Internal-Service-Token` (Internal) | — | Lấy thực tập IOC tổng hợp (nội bộ) |
+| `GET` | `/api/v1/profiles/internal/internships/mentor` | `X-Internal-Service-Token` (Internal) | query: `email` | Lấy Mentor thực tập IOC (nội bộ) |
+| `GET` | `/api/v1/profiles/internal/internships/user/{userId}/tasks` | `X-Internal-Service-Token` (Internal) | query: `mentorEmail`, `batchId` | Lấy ứng viên thực tập IOC nhiệm vụ (nội bộ) |
+| `POST` | `/api/v1/profiles/internal/internships/enroll` | `X-Internal-Service-Token` (Internal) | JSON body | Ghi danh nội bộ tin tuyển dụng (JD) thực tập IOC |
+| `POST` | `/api/v1/profiles/internal/internships/unenroll` | `X-Internal-Service-Token` (Internal) | JSON body | Hủy ghi danh nội bộ tin tuyển dụng (JD) thực tập IOC |
+| `GET` | `/api/v1/profiles/internal/internships/user/{userId}` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên thực tập IOC (nội bộ) |
+| `GET` | `/api/v1/profiles/internal/mentor/assigned-candidates` | `X-Internal-Service-Token` (Internal) | query: `mentorId`, `mentorEmail` | Lấy Mentor được phân công ứng viên (nội bộ) |
 
 ### 8. `InternalCandidateCoursesController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/profiles/internal/candidate-courses` | `X-Internal-Service-Token` (Internal) | query: `userIds` | Get Candidate Courses |
-| `POST` | `/api/v1/profiles/internal/candidate-courses` | `X-Internal-Service-Token` (Internal) | JSON body | Post Candidate Courses |
+| `GET` | `/api/v1/profiles/internal/candidate-courses` | `X-Internal-Service-Token` (Internal) | query: `userIds` | Lấy ứng viên khóa học (nội bộ) |
+| `POST` | `/api/v1/profiles/internal/candidate-courses` | `X-Internal-Service-Token` (Internal) | JSON body | Gửi ứng viên khóa học (nội bộ) |
 
 ### 9. `InternalCvDraftController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/profiles/internal/cvs/{cvId}/snapshot` | `X-Internal-Service-Token` (Internal) | query: `userId`, `projectId` | Get Cv Draft Snapshot |
-| `POST` | `/api/v1/profiles/internal/cvs/{cvId}/apply-draft` | `X-Internal-Service-Token` (Internal) | JSON body | Apply Draft To Cv |
+| `GET` | `/api/v1/profiles/internal/cvs/{cvId}/snapshot` | `X-Internal-Service-Token` (Internal) | query: `userId`, `projectId` | Lấy CV bản nháp bản chụp CV (nội bộ) |
+| `POST` | `/api/v1/profiles/internal/cvs/{cvId}/apply-draft` | `X-Internal-Service-Token` (Internal) | JSON body | Ứng tuyển bản nháp tới CV (nội bộ) |
 
 ### 10. Internships (TT-01) (`InternshipController`)
 *API đồng bộ và tra cứu lịch sử thực tập IOC của ứng viên*
@@ -113,71 +113,71 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/profiles/me` | JWT Bearer | — | Get My Profile |
-| `PUT` | `/api/v1/profiles/me` | JWT Bearer | JSON body | Update My Profile |
-| `POST` | `/api/v1/profiles/me/publish` | JWT Bearer | JSON body | Publish |
-| `POST` | `/api/v1/profiles/me/withdraw` | JWT Bearer | — | Withdraw |
-| `DELETE` | `/api/v1/profiles/me/erasure` | JWT Bearer | — | Erase My Profile |
-| `GET` | `/api/v1/profiles/me/review-history` | JWT Bearer | — | Review History |
-| `GET` | `/api/v1/profiles/me/portfolio` | JWT Bearer | — | Get My Portfolio |
-| `GET` | `/api/v1/profiles/{userId}/portfolio` | JWT Bearer | — | Get Public Portfolio |
-| `POST` | `/api/v1/profiles/me/portfolio` | JWT Bearer | JSON body | Create Project |
-| `PUT` | `/api/v1/profiles/me/portfolio/{projectId}` | JWT Bearer | JSON body | Update Project |
-| `DELETE` | `/api/v1/profiles/me/portfolio/{projectId}` | JWT Bearer | — | Delete Project |
-| `PUT` | `/api/v1/profiles/me/portfolio/order` | JWT Bearer | JSON body | Reorder Projects |
-| `POST` | `/api/v1/profiles/me/portfolio/{projectId}/media` | JWT Bearer | multipart/form-data | Upload Media |
-| `DELETE` | `/api/v1/profiles/me/portfolio/{projectId}/media/{mediaId}` | JWT Bearer | — | Delete Media |
-| `PUT` | `/api/v1/profiles/me/portfolio/{projectId}/media/order` | JWT Bearer | JSON body | Reorder Media |
-| `GET` | `/api/v1/profiles/me/cvs` | JWT Bearer | — | Get My CVs |
-| `GET` | `/api/v1/profiles/me/cvs/{cvId}` | JWT Bearer | — | Get My CV |
-| `POST` | `/api/v1/profiles/me/cvs` | JWT Bearer | JSON body | Create CV |
-| `PUT` | `/api/v1/profiles/me/cvs/{cvId}` | JWT Bearer | JSON body | Update CV |
-| `DELETE` | `/api/v1/profiles/me/cvs/{cvId}` | JWT Bearer | — | Delete CV |
-| `GET` | `/api/v1/profiles/me/cvs/{cvId}/sections` | JWT Bearer | — | Get CVSections |
-| `PUT` | `/api/v1/profiles/me/cvs/{cvId}/sections` | JWT Bearer | JSON body | Upsert Section |
-| `DELETE` | `/api/v1/profiles/me/cvs/{cvId}/sections/{sectionType}` | JWT Bearer | — | Delete Section |
-| `PUT` | `/api/v1/profiles/me/cvs/{cvId}/sections/order` | JWT Bearer | JSON body | Reorder Sections |
-| `GET` | `/api/v1/profiles/me/cvs/{cvId}/preview` | JWT Bearer | — | Get CVPreview |
-| `POST` | `/api/v1/profiles/me/cvs/{cvId}/generate-pdf` | JWT Bearer | query: `HttpServletRequest` | Generate PDF |
-| `GET` | `/api/v1/profiles/public/{publicToken}` | JWT Bearer | — | Get Public CV |
-| `GET` | `/api/v1/profiles/public/{publicToken}/preview` | JWT Bearer | — | Get Public CVPreview |
-| `GET` | `/api/v1/profiles/public/{publicToken}/pdf` | JWT Bearer | query: `inline`, `HttpServletRequest` | Download Public Pdf |
-| `GET` | `/api/v1/profiles/me/cvs/{cvId}/pdf` | JWT Bearer | query: `inline`, `HttpServletRequest` | Download Private Pdf |
+| `GET` | `/api/v1/profiles/me` | JWT Bearer | — | Lấy hồ sơ năng lực của tôi |
+| `PUT` | `/api/v1/profiles/me` | JWT Bearer | JSON body | Cập nhật hồ sơ năng lực của tôi |
+| `POST` | `/api/v1/profiles/me/publish` | JWT Bearer | JSON body | Xuất bản hồ sơ năng lực |
+| `POST` | `/api/v1/profiles/me/withdraw` | JWT Bearer | — | Rút hồ sơ năng lực |
+| `DELETE` | `/api/v1/profiles/me/erasure` | JWT Bearer | — | Xóa erase hồ sơ năng lực của tôi |
+| `GET` | `/api/v1/profiles/me/review-history` | JWT Bearer | — | Duyệt lịch sử |
+| `GET` | `/api/v1/profiles/me/portfolio` | JWT Bearer | — | Lấy portfolio của tôi |
+| `GET` | `/api/v1/profiles/{userId}/portfolio` | JWT Bearer | — | Lấy công khai portfolio |
+| `POST` | `/api/v1/profiles/me/portfolio` | JWT Bearer | JSON body | Tạo mới dự án |
+| `PUT` | `/api/v1/profiles/me/portfolio/{projectId}` | JWT Bearer | JSON body | Cập nhật dự án |
+| `DELETE` | `/api/v1/profiles/me/portfolio/{projectId}` | JWT Bearer | — | Xóa dự án |
+| `PUT` | `/api/v1/profiles/me/portfolio/order` | JWT Bearer | JSON body | Cập nhật reorder dự án |
+| `POST` | `/api/v1/profiles/me/portfolio/{projectId}/media` | JWT Bearer | multipart/form-data | Tải lên tệp đa phương tiện |
+| `DELETE` | `/api/v1/profiles/me/portfolio/{projectId}/media/{mediaId}` | JWT Bearer | — | Xóa tệp đa phương tiện |
+| `PUT` | `/api/v1/profiles/me/portfolio/{projectId}/media/order` | JWT Bearer | JSON body | Cập nhật reorder tệp đa phương tiện |
+| `GET` | `/api/v1/profiles/me/cvs` | JWT Bearer | — | Lấy c vs của tôi |
+| `GET` | `/api/v1/profiles/me/cvs/{cvId}` | JWT Bearer | — | Lấy CV của tôi |
+| `POST` | `/api/v1/profiles/me/cvs` | JWT Bearer | JSON body | Tạo mới CV |
+| `PUT` | `/api/v1/profiles/me/cvs/{cvId}` | JWT Bearer | JSON body | Cập nhật CV |
+| `DELETE` | `/api/v1/profiles/me/cvs/{cvId}` | JWT Bearer | — | Xóa CV |
+| `GET` | `/api/v1/profiles/me/cvs/{cvId}/sections` | JWT Bearer | — | Lấy CV các mục CV |
+| `PUT` | `/api/v1/profiles/me/cvs/{cvId}/sections` | JWT Bearer | JSON body | Tạo hoặc cập nhật mục CV |
+| `DELETE` | `/api/v1/profiles/me/cvs/{cvId}/sections/{sectionType}` | JWT Bearer | — | Xóa mục CV |
+| `PUT` | `/api/v1/profiles/me/cvs/{cvId}/sections/order` | JWT Bearer | JSON body | Cập nhật reorder các mục CV |
+| `GET` | `/api/v1/profiles/me/cvs/{cvId}/preview` | JWT Bearer | — | Lấy CV preview |
+| `POST` | `/api/v1/profiles/me/cvs/{cvId}/generate-pdf` | JWT Bearer | query: `HttpServletRequest` | Sinh PDF |
+| `GET` | `/api/v1/profiles/public/{publicToken}` | JWT Bearer | — | Lấy công khai CV |
+| `GET` | `/api/v1/profiles/public/{publicToken}/preview` | JWT Bearer | — | Lấy công khai CV preview |
+| `GET` | `/api/v1/profiles/public/{publicToken}/pdf` | JWT Bearer | query: `inline`, `HttpServletRequest` | Tải xuống công khai PDF |
+| `GET` | `/api/v1/profiles/me/cvs/{cvId}/pdf` | JWT Bearer | query: `inline`, `HttpServletRequest` | Tải xuống nội bộ PDF |
 
 ### 12. `StaffProfileController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/staff/profile-reviews` | JWT: STAFF, ADMIN | query: `status`, `q`, `classCode`, `page`, `size` | List Profile Reviews |
-| `GET` | `/api/v1/staff/profiles/{userId}/preview` | JWT: STAFF, ADMIN | — | Preview Profile |
-| `PUT` | `/api/v1/staff/profiles/{userId}/self-declared` | JWT: STAFF, ADMIN | JSON body | Edit Self Declared |
-| `POST` | `/api/v1/staff/profiles/{userId}/approve` | JWT: STAFF, ADMIN | — | Approve |
-| `POST` | `/api/v1/staff/profiles/{userId}/reject` | JWT: STAFF, ADMIN | JSON body | Reject |
+| `GET` | `/api/v1/staff/profile-reviews` | JWT: STAFF, ADMIN | query: `status`, `q`, `classCode`, `page`, `size` | Lấy danh sách hồ sơ năng lực duyệt |
+| `GET` | `/api/v1/staff/profiles/{userId}/preview` | JWT: STAFF, ADMIN | — | Xem trước hồ sơ năng lực |
+| `PUT` | `/api/v1/staff/profiles/{userId}/self-declared` | JWT: STAFF, ADMIN | JSON body | Chỉnh sửa tự đánh giá declared |
+| `POST` | `/api/v1/staff/profiles/{userId}/approve` | JWT: STAFF, ADMIN | — | Phê duyệt Cán bộ hồ sơ năng lực |
+| `POST` | `/api/v1/staff/profiles/{userId}/reject` | JWT: STAFF, ADMIN | JSON body | Từ chối Cán bộ hồ sơ năng lực |
 
 ### 13. `StaffSyncController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/staff/sync/{userId}` / `/staff/sync/{userId}` | JWT: STAFF, ADMIN | — | Sync Candidate |
-| `POST` | `/api/v1/staff/sync/trigger-nightly` / `/staff/sync/trigger-nightly` | JWT: STAFF, ADMIN | — | Trigger Nightly Sync |
-| `GET` | `/api/v1/staff/sync-runs` / `/staff/sync-runs` | JWT: STAFF, ADMIN | query: `status`, `userId`, `page`, `size` | Get Sync Runs |
-| `GET` | `/api/v1/staff/external-records` / `/staff/external-records` | JWT: STAFF, ADMIN | query: `userId`, `source` | Get External Records |
-| `PUT` | `/api/v1/staff/external-records/{id}/override` / `/staff/external-records/{id}/override` | JWT: STAFF, ADMIN | JSON body | Override Field |
+| `POST` | `/api/v1/staff/sync/{userId}` / `/staff/sync/{userId}` | JWT: STAFF, ADMIN | — | Đồng bộ ứng viên |
+| `POST` | `/api/v1/staff/sync/trigger-nightly` / `/staff/sync/trigger-nightly` | JWT: STAFF, ADMIN | — | Kích hoạt nightly đồng bộ |
+| `GET` | `/api/v1/staff/sync-runs` / `/staff/sync-runs` | JWT: STAFF, ADMIN | query: `status`, `userId`, `page`, `size` | Lấy đồng bộ lượt chạy |
+| `GET` | `/api/v1/staff/external-records` / `/staff/external-records` | JWT: STAFF, ADMIN | query: `userId`, `source` | Lấy nguồn ngoài bản ghi |
+| `PUT` | `/api/v1/staff/external-records/{id}/override` / `/staff/external-records/{id}/override` | JWT: STAFF, ADMIN | JSON body | Cập nhật chỉnh sửa tay field |
 
 ### 14. `InternalCandidateSearchController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/profiles/internal/public-candidates` | `X-Internal-Service-Token` (Internal) | query: `skillCodes`, `page`, `size` | Search |
-| `POST` | `/api/v1/profiles/internal/batch-public-candidates` | `X-Internal-Service-Token` (Internal) | JSON body | Batch By User Ids |
-| `POST` | `/api/v1/profiles/internal/batch-candidate-names` | `X-Internal-Service-Token` (Internal) | JSON body | Batch Candidate Names |
+| `GET` | `/api/v1/profiles/internal/public-candidates` | `X-Internal-Service-Token` (Internal) | query: `skillCodes`, `page`, `size` | Tìm kiếm ứng viên search (nội bộ) |
+| `POST` | `/api/v1/profiles/internal/batch-public-candidates` | `X-Internal-Service-Token` (Internal) | JSON body | Xử lý hàng loạt theo người dùng danh sách ID (nội bộ) |
+| `POST` | `/api/v1/profiles/internal/batch-candidate-names` | `X-Internal-Service-Token` (Internal) | JSON body | Xử lý hàng loạt ứng viên names (nội bộ) |
 
 ### 15. `InternalSkillScoreController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/profiles/internal/public-user-ids` | `X-Internal-Service-Token` (Internal) | — | Get Public User Ids |
-| `POST` | `/api/v1/profiles/internal/batch-summary` | `X-Internal-Service-Token` (Internal) | JSON body | Get Batch Candidate Summaries |
+| `GET` | `/api/v1/profiles/internal/public-user-ids` | `X-Internal-Service-Token` (Internal) | — | Lấy công khai người dùng danh sách ID (nội bộ) |
+| `POST` | `/api/v1/profiles/internal/batch-summary` | `X-Internal-Service-Token` (Internal) | JSON body | Lấy hàng loạt ứng viên summaries (nội bộ) |
 
 ---
 

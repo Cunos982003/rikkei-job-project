@@ -18,63 +18,63 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/auth/sso` / `/auth/sso` | Public | JSON body | Sso Login |
-| `POST` | `/api/v1/auth/login` / `/api/v1/auth/hr/login` | Public | JSON body | Hr Login |
-| `POST` | `/api/v1/auth/forgot-password` / `/auth/forgot-password` | Public | JSON body | Forgot Password |
-| `POST` | `/api/v1/auth/change-password` / `/auth/change-password` | JWT Bearer | JSON body | Change Password |
-| `POST` | `/api/v1/auth/first-time-password` / `/auth/first-time-password` | JWT Bearer | JSON body | First Time Password |
-| `POST` | `/api/v1/auth/refresh` / `/auth/refresh` | Public | — | Refresh Session |
-| `POST` | `/api/v1/auth/logout` / `/auth/logout` | JWT Bearer | — | Logout |
-| `POST` | `/api/v1/auth/reset-password` / `/auth/reset-password` | Public | JSON body | Reset Password |
-| `GET` | `/api/v1/auth/me` / `/auth/me` | JWT Bearer | — | Get Current User |
+| `POST` | `/api/v1/auth/sso` / `/auth/sso` | Public | JSON body | Tạo mới / gửi SSO login |
+| `POST` | `/api/v1/auth/login` / `/api/v1/auth/hr/login` | Public | JSON body | Tạo mới / gửi HR login |
+| `POST` | `/api/v1/auth/forgot-password` / `/auth/forgot-password` | Public | JSON body | Yêu cầu đặt lại mật khẩu |
+| `POST` | `/api/v1/auth/change-password` / `/auth/change-password` | JWT Bearer | JSON body | Thay đổi mật khẩu |
+| `POST` | `/api/v1/auth/first-time-password` / `/auth/first-time-password` | JWT Bearer | JSON body | Tạo mới / gửi first time mật khẩu |
+| `POST` | `/api/v1/auth/refresh` / `/auth/refresh` | Public | — | Làm mới phiên |
+| `POST` | `/api/v1/auth/logout` / `/auth/logout` | JWT Bearer | — | Đăng xuất xác thực |
+| `POST` | `/api/v1/auth/reset-password` / `/auth/reset-password` | Public | JSON body | Đặt lại mật khẩu |
+| `GET` | `/api/v1/auth/me` / `/auth/me` | JWT Bearer | — | Lấy hiện tại người dùng |
 
 ### 2. `HrAccountAdminController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/auth/internal/hr-accounts` | `X-Internal-Service-Token` (Internal) | JSON body | Create Hr Account |
-| `POST` | `/api/v1/auth/internal/hr-accounts/{id}/lock` | `X-Internal-Service-Token` (Internal) | JSON body | Lock Hr Account |
-| `POST` | `/api/v1/auth/internal/hr-accounts/{id}/unlock` | `X-Internal-Service-Token` (Internal) | — | Unlock Hr Account |
-| `DELETE` | `/api/v1/auth/internal/hr-accounts/{id}` | `X-Internal-Service-Token` (Internal) | — | Delete Hr Account |
-| `GET` | `/api/v1/auth/internal/hr-accounts` | `X-Internal-Service-Token` (Internal) | query: `companyId` | Has Any Role |
-| `GET` | `/api/v1/auth/internal/hr-accounts/count` | `X-Internal-Service-Token` (Internal) | query: `companyIds` | Has Any Role |
+| `POST` | `/api/v1/auth/internal/hr-accounts` | `X-Internal-Service-Token` (Internal) | JSON body | Tạo mới HR tài khoản |
+| `POST` | `/api/v1/auth/internal/hr-accounts/{id}/lock` | `X-Internal-Service-Token` (Internal) | JSON body | Khóa HR tài khoản |
+| `POST` | `/api/v1/auth/internal/hr-accounts/{id}/unlock` | `X-Internal-Service-Token` (Internal) | — | Mở khóa HR tài khoản |
+| `DELETE` | `/api/v1/auth/internal/hr-accounts/{id}` | `X-Internal-Service-Token` (Internal) | — | Xóa HR tài khoản |
+| `GET` | `/api/v1/auth/internal/hr-accounts` | `X-Internal-Service-Token` (Internal) | query: `companyId` | Xóa HR tài khoản |
+| `GET` | `/api/v1/auth/internal/hr-accounts/count` | `X-Internal-Service-Token` (Internal) | query: `companyIds` | Lấy thông tin has any vai trò |
 
 ### 3. `InternalUserLookupController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/auth/internal/users/stats` | `X-Internal-Service-Token` (Internal) | — | Get User Stats |
-| `GET` | `/api/v1/auth/internal/users/{userId:[0-9a-fA-F-]{36}}` | `X-Internal-Service-Token` (Internal) | — | Get User By Id |
-| `GET` | `/api/v1/auth/internal/users/by-email` | `X-Internal-Service-Token` (Internal) | query: `email` | Get User By Email |
-| `GET` | `/api/v1/auth/internal/users/mentors` | `X-Internal-Service-Token` (Internal) | query: `q` | List Mentors |
-| `GET` | `/api/v1/auth/internal/users/admins` | `X-Internal-Service-Token` (Internal) | — | List Active Admin Ids |
-| `GET` | `/api/v1/auth/internal/users/reviewers` | `X-Internal-Service-Token` (Internal) | — | List Active Reviewer Ids |
-| `GET` | `/api/v1/auth/internal/users/by-lms-id` | `X-Internal-Service-Token` (Internal) | query: `lmsUserId` | Get User By Lms Id |
-| `POST` | `/api/v1/auth/internal/users/mentor-session` | `X-Internal-Service-Token` (Internal) | JSON body | Issue Mentor Session |
-| `GET` | `/api/v1/auth/internal/user-counts-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Get User Counts By Roles |
-| `GET` | `/api/v1/auth/internal/user-ids-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Get User Ids By Roles |
-| `POST` | `/api/v1/auth/internal/users/{id}/lock` | `X-Internal-Service-Token` (Internal) | JSON body | Lock User Internal |
-| `GET` | `/api/v1/auth/internal/active-users-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Get Active Users By Roles |
+| `GET` | `/api/v1/auth/internal/users/stats` | `X-Internal-Service-Token` (Internal) | — | Lấy người dùng thống kê |
+| `GET` | `/api/v1/auth/internal/users/{userId:[0-9a-fA-F-]{36}}` | `X-Internal-Service-Token` (Internal) | — | Lấy người dùng theo ID |
+| `GET` | `/api/v1/auth/internal/users/by-email` | `X-Internal-Service-Token` (Internal) | query: `email` | Lấy người dùng theo email |
+| `GET` | `/api/v1/auth/internal/users/mentors` | `X-Internal-Service-Token` (Internal) | query: `q` | Lấy danh sách Mentor |
+| `GET` | `/api/v1/auth/internal/users/admins` | `X-Internal-Service-Token` (Internal) | — | Lấy danh sách đang hoạt động Quản trị viên danh sách ID |
+| `GET` | `/api/v1/auth/internal/users/reviewers` | `X-Internal-Service-Token` (Internal) | — | Lấy danh sách đang hoạt động Quản trị viên danh sách ID |
+| `GET` | `/api/v1/auth/internal/users/by-lms-id` | `X-Internal-Service-Token` (Internal) | query: `lmsUserId` | Lấy danh sách đang hoạt động reviewer danh sách ID |
+| `POST` | `/api/v1/auth/internal/users/mentor-session` | `X-Internal-Service-Token` (Internal) | JSON body | Cấp Mentor phiên |
+| `GET` | `/api/v1/auth/internal/user-counts-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Lấy người dùng counts theo vai trò |
+| `GET` | `/api/v1/auth/internal/user-ids-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Lấy người dùng danh sách ID theo vai trò |
+| `POST` | `/api/v1/auth/internal/users/{id}/lock` | `X-Internal-Service-Token` (Internal) | JSON body | Khóa người dùng nội bộ |
+| `GET` | `/api/v1/auth/internal/active-users-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Lấy đang hoạt động người dùng theo vai trò |
 
 ### 4. `SystemSettingAdminController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/admin/settings` | JWT: ADMIN | — | List Settings |
-| `PUT` | `/api/v1/admin/settings/{key}` | JWT: ADMIN | JSON body | Update Setting |
+| `GET` | `/api/v1/admin/settings` | JWT: ADMIN | — | Lấy danh sách cấu hình hệ thống |
+| `PUT` | `/api/v1/admin/settings/{key}` | JWT: ADMIN | JSON body | Lấy danh sách cấu hình hệ thống |
 
 ### 5. `UserAccountAdminController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/admin/users/summary` | JWT: ADMIN | — | Get Summary |
-| `GET` | `/api/v1/admin/users` | JWT: ADMIN | query: `role`, `status`, `q`, `page`, `size` | List Users |
-| `GET` | `/api/v1/admin/users/{id}/login-history` | JWT: ADMIN | — | Get Login History |
-| `POST` | `/api/v1/admin/users` | JWT: ADMIN | JSON body | Create Internal User |
-| `PATCH` | `/api/v1/admin/users/{id}/lock` | JWT: ADMIN | JSON body | Lock User |
-| `PATCH` | `/api/v1/admin/users/{id}/unlock` | JWT: ADMIN | — | Unlock User |
-| `POST` | `/api/v1/admin/users/{id}/reset-password` | JWT: ADMIN | — | Reset Password |
-| `PATCH` | `/api/v1/admin/users/{id}/role` | JWT: ADMIN | JSON body | Change Role |
+| `GET` | `/api/v1/admin/users/summary` | JWT: ADMIN | — | Lấy tổng hợp |
+| `GET` | `/api/v1/admin/users` | JWT: ADMIN | query: `role`, `status`, `q`, `page`, `size` | Lấy tổng hợp |
+| `GET` | `/api/v1/admin/users/{id}/login-history` | JWT: ADMIN | — | Lấy login lịch sử |
+| `POST` | `/api/v1/admin/users` | JWT: ADMIN | JSON body | Lấy login lịch sử |
+| `PATCH` | `/api/v1/admin/users/{id}/lock` | JWT: ADMIN | JSON body | Khóa người dùng |
+| `PATCH` | `/api/v1/admin/users/{id}/unlock` | JWT: ADMIN | — | Mở khóa người dùng |
+| `POST` | `/api/v1/admin/users/{id}/reset-password` | JWT: ADMIN | — | Đặt lại mật khẩu |
+| `PATCH` | `/api/v1/admin/users/{id}/role` | JWT: ADMIN | JSON body | Thay đổi vai trò |
 
 ---
 

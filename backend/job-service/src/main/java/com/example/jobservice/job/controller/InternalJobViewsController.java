@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 /**
  * Internal endpoint phục vụ báo cáo tuyển dụng UT-05 (tổng hợp lượt xem job_views theo JD và doanh nghiệp).
  */
@@ -43,6 +44,7 @@ public class InternalJobViewsController {
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
+    @Operation(summary = "Lấy tin tuyển dụng (JD) lượt xem thống kê (nội bộ)")
     @GetMapping({"/internal/job-views/stats", "/api/v1/jobs/internal/job-views/stats"})
     public ResponseEntity<ApiResponse<JobViewsStatsResponse>> getJobViewsStats(
             @RequestParam(required = false) LocalDate from,

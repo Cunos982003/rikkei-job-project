@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
@@ -33,6 +34,7 @@ public class ContactController {
 
     // ========== HR Endpoints ==========
 
+    @Operation(summary = "Tạo mới / gửi has any vai trò")
     @PostMapping("/candidates/{userId}/contact-requests")
     @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('HR', 'ADMIN')")
     public ResponseEntity<ApiResponse<ContactRequestDto>> createContactRequest(
@@ -54,6 +56,7 @@ public class ContactController {
                 .body(ApiResponse.success("Gửi yêu cầu mở liên hệ thành công", dto));
     }
 
+    @Operation(summary = "Lấy thông tin has any vai trò")
     @GetMapping("/candidates/{userId}/contact")
     @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('HR', 'ADMIN')")
     public ResponseEntity<ApiResponse<ContactAccessService.ContactResponse>> getContact(
@@ -76,6 +79,7 @@ public class ContactController {
         }
     }
 
+    @Operation(summary = "Lấy truy cập nhật ký của tôi")
     @GetMapping("/me/contact-access-logs")
     public ResponseEntity<ApiResponse<List<ContactAccessLogDto>>> getMyAccessLogs(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
@@ -90,6 +94,7 @@ public class ContactController {
 
     // ========== STAFF Endpoints ==========
 
+    @Operation(summary = "Lấy thông tin liên hệ yêu cầu")
     @GetMapping("/staff/contact-requests")
     public ResponseEntity<ApiResponse<List<ContactRequestDto>>> getContactRequests(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
@@ -106,6 +111,7 @@ public class ContactController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách yêu cầu thành công", requests));
     }
 
+    @Operation(summary = "Phê duyệt yêu cầu")
     @PostMapping("/staff/contact-requests/{id}/approve")
     public ResponseEntity<ApiResponse<ContactRequestDto>> approveRequest(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
@@ -121,6 +127,7 @@ public class ContactController {
         return ResponseEntity.ok(ApiResponse.success("Duyệt yêu cầu thành công", dto));
     }
 
+    @Operation(summary = "Từ chối yêu cầu")
     @PostMapping("/staff/contact-requests/{id}/reject")
     public ResponseEntity<ApiResponse<ContactRequestDto>> rejectRequest(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,
@@ -137,6 +144,7 @@ public class ContactController {
         return ResponseEntity.ok(ApiResponse.success("Từ chối yêu cầu thành công", dto));
     }
 
+    @Operation(summary = "Lấy Cán bộ truy cập nhật ký")
     @GetMapping("/staff/contact-access-logs")
     public ResponseEntity<ApiResponse<List<ContactAccessLogDto>>> getStaffAccessLogs(
             @RequestHeader(value = "X-User-Id", required = false) UUID staffId,

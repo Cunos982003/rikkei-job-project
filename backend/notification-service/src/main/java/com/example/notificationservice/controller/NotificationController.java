@@ -24,6 +24,7 @@ import java.security.MessageDigest;
 import java.util.Map;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/notifications")
@@ -47,6 +48,7 @@ public class NotificationController {
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực người dùng");
     }
 
+    @Operation(summary = "Lấy thông báo của tôi")
     @GetMapping({"", "/me"})
     public ResponseEntity<ApiResponse<PageResponse<NotificationDto>>> getMyNotifications(
             Authentication authentication,
@@ -59,6 +61,7 @@ public class NotificationController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thông báo thành công", result));
     }
 
+    @Operation(summary = "Lấy chưa đọc số lượng")
     @GetMapping("/unread-count")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getUnreadCount(Authentication authentication) {
 
@@ -67,12 +70,14 @@ public class NotificationController {
         return ResponseEntity.ok(ApiResponse.success("Lấy số lượng thông báo chưa đọc thành công", countData));
     }
 
+    @Operation(summary = "Phát trực tiếp thông báo")
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamNotifications(Authentication authentication) {
         String effectiveUserId = resolveUserId(authentication);
         return notificationSseService.subscribe(effectiveUserId);
     }
 
+    @Operation(summary = "Đánh dấu as đã đọc")
     @PutMapping("/{id}/read")
     public ResponseEntity<ApiResponse<NotificationDto>> markAsRead(
             Authentication authentication,
@@ -83,6 +88,7 @@ public class NotificationController {
         return ResponseEntity.ok(ApiResponse.success("Đánh dấu thông báo đã đọc thành công", updated));
     }
 
+    @Operation(summary = "Đánh dấu tất cả as đã đọc")
     @PutMapping("/read-all")
     public ResponseEntity<ApiResponse<Map<String, Object>>> markAllAsRead(Authentication authentication) {
 
@@ -91,6 +97,7 @@ public class NotificationController {
         return ResponseEntity.ok(ApiResponse.success("Đánh dấu tất cả thông báo đã đọc thành công", result));
     }
 
+    @Operation(summary = "Đánh dấu as đã đọc theo context")
     @PutMapping("/read-by-context")
     public ResponseEntity<ApiResponse<Map<String, Object>>> markAsReadByContext(
             Authentication authentication,
@@ -103,6 +110,7 @@ public class NotificationController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật trạng thái đã đọc theo trang thành công", result));
     }
 
+    @Operation(summary = "Xóa thông báo")
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteNotification(
             Authentication authentication,
@@ -113,6 +121,7 @@ public class NotificationController {
         return ResponseEntity.ok(ApiResponse.success("Xóa thông báo thành công", null));
     }
 
+    @Operation(summary = "Tạo mới thông báo (nội bộ)")
     @PostMapping("/internal/send")
     public ResponseEntity<ApiResponse<NotificationDto>> createNotification(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
