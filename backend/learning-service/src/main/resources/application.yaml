@@ -31,7 +31,7 @@ spring:
     enabled: ${SPRING_FLYWAY_ENABLED:true}
     table: flyway_schema_history
     baseline-on-migrate: true
-    validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:true}
+    validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:false}
     locations: classpath:db/migration
 
 springdoc:
