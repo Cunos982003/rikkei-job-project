@@ -32,25 +32,25 @@ import com.example.ai_career_service.dto.recommendation.ProfileSkillResponse;
 @Slf4j
 public class HttpRecommendationDataSource implements RecommendationDataSource {
 
-    private final RestClient profileClient;
+    private final RestClient assessmentClient;
     private final RestClient jobClient;
     private final String internalServiceToken;
 
     public HttpRecommendationDataSource(
-            String profileServiceUrl,
+            String assessmentServiceUrl,
             String jobServiceUrl) {
-        this(profileServiceUrl, jobServiceUrl, "");
+        this(assessmentServiceUrl, jobServiceUrl, "");
     }
 
     @Autowired
     public HttpRecommendationDataSource(
-            @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
+            @Value("${app.integrations.assessment-service-url:http://localhost:8084}") String assessmentServiceUrl,
             @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl,
             @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(8000);
-        this.profileClient = RestClient.builder().requestFactory(factory).requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(profileServiceUrl).build();
+        this.assessmentClient = RestClient.builder().requestFactory(factory).requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(assessmentServiceUrl).build();
         this.jobClient = RestClient.builder().requestFactory(factory).requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor()).baseUrl(jobServiceUrl).build();
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
@@ -91,10 +91,12 @@ public class HttpRecommendationDataSource implements RecommendationDataSource {
 
 private List<RecommendationSnapshot.VerifiedSkill> fetchVerifiedSkills(UUID userId) {
     try {
-        ApiResponse<List<ProfileSkillResponse>> response = profileClient.get()
-                .uri("/api/v1/profiles/me/skills")
-                .header("X-User-Id", userId.toString())
-                .header("X-Internal-Service-Token", internalServiceToken)
+        RestClient.RequestHeadersSpec<?> spec = assessmentClient.get()
+                .uri("/api/v1/profiles/internal/{userId}/skills", userId);
+        if (!internalServiceToken.isBlank()) {
+            spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+        }
+        ApiResponse<List<ProfileSkillResponse>> response = spec
                 .retrieve()
                 .body(new ParameterizedTypeReference<
                         ApiResponse<List<ProfileSkillResponse>>
@@ -136,14 +138,14 @@ private List<RecommendationSnapshot.VerifiedSkill> fetchVerifiedSkills(UUID user
 
     } catch (Exception ex) {
         log.error(
-                "Failed to fetch candidate skills from profile-service for user {}",
+                "Failed to fetch candidate skills from assessment-service for user {}",
                 userId,
                 ex
         );
 
         throw new ResponseStatusException(
                 HttpStatus.SERVICE_UNAVAILABLE,
-                "Unable to load candidate skills from profile-service",
+                "Unable to load candidate skills from assessment-service",
                 ex
         );
     }
