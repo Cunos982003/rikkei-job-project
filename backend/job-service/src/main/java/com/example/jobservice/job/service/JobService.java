@@ -317,6 +317,40 @@ public class JobService {
         validateSalary(request.salaryMin(), request.salaryMax());
         validateDeadline(request.deadline());
 
+        boolean isStaffDraftBefore = job.getVisibility() == JobVisibility.PRIVATE
+                && job.getStatus() == JobStatus.DRAFT
+                && job.getProposalId() != null
+                && internalProposalService != null
+                && internalProposalService.isStaffOriginatedProposal(job.getProposalId());
+        String prevTitle = job.getTitle();
+        String prevPosition = job.getPosition();
+        JobLevel prevLevel = job.getLevel();
+        JobType prevType = job.getType();
+        Integer prevQuantity = job.getQuantity();
+        String prevCity = job.getCity();
+        String prevAddress = job.getAddress();
+        WorkMode prevWorkMode = job.getWorkMode();
+        BigDecimal prevSalaryMin = job.getSalaryMin();
+        BigDecimal prevSalaryMax = job.getSalaryMax();
+        String prevDescription = job.getDescription();
+        String prevRequirements = job.getRequirements();
+        String prevBenefits = job.getBenefits();
+        LocalDate prevDeadline = job.getDeadline();
+        JobVisibility prevVisibility = job.getVisibility();
+        UUID prevMentorId = job.getAssignedMentorId();
+        String prevBatchId = job.getIocBatchId();
+        Integer prevDurationWeeks = job.getDurationWeeks();
+        UUID prevEvalTplId = job.getEvaluationTemplateId();
+        Set<UUID> prevEnrolledIds = isStaffDraftBefore && enrolledCandidateRepository != null
+                ? new HashSet<>(enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(job.getId()).stream()
+                        .filter(ec -> JobEnrolledCandidate.STATUS_ACTIVE.equalsIgnoreCase(ec.getStatus()))
+                        .map(JobEnrolledCandidate::getUserId)
+                        .toList())
+                : Collections.emptySet();
+        Set<String> prevSkillSig = isStaffDraftBefore
+                ? toSkillSignaturesFromEntities(jobSkillRepository.findByJobId(job.getId()))
+                : Collections.emptySet();
+
         job.setTitle(request.title().trim());
         job.setPosition(request.position().trim());
         job.setLevel(request.level());
@@ -429,6 +463,42 @@ public class JobService {
                     .toList();
         }
 
+        if (isStaffDraftBefore) {
+            boolean fieldsChanged = !stringsEqual(prevTitle, saved.getTitle())
+                    || !stringsEqual(prevPosition, saved.getPosition())
+                    || prevLevel != saved.getLevel()
+                    || prevType != saved.getType()
+                    || !Objects.equals(prevQuantity, saved.getQuantity())
+                    || !stringsEqual(prevCity, saved.getCity())
+                    || !stringsEqual(prevAddress, saved.getAddress())
+                    || prevWorkMode != saved.getWorkMode()
+                    || !decimalsEqual(prevSalaryMin, saved.getSalaryMin())
+                    || !decimalsEqual(prevSalaryMax, saved.getSalaryMax())
+                    || !stringsEqual(prevDescription, saved.getDescription())
+                    || !stringsEqual(prevRequirements, saved.getRequirements())
+                    || !stringsEqual(prevBenefits, saved.getBenefits())
+                    || !Objects.equals(prevDeadline, saved.getDeadline())
+                    || prevVisibility != saved.getVisibility()
+                    || !Objects.equals(prevMentorId, saved.getAssignedMentorId())
+                    || !stringsEqual(prevBatchId, saved.getIocBatchId())
+                    || !Objects.equals(prevDurationWeeks, saved.getDurationWeeks())
+                    || !Objects.equals(prevEvalTplId, saved.getEvaluationTemplateId());
+            boolean enrolledChanged = false;
+            if (request.enrolledCandidateIds() != null && enrolledCandidateRepository != null) {
+                Set<UUID> nextEnrolledIds = new HashSet<>(
+                        enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(saved.getId()).stream()
+                                .filter(ec -> JobEnrolledCandidate.STATUS_ACTIVE.equalsIgnoreCase(ec.getStatus()))
+                                .map(JobEnrolledCandidate::getUserId)
+                                .toList());
+                enrolledChanged = !prevEnrolledIds.equals(nextEnrolledIds);
+            }
+            boolean skillsChanged = request.skills() != null
+                    && !prevSkillSig.equals(toSkillSignaturesFromResponses(skillResponses));
+            if (fieldsChanged || enrolledChanged || skillsChanged) {
+                internalProposalService.markProposalHrModified(saved.getProposalId(), saved);
+            }
+        }
+
         return mapToJobResponse(saved, company.getName(), skillResponses, Collections.emptyList());
     }
 
@@ -462,8 +532,21 @@ public class JobService {
                     "JD nội bộ đã được phê duyệt nên không thể chỉnh sửa danh sách kỹ năng.");
         }
 
+        boolean isStaffDraftSkills = job.getVisibility() == JobVisibility.PRIVATE
+                && job.getStatus() == JobStatus.DRAFT
+                && job.getProposalId() != null
+                && internalProposalService != null
+                && internalProposalService.isStaffOriginatedProposal(job.getProposalId());
+        Set<String> prevSkillSig = isStaffDraftSkills
+                ? toSkillSignaturesFromEntities(jobSkillRepository.findByJobId(job.getId()))
+                : Collections.emptySet();
+
         jobSkillRepository.deleteByJobId(job.getId());
         List<JobSkillResponse> skillResponses = saveJobSkills(job.getId(), skills);
+
+        if (isStaffDraftSkills && !prevSkillSig.equals(toSkillSignaturesFromResponses(skillResponses))) {
+            internalProposalService.markProposalHrModified(job.getProposalId(), job);
+        }
 
         // Sửa kỹ năng yêu cầu của JD PUBLIC đang APPROVED -> quay về PENDING để duyệt lại (DN-02)
         boolean keepPrivateApproved = job.getVisibility() == JobVisibility.PRIVATE && !privateRequireStaffApproval;
@@ -526,14 +609,18 @@ public class JobService {
                 && job.getProposalId() != null
                 && internalProposalService != null
                 && internalProposalService.isStaffOriginatedProposal(job.getProposalId());
-        if (job.getVisibility() == JobVisibility.PRIVATE && (!privateRequireStaffApproval || staffOriginatedPrivate)) {
+        boolean staffOriginatedNeedsReapproval = staffOriginatedPrivate
+                && (job.getStatus() == JobStatus.REJECTED
+                        || internalProposalService.isProposalHrModified(job.getProposalId()));
+        if (job.getVisibility() == JobVisibility.PRIVATE
+                && (!privateRequireStaffApproval || (staffOriginatedPrivate && !staffOriginatedNeedsReapproval))) {
             ensureDirectProposalLinked(job, principal, true);
             saved = activatePrivateJob(job, company, principal);
             if (staffOriginatedPrivate) {
                 internalProposalService.notifyStaffProposalAccepted(job.getProposalId(), company.getName(), principal);
             }
         } else {
-            if (job.getVisibility() == JobVisibility.PRIVATE) {
+            if (job.getVisibility() == JobVisibility.PRIVATE && !staffOriginatedPrivate) {
                 ensureDirectProposalLinked(job, principal, false);
             }
             JobStatus previousStatus = job.getStatus();
@@ -541,6 +628,10 @@ public class JobService {
             job.setRejectedReason(null);
             saved = jobRepository.save(job);
             recordStatusTransition(previousStatus, JobStatus.PENDING, 1);
+            if (staffOriginatedNeedsReapproval) {
+                internalProposalService.markStaffProposalPendingReapproval(
+                        saved.getProposalId(), saved, company.getName(), principal);
+            }
             notifyReviewersPendingJob(saved, company.getName());
         }
 
@@ -659,6 +750,42 @@ public class JobService {
                 .toList();
 
         return mapToJobResponse(saved, company.getName(), skillResponses, Collections.emptyList());
+    }
+
+    private boolean stringsEqual(String a, String b) {
+        String na = a == null ? "" : a.trim();
+        String nb = b == null ? "" : b.trim();
+        return na.equals(nb);
+    }
+
+    private boolean decimalsEqual(BigDecimal a, BigDecimal b) {
+        if (a == null && b == null) return true;
+        if (a == null || b == null) return false;
+        return a.compareTo(b) == 0;
+    }
+
+    private Set<String> toSkillSignaturesFromEntities(List<JobSkill> skills) {
+        if (skills == null || skills.isEmpty()) return Collections.emptySet();
+        Set<String> set = new HashSet<>();
+        for (JobSkill s : skills) {
+            if (s == null) continue;
+            set.add((s.getSkillId() != null ? s.getSkillId().toString() : "")
+                    + "|" + s.isRequired()
+                    + "|" + s.getMinScore());
+        }
+        return set;
+    }
+
+    private Set<String> toSkillSignaturesFromResponses(List<JobSkillResponse> skills) {
+        if (skills == null || skills.isEmpty()) return Collections.emptySet();
+        Set<String> set = new HashSet<>();
+        for (JobSkillResponse s : skills) {
+            if (s == null) continue;
+            set.add((s.skillId() != null ? s.skillId().toString() : "")
+                    + "|" + s.required()
+                    + "|" + s.minScore());
+        }
+        return set;
     }
 
     private void validateSalary(BigDecimal min, BigDecimal max) {
@@ -1032,6 +1159,10 @@ public class JobService {
 
         Company company = companyRepository.findById(saved.getCompanyId()).orElse(null);
         String companyName = company != null ? company.getName() : "Không xác định";
+
+        if (saved.getVisibility() == JobVisibility.PRIVATE && saved.getProposalId() != null && internalProposalService != null) {
+            internalProposalService.notifyHrStaffRejectedModifiedJob(saved.getProposalId(), saved, reason.trim(), staffName);
+        }
 
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
