@@ -45,9 +45,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String resolvedEmail = null;
         String resolvedCompanyId = null;
 
+        boolean hasValidInternalToken = false;
+        if (StringUtils.hasText(internalServiceToken)) {
+            String providedToken = request.getHeader("X-Internal-Service-Token");
+            hasValidInternalToken = StringUtils.hasText(providedToken)
+                    && MessageDigest.isEqual(
+                            providedToken.trim().getBytes(StandardCharsets.UTF_8),
+                            internalServiceToken.trim().getBytes(StandardCharsets.UTF_8));
+        }
+
         if (StringUtils.hasText(token) && jwtTokenProvider.validateToken(token)) {
             Authentication authentication = jwtTokenProvider.getAuthentication(token);
-            SecurityContextHolder.getContext().setAuthentication(authentication);
             resolvedUserId = jwtTokenProvider.getUserId(token);
             resolvedEmail = jwtTokenProvider.getEmail(token);
             resolvedCompanyId = jwtTokenProvider.getCompanyId(token);
@@ -59,28 +67,29 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             } else {
                 resolvedRole = "ROLE_CANDIDATE";
             }
-        } else if (StringUtils.hasText(internalServiceToken)) {
-            String providedToken = request.getHeader("X-Internal-Service-Token");
-            if (StringUtils.hasText(providedToken)
-                    && MessageDigest.isEqual(
-                            providedToken.trim().getBytes(StandardCharsets.UTF_8),
-                            internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
-                String headerUserId = request.getHeader("X-User-Id");
-                resolvedUserId = StringUtils.hasText(headerUserId) ? headerUserId.trim() : "internal-service";
-                String headerRole = request.getHeader("X-User-Role");
-                resolvedRole = StringUtils.hasText(headerRole)
-                        ? (headerRole.startsWith("ROLE_") ? headerRole : "ROLE_" + headerRole)
-                        : "ROLE_INTERNAL_SERVICE";
-                String headerCompanyId = request.getHeader("X-Company-Id");
-                resolvedCompanyId = StringUtils.hasText(headerCompanyId) ? headerCompanyId.trim() : null;
+            if (hasValidInternalToken) {
                 List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+                authentication.getAuthorities().forEach(a -> authorities.add(new SimpleGrantedAuthority(a.getAuthority())));
                 authorities.add(new SimpleGrantedAuthority("ROLE_INTERNAL_SERVICE"));
-                if (!"ROLE_INTERNAL_SERVICE".equals(resolvedRole)) {
-                    authorities.add(new SimpleGrantedAuthority(resolvedRole));
-                }
-                var authentication = new UsernamePasswordAuthenticationToken(resolvedUserId, null, authorities);
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                authentication = new UsernamePasswordAuthenticationToken(authentication.getPrincipal(), authentication.getCredentials(), authorities);
             }
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+        } else if (hasValidInternalToken) {
+            String headerUserId = request.getHeader("X-User-Id");
+            resolvedUserId = StringUtils.hasText(headerUserId) ? headerUserId.trim() : "internal-service";
+            String headerRole = request.getHeader("X-User-Role");
+            resolvedRole = StringUtils.hasText(headerRole)
+                    ? (headerRole.startsWith("ROLE_") ? headerRole : "ROLE_" + headerRole)
+                    : "ROLE_INTERNAL_SERVICE";
+            String headerCompanyId = request.getHeader("X-Company-Id");
+            resolvedCompanyId = StringUtils.hasText(headerCompanyId) ? headerCompanyId.trim() : null;
+            List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+            authorities.add(new SimpleGrantedAuthority("ROLE_INTERNAL_SERVICE"));
+            if (!"ROLE_INTERNAL_SERVICE".equals(resolvedRole)) {
+                authorities.add(new SimpleGrantedAuthority(resolvedRole));
+            }
+            var authentication = new UsernamePasswordAuthenticationToken(resolvedUserId, null, authorities);
+            SecurityContextHolder.getContext().setAuthentication(authentication);
         }
 
         final String finalUserId = resolvedUserId;
