@@ -144,6 +144,7 @@ public class SecurityConfig {
                 .requestMatchers("/h2-console/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/sso", "/auth/sso").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/auth/login", "/api/v1/auth/hr/login", "/auth/hr/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/auth/refresh", "/api/v1/auth/logout", "/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/forgot-password", "/auth/forgot-password").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/reset-password", "/auth/reset-password").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/change-password", "/auth/change-password", "/api/v1/auth/first-time-password", "/auth/first-time-password").authenticated()

@@ -6,7 +6,6 @@ import { AuthLayout } from "../layouts/AuthLayout";
 import { ProtectedRoute } from "../components/auth/ProtectedRoute";
 import { RoleGuard } from "../components/auth/RoleGuard";
 import { RouteLoadingFallback } from "../components/feedback/RouteLoadingFallback";
-import { FeaturePlaceholderPage } from "../pages/common/FeaturePlaceholderPage";
 
 // Pages
 const LoginPage = lazy(() => import("../pages/auth/LoginPage").then(m => ({ default: m.LoginPage })));
@@ -524,16 +523,7 @@ export function AppRoutes() {
 
                             <Route
                                 path="/staff/ioc"
-                                element={
-                                    <FeaturePlaceholderPage
-                                        title="Quản lý đợt thực tập IOC"
-                                        description="Phân hệ quản trị đợt thực tập và tiến độ các nhóm dự án IOC đồng bộ từ LMS-PM."
-                                        badge="Chờ kết nối LMS-PM"
-                                        moduleName="Cán bộ Vận hành Tuyển sinh"
-                                        backPath="/staff/jobs"
-                                        icon="layers"
-                                    />
-                                }
+                                element={<Navigate to="/staff/placements" replace />}
                             />
 
                             <Route

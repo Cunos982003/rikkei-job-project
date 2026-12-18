@@ -26,6 +26,7 @@ public class TokenRevocationService {
     private static final Logger log = LoggerFactory.getLogger(TokenRevocationService.class);
     public static final String REVOKED_USER_KEY_PREFIX = "auth:revoked-user:";
     public static final String REVOKED_BEFORE_KEY_PREFIX = "auth:revoked-before:";
+    public static final String REVOKED_REFRESH_KEY_PREFIX = "auth:revoked-refresh:";
     private static final long REDIS_FAILURE_COOLDOWN_MS = 30_000L;
 
     private final ObjectProvider<StringRedisTemplate> redisProvider;
@@ -183,6 +184,44 @@ public class TokenRevocationService {
             log.warn("Redis revocation check skipped for userId={} (cooldown 30s): {}", userId, ex.getMessage());
         }
         return null;
+    }
+
+    public void revokeRefreshToken(String jti, Date expiresAt) {
+        if (jti == null || jti.isBlank()) {
+            return;
+        }
+        StringRedisTemplate redis = getRedis();
+        if (redis == null) {
+            return;
+        }
+        long ttlSeconds = expiresAt != null
+                ? Math.max(60L, Duration.between(Instant.now(), expiresAt.toInstant()).getSeconds())
+                : 604_800L;
+        try {
+            ValueOperations<String, String> ops = redis.opsForValue();
+            if (ops != null) {
+                ops.set(REVOKED_REFRESH_KEY_PREFIX + jti.trim(), "1", Duration.ofSeconds(ttlSeconds));
+            }
+        } catch (Exception ex) {
+            log.warn("Could not write auth:revoked-refresh key to Redis for jti={}: {}", jti, ex.getMessage());
+        }
+    }
+
+    public boolean isRefreshTokenRevoked(String jti) {
+        if (jti == null || jti.isBlank()) {
+            return false;
+        }
+        StringRedisTemplate redis = getRedis();
+        if (redis == null || System.currentTimeMillis() < redisReadSkipUntilMs) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(redis.hasKey(REVOKED_REFRESH_KEY_PREFIX + jti.trim()));
+        } catch (Exception ex) {
+            redisReadSkipUntilMs = System.currentTimeMillis() + REDIS_FAILURE_COOLDOWN_MS;
+            log.warn("Redis refresh revocation check skipped for jti={}: {}", jti, ex.getMessage());
+            return false;
+        }
     }
 
     private StringRedisTemplate getRedis() {

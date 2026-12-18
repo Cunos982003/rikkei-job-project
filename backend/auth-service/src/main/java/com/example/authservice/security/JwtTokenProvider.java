@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.UUID;
 import javax.crypto.SecretKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,9 +26,13 @@ public class JwtTokenProvider {
 
     private static final Logger log = LoggerFactory.getLogger(JwtTokenProvider.class);
     static final String DEFAULT_DEV_SECRET = "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
+    static final String CLAIM_TOKEN_USE = "tokenUse";
+    static final String TOKEN_USE_REFRESH = "refresh";
+    static final long DEFAULT_REFRESH_EXPIRATION_SECONDS = 604_800L;
 
     private final SecretKey key;
     private final long expirationSeconds;
+    private final long refreshExpirationSeconds;
 
     public JwtTokenProvider(String secret, long expirationSeconds) {
         this(secret, expirationSeconds, null, false);
@@ -43,6 +48,16 @@ public class JwtTokenProvider {
         @Value("${app.jwt.expiration-seconds:28800}") long expirationSeconds,
         Environment environment,
         @Value("${app.jwt.enforce-strong-secret:false}") boolean enforceStrongSecret
+    ) {
+        this(secret, expirationSeconds, DEFAULT_REFRESH_EXPIRATION_SECONDS, environment, enforceStrongSecret);
+    }
+
+    public JwtTokenProvider(
+        String secret,
+        long expirationSeconds,
+        long refreshExpirationSeconds,
+        Environment environment,
+        boolean enforceStrongSecret
     ) {
         String safeSecret = secret == null ? "" : secret.trim();
         if (environment != null && environment.matchesProfiles("prod")) {
@@ -69,6 +84,7 @@ public class JwtTokenProvider {
         }
         this.key = Keys.hmacShaKeyFor(keyBytes);
         this.expirationSeconds = expirationSeconds;
+        this.refreshExpirationSeconds = Math.max(60L, refreshExpirationSeconds);
     }
 
     public String generateToken(User user) {
@@ -96,12 +112,35 @@ public class JwtTokenProvider {
             .compact();
     }
 
+    public String generateRefreshToken(UUID userId, Instant issuedAtOverride) {
+        Instant iat = issuedAtOverride != null ? issuedAtOverride : Instant.now();
+        Instant expiry = iat.plusSeconds(refreshExpirationSeconds);
+
+        return Jwts.builder()
+            .id(UUID.randomUUID().toString())
+            .subject(userId.toString())
+            .claim("userId", userId.toString())
+            .claim(CLAIM_TOKEN_USE, TOKEN_USE_REFRESH)
+            .issuedAt(Date.from(iat))
+            .expiration(Date.from(expiry))
+            .signWith(key)
+            .compact();
+    }
+
+    public Claims parseRefreshClaims(String token) {
+        Claims claims = getClaims(token);
+        if (!TOKEN_USE_REFRESH.equals(claims.get(CLAIM_TOKEN_USE, String.class))) {
+            throw new JwtException("Token is not a refresh token");
+        }
+        return claims;
+    }
+
     public boolean validateToken(String token) {
         try {
-            Jwts.parser()
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token);
+            Claims claims = getClaims(token);
+            if (TOKEN_USE_REFRESH.equals(claims.get(CLAIM_TOKEN_USE, String.class))) {
+                return false;
+            }
             return true;
         } catch (JwtException | IllegalArgumentException e) {
             log.debug("Invalid JWT token: {}", e.getMessage());
@@ -141,6 +180,10 @@ public class JwtTokenProvider {
 
     public long getExpirationSeconds() {
         return expirationSeconds;
+    }
+
+    public long getRefreshExpirationSeconds() {
+        return refreshExpirationSeconds;
     }
 }
 

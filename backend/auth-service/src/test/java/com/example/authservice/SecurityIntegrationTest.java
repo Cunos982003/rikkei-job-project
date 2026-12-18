@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.crypto.SecretKey;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -220,6 +221,46 @@ class SecurityIntegrationTest {
         org.assertj.core.api.Assertions.assertThat(claims.get("failedLoginCount")).isNull();
         org.assertj.core.api.Assertions.assertThat(claims.get("role")).isEqualTo("ROLE_HR");
         org.assertj.core.api.Assertions.assertThat(claims.get("roles")).isNotNull();
+    }
+
+    @Test
+    @DisplayName("9. Refresh token không thể dùng làm Bearer access token và /refresh + /logout hoạt động với HttpOnly cookie")
+    void refreshAndLogoutUseHttpOnlyCookieAndRejectRefreshAsBearer() throws Exception {
+        User saved = userRepository.save(new User(
+            null,
+            "refresh_hr@rikkei.vn",
+            "Refresh HR",
+            "ROLE_HR",
+            "$2a$10$hashedPasswordHere1234567890",
+            Instant.now(),
+            Instant.now()
+        ));
+
+        String refreshToken = jwtTokenProvider.generateRefreshToken(saved.getId(), Instant.now());
+
+        // 1. Refresh token KHÔNG được phép dùng làm Authorization: Bearer cho API
+        mockMvc.perform(get("/api/v1/auth/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + refreshToken))
+            .andExpect(status().isUnauthorized());
+
+        // 2. Thiếu cookie -> /refresh trả 401
+        mockMvc.perform(post("/api/v1/auth/refresh"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code", is("REFRESH_TOKEN_MISSING")));
+
+        // 3. Có cookie hợp lệ -> /refresh cấp accessToken mới và gia hạn HttpOnly cookie
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                .cookie(new Cookie("rikkei_refresh_token", refreshToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+            .andExpect(header().string(HttpHeaders.SET_COOKIE, org.hamcrest.Matchers.containsString("rikkei_refresh_token=")))
+            .andExpect(header().string(HttpHeaders.SET_COOKIE, org.hamcrest.Matchers.containsString("HttpOnly")));
+
+        // 4. /logout xóa cookie (Max-Age=0) ngay cả khi không còn access token
+        mockMvc.perform(post("/api/v1/auth/logout")
+                .cookie(new Cookie("rikkei_refresh_token", refreshToken)))
+            .andExpect(status().isOk())
+            .andExpect(header().string(HttpHeaders.SET_COOKIE, org.hamcrest.Matchers.containsString("Max-Age=0")));
     }
 }
 

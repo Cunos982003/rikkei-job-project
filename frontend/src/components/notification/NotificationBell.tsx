@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { Bell } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { notificationApi } from "../../api/endpoints/notification.api";
-import { getAccessToken } from "../../api/client";
+import { getAccessToken, refreshAccessToken } from "../../api/client";
 import { candidateKeys, jobCandidateKeys, notificationKeys } from "../../api/queryKeys";
 import { useAuthStore } from "../../store/useAuthStore";
 import { NotificationDropdown } from "./NotificationDropdown";
@@ -61,6 +61,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
 
     let cancelled = false;
     let stopReconnect = false;
+    let sseRetried401 = false;
     let reconnectTimer: number | null = null;
     let activeController: AbortController | null = null;
     let retryDelayMs = 2000;
@@ -81,12 +82,22 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
       try {
         const response = await fetch(streamUrl, {
           method: "GET",
+          credentials: "include",
           headers: {
             Accept: "text/event-stream",
             Authorization: `Bearer ${token}`,
           },
           signal: controller.signal,
         });
+
+        if (response.status === 401 && !sseRetried401) {
+          sseRetried401 = true;
+          const refreshed = await refreshAccessToken();
+          if (refreshed && !cancelled) {
+            void connectSse();
+            return;
+          }
+        }
 
         if (response.status === 401 || response.status === 403) {
           stopReconnect = true;
@@ -99,6 +110,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
         }
 
         setSseConnected(true);
+        sseRetried401 = false;
         retryDelayMs = 2000;
 
         const reader = response.body.getReader();

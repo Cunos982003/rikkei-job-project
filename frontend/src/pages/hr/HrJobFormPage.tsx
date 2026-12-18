@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, type SetStateAction } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef, type SetStateAction } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -161,6 +161,8 @@ export function HrJobFormPage() {
   const [enrolledCandidates, setEnrolledCandidates] = useState<CandidateLookupDto[]>([]);
   const [candidateSearch, setCandidateSearch] = useState<string>("");
   const [proposalHydrated, setProposalHydrated] = useState(false);
+  const [hydratedJobKey, setHydratedJobKey] = useState<string>("");
+  const proposalResetRef = useRef<string | null>(null);
   const [privateFieldErrors, setPrivateFieldErrors] = useState<{
     batch?: string;
     mentor?: string;
@@ -318,21 +320,25 @@ export function HrJobFormPage() {
     enabled: Boolean(proposalIdParam) && !isEditing,
   });
 
+  if (proposalDetail && !proposalHydrated && !isEditing) {
+    setProposalHydrated(true);
+    setVisibility("PRIVATE");
+    setAssignedMentorId(proposalDetail.mentorId || "");
+    setSelectedBatchId(proposalDetail.iocBatchId || "IOC-2026-B1");
+    setIocBatchName(proposalDetail.iocBatchName || proposalDetail.iocBatchId || "");
+    setEnrolledCandidates(
+      (proposalDetail.candidates || []).map((c) => ({
+        userId: c.userId,
+        fullName: c.candidateName || c.candidateEmail || c.userId,
+        email: c.candidateEmail || "",
+        classCode: null,
+      }))
+    );
+  }
+
   useEffect(() => {
-    if (proposalDetail && !proposalHydrated && !isEditing) {
-      setProposalHydrated(true);
-      setVisibility("PRIVATE");
-      setAssignedMentorId(proposalDetail.mentorId || "");
-      setSelectedBatchId(proposalDetail.iocBatchId || "IOC-2026-B1");
-      setIocBatchName(proposalDetail.iocBatchName || proposalDetail.iocBatchId || "");
-      setEnrolledCandidates(
-        (proposalDetail.candidates || []).map((c) => ({
-          userId: c.userId,
-          fullName: c.candidateName || c.candidateEmail || c.userId,
-          email: c.candidateEmail || "",
-          classCode: null,
-        }))
-      );
+    if (proposalDetail && !isEditing && proposalResetRef.current !== proposalDetail.id) {
+      proposalResetRef.current = proposalDetail.id;
       reset({
         title: proposalDetail.title || "",
         position: proposalDetail.position || "",
@@ -354,7 +360,7 @@ export function HrJobFormPage() {
         durationWeeks: proposalDetail.durationWeeks || 12,
       });
     }
-  }, [proposalDetail, proposalHydrated, isEditing, reset]);
+  }, [proposalDetail, isEditing, reset]);
 
   // Tải thông tin JD khi sửa
   const {
@@ -489,6 +495,25 @@ export function HrJobFormPage() {
   );
 
   // Điền dữ liệu vào form khi đã tải xong (không ghi đè khi người dùng đang sửa)
+  const nextJobHydrationKey = job ? `${job.id}|${job.updatedAt || ""}|${job.status || ""}` : "";
+  if (job && !isDirty && nextJobHydrationKey && hydratedJobKey !== nextJobHydrationKey) {
+    setHydratedJobKey(nextJobHydrationKey);
+    setVisibility(job.visibility === "PRIVATE" ? "PRIVATE" : "PUBLIC");
+    setAssignedMentorId(job.assignedMentorId || "");
+    setSelectedBatchId(job.iocBatchId || job.preferredBatch || "");
+    setIocBatchName(job.iocBatchName || job.iocBatchId || job.preferredBatch || "");
+    setSelectedTemplateId(job.evaluationTemplateId || "");
+    setSelectedTemplateName(job.evaluationTemplateName || "");
+    setEnrolledCandidates(
+      (job.enrolledCandidates || []).map((c) => ({
+        userId: c.userId,
+        fullName: c.candidateName || c.candidateEmail || c.userId,
+        email: c.candidateEmail || "",
+        classCode: null,
+      }))
+    );
+  }
+
   useEffect(() => {
     if (job && !isDirty) {
       reset({
@@ -509,20 +534,6 @@ export function HrJobFormPage() {
         preferredBatch: job.preferredBatch || "",
         durationWeeks: job.durationWeeks != null ? Number(job.durationWeeks) : undefined,
       });
-      setVisibility(job.visibility === "PRIVATE" ? "PRIVATE" : "PUBLIC");
-      setAssignedMentorId(job.assignedMentorId || "");
-      setSelectedBatchId(job.iocBatchId || job.preferredBatch || "");
-      setIocBatchName(job.iocBatchName || job.iocBatchId || job.preferredBatch || "");
-      setSelectedTemplateId(job.evaluationTemplateId || "");
-      setSelectedTemplateName(job.evaluationTemplateName || "");
-      setEnrolledCandidates(
-        (job.enrolledCandidates || []).map((c) => ({
-          userId: c.userId,
-          fullName: c.candidateName || c.candidateEmail || c.userId,
-          email: c.candidateEmail || "",
-          classCode: null,
-        }))
-      );
     }
   }, [job, isDirty, reset]);
 

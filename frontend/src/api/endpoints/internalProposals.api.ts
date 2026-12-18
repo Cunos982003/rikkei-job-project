@@ -1,5 +1,5 @@
 import { api } from "../client";
-import type { ApiResponse } from "../types/api";
+import type { ApiResponse, PaginatedData } from "../types/api";
 
 export type ProposalStatus = "PENDING" | "IN_DISCUSSION" | "ACCEPTED" | "REJECTED" | "CANCELLED";
 
@@ -163,15 +163,15 @@ export const internalProposalsApi = {
     return api.post<ProposalResponse>("/mentor/internal-proposals", body);
   },
 
-  listMentorProposals(status?: string): Promise<ApiResponse<ProposalResponse[]>> {
-    return api.get<ProposalResponse[]>("/mentor/internal-proposals", {
-      params: { status: status && status !== "ALL" ? status : undefined },
+  listMentorProposals(status?: string, page = 0, size = 50): Promise<ApiResponse<PaginatedData<ProposalResponse>>> {
+    return api.get<PaginatedData<ProposalResponse>>("/mentor/internal-proposals", {
+      params: { status: status && status !== "ALL" ? status : undefined, page, size },
     });
   },
 
-  listHrProposals(status?: string): Promise<ApiResponse<ProposalResponse[]>> {
-    return api.get<ProposalResponse[]>("/hr/internal-proposals", {
-      params: { status: status && status !== "ALL" ? status : undefined },
+  listHrProposals(status?: string, page = 0, size = 50): Promise<ApiResponse<PaginatedData<ProposalResponse>>> {
+    return api.get<PaginatedData<ProposalResponse>>("/hr/internal-proposals", {
+      params: { status: status && status !== "ALL" ? status : undefined, page, size },
     });
   },
 

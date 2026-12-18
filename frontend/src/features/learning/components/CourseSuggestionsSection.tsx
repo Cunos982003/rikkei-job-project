@@ -141,7 +141,7 @@ export const CourseSuggestionsSection: React.FC<CourseSuggestionsSectionProps> =
             <Button
               variant="outline"
               size="sm"
-              onClick={() => window.open(lmsBaseUrl, "_blank")}
+              onClick={() => window.open(lmsBaseUrl, "_blank", "noopener,noreferrer")}
               rightIcon={<ExternalLink className="h-3.5 w-3.5" />}
             >
               Truy cập Cổng học tập LMS
@@ -252,7 +252,7 @@ export const CourseSuggestionsSection: React.FC<CourseSuggestionsSectionProps> =
                                   variant="ghost"
                                   size="sm"
                                   className="text-xs text-slate-600 hover:text-slate-900"
-                                  onClick={() => window.open(lmsBaseUrl, "_blank")}
+                                  onClick={() => window.open(lmsBaseUrl, "_blank", "noopener,noreferrer")}
                                   rightIcon={<ExternalLink className="h-3 w-3" />}
                                 >
                                   Xem trên LMS
@@ -282,7 +282,7 @@ export const CourseSuggestionsSection: React.FC<CourseSuggestionsSectionProps> =
                                   variant="outline"
                                   size="sm"
                                   className="text-xs text-blue-700 border-blue-200 hover:bg-blue-50"
-                                  onClick={() => window.open(lmsBaseUrl, "_blank")}
+                                  onClick={() => window.open(lmsBaseUrl, "_blank", "noopener,noreferrer")}
                                   rightIcon={<ExternalLink className="h-3 w-3" />}
                                 >
                                   Học tiếp

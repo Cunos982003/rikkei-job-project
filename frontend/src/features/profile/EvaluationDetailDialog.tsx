@@ -17,7 +17,12 @@ interface Props { evaluation: MentorEvaluation | null; onClose: () => void; }
 export function EvaluationDetailDialog({ evaluation, onClose }: Props) {
     const isJdSkillMode = evaluation?.evaluationMode === 'JD_SKILL' && (evaluation.jdSkillScores?.length ?? 0) > 0;
     const avgScore = evaluation
-        ? evaluation.averageScore ?? computeWeightedAverage(evaluation.scores)
+        ? evaluation.averageScore ??
+          computeWeightedAverage(
+              isJdSkillMode
+                  ? (evaluation.jdSkillScores ?? []).map((js) => ({ score: js.score, weight: js.weight ?? 1 }))
+                  : evaluation.scores
+          )
         : null;
     const avgFive = avgScore != null ? scoreToFiveScale(avgScore) : null;
     const levelLabel = avgScore != null ? FIVE_SCALE_LABELS[scoreToFiveLevel(avgScore)] : null;

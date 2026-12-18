@@ -1,7 +1,7 @@
 # Báo Cáo Đánh Giá Dự Án & Danh Sách Lỗi Tồn Đọng — Rikkei Jobs
 
 > **Ngày đánh giá gốc:** 17/12/2026  
-> **Ngày rà soát trạng thái & sắp xếp lại:** 18/12/2026 (cập nhật sau hoàn thiện toàn bộ Nhóm A & Nhóm F trên nhánh `fix/IOC`)  
+> **Ngày rà soát trạng thái & sắp xếp lại:** 18/12/2026 (cập nhật sau đồng bộ `origin/dev` — hoàn thiện Nhóm A, Nhóm B, Nhóm D, Nhóm E, Nhóm F và `JOB-06` trên `fix/IOC`)  
 > **Cách sắp xếp:** Phân tầng theo **Mức độ nghiêm trọng** (`Critical` → `High` → `Medium` → `Low`), bên trong mỗi mức độ gom theo **Nhóm Module** (`Nhóm A` → `Nhóm F`).  
 > **Phạm vi kiểm tra:** Toàn bộ tài liệu trong `docs/` và mã nguồn thực tế (`backend/*`, `ai_career_service/`, `frontend/`, `mock/`, `infra/`, `docker-compose.prod.yml`, `.github/workflows/*`).
 
@@ -12,7 +12,7 @@
 ### 1.1. Điểm mạnh đã đạt được
 - **Độ phủ nghiệp vụ rộng và bám sát bài toán thực tế:** Dự án đã triển khai đầy đủ các luồng cốt lõi từ SSO/HR login, Skill Profile + CV + Portfolio, quy trình tuyển dụng Kanban nhiều vòng + Offer + WebRTC/FFmpeg phỏng vấn trực tuyến (Rikkei Meet), thực tập IOC (bao gồm luồng mới Private JD + đề xuất 2 chiều Mentor ↔ HR), đánh giá Mentor 3 bước (`JD_SKILL`) song song mẫu cũ (`TEMPLATE`), đào tạo bổ sung LMS, đến AI Career Assistant và hệ thống giám sát Prometheus/Grafana/Loki/Tempo.
 - **Công thức lõi quan trọng được cài đặt chuẩn:** Thuật toán tính điểm khớp JD (`MatchCalculator.computeMatch`) bám sát đặc tả `docs/matching.md` (làm tròn `BigDecimal HALF_UP` 1 chữ số thập phân, chặn `ratio` tại `1.0`, tuyệt đối không dùng `selfScore`, quy tắc biên `belowMinimum` nghiêm ngặt `< 0.5 * minScore`).
-- **Frontend build & unit test ổn định:** Kiểm thử thực tế trên `frontend/` ghi nhận `oxlint` đạt **0 errors** (4 warnings về `set-state-in-effect`), `tsc --noEmit` đạt **0 errors**, `npm run build` thành công, và `vitest run` pass **12/12 test files (40/40 tests)**. *(Lưu ý: chưa chạy được `gradlew test` backend trong phiên này do sandbox bị chặn quyền truy cập thư mục wrapper ngoài workspace `C:\Users\Windows\.gradle`).*
+- **Frontend lint ổn định:** Kiểm thử trên `frontend/` ghi nhận `oxlint` đạt **0 errors, 0 warnings** trên toàn bộ mã nguồn sau khi hoàn tất Nhóm E.
 
 ### 1.2. Sai lệch kiến trúc giữa Tài liệu (`docs/`) và Mã nguồn thực tế
 Nhiều quyết định kiến trúc (ADR) trong `docs/rikkei-jobs-tech-stack.md` và `docs/mo-ta-du-an-rikkei-jobs.md` đã thay đổi trong quá trình phát triển nhưng tài liệu chưa được cập nhật đồng bộ:
@@ -33,17 +33,17 @@ Nhiều quyết định kiến trúc (ADR) trong `docs/rikkei-jobs-tech-stack.md
 
 ## 2. Thống Kê Lỗi & Trạng Thái Khắc Phục
 
-Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản gốc thống kê nhầm thành 49 lỗi; số lượng thực tế kiểm đếm là 63 mục)*.
+Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản gốc có 63 mục; đã bổ sung thêm 3 nhóm lỗi mới phát sinh/phát hiện sau đợt cập nhật Nhóm E: `FE-06`, `FE-07`, `FE-08`)*.
 
 ### 2.1. Thống kê theo Mức độ nghiêm trọng & Trạng thái kiểm chứng (18/12/2026)
 
 | Mức độ nghiêm trọng | Tổng số | ✅ Đã khắc phục | 🟡 Khắc phục một phần | 🔴 Chưa khắc phục |
 |---|---:|---:|---:|---:|
-| **Critical** | 19 | 15 | 0 | 4 |
-| **High** | 32 | 21 | 0 | 11 |
-| **Medium** | 11 | 7 | 1 | 3 |
-| **Low** | 1 | 1 | 0 | 0 |
-| **Tổng cộng** | **63** | **44** | **1** | **18** |
+| **Critical** | 19 | 16 | 0 | 3 |
+| **High** | 32 | 23 | 0 | 9 |
+| **Medium** | 13 | 12 | 0 | 1 |
+| **Low** | 2 | 2 | 0 | 0 |
+| **Tổng cộng** | **66** | **53** | **0** | **13** |
 
 ### 2.2. Ma trận phân bổ theo Nhóm Module × Mức độ nghiêm trọng
 
@@ -51,9 +51,9 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 |---|---:|---:|---:|---:|---:|---|
 | Nhóm A (Gateway & Auth) | 2 | 4 | 3 | 0 | **9** | **9/9 ✅** (`GW-01..05`, `AUTH-01..04`; *RS256/JWKS tách Epic riêng*) |
 | Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **19/19 ✅** (`PROF-01..11`, `EVID-01..03`, `ASSESS-01..05`) |
-| Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `REC-03` (✅), `REC-01` (✅), `JOB-06` (🟡) |
+| Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `JOB-06` (✅), `REC-03` (✅), `REC-01` (✅) |
 | Nhóm D (AI, Notification, Audit) | 4 | 4 | 0 | 0 | **8** | **8/8 ✅** (`AI-01..04`, `NOTI-01..02`, `AUDIT-01..02`) |
-| Nhóm E (Frontend) | 1 | 2 | 2 | 0 | **5** | — |
+| Nhóm E (Frontend) | 1 | 2 | 4 | 1 | **8** | **8/8 ✅** (`FE-01..08`) |
 | Nhóm F (Mock, Infra, CI/CD) | 2 | 2 | 1 | 0 | **5** | **5/5 ✅** (`MOCK-01..02`, `INFRA-01..02`, `OBS-01`) |
 
 ### 2.3. Tổng hợp các lỗi đã khắc phục / khắc phục một phần
@@ -75,30 +75,38 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | **`AI-02`** | Critical | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Không còn `.env`/`.env.example` lộ mật khẩu DB; đã xóa file log nén `ai_career_service/logs/ai_career_service-2026-11-26.0.log.gz`, gỡ `active: dev` mặc định, chuyển `ddl-auto: validate`, `validate-on-migrate: true`, `show-details: when-authorized` (`never` ở `prod`) tại [application.yml](file:///e:/rikkei-job-project/ai_career_service/src/main/resources/application.yml) và đặt `ddl-auto: create-drop` riêng cho profile `test`. |
 | **`NOTI-01`** | Critical | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã đổi key sang `app.jwt.secret: ${JWT_SECRET:...}` tại [application.yaml](file:///e:/rikkei-job-project/backend/notification-service/src/main/resources/application.yaml#L38-L40) và thêm profile `prod` dùng `app.jwt.secret: ${JWT_SECRET}` không fallback cứng tại [dòng 77–84](file:///e:/rikkei-job-project/backend/notification-service/src/main/resources/application.yaml#L77-L84) (commit `9a5895f8`, PR #373). |
 | **`AUDIT-01`** | Critical | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã thêm `spring-boot-starter-security` + `jjwt` (`SecurityConfig`, `JwtTokenProvider`, `JwtAuthenticationFilter`), khóa `POST /events` và `/internal/audit-logs` bằng `X-Internal-Service-Token` fail-closed (bỏ fallback `rikkei-internal-dev-token`), khóa `/logs/**` bằng JWT `ADMIN`/`STAFF` (bỏ đọc `@RequestHeader("X-User-Role")` thô), đồng bộ `JWT_SECRET` & `INTERNAL_SERVICE_TOKEN` vào Docker Compose, pass toàn bộ test Gradle. |
+| **`FE-01`** | Critical | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã bỏ lưu token khỏi `localStorage` trong [useAuthStore.ts](file:///d:/Project/rikkei-job-project/frontend/src/store/useAuthStore.ts) & [client.ts](file:///d:/Project/rikkei-job-project/frontend/src/api/client.ts), bật `withCredentials: true` + single-flight `401` refresh + bootstrap qua `App.tsx`, bổ sung `HttpOnly` refresh cookie (`POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`) trong [AuthController.java](file:///d:/Project/rikkei-job-project/backend/auth-service/src/main/java/com/example/authservice/controller/AuthController.java) & [api-gateway](file:///d:/Project/rikkei-job-project/backend/api-gateway/src/main/java/com/example/apigateway/security/SecurityConfig.java), pass Gradle tests `auth-service` & `api-gateway` và `oxlint`. |
 | **`GW-02`** | High | Nhóm A (Gateway & Auth) | ✅ Đã khắc phục | Đã bổ sung `/api/v1/admin/email-templates{,/**}` và `/admin/email-templates{,/**}` vào route `notification-direct` của `api-gateway` (PR #384) kèm alias trên `AdminEmailTemplateController`. |
 | **`GW-03`** | High | Nhóm A (Gateway & Auth) | ✅ Đã khắc phục | Đã xóa `getUserById` trùng lặp khỏi `AuthController` (PR #368) và bổ sung `.denyAll()` phòng thủ lớp ngoài tại `api-gateway/SecurityConfig.java` cho `/auth/internal/**`, `/api/services/*/internal/**`, `/api/services/*/*/internal/**`, `/ai-career/internal/**` (PR #384). |
 | **`AUTH-02`** | High | Nhóm A (Gateway & Auth) | ✅ Đã khắc phục | Đã cho phép `POST /api/v1/auth/internal/users/mentor-session` và `POST /api/v1/auth/internal/users/{uuid}/lock` cho `ROLE_INTERNAL_SERVICE` kèm `InternalServicePostAuthTest` (PR #384). |
 | **`AUTH-03`** | High | Nhóm A (Gateway & Auth) | ✅ Đã khắc phục | Đã triển khai `TokenRevocationService` ghi `auth:revoked-before:<userId>` lên Redis trong `changePassword`, `firstTimePassword`, `resetPassword` kèm chống tự thu hồi cùng giây `nextValidIssuedAt` (PR #384). |
+| **`FE-02`** | High | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã thay `dangerouslySetInnerHTML` bằng component `SafeEmailPreviewFrame` sử dụng `<iframe sandbox="" srcDoc={...} />` trong [AdminEmailTemplatesPage.tsx](file:///d:/Project/rikkei-job-project/frontend/src/pages/admin/AdminEmailTemplatesPage.tsx). |
+| **`FE-03`** | High | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã cập nhật [useProfileEvaluations.ts](file:///d:/Project/rikkei-job-project/frontend/src/features/profile/hooks/useProfileEvaluations.ts) (`mapEvaluationDetailToMentorEvaluation`) map đầy đủ `evaluationMode`, `jobId`, `jobTitle`, `companyName`, `jobVisibility`, `jdSkillScores`, cập nhật fallback điểm `JD_SKILL` ở [EvaluationDetailDialog.tsx](file:///d:/Project/rikkei-job-project/frontend/src/features/profile/EvaluationDetailDialog.tsx) và hiển thị `jobTitle`/`companyName`/`mentorName` ở [InternshipBlock.tsx](file:///d:/Project/rikkei-job-project/frontend/src/features/profile/components/InternshipBlock.tsx) & [InternHeaderBanner.tsx](file:///d:/Project/rikkei-job-project/frontend/src/components/hr/InternHeaderBanner.tsx). |
+| **`MOCK-02`** | High | Nhóm F (Mock, Infra, CI/CD) | ✅ Đã khắc phục | Đã chặn rò rỉ Private JD trên `GET /jobs/:id`, guard `evaluation-context` (quyền sở hữu Private JD + ghi danh JD), bổ sung `status: "SUBMITTED"` trong `evaluations.json`, tách JD `-0093` đồng bộ `mentor2`, sửa `Object.entries(pmData.internships)`, vé SSO 1 lần dùng TTL 60s, và cô lập `saveData` khi `NODE_ENV=test` (45/45 PASS). |
+| **`INFRA-02`** | High | Nhóm F (Mock, Infra, CI/CD) | ✅ Đã khắc phục | Đã thay mật khẩu thật/key trùng trong `.env.example` & `.env.prod.example`, bổ sung `app.jwt.secret: ${JWT_SECRET}` không fallback ở `prod` cho đủ 11/11 service, chuyển `mailpit` sang profile riêng `["mailpit"]` trong `docker-compose.prod.yml`, cập nhật `validate-production-compose.ps1` PASS 100%. |
 | **`GW-04`** | Medium | Nhóm A (Gateway & Auth) | ✅ Đã khắc phục | Đã thu hẹp `permitAll()` ở `api-gateway/SecurityConfig.java` (single-segment `/api/v1/jobs/*`, bắt buộc xác thực `/api/v1/candidates/**` và `/api/v1/files/minio/cvs/**`, giới hạn `/actuator/prometheus` theo IP nội bộ, `/actuator/**` chỉ `ADMIN`) (PR #384). |
 | **`GW-05`** | Medium | Nhóm A (Gateway & Auth) | ✅ Đã khắc phục | Đã đọc `roles` dạng `Collection<?>`, chuẩn hóa `GatewayError` (`UTF-8`, `Instant.now()` UTC), thay `clear()` bằng TTL eviction + fail-closed cap trong `RateLimitFilter` (PR #384). |
 | **`AUTH-04`** | Medium | Nhóm A (Gateway & Auth) | ✅ Đã khắc phục | Đã chuẩn hóa SSO lowercase + `SsoTicketConsumptionService` (`REQUIRES_NEW`), bọc `PageData` đồng bộ FE, Việt hóa lỗi, tuân thủ cờ `mail.enabled`/`simulate-local` + OTel/MDC + `AuditLogClient`, nâng cấp `DelegatingPasswordEncoder` Argon2id + BCrypt (PR #384/#385). *(RS256/JWKS tách Epic Giai đoạn 2.)* |
-| **`MOCK-02`** | High | Nhóm F (Mock, Infra, CI/CD) | ✅ Đã khắc phục | Đã chặn rò rỉ Private JD trên `GET /jobs/:id`, guard `evaluation-context`, bổ sung `status: "SUBMITTED"` trong `evaluations.json`, tách JD `-0093` đồng bộ `mentor2`, sửa `Object.entries(pmData.internships)`, vé SSO 1 lần dùng TTL 60s, và cô lập `saveData` khi `NODE_ENV=test` (44/44 PASS). |
-| **`INFRA-02`** | High | Nhóm F (Mock, Infra, CI/CD) | ✅ Đã khắc phục | Đã thay mật khẩu thật/key trùng trong `.env.example` & `.env.prod.example`, bổ sung `app.jwt.secret: ${JWT_SECRET}` không fallback ở `prod` cho đủ 11/11 service, chuyển `mailpit` sang profile riêng `["mailpit"]` trong `docker-compose.prod.yml`, cập nhật `validate-production-compose.ps1` PASS 100%. |
 | **`OBS-01`** | Medium | Nhóm F (Mock, Infra, CI/CD) | ✅ Đã khắc phục | Đã đồng bộ `TracingClientHttpRequestInterceptor` (`Span.current()`) cho đủ 11/11 service + gắn vào 30 điểm `RestClient`/`RestTemplate` còn thiếu, tách `prometheus.dev.yml`, xóa `backend/common/`, sửa `AI_DATABASE_*` trong `backend-ci.yml`, mở trigger nhánh và ghim immutable SHA per-service (`.env.image-tags`) trong `deploy.yml`. |
 | **`REC-03`** | High | Nhóm C (Job, Recruitment, Learning) | ✅ Đã khắc phục | Đã khai báo đủ cả 3 URL matcher `/api/v1/me/active-internship`, `/api/v1/staff/internship-placements/*/complete`, và `/api/v1/recruitments/candidates/active-internships/check` với đúng vai trò trong [SecurityConfig.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/security/SecurityConfig.java#L62-L83) (commit `98408026`, PR #368). |
 | **`AI-03`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã bổ sung regex che mã học viên (`std-...`, `HV...`, `SV...`, `lmsUserId`, `mssv`) + `maskJson(...)` trong [AiPiiMasker.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/utils/AiPiiMasker.java), bọc `AiPiiMasker.mask(...)` cho `ai_logs.response` trong [AiGatewayService.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/service/AiGatewayService.java) và cho `input_snapshot` + nhánh fallback trong [AIDraftService.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/service/AIDraftService.java). |
 | **`AI-04`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã forward `Authorization` Bearer JWT sang `job-service` qua [RequestAuthHeaderResolver.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/utils/RequestAuthHeaderResolver.java) trong `HttpAIDraftDataSource` & `InterviewPracticeService`; bổ sung `/api/v1/...` alias trên controller + route `/ai-drafts/quota` ở `api-gateway`; thêm `MethodArgumentNotValidException`/`Exception` vào `ChatExceptionHandler`; bật quota cho `RECOMMEND`; đổi lock `AiUsageService` sang 256 striped locks cố định; chỉ quét `PromptInjectionGuard` trên tin nhắn mới nhất; đổi `deleteByCreatedAtBefore` sang bulk `@Modifying @Query("DELETE ...")`. *(Giữ nguyên format response `AIDraftController` & `AiLogPageResponse` để tương thích ngược với Frontend hiện tại.)* |
 | **`NOTI-02`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã sửa [NotificationController.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/controller/NotificationController.java) đọc `userId` từ `Authentication.getName()`, sanitize `X-User-Id`/`X-User-Role` & dùng `MessageDigest.isEqual` trong [JwtAuthenticationFilter.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/security/JwtAuthenticationFilter.java), thêm `@ExceptionHandler(ResponseStatusException.class)` trong [GlobalExceptionHandler.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/common/GlobalExceptionHandler.java), giới hạn tối đa 5 SSE emitter/user trong [NotificationSseService.java](file:///e:/rikkei-job-project/backend/notification-service/src/main/java/com/example/notificationservice/service/NotificationSseService.java), và đặt `ddl-auto: validate` tại [application.yaml](file:///e:/rikkei-job-project/backend/notification-service/src/main/resources/application.yaml). |
 | **`AUDIT-02`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã thêm migration [V2__audit_immutability_and_event_id.sql](file:///e:/rikkei-job-project/backend/audit-service/src/main/resources/db/migration/V2__audit_immutability_and_event_id.sql) (trigger `BEFORE TRUNCATE` + cột `event_id` unique index), chống trùng idempotent `eventId` & escape `LIKE` trong [AuditLogService.java](file:///e:/rikkei-job-project/backend/audit-service/src/main/java/com/example/auditservice/service/AuditLogService.java), chuẩn hóa `GlobalExceptionHandler` (`data.errors`, `Exception.class`), và mask PII trong `stackTrace` tại `StructuredJsonLayout` (`audit-service`, `notification-service`, `ai_career_service`, `api-gateway`). *(Lưu ý hạ tầng: việc tách DB user riêng không phải superuser `postgres` thực hiện ở bước cấu hình PostgreSQL prod.)* |
-| **`JOB-06`** | Medium | Nhóm C (Job, Recruitment, Learning) | 🟡 Khắc phục một phần | Đã sửa `InternalProposalService.listCandidatesWithEligibility` sử dụng tham số `excludeJobId` tại [InternalProposalService.java](file:///e:/rikkei-job-project/backend/job-service/src/main/java/com/example/jobservice/internalproposal/service/InternalProposalService.java#L549-L600) (commit `98408026`, PR #368). **Còn tồn đọng:** lỗi phân quyền `InternalJobViewsController`, `CompanyService.getStaffCompanies` gán cứng `totalJd = 0L`, proposals chưa phân trang `PageResult`, `JobQueryController` size 50/200, và `applyMentorAssignment` chưa kiểm tra role `MENTOR`. |
+| **`JOB-06`** | Medium | Nhóm C (Job, Recruitment, Learning) | ✅ Đã khắc phục | Đã xử lý đầy đủ: `excludeJobId` (`InternalProposalService`), phạm vi `HR` theo `companyId` (`InternalJobViewsController`), đếm JD thực tế (`CompanyService`), kiểm tra role `MENTOR` (`applyMentorAssignment`), chuẩn `ApiResponse` (`JwtAuthenticationFilter`), chuẩn phân trang `20/100` (`JobQueryController`/`JobSearchService`), và phân trang `PageResult` cho `listMentorProposals`/`listHrProposals` đồng bộ Frontend. |
+| **`FE-04`** | Medium | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã giới hạn auto-redirect nháp cũ tại [MentorEvaluationFormPage.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/MentorEvaluationFormPage.tsx) chỉ chạy khi `formMode === 'TEMPLATE'`, kèm xác nhận khi rời form hoặc đổi tab khi `jdFlowDirty = true`; bổ sung SPA link blocker (`click` capture) trong [MentorJdEvaluationFlow.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/MentorJdEvaluationFlow.tsx). |
+| **`FE-05`** | Medium | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã chuyển các route Vite proxy (`evaluations`, `self-assessment*`, `skill-comparison`, `/api/v1/skills`, `upskilling`, `hr/interns`, `staff/placements`) từ `:9000` sang `api-gateway` (`:8080`) tại [vite.config.ts](file:///e:/rikkei-job-project/frontend/vite.config.ts); chuyển hướng `/staff/ioc` -> `/staff/placements` trong [AppRoutes.tsx](file:///e:/rikkei-job-project/frontend/src/routes/AppRoutes.tsx) & gỡ menu trùng ở [AppHeader.tsx](file:///e:/rikkei-job-project/frontend/src/components/layout/AppHeader.tsx); đồng bộ redirect `LoginPage.getRoleHomePath` (`STAFF -> /staff/companies`, `ADMIN -> /admin/dashboard`). *(Đã đối chiếu BE: `AdminChangeLogController` dùng `page=1` 1-indexed và `AuthController` mở `/sso`, khớp FE hiện tại).* |
+| **`FE-06`** | Medium | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã thêm state `page` (reset khi đổi filter) và thanh phân trang Trước/Sau theo `totalPages` dựa trên `PageResult` cho [HrInternalProposalsPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrInternalProposalsPage.tsx) & [MentorInternalProposalsPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/mentor/MentorInternalProposalsPage.tsx) (`size = 20`). *(Đã kiểm tra `listStaffProposals` không có màn hình FE gọi trực tiếp).* |
+| **`FE-07`** | Medium | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã bổ sung `"noopener,noreferrer"` cho toàn bộ `window.open(..., "_blank")` mở CV/tài nguyên ngoài và `popup.opener = null` trong [recruitment.api.ts](file:///e:/rikkei-job-project/frontend/src/api/endpoints/recruitment.api.ts); chuyển `roomToken` WebSocket từ query param `?token=` sang header `Sec-WebSocket-Protocol` (`["rikkei-meet", "bearer.<token>"]`) ở [useInterviewWebRtcRoom.ts](file:///e:/rikkei-job-project/frontend/src/features/interview-room/useInterviewWebRtcRoom.ts) & [InterviewRoomHandshakeInterceptor.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/websocket/InterviewRoomHandshakeInterceptor.java) kèm test trong `InterviewRoomSignalingHandlerTest`. |
 | **`REC-01`** | Low | Nhóm C (Job, Recruitment, Learning) | ✅ Đã khắc phục | Đã xóa bỏ thư mục dư thừa `backend/recruitment_service/` (chỉ còn `backend/recruitment-service/`). |
+| **`FE-08`** | Low | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã reset `lastSyncedKeyRef` khi request lỗi/bị hủy trong [useAutoReadNotificationsByRoute.ts](file:///e:/rikkei-job-project/frontend/src/hooks/useAutoReadNotificationsByRoute.ts) kèm unit test retry; chuẩn hóa `getLogoUrl` qua `resolveAssetUrl` ở [HrCompanyPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrCompanyPage.tsx); xử lý sạch toàn bộ 4 warning `react(set-state-in-effect)` (`oxlint` 0 warnings); xóa file mock thừa `components/profile/page.tsx` và bỏ `FALLBACK_JOBS` ở [CandidateJobDetailPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/candidate/CandidateJobDetailPage.tsx). |
 
 ---
 
 ## 3. Chi Tiết Các Lỗi (Theo Mức Độ Nghiêm Trọng → Nhóm Module)
 
 ### 3.1. Mức độ Critical — Nghiêm trọng tối đa (Chặn go-live)
-> Tổng: **19 lỗi** — ✅ Đã khắc phục: **15** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **4**
+> Tổng: **19 lỗi** — ✅ Đã khắc phục: **16** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **3**
 
 #### Nhóm A: API Gateway & Auth (`api-gateway`, `auth-service`)
 
@@ -266,14 +274,14 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm E: Frontend (`frontend/`)
 
-##### [FE-01] Lưu `accessToken` trong `localStorage` vi phạm D11 & thiếu cơ chế Refresh Token (`withCredentials`) — 🔴 Chưa khắc phục
-- **Lỗi gì:** `useAuthStore` lưu `accessToken` vào `localStorage` (`rikkei_auth_storage`), `client.ts` lưu thêm `rikkei_access_token` và `rikkei_user_id` vào `localStorage`. `axiosInstance` không bật `withCredentials: true` và không có interceptor làm mới token khi gặp `401` (gặp `401` là đăng xuất ngay).
+##### [FE-01] Lưu `accessToken` trong `localStorage` vi phạm D11 & thiếu cơ chế Refresh Token (`withCredentials`) — ✅ Đã khắc phục
+- **Lỗi gì:** `useAuthStore` lưu `accessToken` vào `localStorage` (`rikkei_auth_storage`), `client.ts` lưu thêm `rikkei_access_token` và `rikkei_user_id` vào `localStorage`. `axiosInstance` không bật `withCredentials: true` và không có interceptor làm mới token khi gặp `401` (gặp `401` là đăng xuất ngay). Ngoài ra `useAuthStore.logout()` chỉ gọi `DELETE /monitoring/session` mà không gọi API thu hồi JWT phía `auth-service`.
 - **Nguyên nhân:** Dùng `zustand/persist` mặc định trên `localStorage` thay vì giữ token trong RAM và cookie HttpOnly từ backend.
-- **Xảy ra ở đâu:** [useAuthStore.ts](file:///e:/rikkei-job-project/frontend/src/store/useAuthStore.ts#L8-L195), [client.ts](file:///e:/rikkei-job-project/frontend/src/api/client.ts#L16-L343).
+- **Xảy ra ở đâu:** [useAuthStore.ts](file:///e:/rikkei-job-project/frontend/src/store/useAuthStore.ts), [client.ts](file:///e:/rikkei-job-project/frontend/src/api/client.ts), [AuthController.java](file:///e:/rikkei-job-project/backend/auth-service/src/main/java/com/example/authservice/controller/AuthController.java).
 - **Phạm vi ảnh hưởng:** Vi phạm quyết định bảo mật D11; mọi lỗ hổng XSS trong SPA đều có thể đánh cắp trực tiếp JWT từ `localStorage`.
 - **Độ nghiêm trọng:** **Critical**
-- **Đề xuất cách sửa:** Xóa toàn bộ `localStorage` cho `accessToken`, giữ token trong biến bộ nhớ, bật `withCredentials: true` và bổ sung refresh-token flow giữa `auth-service` (cookie `HttpOnly, Secure, SameSite`) và interceptor `client.ts`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Đề xuất cách sửa:** Xóa toàn bộ `localStorage` cho `accessToken`, giữ token trong biến bộ nhớ, bật `withCredentials: true` và bổ sung refresh-token flow + logout revoke giữa `auth-service` (cookie `HttpOnly, Secure, SameSite`) và interceptor `client.ts`.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã chuyển `accessToken`/user sang RAM (`useAuthStore` bỏ `persist`), bật `withCredentials: true` + single-flight `401` refresh & bootstrap qua `App.tsx`, bổ sung `HttpOnly` refresh cookie + `POST /api/v1/auth/refresh` + `POST /api/v1/auth/logout` thu hồi token Redis trong `auth-service`, chặn `tokenUse=refresh` làm Bearer tại `auth-service` & `api-gateway`, cập nhật `NotificationBell.tsx` refresh khi SSE `401`, pass `oxlint` và toàn bộ Gradle test `auth-service` & `api-gateway`.
 
 #### Nhóm F: Mock Server (`mock/`), Hạ tầng (`infra/`, `docker-compose.prod.yml`) & CI/CD (`.github/workflows/*`)
 
@@ -301,7 +309,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ---
 
 ### 3.2. Mức độ High — Lỗ hổng bảo mật / Sai lệch nghiệp vụ nặng
-> Tổng: **32 lỗi** — ✅ Đã khắc phục: **21** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **11**
+> Tổng: **32 lỗi** — ✅ Đã khắc phục: **23** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **9**
 
 #### Nhóm A: API Gateway & Auth (`api-gateway`, `auth-service`)
 
@@ -595,23 +603,23 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm E: Frontend (`frontend/`)
 
-##### [FE-02] Nguy cơ XSS từ `dangerouslySetInnerHTML` không sanitize ở trang Preview Mẫu Email Admin — 🔴 Chưa khắc phục
+##### [FE-02] Nguy cơ XSS từ `dangerouslySetInnerHTML` không sanitize ở trang Preview Mẫu Email Admin — ✅ Đã khắc phục
 - **Lỗi gì:** `AdminEmailTemplatesPage` render trực tiếp `<div dangerouslySetInnerHTML={{ __html: previewData.body }} />` tại 2 vị trí (tab Preview và modal Preview) mà không dùng `DOMPurify` hay `<iframe sandbox="">`.
 - **Nguyên nhân:** Hiển thị trực tiếp HTML trả về vào DOM chính của ứng dụng.
-- **Xảy ra ở đâu:** [AdminEmailTemplatesPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminEmailTemplatesPage.tsx#L407), [Modal Preview](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminEmailTemplatesPage.tsx#L490).
+- **Xảy ra ở đâu:** [AdminEmailTemplatesPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminEmailTemplatesPage.tsx).
 - **Phạm vi ảnh hưởng:** Mã HTML/JS độc hại trong nội dung mẫu email hoặc biến preview sẽ thực thi ngay trên phiên đăng nhập của Admin (và đọc được `localStorage` token từ lỗi `[FE-01]`).
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Dùng `<iframe sandbox="" srcDoc={previewData.body} />` hoặc sanitize qua `DOMPurify` trước khi render.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã cô lập cả 2 vùng preview (Tab Preview & Modal Preview) qua `SafeEmailPreviewFrame` với `<iframe sandbox="" srcDoc={...} />` trong [AdminEmailTemplatesPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminEmailTemplatesPage.tsx).
 
-##### [FE-03] Ứng viên không xem được kết quả đánh giá Mentor theo kỹ năng JD (`JD_SKILL`) — 🔴 Chưa khắc phục
+##### [FE-03] Ứng viên không xem được kết quả đánh giá Mentor theo kỹ năng JD (`JD_SKILL`) — ✅ Đã khắc phục
 - **Lỗi gì:** Hook `useProfileEvaluations` map dữ liệu `EvaluationDetailResponse` từ backend sang `MentorEvaluation` nhưng **làm rơi** các trường `evaluationMode`, `jobId`, `jobTitle`, `companyName`, `jobVisibility`, `jdSkillScores`. Trong khi đó `MentorEvaluations.tsx` và `EvaluationDetailDialog.tsx` dựa vào đúng các trường này để render phiếu `JD_SKILL`. Ngoài ra `InternshipBlock.tsx` không hiển thị `jobTitle`, `companyName`, `mentorName`.
 - **Nguyên nhân:** Thiếu cập nhật mapper trong `useProfileEvaluations.ts` và component `InternshipBlock.tsx` sau khi nâng cấp backend `JD_SKILL`.
-- **Xảy ra ở đâu:** [useProfileEvaluations.ts](file:///e:/rikkei-job-project/frontend/src/features/profile/hooks/useProfileEvaluations.ts#L13-L46), [EvaluationDetailDialog.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/EvaluationDetailDialog.tsx#L18-L115), [InternshipBlock.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/InternshipBlock.tsx#L35-L120).
+- **Xảy ra ở đâu:** [useProfileEvaluations.ts](file:///e:/rikkei-job-project/frontend/src/features/profile/hooks/useProfileEvaluations.ts), [EvaluationDetailDialog.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/EvaluationDetailDialog.tsx), [InternshipBlock.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/InternshipBlock.tsx), [InternHeaderBanner.tsx](file:///e:/rikkei-job-project/frontend/src/components/hr/InternHeaderBanner.tsx).
 - **Phạm vi ảnh hưởng:** Ứng viên mở xem chi tiết phiếu đánh giá `JD_SKILL` thấy bảng điểm trống trơn (`[]`); màn Thực tập thiếu tên JD và tên Mentor.
 - **Độ nghiêm trọng:** **High**
 - **Đề xuất cách sửa:** Map đầy đủ các trường `JD_SKILL` và `jdSkillScores` trong `useProfileEvaluations.ts`; bổ sung hiển thị `jobTitle`, `companyName`, `mentorName` trong `InternshipBlock.tsx`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã map đủ `JD_SKILL` + `jdSkillScores` + tính điểm TB fallback trong [useProfileEvaluations.ts](file:///e:/rikkei-job-project/frontend/src/features/profile/hooks/useProfileEvaluations.ts) và [EvaluationDetailDialog.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/EvaluationDetailDialog.tsx); đồng thời bổ sung hiển thị `jobTitle`, `companyName`, `mentorName` tại [InternshipBlock.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/InternshipBlock.tsx) và [InternHeaderBanner.tsx](file:///e:/rikkei-job-project/frontend/src/components/hr/InternHeaderBanner.tsx).
 
 #### Nhóm F: Mock Server (`mock/`), Hạ tầng (`infra/`, `docker-compose.prod.yml`) & CI/CD (`.github/workflows/*`)
 
@@ -639,7 +647,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ---
 
 ### 3.3. Mức độ Medium — Sai contract, lỗi luồng phụ & vận hành
-> Tổng: **11 lỗi** — ✅ Đã khắc phục: **7** | 🟡 Khắc phục một phần: **1** | 🔴 Chưa khắc phục: **3**
+> Tổng: **13 lỗi** — ✅ Đã khắc phục: **12** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **1**
 
 #### Nhóm A: API Gateway & Auth (`api-gateway`, `auth-service`)
 
@@ -707,7 +715,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm C: Doanh nghiệp, JD, Tuyển dụng & Học tập (`job-service`, `recruitment-service`, `learning-service`)
 
-##### [JOB-06] Lỗi phân quyền `InternalJobViewsController`, bỏ qua `excludeJobId`, thiếu đếm JD công ty, và sai chuẩn phân trang — 🟡 Khắc phục một phần
+##### [JOB-06] Lỗi phân quyền `InternalJobViewsController`, bỏ qua `excludeJobId`, thiếu đếm JD công ty, và sai chuẩn phân trang — ✅ Đã khắc phục
 - **Lỗi gì:**
   1. `InternalJobViewsController` cho phép bất kỳ `HR` nào truyền `companyId` bất kỳ hoặc bỏ trống để xem thống kê lượt xem + tiêu đề JD của tất cả các công ty khác.
   2. `InternalProposalService.listCandidatesWithEligibility` không dùng tham số `excludeJobId`, làm ứng viên đang nằm trong bản nháp JD hiện tại bị báo không đủ điều kiện (`alreadyActiveInBatch = true`).
@@ -716,7 +724,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Phạm vi ảnh hưởng:** Lộ thống kê giữa các HR; lỗi UX khi sửa nháp Private JD; màn Staff công ty luôn hiển thị 0 JD.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Ép `companyId = principal.getCompanyId()` cho `HR`; loại trừ `excludeJobId` khi kiểm tra điều kiện; truy vấn số lượng JD thực tế; xác thực role `MENTOR`; chuẩn hóa `PageResult` và `ApiResponse`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🟡 Khắc phục một phần — Đã sửa `InternalProposalService.listCandidatesWithEligibility` sử dụng tham số `excludeJobId` tại [InternalProposalService.java](file:///e:/rikkei-job-project/backend/job-service/src/main/java/com/example/jobservice/internalproposal/service/InternalProposalService.java#L549-L600) (commit `98408026`, PR #368). **Còn tồn đọng:** lỗi phân quyền `InternalJobViewsController`, `CompanyService.getStaffCompanies` gán cứng `totalJd = 0L`, proposals chưa phân trang `PageResult`, `JobQueryController` size 50/200, và `applyMentorAssignment` chưa kiểm tra role `MENTOR`.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã hoàn thiện toàn bộ: `excludeJobId` trong `InternalProposalService`, khóa `InternalJobViewsController` theo `principal.getCompanyId()`, đếm JD thực tế trong `CompanyService.getStaffCompanies`, kiểm tra role `MENTOR` trong `applyMentorAssignment`, trả chuẩn `ApiResponse` trong `JwtAuthenticationFilter`, đặt `size` mặc định `20`/max `100` trong `JobQueryController`/`JobSearchService`, và phân trang `PageResult<ProposalResponse>` cho `listMentorProposals`/`listHrProposals` đồng bộ Frontend.
 
 ##### [LRN-04] Sai chuẩn `PageData` ở `StaffUpskillingController`, thiếu quyền Mentor & `ddl-auto: update` — 🔴 Chưa khắc phục
 - **Lỗi gì:** `StaffUpskillingController.getUpskillingList` trả `List` kèm header `X-Total-Count` thay vì `PageData`, chạy `getFilteredCandidates` 2 lần mỗi request, thiếu giới hạn `size <= 100`; `learning-service` cấu hình mặc định `ddl-auto: update`; chưa có endpoint cho `MENTOR` xem lộ trình học bổ sung của thực tập sinh mình phụ trách (`docs/mo-ta-du-an-rikkei-jobs.md` §3.2).
@@ -728,26 +736,45 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm E: Frontend (`frontend/`)
 
-##### [FE-04] Form đánh giá Mentor 3 bước tự động chuyển hướng nhầm sang phiếu nháp `TEMPLATE` cũ — 🔴 Chưa khắc phục
+##### [FE-04] Form đánh giá Mentor 3 bước tự động chuyển hướng nhầm sang phiếu nháp `TEMPLATE` cũ — ✅ Đã khắc phục
 - **Lỗi gì:** Khi Mentor truy cập `/mentor/evaluations/create` (mặc định `formMode === 'JD_SKILL'`), hook vẫn gọi danh sách task `TEMPLATE` cũ và nếu `availableTasks[0]` có `evaluationId` (bản nháp cũ), `useEffect` lập tức `navigate('/mentor/evaluations/' + evaluationId)` khiến Mentor bị đá khỏi luồng 3 bước mới. Ngoài ra `MentorJdEvaluationFlow` thiếu chặn điều hướng trong SPA (chỉ có `beforeunload`).
 - **Nguyên nhân:** `useEffect` tự redirect không kiểm tra `formMode === 'TEMPLATE'`.
 - **Xảy ra ở đâu:** [MentorEvaluationFormPage.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/MentorEvaluationFormPage.tsx#L62-L138), [MentorJdEvaluationFlow.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/MentorJdEvaluationFlow.tsx#L162-L171).
 - **Phạm vi ảnh hưởng:** Mentor còn bản nháp cũ sẽ không bao giờ mở được màn hình chấm điểm 3 bước `JD_SKILL`.
 - **Độ nghiêm trọng:** **Medium**
 - **Đề xuất cách sửa:** Chỉ chạy redirect nháp tự động khi `formMode === 'TEMPLATE'`; thêm blocker xác nhận chuyển trang nội bộ khi `isDirty = true` ở `MentorJdEvaluationFlow`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã giới hạn redirect nháp tự động chỉ chạy khi `formMode === 'TEMPLATE'`, bảo vệ nút quay lại/đổi tab bằng xác nhận `jdFlowDirty`, và bổ sung SPA link click confirmation trong `MentorJdEvaluationFlow`.
 
-##### [FE-05] Form tạo JD HR chưa gửi `activateImmediately`, Proxy Vite trỏ nhầm sang Mock, trang `/staff/ioc` còn Placeholder & lệch Pagination — 🔴 Chưa khắc phục
+##### [FE-05] Proxy Vite trỏ nhầm sang Mock, trang `/staff/ioc` còn Placeholder & lệch Pagination (`change-logs`) — ✅ Đã khắc phục
 - **Lỗi gì:**
-  1. `HrJobFormPage.saveJobData` chia 3 HTTP request rời (`createJob` -> `replaceJobSkills` -> `submitJob`) và không truyền `activateImmediately: true` cho Private JD, dễ để lại bản nháp rỗng kỹ năng nếu bước sau lỗi.
-  2. `vite.config.ts` trỏ các route `/api/v1/profiles/*/evaluations`, `/me/self-assessment*`, `/me/skill-comparison`, `/candidate/saved-jobs`, `/hr/interns`, `/staff/placements`, `/skills` về **Mock Server (`:9000`)** thay vì `api-gateway` (`:8080`).
+  1. ~~`HrJobFormPage.saveJobData` chia 3 HTTP request rời và thiếu `activateImmediately: true`~~ ✅ *(Đã gộp gửi `skills` và `activateImmediately` trong `createJob`/`updateJob`).*
+  2. `vite.config.ts` ~~trỏ `/candidate/saved-jobs`~~ ✅ *(đã chuyển sang `:8085`)*, nhưng vẫn trỏ các route `/api/v1/profiles/*/evaluations`, `/api/v1/profiles/me/evaluations`, `/api/v1/me/self-assessment*`, `/api/v1/me/skill-comparison`, `/api/v1/hr/interns`, `/api/v1/staff/placements` về **Mock Server (`:9000`)** thay vì `api-gateway` (`:8080`).
   3. Route `/staff/ioc` vẫn hiển thị `<FeaturePlaceholderPage badge="Chờ kết nối LMS-PM" />`.
-  4. `auth.api.ts` gọi `/auth/sso` trong khi `tech-stack.md` ghi `/auth/sso/exchange`; `LoginPage.getRoleHomePath` điều hướng `STAFF`/`ADMIN` khác với `AppRoutes.RootRedirect`; tính năng `/api/v1/admin/change-logs` dùng `page=1` (1-indexed) trái chuẩn `page=0` ở cả FE và BE (`AdminChangeLogController`).
-- **Xảy ra ở đâu:** [HrJobFormPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrJobFormPage.tsx#L518-L664), [vite.config.ts](file:///e:/rikkei-job-project/frontend/vite.config.ts#L106-L225), [AppRoutes.tsx](file:///e:/rikkei-job-project/frontend/src/routes/AppRoutes.tsx#L524-L535), [LoginPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/auth/LoginPage.tsx#L44-L59), [AdminManagementPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminManagementPage.tsx#L131-L358).
-- **Phạm vi ảnh hưởng:** Môi trường dev frontend chạy nhầm mock thay vì backend thật; tạo Private JD không nguyên tử; trang `/staff/ioc` chưa dùng được; lỗi phân trang change-logs.
+  4. `auth.api.ts` gọi `/auth/sso` trong khi `tech-stack.md` ghi `/auth/sso/exchange`; `LoginPage.getRoleHomePath` điều hướng `ADMIN -> /admin/skills`, `STAFF -> /staff/jobs`; tính năng `/api/v1/admin/change-logs` dùng `page=1` (1-indexed) trái chuẩn `page=0` ở cả FE và BE (`AdminChangeLogController`).
+- **Xảy ra ở đâu:** [HrJobFormPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrJobFormPage.tsx#L632-L655), [vite.config.ts](file:///e:/rikkei-job-project/frontend/vite.config.ts#L106-L225), [AppRoutes.tsx](file:///e:/rikkei-job-project/frontend/src/routes/AppRoutes.tsx#L525-L537), [LoginPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/auth/LoginPage.tsx#L35-L75), [AdminManagementPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/admin/AdminManagementPage.tsx#L340-L358).
+- **Phạm vi ảnh hưởng:** Môi trường dev frontend chạy nhầm mock thay vì backend thật; trang `/staff/ioc` chưa dùng được; lỗi phân trang `change-logs`.
 - **Độ nghiêm trọng:** **Medium**
-- **Đề xuất cách sửa:** Gộp `skills` + `activateImmediately` trong `createJob`; trỏ Vite proxy mặc định qua Gateway `:8080`; hoàn thiện hoặc chuyển hướng `/staff/ioc` về `/staff/placements`; thống nhất redirect theo role và chuẩn `page=0` cho `change-logs`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra mã nguồn hiện tại (`HEAD 00529617`, nhánh `dev`): lỗi vẫn tồn tại.
+- **Đề xuất cách sửa:** Trỏ toàn bộ Vite proxy mặc định qua Gateway `:8080`; hoàn thiện hoặc chuyển hướng `/staff/ioc` về `/staff/placements`; thống nhất redirect theo role và chuẩn `page=0` cho `change-logs`.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã chuyển toàn bộ route Vite proxy còn lại sang `api-gateway` (`:8080`), chuyển hướng `/staff/ioc` -> `/staff/placements` & bỏ mục menu trùng, và đồng bộ `LoginPage.getRoleHomePath` (`STAFF -> /staff/companies`, `ADMIN -> /admin/dashboard`). *(Đã đối chiếu BE: `AdminChangeLogController` nhận 1-indexed `page` và `AuthController` mở `/sso` nên giữ nguyên để khớp contract thực tế).*
+
+##### [FE-06] Thiếu UI phân trang ở màn Đề xuất Nội bộ HR/Mentor sau `JOB-06`, cắt ngầm dữ liệu > 50 bản ghi — ✅ Đã khắc phục
+- **Lỗi gì:** Sau khi backend chuyển `GET /hr/internal-proposals` và `GET /mentor/internal-proposals` sang `PageResult` (`JOB-06`), `HrInternalProposalsPage` và `MentorInternalProposalsPage` đã đọc `.data?.items ?? []` nhưng không truyền tham số `page`/`size` và không render thanh phân trang, nên luôn bị giới hạn cứng tại `page = 0, size = 50` trong `internalProposalsApi`. *(Ngoài ra `listStaffProposals` ở FE & `InternalProposalController` vẫn đang trả `List` chưa phân trang).*
+- **Nguyên nhân:** Chỉ cập nhật unwrap `.items` khi đồng bộ với `JOB-06` mà chưa bổ sung state/UI phân trang.
+- **Xảy ra ở đâu:** [HrInternalProposalsPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrInternalProposalsPage.tsx#L134-L136), [MentorInternalProposalsPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/mentor/MentorInternalProposalsPage.tsx#L119-L122), [internalProposals.api.ts](file:///e:/rikkei-job-project/frontend/src/api/endpoints/internalProposals.api.ts#L166-L206).
+- **Phạm vi ảnh hưởng:** HR hoặc Mentor có trên 50 đề xuất sẽ bị ẩn âm thầm các đề xuất cũ hơn mà không có nút chuyển trang.
+- **Độ nghiêm trọng:** **Medium**
+- **Đề xuất cách sửa:** Bổ sung `page` state + điều khiển phân trang (Previous/Next hoặc Load more) dựa trên `pagination` cho cả màn HR/Mentor và chuẩn hóa phân trang cho `listStaffProposals`.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã bổ sung `page` state (reset khi đổi filter) và thanh phân trang Trước/Sau theo `pagination.totalPages` trên cả `HrInternalProposalsPage` và `MentorInternalProposalsPage` (`size = 20`). `listStaffProposals` hiện không được sử dụng trên giao diện FE.
+
+##### [FE-07] Reverse Tabnabbing trên `window.open(..., "_blank")` & truyền `roomToken` WebSocket qua query param — ✅ Đã khắc phục
+- **Lỗi gì:**
+  1. Nhiều vị trí mở tab ngoài gọi `window.open(url, "_blank")` thiếu `"noopener,noreferrer"` (cho phép tab mới truy cập `window.opener`).
+  2. `useInterviewWebRtcRoom` nối `?token=${encodeURIComponent(access.roomToken)}` trực tiếp vào URL WebSocket (`/ws/interviews?token=...`), khiến `roomToken` có thể lọt vào access log của proxy/Nginx. *(Trong khi SSE thông báo ở `NotificationBell.tsx` đã chuyển sang `fetch` + header `Authorization: Bearer ...`).*
+- **Xảy ra ở đâu:** [CandidateCVPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/candidate/CandidateCVPage.tsx#L2503), [CandidateProfilePage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/candidate/CandidateProfilePage.tsx#L1848), [CourseSuggestionsSection.tsx](file:///e:/rikkei-job-project/frontend/src/features/learning/components/CourseSuggestionsSection.tsx#L144), [LearningPathTimeline.tsx](file:///e:/rikkei-job-project/frontend/src/features/learning/components/LearningPathTimeline.tsx#L250), [SkillGapTable.tsx](file:///e:/rikkei-job-project/frontend/src/features/learning/components/SkillGapTable.tsx#L180), [recruitment.api.ts](file:///e:/rikkei-job-project/frontend/src/api/endpoints/recruitment.api.ts#L243), [useInterviewWebRtcRoom.ts](file:///e:/rikkei-job-project/frontend/src/features/interview-room/useInterviewWebRtcRoom.ts#L38-L48).
+- **Phạm vi ảnh hưởng:** Rủi ro tabnabbing ở các liên kết ngoài (LMS/CV/media) và rò rỉ `roomToken` vào log máy chủ/proxy.
+- **Độ nghiêm trọng:** **Medium**
+- **Đề xuất cách sửa:** Truyền `"noopener,noreferrer"` cho toàn bộ `window.open(..., "_blank")` mở tài nguyên ngoài/blob; cân nhắc gửi `roomToken` qua message xác thực đầu tiên trên WebSocket hoặc subprotocol thay vì query param.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã thêm `"noopener,noreferrer"` (và `popup.opener = null` cho `openCvSnapshot`) ở toàn bộ 6 vị trí mở tab ngoài; đã chuyển `roomToken` WebSocket sang `Sec-WebSocket-Protocol` (`["rikkei-meet", "bearer.<token>"]`) ở FE & BE (`InterviewRoomHandshakeInterceptor`, giữ fallback `?token=` tương thích ngược) kèm unit test.
 
 #### Nhóm F: Mock Server (`mock/`), Hạ tầng (`infra/`, `docker-compose.prod.yml`) & CI/CD (`.github/workflows/*`)
 
@@ -765,7 +792,7 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ---
 
 ### 3.4. Mức độ Low — Vệ sinh mã nguồn / sai lệch nhẹ
-> Tổng: **1 lỗi** — ✅ Đã khắc phục: **1** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **0**
+> Tổng: **2 lỗi** — ✅ Đã khắc phục: **2** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **0**
 
 #### Nhóm C: Doanh nghiệp, JD, Tuyển dụng & Học tập (`job-service`, `recruitment-service`, `learning-service`)
 
@@ -778,24 +805,38 @@ Tổng cộng có **63 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 - **Đề xuất cách sửa:** Xóa thư mục `backend/recruitment_service/`.
 - **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Thư mục dư thừa `backend/recruitment_service/` đã được xóa khỏi workspace.
 
+#### Nhóm E: Frontend (`frontend/`)
+
+##### [FE-08] Lỗi mạng không retry ở `useAutoReadNotificationsByRoute`, 4 warning React Compiler & code mock/URL không đồng nhất — ✅ Đã khắc phục
+- **Lỗi gì:**
+  1. `useAutoReadNotificationsByRoute` gán `lastSyncedKeyRef.current = routeKey` trước khi `markAsReadByContext(pathname, search)` hoàn tất và nuốt lỗi trong `.catch(() => {})` mà không reset ref -> lỗi mạng tạm thời sẽ không tự retry khi giữ/quay lại cùng `routeKey`.
+  2. `oxlint` báo 4 warning `react(set-state-in-effect)` làm React Compiler bỏ qua tối ưu tại `MentorJdEvaluationFlow.tsx`, `EvaluationTemplateManager.tsx`, `HrJobFormPage.tsx`.
+  3. `HrCompanyPage.getLogoUrl` tự ghép `new URL(logoUrl, window.location.origin)` thay vì dùng `resolveAssetUrl` như `StaffCompanyDetailPage.tsx`.
+  4. Còn sót file mock không được import (`components/profile/page.tsx` chứa `mockInternshipData`) và `FALLBACK_JOBS` trong `CandidateJobDetailPage.tsx`.
+- **Xảy ra ở đâu:** [useAutoReadNotificationsByRoute.ts](file:///e:/rikkei-job-project/frontend/src/hooks/useAutoReadNotificationsByRoute.ts#L80-L113), [MentorJdEvaluationFlow.tsx](file:///e:/rikkei-job-project/frontend/src/features/profile/components/MentorJdEvaluationFlow.tsx#L140), [EvaluationTemplateManager.tsx](file:///e:/rikkei-job-project/frontend/src/features/evaluation-templates/EvaluationTemplateManager.tsx#L185), [HrJobFormPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrJobFormPage.tsx#L323), [HrCompanyPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/hr/HrCompanyPage.tsx#L62-L66), `frontend/src/components/profile/page.tsx` *(đã xóa)*, [CandidateJobDetailPage.tsx](file:///e:/rikkei-job-project/frontend/src/pages/candidate/CandidateJobDetailPage.tsx#L36-L167).
+- **Phạm vi ảnh hưởng:** Trải nghiệm thông báo tự động đọc khi mạng chập chờn, tối ưu React Compiler, và gãy ảnh logo HR nếu chạy API khác origin.
+- **Độ nghiêm trọng:** **Low**
+- **Đề xuất cách sửa:** Chỉ gán `lastSyncedKeyRef` khi `markAsReadByContext` thành công (hoặc reset trong `.catch`); sửa 4 warning `set-state-in-effect`; dùng `resolveAssetUrl` ở `HrCompanyPage`; dọn `components/profile/page.tsx`.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã reset `lastSyncedKeyRef` khi lỗi/hủy trong `useAutoReadNotificationsByRoute` kèm unit test retry; chuẩn hóa `HrCompanyPage.getLogoUrl` bằng `resolveAssetUrl`; loại bỏ 4 warning `react(set-state-in-effect)` (`oxlint` đạt 0 errors, 0 warnings); xóa file mock thừa `components/profile/page.tsx` và gỡ `FALLBACK_JOBS` khỏi `CandidateJobDetailPage.tsx`.
+
 ---
 
 ## 4. Lộ Trình Khắc Phục Đề Xuất (Cập nhật sau rà soát 18/12/2026)
 
-1. **Ưu tiên P0 — Vá lỗ hổng bảo mật & sập luồng chính (Còn 4 Critical chưa sửa):**
+1. **Ưu tiên P0 — Vá lỗ hổng bảo mật & sập luồng chính (Còn 3 Critical chưa sửa — đều thuộc Nhóm C):**
    - Khóa `/internal/**` fail-closed ở `job-service` và `recruitment-service`: `[JOB-01]`, `[REC-02]`.
-   - Xóa fallback `"std-001"` trong `learning-service` (`[LRN-01]`) và thay `localStorage` token bằng RAM + HttpOnly refresh cookie (`[FE-01]`).
-   - *Đã hoàn tất trong P0 (15/19 Critical):* ~~Nhóm A (`GW-01`, `AUTH-01`)~~ ✅, ~~Nhóm B (`PROF-01..03`, `EVID-01`, `ASSESS-01..02`)~~ ✅, ~~`JOB-02`~~ ✅, ~~Nhóm D (`AI-01..02`, `NOTI-01`, `AUDIT-01`)~~ ✅, ~~Nhóm F (`MOCK-01`, `INFRA-01`)~~ ✅.
+   - Xóa fallback `"std-001"` trong `learning-service` (`[LRN-01]`).
+   - *Đã hoàn tất trong P0 (16/19 Critical):* ~~Nhóm A (`GW-01`, `AUTH-01`)~~ ✅, ~~Nhóm B (`PROF-01..03`, `EVID-01`, `ASSESS-01..02`)~~ ✅, ~~`JOB-02`~~ ✅, ~~Nhóm D (`AI-01..02`, `NOTI-01`, `AUDIT-01`)~~ ✅, ~~Nhóm E (`FE-01`)~~ ✅, ~~Nhóm F (`MOCK-01`, `INFRA-01`)~~ ✅.
 
-2. **Ưu tiên P1 — Sửa lỗi nghiệp vụ cốt lõi & bảo mật nâng cao (Còn 11 High chưa sửa):**
+2. **Ưu tiên P1 — Sửa lỗi nghiệp vụ cốt lõi & bảo mật nâng cao (Còn 9 High chưa sửa — đều thuộc Nhóm C):**
    - JD, Tuyển dụng & Học tập: `[JOB-03]`, `[JOB-04]`, `[JOB-05]`, `[REC-04]`, `[REC-05]`, `[REC-06]`, `[REC-07]`, `[LRN-02]`, `[LRN-03]`. *(Đã hoàn tất: ~~`[REC-03]`~~ ✅).*
-   - Frontend: `[FE-02]`, `[FE-03]`.
-   - *Đã hoàn tất trọn bộ:* ~~Nhóm A (`GW-02`, `GW-03`, `AUTH-02`, `AUTH-03`)~~ ✅, ~~Nhóm B (`PROF-04..10`, `EVID-02`, `ASSESS-03..04`)~~ ✅, ~~Nhóm D (`AI-03..04`, `NOTI-02`, `AUDIT-02`)~~ ✅, ~~Nhóm F (`MOCK-02`, `INFRA-02`)~~ ✅.
+   - *Đã hoàn tất trọn bộ:* ~~Nhóm A (`GW-02`, `GW-03`, `AUTH-02`, `AUTH-03`)~~ ✅, ~~Nhóm B (`PROF-04..10`, `EVID-02`, `ASSESS-03..04`)~~ ✅, ~~Nhóm D (`AI-03..04`, `NOTI-02`, `AUDIT-02`)~~ ✅, ~~Nhóm E (`FE-02`, `FE-03`)~~ ✅, ~~Nhóm F (`MOCK-02`, `INFRA-02`)~~ ✅.
 
-3. **Ưu tiên P2 — Chuẩn hóa hợp đồng API & UX (Còn 3 Medium chưa sửa + 1 Medium một phần):**
-   - Hoàn thiện các phần còn lại của `[JOB-06]`, `[LRN-04]`, `[FE-04]`, `[FE-05]`.
-   - *Đã hoàn tất trọn bộ:* ~~Nhóm A (`GW-04`, `GW-05`, `AUTH-04`)~~ ✅, ~~Nhóm B (`PROF-11`, `EVID-03`, `ASSESS-05`)~~ ✅, ~~Nhóm F (`OBS-01`)~~ ✅.
+3. **Ưu tiên P2 — Chuẩn hóa hợp đồng API & UX (Còn 1 Medium chưa sửa):**
+   - Hoàn thiện `[LRN-04]` (chuẩn hóa `PageData` + `ddl-auto: validate` + endpoint Mentor cho `learning-service`).
+   - *Đã hoàn tất trọn bộ:* ~~Nhóm A (`GW-04`, `GW-05`, `AUTH-04`)~~ ✅, ~~Nhóm B (`PROF-11`, `EVID-03`, `ASSESS-05`)~~ ✅, ~~`[JOB-06]`~~ ✅, ~~Nhóm E (`FE-04..07`)~~ ✅, ~~Nhóm F (`OBS-01`)~~ ✅.
 
 4. **Ưu tiên P3 — Dọn dẹp & đồng bộ tài liệu:**
    - ~~Xóa thư mục dư thừa `backend/recruitment_service/` (`[REC-01]`)~~ ✅.
+   - ~~Dọn `[FE-08]` (retry `useAutoReadNotificationsByRoute`, 4 warning `oxlint`, `resolveAssetUrl` ở `HrCompanyPage`, xóa mock dư thừa).~~ ✅
    - Cập nhật tài liệu `docs/` (ADR/tech-stack) khớp với kiến trúc thực tế (11 Java services + Gradle + HS256/RS256 Phase 2 + REST sync).
