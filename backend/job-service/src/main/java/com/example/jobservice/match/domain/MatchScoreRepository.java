@@ -24,6 +24,12 @@ public interface MatchScoreRepository extends JpaRepository<MatchScore, MatchSco
 
     Page<MatchScore> findByJobIdOrderByScoreDesc(UUID jobId, Pageable pageable);
 
+    @Query("SELECT m FROM MatchScore m WHERE m.jobId = :jobId AND m.userId IN :userIds ORDER BY m.score DESC, m.userId ASC")
+    Page<MatchScore> findByJobIdAndUserIdInOrderByScoreDesc(
+            @Param("jobId") UUID jobId,
+            @Param("userIds") Collection<UUID> userIds,
+            Pageable pageable);
+
     @Query("SELECT m FROM MatchScore m WHERE m.jobId = :jobId AND m.stale = false ORDER BY m.score DESC")
     Page<MatchScore> findFreshByJobId(@Param("jobId") UUID jobId, Pageable pageable);
 
