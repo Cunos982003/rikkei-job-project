@@ -31,9 +31,16 @@ public class RestPublicCandidateClient implements PublicCandidateClient {
 
     private final RestClient restClient;
     private final ObjectMapper mapper;
+    private final String internalServiceToken;
 
+    public RestPublicCandidateClient(String baseUrl, ObjectMapper mapper) {
+        this(baseUrl, "", mapper);
+    }
+
+    @Autowired
     public RestPublicCandidateClient(
             @Value("${candidate.skills.base-url:${PROFILE_SERVICE_URL:http://localhost:8082}}") String baseUrl,
+            @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken,
             @Autowired(required = false) ObjectMapper mapper) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))
@@ -45,6 +52,7 @@ public class RestPublicCandidateClient implements PublicCandidateClient {
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
                 .build();
+        this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
         this.mapper = mapper != null ? mapper : new ObjectMapper().findAndRegisterModules();
     }
 
@@ -71,6 +79,9 @@ public class RestPublicCandidateClient implements PublicCandidateClient {
                     })
                     .accept(MediaType.APPLICATION_JSON);
 
+            if (!internalServiceToken.isBlank()) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
             String auth = resolveAuthHeader();
             if (auth != null) {
                 spec = spec.header(HttpHeaders.AUTHORIZATION, auth);
@@ -89,6 +100,9 @@ public class RestPublicCandidateClient implements PublicCandidateClient {
             RestClient.RequestHeadersSpec<?> spec = restClient.get()
                     .uri("/api/v1/profiles/internal/public-user-ids")
                     .accept(MediaType.APPLICATION_JSON);
+            if (!internalServiceToken.isBlank()) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
             String auth = resolveAuthHeader();
             if (auth != null) {
                 spec = spec.header(HttpHeaders.AUTHORIZATION, auth);
@@ -117,6 +131,9 @@ public class RestPublicCandidateClient implements PublicCandidateClient {
                     .uri("/api/v1/profiles/internal/batch-public-candidates")
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON);
+            if (!internalServiceToken.isBlank()) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
             String auth = resolveAuthHeader();
             if (auth != null) {
                 spec = spec.header(HttpHeaders.AUTHORIZATION, auth);
