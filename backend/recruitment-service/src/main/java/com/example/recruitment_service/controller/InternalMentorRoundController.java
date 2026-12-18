@@ -52,12 +52,13 @@ public class InternalMentorRoundController {
     public ResponseEntity<List<MentorInterviewRoundDto>> getMentorInterviewRounds(
             @RequestParam String email,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String providedToken) {
-        if (StringUtils.hasText(internalServiceToken)) {
-            byte[] expected = internalServiceToken.getBytes(StandardCharsets.UTF_8);
-            byte[] actual = (providedToken == null ? "" : providedToken.trim()).getBytes(StandardCharsets.UTF_8);
-            if (!MessageDigest.isEqual(expected, actual)) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal service token");
-            }
+        if (!StringUtils.hasText(internalServiceToken)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Internal service token is not configured");
+        }
+        byte[] expected = internalServiceToken.getBytes(StandardCharsets.UTF_8);
+        byte[] actual = (providedToken == null ? "" : providedToken.trim()).getBytes(StandardCharsets.UTF_8);
+        if (!MessageDigest.isEqual(expected, actual)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal service token");
         }
         if (!StringUtils.hasText(email)) {
             return ResponseEntity.ok(List.of());

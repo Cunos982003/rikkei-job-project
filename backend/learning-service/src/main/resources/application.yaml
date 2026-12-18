@@ -18,7 +18,7 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:update}
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
     open-in-view: false
     show-sql: false
     properties:
@@ -31,7 +31,7 @@ spring:
     enabled: ${SPRING_FLYWAY_ENABLED:true}
     table: flyway_schema_history
     baseline-on-migrate: true
-    validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:false}
+    validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:true}
     locations: classpath:db/migration
 
 springdoc:
@@ -46,6 +46,7 @@ app:
   internal:
     service-token: ${INTERNAL_SERVICE_TOKEN:}
   integrations:
+    auth-service-url: ${AUTH_SERVICE_URL:http://localhost:8081}
     profile-service-url: ${PROFILE_SERVICE_URL:http://localhost:8082}
     assessment-service-url: ${ASSESSMENT_SERVICE_URL:http://localhost:8084}
     job-service-url: ${JOB_SERVICE_URL:http://localhost:8085}

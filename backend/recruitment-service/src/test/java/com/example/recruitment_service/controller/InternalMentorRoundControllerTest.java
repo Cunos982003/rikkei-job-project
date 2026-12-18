@@ -54,5 +54,11 @@ class InternalMentorRoundControllerTest {
         assertEquals(roundId, response.getBody().get(0).interviewRoundId());
         assertEquals(userId, response.getBody().get(0).candidateUserId());
         verify(repo).findByInterviewerEmail("mentor1@rikkei.vn");
+
+        InternalMentorRoundController blankTokenController = new InternalMentorRoundController(repo, "");
+        ResponseStatusException unconfigured = assertThrows(
+                ResponseStatusException.class,
+                () -> blankTokenController.getMentorInterviewRounds("mentor1@rikkei.vn", ""));
+        assertEquals(HttpStatus.FORBIDDEN, unconfigured.getStatusCode());
     }
 }

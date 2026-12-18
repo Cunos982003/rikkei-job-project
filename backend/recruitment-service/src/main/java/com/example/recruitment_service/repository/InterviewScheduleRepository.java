@@ -160,4 +160,13 @@ public interface InterviewScheduleRepository extends JpaRepository<InterviewSche
             ORDER BY sl.startAt ASC
             """)
     List<InterviewSchedule> findUnconfirmedSchedulesStartingBefore(@Param("cutoff") Instant cutoff);
+
+    @Query("""
+            SELECT s FROM InterviewSchedule s
+            JOIN FETCH s.round r
+            JOIN FETCH s.slot sl
+            WHERE r.recruitment.id = :recruitmentId
+              AND s.status = com.example.recruitment_service.enums.InterviewScheduleStatus.SCHEDULED
+            """)
+    List<InterviewSchedule> findScheduledByRecruitmentId(@Param("recruitmentId") UUID recruitmentId);
 }

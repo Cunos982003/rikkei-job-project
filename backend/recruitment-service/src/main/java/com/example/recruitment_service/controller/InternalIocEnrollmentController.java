@@ -13,8 +13,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
@@ -33,7 +31,7 @@ public class InternalIocEnrollmentController {
 
     public InternalIocEnrollmentController(
             InternshipPlacementService placementService,
-            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}") String internalServiceToken) {
+            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.placementService = placementService;
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
@@ -129,10 +127,6 @@ public class InternalIocEnrollmentController {
     }
 
     private boolean isAuthorized(String requestToken) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
-            return true;
-        }
         return !internalServiceToken.isBlank()
                 && requestToken != null
                 && MessageDigest.isEqual(

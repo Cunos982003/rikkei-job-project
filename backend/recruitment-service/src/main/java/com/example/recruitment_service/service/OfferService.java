@@ -448,7 +448,7 @@ public class OfferService {
         if (!"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ HR của doanh nghiệp sở hữu tin mới có quyền thực hiện");
         }
-        var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
+        var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole, authorization);
         if (!actor.companyId().equals(job.companyId())) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Application not found");
         }

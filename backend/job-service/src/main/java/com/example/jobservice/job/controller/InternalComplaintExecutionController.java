@@ -27,7 +27,7 @@ public class InternalComplaintExecutionController {
 
     public InternalComplaintExecutionController(
             ComplaintExecutionService executionService,
-            @Value("${app.internal-service-token:${internal.service.token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}}") String internalServiceToken) {
+            @Value("${app.internal-service-token:${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}}") String internalServiceToken) {
         this.executionService = executionService;
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }

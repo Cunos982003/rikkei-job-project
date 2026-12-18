@@ -1,5 +1,6 @@
 package com.example.learningservice.service;
 
+import com.example.learningservice.client.AuthServiceClient;
 import com.example.learningservice.client.LmsClient;
 import com.example.learningservice.client.ProfileServiceClient;
 import com.example.learningservice.exception.BusinessException;
@@ -65,6 +66,9 @@ class CourseSuggestionServiceImplTest {
 
     @Mock
     private LmsClient lmsClient;
+
+    @Mock
+    private AuthServiceClient authServiceClient;
 
     @InjectMocks
     private CourseSuggestionServiceImpl courseSuggestionService;
@@ -247,6 +251,37 @@ class CourseSuggestionServiceImplTest {
                 eq("Lập trình Spring Boot nâng cao"),
                 eq((short) 88)
         );
+    }
+
+    @Test
+    @DisplayName("LRN-01: Không fallback sang dữ liệu std-001 khi ứng viên chưa có lịch sử LMS và dùng đúng lmsUserId từ auth-service")
+    void refreshEnrollments_usesResolvedLmsUserIdAndNeverFallsBackToStd001() {
+        Enrollment activeEnr = Enrollment.builder()
+                .id(UUID.randomUUID())
+                .userId(USER_ID)
+                .lmsCourseId("CRS-01")
+                .skillId("JAVA_CORE")
+                .status(EnrollmentStatus.IN_PROGRESS)
+                .progress(BigDecimal.ZERO)
+                .enrolledAt(Instant.now())
+                .build();
+
+        courseSuggestionService.setAuthServiceClient(authServiceClient);
+        when(enrollmentRepository.findByUserId(USER_ID)).thenReturn(List.of(activeEnr));
+        when(authServiceClient.resolveLmsUserId(USER_ID)).thenReturn(Optional.of("std-002"));
+        when(lmsClient.getStudentEnrollments("std-002")).thenReturn(List.of());
+        when(lmsClient.getStudentEnrollments(USER_ID.toString())).thenReturn(List.of());
+        when(enrollmentRepository.findByUserIdOrderByEnrolledAtDesc(USER_ID)).thenReturn(List.of(activeEnr));
+        when(skillCourseMappingRepository.findAll()).thenReturn(List.of(mappingJava));
+
+        var response = courseSuggestionService.refreshEnrollments(USER_ID, "Bearer token");
+
+        assertThat(response.getTotalUpdated()).isZero();
+        assertThat(response.getCompletedCoursesCount()).isZero();
+        verify(lmsClient).getStudentEnrollments("std-002");
+        verify(lmsClient).getStudentEnrollments(USER_ID.toString());
+        verify(lmsClient, never()).getStudentEnrollments("std-001");
+        verify(profileServiceClient, never()).syncLmsSkillEvidence(any(), any(), any(), any(), any(Short.class));
     }
 }
 

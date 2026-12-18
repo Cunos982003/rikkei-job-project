@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.recruitment_service.dashboard.AdminDashboardDtos.AdminDashboardAlertsResponse;
 import com.example.recruitment_service.dashboard.AdminDashboardDtos.AdminDashboardSummaryResponse;
 import com.example.recruitment_service.dashboard.AdminDashboardDtos.AdminDashboardTrendsResponse;
+import com.example.recruitment_service.dto.ApiResponse;
 
 @RestController
 @RequestMapping({"/api/v1/admin/dashboard", "/admin/dashboard"})
@@ -23,18 +24,18 @@ public class AdminDashboardController {
     }
 
     @GetMapping("/summary")
-    public ResponseEntity<AdminDashboardSummaryResponse> getSummary() {
-        return ResponseEntity.ok(dashboardService.getSummary());
+    public ResponseEntity<ApiResponse<AdminDashboardSummaryResponse>> getSummary() {
+        return ResponseEntity.ok(ApiResponse.success("OK", dashboardService.getSummary()));
     }
 
     @GetMapping("/trends")
-    public ResponseEntity<AdminDashboardTrendsResponse> getTrends(
+    public ResponseEntity<ApiResponse<AdminDashboardTrendsResponse>> getTrends(
             @RequestParam(defaultValue = "week") String range) {
-        return ResponseEntity.ok(dashboardService.getTrends(range));
+        return ResponseEntity.ok(ApiResponse.success("OK", dashboardService.getTrends(range)));
     }
 
     @GetMapping("/alerts")
-    public ResponseEntity<AdminDashboardAlertsResponse> getAlerts() {
-        return ResponseEntity.ok(dashboardService.getAlerts());
+    public ResponseEntity<ApiResponse<AdminDashboardAlertsResponse>> getAlerts() {
+        return ResponseEntity.ok(ApiResponse.success("OK", dashboardService.getAlerts()));
     }
 }

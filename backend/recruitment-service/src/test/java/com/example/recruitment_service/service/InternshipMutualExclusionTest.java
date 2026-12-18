@@ -100,7 +100,7 @@ class InternshipMutualExclusionTest {
         UUID fulltimeJobId = UUID.randomUUID();
         UserPrincipal candidate = new UserPrincipal(userId, "cand@test.com", null, "CANDIDATE");
 
-        when(jobServiceClient.getJob(eq(internJobId), any(), any()))
+        when(jobServiceClient.getJob(eq(internJobId), any(), any(), any()))
                 .thenReturn(new JobDetails("APPROVED", Instant.now().plus(7, ChronoUnit.DAYS), UUID.randomUUID(), List.of(), "Rikkei", "Backend Intern", "INTERNSHIP"));
         when(eligibilityService.getActiveInternship(userId))
                 .thenReturn(Optional.of(new ActiveInternshipInfo(userId, true, "PLACEMENT", UUID.randomUUID(), "Java IOC", UUID.randomUUID(), "IOC-2026-B1", "PLACED")));
@@ -114,7 +114,7 @@ class InternshipMutualExclusionTest {
                     assertThat(api.getCode()).isEqualTo("ACTIVE_INTERNSHIP_EXISTS");
                 });
 
-        when(jobServiceClient.getJob(eq(fulltimeJobId), any(), any()))
+        when(jobServiceClient.getJob(eq(fulltimeJobId), any(), any(), any()))
                 .thenReturn(new JobDetails("APPROVED", Instant.now().plus(7, ChronoUnit.DAYS), UUID.randomUUID(), List.of(), "Rikkei", "Java Dev", "FULLTIME"));
         when(recruitmentRepository.save(any(Recruitment.class))).thenAnswer(inv -> {
             Recruitment r = inv.getArgument(0);

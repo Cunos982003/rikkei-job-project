@@ -108,7 +108,8 @@ public class InternalUserLookupController {
                 user.getId(),
                 user.getEmail(),
                 user.getFullName(),
-                user.getRole() != null ? user.getRole().name() : null)));
+                user.getRole() != null ? user.getRole().name() : null,
+                user.getLmsUserId())));
     }
 
     @GetMapping("/users/by-email")
@@ -122,7 +123,8 @@ public class InternalUserLookupController {
                 user.getId(),
                 user.getEmail(),
                 user.getFullName(),
-                user.getRole() != null ? user.getRole().name() : null)));
+                user.getRole() != null ? user.getRole().name() : null,
+                user.getLmsUserId())));
     }
 
     @GetMapping("/users/mentors")
@@ -137,7 +139,8 @@ public class InternalUserLookupController {
                         u.getId(),
                         u.getEmail(),
                         u.getFullName(),
-                        u.getRole() != null ? u.getRole().name() : null))
+                        u.getRole() != null ? u.getRole().name() : null,
+                        u.getLmsUserId()))
                 .toList();
         return ResponseEntity.ok(ApiResponse.ok("OK", mentors));
     }
@@ -175,7 +178,8 @@ public class InternalUserLookupController {
                 user.getId(),
                 user.getEmail(),
                 user.getFullName(),
-                user.getRole() != null ? user.getRole().name() : null)));
+                user.getRole() != null ? user.getRole().name() : null,
+                user.getLmsUserId())));
     }
 
     public record MentorSessionRequest(String email, String fullName) {}
@@ -237,7 +241,10 @@ public class InternalUserLookupController {
         )));
     }
 
-    public record InternalUserSummary(UUID id, String email, String fullName, String role) {
+    public record InternalUserSummary(UUID id, String email, String fullName, String role, String lmsUserId) {
+        public InternalUserSummary(UUID id, String email, String fullName, String role) {
+            this(id, email, fullName, role, null);
+        }
     }
 
     public record InternalUserStatsResponse(

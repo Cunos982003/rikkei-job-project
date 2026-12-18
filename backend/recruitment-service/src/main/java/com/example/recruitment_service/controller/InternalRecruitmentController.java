@@ -27,7 +27,7 @@ public class InternalRecruitmentController {
 
     public InternalRecruitmentController(
             RecruitmentRepository recruitmentRepository,
-            @Value("${INTERNAL_SERVICE_TOKEN:}") String internalServiceToken) {
+            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.recruitmentRepository = recruitmentRepository;
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
@@ -37,12 +37,13 @@ public class InternalRecruitmentController {
             @RequestParam UUID companyId,
             @RequestParam UUID userId,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String providedToken) {
-        if (StringUtils.hasText(internalServiceToken)) {
-            byte[] expected = internalServiceToken.getBytes(StandardCharsets.UTF_8);
-            byte[] actual = (providedToken == null ? "" : providedToken.trim()).getBytes(StandardCharsets.UTF_8);
-            if (!MessageDigest.isEqual(expected, actual)) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal service token");
-            }
+        if (!StringUtils.hasText(internalServiceToken)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Internal service token is not configured");
+        }
+        byte[] expected = internalServiceToken.getBytes(StandardCharsets.UTF_8);
+        byte[] actual = (providedToken == null ? "" : providedToken.trim()).getBytes(StandardCharsets.UTF_8);
+        if (!MessageDigest.isEqual(expected, actual)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal service token");
         }
         boolean exists = recruitmentRepository.existsActiveByCompanyAndUser(
                 companyId, userId, RecruitmentStatus.WITHDRAWN);

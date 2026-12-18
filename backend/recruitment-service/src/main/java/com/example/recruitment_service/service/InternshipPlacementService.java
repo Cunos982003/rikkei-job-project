@@ -78,6 +78,9 @@ public class InternshipPlacementService {
     @Autowired(required = false)
     private InternshipBatchRepository internshipBatchRepository;
 
+    @Autowired(required = false)
+    private com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository statusHistoryRepository;
+
     @Autowired
     public InternshipPlacementService(
             InternshipPlacementRepository placementRepository,
@@ -1090,8 +1093,12 @@ public class InternshipPlacementService {
 
             List<Recruitment> existingRecs = recruitmentRepository.findByJobIdAndUserIdOrderByUpdatedAtDesc(request.jobId(), userId);
             Recruitment recruitment;
+            RecruitmentStatus previousStatus = null;
+            boolean shouldRecordHistory = false;
             if (!existingRecs.isEmpty()) {
                 recruitment = existingRecs.get(0);
+                previousStatus = recruitment.getStatus();
+                shouldRecordHistory = previousStatus != RecruitmentStatus.HIRED;
                 recruitment.setStatus(RecruitmentStatus.HIRED);
                 if (request.companyId() != null && recruitment.getCompany_id() == null) {
                     recruitment.setCompany_id(request.companyId());
@@ -1105,6 +1112,7 @@ public class InternshipPlacementService {
                 }
                 recruitment = recruitmentRepository.save(recruitment);
             } else {
+                shouldRecordHistory = true;
                 Recruitment created = new Recruitment();
                 created.setJob_id(request.jobId());
                 created.setCompany_id(request.companyId());
@@ -1114,6 +1122,16 @@ public class InternshipPlacementService {
                 created.setSource("INTERNAL_IOC");
                 created.setIocBatchId(batchId);
                 recruitment = recruitmentRepository.save(created);
+            }
+            if (shouldRecordHistory && statusHistoryRepository != null) {
+                com.example.recruitment_service.entity.RecruitmentStatusHistory history =
+                        new com.example.recruitment_service.entity.RecruitmentStatusHistory();
+                history.setRecruitmentId(recruitment.getId());
+                history.setFromStatus(previousStatus != null ? previousStatus : RecruitmentStatus.HIRED);
+                history.setToStatus(RecruitmentStatus.HIRED);
+                history.setActor_id(request.actorId() != null ? request.actorId() : userId);
+                history.setNote("Ghi danh thực tập nội bộ IOC đợt " + batchId);
+                statusHistoryRepository.save(history);
             }
 
             InternshipPlacement placement = placementRepository

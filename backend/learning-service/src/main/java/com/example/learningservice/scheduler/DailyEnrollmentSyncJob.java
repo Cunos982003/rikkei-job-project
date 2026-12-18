@@ -31,19 +31,22 @@ public class DailyEnrollmentSyncJob {
         log.info("⏰ Bắt đầu tác vụ định kỳ hằng ngày: Đồng bộ tiến độ khóa học LMS...");
 
         try {
-            // Lấy danh sách các học viên có khóa học chưa hoàn thành
+            // Lấy danh sách các học viên có khóa học chưa hoàn thành hoặc đã hoàn thành nhưng đồng bộ điểm bị lỗi
             List<Enrollment> activeEnrollments = enrollmentRepository.findByStatusIn(
                     List.of(EnrollmentStatus.ENROLLED, EnrollmentStatus.IN_PROGRESS)
             );
+            List<Enrollment> unsyncedCompleted = enrollmentRepository.findByStatusAndSkillSyncedFalse(
+                    EnrollmentStatus.COMPLETED
+            );
 
-            if (activeEnrollments.isEmpty()) {
+            Set<UUID> userIds = new java.util.LinkedHashSet<>();
+            activeEnrollments.stream().map(Enrollment::getUserId).forEach(userIds::add);
+            unsyncedCompleted.stream().map(Enrollment::getUserId).forEach(userIds::add);
+
+            if (userIds.isEmpty()) {
                 log.info("Không có khóa học nào đang trong trạng thái cần đồng bộ tiến độ.");
                 return;
             }
-
-            Set<UUID> userIds = activeEnrollments.stream()
-                    .map(Enrollment::getUserId)
-                    .collect(Collectors.toSet());
 
             log.info("Tìm thấy {} ứng viên có khóa học đang diễn ra cần làm mới tiến độ", userIds.size());
 

@@ -26,6 +26,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -50,11 +51,13 @@ public class GapAnalysisServiceImpl implements GapAnalysisService {
     private final JobServiceClient jobServiceClient;
 
     @Override
-    @Transactional(noRollbackFor = BusinessException.class)
+    @Transactional(
+            propagation = Propagation.REQUIRES_NEW,
+            noRollbackFor = {BusinessException.class, ResourceNotFoundException.class})
     public GapAnalysisResponse analyzeGap(UUID userId, String jobIdOverride, String authHeader) {
         log.info("Bắt đầu phân tích khoảng thiếu hụt năng lực cho userId: {}, jobIdOverride: {}", userId, jobIdOverride);
 
-        TargetContext targetContext = resolveTarget(userId, jobIdOverride);
+        TargetContext targetContext = resolveTarget(userId, jobIdOverride, authHeader);
 
         List<ProfileSkillResponse> candidateSkills = profileServiceClient.getCandidateSkills(userId, authHeader);
         if (candidateSkills == null) {
@@ -154,9 +157,9 @@ public class GapAnalysisServiceImpl implements GapAnalysisService {
                 .build();
     }
 
-    private TargetContext resolveTarget(UUID userId, String jobIdOverride) {
+    private TargetContext resolveTarget(UUID userId, String jobIdOverride, String authHeader) {
         if (jobIdOverride != null && !jobIdOverride.trim().isEmpty()) {
-            return buildJobTargetContext(jobIdOverride.trim());
+            return buildJobTargetContext(jobIdOverride.trim(), authHeader);
         }
 
         CandidateTarget candidateTarget = candidateTargetRepository.findByUserId(userId)
@@ -198,12 +201,12 @@ public class GapAnalysisServiceImpl implements GapAnalysisService {
                     .requiredSkills(requirements)
                     .build();
         } else {
-            return buildJobTargetContext(candidateTarget.getJobId());
+            return buildJobTargetContext(candidateTarget.getJobId(), authHeader);
         }
     }
 
-    private TargetContext buildJobTargetContext(String jobId) {
-        JobDetailResponse job = jobServiceClient.getJobById(jobId);
+    private TargetContext buildJobTargetContext(String jobId, String authHeader) {
+        JobDetailResponse job = jobServiceClient.getJobById(jobId, authHeader);
         if (job == null) {
             throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng với mã: " + jobId);
         }
