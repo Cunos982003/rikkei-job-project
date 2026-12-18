@@ -97,7 +97,11 @@ public class JobServiceClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(8000);
-        this.restClient = RestClient.builder().requestFactory(factory).baseUrl(jobBaseUrl).build();
+        this.restClient = RestClient.builder()
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(jobBaseUrl)
+                .build();
         this.serviceToken = serviceToken != null ? serviceToken.trim() : "";
     }
 

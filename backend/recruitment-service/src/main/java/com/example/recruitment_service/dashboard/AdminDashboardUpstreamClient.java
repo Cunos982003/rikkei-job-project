@@ -55,7 +55,11 @@ public class AdminDashboardUpstreamClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(safeTimeout);
         factory.setReadTimeout(safeTimeout);
-        return RestClient.builder().requestFactory(factory).baseUrl(baseUrl).build();
+        return RestClient.builder()
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(baseUrl)
+                .build();
     }
 
     public AuthUserStatsData fetchAuthUserStats() {

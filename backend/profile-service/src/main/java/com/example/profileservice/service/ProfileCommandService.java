@@ -34,6 +34,9 @@ public class ProfileCommandService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private MinioFileUploadService minioFileUploadService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.ProfileNotificationClient notificationClient;
+
     @org.springframework.beans.factory.annotation.Value("${app.upload.dir:uploads}")
     private String uploadDir = "uploads";
 
@@ -140,6 +143,18 @@ public class ProfileCommandService {
                 jobMatchStaleClient.markStaleForUser(userId);
             }
             emitErasureAuditBestEffort(userId);
+            if (notificationClient != null) {
+                long minuteBucket = java.time.Instant.now().getEpochSecond() / 60L;
+                notificationClient.sendNotification(
+                        userId,
+                        "CANDIDATE",
+                        "ACCOUNT_SECURITY",
+                        "Xác nhận xóa dữ liệu hồ sơ cá nhân",
+                        "Yêu cầu xóa dữ liệu hồ sơ cá nhân (CV, Portfolio, chứng chỉ và dữ liệu đánh giá liên quan) của bạn đã được xử lý hoàn tất.",
+                        "/candidate/profile",
+                        java.util.Map.of("kind", "GDPR_PROFILE_ERASURE"),
+                        "gdpr-erasure:" + userId + ":" + minuteBucket);
+            }
         };
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
@@ -199,6 +214,7 @@ public class ProfileCommandService {
             org.springframework.web.client.RestClient client = org.springframework.web.client.RestClient.builder()
                     .baseUrl(auditServiceUrl)
                     .requestFactory(factory)
+                    .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                     .build();
             java.util.Map<String, Object> payload = java.util.Map.of(
                     "actorId", userId.toString(),

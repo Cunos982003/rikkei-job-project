@@ -42,7 +42,20 @@
         "userId": "797c5663-386b-4e96-9112-6d3e414b4449",
         "candidateName": "Trần Thị Bình",
         "applicationId": "app-ioc-002"
-      },
+      }
+    ]
+  },
+  {
+    "jobId": "d0000000-0000-4000-8000-000000000093",
+    "jobTitle": "Thực tập sinh Frontend Analytics Dashboard — Nội bộ IOC B1",
+    "companyName": "Rikkei Digital Solutions",
+    "preferredBatch": "IOC-2026-B1",
+    "batchName": "Đợt thực tập IOC Mùa Thu 2026",
+    "durationWeeks": 12,
+    "visibility": "PRIVATE",
+    "mentorId": "3670bafc-9fef-40b2-a8b2-9cbab0804253",
+    "mentorEmail": "mentor2@rikkeijobs.test",
+    "hiredCandidates": [
       {
         "userId": "6257a31f-e618-4ec1-ad25-67574b41a04e",
         "candidateName": "Vũ Đức Giang",

@@ -24,6 +24,8 @@ app:
   integrations:
     profile-service-url: ${PROFILE_SERVICE_URL:http://localhost:8082}
     job-service-url: ${JOB_SERVICE_URL:http://localhost:8085}
+    notification-service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
+    auth-service-url: ${AUTH_SERVICE_URL:http://localhost:8081}
   ai:
     provider: ${AI_PROVIDER:mock}
     daily-limit: ${AI_CHAT_DAILY_LIMIT:30}

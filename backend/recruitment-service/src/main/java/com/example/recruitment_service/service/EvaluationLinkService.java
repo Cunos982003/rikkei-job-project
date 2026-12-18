@@ -6,10 +6,15 @@ import com.example.recruitment_service.exception.InvalidEvaluationLinkException;
 import com.example.recruitment_service.repository.EvaluationLinkRepository;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -28,14 +33,31 @@ import java.util.UUID;
 @Service
 public class EvaluationLinkService {
 
+    private static final Logger log = LoggerFactory.getLogger(EvaluationLinkService.class);
+
     private final EvaluationLinkRepository linkRepository;
     private final SecureRandom secureRandom = new SecureRandom();
     private final RestClient authRestClient;
     private final RestClient assessmentRestClient;
     private final String internalServiceToken;
+    private ObjectProvider<JavaMailSender> mailSenderProvider;
 
     @Value("${app.frontend.base-url:http://localhost:5173}")
     private String frontendBaseUrl;
+
+    @Value("${app.mail.enabled:true}")
+    private boolean emailEnabled = true;
+
+    @Value("${app.mail.simulate-local:false}")
+    private boolean simulateLocal = false;
+
+    @Value("${app.mail.from:no-reply@rikkeijobs.local}")
+    private String mailFrom = "no-reply@rikkeijobs.local";
+
+    @Autowired(required = false)
+    public void setMailSenderProvider(ObjectProvider<JavaMailSender> mailSenderProvider) {
+        this.mailSenderProvider = mailSenderProvider;
+    }
 
     public EvaluationLinkService(EvaluationLinkRepository linkRepository) {
         this(linkRepository, "http://localhost:8081", "http://localhost:8084", "");
@@ -51,8 +73,16 @@ public class EvaluationLinkService {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(6000);
-        this.authRestClient = RestClient.builder().baseUrl(authServiceUrl).requestFactory(factory).build();
-        this.assessmentRestClient = RestClient.builder().baseUrl(assessmentServiceUrl).requestFactory(factory).build();
+        this.authRestClient = RestClient.builder()
+                .baseUrl(authServiceUrl)
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .build();
+        this.assessmentRestClient = RestClient.builder()
+                .baseUrl(assessmentServiceUrl)
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .build();
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
@@ -78,7 +108,34 @@ public class EvaluationLinkService {
 
         linkRepository.save(link);
 
-        return frontendBaseUrl + "/evaluate/" + rawToken;
+        String url = frontendBaseUrl + "/evaluate/" + rawToken;
+        sendEvaluationLinkEmailSafely(cleanEmail, cleanBatchId, url);
+        return url;
+    }
+
+    private void sendEvaluationLinkEmailSafely(String mentorEmail, String batchId, String evaluationUrl) {
+        if (!StringUtils.hasText(mentorEmail) || !emailEnabled || simulateLocal || mailSenderProvider == null) {
+            return;
+        }
+        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+        if (mailSender == null) {
+            return;
+        }
+        try {
+            SimpleMailMessage msg = new SimpleMailMessage();
+            if (StringUtils.hasText(mailFrom)) {
+                msg.setFrom(mailFrom.trim());
+            }
+            msg.setTo(mentorEmail);
+            msg.setSubject("[Rikkei Jobs] Liên kết đánh giá thực tập sinh (Đợt " + batchId + ")");
+            msg.setText("Xin chào Mentor,\n\n"
+                    + "Cán bộ quản lý thực tập vừa cấp liên kết phiếu đánh giá thực tập sinh đợt " + batchId + " cho bạn.\n"
+                    + "Vui lòng truy cập đường dẫn sau (có hiệu lực trong 7 ngày):\n"
+                    + evaluationUrl + "\n\nTrân trọng,\nRikkei Jobs");
+            mailSender.send(msg);
+        } catch (Exception ex) {
+            log.warn("Không gửi được email liên kết đánh giá tới Mentor {}: {}", mentorEmail, ex.getMessage());
+        }
     }
 
     @Transactional(readOnly = true)

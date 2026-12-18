@@ -19,6 +19,9 @@ public class ContactRequest {
     @Column(name = "company_id", nullable = false, columnDefinition = "uuid")
     private UUID companyId;
 
+    @Column(name = "hr_id", columnDefinition = "uuid")
+    private UUID hrId;
+
     @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
     private UUID userId;
 
@@ -27,6 +30,9 @@ public class ContactRequest {
 
     @Column(name = "reason", columnDefinition = "TEXT", nullable = false)
     private String reason;
+
+    @Column(name = "reject_reason", columnDefinition = "TEXT")
+    private String rejectReason;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)

@@ -1,5 +1,6 @@
 package com.example.ai_career_service.service;
 
+import com.example.ai_career_service.client.AiNotificationClient;
 import com.example.ai_career_service.dto.chat.AiQuotaResponse;
 import com.example.ai_career_service.dto.interview.InterviewPracticeResponse;
 import com.example.ai_career_service.dto.interview.PracticeQuestionResponse;
@@ -50,6 +51,12 @@ public class InterviewPracticeService {
     private final AiGatewayService aiGatewayService;
     private final ObjectMapper objectMapper;
     private final RestClient jobClient;
+    private AiNotificationClient notificationClient;
+
+    @Autowired(required = false)
+    public void setNotificationClient(AiNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
 
     @Value("${app.ai.practice-max-per-user:50}")
     private int maxPracticesPerUser = 50;
@@ -382,6 +389,22 @@ public class InterviewPracticeService {
         practice.setSummary(summary);
 
         practice = practiceRepository.save(practice);
+        if (notificationClient != null && userId != null) {
+            notificationClient.sendNotificationAsync(
+                    userId,
+                    "CANDIDATE",
+                    "LEARNING_MILESTONE",
+                    "Hoàn thành phiên luyện phỏng vấn AI",
+                    "Bạn đã hoàn thành phiên luyện phỏng vấn cho vị trí \""
+                            + (practice.getJobTitle() != null ? practice.getJobTitle() : "Phỏng vấn AI")
+                            + "\" với điểm trung bình " + overallScore + "/10.",
+                    "/candidate/career/interviews/" + practice.getId(),
+                    Map.of(
+                            "kind", "AI_PRACTICE_FINISHED",
+                            "practiceId", practice.getId().toString(),
+                            "overallScore", String.valueOf(overallScore)),
+                    "ai-practice-done:" + practice.getId());
+        }
         return InterviewPracticeResponse.from(practice);
     }
 

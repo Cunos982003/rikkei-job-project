@@ -33,4 +33,6 @@ public interface InternshipPlacementRepository extends JpaRepository<InternshipP
     List<InternshipPlacement> findByJobIdOrderByPlacedAtDesc(UUID jobId);
 
     List<InternshipPlacement> findAllByOrderByPlacedAtDesc();
+
+    List<InternshipPlacement> findByBatchIdAndStatus(String batchId, InternshipPlacement.Status status);
 }

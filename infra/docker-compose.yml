@@ -55,10 +55,12 @@ services:
       context: ..
       dockerfile: mock/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       RECRUITMENT_SERVICE_URL: http://recruitment-service:8086
+      LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       PM_SERVICE_KEY: ${PM_SERVICE_KEY:-pm-service-key}
     ports:
       - "9000:9000"
@@ -69,7 +71,8 @@ services:
       context: ..
       dockerfile: backend/api-gateway/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       PORT: 8080
@@ -100,7 +103,8 @@ services:
       context: ..
       dockerfile: backend/auth-service/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       SERVER_PORT: 8081
@@ -111,26 +115,27 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      AUDIT_SERVICE_URL: http://audit-service:8088
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       LMS_BASE_URL: http://mock-api:9000
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: 1025
-      SPRING_MAIL_USERNAME: postgres
-      SPRING_MAIL_PASSWORD: postgres
-      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+      SPRING_MAIL_USERNAME: ""
+      SPRING_MAIL_PASSWORD: ""
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "false"
       MAIL_HOST: mailpit
       MAIL_PORT: 1025
-      MAIL_USERNAME: postgres
-      MAIL_PASSWORD: postgres
+      MAIL_USERNAME: ""
+      MAIL_PASSWORD: ""
       MAIL_FROM: no-reply@rikkei-jobs.vn
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
-      SMTP_USERNAME: postgres
-      SMTP_PASSWORD: postgres
-      SMTP_AUTH: "true"
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      SMTP_AUTH: "false"
       SMTP_STARTTLS: "false"
       EMAIL_ENABLED: "true"
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
@@ -153,7 +158,8 @@ services:
       context: ..
       dockerfile: backend/profile-service/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/profile_db
@@ -167,10 +173,13 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "false"
       LMS_BASE_URL: http://mock-api:9000
+      LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       INTEGRATIONS_PM_BASE_URL: http://mock-api:9000
       ASSESSMENT_SERVICE_URL: http://assessment-service:8084
       AUDIT_SERVICE_URL: http://audit-service:8088
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-rikkei-internal-dev-token}
+      NOTIFICATION_SERVICE_URL: http://notification-service:8087
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       MINIO_ENDPOINT: http://localstack:4566
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-test}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-test}
@@ -202,7 +211,8 @@ services:
       context: ..
       dockerfile: backend/job-service/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/job_db
@@ -214,8 +224,10 @@ services:
       SPRING_MAIL_PASSWORD: ""
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       APP_JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       AUTH_BASE_URL: http://auth-service:8081
       PROFILE_SERVICE_URL: http://profile-service:8082
       ASSESSMENT_SERVICE_URL: http://assessment-service:8084
@@ -243,7 +255,8 @@ services:
       context: ..
       dockerfile: backend/recruitment-service/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       SERVER_PORT: 8086
@@ -294,7 +307,8 @@ services:
       context: ..
       dockerfile: backend/learning-service/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       SERVER_PORT: 8089
@@ -305,11 +319,13 @@ services:
       PROFILE_SERVICE_URL: http://profile-service:8082
       ASSESSMENT_SERVICE_URL: http://assessment-service:8084
       AUDIT_SERVICE_URL: http://audit-service:8088
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-rikkei-internal-dev-token}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      NOTIFICATION_SERVICE_URL: http://notification-service:8087
       JOB_SERVICE_URL: http://job-service:8085
       AUTH_SERVICE_URL: http://auth-service:8081
       JOB_DETAILS_PATH: /api/v1/jobs/{jobId}
       MOCK_SERVER_URL: http://mock-api:9000
+      LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
@@ -332,7 +348,8 @@ services:
       context: ..
       dockerfile: ai_career_service/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       AI_DATABASE_URL: jdbc:postgresql://postgres:5432/ai_db
@@ -346,6 +363,10 @@ services:
       JOB_SERVICE_URL: http://job-service:8085
       AUTH_SERVICE_URL: http://auth-service:8081
       JOB_DETAILS_PATH: /api/v1/jobs/{jobId}
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      OTEL_TRACING_EXPORT_ENABLED: "true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -362,7 +383,8 @@ services:
       context: ..
       dockerfile: backend/notification-service/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification_db
@@ -397,7 +419,8 @@ services:
       context: ..
       dockerfile: backend/evidence-service/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/evidence_db
@@ -410,7 +433,7 @@ services:
       JOB_SERVICE_URL: http://job-service:8085
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-rikkei-internal-dev-token}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
@@ -427,14 +450,16 @@ services:
       context: ..
       dockerfile: backend/assessment-service/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/assessment_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-rikkei-internal-dev-token}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
+      LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       AUTH_SERVICE_URL: http://auth-service:8081
       PROFILE_SERVICE_URL: http://profile-service:8082
       JOB_SERVICE_URL: http://job-service:8085
@@ -458,7 +483,8 @@ services:
       context: ..
       dockerfile: backend/audit-service/Dockerfile
     env_file:
-      - .env
+      - path: ../.env
+        required: false
     profiles: [ "app" ]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/audit_db
@@ -485,7 +511,6 @@ services:
     profiles: [ "app" ]
     environment:
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
-      SPRING_MAIL_HOST: mailpit
       NGINX_ENVSUBST_FILTER: LMS_SERVICE_KEY
     depends_on:
       - api-gateway
@@ -585,7 +610,7 @@ services:
     container_name: rikkei_prometheus
     profiles: [ "monitoring" ]
     volumes:
-      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/prometheus.dev.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
@@ -597,6 +622,7 @@ services:
     depends_on:
       - postgres-exporter
       - redis-exporter
+      - nginx-exporter
     restart: unless-stopped
 
   grafana:

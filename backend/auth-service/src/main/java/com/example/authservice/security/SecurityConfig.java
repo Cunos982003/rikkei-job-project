@@ -158,7 +158,6 @@ public class SecurityConfig {
                         "/api/v1/auth/internal/users/mentor-session",
                         "/api/v1/auth/internal/users/*/lock").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
                 .requestMatchers("/api/v1/auth/internal/hr-accounts/**").hasAnyRole("STAFF", "ADMIN")
-                .requestMatchers("/actuator/**").permitAll()
                 .anyRequest().authenticated()
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

@@ -1,5 +1,6 @@
 package com.example.profileservice.controller;
 
+import com.example.profileservice.client.ProfileNotificationClient;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.repository.CandidateProfileRepository;
@@ -22,6 +23,9 @@ import java.util.UUID;
 public class AdminProfileEvidenceController {
 
     private final CandidateProfileRepository candidateProfileRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ProfileNotificationClient notificationClient;
 
     @org.springframework.beans.factory.annotation.Value("${app.integrations.audit-service-url:${AUDIT_SERVICE_URL:http://localhost:8088}}")
     private String auditServiceUrl = "http://localhost:8088";
@@ -107,7 +111,20 @@ public class AdminProfileEvidenceController {
         String oldStr = oldValues.toString();
         String newStr = newValues.toString();
         String reason = request.reason();
-        Runnable emitAudit = () -> emitProfileUpdateAuditBestEffort(adminId, userId, reason, oldStr, newStr);
+        Runnable emitAudit = () -> {
+            emitProfileUpdateAuditBestEffort(adminId, userId, reason, oldStr, newStr);
+            if (notificationClient != null && userId != null) {
+                notificationClient.sendNotification(
+                        userId,
+                        "CANDIDATE",
+                        "PROFILE_REVIEWED",
+                        "Quản trị viên đã cập nhật thông tin hồ sơ của bạn",
+                        "Quản trị viên vừa điều chỉnh thông tin hồ sơ của bạn. Lý do: " + reason.trim(),
+                        "/candidate/profile",
+                        java.util.Map.of("kind", "ADMIN_PROFILE_UPDATED", "userId", userId.toString()),
+                        null);
+            }
+        };
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
@@ -134,6 +151,7 @@ public class AdminProfileEvidenceController {
             org.springframework.web.client.RestClient client = org.springframework.web.client.RestClient.builder()
                     .baseUrl(auditServiceUrl)
                     .requestFactory(factory)
+                    .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                     .build();
             String detailJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(java.util.Map.of(
                     "reason", reason != null ? reason : "",

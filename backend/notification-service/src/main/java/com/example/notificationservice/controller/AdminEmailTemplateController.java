@@ -20,7 +20,7 @@ import java.util.UUID;
 
 @Slf4j
 @RestController
-@RequestMapping("/api/v1/admin/email-templates")
+@RequestMapping({"/api/v1/admin/email-templates", "/admin/email-templates"})
 @RequiredArgsConstructor
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminEmailTemplateController {

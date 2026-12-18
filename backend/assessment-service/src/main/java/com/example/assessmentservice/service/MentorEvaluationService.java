@@ -470,19 +470,22 @@ public class MentorEvaluationService {
 
         Map<UUID, String> mentorNames = resolveMentorNames(List.of(mentorId));
         if (notificationClient != null) {
-            try {
-                notificationClient.sendMentorEvaluationSubmitted(
-                        evaluation.getUserId(),
-                        evaluation.getId(),
-                        mentorNames.getOrDefault(mentorId, "Mentor"),
-                        template.getName(),
-                        evaluation.getPeriodLabel(),
-                        computeWeightedAverageScore(evaluation),
-                        evaluation.getContext());
-            } catch (Exception ex) {
-                log.warn("Failed to notify candidate {} for submitted evaluation {}: {}",
-                        evaluation.getUserId(), evaluation.getId(), ex.getMessage());
-            }
+            UUID targetUserId = evaluation.getUserId();
+            UUID evalId = evaluation.getId();
+            String mentorDisplay = mentorNames.getOrDefault(mentorId, "Mentor");
+            String tplName = template.getName();
+            String periodLbl = evaluation.getPeriodLabel();
+            Double avgScore = computeWeightedAverageScore(evaluation);
+            String evalCtx = evaluation.getContext();
+            runAfterCommitSafely(() -> {
+                try {
+                    notificationClient.sendMentorEvaluationSubmitted(
+                            targetUserId, evalId, mentorDisplay, tplName, periodLbl, avgScore, evalCtx);
+                } catch (Exception ex) {
+                    log.warn("Failed to notify candidate {} for submitted evaluation {}: {}",
+                            targetUserId, evalId, ex.getMessage());
+                }
+            });
         }
 
         return toDetailResponse(evaluation, mentorNames);
@@ -911,22 +914,38 @@ public class MentorEvaluationService {
 
         Map<UUID, String> mentorNames = resolveMentorNames(List.of(mentorId));
         if (notificationClient != null) {
-            try {
-                notificationClient.sendMentorEvaluationSubmitted(
-                        evaluation.getUserId(),
-                        evaluation.getId(),
-                        mentorNames.getOrDefault(mentorId, "Mentor"),
-                        labelTitle,
-                        evaluation.getPeriodLabel(),
-                        computeWeightedAverageScore(evaluation, currentScores),
-                        evaluation.getContext());
-            } catch (Exception ex) {
-                log.warn("Failed to notify candidate {} for submitted JD evaluation {}: {}",
-                        evaluation.getUserId(), evaluation.getId(), ex.getMessage());
-            }
+            UUID targetUserId = evaluation.getUserId();
+            UUID evalId = evaluation.getId();
+            String mentorDisplay = mentorNames.getOrDefault(mentorId, "Mentor");
+            String periodLbl = evaluation.getPeriodLabel();
+            Double avgScore = computeWeightedAverageScore(evaluation, currentScores);
+            String evalCtx = evaluation.getContext();
+            runAfterCommitSafely(() -> {
+                try {
+                    notificationClient.sendMentorEvaluationSubmitted(
+                            targetUserId, evalId, mentorDisplay, labelTitle, periodLbl, avgScore, evalCtx);
+                } catch (Exception ex) {
+                    log.warn("Failed to notify candidate {} for submitted JD evaluation {}: {}",
+                            targetUserId, evalId, ex.getMessage());
+                }
+            });
         }
 
         return toDetailResponse(evaluation, mentorNames);
+    }
+
+    private void runAfterCommitSafely(Runnable task) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            task.run();
+                        }
+                    });
+        } else {
+            task.run();
+        }
     }
 
     private void applyJdSkillScores(

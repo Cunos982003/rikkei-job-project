@@ -1,5 +1,6 @@
 package com.example.authservice.service;
 
+import com.example.authservice.client.InAppNotificationClient;
 import com.example.authservice.dto.AuthResponse;
 import com.example.authservice.dto.ForgotPasswordRequest;
 import com.example.authservice.dto.LoginRequest;
@@ -46,10 +47,16 @@ public class HrAuthService {
     private final JwtTokenProvider jwtTokenProvider;
     private final EmailService emailService;
     private TokenRevocationService tokenRevocationService;
+    private InAppNotificationClient inAppNotificationClient;
 
     @Autowired(required = false)
     public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
         this.tokenRevocationService = tokenRevocationService;
+    }
+
+    @Autowired(required = false)
+    public void setInAppNotificationClient(InAppNotificationClient inAppNotificationClient) {
+        this.inAppNotificationClient = inAppNotificationClient;
     }
 
     public HrAuthService(
@@ -114,6 +121,12 @@ public class HrAuthService {
                 user.setFailedLoginCount(MAX_FAILED_ATTEMPTS);
                 userRepository.saveAndFlush(user);
                 log.warn("Account (userId={}) exceeded max failed attempts, locked for 15 minutes", user.getId());
+                notifySecurityEvent(
+                        user,
+                        "Cảnh báo bảo mật: Tài khoản tạm khóa 15 phút",
+                        "Tài khoản " + user.getEmail() + " vừa bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp. "
+                                + "Nếu không phải bạn thực hiện, vui lòng đổi mật khẩu ngay sau khi mở khóa.",
+                        "ACCOUNT_AUTO_LOCKED");
                 throw new SsoException(
                         ErrorCode.ACCOUNT_LOCKED,
                         "Tài khoản đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.");
@@ -165,6 +178,12 @@ public class HrAuthService {
         User saved = userRepository.save(user);
 
         Instant issuedAt = revokePreviousAndComputeNextIssuedAt(saved.getId());
+        notifySecurityEvent(
+                saved,
+                "Mật khẩu tài khoản Rikkei Jobs vừa được thay đổi",
+                "Mật khẩu cho tài khoản " + saved.getEmail() + " vừa được thay đổi thành công. "
+                        + "Các phiên đăng nhập cũ đã tự động đăng xuất. Nếu không phải bạn thực hiện, hãy liên hệ quản trị viên ngay.",
+                "PASSWORD_CHANGED");
         String newToken = jwtTokenProvider.generateToken(saved, issuedAt);
         return new AuthResponse(
                 newToken,
@@ -194,6 +213,12 @@ public class HrAuthService {
         User saved = userRepository.save(user);
 
         Instant issuedAt = revokePreviousAndComputeNextIssuedAt(saved.getId());
+        notifySecurityEvent(
+                saved,
+                "Mật khẩu tài khoản Rikkei Jobs vừa được thay đổi",
+                "Mật khẩu cho tài khoản " + saved.getEmail() + " vừa được thay đổi thành công. "
+                        + "Các phiên đăng nhập cũ đã tự động đăng xuất. Nếu không phải bạn thực hiện, hãy liên hệ quản trị viên ngay.",
+                "PASSWORD_CHANGED");
         String newToken = jwtTokenProvider.generateToken(saved, issuedAt);
         return new AuthResponse(
                 newToken,
@@ -282,8 +307,38 @@ public class HrAuthService {
         }
         log.info("Security audit: Password reset completed successfully. userId={}, traceId={}",
                 user.getId(), org.slf4j.MDC.get("traceId"));
+        notifySecurityEvent(
+                user,
+                "Đặt lại mật khẩu tài khoản Rikkei Jobs thành công",
+                "Mật khẩu cho tài khoản " + user.getEmail() + " vừa được đặt lại thành công. "
+                        + "Tất cả phiên đăng nhập trước đó đã bị thu hồi.",
+                "PASSWORD_RESET_COMPLETED");
 
         return new MessageResponse("Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới.");
+    }
+
+    private void notifySecurityEvent(User user, String title, String body, String kind) {
+        if (user == null) return;
+        String greeting = (user.getFullName() != null && !user.getFullName().isBlank()) ? user.getFullName().trim() : user.getEmail();
+        try {
+            emailService.sendSecurityNoticeEmail(
+                    user.getEmail(),
+                    "[Rikkei Jobs] " + title,
+                    "Xin chào " + greeting + ",\n\n" + body + "\n\nTrân trọng,\nĐội ngũ Rikkei Jobs");
+        } catch (Exception ex) {
+            log.warn("Không gửi được email cảnh báo bảo mật ({}): {}", kind, ex.getMessage());
+        }
+        if (inAppNotificationClient != null && user.getId() != null) {
+            inAppNotificationClient.sendNotificationAsync(
+                    user.getId(),
+                    user.getRole() != null ? user.getRole().name() : null,
+                    "ACCOUNT_SECURITY",
+                    title,
+                    body,
+                    null,
+                    java.util.Map.of("kind", kind),
+                    null);
+        }
     }
 
     private Instant revokePreviousAndComputeNextIssuedAt(UUID userId) {

@@ -153,6 +153,11 @@ spring:
     baseline-version: 2
     validate-on-migrate: false
     locations: classpath:db/migration
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+  integrations:
+    internal-service-token: ${INTERNAL_SERVICE_TOKEN}
 management:
   tracing:
     sampling:

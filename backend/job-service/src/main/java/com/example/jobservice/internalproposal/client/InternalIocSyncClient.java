@@ -81,7 +81,11 @@ public class InternalIocSyncClient {
         factory.setConnectTimeout(2500);
         factory.setReadTimeout(6000);
         String resolved = StringUtils.hasText(baseUrl) ? baseUrl.trim().replaceAll("/+$", "") : "http://localhost:8080";
-        return RestClient.builder().baseUrl(resolved).requestFactory(factory).build();
+        return RestClient.builder()
+                .baseUrl(resolved)
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .build();
     }
 
     public SyncOutcome syncPrivateJobEnrollment(PrivateJobIocSyncCommand command) {

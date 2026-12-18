@@ -9,10 +9,20 @@ on:
         required: false
         type: string
         default: ""
+      image_tag:
+        description: "Immutable image tag (e.g. git SHA) to pin for rebuilt services"
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       built_services:
         description: "Optional space-separated services to pull (empty = all ghcr.io services)"
+        required: false
+        type: string
+        default: ""
+      image_tag:
+        description: "Optional image tag to pin for pulled services (empty = keep existing pins or latest)"
         required: false
         type: string
         default: ""
@@ -48,6 +58,7 @@ jobs:
         uses: appleboy/ssh-action@v1.2.2
         env:
           INPUT_SERVICES: ${{ inputs.built_services }}
+          DEPLOY_IMAGE_TAG: ${{ inputs.image_tag }}
           DEPLOY_EVENT_NAME: ${{ github.event_name }}
           GHCR_USER: ${{ secrets.GHCR_USERNAME || github.actor }}
           GHCR_TOKEN: ${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}
@@ -57,7 +68,7 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT }}
           command_timeout: 45m
-          envs: INPUT_SERVICES,DEPLOY_EVENT_NAME,GHCR_USER,GHCR_TOKEN
+          envs: INPUT_SERVICES,DEPLOY_IMAGE_TAG,DEPLOY_EVENT_NAME,GHCR_USER,GHCR_TOKEN
           script: |
             set -e
             export COMPOSE_ANSI=never
@@ -79,19 +90,29 @@ jobs:
             fi
             docker logout ghcr.io >/dev/null 2>&1 || true
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-            trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+            trap 'rm -f .env.image-tags.pending .env.image-tags.pending.tmp; docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+            echo "=== Prepare per-service immutable image tags (.env.image-tags) ==="
+
+            IMAGE_TAGS_FILE=".env.image-tags"
+            PENDING_TAGS_FILE=".env.image-tags.pending"
+            touch "$IMAGE_TAGS_FILE"
+            rm -f "$PENDING_TAGS_FILE" "${PENDING_TAGS_FILE}.tmp"
+
+            COMPOSE_BASE_CMD="docker compose --env-file .env.prod --env-file $IMAGE_TAGS_FILE -f docker-compose.prod.yml"
 
             echo "=== Validate configuration ==="
 
-            docker compose \
-              --env-file .env.prod \
-              -f docker-compose.prod.yml \
-              config -q
+            $COMPOSE_BASE_CMD config -q
 
             echo "=== Pull changed ghcr.io app images (sequential, quiet + 8m timeout + retry) ==="
 
             if [ "$DEPLOY_EVENT_NAME" = "workflow_dispatch" ] && [ -z "$INPUT_SERVICES" ]; then
-              TARGET_SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config | awk '
+              if [ -n "$DEPLOY_IMAGE_TAG" ] && [ "$DEPLOY_IMAGE_TAG" != "latest" ]; then
+                echo "ERROR: workflow_dispatch with a specific image_tag ('$DEPLOY_IMAGE_TAG') requires explicit built_services to avoid pinning unbuilt services to a missing SHA."
+                exit 1
+              fi
+              TARGET_SERVICES=$($COMPOSE_BASE_CMD config | awk '
                 /^  [a-zA-Z0-9_-]+:$/ { svc=$1; sub(/:$/, "", svc) }
                 /^    image: ghcr\.io\// { print svc }
               ')
@@ -102,7 +123,12 @@ jobs:
             if [ -z "$(echo "$TARGET_SERVICES" | xargs)" ]; then
               echo "No app images were rebuilt in this run, skipping pull."
             else
-              COMPOSE_SERVICES=$(docker compose --env-file .env.prod -f docker-compose.prod.yml config --services)
+              COMPOSE_SERVICES=$($COMPOSE_BASE_CMD config --services)
+              PULL_ENV_FILE="$IMAGE_TAGS_FILE"
+              if [ -n "$DEPLOY_IMAGE_TAG" ]; then
+                cp "$IMAGE_TAGS_FILE" "$PENDING_TAGS_FILE"
+                PULL_ENV_FILE="$PENDING_TAGS_FILE"
+              fi
               for svc in $TARGET_SERVICES; do
                 if ! echo "$svc" | grep -qE '^[a-zA-Z0-9_-]+$'; then
                   echo "Invalid service name: $svc"
@@ -112,11 +138,18 @@ jobs:
                   echo "Skipping $svc (not defined in docker-compose.prod.yml)"
                   continue
                 fi
-                echo "Pulling $svc..."
+                tag_var=""
+                if [ -n "$DEPLOY_IMAGE_TAG" ]; then
+                  tag_var="$(echo "$svc" | tr '[:lower:]-' '[:upper:]_')_IMAGE_TAG"
+                  grep -v "^${tag_var}=" "$PENDING_TAGS_FILE" > "${PENDING_TAGS_FILE}.tmp" || true
+                  printf '%s=%s\n' "$tag_var" "$DEPLOY_IMAGE_TAG" >> "${PENDING_TAGS_FILE}.tmp"
+                  mv "${PENDING_TAGS_FILE}.tmp" "$PENDING_TAGS_FILE"
+                fi
+                echo "Pulling $svc${tag_var:+ (${tag_var}=${DEPLOY_IMAGE_TAG})}..."
                 attempt=1
-                until timeout 8m docker compose --env-file .env.prod -f docker-compose.prod.yml pull --quiet "$svc"; do
+                until timeout 8m docker compose --env-file .env.prod --env-file "$PULL_ENV_FILE" -f docker-compose.prod.yml pull --quiet "$svc"; do
                   if [ "$attempt" -ge 3 ]; then
-                    echo "Failed to pull $svc after 3 attempts"
+                    echo "Failed to pull $svc after 3 attempts (left $IMAGE_TAGS_FILE untouched)"
                     exit 1
                   fi
                   echo "Pull failed/timed out for $svc (attempt $attempt/3). Retrying in 10s..."
@@ -124,22 +157,23 @@ jobs:
                   sleep 10
                 done
               done
+              if [ -n "$DEPLOY_IMAGE_TAG" ] && [ -f "$PENDING_TAGS_FILE" ]; then
+                mv "$PENDING_TAGS_FILE" "$IMAGE_TAGS_FILE"
+                echo "Committed updated per-service image pins to $IMAGE_TAGS_FILE"
+              fi
             fi
 
             echo "=== Start services ==="
 
-            if ! docker compose \
-              --env-file .env.prod \
-              -f docker-compose.prod.yml \
-              up -d --pull missing --remove-orphans; then
+            if ! $COMPOSE_BASE_CMD up -d --pull missing --remove-orphans; then
               echo "=== Deploy failed: dumping unhealthy/exited container logs ==="
-              docker compose --env-file .env.prod -f docker-compose.prod.yml ps -a || true
-              for svc in $(docker compose --env-file .env.prod -f docker-compose.prod.yml ps --services 2>/dev/null || true); do
+              $COMPOSE_BASE_CMD ps -a || true
+              for svc in $($COMPOSE_BASE_CMD ps --services 2>/dev/null || true); do
                 st="$(docker inspect -f '{{.State.Status}}:{{if .State.Health}}{{.State.Health.Status}}{{end}}' "rikkei-job-project-${svc}-1" 2>/dev/null || true)"
                 case "$st" in
                   *unhealthy*|exited*|dead*|restarting*)
                     echo "--- Logs for $svc ($st) ---"
-                    docker compose --env-file .env.prod -f docker-compose.prod.yml logs --tail 60 "$svc" || true
+                    $COMPOSE_BASE_CMD logs --tail 60 "$svc" || true
                     ;;
                 esac
               done
@@ -149,7 +183,7 @@ jobs:
             echo "=== Reload config-mounted services (only when mounted configs changed) ==="
 
             calc_hash() {
-              find "$@" -type f 2>/dev/null | LC_ALL=C sort | xargs -r sha256sum | sha256sum | awk '{print $1}'
+              find "$@" -type f ! -name 'prometheus.dev.yml' 2>/dev/null | LC_ALL=C sort | xargs -r sha256sum | sha256sum | awk '{print $1}'
             }
 
             PREV_HASH_FILE=".deploy-config-hashes"
@@ -180,10 +214,7 @@ jobs:
 
             if [ -n "$RECREATE_SERVICES" ]; then
               echo "Recreating services due to config change: $RECREATE_SERVICES"
-              docker compose \
-                --env-file .env.prod \
-                -f docker-compose.prod.yml \
-                up -d --pull missing --force-recreate --no-deps $RECREATE_SERVICES
+              $COMPOSE_BASE_CMD up -d --pull missing --force-recreate --no-deps $RECREATE_SERVICES
             else
               echo "No mounted config changes detected, skipping force-recreate."
             fi
