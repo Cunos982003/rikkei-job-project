@@ -358,11 +358,10 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
                         newlyCompleted = true;
                         completedCount++;
                         needsSkillSync = true;
-                    } else if (!enr.isSkillSynced()) {
-                        needsSkillSync = true;
                     }
                 }
-            } else if (enr.getStatus() == EnrollmentStatus.COMPLETED && !enr.isSkillSynced()) {
+            }
+            if (!needsSkillSync && enr.getStatus() == EnrollmentStatus.COMPLETED && !enr.isSkillSynced()) {
                 // Retry đồng bộ kỹ năng cho các khóa học đã COMPLETED nhưng lần trước assessment-service lỗi
                 needsSkillSync = true;
             }
