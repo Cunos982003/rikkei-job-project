@@ -39,11 +39,11 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 | Mức độ nghiêm trọng | Tổng số | ✅ Đã khắc phục | 🟡 Khắc phục một phần | 🔴 Chưa khắc phục |
 |---|---:|---:|---:|---:|
-| **Critical** | 19 | 12 | 0 | 7 |
+| **Critical** | 19 | 13 | 0 | 6 |
 | **High** | 32 | 16 | 0 | 16 |
 | **Medium** | 13 | 4 | 1 | 8 |
 | **Low** | 2 | 1 | 0 | 1 |
-| **Tổng cộng** | **66** | **33** | **1** | **32** |
+| **Tổng cộng** | **66** | **34** | **1** | **31** |
 
 ### 2.2. Ma trận phân bổ theo Nhóm Module × Mức độ nghiêm trọng
 
@@ -53,7 +53,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | Nhóm B (Profile, Evidence, Assessment) | 6 | 10 | 3 | 0 | **19** | **19/19 ✅** (`PROF-01..11`, `EVID-01..03`, `ASSESS-01..05`) |
 | Nhóm C (Job, Recruitment, Learning) | 4 | 10 | 2 | 1 | **17** | `JOB-02` (✅), `JOB-06` (✅), `REC-03` (✅), `REC-01` (✅) |
 | Nhóm D (AI, Notification, Audit) | 4 | 4 | 0 | 0 | **8** | **8/8 ✅** (`AI-01..04`, `NOTI-01..02`, `AUDIT-01..02`) |
-| Nhóm E (Frontend) | 1 | 2 | 4 | 1 | **8** | `FE-05` (🟡) |
+| Nhóm E (Frontend) | 1 | 2 | 4 | 1 | **8** | `FE-01` (✅), `FE-05` (🟡) |
 | Nhóm F (Mock, Infra, CI/CD) | 2 | 2 | 1 | 0 | **5** | — |
 
 ### 2.3. Tổng hợp các lỗi đã khắc phục / khắc phục một phần
@@ -72,6 +72,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 | **`AI-02`** | Critical | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Không còn `.env`/`.env.example` lộ mật khẩu DB; đã xóa file log nén `ai_career_service/logs/ai_career_service-2026-11-26.0.log.gz`, gỡ `active: dev` mặc định, chuyển `ddl-auto: validate`, `validate-on-migrate: true`, `show-details: when-authorized` (`never` ở `prod`) tại [application.yml](file:///e:/rikkei-job-project/ai_career_service/src/main/resources/application.yml) và đặt `ddl-auto: create-drop` riêng cho profile `test`. |
 | **`NOTI-01`** | Critical | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã đổi key sang `app.jwt.secret: ${JWT_SECRET:...}` tại [application.yaml](file:///e:/rikkei-job-project/backend/notification-service/src/main/resources/application.yaml#L38-L40) và thêm profile `prod` dùng `app.jwt.secret: ${JWT_SECRET}` không fallback cứng tại [dòng 77–84](file:///e:/rikkei-job-project/backend/notification-service/src/main/resources/application.yaml#L77-L84) (commit `9a5895f8`, PR #373). |
 | **`AUDIT-01`** | Critical | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã thêm `spring-boot-starter-security` + `jjwt` (`SecurityConfig`, `JwtTokenProvider`, `JwtAuthenticationFilter`), khóa `POST /events` và `/internal/audit-logs` bằng `X-Internal-Service-Token` fail-closed (bỏ fallback `rikkei-internal-dev-token`), khóa `/logs/**` bằng JWT `ADMIN`/`STAFF` (bỏ đọc `@RequestHeader("X-User-Role")` thô), đồng bộ `JWT_SECRET` & `INTERNAL_SERVICE_TOKEN` vào Docker Compose, pass toàn bộ test Gradle. |
+| **`FE-01`** | Critical | Nhóm E (Frontend) | ✅ Đã khắc phục | Đã bỏ lưu token khỏi `localStorage` trong [useAuthStore.ts](file:///e:/rikkei-job-project/frontend/src/store/useAuthStore.ts) & [client.ts](file:///e:/rikkei-job-project/frontend/src/api/client.ts), bật `withCredentials: true` + single-flight `401` refresh + bootstrap qua `App.tsx`, bổ sung `HttpOnly` refresh cookie (`POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`) trong [AuthController.java](file:///e:/rikkei-job-project/backend/auth-service/src/main/java/com/example/authservice/controller/AuthController.java) & [api-gateway](file:///e:/rikkei-job-project/backend/api-gateway/src/main/java/com/example/apigateway/security/SecurityConfig.java), pass Gradle tests `auth-service` & `api-gateway` và `oxlint`. |
 | **`GW-03`** | High | Nhóm A (Gateway & Auth) | 🟡 Khắc phục một phần | Đã xóa bỏ method trùng lặp `@GetMapping("/internal/users/{userId}")` khỏi [AuthController.java](file:///e:/rikkei-job-project/backend/auth-service/src/main/java/com/example/authservice/controller/AuthController.java) (commit `bcef90d3`, PR #368), chấm dứt điểm rò rỉ PII thực tế qua `GET /auth/internal/users/{userId}`. **Còn tồn đọng:** [SecurityConfig.java (Gateway)](file:///e:/rikkei-job-project/backend/api-gateway/src/main/java/com/example/apigateway/security/SecurityConfig.java#L66-L73) vẫn chưa thêm `.denyAll()` phòng thủ lớp ngoài cho `/auth/internal/**` và `/api/services/*/internal/**`. |
 | **`REC-03`** | High | Nhóm C (Job, Recruitment, Learning) | ✅ Đã khắc phục | Đã khai báo đủ cả 3 URL matcher `/api/v1/me/active-internship`, `/api/v1/staff/internship-placements/*/complete`, và `/api/v1/recruitments/candidates/active-internships/check` với đúng vai trò trong [SecurityConfig.java](file:///e:/rikkei-job-project/backend/recruitment-service/src/main/java/com/example/recruitment_service/security/SecurityConfig.java#L62-L83) (commit `98408026`, PR #368). |
 | **`AI-03`** | High | Nhóm D (AI, Notification, Audit) | ✅ Đã khắc phục | Đã bổ sung regex che mã học viên (`std-...`, `HV...`, `SV...`, `lmsUserId`, `mssv`) + `maskJson(...)` trong [AiPiiMasker.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/utils/AiPiiMasker.java), bọc `AiPiiMasker.mask(...)` cho `ai_logs.response` trong [AiGatewayService.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/service/AiGatewayService.java) và cho `input_snapshot` + nhánh fallback trong [AIDraftService.java](file:///e:/rikkei-job-project/ai_career_service/src/main/java/com/example/ai_career_service/service/AIDraftService.java). |
@@ -87,7 +88,7 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 ## 3. Chi Tiết Các Lỗi (Theo Mức Độ Nghiêm Trọng → Nhóm Module)
 
 ### 3.1. Mức độ Critical — Nghiêm trọng tối đa (Chặn go-live)
-> Tổng: **19 lỗi** — ✅ Đã khắc phục: **12** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **7**
+> Tổng: **19 lỗi** — ✅ Đã khắc phục: **13** | 🟡 Khắc phục một phần: **0** | 🔴 Chưa khắc phục: **6**
 
 #### Nhóm A: API Gateway & Auth (`api-gateway`, `auth-service`)
 
@@ -255,14 +256,14 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 
 #### Nhóm E: Frontend (`frontend/`)
 
-##### [FE-01] Lưu `accessToken` trong `localStorage` vi phạm D11 & thiếu cơ chế Refresh Token (`withCredentials`) — 🔴 Chưa khắc phục
+##### [FE-01] Lưu `accessToken` trong `localStorage` vi phạm D11 & thiếu cơ chế Refresh Token (`withCredentials`) — ✅ Đã khắc phục
 - **Lỗi gì:** `useAuthStore` lưu `accessToken` vào `localStorage` (`rikkei_auth_storage`), `client.ts` lưu thêm `rikkei_access_token` và `rikkei_user_id` vào `localStorage`. `axiosInstance` không bật `withCredentials: true` và không có interceptor làm mới token khi gặp `401` (gặp `401` là đăng xuất ngay). Ngoài ra `useAuthStore.logout()` chỉ gọi `DELETE /monitoring/session` mà không gọi API thu hồi JWT phía `auth-service`.
 - **Nguyên nhân:** Dùng `zustand/persist` mặc định trên `localStorage` thay vì giữ token trong RAM và cookie HttpOnly từ backend.
-- **Xảy ra ở đâu:** [useAuthStore.ts](file:///e:/rikkei-job-project/frontend/src/store/useAuthStore.ts#L8-L204), [client.ts](file:///e:/rikkei-job-project/frontend/src/api/client.ts#L1-L280).
+- **Xảy ra ở đâu:** [useAuthStore.ts](file:///e:/rikkei-job-project/frontend/src/store/useAuthStore.ts), [client.ts](file:///e:/rikkei-job-project/frontend/src/api/client.ts), [AuthController.java](file:///e:/rikkei-job-project/backend/auth-service/src/main/java/com/example/authservice/controller/AuthController.java).
 - **Phạm vi ảnh hưởng:** Vi phạm quyết định bảo mật D11; mọi lỗ hổng XSS trong SPA đều có thể đánh cắp trực tiếp JWT từ `localStorage`.
 - **Độ nghiêm trọng:** **Critical**
 - **Đề xuất cách sửa:** Xóa toàn bộ `localStorage` cho `accessToken`, giữ token trong biến bộ nhớ, bật `withCredentials: true` và bổ sung refresh-token flow + logout revoke giữa `auth-service` (cookie `HttpOnly, Secure, SameSite`) và interceptor `client.ts`.
-- **Trạng thái kiểm chứng (18/12/2026):** 🔴 Chưa khắc phục — Đã kiểm tra lại mã nguồn hiện tại (`fix/general-fix`): lỗi vẫn tồn tại.
+- **Trạng thái kiểm chứng (18/12/2026):** ✅ Đã khắc phục — Đã chuyển `accessToken`/user sang RAM (`useAuthStore` bỏ `persist`), bật `withCredentials: true` + single-flight `401` refresh & bootstrap qua `App.tsx`, bổ sung `HttpOnly` refresh cookie + `POST /api/v1/auth/refresh` + `POST /api/v1/auth/logout` thu hồi token Redis trong `auth-service`, chặn `tokenUse=refresh` làm Bearer tại `auth-service` & `api-gateway`, cập nhật `NotificationBell.tsx` refresh khi SSE `401`, pass `oxlint` và toàn bộ Gradle test `auth-service` & `api-gateway`.
 
 #### Nhóm F: Mock Server (`mock/`), Hạ tầng (`infra/`, `docker-compose.prod.yml`) & CI/CD (`.github/workflows/*`)
 
@@ -807,8 +808,8 @@ Tổng cộng có **66 nhóm lỗi** đã ghi nhận trong báo cáo *(bản g�
 1. **Ưu tiên P0 — Vá lỗ hổng bảo mật & sập luồng chính (Làm ngay — 13 Critical chưa sửa):**
    - Khóa toàn bộ `/internal/**` ở các service còn lại (`profile`, `job`, `recruitment`, `assessment`, `evidence`, `auth`) bằng `X-Internal-Service-Token` fail-closed (xóa nhánh `auth.isAuthenticated()` và xóa fallback `dev-key` / `X-User-Role`) — `[PROF-02]`, `[ASSESS-02]`, `[JOB-01]`, `[REC-02]`, `[GW-03]` *(bổ sung denyAll Gateway)*.
    - Sửa `JwtAuthenticationFilter` ở các service còn lại (`profile-service`, `evidence-service`, `notification-service`) để không cho phép giả mạo `X-User-Id` / `X-User-Role` và bật xác thực JWT đầy đủ cho `evidence-service` — `[PROF-01]`, `[EVID-01]`.
-   - Vá lỗ hổng lộ `PRIVATE` profile/portfolio (`[PROF-03]`, `[PROF-05]`), IDOR `JD_SKILL` (`[ASSESS-01]`), fallback `"std-001"` (`[LRN-01]`), bắt buộc `must_change_password` ở backend (`[AUTH-01]`), `localStorage` token (`[FE-01]`), crash `currentUserId` (`[MOCK-01]`), và lỗi `env_file`/env Docker local (`[INFRA-01]`).
-   - *Đã hoàn tất trong P0:* ~~`[GW-01]`~~ ✅, ~~`[JOB-02]`~~ ✅, ~~`[AI-01]`~~ ✅, ~~`[AI-02]`~~ ✅, ~~`[NOTI-01]`~~ ✅, ~~`[AUDIT-01]`~~ ✅.
+   - Vá lỗ hổng lộ `PRIVATE` profile/portfolio (`[PROF-03]`, `[PROF-05]`), IDOR `JD_SKILL` (`[ASSESS-01]`), fallback `"std-001"` (`[LRN-01]`), bắt buộc `must_change_password` ở backend (`[AUTH-01]`), crash `currentUserId` (`[MOCK-01]`), và lỗi `env_file`/env Docker local (`[INFRA-01]`).
+   - *Đã hoàn tất trong P0:* ~~`[GW-01]`~~ ✅, ~~`[JOB-02]`~~ ✅, ~~`[AI-01]`~~ ✅, ~~`[AI-02]`~~ ✅, ~~`[NOTI-01]`~~ ✅, ~~`[AUDIT-01]`~~ ✅, ~~`[FE-01]`~~ ✅.
 
 2. **Ưu tiên P1 — Sửa lỗi nghiệp vụ cốt lõi & bảo mật nâng cao (26 High chưa sửa + 1 High một phần):**
    - Gateway & Auth: `[GW-02]` (thêm route `/api/v1/admin/email-templates`), `[GW-03]` (bổ sung `.denyAll()` phòng thủ lớp ngoài), `[AUTH-02]` (cho phép `POST` internal `mentor-session`/`lock`), `[AUTH-03]` (thu hồi JWT trên Redis khi đổi/reset mật khẩu).

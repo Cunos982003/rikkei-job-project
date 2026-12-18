@@ -97,11 +97,25 @@ export const authApi = {
   },
 
   /**
-   * Đặt mật khẩu lần đầu (kích hoạt tài khoản khi mustChangePassword = true)
+   * Đặt lại mật khẩu lần đầu (kích hoạt tài khoản khi mustChangePassword = true)
    * Không yêu cầu nhập lại mật khẩu tạm thời vừa đăng nhập; backend trả về JWT mới với mustChangePassword = false
    */
   firstTimePassword(newPassword: string): Promise<ApiResponse<AuthResponseData | null>> {
     return api.post<AuthResponseData | null>("/auth/first-time-password", { newPassword }, { silentError: true });
+  },
+
+  /**
+   * Làm mới access token từ HttpOnly refresh cookie (không đọc/gửi token qua localStorage)
+   */
+  refresh(): Promise<ApiResponse<AuthResponseData>> {
+    return api.post<AuthResponseData>("/auth/refresh", undefined, { silentError: true });
+  },
+
+  /**
+   * Đăng xuất: thu hồi token phía backend và xóa HttpOnly refresh cookie
+   */
+  logout(): Promise<ApiResponse<null>> {
+    return api.post<null>("/auth/logout", undefined, { silentError: true });
   },
 };
 
