@@ -1,6 +1,8 @@
 package com.example.auditservice;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,16 +12,23 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.*;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
 class AuditLogControllerTest {
+
+    private static final String TEST_JWT_SECRET = "test-only-audit-jwt-signing-key-32-bytes-minimum";
 
     private MockMvc mockMvc;
 
@@ -30,13 +39,40 @@ class AuditLogControllerTest {
 
     @BeforeEach
     void setUp() {
-        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .apply(springSecurity())
+                .build();
+    }
+
+    private String jwt(UUID userId, String role) {
+        return Jwts.builder()
+                .subject(userId.toString())
+                .claim("userId", userId.toString())
+                .claim("role", "ROLE_" + role)
+                .claim("roles", List.of("ROLE_" + role))
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor(TEST_JWT_SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+    }
+
+    private String forgedJwt(UUID userId, String role) {
+        return Jwts.builder()
+                .subject(userId.toString())
+                .claim("role", "ROLE_" + role)
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor("wrong-signing-key-attacker-controlled-32bytes".getBytes(StandardCharsets.UTF_8)))
+                .compact();
     }
 
     @Test
-    void recordEvent_requiresValidInternalToken_andAdminCanQueryAndExport() throws Exception {
+    void recordEvent_requiresValidInternalToken_andAdminOrStaffJwtCanQueryAndExport() throws Exception {
         UUID actorId = UUID.randomUUID();
         UUID targetId = UUID.randomUUID();
+        String adminToken = jwt(actorId, "ADMIN");
+        String staffToken = jwt(UUID.randomUUID(), "STAFF");
+        String candidateToken = jwt(UUID.randomUUID(), "CANDIDATE");
 
         Map<String, Object> payload = Map.of(
                 "eventId", UUID.randomUUID().toString(),
@@ -68,14 +104,25 @@ class AuditLogControllerTest {
                 .andExpect(jsonPath("$.data.sourceService").value("evidence-service"))
                 .andExpect(jsonPath("$.data.traceId").value("trace-abc-123"));
 
-        // Non-admin role -> 403
+        // Spoofed X-User-Role: ADMIN without JWT -> 401
         mockMvc.perform(get("/logs")
-                        .header("X-User-Role", "CANDIDATE"))
+                        .header("X-User-Role", "ADMIN"))
+                .andExpect(status().isUnauthorized());
+
+        // Forged JWT signature -> 401
+        mockMvc.perform(get("/logs")
+                        .header("Authorization", "Bearer " + forgedJwt(actorId, "ADMIN")))
+                .andExpect(status().isUnauthorized());
+
+        // Valid CANDIDATE JWT even with spoofed X-User-Role: ADMIN -> 403
+        mockMvc.perform(get("/logs")
+                        .header("Authorization", "Bearer " + candidateToken)
+                        .header("X-User-Role", "ADMIN"))
                 .andExpect(status().isForbidden());
 
-        // Admin query with traceId filter -> 200
+        // Valid ADMIN JWT with traceId filter -> 200
         mockMvc.perform(get("/logs")
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", "Bearer " + adminToken)
                         .param("action", "SCORE_OVERRIDE")
                         .param("traceId", "trace-abc-123"))
                 .andExpect(status().isOk())
@@ -83,9 +130,16 @@ class AuditLogControllerTest {
                 .andExpect(jsonPath("$.data.items", hasSize(greaterThanOrEqualTo(1))))
                 .andExpect(jsonPath("$.data.items[0].action").value("SCORE_OVERRIDE_APPROVED"));
 
+        // Valid STAFF JWT -> 200
+        mockMvc.perform(get("/logs/summary")
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.totalLogs", greaterThanOrEqualTo(1)));
+
         // Admin CSV export -> 200
         mockMvc.perform(get("/logs/export")
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", "Bearer " + adminToken)
                         .param("format", "csv"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("SCORE_OVERRIDE_APPROVED")))
@@ -93,7 +147,7 @@ class AuditLogControllerTest {
 
         // Admin summary -> 200
         mockMvc.perform(get("/logs/summary")
-                        .header("X-User-Role", "ADMIN"))
+                        .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.totalLogs", greaterThanOrEqualTo(1)))
