@@ -66,6 +66,7 @@ public class AuditLogClient {
         return RestClient.builder()
                 .baseUrl(auditBaseUrl)
                 .requestFactory(requestFactory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
     }
 

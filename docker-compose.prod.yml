@@ -50,7 +50,7 @@ services:
           memory: 256M
 
   api-gateway:
-    image: ghcr.io/cunos982003/rikkei-job-project-api-gateway:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-api-gateway:${API_GATEWAY_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       PORT: ${GATEWAY_PORT:-8080}
@@ -114,7 +114,7 @@ services:
           memory: 448M
 
   auth-service:
-    image: ghcr.io/cunos982003/rikkei-job-project-auth-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-auth-service:${AUTH_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       SERVER_PORT: ${AUTH_PORT:-8081}
@@ -160,8 +160,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      mailpit:
-        condition: service_started
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:8081/actuator/health || exit 1" ]
       start_period: 60s
@@ -175,7 +173,7 @@ services:
           memory: 448M
 
   profile-service:
-    image: ghcr.io/cunos982003/rikkei-job-project-profile-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-profile-service:${PROFILE_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       JAVA_TOOL_OPTIONS: ${PROFILE_JAVA_OPTS:--Xms64m -Xmx256m -XX:MaxMetaspaceSize=140m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
@@ -234,7 +232,7 @@ services:
           memory: 512M
 
   job-service:
-    image: ghcr.io/cunos982003/rikkei-job-project-job-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-job-service:${JOB_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       JAVA_TOOL_OPTIONS: ${JOB_JAVA_OPTS:--Xms64m -Xmx224m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
@@ -250,6 +248,7 @@ services:
       SPRING_DATASOURCE_URL: ${JOB_DATABASE_URL:-jdbc:postgresql://postgres:5432/job_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       APP_JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
@@ -293,7 +292,7 @@ services:
           memory: 448M
 
   recruitment-service:
-    image: ghcr.io/cunos982003/rikkei-job-project-recruitment-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-recruitment-service:${RECRUITMENT_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       SERVER_PORT: ${RECRUITMENT_PORT:-8086}
@@ -370,7 +369,7 @@ services:
           memory: 768M
 
   notification-service:
-    image: ghcr.io/cunos982003/rikkei-job-project-notification-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-notification-service:${NOTIFICATION_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       SERVER_PORT: "8087"
@@ -408,7 +407,7 @@ services:
           memory: 320M
 
   learning-service:
-    image: ghcr.io/cunos982003/rikkei-job-project-learning-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-learning-service:${LEARNING_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       SERVER_PORT: ${LEARNING_PORT:-8089}
@@ -430,6 +429,7 @@ services:
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
       ASSESSMENT_SERVICE_URL: ${ASSESSMENT_SERVICE_URL:-http://assessment-service:8084}
       JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
       MOCK_SERVER_URL: ${MOCK_SERVER_URL:-${LMS_BASE_URL:?Set LMS_BASE_URL in .env.prod}}
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
       SPRING_FLYWAY_ENABLED: "true"
@@ -453,7 +453,7 @@ services:
           memory: 384M
 
   audit-service:
-    image: ghcr.io/cunos982003/rikkei-job-project-audit-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-audit-service:${AUDIT_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       JAVA_TOOL_OPTIONS: ${AUDIT_JAVA_OPTS:--Xms32m -Xmx160m -XX:MaxMetaspaceSize=110m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
@@ -489,7 +489,7 @@ services:
           memory: 320M
 
   assessment-service:
-    image: ghcr.io/cunos982003/rikkei-job-project-assessment-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-assessment-service:${ASSESSMENT_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       JAVA_TOOL_OPTIONS: ${ASSESSMENT_JAVA_OPTS:--Xms64m -Xmx192m -XX:MaxMetaspaceSize=120m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
@@ -507,6 +507,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:?Set LMS_SERVICE_KEY in .env.prod}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
       RECRUITMENT_SERVICE_URL: ${RECRUITMENT_SERVICE_URL:-http://recruitment-service:8086}
@@ -531,7 +532,7 @@ services:
           memory: 384M
 
   evidence-service:
-    image: ghcr.io/cunos982003/rikkei-job-project-evidence-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-evidence-service:${EVIDENCE_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       JAVA_TOOL_OPTIONS: ${EVIDENCE_JAVA_OPTS:--Xms32m -Xmx160m -XX:MaxMetaspaceSize=110m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
@@ -574,7 +575,7 @@ services:
           memory: 320M
 
   ai-career-service:
-    image: ghcr.io/cunos982003/rikkei-job-project-ai-career-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-ai-career-service:${AI_CAREER_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       JAVA_TOOL_OPTIONS: ${AI_CAREER_JAVA_OPTS:--Xms32m -Xmx192m -XX:MaxMetaspaceSize=110m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
@@ -586,6 +587,7 @@ services:
       SPRINGDOC_API_DOCS_ENABLED: "false"
       SPRINGDOC_SWAGGER_UI_ENABLED: "false"
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: ${MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT:-http://tempo:4318/v1/traces}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://tempo:4318}
       AI_DATABASE_URL: ${AI_DATABASE_URL:-jdbc:postgresql://postgres:5432/ai_db}
       AI_DATABASE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
       AI_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
@@ -598,6 +600,7 @@ services:
       AI_QUOTA_TIMEZONE: ${AI_QUOTA_TIMEZONE:-Asia/Ho_Chi_Minh}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env.prod}
+      AI_PROVIDER_API_KEY: ${AI_PROVIDER_API_KEY:?Set AI_PROVIDER_API_KEY in .env.prod}
       AI_OPENAI_API_KEY: ${AI_OPENAI_API_KEY:-${AI_PROVIDER_API_KEY:-}}
       AI_OPENAI_ENDPOINT: ${AI_OPENAI_ENDPOINT:-https://api.openai.com/v1/chat/completions}
       AI_OPENAI_MODEL: ${AI_OPENAI_MODEL:-gpt-4o-mini}
@@ -611,6 +614,7 @@ services:
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
       RECRUITMENT_SERVICE_URL: ${RECRUITMENT_SERVICE_URL:-http://recruitment-service:8086}
       JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
       SPRING_FLYWAY_ENABLED: "true"
     depends_on:
       postgres:
@@ -628,7 +632,7 @@ services:
           memory: 384M
 
   frontend:
-    image: ghcr.io/cunos982003/rikkei-job-project-frontend:${IMAGE_TAG:-latest}
+    image: ghcr.io/cunos982003/rikkei-job-project-frontend:${FRONTEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     volumes:
       - ./infra/docker/frontend.prod.conf:/etc/nginx/templates/default.conf.template:ro
@@ -645,6 +649,7 @@ services:
 
   mailpit:
     image: axllent/mailpit:latest
+    profiles: [ "mailpit" ]
     ports:
       - "127.0.0.1:1025:1025"
       - "127.0.0.1:8025:8025"

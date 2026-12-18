@@ -24,7 +24,11 @@ public class RestNotificationClient implements NotificationClient {
   SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
   factory.setConnectTimeout(2000);
   factory.setReadTimeout(4000);
-  this.rest = RestClient.builder().requestFactory(factory).baseUrl(baseUrl).build();
+  this.rest = RestClient.builder()
+    .requestFactory(factory)
+    .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+    .baseUrl(baseUrl)
+    .build();
   this.mapper = mapper;
   this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
  }
@@ -36,27 +40,64 @@ public class RestNotificationClient implements NotificationClient {
  @Override
  public void sendJobInvitation(UUID candidateId, UUID invitationId, UUID jobId, String companyName, String jobTitle) {
   if (candidateId == null) return;
-  try {
-   Map<String, Object> req = new LinkedHashMap<>();
-   req.put("userId", candidateId.toString());
-   req.put("type", "SYSTEM_ANNOUNCEMENT");
-   req.put("title", "Lời mời ứng tuyển");
-   req.put("body", "Công ty " + companyName + " đã mời bạn ứng tuyển vị trí " + jobTitle);
-   req.put("actionUrl", "/candidate/invitations");
-   req.put("metadata", mapper.writeValueAsString(Map.of("kind", "JOB_INVITATION", "invitationId", invitationId.toString(), "jobId", jobId.toString())));
-   postInternalNotification(req);
-  } catch (Exception e) {
-   log.warn("Gửi thông báo lời mời thất bại, nhưng lời mời vẫn được tạo: invitationId={}, error={}", invitationId, e.getMessage());
-  }
+  Map<String, Object> meta = new LinkedHashMap<>();
+  meta.put("kind", "JOB_INVITATION");
+  if (invitationId != null) meta.put("invitationId", invitationId.toString());
+  if (jobId != null) meta.put("jobId", jobId.toString());
+  String idemKey = invitationId != null ? "job-invitation:" + invitationId : null;
+  sendNotification(
+   candidateId,
+   "CANDIDATE",
+   "JOB_INVITATION",
+   "Lời mời ứng tuyển",
+   "Công ty " + companyName + " đã mời bạn ứng tuyển vị trí " + jobTitle,
+   "/candidate/invitations",
+   meta,
+   idemKey
+  );
  }
 
  @Override
  public void sendSystemNotification(UUID userId, String title, String body, String actionUrl, Map<String, Object> metadata) {
   if (userId == null) return;
+  String inferredType = inferNotificationType(metadata, actionUrl);
+  String inferredRole = inferRecipientRole(actionUrl);
+  sendNotification(userId, inferredRole, inferredType, title, body, actionUrl, metadata, null);
+ }
+
+ @Override
+ public void sendJobPendingNotification(UUID recipientId, UUID jobId, String companyName, String jobTitle) {
+  if (recipientId == null || jobId == null) return;
+  sendNotification(
+   recipientId,
+   "STAFF",
+   "JOB_SUBMITTED",
+   "Có tin tuyển dụng mới chờ duyệt",
+   "Doanh nghiệp " + companyName + " vừa gửi duyệt tin tuyển dụng: " + jobTitle,
+   "/staff/jobs/" + jobId,
+   Map.of("kind", "JOB_PENDING_REVIEW", "jobId", jobId.toString()),
+   "job-pending:" + jobId + ":" + recipientId
+  );
+ }
+
+ @Override
+ public void sendNotification(
+   UUID userId,
+   String recipientRole,
+   String type,
+   String title,
+   String body,
+   String actionUrl,
+   Map<String, Object> metadata,
+   String idempotencyKey) {
+  if (userId == null) return;
   try {
    Map<String, Object> req = new LinkedHashMap<>();
    req.put("userId", userId.toString());
-   req.put("type", "SYSTEM_ANNOUNCEMENT");
+   if (recipientRole != null && !recipientRole.isBlank()) {
+    req.put("recipientRole", recipientRole.trim().toUpperCase(Locale.ROOT));
+   }
+   req.put("type", (type != null && !type.isBlank()) ? type.trim().toUpperCase(Locale.ROOT) : "SYSTEM_ANNOUNCEMENT");
    req.put("title", title != null ? title : "Thông báo hệ thống");
    req.put("body", body != null ? body : "");
    if (actionUrl != null && !actionUrl.isBlank()) {
@@ -65,26 +106,82 @@ public class RestNotificationClient implements NotificationClient {
    if (metadata != null && !metadata.isEmpty()) {
     req.put("metadata", mapper.writeValueAsString(metadata));
    }
-   postInternalNotification(req);
+   if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+    req.put("idempotencyKey", idempotencyKey.trim());
+   }
+   postInternalNotificationWithRetry(req);
   } catch (Exception e) {
-   log.warn("Gửi thông báo hệ thống thất bại cho userId={}: {}", userId, e.getMessage());
+   log.warn("Gửi thông báo thất bại cho userId={}, type={}: {}", userId, type, e.getMessage());
   }
  }
 
- @Override
- public void sendJobPendingNotification(UUID recipientId, UUID jobId, String companyName, String jobTitle) {
-  if (recipientId == null || jobId == null) return;
-  try {
-   Map<String, Object> req = new LinkedHashMap<>();
-   req.put("userId", recipientId.toString());
-   req.put("type", "SYSTEM_ANNOUNCEMENT");
-   req.put("title", "Có tin tuyển dụng mới chờ duyệt");
-   req.put("body", "Doanh nghiệp " + companyName + " vừa gửi duyệt tin tuyển dụng: " + jobTitle);
-   req.put("actionUrl", "/staff/jobs");
-   req.put("metadata", mapper.writeValueAsString(Map.of("kind", "JOB_PENDING_REVIEW", "jobId", jobId.toString())));
-   postInternalNotification(req);
-  } catch (Exception e) {
-   log.warn("Gửi thông báo duyệt JD thất bại: recipientId={}, jobId={}, error={}", recipientId, jobId, e.getMessage());
+ private String inferNotificationType(Map<String, Object> metadata, String actionUrl) {
+  String kind = metadata != null && metadata.get("kind") != null
+   ? String.valueOf(metadata.get("kind")).trim().toUpperCase(Locale.ROOT)
+   : "";
+  if (kind.startsWith("INTERNAL_PROPOSAL") || kind.startsWith("STAFF_PRIVATE_JD") || "PRIVATE_JD_ASSIGNED".equals(kind)) {
+   return "INTERNAL_PROPOSAL";
+  }
+  if ("PRIVATE_JD_ENROLLED".equals(kind) || kind.startsWith("INTERNSHIP_")) {
+   return "INTERNSHIP_PLACEMENT";
+  }
+  if (kind.startsWith("JOB_INVITATION")) {
+   return "JOB_INVITATION";
+  }
+  if ("JOB_PENDING_REVIEW".equals(kind)) {
+   return "JOB_SUBMITTED";
+  }
+  if (kind.startsWith("JOB_")) {
+   return "JOB_REVIEWED";
+  }
+  if (kind.startsWith("INTERN_COMPLAINT") || kind.startsWith("RESTRICTION_")) {
+   return "INTERN_COMPLAINT";
+  }
+  if (kind.startsWith("COMPANY_") || kind.startsWith("ACCOUNT_")) {
+   return "ACCOUNT_SECURITY";
+  }
+  if (actionUrl != null && actionUrl.contains("internal-proposals")) {
+   return "INTERNAL_PROPOSAL";
+  }
+  return "SYSTEM_ANNOUNCEMENT";
+ }
+
+ private String inferRecipientRole(String actionUrl) {
+  if (actionUrl == null || actionUrl.isBlank()) return null;
+  String lower = actionUrl.trim().toLowerCase(Locale.ROOT);
+  if (lower.startsWith("/hr/")) return "HR";
+  if (lower.startsWith("/mentor/")) return "MENTOR";
+  if (lower.startsWith("/staff/")) return "STAFF";
+  if (lower.startsWith("/admin/")) return "ADMIN";
+  if (lower.startsWith("/candidate/") || lower.startsWith("/profile/")) return "CANDIDATE";
+  return null;
+ }
+
+ private void postInternalNotificationWithRetry(Map<String, Object> req) {
+  int maxAttempts = 3;
+  long[] backoffMs = {150L, 350L};
+  RuntimeException lastEx = null;
+  for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+   try {
+    postInternalNotification(req);
+    return;
+   } catch (org.springframework.web.client.HttpClientErrorException e) {
+    // 4xx là lỗi payload/validation, không retry
+    throw e;
+   } catch (RuntimeException e) {
+    lastEx = e;
+    if (attempt < maxAttempts) {
+     try {
+      Thread.sleep(backoffMs[attempt - 1]);
+     } catch (InterruptedException ie) {
+      Thread.currentThread().interrupt();
+      throw e;
+     }
+    }
+   }
+  }
+  if (lastEx != null) {
+   throw lastEx;
   }
  }
 

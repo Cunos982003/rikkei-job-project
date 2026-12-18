@@ -15,7 +15,25 @@ public record InterviewReminderEvent(
         List<String> hrRecipients,
         Instant startAt,
         Instant endAt,
-        String meetUrl) {
+        String meetUrl,
+        boolean inAppOnly,
+        boolean skipCandidateEmail) {
+    public InterviewReminderEvent(
+            UUID scheduleId,
+            UUID roundId,
+            UUID candidateUserId,
+            UUID companyId,
+            String roundName,
+            String milestone,
+            String candidateEmail,
+            List<String> hrRecipients,
+            Instant startAt,
+            Instant endAt,
+            String meetUrl) {
+        this(scheduleId, roundId, candidateUserId, companyId, roundName, milestone,
+                candidateEmail, hrRecipients, startAt, endAt, meetUrl, false, false);
+    }
+
     public InterviewReminderEvent(
             UUID scheduleId,
             UUID roundId,
@@ -26,6 +44,7 @@ public record InterviewReminderEvent(
             Instant startAt,
             Instant endAt,
             String meetUrl) {
-        this(scheduleId, roundId, null, null, roundName, milestone, candidateEmail, hrRecipients, startAt, endAt, meetUrl);
+        this(scheduleId, roundId, null, null, roundName, milestone,
+                candidateEmail, hrRecipients, startAt, endAt, meetUrl, false, false);
     }
 }

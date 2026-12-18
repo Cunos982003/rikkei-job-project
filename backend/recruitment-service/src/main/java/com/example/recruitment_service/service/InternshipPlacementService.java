@@ -5,6 +5,8 @@ import com.example.recruitment_service.entity.InternshipPlacement;
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.exception.ApiException;
+import com.example.recruitment_service.integration.AuthHrClient;
+import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.integration.PmBatchClient;
 import com.example.recruitment_service.integration.UserClient;
 import com.example.recruitment_service.repository.InternshipBatchRepository;
@@ -48,10 +50,22 @@ public class InternshipPlacementService {
     private final RestClient profileRestClient;
     private final String internalServiceToken;
     private CandidateInternshipEligibilityService eligibilityService;
+    private NotificationClient notificationClient;
+    private AuthHrClient authHrClient;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setEligibilityService(CandidateInternshipEligibilityService eligibilityService) {
         this.eligibilityService = eligibilityService;
+    }
+
+    @Autowired(required = false)
+    public void setNotificationClient(NotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
+
+    @Autowired(required = false)
+    public void setAuthHrClient(AuthHrClient authHrClient) {
+        this.authHrClient = authHrClient;
     }
 
     @Autowired(required = false)
@@ -80,7 +94,11 @@ public class InternshipPlacementService {
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(8000);
         String resolved = StringUtils.hasText(baseUrl) ? baseUrl.trim().replaceAll("/+$", "") : "";
-        return RestClient.builder().baseUrl(resolved).requestFactory(factory).build();
+        return RestClient.builder()
+                .baseUrl(resolved)
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .build();
     }
 
     public List<PmBatchClient.BatchItem> getAvailableBatches() {
@@ -223,6 +241,7 @@ public class InternshipPlacementService {
                     "ACTIVE_INTERNSHIP_EXISTS");
         }
 
+        notifyPlacementLifecycle(saved, recruitment, "PLACED");
         return PlacementResponse.from(saved, lmsUserId);
     }
 
@@ -242,6 +261,10 @@ public class InternshipPlacementService {
         placement.setCancelledBy(actorId);
         placement.setCancelledAt(Instant.now());
         InternshipPlacement saved = placementRepository.save(placement);
+        Recruitment recruitment = saved.getApplicationId() != null
+                ? recruitmentRepository.findById(saved.getApplicationId()).orElse(null)
+                : null;
+        notifyPlacementLifecycle(saved, recruitment, "CANCELLED");
         return PlacementResponse.from(saved, null);
     }
 
@@ -259,7 +282,90 @@ public class InternshipPlacementService {
         placement.setCompletedBy(actorId);
         placement.setCompletedAt(Instant.now());
         InternshipPlacement saved = placementRepository.save(placement);
+        Recruitment recruitment = saved.getApplicationId() != null
+                ? recruitmentRepository.findById(saved.getApplicationId()).orElse(null)
+                : null;
+        notifyPlacementLifecycle(saved, recruitment, "COMPLETED");
         return PlacementResponse.from(saved, null);
+    }
+
+    private void notifyPlacementLifecycle(InternshipPlacement placement, Recruitment recruitment, String eventType) {
+        if (notificationClient == null || placement == null) return;
+        try {
+            String batchId = StringUtils.hasText(placement.getBatchId()) ? placement.getBatchId() : "IOC";
+            Map<String, String> meta = Map.of(
+                    "kind", "INTERNSHIP_PLACEMENT_" + eventType,
+                    "placementId", String.valueOf(placement.getId()),
+                    "batchId", batchId);
+            String candTitle = switch (eventType) {
+                case "PLACED" -> "Bạn đã được ghép vào đợt thực tập IOC";
+                case "COMPLETED" -> "Chúc mừng bạn đã hoàn thành đợt thực tập IOC";
+                default -> "Bản ghi ghép đợt thực tập IOC đã bị hủy";
+            };
+            String candBody = switch (eventType) {
+                case "PLACED" -> "Cán bộ vận hành đã ghép bạn vào đợt thực tập " + batchId
+                        + ". Vui lòng kiểm tra mục Thực tập IOC trong hồ sơ.";
+                case "COMPLETED" -> "Đợt thực tập " + batchId + " của bạn đã được xác nhận hoàn thành.";
+                default -> "Bản ghi ghép vào đợt thực tập " + batchId + " của bạn đã được Cán bộ vận hành hủy bỏ.";
+            };
+            if (placement.getUserId() != null) {
+                notificationClient.sendNotification(
+                        placement.getUserId(),
+                        "CANDIDATE",
+                        "INTERNSHIP_PLACEMENT",
+                        candTitle,
+                        candBody,
+                        "/profile/internships",
+                        meta,
+                        "placement-" + eventType.toLowerCase(Locale.ROOT) + "-cand:" + placement.getId());
+            }
+            if (authHrClient != null && recruitment != null && recruitment.getCompany_id() != null) {
+                String candLabel = StringUtils.hasText(recruitment.getCandidate_email())
+                        ? recruitment.getCandidate_email() : "Thực tập sinh";
+                String hrTitle = switch (eventType) {
+                    case "PLACED" -> "Thực tập sinh đã được ghép vào đợt IOC";
+                    case "COMPLETED" -> "Thực tập sinh đã hoàn thành đợt IOC";
+                    default -> "Đã hủy ghép đợt thực tập IOC của thực tập sinh";
+                };
+                String hrBody = switch (eventType) {
+                    case "PLACED" -> candLabel + " đã được Cán bộ vận hành ghép vào đợt thực tập " + batchId + ".";
+                    case "COMPLETED" -> candLabel + " đã được xác nhận hoàn thành đợt thực tập " + batchId + ".";
+                    default -> "Cán bộ vận hành đã hủy ghép " + candLabel + " khỏi đợt thực tập " + batchId + ".";
+                };
+                for (UUID hrId : authHrClient.findActiveHrUserIdsByCompany(recruitment.getCompany_id())) {
+                    if (hrId == null) continue;
+                    notificationClient.sendNotification(
+                            hrId,
+                            "HR",
+                            "INTERNSHIP_PLACEMENT",
+                            hrTitle,
+                            hrBody,
+                            "/hr/interns",
+                            meta,
+                            "placement-" + eventType.toLowerCase(Locale.ROOT) + "-hr:" + placement.getId() + ":" + hrId);
+                }
+            }
+            if (placement.getMentorId() != null && ("CANCELLED".equals(eventType) || "COMPLETED".equals(eventType))) {
+                String mentorTitle = "COMPLETED".equals(eventType)
+                        ? "Thực tập sinh đã hoàn thành đợt IOC"
+                        : "Thực tập sinh đã bị hủy khỏi đợt IOC";
+                String mentorBody = "COMPLETED".equals(eventType)
+                        ? "Một thực tập sinh trong đợt " + batchId + " bạn phụ trách đã được xác nhận hoàn thành."
+                        : "Một thực tập sinh trong đợt " + batchId + " bạn phụ trách đã bị hủy ghép khỏi đợt.";
+                notificationClient.sendNotification(
+                        placement.getMentorId(),
+                        "MENTOR",
+                        "INTERNSHIP_PLACEMENT",
+                        mentorTitle,
+                        mentorBody,
+                        "/mentor/interns",
+                        meta,
+                        "placement-" + eventType.toLowerCase(Locale.ROOT) + "-mentor:" + placement.getId());
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo vòng đời thực tập ({}, placementId={}): {}",
+                    eventType, placement.getId(), ex.getMessage());
+        }
     }
 
     @Transactional(readOnly = true)

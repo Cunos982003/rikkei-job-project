@@ -13,21 +13,27 @@ import com.example.profileservice.repository.ProfileEditRepository;
 import com.example.profileservice.repository.ProfileReviewRepository;
 import com.example.profileservice.service.ContactAccessService;
 import com.example.profileservice.client.AssessmentServiceClient;
+import com.example.profileservice.client.AuthClient;
+import com.example.profileservice.client.ProfileNotificationClient;
 import com.example.profileservice.service.ProfileQueryService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -44,6 +50,15 @@ public class VisibilityService {
 
     @Autowired(required = false)
     private com.example.profileservice.client.JobMatchStaleClient jobMatchStaleClient;
+
+    @Autowired(required = false)
+    private ProfileNotificationClient notificationClient;
+
+    @Autowired(required = false)
+    private AuthClient authClient;
+
+    @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
+    private String internalServiceToken = "";
 
     public VisibilityService(
             CandidateProfileRepository profileRepo,
@@ -78,6 +93,8 @@ public class VisibilityService {
         CandidateProfile profile = requireProfileForUpdate(userId);
         profile.submitForReview(consent, userId);
         profileRepo.save(profile);
+        String candidateLabel = resolveCandidateLabel(profile);
+        notifyReviewersProfileSubmitted(userId, candidateLabel);
     }
 
     @Transactional
@@ -87,6 +104,12 @@ public class VisibilityService {
             profile.approve(actorId);
             profileRepo.save(profile);
         });
+        notifyCandidateProfileReviewed(
+                userId,
+                true,
+                "Hồ sơ của bạn đã được phê duyệt công khai",
+                "Chúc mừng! Cán bộ vận hành đã phê duyệt hồ sơ của bạn. Nhà tuyển dụng hiện có thể tìm thấy và mời bạn ứng tuyển.",
+                "profile-approved:" + userId + ":" + System.currentTimeMillis() / 1000);
     }
 
     @Transactional
@@ -96,6 +119,13 @@ public class VisibilityService {
             profile.reject(actorId, reason);
             profileRepo.save(profile);
         });
+        String reasonText = (reason != null && !reason.isBlank()) ? " Lý do: " + reason.trim() : "";
+        notifyCandidateProfileReviewed(
+                userId,
+                false,
+                "Hồ sơ của bạn cần chỉnh sửa (bị trả lại)",
+                "Cán bộ vận hành đã trả lại hồ sơ chờ duyệt của bạn." + reasonText + " Vui lòng cập nhật và gửi duyệt lại.",
+                "profile-rejected:" + userId + ":" + System.currentTimeMillis() / 1000);
     }
 
     private void recordReview(String result, UUID profileId, UUID staffUserId, Runnable action) {
@@ -240,6 +270,20 @@ public class VisibilityService {
                 .build();
         profileEditRepo.save(edit);
 
+        String fieldLabel = switch (field) {
+            case HEADLINE -> "Tiêu đề hồ sơ (Headline)";
+            case SUMMARY -> "Giới thiệu bản thân (Summary)";
+            case SELF_SKILLS -> "Kỹ năng tự khai";
+        };
+        String reasonNote = (request.getReason() != null && !request.getReason().isBlank())
+                ? " Lý do: " + request.getReason().trim() : "";
+        notifyCandidateProfileReviewed(
+                userId,
+                true,
+                "Cán bộ vận hành đã cập nhật hồ sơ của bạn",
+                "Cán bộ vận hành vừa cập nhật mục \"" + fieldLabel + "\" trong hồ sơ của bạn." + reasonNote,
+                null);
+
         return StaffEditSelfDeclaredResponse.builder()
                 .userId(userId)
                 .field(field)
@@ -269,5 +313,82 @@ public class VisibilityService {
     private CandidateProfile requireProfileForUpdate(UUID userId) {
         return profileRepo.findByUserIdForUpdate(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Profile not found for userId: " + userId));
+    }
+
+    private String resolveCandidateLabel(CandidateProfile profile) {
+        if (profile == null) return "Một ứng viên";
+        if (profile.getFullName() != null && !profile.getFullName().isBlank()) {
+            return profile.getFullName().trim();
+        }
+        if (profile.getEmail() != null && !profile.getEmail().isBlank()) {
+            return profile.getEmail().trim();
+        }
+        return "Một ứng viên";
+    }
+
+    private void runAfterCommitAsync(Runnable task) {
+        Runnable launch = () -> CompletableFuture.runAsync(task);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    launch.run();
+                }
+            });
+        } else {
+            launch.run();
+        }
+    }
+
+    private void notifyReviewersProfileSubmitted(UUID candidateUserId, String candidateLabel) {
+        if (notificationClient == null || authClient == null || candidateUserId == null) return;
+        runAfterCommitAsync(() -> {
+            try {
+                List<UUID> reviewerIds = authClient.listReviewerUserIds(internalServiceToken);
+                if (reviewerIds == null || reviewerIds.isEmpty()) return;
+                Map<String, String> meta = Map.of(
+                        "kind", "PROFILE_SUBMITTED",
+                        "candidateUserId", candidateUserId.toString());
+                String actionUrl = "/staff/candidates/" + candidateUserId;
+                for (UUID reviewerId : reviewerIds) {
+                    if (reviewerId == null) continue;
+                    notificationClient.sendNotification(
+                            reviewerId,
+                            "STAFF",
+                            "PROFILE_SUBMITTED",
+                            "Có hồ sơ ứng viên mới chờ duyệt",
+                            candidateLabel + " vừa gửi yêu cầu duyệt công khai hồ sơ ứng viên.",
+                            actionUrl,
+                            meta,
+                            null);
+                }
+            } catch (Exception ex) {
+                log.warn("Không gửi được thông báo PROFILE_SUBMITTED cho candidateUserId={}: {}", candidateUserId, ex.getMessage());
+            }
+        });
+    }
+
+    private void notifyCandidateProfileReviewed(
+            UUID candidateUserId,
+            boolean approved,
+            String title,
+            String body,
+            String idempotencyKey) {
+        if (notificationClient == null || candidateUserId == null) return;
+        runAfterCommitAsync(() -> {
+            try {
+                notificationClient.sendNotification(
+                        candidateUserId,
+                        "CANDIDATE",
+                        "PROFILE_REVIEWED",
+                        title,
+                        body,
+                        "/candidate/profile",
+                        Map.of("kind", approved ? "PROFILE_APPROVED" : "PROFILE_REJECTED", "userId", candidateUserId.toString()),
+                        idempotencyKey);
+            } catch (Exception ex) {
+                log.warn("Không gửi được thông báo PROFILE_REVIEWED cho candidateUserId={}: {}", candidateUserId, ex.getMessage());
+            }
+        });
     }
 }

@@ -182,6 +182,18 @@ public class InternComplaintService {
                     "/mentor/intern-complaints",
                     Map.of("kind", "INTERN_COMPLAINT_ASSIGNED_MENTOR", "complaintId", saved.getId().toString())
             );
+            if (saved.getHrUserId() != null) {
+                notificationClient.sendInAppNotification(
+                        saved.getHrUserId(),
+                        "Đơn khiếu nại đã được Staff duyệt và chuyển Mentor xử lý",
+                        "Cán bộ vận hành đã tiếp nhận khiếu nại đối với học viên "
+                                + displayName(saved.getViolatingUserName(), saved.getViolatingUserEmail())
+                                + " và chuyển tới Mentor "
+                                + displayName(saved.getMentorName(), saved.getMentorEmail()) + " đề xuất phương án.",
+                        "/hr/intern-complaints",
+                        Map.of("kind", "INTERN_COMPLAINT_FORWARDED_HR", "complaintId", saved.getId().toString())
+                );
+            }
             return toResponse(saved);
         }
 
@@ -399,6 +411,15 @@ public class InternComplaintService {
                         Map.of("kind", "INTERN_COMPLAINT_CANCELLED", "complaintId", saved.getId().toString())
                 );
             }
+        } else if ("HR".equals(normRole)) {
+            notifyReviewers(
+                    "HR đã hủy đơn khiếu nại học viên",
+                    actorName + " (" + saved.getCompanyName() + ") đã hủy đơn khiếu nại học viên "
+                            + displayName(saved.getViolatingUserName(), saved.getViolatingUserEmail())
+                            + ". Lý do: " + safeReason,
+                    "/staff/intern-complaints",
+                    Map.of("kind", "INTERN_COMPLAINT_CANCELLED_BY_HR", "complaintId", saved.getId().toString())
+            );
         }
         return toResponse(saved);
     }
@@ -558,6 +579,50 @@ public class InternComplaintService {
                         "action", executed.getProposedAction()
                 )
         );
+
+        // Notification #3: Violating Candidate
+        if (executed.getViolatingUserId() != null) {
+            boolean kept = InternComplaint.ACTION_KEEP_INTERN.equals(executed.getProposedAction());
+            String candTitle = kept
+                    ? "Kết quả xử lý khiếu nại thực tập IOC"
+                    : "Thông báo quyết định kỷ luật & gỡ khỏi đợt thực tập IOC";
+            String candBody = kept
+                    ? "Đơn khiếu nại liên quan đến quá trình thực tập của bạn tại JD \"" + executed.getJobTitle()
+                            + "\" (" + executed.getCompanyName() + ") đã được xem xét và bạn tiếp tục tham gia đợt thực tập."
+                    : "Bạn đã bị gỡ khỏi JD thực tập nội bộ \"" + executed.getJobTitle() + "\" tại "
+                            + executed.getCompanyName() + " (Đợt " + executed.getIocBatchId()
+                            + ") do " + violationLabel(effectiveViolation) + "." + severityNote;
+            notificationClient.sendInAppNotification(
+                    executed.getViolatingUserId(),
+                    candTitle,
+                    candBody,
+                    "/profile/internships",
+                    Map.of(
+                            "kind", "INTERN_COMPLAINT_EXECUTED_CANDIDATE",
+                            "complaintId", executed.getId().toString(),
+                            "jobId", executed.getJobId().toString(),
+                            "action", executed.getProposedAction()
+                    )
+            );
+        }
+
+        // Notification #4: Replacement Candidate (when REMOVE_AND_REPLACE)
+        if (InternComplaint.ACTION_REMOVE_AND_REPLACE.equals(executed.getProposedAction())
+                && executed.getReplacementUserId() != null) {
+            notificationClient.sendInAppNotification(
+                    executed.getReplacementUserId(),
+                    "Bạn đã được bổ sung vào đợt thực tập nội bộ IOC",
+                    "Bạn vừa được Mentor và Cán bộ vận hành bổ sung tham gia JD thực tập nội bộ \""
+                            + executed.getJobTitle() + "\" tại " + executed.getCompanyName()
+                            + " (Đợt " + executed.getIocBatchId() + ").",
+                    "/profile/internships",
+                    Map.of(
+                            "kind", "INTERN_COMPLAINT_REPLACEMENT_ENROLLED",
+                            "complaintId", executed.getId().toString(),
+                            "jobId", executed.getJobId().toString()
+                    )
+            );
+        }
 
         return toResponse(executed);
     }

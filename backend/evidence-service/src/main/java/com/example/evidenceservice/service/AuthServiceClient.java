@@ -31,7 +31,11 @@ public class AuthServiceClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(5000);
-        this.restClient = RestClient.builder().requestFactory(factory).baseUrl(authBaseUrl).build();
+        this.restClient = RestClient.builder()
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(authBaseUrl)
+                .build();
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
 

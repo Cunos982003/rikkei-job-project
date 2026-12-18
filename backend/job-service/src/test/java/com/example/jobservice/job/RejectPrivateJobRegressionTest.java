@@ -104,9 +104,19 @@ class RejectPrivateJobRegressionTest {
         assertThat(pendingPrivateJob.getStatus()).isEqualTo(JobStatus.REJECTED);
 
         verify(internalProposalService, never()).markProposalAccepted(any(), any(), any(), any());
+        verify(internalProposalService, never()).markStaffProposalPendingReapproval(any(), any(), any(), any());
         verify(internalIocSyncClient, never()).syncPrivateJobEnrollment(any());
         verify(notificationClient, after(200).never()).sendSystemNotification(any(), any(), any(), any(), any());
-        verifyNoInteractions(internalProposalService, internalIocSyncClient, notificationClient);
+        verify(notificationClient, timeout(1000)).sendNotification(
+                eq(mentorId),
+                eq("MENTOR"),
+                eq("JOB_REVIEWED"),
+                contains("chưa được duyệt"),
+                contains("Nội dung mô tả JD nội bộ chưa đầy đủ"),
+                eq("/mentor/internal-proposals"),
+                anyMap(),
+                anyString());
+        verifyNoInteractions(internalIocSyncClient);
     }
 }
 

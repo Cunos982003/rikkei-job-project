@@ -307,6 +307,19 @@ public class EvidenceReportService {
                 Map.of("kind", "EVIDENCE_REPORT_RESOLVED", "reportId", saved.getId().toString(), "status", nextStatus)
         );
 
+        if ("FORWARDED_TO_MENTOR".equals(previousStatus)
+                && saved.getAssignedMentorId() != null
+                && !saved.getAssignedMentorId().equals(adminId)) {
+            notificationClient.sendInAppNotification(
+                    saved.getAssignedMentorId(),
+                    "Admin đã trực tiếp xử lý yêu cầu báo sai được giao",
+                    "Yêu cầu báo sai" + labelSuffix + " đã được Admin trực tiếp "
+                            + (approved ? "phê duyệt" : "từ chối") + ". Ghi chú: " + reason.trim(),
+                    "/mentor/reports",
+                    Map.of("kind", "EVIDENCE_REPORT_ADMIN_HANDLED", "reportId", saved.getId().toString(), "status", nextStatus)
+            );
+        }
+
         return saved;
     }
 
@@ -392,17 +405,50 @@ public class EvidenceReportService {
         if (saved.getReporterId() != null) {
             boolean resolved = "RESOLVED".equals(nextStatus);
             String labelSuffix = saved.getTargetLabel() != null ? " (" + saved.getTargetLabel() + ")" : "";
+            String reporterActionUrl = resolveViolationReporterActionUrl(saved);
             notificationClient.sendInAppNotification(
                     saved.getReporterId(),
                     resolved ? "Báo cáo vi phạm đã được xử lý" : "Báo cáo vi phạm đã đóng",
                     (resolved ? "Admin đã xử lý báo cáo vi phạm của bạn" : "Admin đã xem xét và bỏ qua báo cáo vi phạm")
                             + labelSuffix + ". Ghi chú: " + reason.trim(),
-                    "JOB_POSTING".equalsIgnoreCase(saved.getTargetType()) ? "/candidate/jobs/" + saved.getTargetId() : null,
+                    reporterActionUrl,
                     Map.of("kind", "VIOLATION_REPORT_HANDLED", "reportId", saved.getId().toString(), "status", nextStatus)
             );
         }
 
+        if ("RESOLVED".equals(nextStatus) && closeTarget && targetClosed
+                && "USER".equalsIgnoreCase(saved.getTargetType())
+                && saved.getTargetId() != null
+                && !saved.getTargetId().equals(saved.getReporterId())) {
+            notificationClient.sendInAppNotification(
+                    saved.getTargetId(),
+                    "Tài khoản của bạn đã bị khóa do vi phạm",
+                    "Quản trị viên đã xử lý báo cáo vi phạm và khóa tài khoản của bạn. Lý do: " + reason.trim(),
+                    null,
+                    Map.of("kind", "VIOLATION_TARGET_LOCKED", "reportId", saved.getId().toString())
+            );
+        }
+
         return saved;
+    }
+
+    private String resolveViolationReporterActionUrl(ViolationReport report) {
+        if (report == null || !"JOB_POSTING".equalsIgnoreCase(report.getTargetType()) || report.getTargetId() == null) {
+            return null;
+        }
+        String reporterRole = authServiceClient.findById(report.getReporterId())
+                .map(AuthServiceClient.UserSummary::role)
+                .map(r -> r != null ? r.trim().toUpperCase(Locale.ROOT) : "")
+                .orElse("");
+        if (reporterRole.startsWith("ROLE_")) {
+            reporterRole = reporterRole.substring(5);
+        }
+        return switch (reporterRole) {
+            case "HR" -> "/hr/jobs/" + report.getTargetId();
+            case "STAFF", "ADMIN" -> "/staff/jobs/" + report.getTargetId();
+            case "MENTOR" -> "/mentor/reports";
+            default -> "/candidate/jobs/" + report.getTargetId();
+        };
     }
 
     private AuthServiceClient.UserSummary resolveMentor(

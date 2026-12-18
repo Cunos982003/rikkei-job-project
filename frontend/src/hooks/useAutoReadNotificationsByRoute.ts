@@ -19,7 +19,7 @@ const IGNORED_EXACT_PATHS = new Set([
 ]);
 
 function isTrackableNotificationRoute(pathname: string): boolean {
-  const normalized = pathname.trim().replace(/\/+$/, "") || "/";
+  const normalized = pathname.trim().toLowerCase().replace(/\/+$/, "") || "/";
   if (IGNORED_EXACT_PATHS.has(normalized)) {
     return false;
   }

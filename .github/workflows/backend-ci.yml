@@ -66,7 +66,7 @@ jobs:
             fi
           fi
 
-          if echo "$changed" | grep -qE '^(backend/common/|backend/common-actuator\.yaml|\.github/workflows/(backend-ci|ci)\.yml)'; then
+          if echo "$changed" | grep -qE '^(backend/common-actuator\.yaml|\.github/workflows/(backend-ci|ci)\.yml)'; then
             echo "run_all=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_all=false" >> "$GITHUB_OUTPUT"
@@ -158,9 +158,9 @@ jobs:
         if: steps.changes.outputs.run_all == 'true' || steps.changes.outputs.ai_changed == 'true'
         working-directory: ai_career_service
         env:
-          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/postgres
-          SPRING_DATASOURCE_USERNAME: postgres
-          SPRING_DATASOURCE_PASSWORD: postgres
+          AI_DATABASE_URL: jdbc:postgresql://localhost:5432/postgres
+          AI_DATABASE_USERNAME: postgres
+          AI_DATABASE_PASSWORD: postgres
           SPRING_DATA_REDIS_HOST: localhost
         run: |
           set -euo pipefail

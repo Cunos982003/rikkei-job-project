@@ -1,5 +1,6 @@
 package com.example.assessmentservice.controller;
 
+import com.example.assessmentservice.client.AssessmentNotificationClient;
 import com.example.assessmentservice.client.JobMatchStaleClient;
 import com.example.assessmentservice.common.ApiResponse;
 import com.example.assessmentservice.dto.ScoreAdjustmentDto;
@@ -41,10 +42,16 @@ public class AdminSkillAdjustmentController {
     private final CompositeScoreService compositeScoreService;
 
     private JobMatchStaleClient jobMatchStaleClient;
+    private AssessmentNotificationClient notificationClient;
 
     @Autowired(required = false)
     public void setJobMatchStaleClient(JobMatchStaleClient jobMatchStaleClient) {
         this.jobMatchStaleClient = jobMatchStaleClient;
+    }
+
+    @Autowired(required = false)
+    public void setNotificationClient(AssessmentNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
     }
 
     public record UpdateSkillScoreRequest(
@@ -112,6 +119,19 @@ public class AdminSkillAdjustmentController {
             jobMatchStaleClient.markStaleForUser(userId);
         }
 
+        if (notificationClient != null) {
+            String skillName = skill.getName() != null ? skill.getName() : skill.getCode();
+            Short newScoreVal = saved.getNewScore();
+            UUID adjId = saved.getId();
+            notifySkillAdjustedAfterCommit(
+                    userId,
+                    "Điểm kỹ năng của bạn vừa được Quản trị viên điều chỉnh",
+                    "Quản trị viên đã điều chỉnh điểm xác thực kỹ năng \"" + skillName + "\" thành "
+                            + newScoreVal + "/100. Lý do: " + trimmedReason,
+                    "SKILL_SCORE_ADJUSTED",
+                    "skill-adj:" + adjId);
+        }
+
         return ResponseEntity.ok(ApiResponse.success(
                 "Chỉnh sửa điểm kỹ năng thành công",
                 toDto(saved, skill, composite)
@@ -163,10 +183,47 @@ public class AdminSkillAdjustmentController {
             jobMatchStaleClient.markStaleForUser(userId);
         }
 
+        if (notificationClient != null) {
+            String skillName = skill.getName() != null ? skill.getName() : skill.getCode();
+            UUID adjId = saved.getId();
+            notifySkillAdjustedAfterCommit(
+                    userId,
+                    "Điểm chỉnh tay kỹ năng đã được gỡ bỏ",
+                    "Quản trị viên đã gỡ bỏ điểm chỉnh tay kỹ năng \"" + skillName
+                            + "\" và tính lại từ bằng chứng"
+                            + (restoredScore != null ? " (điểm mới: " + restoredScore + "/100)" : "")
+                            + ". Lý do: " + trimmedReason,
+                    "SKILL_SCORE_ADJUSTMENT_REMOVED",
+                    "skill-adj-rm:" + adjId);
+        }
+
         return ResponseEntity.ok(ApiResponse.success(
                 "Đã gỡ bỏ điểm chỉnh tay và tính lại từ bằng chứng",
                 toDto(saved, skill, composite)
         ));
+    }
+
+    private void notifySkillAdjustedAfterCommit(UUID userId, String title, String body, String kind, String idemKey) {
+        Runnable send = () -> notificationClient.sendNotification(
+                userId,
+                "CANDIDATE",
+                "PROFILE_REVIEWED",
+                title,
+                body,
+                "/profile/skills",
+                Map.of("kind", kind),
+                idemKey);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            send.run();
+                        }
+                    });
+        } else {
+            send.run();
+        }
     }
 
     @GetMapping("/{id}/skills/adjustments")

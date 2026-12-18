@@ -483,6 +483,22 @@ public class InternalProposalService {
                 .orElse(false);
     }
 
+    @Transactional(readOnly = true)
+    public UUID getProposalCreatorId(UUID proposalId) {
+        if (proposalId == null) return null;
+        return proposalRepository.findById(proposalId)
+                .map(InternalInternshipProposal::getCreatedByUserId)
+                .orElse(null);
+    }
+
+    @Transactional(readOnly = true)
+    public UUID getProposalTargetHrId(UUID proposalId) {
+        if (proposalId == null) return null;
+        return proposalRepository.findById(proposalId)
+                .map(InternalInternshipProposal::getTargetHrId)
+                .orElse(null);
+    }
+
     public void markProposalHrModified(UUID proposalId, Job updatedJob) {
         if (proposalId == null) return;
         proposalRepository.findById(proposalId).ifPresent(proposal -> {
@@ -764,8 +780,13 @@ public class InternalProposalService {
                             Map.of("kind", "INTERNAL_PROPOSAL_MESSAGE", "proposalId", proposal.getId().toString())
                     );
                 }
-            } else if (company != null) {
-                notifyCompanyHrsMessage(company, proposal);
+            } else {
+                if (company != null) {
+                    notifyCompanyHrsMessage(company, proposal);
+                }
+                if (proposal.getCreatedJobId() != null || "STAFF".equalsIgnoreCase(proposal.getCreatedByRole())) {
+                    notifyReviewersMentorMessage(company, proposal);
+                }
             }
         }
 
@@ -1257,12 +1278,24 @@ public class InternalProposalService {
         return r.startsWith("ROLE_") ? r.substring(5) : r;
     }
 
+    private boolean isActiveHr(AuthHrAccount hr) {
+        if (hr == null || hr.id() == null) return false;
+        if (hr.lockedAt() != null) return false;
+        if (!StringUtils.hasText(hr.status())) return true;
+        String st = hr.status().trim();
+        return !"LOCKED".equalsIgnoreCase(st)
+                && !"INACTIVE".equalsIgnoreCase(st)
+                && !"DELETED".equalsIgnoreCase(st)
+                && !"DISABLED".equalsIgnoreCase(st);
+    }
+
     private void notifyCompanyHrs(Company company, InternalInternshipProposal proposal, int candidateCount) {
         if (notificationClient == null) return;
         try {
             List<AuthHrAccount> hrs = authClient.listHrAccounts(company.getId());
+            if (hrs == null) return;
             for (AuthHrAccount hr : hrs) {
-                if (hr != null && hr.id() != null) {
+                if (isActiveHr(hr)) {
                     notificationClient.sendSystemNotification(
                             hr.id(),
                             "Đề xuất thực tập nội bộ mới từ Mentor",
@@ -1280,12 +1313,23 @@ public class InternalProposalService {
 
     private void notifyCompanyHrsMessage(Company company, InternalInternshipProposal proposal) {
         try {
-            List<AuthHrAccount> hrs = authClient.listHrAccounts(company.getId());
             String link = proposal.getCreatedJobId() != null
                     ? "/hr/jobs/" + proposal.getCreatedJobId()
                     : "/hr/internal-proposals";
+            if (proposal.getTargetHrId() != null) {
+                notificationClient.sendSystemNotification(
+                        proposal.getTargetHrId(),
+                        "Tin nhắn mới từ Mentor về đề xuất thực tập nội bộ",
+                        "Mentor " + proposal.getMentorName() + " vừa gửi trao đổi trong đề xuất \"" + proposal.getTitle() + "\".",
+                        link,
+                        Map.of("kind", "INTERNAL_PROPOSAL_MESSAGE", "proposalId", proposal.getId().toString())
+                );
+                return;
+            }
+            List<AuthHrAccount> hrs = authClient.listHrAccounts(company.getId());
+            if (hrs == null) return;
             for (AuthHrAccount hr : hrs) {
-                if (hr != null && hr.id() != null) {
+                if (isActiveHr(hr)) {
                     notificationClient.sendSystemNotification(
                             hr.id(),
                             "Tin nhắn mới từ Mentor về đề xuất thực tập nội bộ",
@@ -1297,6 +1341,41 @@ public class InternalProposalService {
             }
         } catch (Exception ex) {
             log.warn("Không gửi được thông báo tin nhắn tới HR công ty {}: {}", company.getId(), ex.getMessage());
+        }
+    }
+
+    private void notifyReviewersMentorMessage(Company company, InternalInternshipProposal proposal) {
+        try {
+            Set<UUID> recipients = new LinkedHashSet<>();
+            if ("STAFF".equalsIgnoreCase(proposal.getCreatedByRole()) && proposal.getCreatedByUserId() != null) {
+                recipients.add(proposal.getCreatedByUserId());
+            } else {
+                List<UUID> reviewerIds = authClient.listReviewerUserIds();
+                if (reviewerIds != null) {
+                    recipients.addAll(reviewerIds);
+                }
+            }
+            if (recipients.isEmpty()) return;
+            String link = proposal.getCreatedJobId() != null
+                    ? "/staff/jobs/" + proposal.getCreatedJobId()
+                    : "/staff/internal-proposals";
+            String mentorLabel = StringUtils.hasText(proposal.getMentorName()) ? proposal.getMentorName() : "Mentor";
+            String compName = company != null && StringUtils.hasText(company.getName()) ? " (" + company.getName() + ")" : "";
+            for (UUID reviewerId : recipients) {
+                if (reviewerId == null) continue;
+                notificationClient.sendNotification(
+                        reviewerId,
+                        "STAFF",
+                        "INTERNAL_PROPOSAL",
+                        "Mentor gửi trao đổi về JD nội bộ",
+                        "Mentor " + mentorLabel + compName + " vừa nhắn tin trong luồng JD nội bộ \"" + proposal.getTitle() + "\".",
+                        link,
+                        Map.of("kind", "INTERNAL_PROPOSAL_MENTOR_MESSAGE", "proposalId", proposal.getId().toString()),
+                        null
+                );
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo Mentor nhắn tin tới Staff (proposalId={}): {}", proposal.getId(), ex.getMessage());
         }
     }
 
@@ -1317,8 +1396,9 @@ public class InternalProposalService {
                 return;
             }
             List<AuthHrAccount> hrs = authClient.listHrAccounts(company.getId());
+            if (hrs == null) return;
             for (AuthHrAccount hr : hrs) {
-                if (hr != null && hr.id() != null) {
+                if (isActiveHr(hr)) {
                     notificationClient.sendSystemNotification(
                             hr.id(),
                             "Cán bộ vận hành (Staff) nhắn tin về JD nội bộ",

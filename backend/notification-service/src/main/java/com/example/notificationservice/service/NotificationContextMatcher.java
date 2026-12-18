@@ -44,7 +44,11 @@ public final class NotificationContextMatcher {
             "evaluationid",
             "offerid",
             "interviewid",
-            "batchid"
+            "batchid",
+            "reportid",
+            "scheduleid",
+            "roundid",
+            "invitationid"
     );
 
     private NotificationContextMatcher() {
@@ -103,6 +107,18 @@ public final class NotificationContextMatcher {
         // Rule 5: Mentor evaluation form notification (/mentor/evaluations/create)
         // is surfaced inside Mentor's /mentor/evaluations hub as well.
         if ("/mentor/evaluations".equals(current.path) && "/mentor/evaluations/create".equals(target.path)) {
+            return true;
+        }
+
+        // Rule 6: Candidate profile sub-tabs (/profile/skills, /profile/internships) cover /candidate/profile
+        if (("/profile/skills".equals(current.path) || "/profile/internships".equals(current.path))
+                && "/candidate/profile".equals(target.path)) {
+            return true;
+        }
+
+        // Rule 7: HR sibling interview tabs (/hr/interview-invitations, /hr/interview-history) cover /hr/interviews
+        if (("/hr/interview-invitations".equals(current.path) || "/hr/interview-history".equals(current.path))
+                && "/hr/interviews".equals(target.path)) {
             return true;
         }
 

@@ -1,8 +1,10 @@
 
 package com.example.assessmentservice.badge;
 
+import com.example.assessmentservice.client.AssessmentNotificationClient;
 import com.example.assessmentservice.client.ProfileServiceClient;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,6 +24,12 @@ public class AdminBadgeService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ProfileServiceClient profileServiceClient;
+    private AssessmentNotificationClient notificationClient;
+
+    @Autowired(required = false)
+    public void setNotificationClient(AssessmentNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
 
     public record CandidateItem(
             UUID userId,
@@ -168,6 +176,8 @@ public class AdminBadgeService {
                 adminId
         );
 
+        notifyBadgeAction(userId, badgeRuleId, id, true, reason.trim());
+
         return new BadgeActionResult(
                 id, userId, badgeRuleId, "GRANTED", now
         );
@@ -222,6 +232,8 @@ public class AdminBadgeService {
                 profileBadgeId
         );
 
+        notifyBadgeAction(current.userId(), current.badgeRuleId(), current.id(), false, reason.trim());
+
         return new BadgeActionResult(
                 current.id(),
                 current.userId(),
@@ -229,6 +241,47 @@ public class AdminBadgeService {
                 "REVOKED",
                 now
         );
+    }
+
+    private void notifyBadgeAction(UUID userId, UUID badgeRuleId, UUID profileBadgeId, boolean granted, String reason) {
+        if (notificationClient == null || userId == null) return;
+        String badgeLabel = "huy hiệu năng lực";
+        try {
+            List<String> labels = jdbcTemplate.query(
+                    "SELECT COALESCE(NULLIF(TRIM(name), ''), code) FROM badge_rules WHERE id = ?",
+                    (rs, rowNum) -> rs.getString(1),
+                    badgeRuleId);
+            if (!labels.isEmpty() && labels.get(0) != null && !labels.get(0).isBlank()) {
+                badgeLabel = "\"" + labels.get(0).trim() + "\"";
+            }
+        } catch (Exception ignored) {
+        }
+        String finalLabel = badgeLabel;
+        Runnable send = () -> notificationClient.sendNotification(
+                userId,
+                "CANDIDATE",
+                "BADGE_UPDATED",
+                granted ? "Chúc mừng! Bạn vừa được cấp huy hiệu kỹ năng" : "Huy hiệu trên hồ sơ đã được thu hồi",
+                (granted
+                        ? "Quản trị viên đã cấp " + finalLabel + " cho hồ sơ của bạn."
+                        : "Quản trị viên đã thu hồi " + finalLabel + " khỏi hồ sơ của bạn.")
+                        + " Lý do: " + reason,
+                "/candidate/profile",
+                java.util.Map.of(
+                        "kind", granted ? "BADGE_GRANTED_MANUAL" : "BADGE_REVOKED_MANUAL",
+                        "profileBadgeId", String.valueOf(profileBadgeId)),
+                (granted ? "badge-grant:" : "badge-revoke:") + profileBadgeId);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            send.run();
+                        }
+                    });
+        } else {
+            send.run();
+        }
     }
 
     private BadgeHistoryItem mapHistory(ResultSet rs) throws SQLException {

@@ -39,6 +39,7 @@ public class LmsClient {
         this.restClient = RestClient.builder()
             .baseUrl(baseUrl)
             .requestFactory(factory)
+            .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
             .defaultHeader("X-Service-Key", serviceKey)
             .defaultHeader("Content-Type", MediaType.APPLICATION_JSON_VALUE)
             .build();
