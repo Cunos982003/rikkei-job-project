@@ -44,12 +44,12 @@ public class MatchController {
     public MatchController(
             MatchService matchService,
             MatchScoreRepository matchScoreRepository,
-            @Value("${app.internal.service-key:${LMS_SERVICE_KEY:dev-key}}") String internalServiceKey,
+            @Value("${app.internal.service-key:${LMS_SERVICE_KEY:}}") String internalServiceKey,
             @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.matchService = matchService;
         this.matchScoreRepository = matchScoreRepository;
-        this.internalServiceKey = internalServiceKey != null ? internalServiceKey : "dev-key";
-        this.internalServiceToken = internalServiceToken != null ? internalServiceToken : "";
+        this.internalServiceKey = internalServiceKey != null ? internalServiceKey.trim() : "";
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
 
     @Operation(summary = "Xem điểm khớp của ứng viên với tin tuyển dụng (Internal)",
@@ -64,11 +64,12 @@ public class MatchController {
                 && requestToken != null
                 && MessageDigest.isEqual(
                         internalServiceToken.getBytes(StandardCharsets.UTF_8),
-                        requestToken.getBytes(StandardCharsets.UTF_8));
-        boolean validKey = serviceKey != null
+                        requestToken.trim().getBytes(StandardCharsets.UTF_8));
+        boolean validKey = !internalServiceKey.isBlank()
+                && serviceKey != null
                 && MessageDigest.isEqual(
                         internalServiceKey.getBytes(StandardCharsets.UTF_8),
-                        serviceKey.getBytes(StandardCharsets.UTF_8));
+                        serviceKey.trim().getBytes(StandardCharsets.UTF_8));
         if (!validToken && !validKey) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ", null));
@@ -129,10 +130,12 @@ public class MatchController {
                 && requestToken != null
                 && MessageDigest.isEqual(
                         internalServiceToken.getBytes(StandardCharsets.UTF_8),
-                        requestToken.getBytes(StandardCharsets.UTF_8));
-        boolean hasValidKey = serviceKey != null && MessageDigest.isEqual(
-                serviceKey.getBytes(StandardCharsets.UTF_8),
-                internalServiceKey.getBytes(StandardCharsets.UTF_8));
+                        requestToken.trim().getBytes(StandardCharsets.UTF_8));
+        boolean hasValidKey = !internalServiceKey.isBlank()
+                && serviceKey != null
+                && MessageDigest.isEqual(
+                        serviceKey.trim().getBytes(StandardCharsets.UTF_8),
+                        internalServiceKey.getBytes(StandardCharsets.UTF_8));
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         boolean hasPrivilegedOrSelfAuth = false;

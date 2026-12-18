@@ -63,7 +63,7 @@ public class SavedJobService {
         return savedList.stream()
                 .map(saved -> {
                     Job job = jobsById.get(saved.getJobId());
-                    if (job == null) {
+                    if (job == null || !jobService.isJobVisibleToCandidate(job, userId)) {
                         return null;
                     }
                     return SavedJobResponse.from(jobService.buildPublicJobResponse(job), saved.getSavedAt());
@@ -79,12 +79,8 @@ public class SavedJobService {
         if (job.getStatus() != JobStatus.APPROVED) {
             throw new ResourceNotFoundException("Tin tuyển dụng chưa được công khai hoặc đã đóng");
         }
-        if (job.getVisibility() == JobVisibility.PRIVATE) {
-            boolean enrolled = enrolledCandidateRepository != null
-                    && enrolledCandidateRepository.existsByJobIdAndUserIdAndStatus(jobId, userId, JobEnrolledCandidate.STATUS_ACTIVE);
-            if (!enrolled) {
-                throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
-            }
+        if (!jobService.isJobVisibleToCandidate(job, userId)) {
+            throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
         }
         savedJobRepository.findByUserIdAndJobId(userId, jobId).orElseGet(() -> {
             SavedJob entity = new SavedJob();

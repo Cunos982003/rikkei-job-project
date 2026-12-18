@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -63,4 +64,7 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
 
     @Query("SELECT COUNT(j) FROM Job j WHERE j.status = com.example.jobservice.job.domain.JobStatus.PENDING AND j.createdAt <= :cutoff")
     long countStalePendingJobs(@Param("cutoff") OffsetDateTime cutoff);
+
+    @Query("SELECT j.companyId, COUNT(j) FROM Job j WHERE j.companyId IN :companyIds AND j.status <> com.example.jobservice.job.domain.JobStatus.DRAFT GROUP BY j.companyId")
+    List<Object[]> countNonDraftJobsByCompanyIds(@Param("companyIds") Collection<UUID> companyIds);
 }

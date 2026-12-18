@@ -50,9 +50,29 @@ public class InternalJobViewsController {
             @RequestParam(required = false) UUID companyId,
             @RequestParam(required = false) UUID jobId,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
-        if (!isAuthorized(requestToken)) {
+        boolean validInternalToken = hasValidInternalToken(requestToken);
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        UserPrincipal principal = (auth != null && auth.getPrincipal() instanceof UserPrincipal p) ? p : null;
+        String role = principal != null && principal.getRole() != null ? principal.getRole() : "";
+        if (role.startsWith("ROLE_")) {
+            role = role.substring(5);
+        }
+        boolean isStaffOrAdmin = "ADMIN".equalsIgnoreCase(role) || "STAFF".equalsIgnoreCase(role);
+        boolean isHr = "HR".equalsIgnoreCase(role);
+
+        if (!validInternalToken && !isStaffOrAdmin && !isHr) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ", null));
+        }
+
+        UUID effectiveCompanyId = companyId;
+        boolean hrScoped = isHr && !validInternalToken && !isStaffOrAdmin;
+        if (hrScoped) {
+            if (principal.getCompanyId() == null) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Tài khoản HR chưa được liên kết với doanh nghiệp", null));
+            }
+            effectiveCompanyId = principal.getCompanyId();
         }
 
         OffsetDateTime fromTs = from != null
@@ -62,7 +82,7 @@ public class InternalJobViewsController {
                 ? to.plusDays(1).atStartOfDay(REPORT_ZONE).minusNanos(1).toOffsetDateTime()
                 : null;
 
-        List<Object[]> rows = jobViewRepository.aggregateJobViews(fromTs, toTs, companyId, jobId);
+        List<Object[]> rows = jobViewRepository.aggregateJobViews(fromTs, toTs, effectiveCompanyId, jobId);
         long totalViews = 0L;
         List<JobViewItem> byJob = new ArrayList<>();
         Map<UUID, CompanyViewAccumulator> companyMap = new LinkedHashMap<>();
@@ -88,7 +108,7 @@ public class InternalJobViewsController {
                 .toList();
 
         Map<LocalDate, Long> dailyCounts = new TreeMap<>();
-        for (OffsetDateTime viewedAt : jobViewRepository.findViewTimestamps(fromTs, toTs, companyId, jobId)) {
+        for (OffsetDateTime viewedAt : jobViewRepository.findViewTimestamps(fromTs, toTs, effectiveCompanyId, jobId)) {
             if (viewedAt != null) {
                 LocalDate day = viewedAt.atZoneSameInstant(REPORT_ZONE).toLocalDate();
                 dailyCounts.merge(day, 1L, Long::sum);
@@ -98,12 +118,14 @@ public class InternalJobViewsController {
                 .map(e -> new DailyViewItem(e.getKey().toString(), e.getValue()))
                 .toList();
 
+        UUID scopedCompanyId = hrScoped ? effectiveCompanyId : null;
         List<OptionItem> availableCompanies = jobViewRepository.findCompanyOptions().stream()
                 .filter(row -> row[0] != null)
+                .filter(row -> scopedCompanyId == null || scopedCompanyId.toString().equals(row[0].toString()))
                 .map(row -> new OptionItem(row[0].toString(), row[1] != null ? row[1].toString() : ""))
                 .toList();
 
-        List<OptionItem> availableJobs = jobViewRepository.findJobOptions(companyId).stream()
+        List<OptionItem> availableJobs = jobViewRepository.findJobOptions(effectiveCompanyId).stream()
                 .filter(row -> row[0] != null)
                 .map(row -> new OptionItem(row[0].toString(), row[1] != null ? row[1].toString() : ""))
                 .toList();
@@ -113,14 +135,7 @@ public class InternalJobViewsController {
                 new JobViewsStatsResponse(totalViews, byJob, byCompany, byDay, availableCompanies, availableJobs)));
     }
 
-    private boolean isAuthorized(String requestToken) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal) {
-            String role = principal.getRole();
-            if ("ADMIN".equalsIgnoreCase(role) || "STAFF".equalsIgnoreCase(role) || "HR".equalsIgnoreCase(role)) {
-                return true;
-            }
-        }
+    private boolean hasValidInternalToken(String requestToken) {
         return !internalServiceToken.isBlank()
                 && requestToken != null
                 && MessageDigest.isEqual(

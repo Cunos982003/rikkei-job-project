@@ -1055,10 +1055,7 @@ public class JobService {
         Job job = jobRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
 
-        String role = principal != null ? principal.getRole() : "";
-        if (role.startsWith("ROLE_")) {
-            role = role.substring(5);
-        }
+        String role = normalizeRole(principal);
 
         if ("HR".equalsIgnoreCase(role)) {
             if (principal.getCompanyId() == null || !job.getCompanyId().equals(principal.getCompanyId())) {
@@ -1067,24 +1064,15 @@ public class JobService {
         } else if ("STAFF".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role)) {
             // STAFF / ADMIN được xem mọi JD
         } else if (job.getVisibility() == JobVisibility.PRIVATE) {
-            boolean allowedMentor = "MENTOR".equalsIgnoreCase(role) && principal != null
-                    && ((principal.getId() != null && principal.getId().equals(job.getAssignedMentorId()))
-                    || (StringUtils.hasText(principal.getEmail()) && StringUtils.hasText(job.getAssignedMentorEmail())
-                            && principal.getEmail().trim().equalsIgnoreCase(job.getAssignedMentorEmail().trim())));
-            boolean allowedCandidate = "CANDIDATE".equalsIgnoreCase(role) && principal != null && principal.getId() != null
-                    && enrolledCandidateRepository != null
-                    && enrolledCandidateRepository.existsByJobIdAndUserIdAndStatus(
-                            job.getId(), principal.getId(), JobEnrolledCandidate.STATUS_ACTIVE);
+            boolean allowedMentor = "MENTOR".equalsIgnoreCase(role) && isAssignedMentor(job, principal);
+            boolean allowedCandidate = "CANDIDATE".equalsIgnoreCase(role) && principal != null
+                    && isJobVisibleToCandidate(job, principal.getId());
             if (!allowedMentor && !allowedCandidate) {
                 throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
             }
         } else {
-            // CANDIDATE hoặc các vai trò khác chỉ xem được JD PUBLIC + APPROVED
-            if (job.getStatus() != JobStatus.APPROVED) {
-                throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
-            }
-            Company company = companyRepository.findById(job.getCompanyId()).orElse(null);
-            if (company != null && company.getStatus() == CompanyStatus.LOCKED) {
+            // CANDIDATE hoặc các vai trò khác chỉ xem được JD PUBLIC + APPROVED và công ty không LOCKED
+            if (job.getStatus() != JobStatus.APPROVED || isCompanyLocked(job.getCompanyId())) {
                 throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
             }
         }
@@ -1102,6 +1090,61 @@ public class JobService {
         }
 
         return response;
+    }
+
+    public boolean isJobVisibleToCandidate(Job job, UUID candidateUserId) {
+        if (job == null || job.getStatus() != JobStatus.APPROVED) {
+            return false;
+        }
+        if (isCompanyLocked(job.getCompanyId())) {
+            return false;
+        }
+        if (job.getVisibility() == JobVisibility.PRIVATE) {
+            return candidateUserId != null
+                    && enrolledCandidateRepository != null
+                    && enrolledCandidateRepository.existsByJobIdAndUserIdAndStatus(
+                            job.getId(), candidateUserId, JobEnrolledCandidate.STATUS_ACTIVE);
+        }
+        return true;
+    }
+
+    private boolean isCompanyLocked(UUID companyId) {
+        if (companyId == null) {
+            return false;
+        }
+        Company company = companyRepository.findById(companyId).orElse(null);
+        return company != null && company.getStatus() == CompanyStatus.LOCKED;
+    }
+
+    private String normalizeRole(UserPrincipal principal) {
+        String role = principal != null && principal.getRole() != null ? principal.getRole() : "";
+        return role.startsWith("ROLE_") ? role.substring(5) : role;
+    }
+
+    private boolean isAssignedMentor(Job job, UserPrincipal principal) {
+        if (job == null || principal == null) {
+            return false;
+        }
+        return (principal.getId() != null && principal.getId().equals(job.getAssignedMentorId()))
+                || (StringUtils.hasText(principal.getEmail()) && StringUtils.hasText(job.getAssignedMentorEmail())
+                        && principal.getEmail().trim().equalsIgnoreCase(job.getAssignedMentorEmail().trim()));
+    }
+
+    private boolean canViewEnrolledCandidates(Job job, UserPrincipal principal) {
+        if (job == null || principal == null) {
+            return false;
+        }
+        String role = normalizeRole(principal);
+        if ("STAFF".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role)) {
+            return true;
+        }
+        if ("HR".equalsIgnoreCase(role)) {
+            return principal.getCompanyId() != null && principal.getCompanyId().equals(job.getCompanyId());
+        }
+        if ("MENTOR".equalsIgnoreCase(role)) {
+            return isAssignedMentor(job, principal);
+        }
+        return false;
     }
 
     private boolean isGuestOrCandidate(String normalizedRole) {
@@ -1166,7 +1209,8 @@ public class JobService {
             }
         }
 
-        return mapToJobResponse(job, companyName, skillResponses, hrEmails, company);
+        boolean includeEnrolledCandidates = canViewEnrolledCandidates(job, principal);
+        return mapToJobResponse(job, companyName, skillResponses, hrEmails, company, includeEnrolledCandidates);
     }
 
     public JobResponse buildPublicJobResponse(Job job) {
@@ -1178,7 +1222,7 @@ public class JobService {
             String companyName,
             List<JobSkillResponse> skills,
             List<String> hrEmails) {
-        return mapToJobResponse(job, companyName, skills, hrEmails, null);
+        return mapToJobResponse(job, companyName, skills, hrEmails, null, true);
     }
 
     private JobResponse mapToJobResponse(
@@ -1187,6 +1231,16 @@ public class JobService {
             List<JobSkillResponse> skills,
             List<String> hrEmails,
             Company company) {
+        return mapToJobResponse(job, companyName, skills, hrEmails, company, true);
+    }
+
+    private JobResponse mapToJobResponse(
+            Job job,
+            String companyName,
+            List<JobSkillResponse> skills,
+            List<String> hrEmails,
+            Company company,
+            boolean includeEnrolledCandidates) {
 
         Instant expiresAt = job.getDeadline() != null
                 ? job.getDeadline().plusDays(1).atStartOfDay(VIETNAM_ZONE).toInstant()
@@ -1265,7 +1319,7 @@ public class JobService {
                 job.getEvaluationTemplateName(),
                 job.getIocSyncStatus(),
                 job.getIocSyncError(),
-                loadEnrolledCandidateItems(job.getId()));
+                includeEnrolledCandidates ? loadEnrolledCandidateItems(job.getId()) : List.of());
     }
 
     @Transactional
@@ -1429,8 +1483,21 @@ public class JobService {
     }
 
     private void applyMentorAssignment(Job job, UUID mentorId, String emailHint, String nameHint) {
+        AuthClient.AuthUserSummary resolved = mentorId != null && authClient != null ? authClient.getUserById(mentorId) : null;
+        if (mentorId != null) {
+            if (resolved == null) {
+                log.warn("Không thể xác thực vai trò Mentor từ auth-service cho userId={}, giữ nguyên gán Mentor hiện có", mentorId);
+            } else {
+                String resolvedRole = resolved.role() != null ? resolved.role().trim() : "";
+                if (resolvedRole.startsWith("ROLE_")) {
+                    resolvedRole = resolvedRole.substring(5);
+                }
+                if (!"MENTOR".equalsIgnoreCase(resolvedRole)) {
+                    throw new BadRequestException("Tài khoản được gán phụ trách JD nội bộ phải có vai trò MENTOR");
+                }
+            }
+        }
         job.setAssignedMentorId(mentorId);
-        AuthClient.AuthUserSummary resolved = mentorId != null ? authClient.getUserById(mentorId) : null;
         String email = StringUtils.hasText(emailHint) ? emailHint.trim()
                 : (resolved != null && StringUtils.hasText(resolved.email()) ? resolved.email().trim() : null);
         String name = StringUtils.hasText(nameHint) ? nameHint.trim()
