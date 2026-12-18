@@ -148,7 +148,13 @@ export function CVAvatarEditor({
         // Fallback to original file
       }
 
-      const res = await profileApi.uploadFile(uploadTarget);
+      if (uploadTarget.size > 2 * 1024 * 1024) {
+        setUploadError("Ảnh đại diện vượt quá dung lượng cho phép (tối đa 2MB).");
+        toast.error("Ảnh đại diện vượt quá dung lượng cho phép (tối đa 2MB).");
+        return;
+      }
+
+      const res = await profileApi.uploadFile(uploadTarget, "avatar");
       const uploadedUrl = res.data?.url;
       if (uploadedUrl) {
         if (cvId) {

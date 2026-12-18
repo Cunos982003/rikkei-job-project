@@ -1,0 +1,346 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Building2,
+  Clock,
+  ExternalLink,
+  Layers,
+  Loader2,
+  Mail,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  UserCheck,
+  Users,
+  XCircle,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  internalProposalsApi,
+  type ProposalResponse,
+  type ProposalStatus,
+} from "../../api/endpoints/internalProposals.api";
+import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
+import { Button } from "../../components/common/Button";
+import { Card, CardContent } from "../../components/common/Card";
+import { Modal } from "../../components/common/Modal";
+import { cn } from "../../utils/cn";
+
+const STAFF_PROPOSAL_STATUS_META: Record<ProposalStatus, { label: string; className: string }> = {
+  PENDING: {
+    label: "Chờ HR xác nhận",
+    className: "bg-amber-50 text-amber-800 border-amber-200",
+  },
+  IN_DISCUSSION: {
+    label: "Đang trao đổi với HR",
+    className: "bg-blue-50 text-blue-700 border-blue-200",
+  },
+  ACCEPTED: {
+    label: "HR đã chấp nhận & Kích hoạt",
+    className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  REJECTED: {
+    label: "HR đã từ chối",
+    className: "bg-rose-50 text-rose-700 border-rose-200",
+  },
+  CANCELLED: {
+    label: "Đã hủy",
+    className: "bg-slate-100 text-slate-600 border-slate-200",
+  },
+};
+
+function getStaffProposalBadge(p: ProposalResponse): { label: string; className: string } {
+  if (p.status === "ACCEPTED" || p.createdJobStatus === "APPROVED") {
+    return STAFF_PROPOSAL_STATUS_META.ACCEPTED;
+  }
+  if (p.status === "REJECTED") {
+    return STAFF_PROPOSAL_STATUS_META.REJECTED;
+  }
+  return STAFF_PROPOSAL_STATUS_META[p.status] ?? STAFF_PROPOSAL_STATUS_META.PENDING;
+}
+
+export function StaffInternalProposalsPage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
+  const lastSeenMsgCountRef = useRef<number>(0);
+
+  const { data: proposals = [], isLoading, isFetching, refetch } = useQuery({
+    queryKey: ["staff-internal-proposals", statusFilter],
+    queryFn: async () => (await internalProposalsApi.listStaffProposals(statusFilter)).data ?? [],
+    refetchInterval: 5_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });
+
+  const { data: liveProposalDetail, isFetching: isLiveChatFetching } = useQuery({
+    queryKey: ["internal-proposal-detail", selectedProposalId],
+    queryFn: async () => (await internalProposalsApi.getProposalDetail(selectedProposalId!)).data ?? null,
+    enabled: Boolean(selectedProposalId),
+    refetchInterval: 2_500,
+    refetchIntervalInBackground: false,
+  });
+
+  const selectedProposal: ProposalResponse | null =
+    liveProposalDetail ??
+    (selectedProposalId ? proposals.find((p) => p.id === selectedProposalId) ?? null : null);
+
+  useEffect(() => {
+    const count = selectedProposal?.messages?.length ?? 0;
+    if (selectedProposalId && count > lastSeenMsgCountRef.current && lastSeenMsgCountRef.current > 0) {
+      queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
+    }
+    lastSeenMsgCountRef.current = count;
+  }, [selectedProposal?.messages?.length, selectedProposalId, queryClient]);
+
+  const replyMutation = useMutation({
+    mutationFn: ({ id, content }: { id: string; content: string }) =>
+      internalProposalsApi.postMessage(id, content),
+    onSuccess: (res) => {
+      if (res.data) {
+        queryClient.setQueryData(["internal-proposal-detail", res.data.id], res.data);
+      }
+      queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
+    },
+    onError: () => toast.error("Không thể gửi tin nhắn trao đổi"),
+  });
+
+  return (
+    <div className="w-full space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+            <ShieldCheck className="h-6 w-6 text-indigo-600" />
+            Đề Xuất JD Nội Bộ Của Staff Gửi Doanh Nghiệp
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            Quản lý các JD thực tập nội bộ do Cán bộ vận hành soạn và gửi trực tiếp tới tài khoản HR của từng công ty.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            leftIcon={<RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} />}
+          >
+            Làm mới
+          </Button>
+          <Button
+            variant="primary"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => navigate("/staff/internal-proposals/new")}
+          >
+            Đề xuất JD Nội bộ mới
+          </Button>
+        </div>
+      </div>
+
+      {/* Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { value: "ALL", label: "Tất cả" },
+          { value: "PENDING", label: "Chờ HR xác nhận" },
+          { value: "IN_DISCUSSION", label: "Đang trao đổi" },
+          { value: "ACCEPTED", label: "HR đã chấp nhận" },
+          { value: "REJECTED", label: "HR từ chối" },
+        ].map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            onClick={() => setStatusFilter(tab.value)}
+            className={cn(
+              "px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
+              statusFilter === tab.value
+                ? "bg-primary text-white border-primary"
+                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {isLoading ? (
+        <Card>
+          <CardContent className="py-12 text-center text-sm text-muted flex items-center justify-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" /> Đang tải danh sách đề xuất JD nội bộ...
+          </CardContent>
+        </Card>
+      ) : proposals.length === 0 ? (
+        <Card>
+          <CardContent className="py-14 text-center space-y-3">
+            <Layers className="h-10 w-10 text-slate-300 mx-auto" />
+            <p className="font-semibold text-slate-800">Chưa có đề xuất JD Nội bộ nào được gửi</p>
+            <p className="text-sm text-slate-500 max-w-md mx-auto">
+              Nhấn nút bên dưới để chọn Công ty, chọn tài khoản HR của công ty đó và khởi tạo đề xuất JD Nội bộ kèm Mentor &amp; danh sách học viên.
+            </p>
+            <Button
+              variant="primary"
+              leftIcon={<Plus className="h-4 w-4" />}
+              onClick={() => navigate("/staff/internal-proposals/new")}
+            >
+              Tạo đề xuất JD Nội bộ đầu tiên
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {proposals.map((p) => {
+            const badge = getStaffProposalBadge(p);
+            return (
+              <Card key={p.id} className="hover:border-primary/40 transition-colors">
+                <CardContent className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-2 flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-bold text-slate-900">{p.title}</h3>
+                      <span className={cn("px-2.5 py-0.5 rounded-full text-xs font-semibold border", badge.className)}>
+                        {badge.label}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        Đợt {p.iocBatchId}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Building2 className="h-3.5 w-3.5 text-sky-600" />
+                        Doanh nghiệp: <strong className="text-slate-900">{p.companyName}</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Mail className="h-3.5 w-3.5 text-amber-600" />
+                        HR nhận:{" "}
+                        <strong className="text-slate-900">
+                          {p.targetHrName || p.targetHrEmail || "HR doanh nghiệp"}
+                        </strong>
+                        {p.targetHrEmail && p.targetHrName && (
+                          <span className="text-slate-500">({p.targetHrEmail})</span>
+                        )}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <UserCheck className="h-3.5 w-3.5 text-indigo-600" />
+                        Mentor: <strong className="text-slate-900">{p.mentorName || p.mentorEmail}</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5 text-slate-400" />
+                        {p.candidates.length} học viên
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-slate-400">
+                        <Clock className="h-3.5 w-3.5" />
+                        {new Date(p.createdAt).toLocaleDateString("vi-VN")}
+                      </span>
+                    </div>
+
+                    {p.status === "REJECTED" && p.hrNote && (
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 flex items-start gap-2">
+                        <XCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Lý do HR từ chối:</strong> {p.hrNote}
+                        </span>
+                      </div>
+                    )}
+
+                    {p.message && (
+                      <p className="text-xs text-slate-600 line-clamp-2 bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
+                        “{p.message}”
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {p.candidates.map((c) => (
+                        <button
+                          key={c.userId}
+                          type="button"
+                          onClick={() => navigate(`/staff/candidates/${c.userId}`)}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-slate-100 hover:bg-primary/10 hover:text-primary text-slate-700 text-xs font-medium transition-colors cursor-pointer"
+                          title="Xem hồ sơ ứng viên"
+                        >
+                          {c.candidateName || c.candidateEmail || c.userId.slice(0, 8)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<MessageSquare className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        lastSeenMsgCountRef.current = p.messages.length;
+                        setSelectedProposalId(p.id);
+                      }}
+                    >
+                      Trao đổi ({p.messages.length})
+                    </Button>
+                    {p.createdJobId && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
+                        onClick={() => navigate(`/staff/jobs/${p.createdJobId}`)}
+                      >
+                        Xem JD Nội bộ
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Zalo Chat Modal */}
+      <Modal
+        isOpen={Boolean(selectedProposal)}
+        onClose={() => {
+          setSelectedProposalId(null);
+          lastSeenMsgCountRef.current = 0;
+        }}
+        title={selectedProposal?.title || "Trao đổi đề xuất JD Nội bộ"}
+        size="lg"
+      >
+        {selectedProposal && (
+          <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs">
+              <div>
+                <span className="text-slate-500">Doanh nghiệp:</span>
+                <p className="font-semibold text-slate-900 mt-0.5">{selectedProposal.companyName}</p>
+              </div>
+              <div>
+                <span className="text-slate-500">HR nhận đề xuất:</span>
+                <p className="font-semibold text-slate-900 mt-0.5">
+                  {selectedProposal.targetHrName || selectedProposal.targetHrEmail || "HR doanh nghiệp"}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-500">Đợt IOC &amp; Mentor:</span>
+                <p className="font-semibold text-indigo-700 mt-0.5">
+                  {selectedProposal.iocBatchId} • {selectedProposal.mentorName || selectedProposal.mentorEmail}
+                </p>
+              </div>
+            </div>
+
+            <ProposalChatPanel
+              messages={selectedProposal.messages}
+              currentRole="STAFF"
+              title="Trao đổi Staff ↔ HR & Mentor"
+              canSend={selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED"}
+              isSending={replyMutation.isPending}
+              isLiveSyncing={isLiveChatFetching}
+              placeholder="Nhắn tin trao đổi với HR về đề xuất JD Nội bộ này..."
+              onSend={(content) => replyMutation.mutate({ id: selectedProposal.id, content })}
+            />
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+export default StaffInternalProposalsPage;

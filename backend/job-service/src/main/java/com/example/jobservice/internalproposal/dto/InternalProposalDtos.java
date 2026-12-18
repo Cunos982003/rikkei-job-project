@@ -1,11 +1,17 @@
 package com.example.jobservice.internalproposal.dto;
 
 import com.example.jobservice.internalproposal.domain.ProposalStatus;
+import com.example.jobservice.job.domain.JobLevel;
+import com.example.jobservice.job.domain.WorkMode;
+import com.example.jobservice.job.dto.JobSkillItem;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -105,8 +111,50 @@ public final class InternalProposalDtos {
             String createdJobStatus,
             String createdJobRejectedReason,
             String createdJobReviewedBy,
-            OffsetDateTime createdJobReviewedAt
+            OffsetDateTime createdJobReviewedAt,
+            String createdByRole,
+            UUID createdByUserId,
+            String createdByName,
+            UUID targetHrId,
+            String targetHrEmail,
+            String targetHrName
     ) {
+        public ProposalResponse(
+                UUID id,
+                UUID mentorId,
+                String mentorEmail,
+                String mentorName,
+                UUID companyId,
+                String companyName,
+                String title,
+                String position,
+                String iocBatchId,
+                String iocBatchName,
+                String groupName,
+                String topicName,
+                Integer durationWeeks,
+                LocalDate startDate,
+                LocalDate endDate,
+                String message,
+                String hrNote,
+                ProposalStatus status,
+                UUID createdJobId,
+                OffsetDateTime createdAt,
+                OffsetDateTime updatedAt,
+                List<ProposalCandidateDto> candidates,
+                List<ProposalMessageDto> messages,
+                String createdJobStatus,
+                String createdJobRejectedReason,
+                String createdJobReviewedBy,
+                OffsetDateTime createdJobReviewedAt
+        ) {
+            this(id, mentorId, mentorEmail, mentorName, companyId, companyName, title, position,
+                    iocBatchId, iocBatchName, groupName, topicName, durationWeeks, startDate, endDate,
+                    message, hrNote, status, createdJobId, createdAt, updatedAt, candidates, messages,
+                    createdJobStatus, createdJobRejectedReason, createdJobReviewedBy, createdJobReviewedAt,
+                    "MENTOR", null, null, null, null, null);
+        }
+
         public ProposalResponse(
                 UUID id,
                 UUID mentorId,
@@ -135,9 +183,82 @@ public final class InternalProposalDtos {
             this(id, mentorId, mentorEmail, mentorName, companyId, companyName, title, position,
                     iocBatchId, iocBatchName, groupName, topicName, durationWeeks, startDate, endDate,
                     message, hrNote, status, createdJobId, createdAt, updatedAt, candidates, messages,
-                    null, null, null, null);
+                    null, null, null, null, "MENTOR", null, null, null, null, null);
         }
     }
+
+    public record CompanyHrOptionDto(
+            UUID id,
+            String email,
+            String fullName,
+            String status,
+            boolean locked
+    ) {}
+
+    public record CreateStaffPrivateJdProposalRequest(
+            @NotNull(message = "Vui lòng chọn doanh nghiệp tiếp nhận")
+            UUID companyId,
+
+            @NotNull(message = "Vui lòng chọn HR nhận đề xuất")
+            UUID targetHrId,
+
+            @NotBlank(message = "Tiêu đề không được để trống")
+            @Size(max = 255, message = "Tiêu đề không được vượt quá 255 ký tự")
+            String title,
+
+            @NotBlank(message = "Vị trí không được để trống")
+            @Size(max = 255, message = "Vị trí không được vượt quá 255 ký tự")
+            String position,
+
+            @NotNull(message = "Cấp bậc không được để trống")
+            JobLevel level,
+
+            @NotNull(message = "Số lượng tuyển không được để trống")
+            @Min(value = 1, message = "Số lượng tuyển phải lớn hơn hoặc bằng 1")
+            Integer quantity,
+
+            String city,
+            String address,
+
+            @NotNull(message = "Chế độ làm việc không được để trống")
+            WorkMode workMode,
+
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String description,
+            String requirements,
+            String benefits,
+
+            @NotNull(message = "Hạn nộp hồ sơ không được để trống")
+            LocalDate deadline,
+
+            @NotBlank(message = "Vui lòng chọn Đợt thực tập IOC")
+            @Size(max = 100)
+            String iocBatchId,
+
+            @Size(max = 200)
+            String iocBatchName,
+
+            @Min(value = 1, message = "Thời lượng thực tập tối thiểu 1 tuần")
+            Integer durationWeeks,
+
+            @NotNull(message = "Vui lòng chọn Mentor phụ trách")
+            UUID assignedMentorId,
+
+            UUID evaluationTemplateId,
+
+            @Size(max = 200)
+            String evaluationTemplateName,
+
+            @NotEmpty(message = "Vui lòng chọn ít nhất 1 ứng viên tham gia")
+            List<UUID> enrolledCandidateIds,
+
+            @NotEmpty(message = "Cần ít nhất 1 kỹ năng yêu cầu")
+            List<@Valid JobSkillItem> skills,
+
+            @Size(max = 2000)
+            String message
+    ) {}
 
     public record MentorLookupDto(
             UUID id,

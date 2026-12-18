@@ -533,10 +533,6 @@ public class InternalAssessmentBridgeController {
     }
 
     private boolean isAuthorized(String requestToken) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
-            return true;
-        }
         return !internalServiceToken.isBlank()
                 && requestToken != null
                 && MessageDigest.isEqual(

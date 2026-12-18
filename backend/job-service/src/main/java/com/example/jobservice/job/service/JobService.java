@@ -12,6 +12,7 @@ import com.example.jobservice.company.dto.PageResponse;
 import com.example.jobservice.company.dto.PaginationMeta;
 import com.example.jobservice.internalproposal.client.InternalIocSyncClient;
 import com.example.jobservice.internalproposal.dto.InternalProposalDtos.CandidateLookupDto;
+import com.example.jobservice.internalproposal.dto.InternalProposalDtos.CreateStaffPrivateJdProposalRequest;
 import com.example.jobservice.internalproposal.dto.InternalProposalDtos.IocBatchOptionDto;
 import com.example.jobservice.internalproposal.service.InternalProposalService;
 import com.example.jobservice.invitation.client.NotificationClient;
@@ -296,6 +297,10 @@ public class JobService {
         Job job = jobRepository.findByIdAndCompanyId(id, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
 
+        if (job.getProposalId() != null && internalProposalService != null) {
+            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
+        }
+
         if (job.getStatus() == JobStatus.PENDING) {
             throw new ConflictException("Tin đang chờ duyệt, không thể chỉnh sửa");
         }
@@ -440,6 +445,10 @@ public class JobService {
         Job job = jobRepository.findByIdAndCompanyId(id, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
 
+        if (job.getProposalId() != null && internalProposalService != null) {
+            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
+        }
+
         if (job.getStatus() == JobStatus.PENDING) {
             throw new ConflictException("Tin đang chờ duyệt, không thể chỉnh sửa");
         }
@@ -492,6 +501,10 @@ public class JobService {
         Job job = jobRepository.findByIdAndCompanyId(id, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
 
+        if (job.getProposalId() != null && internalProposalService != null) {
+            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
+        }
+
         if (job.getStatus() != JobStatus.DRAFT && job.getStatus() != JobStatus.REJECTED) {
             throw new ConflictException("Tin không ở trạng thái có thể gửi duyệt");
         }
@@ -509,9 +522,16 @@ public class JobService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
 
         Job saved;
-        if (job.getVisibility() == JobVisibility.PRIVATE && !privateRequireStaffApproval) {
+        boolean staffOriginatedPrivate = job.getVisibility() == JobVisibility.PRIVATE
+                && job.getProposalId() != null
+                && internalProposalService != null
+                && internalProposalService.isStaffOriginatedProposal(job.getProposalId());
+        if (job.getVisibility() == JobVisibility.PRIVATE && (!privateRequireStaffApproval || staffOriginatedPrivate)) {
             ensureDirectProposalLinked(job, principal, true);
             saved = activatePrivateJob(job, company, principal);
+            if (staffOriginatedPrivate) {
+                internalProposalService.notifyStaffProposalAccepted(job.getProposalId(), company.getName(), principal);
+            }
         } else {
             if (job.getVisibility() == JobVisibility.PRIVATE) {
                 ensureDirectProposalLinked(job, principal, false);
@@ -1326,6 +1346,125 @@ public class JobService {
             syncEnrolledCandidatesToDownstream(job, company, principal.getId());
         }
         return buildJobResponse(job, principal);
+    }
+
+    @Transactional
+    public Job createStaffProposedPrivateJob(UserPrincipal staff, CreateStaffPrivateJdProposalRequest request) {
+        if (request == null || request.companyId() == null) {
+            throw new BadRequestException("Vui lòng chọn doanh nghiệp tiếp nhận");
+        }
+        validateSalary(request.salaryMin(), request.salaryMax());
+        validateDeadline(request.deadline());
+
+        Company company = companyRepository.findById(request.companyId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
+        if (company.getStatus() == CompanyStatus.LOCKED) {
+            throw new ConflictException("Doanh nghiệp đang bị khóa, không thể gửi đề xuất JD nội bộ");
+        }
+
+        if (request.assignedMentorId() == null) {
+            throw new BadRequestException("JD nội bộ (Private) bắt buộc phải gán Mentor phụ trách");
+        }
+        if (!StringUtils.hasText(request.iocBatchId())) {
+            throw new BadRequestException("JD nội bộ (Private) bắt buộc phải chọn Đợt thực tập IOC");
+        }
+        if (request.enrolledCandidateIds() == null || request.enrolledCandidateIds().isEmpty()) {
+            throw new BadRequestException("JD nội bộ (Private) cần chọn ít nhất 1 ứng viên tham gia");
+        }
+        if (request.skills() == null || request.skills().stream().noneMatch(s -> s != null && Boolean.TRUE.equals(s.required()))) {
+            throw new BadRequestException("Cần ít nhất 1 kỹ năng bắt buộc cho JD nội bộ");
+        }
+
+        String resolvedBatchId = request.iocBatchId().trim();
+        IocBatchOptionDto batchOpt = resolveBatchOption(resolvedBatchId);
+
+        Job job = new Job();
+        job.setCompanyId(company.getId());
+        job.setTitle(request.title().trim());
+        job.setPosition(request.position().trim());
+        job.setLevel(request.level());
+        job.setType(JobType.INTERNSHIP);
+        job.setVisibility(JobVisibility.PRIVATE);
+        job.setQuantity(Math.max(1, request.quantity() != null ? request.quantity() : request.enrolledCandidateIds().size()));
+        job.setCity(request.city() != null ? request.city().trim() : null);
+        job.setAddress(request.address() != null ? request.address().trim() : null);
+        job.setWorkMode(request.workMode());
+        job.setSalaryMin(request.salaryMin());
+        job.setSalaryMax(request.salaryMax());
+        job.setDescription(request.description());
+        job.setRequirements(request.requirements());
+        job.setBenefits(request.benefits());
+        job.setDeadline(request.deadline());
+        job.setPreferredBatch(resolvedBatchId);
+        job.setIocBatchId(resolvedBatchId);
+        job.setIocBatchName(StringUtils.hasText(request.iocBatchName())
+                ? request.iocBatchName().trim()
+                : (batchOpt != null && StringUtils.hasText(batchOpt.name()) ? batchOpt.name() : resolvedBatchId));
+        Integer resolvedWeeks = (batchOpt != null && batchOpt.durationWeeks() != null)
+                ? batchOpt.durationWeeks()
+                : request.durationWeeks();
+        job.setDurationWeeks(resolvedWeeks);
+        applyMentorAssignment(job, request.assignedMentorId(), null, null);
+        job.setEvaluationTemplateId(request.evaluationTemplateId());
+        job.setEvaluationTemplateName(StringUtils.hasText(request.evaluationTemplateName())
+                ? request.evaluationTemplateName().trim() : null);
+        job.setStatus(JobStatus.DRAFT);
+        job.setCreatedBy(staff != null && staff.getId() != null ? staff.getId().toString() : "staff");
+
+        Job saved = jobRepository.save(job);
+        saveJobSkills(saved.getId(), request.skills());
+        upsertEnrolledCandidates(saved, request.enrolledCandidateIds(), staff != null ? staff.getId() : null);
+        return saved;
+    }
+
+    @Transactional
+    public Job activateStaffProposedPrivateJob(UUID jobId, UserPrincipal hr) {
+        UUID companyId = getRequiredCompanyId(hr);
+        checkCompanyNotLocked(companyId, hr);
+        Job job = jobRepository.findByIdAndCompanyId(jobId, companyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng nội bộ"));
+        if (job.getVisibility() != JobVisibility.PRIVATE) {
+            throw new BadRequestException("Chỉ áp dụng kích hoạt cho JD Nội bộ (Private)");
+        }
+        if (job.getStatus() != JobStatus.DRAFT && job.getStatus() != JobStatus.REJECTED) {
+            throw new ConflictException("JD Nội bộ không ở trạng thái chờ HR xác nhận");
+        }
+        validateSalary(job.getSalaryMin(), job.getSalaryMax());
+        validateDeadline(job.getDeadline());
+        List<JobSkill> jobSkills = jobSkillRepository.findByJobId(job.getId());
+        if (jobSkills.stream().noneMatch(JobSkill::isRequired)) {
+            throw new BadRequestException("Cần ít nhất 1 kỹ năng bắt buộc để kích hoạt JD nội bộ");
+        }
+        Company company = companyRepository.findById(companyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
+        return activatePrivateJob(job, company, hr);
+    }
+
+    @Transactional
+    public void closeRejectedStaffProposalJob(UUID jobId, String reason) {
+        if (jobId == null) return;
+        jobRepository.findById(jobId).ifPresent(job -> {
+            if (job.getVisibility() != JobVisibility.PRIVATE || job.getStatus() == JobStatus.APPROVED) {
+                return;
+            }
+            JobStatus prev = job.getStatus();
+            job.setStatus(JobStatus.CLOSED);
+            job.setRejectedReason(StringUtils.hasText(reason) ? reason.trim() : "HR từ chối đề xuất JD nội bộ từ Staff");
+            jobRepository.save(job);
+            if (prev != JobStatus.CLOSED) {
+                recordStatusTransition(prev, JobStatus.CLOSED, 1);
+            }
+            if (enrolledCandidateRepository != null) {
+                List<JobEnrolledCandidate> activeRows = enrolledCandidateRepository
+                        .findByJobIdAndStatusOrderByEnrolledAtAsc(jobId, JobEnrolledCandidate.STATUS_ACTIVE);
+                for (JobEnrolledCandidate row : activeRows) {
+                    row.setStatus(JobEnrolledCandidate.STATUS_REMOVED);
+                    row.setRemovedAt(OffsetDateTime.now(clock));
+                    row.setRemovalReason("HR từ chối đề xuất JD nội bộ từ Staff");
+                    enrolledCandidateRepository.save(row);
+                }
+            }
+        });
     }
 
     @Transactional

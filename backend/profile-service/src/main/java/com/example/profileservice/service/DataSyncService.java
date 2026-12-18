@@ -251,13 +251,14 @@ public class DataSyncService {
                     String subCode = p.path("subjectCode").asText("");
                     String subName = p.path("subjectName").asText(subCode);
                     double score = p.path("score").asDouble(0.0);
-                    short score100 = (short) Math.round(score * 10);
+                    short score100 = (short) Math.max(0, Math.min(100, Math.round(score <= 10.0 ? score * 10 : score)));
                     dtos.add(new ExternalRecordDto("LMS", subCode, subName, score100, r.getSyncedAt()));
                 } else if ("EXAM".equals(r.getSource())) {
                     String subCode = p.path("subjectCode").asText("");
                     String examCode = p.path("examCode").asText(subCode);
                     double score = p.path("score").asDouble(0.0);
-                    dtos.add(new ExternalRecordDto("EXAM", subCode.isEmpty() ? examCode : subCode, examCode, (short) Math.round(score), r.getSyncedAt()));
+                    short examScore100 = (short) Math.max(0, Math.min(100, Math.round(score)));
+                    dtos.add(new ExternalRecordDto("EXAM", subCode.isEmpty() ? examCode : subCode, examCode, examScore100, r.getSyncedAt()));
                 } else if ("PM".equals(r.getSource())) {
                     String batchId = p.path("batchId").asText("IOC");
                     String topicName = p.path("topicName").asText(p.path("batchName").asText(batchId));

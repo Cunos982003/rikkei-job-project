@@ -14,8 +14,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -69,7 +71,7 @@ public class CandidateDirectoryController {
         List<CandidateProfile> allProfiles = profileRepository.findAll().stream()
                 .filter(p -> p.getVisibility() == Visibility.PUBLIC
                         || p.getVisibility() == Visibility.RECRUITER)
-                .filter(p -> matchesKeyword(p, keyword))
+                .filter(p -> matchesKeyword(p, keyword, canSeeContactForProfile(requesterId, role, companyId, p)))
                 .sorted(Comparator.comparing(
                         CandidateProfile::getCreatedAt,
                         Comparator.nullsLast(Comparator.reverseOrder())))
@@ -99,8 +101,16 @@ public class CandidateDirectoryController {
             @RequestHeader(value = "X-Company-Id", required = false) UUID companyId,
             @PathVariable UUID userId) {
         CandidateProfile profile = profileRepository.findByUserId(userId)
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.NOT_FOUND, "Không tìm thấy ứng viên"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Không tìm thấy ứng viên"));
+
+        boolean isOwner = requesterId != null && requesterId.equals(profile.getUserId());
+        boolean isPrivileged = isStaffOrAdmin(role);
+        boolean isVisible = profile.getVisibility() == Visibility.PUBLIC
+                || profile.getVisibility() == Visibility.RECRUITER;
+        if (!isOwner && !isPrivileged && !isVisible) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy ứng viên");
+        }
 
         UserAssessmentSummary summary = assessmentServiceClient
                 .getBatchUserAssessments(List.of(userId))
@@ -111,30 +121,37 @@ public class CandidateDirectoryController {
                 .ok(ApiResponse.success("Lấy thông tin ứng viên thành công", toCandidatePayload(profile, summary, canSee)));
     }
 
+    private boolean isStaffOrAdmin(String role) {
+        if (!StringUtils.hasText(role)) {
+            return false;
+        }
+        String normalized = role.trim().toUpperCase();
+        if (normalized.startsWith("ROLE_")) {
+            normalized = normalized.substring(5);
+        }
+        return "STAFF".equals(normalized) || "ADMIN".equals(normalized);
+    }
+
     private boolean canSeeContactForProfile(UUID requesterId, String role, UUID companyId, CandidateProfile profile) {
         if (requesterId != null && requesterId.equals(profile.getUserId())) {
             return true;
         }
-        if ("STAFF".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role)) {
+        if (isStaffOrAdmin(role)) {
             return true;
         }
-        UUID effectiveCompanyId = companyId;
-        if (effectiveCompanyId == null && "HR".equalsIgnoreCase(role)) {
-            effectiveCompanyId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        }
-        if (effectiveCompanyId != null && contactAccessService != null) {
-            return contactAccessService.canSeeContact(effectiveCompanyId, profile.getUserId());
+        if (companyId != null && contactAccessService != null) {
+            return contactAccessService.canSeeContact(companyId, profile.getUserId());
         }
         return false;
     }
 
-    private boolean matchesKeyword(CandidateProfile p, String keyword) {
+    private boolean matchesKeyword(CandidateProfile p, String keyword, boolean canSeeContact) {
         if (!StringUtils.hasText(keyword)) {
             return true;
         }
         String kw = keyword.trim().toLowerCase();
         return contains(p.getFullName(), kw)
-                || contains(p.getEmail(), kw)
+                || (canSeeContact && contains(p.getEmail(), kw))
                 || contains(p.getHeadline(), kw)
                 || contains(p.getProgram(), kw)
                 || contains(p.getCourseName(), kw);
@@ -151,7 +168,7 @@ public class CandidateDirectoryController {
         List<Map<String, Object>> skills = new ArrayList<>(scoreItems.size());
 
         for (SkillScoreSummaryItem item : scoreItems) {
-            Short effectiveScore = item.verifiedScore() != null ? item.verifiedScore() : item.selfScore();
+            Short effectiveScore = item.verifiedScore();
             int numericScore = effectiveScore != null ? effectiveScore.intValue() : 0;
             Map<String, Object> skillItem = new LinkedHashMap<>();
             skillItem.put("name", item.name());

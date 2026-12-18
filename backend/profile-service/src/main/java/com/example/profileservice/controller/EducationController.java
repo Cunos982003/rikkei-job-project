@@ -3,6 +3,7 @@ package com.example.profileservice.controller;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.dto.EducationDto;
 import com.example.profileservice.service.EducationService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,7 +22,7 @@ public class EducationController {
     @PostMapping
     public ResponseEntity<ApiResponse<EducationDto>> createEducation(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
-            @RequestBody EducationDto dto) {
+            @Valid @RequestBody EducationDto dto) {
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
