@@ -71,6 +71,7 @@ export interface ProposalResponse {
   targetHrId?: string | null;
   targetHrEmail?: string | null;
   targetHrName?: string | null;
+  hrModified?: boolean;
   createdAt: string;
   updatedAt: string;
   candidates: ProposalCandidateDto[];

@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Save,
@@ -126,6 +126,7 @@ function getDefaultDeadline(): string {
 export function HrJobFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const isEditing = Boolean(id);
   const proposalIdParam = !isEditing ? searchParams.get("proposalId") || "" : "";
@@ -202,6 +203,7 @@ export function HrJobFormPage() {
   });
   const jobType = useWatch({ control, name: "type" });
   const watchedPreferredBatch = useWatch({ control, name: "preferredBatch" });
+  const watchedAllFormValues = useWatch({ control });
   const activeBatchId = (visibility === "PRIVATE" ? selectedBatchId : watchedPreferredBatch || selectedBatchId || "").trim();
 
   // Helper đồng bộ danh sách ứng viên & tự động cập nhật Số lượng tuyển trên JD Nội bộ
@@ -371,14 +373,17 @@ export function HrJobFormPage() {
     queryKey: ["internal-proposal-detail", job?.proposalId],
     queryFn: async () => (await internalProposalsApi.getProposalDetail(job!.proposalId!)).data ?? null,
     enabled: Boolean(
-      isEditing && job?.visibility === "PRIVATE" && job?.status === "DRAFT" && job?.proposalId
+      isEditing &&
+        job?.visibility === "PRIVATE" &&
+        (job?.status === "DRAFT" || job?.status === "REJECTED") &&
+        job?.proposalId
     ),
   });
 
-  const isStaffProposedDraft = Boolean(
+  const isStaffProposedEditable = Boolean(
     isEditing &&
       job?.visibility === "PRIVATE" &&
-      job?.status === "DRAFT" &&
+      (job?.status === "DRAFT" || job?.status === "REJECTED") &&
       editingProposalDetail?.createdByRole === "STAFF"
   );
 
@@ -413,6 +418,66 @@ export function HrJobFormPage() {
       });
     },
     [jobDataUpdatedAt, defaultJobSkills]
+  );
+
+  // Phát hiện chính xác HR có chỉnh sửa bất kỳ nội dung nào so với bản đề xuất gốc từ Staff hay không
+  const hasLocalChangesFromJob = useMemo(() => {
+    if (!isStaffProposedEditable || !job) return false;
+    const normStr = (v?: string | null) => (v ?? "").trim();
+    const normNum = (v?: number | null) =>
+      v == null || Number.isNaN(Number(v)) || Number(v) <= 0 ? null : Number(v);
+
+    const f = watchedAllFormValues;
+    if (normStr(f.title) !== normStr(job.title)) return true;
+    if (normStr(f.position) !== normStr(job.position)) return true;
+    if ((f.level ?? job.level) !== job.level) return true;
+    if ((f.type ?? job.type) !== job.type) return true;
+    if (Number(f.quantity ?? job.quantity) !== Number(job.quantity)) return true;
+    if (normStr(f.city) !== normStr(job.city)) return true;
+    if (normStr(f.address) !== normStr(job.address)) return true;
+    if ((f.workMode ?? job.workMode) !== job.workMode) return true;
+    if (normNum(f.salaryMin) !== normNum(job.salaryMin)) return true;
+    if (normNum(f.salaryMax) !== normNum(job.salaryMax)) return true;
+    if (normStr(f.deadline) !== normStr(job.deadline)) return true;
+    if (normStr(f.description) !== normStr(job.description)) return true;
+    if (normStr(f.requirements) !== normStr(job.requirements)) return true;
+    if (normStr(f.benefits) !== normStr(job.benefits)) return true;
+    if (visibility !== (job.visibility === "PRIVATE" ? "PRIVATE" : "PUBLIC")) return true;
+    if (normStr(assignedMentorId) !== normStr(job.assignedMentorId)) return true;
+    if (normStr(selectedBatchId) !== normStr(job.iocBatchId || job.preferredBatch)) return true;
+    if (normStr(selectedTemplateId) !== normStr(job.evaluationTemplateId)) return true;
+
+    const origCandidates = [...(job.enrolledCandidates || []).map((c) => c.userId)].sort().join(",");
+    const currCandidates = [...enrolledCandidates.map((c) => c.userId)].sort().join(",");
+    if (origCandidates !== currCandidates) return true;
+
+    const sig = (list: SelectedSkillItem[]) =>
+      list
+        .map((s) => `${String(s.skillId)}|${Boolean(s.required)}|${Number(s.minScore ?? 0)}`)
+        .sort()
+        .join(";");
+    if (sig(selectedSkills) !== sig(defaultJobSkills)) return true;
+
+    return false;
+  }, [
+    isStaffProposedEditable,
+    job,
+    watchedAllFormValues,
+    visibility,
+    assignedMentorId,
+    selectedBatchId,
+    selectedTemplateId,
+    enrolledCandidates,
+    selectedSkills,
+    defaultJobSkills,
+  ]);
+
+  const requiresStaffReapproval = Boolean(
+    isStaffProposedEditable &&
+      (job?.status === "REJECTED" || editingProposalDetail?.hrModified || hasLocalChangesFromJob)
+  );
+  const canDirectActivateStaffDraft = Boolean(
+    isStaffProposedEditable && job?.status === "DRAFT" && !requiresStaffReapproval
   );
 
   // Điền dữ liệu vào form khi đã tải xong (không ghi đè khi người dùng đang sửa)
@@ -717,6 +782,8 @@ export function HrJobFormPage() {
       if (!isEditing && savedId) {
         navigate(`/hr/jobs/${savedId}/edit`);
       } else {
+        queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", job?.proposalId] });
+        queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
         refetch();
       }
     } catch (err: unknown) {
@@ -748,19 +815,36 @@ export function HrJobFormPage() {
 
     try {
       setIsSaving(true);
+      if (canDirectActivateStaffDraft && job?.proposalId) {
+        await internalProposalsApi.acceptStaffProposal(job.proposalId);
+        queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+        queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
+        queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", job.proposalId] });
+        toast.success(
+          "Đã chấp nhận & kích hoạt JD Nội bộ thành công! Hệ thống đã đồng bộ ghi danh học viên vào đợt IOC."
+        );
+        navigate("/hr/internal-proposals");
+        return;
+      }
+
       const values = getValues();
       const savedId = await saveJobData(values);
 
       if (savedId) {
         await hrJobsApi.submitJob(savedId);
+        queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+        queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
+        if (job?.proposalId) {
+          queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", job.proposalId] });
+        }
         toast.success(
-          isStaffProposedDraft
-            ? "Đã chấp nhận & kích hoạt JD Nội bộ thành công! Hệ thống đã đồng bộ ghi danh học viên vào đợt IOC."
+          requiresStaffReapproval
+            ? "Đã lưu chỉnh sửa và gửi lại JD Nội bộ tới Cán bộ vận hành (Staff) chờ phê duyệt!"
             : visibility === "PRIVATE"
               ? "Đã gửi JD Nội bộ tới Cán bộ vận hành (Staff) chờ phê duyệt. Sau khi Staff duyệt, hệ thống sẽ tự động ghi danh ứng viên vào đợt IOC!"
               : "Đã gửi duyệt tin tuyển dụng thành công"
         );
-        navigate(isStaffProposedDraft ? "/hr/internal-proposals" : "/hr/jobs");
+        navigate(isStaffProposedEditable ? "/hr/internal-proposals" : "/hr/jobs");
       }
     } catch (err: unknown) {
       const errorWithResponse = err as { response?: { data?: { detail?: string; message?: string } } };
@@ -824,16 +908,33 @@ export function HrJobFormPage() {
       </div>
 
       {/* Banners thông báo trạng thái */}
-      {isStaffProposedDraft && (
+      {canDirectActivateStaffDraft && (
         <div className="p-4 rounded-xl border border-sky-200 bg-sky-50 flex items-start gap-3 text-sky-900">
           <ShieldCheck className="h-5 w-5 shrink-0 mt-0.5 text-sky-600" />
           <div className="text-sm">
             <p className="font-bold">
-              Đề xuất JD Nội bộ từ Cán bộ vận hành ({editingProposalDetail?.createdByName || "Staff"})
+              Đề xuất JD Nội bộ từ Cán bộ vận hành ({editingProposalDetail?.createdByName || "Staff"}) — Chưa có chỉnh sửa
             </p>
             <p className="mt-1 text-xs text-sky-800 leading-relaxed">
-              Bạn có thể xem lại, bổ sung thông tin (mức lương, phúc lợi, mô tả công việc, tiêu chí kỹ năng...) rồi nhấn{" "}
-              <strong>Chấp nhận &amp; Kích hoạt JD Nội bộ</strong>. JD sẽ được kích hoạt ngay và đồng bộ học viên vào đợt IOC mà không cần chờ Staff duyệt lại.
+              Nếu bạn đồng ý giữ nguyên nội dung, hãy nhấn{" "}
+              <strong>Chấp nhận &amp; Kích hoạt JD Nội bộ</strong> để kích hoạt ngay và đồng bộ học viên vào đợt IOC.
+              Nếu bạn <strong>chỉnh sửa</strong> bất kỳ thông tin nào (lương, phúc lợi, mô tả, ứng viên, kỹ năng...), hệ thống sẽ tự động chuyển sang bước{" "}
+              <strong>Gửi lại Staff phê duyệt</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {requiresStaffReapproval && job?.status === "DRAFT" && (
+        <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 flex items-start gap-3 text-amber-900">
+          <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5 text-amber-600" />
+          <div className="text-sm">
+            <p className="font-bold">
+              Bạn đã chỉnh sửa JD đề xuất từ Staff — Cần gửi lại Cán bộ vận hành phê duyệt
+            </p>
+            <p className="mt-1 text-xs text-amber-800 leading-relaxed">
+              Do nội dung JD đã có thay đổi so với bản đề xuất gốc từ Staff, khi nhấn{" "}
+              <strong>Gửi lại Staff phê duyệt JD</strong>, tin sẽ chuyển sang trạng thái Chờ duyệt để Cán bộ vận hành kiểm tra và kích hoạt đợt thực tập IOC.
             </p>
           </div>
         </div>
@@ -1696,11 +1797,13 @@ export function HrJobFormPage() {
                     isLoading={isSaving}
                     leftIcon={<Send className="h-4 w-4" />}
                   >
-                    {isStaffProposedDraft
+                    {canDirectActivateStaffDraft
                       ? "Chấp nhận & Kích hoạt JD Nội bộ"
-                      : visibility === "PRIVATE"
-                        ? "Gửi Staff phê duyệt JD Nội bộ"
-                        : "Gửi duyệt"}
+                      : requiresStaffReapproval
+                        ? "Gửi lại Staff phê duyệt JD"
+                        : visibility === "PRIVATE"
+                          ? "Gửi Staff phê duyệt JD Nội bộ"
+                          : "Gửi duyệt"}
                   </Button>
                 )}
               </div>
@@ -1728,11 +1831,13 @@ export function HrJobFormPage() {
               isLoading={isSaving}
               leftIcon={<Send className="h-4 w-4" />}
             >
-              {isStaffProposedDraft
+              {canDirectActivateStaffDraft
                 ? "Chấp nhận & Kích hoạt JD Nội bộ"
-                : visibility === "PRIVATE"
-                  ? "Gửi Staff phê duyệt JD Nội bộ"
-                  : "Gửi duyệt"}
+                : requiresStaffReapproval
+                  ? "Gửi lại Staff phê duyệt JD"
+                  : visibility === "PRIVATE"
+                    ? "Gửi Staff phê duyệt JD Nội bộ"
+                    : "Gửi duyệt"}
             </Button>
           )}
         </div>
