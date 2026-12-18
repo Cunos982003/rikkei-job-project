@@ -17,6 +17,7 @@ import com.example.assessmentservice.security.JwtTokenProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -68,6 +69,14 @@ public class MentorEvaluationService {
 
     @Autowired(required = false)
     private SkillRepository skillRepository;
+
+    @Autowired(required = false)
+    @Lazy
+    private MentorJdEvaluationService mentorJdEvaluationService;
+
+    public void setMentorJdEvaluationService(MentorJdEvaluationService mentorJdEvaluationService) {
+        this.mentorJdEvaluationService = mentorJdEvaluationService;
+    }
 
     public void setJdSkillScoreRepository(EvaluationJdSkillScoreRepository jdSkillScoreRepository) {
         this.jdSkillScoreRepository = jdSkillScoreRepository;
@@ -147,6 +156,15 @@ public class MentorEvaluationService {
 
     @Transactional
     public EvaluationDetailResponse createEvaluation(UUID mentorId, CreateEvaluationRequest request) {
+        return createEvaluation(mentorId, null, null, request);
+    }
+
+    @Transactional
+    public EvaluationDetailResponse createEvaluation(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            CreateEvaluationRequest request) {
         if (mentorId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
@@ -154,7 +172,7 @@ public class MentorEvaluationService {
         String mode = normalizeEvaluationMode(request.evaluationMode(), request.jobId());
 
         if (Evaluation.MODE_JD_SKILL.equals(mode)) {
-            return createJdSkillEvaluation(mentorId, request, context);
+            return createJdSkillEvaluation(mentorId, mentorEmailHint, requesterRole, request, context);
         }
 
         if (request.templateId() == null) {
@@ -218,13 +236,23 @@ public class MentorEvaluationService {
         return toDetailResponse(evaluation, resolveMentorNames(List.of(mentorId)));
     }
 
-    private EvaluationDetailResponse createJdSkillEvaluation(UUID mentorId, CreateEvaluationRequest request, String context) {
+    private EvaluationDetailResponse createJdSkillEvaluation(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            CreateEvaluationRequest request,
+            String context) {
         if (request.jobId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn JD tham gia của ứng viên để đánh giá");
         }
         JobInternalClient.JobSkillsDetailRow jobDetail = jobInternalClient != null
                 ? jobInternalClient.getJobSkillsDetail(request.jobId()).orElse(null)
                 : null;
+
+        if (mentorJdEvaluationService != null) {
+            mentorJdEvaluationService.enforceMentorCanEvaluateCandidateJob(
+                    mentorId, mentorEmailHint, requesterRole, request.userId(), request.jobId(), jobDetail);
+        }
 
         String resolvedBatchId = StringUtils.hasText(request.batchId())
                 ? request.batchId().trim()

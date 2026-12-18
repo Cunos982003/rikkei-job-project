@@ -9,6 +9,7 @@ import com.example.ai_career_service.dto.chat.SendMessageRequest;
 import com.example.ai_career_service.dto.chat.SendMessageResponse;
 import com.example.ai_career_service.service.AiUsageService;
 import com.example.ai_career_service.service.ConversationService;
+import com.example.ai_career_service.utils.AuthenticatedCandidate;
 import jakarta.validation.Valid;
 import java.security.Principal;
 import java.util.List;
@@ -26,11 +27,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
-@RequestMapping("/me/conversations")
+@RequestMapping({"/me/conversations", "/api/v1/me/conversations"})
 @RequiredArgsConstructor
 @Validated
 public class ConversationController {
@@ -121,25 +121,6 @@ public class ConversationController {
     }
 
     private UUID resolveCandidateId(Principal principal, String headerUserId, String headerRole) {
-        if (headerRole != null && !headerRole.isBlank()) {
-            String normalizedRole = headerRole.trim().toUpperCase(java.util.Locale.ROOT);
-            if (normalizedRole.startsWith("ROLE_")) {
-                normalizedRole = normalizedRole.substring(5);
-            }
-            if (!"CANDIDATE".equals(normalizedRole)) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chức năng này chỉ dành cho ứng viên (CANDIDATE)");
-            }
-        }
-        String rawId = (principal != null && principal.getName() != null && !principal.getName().isBlank())
-                ? principal.getName()
-                : headerUserId;
-        if (rawId == null || rawId.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Yêu cầu đăng nhập tài khoản ứng viên");
-        }
-        try {
-            return UUID.fromString(rawId.trim());
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Định dạng ID người dùng không hợp lệ");
-        }
+        return AuthenticatedCandidate.requireUserId(principal, headerUserId, headerRole);
     }
 }

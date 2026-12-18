@@ -2,29 +2,32 @@ package com.example.assessmentservice.controller;
 
 import com.example.assessmentservice.common.ApiResponse;
 import com.example.assessmentservice.entity.Skill;
+import com.example.assessmentservice.entity.SkillEvidence;
 import com.example.assessmentservice.entity.SkillMapping;
+import com.example.assessmentservice.repository.EvaluationRepository;
+import com.example.assessmentservice.repository.SkillEvidenceRepository;
 import com.example.assessmentservice.repository.SkillMappingRepository;
 import com.example.assessmentservice.repository.SkillRepository;
+import com.example.assessmentservice.service.AdminChangeLogService;
 import com.example.assessmentservice.service.SkillRecomputeService;
 import com.example.assessmentservice.skill.application.dto.ExternalRecordDto;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,6 +42,15 @@ public class InternalEvidenceController {
     private final SkillRepository skillRepo;
     private final SkillMappingRepository mappingRepo;
 
+    @Autowired(required = false)
+    private SkillEvidenceRepository skillEvidenceRepository;
+
+    @Autowired(required = false)
+    private EvaluationRepository evaluationRepository;
+
+    @Autowired(required = false)
+    private AdminChangeLogService changeLogService;
+
     @Value("${app.internal.service-token:}")
     private String internalServiceToken;
 
@@ -51,12 +63,109 @@ public class InternalEvidenceController {
         private Short score;
     }
 
+    public record InternalEvidenceInfo(UUID evidenceId, UUID userId, String source, UUID mentorId) {}
+
+    public record MentorResolveEvidenceRequest(
+            UUID mentorId,
+            String reason,
+            Short score,
+            String title,
+            Boolean verified
+    ) {}
+
+    @GetMapping("/evidences/{evidenceId}")
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<InternalEvidenceInfo>> getEvidenceInfo(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @PathVariable UUID evidenceId) {
+        if (!isAuthorizedInternalCall(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        if (skillEvidenceRepository == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy bằng chứng kỹ năng"));
+        }
+        SkillEvidence evidence = skillEvidenceRepository.findById(evidenceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy bằng chứng kỹ năng"));
+        UUID mentorId = resolveMentorIdForEvidence(evidence);
+        return ResponseEntity.ok(ApiResponse.success(
+                "OK",
+                new InternalEvidenceInfo(evidence.getId(), evidence.getUserId(), evidence.getSource(), mentorId)
+        ));
+    }
+
+    @PutMapping("/evidences/{evidenceId}/mentor-resolve")
+    @Transactional
+    public ResponseEntity<ApiResponse<Map<String, Object>>> mentorResolveEvidence(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @PathVariable UUID evidenceId,
+            @RequestBody MentorResolveEvidenceRequest request) {
+        if (!isAuthorizedInternalCall(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        if (request == null || request.mentorId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu mentorId");
+        }
+        if (skillEvidenceRepository == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy bằng chứng");
+        }
+        SkillEvidence evidence = skillEvidenceRepository.findByIdWithSkill(evidenceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy bằng chứng"));
+
+        if (!"MENTOR".equalsIgnoreCase(evidence.getSource())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Mentor chỉ được cập nhật bằng chứng có nguồn MENTOR");
+        }
+        UUID assignedMentorId = resolveMentorIdForEvidence(evidence);
+        if (assignedMentorId != null && !assignedMentorId.equals(request.mentorId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không phải Mentor đã chấm bằng chứng này");
+        }
+
+        StringBuilder oldValues = new StringBuilder();
+        StringBuilder newValues = new StringBuilder();
+
+        if (request.score() != null && !request.score().equals(evidence.getScore())) {
+            if (request.score() < 0 || request.score() > 100) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Điểm phải nằm trong khoảng 0-100");
+            }
+            appendChange(oldValues, newValues, "score", evidence.getScore(), request.score());
+            evidence.setScore(request.score());
+        }
+        if (request.title() != null && !request.title().isBlank() && !request.title().trim().equals(evidence.getTitle())) {
+            appendChange(oldValues, newValues, "title", evidence.getTitle(), request.title().trim());
+            evidence.setTitle(request.title().trim());
+        }
+        if (request.verified() != null && !request.verified().equals(evidence.isVerified())) {
+            appendChange(oldValues, newValues, "verified", evidence.isVerified(), request.verified());
+            evidence.setVerified(request.verified());
+        }
+
+        if (oldValues.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.success("Không có thay đổi nào", Map.of("evidenceId", evidenceId.toString())));
+        }
+
+        SkillEvidence saved = skillEvidenceRepository.save(evidence);
+        if (changeLogService != null) {
+            String reason = request.reason() != null && request.reason().trim().length() >= 5
+                    ? request.reason().trim()
+                    : "Mentor cập nhật từ xử lý báo sai bằng chứng";
+            changeLogService.logChangeWithReason("EVIDENCE", evidenceId, "mentor_resolve",
+                    oldValues.toString(), newValues.toString(), reason, request.mentorId());
+        }
+        if (request.score() != null || request.verified() != null) {
+            recomputeService.recomputeSkills(saved.getUserId(), List.of());
+        }
+
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật bằng chứng bởi Mentor thành công",
+                Map.of("evidenceId", saved.getId().toString(), "userId", saved.getUserId().toString())));
+    }
+
     @PostMapping("/lms-evidence")
     public ResponseEntity<ApiResponse<Map<String, Object>>> addLmsEvidence(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole,
             @RequestBody LmsEvidenceRequest request) {
-        if (!isAuthorizedInternalCall(serviceToken, userRole)) {
+        if (!isAuthorizedInternalCall(serviceToken)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
         }
@@ -103,7 +212,33 @@ public class InternalEvidenceController {
         return ResponseEntity.ok(ApiResponse.success("Đã cập nhật bằng chứng LMS và tính toán lại điểm kỹ năng", data));
     }
 
-    private boolean isAuthorizedInternalCall(String providedToken, String userRole) {
+    private UUID resolveMentorIdForEvidence(SkillEvidence evidence) {
+        if ("MENTOR".equalsIgnoreCase(evidence.getSource())
+                && evidence.getSourceRef() != null
+                && !evidence.getSourceRef().isBlank()
+                && evaluationRepository != null) {
+            try {
+                UUID evaluationId = UUID.fromString(evidence.getSourceRef().trim());
+                return evaluationRepository.findById(evaluationId)
+                        .map(e -> e.getMentorId())
+                        .orElse(null);
+            } catch (IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private void appendChange(StringBuilder oldSb, StringBuilder newSb, String field, Object oldVal, Object newVal) {
+        if (!oldSb.isEmpty()) {
+            oldSb.append("; ");
+            newSb.append("; ");
+        }
+        oldSb.append(field).append("=").append(oldVal);
+        newSb.append(field).append("=").append(newVal);
+    }
+
+    private boolean isAuthorizedInternalCall(String providedToken) {
         if (internalServiceToken != null && !internalServiceToken.isBlank()
                 && providedToken != null && !providedToken.isBlank()
                 && MessageDigest.isEqual(
@@ -111,10 +246,8 @@ public class InternalEvidenceController {
                         internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
             return true;
         }
-        if (userRole != null && !userRole.isBlank()) {
-            String normalized = userRole.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "");
-            return "ADMIN".equals(normalized) || "STAFF".equals(normalized);
-        }
-        return internalServiceToken == null || internalServiceToken.isBlank();
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_INTERNAL_SERVICE".equals(a.getAuthority()));
     }
 }

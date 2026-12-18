@@ -167,6 +167,19 @@ public class AssessmentServiceClient {
         }
     }
 
+    public void eraseUserAssessmentData(UUID userId) {
+        if (userId == null) {
+            return;
+        }
+        try {
+            withInternalToken(
+                    restClient.delete().uri("/api/v1/profiles/internal/{userId}/erasure", userId)
+            ).retrieve().toBodilessEntity();
+        } catch (Exception ex) {
+            log.warn("Failed to erase assessment-service data for user {}: {}", userId, ex.getMessage());
+        }
+    }
+
     private RestClient.RequestHeadersSpec<?> withInternalToken(RestClient.RequestHeadersSpec<?> spec) {
         RestClient.RequestHeadersSpec<?> updated = spec.accept(MediaType.APPLICATION_JSON);
         if (StringUtils.hasText(internalServiceToken)) {

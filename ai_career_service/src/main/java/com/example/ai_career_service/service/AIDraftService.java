@@ -13,6 +13,7 @@ import com.example.ai_career_service.mapper.AIDraftMapper;
 import com.example.ai_career_service.model.AIDraft;
 import com.example.ai_career_service.provider.AIProvider;
 import com.example.ai_career_service.repository.AIDraftRepository;
+import com.example.ai_career_service.utils.AiPiiMasker;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -117,7 +118,7 @@ public class AIDraftService {
         draft.setSection(request.section());
         draft.setProjectId(request.projectId());
         draft.setTargetJobId(request.jobId());
-        draft.setInputSnapshot(inputSnapshot.deepCopy());
+        draft.setInputSnapshot(AiPiiMasker.maskJson(inputSnapshot, objectMapper));
         draft.setOutput(generated.content());
         draft.setWarnings(objectMapper.valueToTree(generated.warnings()));
         draft.setStatus(AIDraftStatus.DRAFT);
@@ -188,7 +189,7 @@ public class AIDraftService {
         try {
             String rawOutput = aiGatewayService != null
                     ? aiGatewayService.execute(userId, AiFeature.CV, CV_DRAFT_SYSTEM_PROMPT, prompt, null, true).content()
-                    : aiProvider.generateDraft(prompt);
+                    : aiProvider.generateDraft(AiPiiMasker.mask(prompt));
             String raw = stripMarkdownCodeFences(rawOutput);
             response = objectMapper.readTree(raw);
         } catch (AiDisabledException | QuotaExceededException | PromptInjectionException exception) {

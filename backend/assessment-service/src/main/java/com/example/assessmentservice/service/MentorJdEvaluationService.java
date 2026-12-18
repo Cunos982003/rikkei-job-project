@@ -145,8 +145,15 @@ public class MentorJdEvaluationService {
             int submittedCount = (int) userEvals.stream()
                     .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()))
                     .count();
+            int submittedDistinctJobs = (int) userEvals.stream()
+                    .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()) && e.getJobId() != null)
+                    .map(Evaluation::getJobId)
+                    .distinct()
+                    .count();
             int jdCount = acc.jobIds.size();
-            int pendingCount = Math.max(0, Math.max(jdCount, acc.batchIds.size()) - submittedCount);
+            int pendingCount = jdCount > 0
+                    ? Math.max(0, jdCount - submittedDistinctJobs)
+                    : Math.max(0, acc.batchIds.size() - submittedCount);
 
             result.add(new AssignedCandidateItemDto(
                     acc.userId,
@@ -302,6 +309,8 @@ public class MentorJdEvaluationService {
         JobSkillsDetailRow jobDetail = jobInternalClient.getJobSkillsDetail(jobId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
 
+        enforceCandidateJobAccess(mentorId, mentorEmail, requesterRole, candidateUserId, jobId, jobDetail);
+
         CandidateSummary profile = profileServiceClient.getCandidateSummary(candidateUserId).orElse(null);
         CandidateBasicDto candidateDto = new CandidateBasicDto(
                 candidateUserId,
@@ -414,14 +423,109 @@ public class MentorJdEvaluationService {
         );
     }
 
-    private void enforceMentorAssignmentAccess(UUID mentorId, String mentorEmail, String requesterRole, UUID candidateUserId) {
+    public void enforceMentorAssignmentAccess(UUID mentorId, String mentorEmailHint, String requesterRole, UUID candidateUserId) {
         String normRole = requesterRole != null ? requesterRole.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "") : "";
         if ("STAFF".equals(normRole) || "ADMIN".equals(normRole)) {
             return;
         }
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
         Map<UUID, AssignedCandidateAccumulator> assigned = collectAssignedCandidates(mentorId, mentorEmail);
         if (!assigned.containsKey(candidateUserId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không được phân công đánh giá ứng viên này");
+        }
+    }
+
+    public void enforceMentorCanEvaluateCandidateJob(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            UUID candidateUserId,
+            UUID jobId,
+            JobSkillsDetailRow preloadedJobDetail) {
+        if (mentorId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        if (candidateUserId == null || jobId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu thông tin ứng viên hoặc JD cần đánh giá");
+        }
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
+        enforceMentorAssignmentAccess(mentorId, mentorEmail, requesterRole, candidateUserId);
+
+        JobSkillsDetailRow jobDetail = preloadedJobDetail != null
+                ? preloadedJobDetail
+                : jobInternalClient.getJobSkillsDetail(jobId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+
+        enforceCandidateJobAccess(mentorId, mentorEmail, requesterRole, candidateUserId, jobId, jobDetail);
+    }
+
+    private void enforceCandidateJobAccess(
+            UUID mentorId,
+            String mentorEmail,
+            String requesterRole,
+            UUID candidateUserId,
+            UUID jobId,
+            JobSkillsDetailRow jobDetail) {
+        String normRole = requesterRole != null ? requesterRole.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "") : "";
+        if ("STAFF".equals(normRole) || "ADMIN".equals(normRole)) {
+            return;
+        }
+
+        boolean candidateBelongsToJob = jobDetail.enrolledCandidateIds() != null
+                && jobDetail.enrolledCandidateIds().contains(candidateUserId);
+
+        Set<UUID> extraJobIds = new LinkedHashSet<>();
+        if (!candidateBelongsToJob) {
+            List<CandidateInternshipDetailRow> internships = profileServiceClient.getCandidateInternships(candidateUserId);
+            for (CandidateInternshipDetailRow row : internships) {
+                if (jobId.equals(row.jobId())) {
+                    candidateBelongsToJob = true;
+                    break;
+                }
+                if (row.jobId() != null) {
+                    extraJobIds.add(row.jobId());
+                }
+                if (StringUtils.hasText(jobDetail.iocBatchId())
+                        && StringUtils.hasText(row.batchId())
+                        && jobDetail.iocBatchId().trim().equalsIgnoreCase(row.batchId().trim())) {
+                    candidateBelongsToJob = true;
+                    break;
+                }
+            }
+        }
+
+        if (!candidateBelongsToJob) {
+            List<CandidatePlacementSummary> placements = recruitmentInternalClient.getCandidatePlacements(candidateUserId);
+            for (CandidatePlacementSummary placement : placements) {
+                if (jobId.equals(placement.jobId())) {
+                    candidateBelongsToJob = true;
+                    break;
+                }
+                if (placement.jobId() != null) {
+                    extraJobIds.add(placement.jobId());
+                }
+            }
+        }
+
+        if (!candidateBelongsToJob) {
+            List<CandidateJobSummaryRow> candidateJds = jobInternalClient.getCandidateJds(candidateUserId, extraJobIds);
+            candidateBelongsToJob = candidateJds.stream().anyMatch(j -> jobId.equals(j.jobId()));
+        }
+
+        if (!candidateBelongsToJob) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Ứng viên không thuộc tin tuyển dụng này hoặc bạn không có quyền đánh giá JD này");
+        }
+
+        if ("PRIVATE".equalsIgnoreCase(jobDetail.visibility())) {
+            boolean isAssignedMentorForJd = mentorId.equals(jobDetail.assignedMentorId())
+                    || (StringUtils.hasText(mentorEmail)
+                    && StringUtils.hasText(jobDetail.assignedMentorEmail())
+                    && mentorEmail.equalsIgnoreCase(jobDetail.assignedMentorEmail().trim()));
+            boolean enrolledInPrivateJd = jobDetail.enrolledCandidateIds() != null
+                    && jobDetail.enrolledCandidateIds().contains(candidateUserId);
+            if (!isAssignedMentorForJd && !enrolledInPrivateJd) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập Private JD này");
+            }
         }
     }
 

@@ -77,7 +77,11 @@ class AiPiiMaskerTest {
                 // 15. Group 2: Financial numbers masked ONLY with context keywords
                 Arguments.of(
                         "STK: 19034567890123, Số thẻ: 4111 2222 3333 4444, lương mong muốn 25000000",
-                        "STK: [BANK_ACCOUNT], Số thẻ: [CARD_NUMBER], lương mong muốn 25000000")
+                        "STK: [BANK_ACCOUNT], Số thẻ: [CARD_NUMBER], lương mong muốn 25000000"),
+                // 16. Student / learner IDs
+                Arguments.of(
+                        "Học viên std-001 (HV202601, SV9988, lmsUserId: lms-u-42, Mã sinh viên: B21DCCN001)",
+                        "Học viên [STUDENT_ID] ([STUDENT_ID], [STUDENT_ID], lmsUserId: [STUDENT_ID], Mã sinh viên: [STUDENT_ID])")
         );
     }
 

@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -22,10 +23,15 @@ import com.example.ai_career_service.service.AdminAiService;
 import com.example.ai_career_service.service.AiConfigService;
 import com.example.ai_career_service.service.AiUsageService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.Date;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -47,6 +53,7 @@ import org.springframework.web.context.WebApplicationContext;
 @ActiveProfiles("test")
 class AdminAiControllerTests {
 
+    private static final String TEST_JWT_SECRET = "test-only-ai-career-jwt-signing-key-32-bytes-minimum";
     private static final UUID ADMIN_ID = UUID.fromString("00000000-0000-0000-0000-000000000901");
     private static final UUID CANDIDATE_ID = UUID.fromString("00000000-0000-0000-0000-000000000902");
 
@@ -80,9 +87,33 @@ class AdminAiControllerTests {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockMvc mockMvc;
 
+    private String jwt(UUID userId, String role) {
+        return Jwts.builder()
+                .subject(userId.toString())
+                .claim("userId", userId.toString())
+                .claim("role", "ROLE_" + role)
+                .claim("roles", List.of("ROLE_" + role))
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor(TEST_JWT_SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+    }
+
+    private String forgedJwt(UUID userId, String role) {
+        return Jwts.builder()
+                .subject(userId.toString())
+                .claim("role", "ROLE_" + role)
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor("attacker-controlled-secret-key-at-least-32-bytes".getBytes(StandardCharsets.UTF_8)))
+                .compact();
+    }
+
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(springSecurity())
+                .build();
         chatMessageRepository.deleteAll();
         chatConversationRepository.deleteAll();
         aiUsageRepository.deleteAll();
@@ -98,15 +129,29 @@ class AdminAiControllerTests {
     }
 
     @Test
-    void rejectsNonAdminWithForbidden() throws Exception {
+    void rejectsSpoofedHeadersAndForgedJwtWithUnauthorized() throws Exception {
+        // Raw spoofed X-User-Role: ADMIN without JWT -> 401
         mockMvc.perform(get("/admin/ai-config")
-                        .header("X-User-Id", CANDIDATE_ID.toString())
-                        .header("X-User-Role", "CANDIDATE"))
+                        .header("X-User-Id", ADMIN_ID.toString())
+                        .header("X-User-Role", "ADMIN"))
+                .andExpect(status().isUnauthorized());
+
+        // Forged JWT with wrong signing key -> 401
+        mockMvc.perform(get("/admin/ai-config")
+                        .header("Authorization", "Bearer " + forgedJwt(ADMIN_ID, "ADMIN")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void rejectsNonAdminWithForbidden() throws Exception {
+        // Candidate JWT even with spoofed X-User-Role: ADMIN -> 403
+        mockMvc.perform(get("/admin/ai-config")
+                        .header("Authorization", "Bearer " + jwt(CANDIDATE_ID, "CANDIDATE"))
+                        .header("X-User-Role", "ADMIN"))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(put("/admin/ai-config")
-                        .header("X-User-Id", CANDIDATE_ID.toString())
-                        .header("X-User-Role", "HR")
+                        .header("Authorization", "Bearer " + jwt(CANDIDATE_ID, "HR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -121,22 +166,22 @@ class AdminAiControllerTests {
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(get("/admin/ai-logs")
-                        .header("X-User-Id", CANDIDATE_ID.toString())
-                        .header("X-User-Role", "CANDIDATE"))
+                        .header("Authorization", "Bearer " + jwt(CANDIDATE_ID, "CANDIDATE")))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(get("/admin/ai-usage/summary")
-                        .header("X-User-Id", CANDIDATE_ID.toString())
-                        .header("X-User-Role", "STAFF"))
+                        .header("Authorization", "Bearer " + jwt(CANDIDATE_ID, "STAFF")))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void acceptance_masksPii_blocksAtLimit2_andHandlesDisabledAiWithout500() throws Exception {
+        String adminAuth = "Bearer " + jwt(ADMIN_ID, "ADMIN");
+        String candidateAuth = "Bearer " + jwt(CANDIDATE_ID, "CANDIDATE");
+
         // 1. Admin sets dailyLimitPerUser = 2, enabled = true
         mockMvc.perform(put("/admin/ai-config")
-                        .header("X-User-Id", ADMIN_ID.toString())
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", adminAuth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -154,8 +199,7 @@ class AdminAiControllerTests {
 
         // 2. Create conversation & send prompt containing "a@b.com, 0912345678"
         MvcResult convRes = mockMvc.perform(post("/me/conversations")
-                        .header("X-User-Id", CANDIDATE_ID.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", candidateAuth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "mode": "CAREER", "title": "Acceptance Test" }
@@ -166,8 +210,7 @@ class AdminAiControllerTests {
                 .path("data").path("id").asText();
 
         mockMvc.perform(post("/me/conversations/" + convId + "/messages")
-                        .header("X-User-Id", CANDIDATE_ID.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", candidateAuth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "content": "Liên hệ a@b.com, 0912345678 giúp mình" }
@@ -177,8 +220,7 @@ class AdminAiControllerTests {
 
         // Verify ai_logs only has [EMAIL], [PHONE]
         mockMvc.perform(get("/admin/ai-logs")
-                        .header("X-User-Id", ADMIN_ID.toString())
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", adminAuth)
                         .param("userId", CANDIDATE_ID.toString())
                         .param("status", "OK"))
                 .andExpect(status().isOk())
@@ -189,8 +231,7 @@ class AdminAiControllerTests {
 
         // 3. Second call succeeds; third call is blocked with 429 and logged as BLOCKED
         mockMvc.perform(post("/me/conversations/" + convId + "/messages")
-                        .header("X-User-Id", CANDIDATE_ID.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", candidateAuth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "content": "Câu hỏi thứ 2" }
@@ -199,8 +240,7 @@ class AdminAiControllerTests {
                 .andExpect(jsonPath("$.data.quota.used", is(2)));
 
         mockMvc.perform(post("/me/conversations/" + convId + "/messages")
-                        .header("X-User-Id", CANDIDATE_ID.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", candidateAuth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "content": "Câu hỏi thứ 3 bị chặn" }
@@ -208,8 +248,7 @@ class AdminAiControllerTests {
                 .andExpect(status().isTooManyRequests());
 
         mockMvc.perform(get("/admin/ai-logs")
-                        .header("X-User-Id", ADMIN_ID.toString())
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", adminAuth)
                         .param("userId", CANDIDATE_ID.toString())
                         .param("status", "BLOCKED"))
                 .andExpect(status().isOk())
@@ -218,8 +257,7 @@ class AdminAiControllerTests {
 
         // 4. Admin disables AI -> features respond "AI đang tạm tắt", never 500
         mockMvc.perform(put("/admin/ai-config")
-                        .header("X-User-Id", ADMIN_ID.toString())
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", adminAuth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -235,8 +273,7 @@ class AdminAiControllerTests {
                 .andExpect(jsonPath("$.data.enabled", is(false)));
 
         mockMvc.perform(post("/me/conversations/" + convId + "/messages")
-                        .header("X-User-Id", CANDIDATE_ID.toString())
-                        .header("X-User-Role", "CANDIDATE")
+                        .header("Authorization", candidateAuth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "content": "Hỏi khi AI đang tắt" }
@@ -247,6 +284,8 @@ class AdminAiControllerTests {
 
     @Test
     void filtersLogsAndBuildsUsageSummary() throws Exception {
+        String adminAuth = "Bearer " + jwt(ADMIN_ID, "ADMIN");
+
         AiLog chatOk = new AiLog();
         chatOk.setUserId(CANDIDATE_ID);
         chatOk.setFeature(AiFeature.CHAT);
@@ -278,8 +317,7 @@ class AdminAiControllerTests {
         String today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).toString();
 
         mockMvc.perform(get("/admin/ai-logs")
-                        .header("X-User-Id", ADMIN_ID.toString())
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", adminAuth)
                         .param("feature", "CHAT")
                         .param("userId", CANDIDATE_ID.toString())
                         .param("status", "OK")
@@ -291,8 +329,7 @@ class AdminAiControllerTests {
                 .andExpect(jsonPath("$.data.totalElements", is(1)));
 
         mockMvc.perform(get("/admin/ai-usage/summary")
-                        .header("X-User-Id", ADMIN_ID.toString())
-                        .header("X-User-Role", "ADMIN")
+                        .header("Authorization", adminAuth)
                         .param("from", today)
                         .param("to", today))
                 .andExpect(status().isOk())

@@ -216,7 +216,7 @@ public class InternalAssessmentBridgeController {
             return unauthorized();
         }
         List<BigDecimal> rawScores = jdbcTemplate.queryForList(
-                "SELECT final_score FROM internships WHERE user_id = ? AND final_score IS NOT NULL",
+                "SELECT final_score FROM internships WHERE user_id = ? AND final_score IS NOT NULL AND COALESCE(status, 'ACTIVE') = 'ACTIVE'",
                 BigDecimal.class,
                 userId
         );
@@ -231,7 +231,7 @@ public class InternalAssessmentBridgeController {
                 SELECT COUNT(*)
                 FROM internship_tasks t
                 JOIN internships i ON i.id = t.internship_id
-                WHERE i.user_id = ?
+                WHERE i.user_id = ? AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
                 """,
                 Integer.class,
                 userId

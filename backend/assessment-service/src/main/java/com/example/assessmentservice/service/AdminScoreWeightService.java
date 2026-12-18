@@ -63,10 +63,10 @@ public class AdminScoreWeightService {
                 .collect(Collectors.toMap(ScoreWeight::getSource, ScoreWeight::getWeight));
 
         // Extract weights for each source
-        BigDecimal lmsWeight = requests.stream().filter(r -> "LMS".equals(r.source())).map(WeightUpdateRequest::weight).findFirst().orElse(BigDecimal.ZERO);
-        BigDecimal examWeight = requests.stream().filter(r -> "EXAM".equals(r.source())).map(WeightUpdateRequest::weight).findFirst().orElse(BigDecimal.ZERO);
-        BigDecimal internshipWeight = requests.stream().filter(r -> "INTERNSHIP".equals(r.source())).map(WeightUpdateRequest::weight).findFirst().orElse(BigDecimal.ZERO);
-        BigDecimal mentorWeight = requests.stream().filter(r -> "MENTOR".equals(r.source())).map(WeightUpdateRequest::weight).findFirst().orElse(BigDecimal.ZERO);
+        BigDecimal lmsWeight = requests.stream().filter(r -> "LMS".equalsIgnoreCase(r.source())).map(WeightUpdateRequest::weight).findFirst().orElse(BigDecimal.ZERO);
+        BigDecimal examWeight = requests.stream().filter(r -> "EXAM".equalsIgnoreCase(r.source())).map(WeightUpdateRequest::weight).findFirst().orElse(BigDecimal.ZERO);
+        BigDecimal internshipWeight = requests.stream().filter(r -> "INTERNSHIP".equalsIgnoreCase(r.source())).map(WeightUpdateRequest::weight).findFirst().orElse(BigDecimal.ZERO);
+        BigDecimal mentorWeight = requests.stream().filter(r -> "MENTOR".equalsIgnoreCase(r.source())).map(WeightUpdateRequest::weight).findFirst().orElse(BigDecimal.ZERO);
 
         // Update all weights in a single statement to avoid trigger firing on intermediate states
         scoreWeightRepository.updateAllWeights(lmsWeight, examWeight, internshipWeight, mentorWeight, adminId);

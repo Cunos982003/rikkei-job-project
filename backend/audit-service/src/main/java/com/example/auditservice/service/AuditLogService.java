@@ -66,6 +66,13 @@ public class AuditLogService {
 
     @Transactional
     public AuditLogResponse recordEvent(AuditEventRequest request) {
+        if (request.eventId() != null) {
+            Optional<AuditLog> existing = auditLogRepository.findByEventId(request.eventId());
+            if (existing.isPresent()) {
+                log.debug("Duplicate audit eventId={} ignored (idempotent)", request.eventId());
+                return toResponse(existing.get());
+            }
+        }
         Instant receivedAt = Instant.now(clock);
         Map<String, Object> detailMap = new LinkedHashMap<>();
         if (request.detail() != null) {
@@ -94,6 +101,7 @@ public class AuditLogService {
         }
 
         AuditLog entity = AuditLog.builder()
+                .eventId(request.eventId())
                 .actorType(request.actorType().trim().toUpperCase(Locale.ROOT))
                 .actorId(request.actorId())
                 .action(request.action().trim())
@@ -102,7 +110,18 @@ public class AuditLogService {
                 .detail(detailJson)
                 .build();
 
-        AuditLog saved = auditLogRepository.save(entity);
+        AuditLog saved;
+        try {
+            saved = auditLogRepository.save(entity);
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            if (request.eventId() != null) {
+                Optional<AuditLog> concurrent = auditLogRepository.findByEventId(request.eventId());
+                if (concurrent.isPresent()) {
+                    return toResponse(concurrent.get());
+                }
+            }
+            throw ex;
+        }
         Instant writtenAt = Instant.now(clock);
         Duration latency = null;
         if (auditMetricsService != null) {
@@ -236,6 +255,12 @@ public class AuditLogService {
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
+    private String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+    }
+
     private String csvCell(Object val) {
         if (val == null) return "";
         String text = val.toString().replace("\"", "\"\"");
@@ -262,7 +287,7 @@ public class AuditLogService {
                 predicates.add(cb.equal(root.get("actorId"), actorId));
             }
             if (action != null && !action.isBlank()) {
-                predicates.add(cb.like(cb.upper(root.get("action")), "%" + action.trim().toUpperCase(Locale.ROOT) + "%"));
+                predicates.add(cb.like(cb.upper(root.get("action")), "%" + escapeLike(action.trim().toUpperCase(Locale.ROOT)) + "%", '\\'));
             }
             if (targetType != null && !targetType.isBlank()) {
                 predicates.add(cb.equal(cb.upper(root.get("targetType")), targetType.trim().toUpperCase(Locale.ROOT)));
@@ -272,15 +297,15 @@ public class AuditLogService {
             }
             if (traceId != null && !traceId.isBlank()) {
                 var detailText = ((org.hibernate.query.criteria.JpaExpression<String>) root.<String>get("detail")).cast(String.class);
-                predicates.add(cb.like(detailText, "%" + traceId.trim() + "%"));
+                predicates.add(cb.like(detailText, "%" + escapeLike(traceId.trim()) + "%", '\\'));
             }
             if (keyword != null && !keyword.isBlank()) {
-                String pattern = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
+                String pattern = "%" + escapeLike(keyword.trim().toLowerCase(Locale.ROOT)) + "%";
                 var detailText = ((org.hibernate.query.criteria.JpaExpression<String>) root.<String>get("detail")).cast(String.class);
                 predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("action")), pattern),
-                        cb.like(cb.lower(root.get("targetType")), pattern),
-                        cb.like(cb.lower(detailText), pattern)
+                        cb.like(cb.lower(root.get("action")), pattern, '\\'),
+                        cb.like(cb.lower(root.get("targetType")), pattern, '\\'),
+                        cb.like(cb.lower(detailText), pattern, '\\')
                 ));
             }
             if (from != null) {

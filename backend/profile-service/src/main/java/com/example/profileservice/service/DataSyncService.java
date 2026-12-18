@@ -39,6 +39,12 @@ public class DataSyncService {
     private final AssessmentServiceClient assessmentServiceClient;
     private final ObjectMapper objectMapper;
     private InternshipSyncService internshipSyncService;
+    private org.springframework.beans.factory.ObjectProvider<DataSyncService> selfProvider;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSelfProvider(org.springframework.beans.factory.ObjectProvider<DataSyncService> selfProvider) {
+        this.selfProvider = selfProvider;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setInternshipSyncService(InternshipSyncService internshipSyncService) {
@@ -188,7 +194,12 @@ public class DataSyncService {
 
                 if (shouldSync) {
                     log.info("Background sync triggered for userId={} (last sync: {})", userId, lastSynced.orElse(null));
-                    syncUser(userId, "ON_OPEN");
+                    DataSyncService proxy = selfProvider != null ? selfProvider.getIfAvailable() : null;
+                    if (proxy != null) {
+                        proxy.syncUser(userId, "ON_OPEN");
+                    } else {
+                        syncUser(userId, "ON_OPEN");
+                    }
                 }
             } catch (Exception e) {
                 log.warn("Background on-open sync error for userId={}: {}", userId, e.getMessage());

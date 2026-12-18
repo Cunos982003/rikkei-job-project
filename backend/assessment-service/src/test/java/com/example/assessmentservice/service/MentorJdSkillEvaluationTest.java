@@ -70,6 +70,7 @@ class MentorJdSkillEvaluationTest {
                 resolver,
                 evaluationService,
                 jdbcTemplate);
+        evaluationService.setMentorJdEvaluationService(jdEvaluationService);
     }
 
     @Test
@@ -97,6 +98,65 @@ class MentorJdSkillEvaluationTest {
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
                 jdEvaluationService.getCandidateJdsForMentor(mentorId, "mentor1@rikkeijobs.test", "MENTOR", unassignedUser));
+        assertEquals(403, ex.getStatusCode().value());
+    }
+
+    @Test
+    void createJdSkillEvaluation_blocksUnassignedCandidateWith403() {
+        UUID mentorId = UUID.randomUUID();
+        UUID unassignedUser = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+
+        when(profileServiceClient.getMentorAssignedCandidates(mentorId, "mentor1@rikkeijobs.test")).thenReturn(List.of());
+        when(profileServiceClient.getMentorInternships("mentor1@rikkeijobs.test")).thenReturn(List.of());
+        when(jobInternalClient.getMentorEnrolledCandidates(mentorId, "mentor1@rikkeijobs.test")).thenReturn(List.of());
+
+        CreateEvaluationRequest req = new CreateEvaluationRequest(
+                null,
+                unassignedUser,
+                Evaluation.CONTEXT_INTERNSHIP,
+                "IOC-2026-B1",
+                null,
+                "Nhận xét",
+                null,
+                "Đợt 1",
+                false,
+                Evaluation.MODE_JD_SKILL,
+                jobId,
+                List.of()
+        );
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
+                evaluationService.createEvaluation(mentorId, "mentor1@rikkeijobs.test", "MENTOR", req));
+        assertEquals(403, ex.getStatusCode().value());
+    }
+
+    @Test
+    void getJdEvaluationContext_blocksJobNotBelongingToCandidateWith403() {
+        UUID mentorId = UUID.randomUUID();
+        UUID assignedUser = UUID.randomUUID();
+        UUID unrelatedPrivateJobId = UUID.randomUUID();
+
+        when(profileServiceClient.getMentorAssignedCandidates(mentorId, "mentor1@rikkeijobs.test"))
+                .thenReturn(List.of(new ProfileServiceClient.MentorAssignedCandidateRow(
+                        assignedUser, "An", "an@test.com", "K20", List.of("IOC-2026-B1"), List.of(), 1, 3L)));
+        when(profileServiceClient.getMentorInternships("mentor1@rikkeijobs.test")).thenReturn(List.of());
+        when(jobInternalClient.getMentorEnrolledCandidates(mentorId, "mentor1@rikkeijobs.test")).thenReturn(List.of());
+
+        JobInternalClient.JobSkillsDetailRow privateJd = new JobInternalClient.JobSkillsDetailRow(
+                unrelatedPrivateJobId, "Other Company Secret JD", "Intern", UUID.randomUUID(), "OtherCorp",
+                "PRIVATE", "APPROVED", UUID.randomUUID(), "other@rikkeijobs.test", "Other Mentor",
+                "IOC-2026-B2", "Đợt B2", List.of(UUID.randomUUID()),
+                List.of(new JobInternalClient.JobSkillItem("JAVA_CORE", "JAVA_CORE", "Java Core", true, 75))
+        );
+        when(jobInternalClient.getJobSkillsDetail(unrelatedPrivateJobId)).thenReturn(Optional.of(privateJd));
+        when(profileServiceClient.getCandidateInternships(assignedUser)).thenReturn(List.of());
+        when(recruitmentInternalClient.getCandidatePlacements(assignedUser)).thenReturn(List.of());
+        when(jobInternalClient.getCandidateJds(eq(assignedUser), any())).thenReturn(List.of());
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
+                jdEvaluationService.getJdEvaluationContext(
+                        mentorId, "mentor1@rikkeijobs.test", "MENTOR", unrelatedPrivateJobId, assignedUser, null));
         assertEquals(403, ex.getStatusCode().value());
     }
 

@@ -208,7 +208,7 @@ public class InternalAssessmentController {
                 if (skill == null) {
                     continue;
                 }
-                Short eff = ss.getVerifiedScore() != null ? ss.getVerifiedScore() : ss.getSelfScore();
+                Short eff = ss.getVerifiedScore();
                 if (eff != null) {
                     totalScore += eff.intValue();
                     scoredCount++;
@@ -309,13 +309,33 @@ public class InternalAssessmentController {
         )));
     }
 
+    @DeleteMapping("/{userId}/erasure")
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<ApiResponse<Void>> eraseUserAssessmentData(
+            @PathVariable UUID userId,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken) {
+        if (!isAuthorized(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        jdbcTemplate.update("DELETE FROM skill_evidences WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM skill_scores WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM candidate_composite_scores WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM self_assessments WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM profile_badges WHERE user_id = ?", userId);
+        return ResponseEntity.ok(ApiResponse.success("Đã xóa dữ liệu năng lực của ứng viên", null));
+    }
+
     private boolean isAuthorized(String providedToken) {
-        if (internalServiceToken == null || internalServiceToken.isBlank()) {
+        if (internalServiceToken != null && !internalServiceToken.isBlank()
+                && providedToken != null && !providedToken.isBlank()
+                && MessageDigest.isEqual(
+                        providedToken.trim().getBytes(StandardCharsets.UTF_8),
+                        internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
             return true;
         }
-        return providedToken != null && !providedToken.isBlank() && MessageDigest.isEqual(
-                providedToken.trim().getBytes(StandardCharsets.UTF_8),
-                internalServiceToken.trim().getBytes(StandardCharsets.UTF_8)
-        );
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_INTERNAL_SERVICE".equals(a.getAuthority()));
     }
 }

@@ -13,6 +13,7 @@ import com.example.ai_career_service.model.InterviewPractice;
 import com.example.ai_career_service.model.PracticeQuestion;
 import com.example.ai_career_service.repository.InterviewPracticeRepository;
 import com.example.ai_career_service.repository.PracticeQuestionRepository;
+import com.example.ai_career_service.utils.RequestAuthHeaderResolver;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -472,8 +473,13 @@ public class InterviewPracticeService {
 
     private JobDetails fetchJobDetails(UUID jobId) {
         try {
-            Map<String, Object> jobResponse = jobClient.get()
-                    .uri("/jobs/" + jobId)
+            var spec = jobClient.get()
+                    .uri("/jobs/" + jobId);
+            String bearer = RequestAuthHeaderResolver.resolveBearerHeader();
+            if (bearer != null) {
+                spec = spec.header("Authorization", bearer);
+            }
+            Map<String, Object> jobResponse = spec
                     .retrieve()
                     .body(new ParameterizedTypeReference<Map<String, Object>>() {});
 

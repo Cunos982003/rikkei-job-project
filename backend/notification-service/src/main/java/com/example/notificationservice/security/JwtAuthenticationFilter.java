@@ -3,13 +3,20 @@ package com.example.notificationservice.security;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -40,25 +47,84 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        String token = resolveToken(request);
+        String resolvedUserId = null;
+        String resolvedRole = null;
 
-        if (StringUtils.hasText(token) && jwtTokenProvider.validateToken(token)) {
-            Authentication authentication = jwtTokenProvider.getAuthentication(token);
-            SecurityContextHolder.getContext().setAuthentication(authentication);
-        }
-
-        // Handle internal service calls
-        if (SecurityContextHolder.getContext().getAuthentication() == null
-                && isValidInternalServiceCall(request)) {
+        if (isValidInternalServiceCall(request)) {
             UsernamePasswordAuthenticationToken internalAuth = new UsernamePasswordAuthenticationToken(
                     "internal-service",
                     null,
                     List.of(new SimpleGrantedAuthority("ROLE_INTERNAL_SERVICE"))
             );
             SecurityContextHolder.getContext().setAuthentication(internalAuth);
+            resolvedRole = "ROLE_INTERNAL_SERVICE";
+        } else {
+            String token = resolveToken(request);
+            if (StringUtils.hasText(token) && jwtTokenProvider.validateToken(token)) {
+                Authentication authentication = jwtTokenProvider.getAuthentication(token);
+                if (authentication != null) {
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                    resolvedUserId = authentication.getName();
+                    resolvedRole = authentication.getAuthorities().stream()
+                            .map(GrantedAuthority::getAuthority)
+                            .findFirst()
+                            .orElse(null);
+                }
+            }
         }
 
-        filterChain.doFilter(request, response);
+        final String finalUserId = resolvedUserId;
+        final String finalRole = resolvedRole;
+
+        HttpServletRequest sanitizedRequest = new HttpServletRequestWrapper(request) {
+            @Override
+            public String getHeader(String name) {
+                if ("X-User-Id".equalsIgnoreCase(name)) {
+                    return finalUserId;
+                }
+                if ("X-User-Role".equalsIgnoreCase(name)) {
+                    return finalRole;
+                }
+                return super.getHeader(name);
+            }
+
+            @Override
+            public Enumeration<String> getHeaders(String name) {
+                if ("X-User-Id".equalsIgnoreCase(name)) {
+                    return finalUserId != null
+                            ? Collections.enumeration(List.of(finalUserId))
+                            : Collections.emptyEnumeration();
+                }
+                if ("X-User-Role".equalsIgnoreCase(name)) {
+                    return finalRole != null
+                            ? Collections.enumeration(List.of(finalRole))
+                            : Collections.emptyEnumeration();
+                }
+                return super.getHeaders(name);
+            }
+
+            @Override
+            public Enumeration<String> getHeaderNames() {
+                List<String> names = new ArrayList<>();
+                Enumeration<String> parentNames = super.getHeaderNames();
+                while (parentNames != null && parentNames.hasMoreElements()) {
+                    String headerName = parentNames.nextElement();
+                    if (!"X-User-Id".equalsIgnoreCase(headerName)
+                            && !"X-User-Role".equalsIgnoreCase(headerName)) {
+                        names.add(headerName);
+                    }
+                }
+                if (finalUserId != null) {
+                    names.add("X-User-Id");
+                }
+                if (finalRole != null) {
+                    names.add("X-User-Role");
+                }
+                return Collections.enumeration(names);
+            }
+        };
+
+        filterChain.doFilter(sanitizedRequest, response);
     }
 
     private boolean isValidInternalServiceCall(HttpServletRequest request) {
@@ -66,20 +132,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return false;
         }
         String uri = request.getRequestURI();
-        if (!uri.startsWith("/api/v1/notifications/internal/")) {
+        if (uri == null || !uri.startsWith("/api/v1/notifications/internal/")) {
             return false;
         }
         String providedToken = request.getHeader("X-Internal-Service-Token");
         if (!StringUtils.hasText(providedToken)) {
             return false;
         }
-        return providedToken.trim().equals(internalServiceToken);
+        return MessageDigest.isEqual(
+                providedToken.trim().getBytes(StandardCharsets.UTF_8),
+                internalServiceToken.getBytes(StandardCharsets.UTF_8));
     }
 
     private String resolveToken(HttpServletRequest request) {
         String bearerToken = request.getHeader("Authorization");
         if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer ")) {
-            return bearerToken.substring(7);
+            return bearerToken.substring(7).trim();
         }
         return null;
     }
