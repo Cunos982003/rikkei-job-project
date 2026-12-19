@@ -13,7 +13,6 @@ function normalizeRoleKey(title?: string): string | null {
 export function ScoreChart({ recommendations }: { recommendations: JobRecommendation[] }) {
   const sorted = [...recommendations].sort((a, b) => b.score - a.score);
   const seenRoles = new Set<string>();
-  const pickedIds = new Set<string>();
   const diverse: JobRecommendation[] = [];
 
   for (const item of sorted) {
@@ -22,29 +21,19 @@ export function ScoreChart({ recommendations }: { recommendations: JobRecommenda
     if (!key || !seenRoles.has(key)) {
       if (key) seenRoles.add(key);
       diverse.push(item);
-      pickedIds.add(item.jobId);
     }
   }
-  if (diverse.length < 7) {
-    for (const item of sorted) {
-      if (diverse.length >= 7) break;
-      if (!pickedIds.has(item.jobId)) {
-        diverse.push(item);
-        pickedIds.add(item.jobId);
-      }
-    }
-  }
-  diverse.sort((a, b) => b.score - a.score);
 
   return (
     <div className="space-y-3" aria-label="Điểm phù hợp theo vị trí">
       {diverse.map((item) => {
         const displayName = formatRoleTitle(item.jobTitle) || item.jobId;
+        const tooltipLabel = item.companyName ? `${displayName} — ${item.companyName}` : displayName;
         return (
           <div key={item.jobId} className="flex items-center gap-3 text-xs">
             <span
               className="w-36 sm:w-48 truncate text-slate-400 font-medium hover:text-slate-200 transition-colors"
-              title={displayName}
+              title={tooltipLabel}
             >
               {displayName}
             </span>
