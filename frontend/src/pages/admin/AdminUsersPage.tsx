@@ -251,14 +251,14 @@ export function AdminUsersPage() {
   const hasActiveFilters = Boolean(roleFilter || statusFilter || searchInput.trim());
 
   return (
-    <div className="space-y-6 pb-12">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-4 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <Users className="h-6 w-6 text-primary shrink-0" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <Users className="h-5 w-5 text-primary shrink-0" />
             Quản lý Tài khoản &amp; Phân quyền
           </h1>
-          <p className="text-sm text-muted mt-1">
+          <p className="text-xs text-muted mt-0.5">
             Quản lý toàn bộ tài khoản người dùng, cấp tài khoản nội bộ, theo dõi lịch sử đăng nhập thời gian thực và thu hồi phiên tức thời.
           </p>
         </div>
@@ -286,49 +286,49 @@ export function AdminUsersPage() {
       {summary && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Card>
-            <CardContent className="p-4 flex items-center justify-between">
+            <CardContent className="p-3 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted">Tổng tài khoản</p>
-                <p className="text-2xl font-bold text-foreground mt-0.5">{summary.totalUsers}</p>
+                <p className="text-xl font-bold text-foreground mt-0.5">{summary.totalUsers}</p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                <Users className="h-5 w-5" />
+              <div className="h-9 w-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                <Users className="h-4 w-4" />
               </div>
             </CardContent>
           </Card>
           <Card>
-            <CardContent className="p-4 flex items-center justify-between">
+            <CardContent className="p-3 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted">Đang hoạt động</p>
-                <p className="text-2xl font-bold text-emerald-700 mt-0.5">{summary.activeUsers}</p>
+                <p className="text-xl font-bold text-emerald-700 mt-0.5">{summary.activeUsers}</p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <CheckCircle2 className="h-5 w-5" />
+              <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <CheckCircle2 className="h-4 w-4" />
               </div>
             </CardContent>
           </Card>
           <Card>
-            <CardContent className="p-4 flex items-center justify-between">
+            <CardContent className="p-3 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted">Đã khóa</p>
-                <p className="text-2xl font-bold text-rose-700 mt-0.5">{summary.lockedUsers}</p>
+                <p className="text-xl font-bold text-rose-700 mt-0.5">{summary.lockedUsers}</p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
-                <ShieldAlert className="h-5 w-5" />
+              <div className="h-9 w-9 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+                <ShieldAlert className="h-4 w-4" />
               </div>
             </CardContent>
           </Card>
           <Card>
-            <CardContent className="p-4 flex items-center justify-between">
+            <CardContent className="p-3 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted">Tài khoản nội bộ</p>
-                <p className="text-2xl font-bold text-foreground mt-0.5">{internalCount}</p>
+                <p className="text-xl font-bold text-foreground mt-0.5">{internalCount}</p>
                 <p className="text-[11px] text-muted">
                   Admin {summary.byRole?.ADMIN ?? 0} • Staff {summary.byRole?.STAFF ?? 0} • Mentor {summary.byRole?.MENTOR ?? 0}
                 </p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
-                <Shield className="h-5 w-5" />
+              <div className="h-9 w-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                <Shield className="h-4 w-4" />
               </div>
             </CardContent>
           </Card>

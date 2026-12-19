@@ -206,15 +206,15 @@ export const AdminAuditLogsPage: React.FC = () => {
   };
 
   return (
-    <div className="w-full space-y-6 pb-10">
+    <div className="w-full space-y-4 pb-4">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-            <ShieldCheck className="h-6 w-6 text-primary shrink-0" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-primary shrink-0" />
             Nhật ký kiểm toán hệ thống
           </h1>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-0.5 text-xs text-muted">
             Lưu trữ bất biến mọi thao tác quan trọng về tài khoản, phân quyền, thông báo toàn hệ thống và xử lý khiếu nại.
           </p>
         </div>
@@ -253,46 +253,46 @@ export const AdminAuditLogsPage: React.FC = () => {
       {summary && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Card>
-            <CardContent className="p-4 flex items-center justify-between">
+            <CardContent className="p-3 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted">Tổng sự kiện ghi nhận</p>
-                <p className="text-2xl font-bold text-foreground mt-0.5">{summary.totalLogs}</p>
+                <p className="text-xl font-bold text-foreground mt-0.5">{summary.totalLogs}</p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                <Activity className="h-5 w-5" />
+              <div className="h-9 w-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                <Activity className="h-4 w-4" />
               </div>
             </CardContent>
           </Card>
           <Card>
-            <CardContent className="p-4 flex items-center justify-between">
+            <CardContent className="p-3 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted">Trong 24 giờ qua</p>
-                <p className="text-2xl font-bold text-emerald-700 mt-0.5">{summary.last24Hours}</p>
+                <p className="text-xl font-bold text-emerald-700 mt-0.5">{summary.last24Hours}</p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <Clock className="h-5 w-5" />
+              <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <Clock className="h-4 w-4" />
               </div>
             </CardContent>
           </Card>
           <Card>
-            <CardContent className="p-4 flex items-center justify-between">
+            <CardContent className="p-3 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted">Thao tác Quản trị &amp; Staff</p>
-                <p className="text-2xl font-bold text-foreground mt-0.5">{summary.adminAndStaffActions}</p>
+                <p className="text-xl font-bold text-foreground mt-0.5">{summary.adminAndStaffActions}</p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-                <UserCheck className="h-5 w-5" />
+              <div className="h-9 w-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <UserCheck className="h-4 w-4" />
               </div>
             </CardContent>
           </Card>
           <Card>
-            <CardContent className="p-4 flex items-center justify-between">
+            <CardContent className="p-3 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted">Tác vụ hệ thống tự động</p>
-                <p className="text-2xl font-bold text-foreground mt-0.5">{summary.systemActions}</p>
+                <p className="text-xl font-bold text-foreground mt-0.5">{summary.systemActions}</p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
-                <Server className="h-5 w-5" />
+              <div className="h-9 w-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                <Server className="h-4 w-4" />
               </div>
             </CardContent>
           </Card>
