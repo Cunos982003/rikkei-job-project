@@ -232,15 +232,15 @@ export function HrInternComplaintsPage() {
     !openComplaintKeys.has(`${selectedJobId}:${selectedInternId}`);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="w-full space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-            <ShieldAlert className="h-6 w-6 text-rose-600" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <ShieldAlert className="h-5 w-5 text-rose-600" />
             Khiếu nại học viên thực tập IOC
           </h1>
-          <p className="text-sm text-muted mt-1">
+          <p className="text-xs text-muted mt-0.5">
             Gửi báo cáo vi phạm học viên trên JD Nội bộ → Staff thẩm định & chuyển Mentor quản lý trực tiếp xử lý → Staff phê duyệt thực thi.
           </p>
         </div>

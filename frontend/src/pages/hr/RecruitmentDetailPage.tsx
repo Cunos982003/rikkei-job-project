@@ -486,9 +486,9 @@ export function RecruitmentDetailPage() {
   const allowedTransitions = isHr ? ALLOWED_HR_TRANSITIONS[currentStatus] || [] : [];
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-12">
+    <div className="space-y-4 max-w-6xl mx-auto pb-6">
       {/* Top Navigation */}
-      <div className="flex items-center justify-between pb-4 border-b border-border">
+      <div className="flex items-center justify-between pb-3 border-b border-border">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"

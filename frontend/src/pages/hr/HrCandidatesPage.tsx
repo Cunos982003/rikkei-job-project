@@ -112,15 +112,15 @@ export function HrCandidatesPage() {
   const currentJob = jobsList.find((j) => j.id === effectiveJobId);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Header & Tiêu đề */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-            <Sparkles className="h-6 w-6 text-primary" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-primary" />
             Tìm ứng viên theo JD (AI Match)
           </h1>
-          <p className="text-sm text-muted mt-1">
+          <p className="text-xs text-muted mt-0.5">
             Xếp hạng ứng viên công khai phù hợp nhất theo điểm kỹ năng và chỉ số xác thực từ hệ thống.
           </p>
         </div>
