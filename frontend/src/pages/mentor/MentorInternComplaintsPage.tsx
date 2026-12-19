@@ -216,15 +216,15 @@ export function MentorInternComplaintsPage() {
       (Boolean(selectedReplacement?.userId) && !selectedReplacementInvalidReason));
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="w-full space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-            <ShieldAlert className="h-6 w-6 text-rose-600" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <ShieldAlert className="h-5 w-5 text-rose-600" />
             Khiếu nại học viên IOC từ Doanh nghiệp
           </h1>
-          <p className="text-sm text-muted mt-1">
+          <p className="text-xs text-muted mt-0.5">
             Tiếp nhận đơn khiếu nại đã được Staff thẩm định đối với học viên bạn quản lý trực tiếp, đề xuất phương án (loại bỏ, loại bỏ &amp; thay thế, hoặc giữ lại) để Staff duyệt &amp; thực thi.
           </p>
         </div>

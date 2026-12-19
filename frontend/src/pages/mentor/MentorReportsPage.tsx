@@ -110,14 +110,14 @@ export const MentorReportsPage: React.FC = () => {
   ];
 
   return (
-    <div className="w-full space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
+    <div className="w-full space-y-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-            <AlertOctagon className="h-6 w-6 text-primary" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <AlertOctagon className="h-5 w-5 text-primary" />
             Khiếu nại bằng chứng được chuyển giao
           </h1>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-0.5 text-xs text-muted">
             Kiểm tra, đối chiếu và cập nhật lại bằng chứng kỹ năng theo yêu cầu chuyển từ Admin.
           </p>
         </div>

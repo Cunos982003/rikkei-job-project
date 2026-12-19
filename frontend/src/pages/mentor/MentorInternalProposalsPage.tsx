@@ -326,11 +326,11 @@ export function MentorInternalProposalsPage() {
   };
 
   return (
-    <div className="w-full space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
+    <div className="w-full space-y-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Đề Xuất Thực Tập Nội Bộ (JD Private)</h1>
-          <p className="mt-1 text-sm text-muted">
+          <h1 className="text-xl font-bold text-foreground">Đề Xuất Thực Tập Nội Bộ (JD Private)</h1>
+          <p className="mt-0.5 text-xs text-muted">
             Trao đổi với HR doanh nghiệp và gửi danh sách ứng viên tham gia đợt thực tập nội bộ IOC để HR khởi tạo JD Private.
           </p>
         </div>
