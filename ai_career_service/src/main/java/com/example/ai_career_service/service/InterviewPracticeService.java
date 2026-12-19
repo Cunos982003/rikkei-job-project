@@ -67,8 +67,8 @@ public class InterviewPracticeService {
     @Value("${app.ai.timezone:Asia/Ho_Chi_Minh}")
     private String timezone = "Asia/Ho_Chi_Minh";
 
-    @Value("${app.ai.practice-question-seconds:180}")
-    private int questionTimeLimitSeconds = 180;
+    @Value("${app.ai.practice-question-seconds:300}")
+    private int questionTimeLimitSeconds = 300;
 
     @Autowired
     public InterviewPracticeService(
