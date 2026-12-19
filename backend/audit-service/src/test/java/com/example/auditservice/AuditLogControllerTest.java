@@ -171,4 +171,46 @@ class AuditLogControllerTest {
                 .andExpect(jsonPath("$.data.totalLogs", greaterThanOrEqualTo(1)))
                 .andExpect(jsonPath("$.data.adminAndStaffActions", greaterThanOrEqualTo(1)));
     }
+
+    @Test
+    void searchAndExportLogs_handlesNullActorIdForSystemEvents() throws Exception {
+        UUID adminId = UUID.randomUUID();
+        String adminToken = jwt(adminId, "ADMIN");
+
+        Map<String, Object> systemPayload = Map.of(
+                "eventId", UUID.randomUUID().toString(),
+                "sourceService", "ai-career-service",
+                "actorType", "SYSTEM",
+                "action", "AI_LOGS_RETENTION_CLEANUP",
+                "targetType", "AI_USAGE_LOG",
+                "detail", Map.of("deletedCount", 12)
+        );
+
+        mockMvc.perform(post("/events")
+                        .header("X-Internal-Service-Token", "test-internal-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(systemPayload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.actorType").value("SYSTEM"))
+                .andExpect(jsonPath("$.data.actorId").value(nullValue()));
+
+        // Filter only SYSTEM events (actorMap is Map.of()) -> must not throw NPE
+        mockMvc.perform(get("/logs")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("actorType", "SYSTEM"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.items", hasSize(greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$.data.items[0].action").value("AI_LOGS_RETENTION_CLEANUP"))
+                .andExpect(jsonPath("$.data.items[0].actorId").value(nullValue()))
+                .andExpect(jsonPath("$.data.items[0].actorName").value(nullValue()));
+
+        // Export SYSTEM events (actorMap is Map.of()) -> must not throw NPE
+        mockMvc.perform(get("/logs/export")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("actorType", "SYSTEM")
+                        .param("format", "csv"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("AI_LOGS_RETENTION_CLEANUP")));
+    }
 }
