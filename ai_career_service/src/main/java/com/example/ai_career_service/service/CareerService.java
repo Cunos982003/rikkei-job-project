@@ -137,7 +137,7 @@ public class CareerService {
                                                             EXPLANATION_SYSTEM_PROMPT,
                                                             prompt.toUserPrompt(),
                                                             180,
-                                                            true,
+                                                            false,
                                                             (int) timeoutSeconds)
                                                     .content()
                                             : aiProvider.generateExplanation(prompt),

@@ -159,4 +159,24 @@ class AiGatewayServiceTest {
         assertThat(logCaptor.getValue().getStatus()).isEqualTo(AiLogStatus.BLOCKED);
         assertThat(logCaptor.getValue().getPromptMasked()).contains("[EMAIL]").doesNotContain("a@b.com");
     }
+
+    @Test
+    void recommendFeatureDoesNotConsumeChatQuota() {
+        when(aiConfigService.getCurrentConfig()).thenReturn(enabledConfig);
+        when(mockProvider.execute(any(), any(), any()))
+                .thenReturn(new AiCallResult("Phù hợp với vị trí Java Backend.", 40, 15));
+
+        var result = gatewayService.execute(
+                USER_ID,
+                AiFeature.RECOMMEND,
+                "sys",
+                "user",
+                180,
+                true,
+                15);
+
+        assertThat(result.content()).contains("Java Backend");
+        assertThat(result.quota()).isNull();
+        verifyNoInteractions(aiUsageService);
+    }
 }
