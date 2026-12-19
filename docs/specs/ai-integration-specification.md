@@ -54,6 +54,8 @@ flowchart LR
 | Múi giờ reset quota | `AI_QUOTA_TIMEZONE` | `Asia/Ho_Chi_Minh` | Reset hạn mức vào 00:00 theo giờ Việt Nam |
 | Thời gian lưu log AI | `AI_LOG_RETENTION_DAYS` | `90` | Tự động xóa `ai_logs` quá 90 ngày |
 
+> **Cấu hình động từ trang Admin (`AdminAiConfigPage` → bảng `ai_config`, Flyway `V7`):** Admin có thể thay đổi trực tiếp `provider`, `model`, `temperature`, `maxTokens`, `dailyLimitPerUser` (Chat), `practiceQuestionSeconds` (`60–900s`), `practiceDailyLimit` (`1–50`), `draftDailyLimit` (`1–200`), `draftMaxPerCv` (`1–20`), `logRetentionDays` (`7–365`) và trạng thái `enabled` với hiệu lực tức thì (cache TTL 30 giây, không cần restart).
+
 - **Xử lý khi vượt quota**: Trả HTTP **`429 Too Many Requests`** (`QuotaExceededException`) theo chuẩn `ApiResponse`.
 - **Fallback khi service dữ liệu hoặc LLM gián đoạn**:
   - `UnavailableRecommendationDataSource` / `UnavailableAIDraftDataSource` xử lý suy giảm an toàn khi tắt tích hợp hoặc service nguồn tạm lỗi.

@@ -88,6 +88,21 @@ const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, 
   const [temperature, setTemperature] = useState<number>(config?.temperature ?? 0.7);
   const [maxTokens, setMaxTokens] = useState<number>(config?.maxTokens ?? 1024);
   const [dailyLimitPerUser, setDailyLimitPerUser] = useState<number>(config?.dailyLimitPerUser ?? 30);
+  const [practiceQuestionSeconds, setPracticeQuestionSeconds] = useState<number>(
+    config?.practiceQuestionSeconds ?? 300
+  );
+  const [practiceDailyLimit, setPracticeDailyLimit] = useState<number>(
+    config?.practiceDailyLimit ?? 5
+  );
+  const [draftDailyLimit, setDraftDailyLimit] = useState<number>(
+    config?.draftDailyLimit ?? 30
+  );
+  const [draftMaxPerCv, setDraftMaxPerCv] = useState<number>(
+    config?.draftMaxPerCv ?? 5
+  );
+  const [logRetentionDays, setLogRetentionDays] = useState<number>(
+    config?.logRetentionDays ?? 90
+  );
   const [enabled, setEnabled] = useState<boolean>(config ? Boolean(config.enabled) : true);
 
   const updateMutation = useMutation({
@@ -118,6 +133,11 @@ const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, 
       maxTokens: Number(maxTokens),
       dailyLimitPerUser: Number(dailyLimitPerUser),
       enabled,
+      practiceQuestionSeconds: Number(practiceQuestionSeconds),
+      practiceDailyLimit: Number(practiceDailyLimit),
+      draftDailyLimit: Number(draftDailyLimit),
+      draftMaxPerCv: Number(draftMaxPerCv),
+      logRetentionDays: Number(logRetentionDays),
     });
   };
 
@@ -269,7 +289,7 @@ const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, 
               {/* Daily Limit */}
               <div className="space-y-1.5">
                 <label className="block text-sm font-medium text-foreground">
-                  Hạn mức lượt dùng / người / ngày
+                  Hạn mức Chat AI / người / ngày
                 </label>
                 <input
                   type="number"
@@ -282,6 +302,123 @@ const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, 
                 />
                 <p className="text-[11px] text-muted">
                   Vượt ngưỡng sẽ trả HTTP 429 và ghi log BLOCKED
+                </p>
+              </div>
+
+              {/* Practice Question Seconds */}
+              <div className="space-y-1.5">
+                <label className="block text-sm font-medium text-foreground">
+                  Thời gian trả lời / câu hỏi phỏng vấn (giây)
+                </label>
+                <input
+                  type="number"
+                  min={60}
+                  max={900}
+                  value={practiceQuestionSeconds}
+                  onChange={(e) => setPracticeQuestionSeconds(Number(e.target.value))}
+                  required
+                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {[
+                    { sec: 180, label: "3 phút" },
+                    { sec: 240, label: "4 phút" },
+                    { sec: 300, label: "5 phút" },
+                    { sec: 420, label: "7 phút" },
+                    { sec: 600, label: "10 phút" },
+                  ].map((preset) => (
+                    <button
+                      key={preset.sec}
+                      type="button"
+                      onClick={() => setPracticeQuestionSeconds(preset.sec)}
+                      className={`text-[11px] px-2 py-0.5 rounded-md border transition-colors ${
+                        practiceQuestionSeconds === preset.sec
+                          ? "bg-primary-light text-primary border-primary/40 font-medium"
+                          : "bg-slate-50 text-muted border-border hover:text-foreground"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted">
+                  Áp dụng ngay cho câu hỏi mới trong Luyện phỏng vấn &amp; Phỏng vấn với AI (60 – 900 giây)
+                </p>
+              </div>
+
+              {/* Practice Daily Limit */}
+              <div className="space-y-1.5">
+                <label className="block text-sm font-medium text-foreground">
+                  Hạn mức buổi luyện phỏng vấn / người / ngày
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={practiceDailyLimit}
+                  onChange={(e) => setPracticeDailyLimit(Number(e.target.value))}
+                  required
+                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                <p className="text-[11px] text-muted">
+                  Số phiên luyện phỏng vấn AI tối đa mỗi ngày (1 – 50 phiên)
+                </p>
+              </div>
+
+              {/* Draft Daily Limit */}
+              <div className="space-y-1.5">
+                <label className="block text-sm font-medium text-foreground">
+                  Hạn mức viết nháp CV bằng AI / người / ngày
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={draftDailyLimit}
+                  onChange={(e) => setDraftDailyLimit(Number(e.target.value))}
+                  required
+                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                <p className="text-[11px] text-muted">
+                  Số lượt AI hỗ trợ viết/góp ý CV tối đa mỗi ngày (1 – 200 lượt)
+                </p>
+              </div>
+
+              {/* Draft Max Per CV */}
+              <div className="space-y-1.5">
+                <label className="block text-sm font-medium text-foreground">
+                  Số bản nháp AI tối đa / CV
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={draftMaxPerCv}
+                  onChange={(e) => setDraftMaxPerCv(Number(e.target.value))}
+                  required
+                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                <p className="text-[11px] text-muted">
+                  Tự động dọn bản nháp cũ nhất khi vượt ngưỡng (1 – 20 bản)
+                </p>
+              </div>
+
+              {/* Log Retention Days */}
+              <div className="space-y-1.5">
+                <label className="block text-sm font-medium text-foreground">
+                  Thời gian lưu nhật ký AI (ngày)
+                </label>
+                <input
+                  type="number"
+                  min={7}
+                  max={365}
+                  value={logRetentionDays}
+                  onChange={(e) => setLogRetentionDays(Number(e.target.value))}
+                  required
+                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                <p className="text-[11px] text-muted">
+                  Tác vụ định kỳ lúc 03:00 tự động xóa nhật ký cũ hơn số ngày này (7 – 365 ngày)
                 </p>
               </div>
 

@@ -24,11 +24,13 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.authservice.dto.ApiResponse;
+import com.example.authservice.dto.SystemSettingDto;
 import com.example.authservice.entity.User;
 import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
 import com.example.authservice.security.JwtTokenProvider;
+import com.example.authservice.service.SystemSettingService;
 import com.example.authservice.service.UserAccountAdminService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,9 +42,26 @@ public class InternalUserLookupController {
     private final UserRepository userRepository;
     private JwtTokenProvider jwtTokenProvider;
     private UserAccountAdminService userAccountAdminService;
+    private SystemSettingService systemSettingService;
 
     public InternalUserLookupController(UserRepository userRepository) {
         this.userRepository = userRepository;
+    }
+
+    @Autowired(required = false)
+    public void setSystemSettingService(SystemSettingService systemSettingService) {
+        this.systemSettingService = systemSettingService;
+    }
+
+    @Operation(summary = "Lấy cấu hình hệ thống theo khóa (nội bộ)")
+    @GetMapping("/settings/{key}")
+    public ResponseEntity<ApiResponse<SystemSettingDto>> getSystemSettingInternal(@PathVariable String key) {
+        if (systemSettingService == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ cấu hình chưa sẵn sàng");
+        }
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy cấu hình hệ thống thành công",
+                systemSettingService.getSettingByKey(key)));
     }
 
     @Autowired(required = false)

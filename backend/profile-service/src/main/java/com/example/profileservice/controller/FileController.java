@@ -7,6 +7,7 @@ import com.example.profileservice.service.MagicBytesValidator;
 import com.example.profileservice.service.MinioFileUploadService;
 import com.example.profileservice.service.ProfileVisibilityService;
 import com.example.profileservice.service.SignedFileUrlService;
+import com.example.profileservice.service.UploadLimitSettingsClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
@@ -36,6 +37,12 @@ public class FileController {
 
     private final FileUploadService fileUploadService;
     private final MinioFileUploadService minioFileUploadService;
+    private UploadLimitSettingsClient uploadLimitSettingsClient;
+
+    @Autowired(required = false)
+    public void setUploadLimitSettingsClient(UploadLimitSettingsClient uploadLimitSettingsClient) {
+        this.uploadLimitSettingsClient = uploadLimitSettingsClient;
+    }
     private final CVService cvService;
 
     @Autowired(required = false)
@@ -67,13 +74,21 @@ public class FileController {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                         .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận PDF, JPG, PNG"));
             }
+            long maxAvatarBytes = uploadLimitSettingsClient != null
+                    ? uploadLimitSettingsClient.getMaxAvatarSizeBytes()
+                    : MinioFileUploadService.MAX_AVATAR_BYTES;
+            long maxCertBytes = uploadLimitSettingsClient != null
+                    ? uploadLimitSettingsClient.getMaxCertificateSizeBytes()
+                    : FileUploadService.MAX_SIZE_BYTES;
             if (detected == MagicBytesValidator.FileType.JPG || detected == MagicBytesValidator.FileType.PNG) {
-                url = isAvatar ? minioFileUploadService.storeAvatar(file) : minioFileUploadService.store(file);
+                url = isAvatar
+                        ? minioFileUploadService.store(file, maxAvatarBytes)
+                        : minioFileUploadService.store(file, maxCertBytes);
             } else if (isAvatar) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                         .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Ảnh đại diện chỉ chấp nhận định dạng JPG hoặc PNG"));
             } else {
-                url = fileUploadService.store(file);
+                url = fileUploadService.store(file, maxCertBytes);
             }
         } catch (java.io.IOException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)

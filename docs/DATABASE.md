@@ -13,7 +13,7 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 
 | # | Database | Service sở hữu | Migrations | Số bảng | Số FK | Nhóm nghiệp vụ chính |
 |---:|---|---|---:|---:|---:|---|
-| 1 | `auth_db` | `auth-service` (`:8081`) | 8 | 5 | 1 | Tài khoản, SSO ticket chống dùng lại, đặt lại mật khẩu, lịch sử đăng nhập, cấu hình hệ thống |
+| 1 | `auth_db` | `auth-service` (`:8081`) | 9 | 5 | 1 | Tài khoản, SSO ticket chống dùng lại, đặt lại mật khẩu, lịch sử đăng nhập, cấu hình hệ thống |
 | 2 | `profile_db` | `profile-service` (`:8082`) | 23 | 20 | 6 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, đồng bộ nguồn ngoài |
 | 3 | `evidence_db` | `evidence-service` (`:8083`) | 5 | 4 | 1 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
 | 4 | `assessment_db` | `assessment-service` (`:8084`) | 9 | 21 | 19 | Danh mục kỹ năng & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu |
@@ -22,7 +22,7 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 | 7 | `notification_db` | `notification-service` (`:8087`) | 5 | 3 | 0 | Thông báo in-app (idempotency key), thông báo toàn hệ thống, mẫu email |
 | 8 | `audit_db` | `audit-service` (`:8088`) | 2 | 2 | 0 | Nhật ký thao tác bất biến (audit_logs) và lịch sử chỉnh sửa (edit_history) |
 | 9 | `learning_db` | `learning-service` (`:8089`) | 6 | 11 | 4 | Vị trí mục tiêu, phân tích Skill Gap, ánh xạ kỹ năng–khóa học LMS, ghi danh (skill_synced), lộ trình & bước học bổ sung |
-| 10 | `ai_db` | `ai_career_service` (`:8090`) | 6 | 10 | 3 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI |
+| 10 | `ai_db` | `ai_career_service` (`:8090`) | 7 | 10 | 3 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI |
 
 ---
 
@@ -1399,6 +1399,11 @@ erDiagram
         double temperature
         int max_tokens
         int daily_limit_per_user
+        int practice_question_seconds
+        int practice_daily_limit
+        int draft_daily_limit
+        int draft_max_per_cv
+        int log_retention_days
         boolean enabled
         uuid updated_by
         timestamptz updated_at

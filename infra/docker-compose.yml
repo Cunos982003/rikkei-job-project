@@ -177,6 +177,7 @@ services:
       LMS_BASE_URL: http://mock-api:9000
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       INTEGRATIONS_PM_BASE_URL: http://mock-api:9000
+      AUTH_SERVICE_URL: http://auth-service:8081
       ASSESSMENT_SERVICE_URL: http://assessment-service:8084
       EVIDENCE_SERVICE_URL: http://evidence-service:8083
       AUDIT_SERVICE_URL: http://audit-service:8088
