@@ -881,21 +881,23 @@ export function CandidateProfilePage() {
   ] as const;
 
   return (
-      <div className="space-y-6">
-        {/* Top Banner */}
-        <div className="rounded-2xl bg-gradient-to-r from-slate-900 to-slate-800 text-white p-6 sm:p-8 relative overflow-hidden shadow-sm">
-          <div className="relative z-10 max-w-4xl space-y-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/30 border border-primary/40 text-red-300 text-xs font-semibold">
-              <Sparkles className="h-3.5 w-3.5" />
-              Hồ sơ năng lực xác thực
+      <div className="space-y-4">
+        {/* Compact Top Banner */}
+        <div className="rounded-2xl bg-gradient-to-r from-slate-900 to-slate-800 text-white p-4 sm:p-5 relative overflow-hidden shadow-sm">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/30 border border-primary/40 text-red-300 text-[11px] font-semibold">
+                <Sparkles className="h-3 w-3" />
+                Hồ sơ năng lực xác thực
+              </div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+                Xin chào, {profile?.fullName || user?.fullName || "Ứng viên"}!
+              </h1>
+              <p className="text-slate-300 text-xs leading-relaxed max-w-2xl">
+                Hồ sơ kỹ năng được đồng bộ tự động từ điểm thi Khảo thí, kết quả học tập Rikkei LMS và nghiệm thu thực tập IOC.
+              </p>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              Xin chào, {profile?.fullName || user?.fullName || "Ứng viên"}!
-            </h1>
-            <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
-              Hồ sơ kỹ năng của bạn được đồng bộ tự động từ điểm thi Khảo thí, kết quả học tập Rikkei LMS và nghiệm thu thực tập IOC.
-            </p>
-            <div className="pt-2 flex flex-wrap gap-2.5">
+            <div className="flex flex-wrap gap-2 shrink-0">
               <Button
                   variant="primary"
                   size="sm"
@@ -918,13 +920,13 @@ export function CandidateProfilePage() {
         </div>
 
         {/* Tabs */}
-        <div className="border-b border-border">
-          <nav className="flex gap-1 px-1" aria-label="Profile sections">
+        <div className="border-b border-border overflow-x-auto">
+          <nav className="flex gap-1 px-1 min-w-max" aria-label="Profile sections">
             {tabs.map(({ id, label, icon: Icon }) => (
                 <button
                     key={id}
                     onClick={() => setActiveTab(id)}
-                    className={`flex items-center gap-2 px-4 py-3 text-sm font-medium rounded-t-lg transition-all ${
+                    className={`flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium rounded-t-lg transition-all whitespace-nowrap cursor-pointer ${
                         activeTab === id
                             ? "bg-surface text-primary border-b-2 border-primary -mb-px z-10"
                             : "text-muted hover:text-foreground hover:bg-slate-50"
