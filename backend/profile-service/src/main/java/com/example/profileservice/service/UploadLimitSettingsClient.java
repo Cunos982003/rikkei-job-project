@@ -33,7 +33,6 @@ public class UploadLimitSettingsClient {
 
     @Autowired
     public UploadLimitSettingsClient(
-            RestClient.Builder restClientBuilder,
             @Autowired(required = false) ObjectMapper objectMapper,
             @Value("${app.integrations.auth-service-url:${AUTH_SERVICE_URL:${AUTH_SERVICE_BASE_URL:http://localhost:8081}}}") String authServiceUrl,
             @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
@@ -45,7 +44,7 @@ public class UploadLimitSettingsClient {
         String resolvedUrl = authServiceUrl != null && !authServiceUrl.isBlank()
                 ? authServiceUrl.trim().replaceAll("/+$", "")
                 : "http://localhost:8081";
-        this.restClient = restClientBuilder
+        this.restClient = RestClient.builder()
                 .baseUrl(resolvedUrl)
                 .requestFactory(requestFactory)
                 .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
