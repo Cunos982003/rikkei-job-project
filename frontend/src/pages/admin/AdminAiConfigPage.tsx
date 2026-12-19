@@ -1,7 +1,16 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Cpu, Power, Save, RefreshCw, ShieldAlert } from "lucide-react";
+import {
+  Cpu,
+  Power,
+  Save,
+  RefreshCw,
+  ShieldAlert,
+  SlidersHorizontal,
+  Clock,
+  Database,
+} from "lucide-react";
 import {
   adminAiApi,
   type AiConfigDto,
@@ -26,6 +35,14 @@ const PROVIDER_MODELS: Record<AiProviderType, string[]> = {
   claude: ["claude-3-5-haiku-latest", "claude-3-5-sonnet-latest"],
 };
 
+const INTERVIEW_TIME_PRESETS = [
+  { sec: 180, label: "3 phút" },
+  { sec: 240, label: "4 phút" },
+  { sec: 300, label: "5 phút" },
+  { sec: 420, label: "7 phút" },
+  { sec: 600, label: "10 phút" },
+];
+
 export const AdminAiConfigPage: React.FC = () => {
   const { data, dataUpdatedAt, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["admin-ai-config"],
@@ -34,16 +51,25 @@ export const AdminAiConfigPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="space-y-4 animate-pulse">
-        <div className="h-16 bg-slate-200/70 rounded-xl" />
-        <div className="h-72 bg-slate-200/70 rounded-xl" />
+      <div className="max-w-6xl mx-auto space-y-5 animate-pulse">
+        <div className="h-16 bg-surface rounded-xl border border-border" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 space-y-5">
+            <div className="h-64 bg-surface rounded-xl border border-border" />
+            <div className="h-72 bg-surface rounded-xl border border-border" />
+          </div>
+          <div className="lg:col-span-5 space-y-5">
+            <div className="h-56 bg-surface rounded-xl border border-border" />
+            <div className="h-44 bg-surface rounded-xl border border-border" />
+          </div>
+        </div>
       </div>
     );
   }
 
   if (isError) {
     return (
-      <Card className="border-rose-200 bg-rose-50/50 max-w-xl">
+      <Card className="border-rose-200 bg-rose-50/50 max-w-xl mx-auto">
         <CardContent className="p-6 space-y-3">
           <div className="text-base font-semibold text-rose-800">Không thể tải cấu hình AI</div>
           <p className="text-sm text-rose-700">Đã xảy ra lỗi khi kết nối tới ai-career-service.</p>
@@ -77,6 +103,9 @@ interface AdminAiConfigFormProps {
   refetch: () => Promise<unknown>;
   isFetching: boolean;
 }
+
+const INPUT_CLASS =
+  "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors";
 
 const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, isFetching }) => {
   const queryClient = useQueryClient();
@@ -142,94 +171,117 @@ const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, 
   };
 
   return (
-    <div className="space-y-6 pb-12 max-w-4xl">
-      <div className="pb-4 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="p-2.5 rounded-xl bg-primary-light text-primary">
+    <form onSubmit={handleSubmit} className="max-w-6xl mx-auto space-y-5 pb-12">
+      {/* Header + Actions */}
+      <div className="pb-4 border-b border-border flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="p-2.5 rounded-xl bg-primary-light text-primary shrink-0">
             <Cpu className="h-6 w-6" />
           </span>
-          <div>
-            <h1 className="text-2xl font-bold text-foreground">Cấu hình AI</h1>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl font-bold text-foreground">Cấu hình AI</h1>
+              <Badge variant={enabled ? "verified" : "danger"}>
+                {enabled ? "AI đang BẬT" : "AI đang TẠM TẮT"}
+              </Badge>
+            </div>
             <p className="text-xs text-muted mt-0.5">
-              Đổi provider, model, nhiệt độ, hạn mức lượt dùng/ngày và bật/tắt toàn bộ tính năng AI không cần restart
+              Quản lý mô hình LLM, hạn mức sử dụng, thời gian phỏng vấn và lưu trữ nhật ký AI không cần restart
             </p>
           </div>
         </div>
 
-        <Badge variant={enabled ? "verified" : "danger"}>
-          {enabled ? "AI đang BẬT" : "AI đang TẠM TẮT"}
-        </Badge>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            isLoading={isFetching}
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+          >
+            Tải lại
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            isLoading={updateMutation.isPending}
+            leftIcon={<Save className="h-4 w-4" />}
+          >
+            Lưu cấu hình
+          </Button>
+        </div>
       </div>
 
       {!enabled && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 flex items-start gap-2.5">
+        <div className="rounded-xl border border-amber-300/60 bg-amber-50/90 px-4 py-3 text-sm text-amber-900 flex items-start gap-2.5">
           <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
           <span>
-            Chế độ AI đang tắt. Mọi tính năng AI (Gợi ý việc làm, Viết nháp CV, Luyện phỏng vấn, Trợ lý nghề nghiệp) sẽ trả thông báo <strong>&quot;AI đang tạm tắt&quot;</strong> và không gọi mô hình ngoài.
+            Chế độ AI đang tắt. Mọi tính năng AI (Gợi ý việc làm, Viết nháp CV, Luyện phỏng vấn, Trợ lý nghề nghiệp) sẽ trả thông báo{" "}
+            <strong>&quot;AI đang tạm tắt&quot;</strong> và không gọi mô hình ngoài.
           </span>
         </div>
       )}
 
-      <form onSubmit={handleSubmit}>
-        <Card className="border-border">
-          <CardHeader>
-            <CardTitle className="text-base">Tham số mô hình &amp; Hạn mức</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Bật / Tắt AI */}
-            <div className="flex items-center justify-between p-4 rounded-xl border border-border bg-slate-50/70">
-              <div className="flex items-center gap-3">
-                <Power className={`h-5 w-5 ${enabled ? "text-emerald-600" : "text-rose-500"}`} />
-                <div>
-                  <div className="text-sm font-semibold text-foreground">Trạng thái hoạt động AI</div>
-                  <div className="text-xs text-muted">
-                    Tắt khẩn cấp để bảo trì hoặc kiểm soát chi phí ngay lập tức
-                  </div>
+      {/* Bố cục 2 cột responsive */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Cột trái (7/12): Mô hình + Hạn mức nghiệp vụ */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* Card 1: Mô hình & Hành vi AI */}
+          <Card className="border-border">
+            <CardHeader className="pb-3 border-b border-border/60">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Cpu className="h-4 w-4 text-primary" />
+                Mô hình &amp; Hành vi phản hồi
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-5 space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
+                    Nhà cung cấp (Provider)
+                  </label>
+                  <select
+                    value={provider}
+                    onChange={(e) => handleProviderChange(e.target.value as AiProviderType)}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="mock">Mock (Nội bộ / Dev)</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="claude">Anthropic Claude</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
+                    Max Tokens đầu ra
+                  </label>
+                  <input
+                    type="number"
+                    min={64}
+                    max={32768}
+                    value={maxTokens}
+                    onChange={(e) => setMaxTokens(Number(e.target.value))}
+                    required
+                    className={INPUT_CLASS}
+                  />
+                  <p className="text-[11px] text-muted">Khoảng hợp lệ: 64 – 32.768 token</p>
                 </div>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={enabled}
-                onClick={() => setEnabled((prev) => !prev)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                  enabled ? "bg-emerald-600" : "bg-slate-300"
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                    enabled ? "translate-x-6" : "translate-x-1"
-                  }`}
-                />
-              </button>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Provider */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-foreground">Provider</label>
-                <select
-                  value={provider}
-                  onChange={(e) => handleProviderChange(e.target.value as AiProviderType)}
-                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                >
-                  <option value="mock">Mock (Nội bộ / Dev)</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="gemini">Google Gemini</option>
-                  <option value="claude">Anthropic Claude</option>
-                </select>
-              </div>
-
-              {/* Model */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-foreground">Model</label>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
+                  Tên Model
+                </label>
                 <input
                   type="text"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                   required
                   placeholder="Nhập tên model..."
-                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className={INPUT_CLASS}
                 />
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {(PROVIDER_MODELS[provider] || []).map((preset) => (
@@ -237,10 +289,10 @@ const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, 
                       key={preset}
                       type="button"
                       onClick={() => setModel(preset)}
-                      className={`text-[11px] px-2 py-0.5 rounded-md border transition-colors ${
+                      className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors cursor-pointer ${
                         model === preset
-                          ? "bg-primary-light text-primary border-primary/40 font-medium"
-                          : "bg-slate-50 text-muted border-border hover:text-foreground"
+                          ? "bg-primary-light text-primary border-primary/50 font-semibold"
+                          : "bg-background text-muted border-border hover:text-foreground"
                       }`}
                     >
                       {preset}
@@ -249,11 +301,14 @@ const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, 
                 </div>
               </div>
 
-              {/* Temperature */}
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium text-foreground">Temperature (Độ sáng tạo)</label>
-                  <span className="text-xs font-semibold text-primary">{temperature.toFixed(1)}</span>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-muted">
+                    Temperature (Độ sáng tạo)
+                  </label>
+                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-primary-light text-primary">
+                    {temperature.toFixed(1)}
+                  </span>
                 </div>
                 <input
                   type="range"
@@ -262,7 +317,7 @@ const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, 
                   step={0.1}
                   value={temperature}
                   onChange={(e) => setTemperature(parseFloat(e.target.value))}
-                  className="w-full accent-primary"
+                  className="w-full accent-primary cursor-pointer"
                 />
                 <div className="flex justify-between text-[11px] text-muted">
                   <span>0.0 (Chính xác)</span>
@@ -270,142 +325,176 @@ const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, 
                   <span>2.0 (Sáng tạo)</span>
                 </div>
               </div>
+            </CardContent>
+          </Card>
 
-              {/* Max Tokens */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-foreground">Max Tokens</label>
-                <input
-                  type="number"
-                  min={64}
-                  max={32768}
-                  value={maxTokens}
-                  onChange={(e) => setMaxTokens(Number(e.target.value))}
-                  required
-                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
-                <p className="text-[11px] text-muted">Giới hạn token đầu ra tối đa mỗi lần gọi (64 – 32768)</p>
-              </div>
-
-              {/* Daily Limit */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-foreground">
-                  Hạn mức Chat AI / người / ngày
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={10000}
-                  value={dailyLimitPerUser}
-                  onChange={(e) => setDailyLimitPerUser(Number(e.target.value))}
-                  required
-                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
-                <p className="text-[11px] text-muted">
-                  Vượt ngưỡng sẽ trả HTTP 429 và ghi log BLOCKED
-                </p>
-              </div>
-
-              {/* Practice Question Seconds */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-foreground">
-                  Thời gian trả lời / câu hỏi phỏng vấn (giây)
-                </label>
-                <input
-                  type="number"
-                  min={60}
-                  max={900}
-                  value={practiceQuestionSeconds}
-                  onChange={(e) => setPracticeQuestionSeconds(Number(e.target.value))}
-                  required
-                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  {[
-                    { sec: 180, label: "3 phút" },
-                    { sec: 240, label: "4 phút" },
-                    { sec: 300, label: "5 phút" },
-                    { sec: 420, label: "7 phút" },
-                    { sec: 600, label: "10 phút" },
-                  ].map((preset) => (
-                    <button
-                      key={preset.sec}
-                      type="button"
-                      onClick={() => setPracticeQuestionSeconds(preset.sec)}
-                      className={`text-[11px] px-2 py-0.5 rounded-md border transition-colors ${
-                        practiceQuestionSeconds === preset.sec
-                          ? "bg-primary-light text-primary border-primary/40 font-medium"
-                          : "bg-slate-50 text-muted border-border hover:text-foreground"
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
+          {/* Card 2: Hạn mức & Luyện phỏng vấn */}
+          <Card className="border-border">
+            <CardHeader className="pb-3 border-b border-border/60">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-primary" />
+                Luyện phỏng vấn &amp; Hạn mức sử dụng
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-5 space-y-5">
+              {/* Thời gian trả lời phỏng vấn (full width vì có preset) */}
+              <div className="rounded-xl border border-border bg-background/60 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Thời gian trả lời / câu hỏi phỏng vấn (giây)
+                  </label>
+                  <span className="font-mono text-xs font-semibold text-primary">
+                    {Math.floor(practiceQuestionSeconds / 60)} phút{" "}
+                    {practiceQuestionSeconds % 60 > 0 ? `${practiceQuestionSeconds % 60} giây` : ""}
+                  </span>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <input
+                    type="number"
+                    min={60}
+                    max={900}
+                    value={practiceQuestionSeconds}
+                    onChange={(e) => setPracticeQuestionSeconds(Number(e.target.value))}
+                    required
+                    className={`${INPUT_CLASS} sm:w-36`}
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {INTERVIEW_TIME_PRESETS.map((preset) => (
+                      <button
+                        key={preset.sec}
+                        type="button"
+                        onClick={() => setPracticeQuestionSeconds(preset.sec)}
+                        className={`text-xs px-2.5 py-1.5 rounded-lg border transition-colors cursor-pointer ${
+                          practiceQuestionSeconds === preset.sec
+                            ? "bg-primary-light text-primary border-primary/50 font-semibold"
+                            : "bg-surface text-muted border-border hover:text-foreground"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <p className="text-[11px] text-muted">
-                  Áp dụng ngay cho câu hỏi mới trong Luyện phỏng vấn &amp; Phỏng vấn với AI (60 – 900 giây)
+                  Áp dụng ngay cho câu hỏi mới trong Luyện phỏng vấn &amp; Phỏng vấn với AI (60 – 900 giây).
                 </p>
               </div>
 
-              {/* Practice Daily Limit */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-foreground">
-                  Hạn mức buổi luyện phỏng vấn / người / ngày
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={practiceDailyLimit}
-                  onChange={(e) => setPracticeDailyLimit(Number(e.target.value))}
-                  required
-                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
-                <p className="text-[11px] text-muted">
-                  Số phiên luyện phỏng vấn AI tối đa mỗi ngày (1 – 50 phiên)
-                </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
+                    Chat AI / người / ngày
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={dailyLimitPerUser}
+                    onChange={(e) => setDailyLimitPerUser(Number(e.target.value))}
+                    required
+                    className={INPUT_CLASS}
+                  />
+                  <p className="text-[11px] text-muted">Vượt ngưỡng trả HTTP 429 &amp; ghi log BLOCKED</p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
+                    Buổi luyện phỏng vấn / ngày
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={practiceDailyLimit}
+                    onChange={(e) => setPracticeDailyLimit(Number(e.target.value))}
+                    required
+                    className={INPUT_CLASS}
+                  />
+                  <p className="text-[11px] text-muted">Giới hạn 1 – 50 phiên/ứng viên/ngày</p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
+                    Viết nháp CV / người / ngày
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={draftDailyLimit}
+                    onChange={(e) => setDraftDailyLimit(Number(e.target.value))}
+                    required
+                    className={INPUT_CLASS}
+                  />
+                  <p className="text-[11px] text-muted">Giới hạn 1 – 200 lượt/ứng viên/ngày</p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
+                    Số bản nháp AI tối đa / CV
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={draftMaxPerCv}
+                    onChange={(e) => setDraftMaxPerCv(Number(e.target.value))}
+                    required
+                    className={INPUT_CLASS}
+                  />
+                  <p className="text-[11px] text-muted">Tự động dọn bản cũ nhất khi vượt ngưỡng (1 – 20)</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Cột phải (5/12): Vận hành, Lưu trữ log & Tóm tắt */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* Card 3: Vận hành & Lưu trữ */}
+          <Card className="border-border">
+            <CardHeader className="pb-3 border-b border-border/60">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Database className="h-4 w-4 text-primary" />
+                Vận hành &amp; Lưu trữ nhật ký
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-5 space-y-5">
+              <div className="flex items-center justify-between gap-3 p-4 rounded-xl border border-border bg-background/60">
+                <div className="flex items-start gap-3 min-w-0">
+                  <Power
+                    className={`h-5 w-5 shrink-0 mt-0.5 ${
+                      enabled ? "text-emerald-500" : "text-rose-500"
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-foreground">
+                      Trạng thái hoạt động AI
+                    </div>
+                    <div className="text-xs text-muted mt-0.5">
+                      Tắt khẩn cấp để bảo trì hoặc kiểm soát chi phí token ngay lập tức
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enabled}
+                  onClick={() => setEnabled((prev) => !prev)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    enabled ? "bg-emerald-600" : "bg-slate-400"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      enabled ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </button>
               </div>
 
-              {/* Draft Daily Limit */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-foreground">
-                  Hạn mức viết nháp CV bằng AI / người / ngày
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={draftDailyLimit}
-                  onChange={(e) => setDraftDailyLimit(Number(e.target.value))}
-                  required
-                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
-                <p className="text-[11px] text-muted">
-                  Số lượt AI hỗ trợ viết/góp ý CV tối đa mỗi ngày (1 – 200 lượt)
-                </p>
-              </div>
-
-              {/* Draft Max Per CV */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-foreground">
-                  Số bản nháp AI tối đa / CV
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={draftMaxPerCv}
-                  onChange={(e) => setDraftMaxPerCv(Number(e.target.value))}
-                  required
-                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
-                <p className="text-[11px] text-muted">
-                  Tự động dọn bản nháp cũ nhất khi vượt ngưỡng (1 – 20 bản)
-                </p>
-              </div>
-
-              {/* Log Retention Days */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-foreground">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
                   Thời gian lưu nhật ký AI (ngày)
                 </label>
                 <input
@@ -415,51 +504,70 @@ const AdminAiConfigForm: React.FC<AdminAiConfigFormProps> = ({ config, refetch, 
                   value={logRetentionDays}
                   onChange={(e) => setLogRetentionDays(Number(e.target.value))}
                   required
-                  className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className={INPUT_CLASS}
                 />
                 <p className="text-[11px] text-muted">
-                  Tác vụ định kỳ lúc 03:00 tự động xóa nhật ký cũ hơn số ngày này (7 – 365 ngày)
+                  Tác vụ định kỳ lúc 03:00 (Asia/Ho_Chi_Minh) tự động xóa nhật ký cũ hơn số ngày này (7 – 365 ngày).
                 </p>
               </div>
+            </CardContent>
+          </Card>
 
-              {/* Metadata */}
-              <div className="space-y-1.5 rounded-lg border border-border bg-slate-50/70 p-3 text-xs text-muted">
-                <div>
-                  <span className="font-medium text-foreground">Cập nhật lần cuối:</span>{" "}
-                  {config?.updatedAt ? new Date(config.updatedAt).toLocaleString("vi-VN") : "—"}
+          {/* Card 4: Tóm tắt & Lịch sử cập nhật */}
+          <Card className="border-border">
+            <CardHeader className="pb-3 border-b border-border/60">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Clock className="h-4 w-4 text-primary" />
+                Tóm tắt cấu hình &amp; Cập nhật
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-lg border border-border bg-background/60 p-2.5">
+                  <div className="text-muted">Provider / Model</div>
+                  <div className="font-semibold text-foreground truncate mt-0.5">
+                    {provider} · {model || "—"}
+                  </div>
                 </div>
-                <div className="truncate">
-                  <span className="font-medium text-foreground">Người cập nhật:</span>{" "}
-                  {config?.updatedBy || "Hệ thống (mặc định)"}
+                <div className="rounded-lg border border-border bg-background/60 p-2.5">
+                  <div className="text-muted">Phỏng vấn AI</div>
+                  <div className="font-semibold text-foreground mt-0.5">
+                    {practiceQuestionSeconds}s/câu · {practiceDailyLimit} buổi/ngày
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-background/60 p-2.5">
+                  <div className="text-muted">Chat / Nháp CV</div>
+                  <div className="font-semibold text-foreground mt-0.5">
+                    {dailyLimitPerUser} chat · {draftDailyLimit} nháp/ngày
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-background/60 p-2.5">
+                  <div className="text-muted">Lưu trữ</div>
+                  <div className="font-semibold text-foreground mt-0.5">
+                    {draftMaxPerCv} bản/CV · {logRetentionDays} ngày log
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2 border-t border-border">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void refetch()}
-                isLoading={isFetching}
-                leftIcon={<RefreshCw className="h-4 w-4" />}
-              >
-                Tải lại
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                isLoading={updateMutation.isPending}
-                leftIcon={<Save className="h-4 w-4" />}
-              >
-                Lưu cấu hình
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </form>
-    </div>
+              <div className="pt-2 border-t border-border/60 space-y-1 text-muted">
+                <div className="flex items-center justify-between gap-2">
+                  <span>Cập nhật lần cuối:</span>
+                  <span className="font-medium text-foreground">
+                    {config?.updatedAt ? new Date(config.updatedAt).toLocaleString("vi-VN") : "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="shrink-0">Người cập nhật:</span>
+                  <span className="font-mono text-[11px] text-foreground truncate">
+                    {config?.updatedBy || "Hệ thống (mặc định)"}
+                  </span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </form>
   );
 };
 

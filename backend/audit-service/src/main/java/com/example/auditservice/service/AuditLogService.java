@@ -185,7 +185,7 @@ public class AuditLogService {
         Specification<AuditLog> spec = buildSpec(actorType, actorId, action, targetType, targetId, traceId, keyword, from, to);
         Page<AuditLog> rawPage = auditLogRepository.findAll(spec, pageable);
         Map<UUID, AuthUserClient.AuthUserSummary> actorMap = resolveActors(rawPage.getContent(), authorizationHeader);
-        Page<AuditLogResponse> mapped = rawPage.map(entity -> toResponse(entity, actorMap.get(entity.getActorId())));
+        Page<AuditLogResponse> mapped = rawPage.map(entity -> toResponse(entity, lookupActor(actorMap, entity.getActorId())));
         return PageData.from(mapped);
     }
 
@@ -219,7 +219,7 @@ public class AuditLogService {
         Specification<AuditLog> spec = buildSpec(actorType, actorId, action, targetType, targetId, traceId, keyword, from, to);
         List<AuditLog> raw = auditLogRepository.findAll(spec, pageable).getContent();
         Map<UUID, AuthUserClient.AuthUserSummary> actorMap = resolveActors(raw, authorizationHeader);
-        return raw.stream().map(entity -> toResponse(entity, actorMap.get(entity.getActorId()))).toList();
+        return raw.stream().map(entity -> toResponse(entity, lookupActor(actorMap, entity.getActorId()))).toList();
     }
 
     public byte[] exportCsvBytes(List<AuditLogResponse> logs) {
@@ -352,6 +352,13 @@ public class AuditLogService {
             }
         });
         return map;
+    }
+
+    private AuthUserClient.AuthUserSummary lookupActor(Map<UUID, AuthUserClient.AuthUserSummary> actorMap, UUID actorId) {
+        if (actorMap == null || actorId == null) {
+            return null;
+        }
+        return actorMap.get(actorId);
     }
 
     private AuditLogResponse toResponse(AuditLog entity) {
