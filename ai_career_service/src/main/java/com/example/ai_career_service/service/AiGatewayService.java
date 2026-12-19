@@ -185,7 +185,7 @@ public class AiGatewayService {
             try {
                 if (feature == AiFeature.CV) {
                     quota = aiUsageService.consumeDraftQuota(userId);
-                } else if (feature == AiFeature.CHAT || feature == AiFeature.RECOMMEND) {
+                } else if (feature == AiFeature.CHAT) {
                     quota = aiUsageService.consumeQuota(userId, config.getDailyLimitPerUser());
                 }
             } catch (QuotaExceededException ex) {
