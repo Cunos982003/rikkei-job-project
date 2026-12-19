@@ -54,7 +54,7 @@ services:
     pull_policy: always
     environment:
       PORT: ${GATEWAY_PORT:-8080}
-      JAVA_TOOL_OPTIONS: ${GATEWAY_JAVA_OPTS:--Xms64m -Xmx224m -XX:MaxMetaspaceSize=144m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError -Djdk.httpclient.keepalive.timeout=25}
+      JAVA_TOOL_OPTIONS: ${GATEWAY_JAVA_OPTS:--Xms64m -Xmx224m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError -Djdk.httpclient.keepalive.timeout=25}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: ${GATEWAY_TOMCAT_MAX_THREADS:-50}
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -111,14 +111,14 @@ services:
     deploy:
       resources:
         limits:
-          memory: 448M
+          memory: 512M
 
   auth-service:
     image: ghcr.io/cunos982003/rikkei-job-project-auth-service:${AUTH_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       SERVER_PORT: ${AUTH_PORT:-8081}
-      JAVA_TOOL_OPTIONS: ${AUTH_JAVA_OPTS:--Xms64m -Xmx224m -XX:MaxMetaspaceSize=140m -XX:ReservedCodeCacheSize=64m -Xss256k -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${AUTH_JAVA_OPTS:--Xms64m -Xmx224m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m -Xss256k -XX:+ExitOnOutOfMemoryError}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: "30"
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -170,13 +170,13 @@ services:
     deploy:
       resources:
         limits:
-          memory: 448M
+          memory: 512M
 
   profile-service:
     image: ghcr.io/cunos982003/rikkei-job-project-profile-service:${PROFILE_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
-      JAVA_TOOL_OPTIONS: ${PROFILE_JAVA_OPTS:--Xms64m -Xmx256m -XX:MaxMetaspaceSize=140m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${PROFILE_JAVA_OPTS:--Xms64m -Xmx256m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: "30"
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -230,13 +230,13 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 576M
 
   job-service:
     image: ghcr.io/cunos982003/rikkei-job-project-job-service:${JOB_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
-      JAVA_TOOL_OPTIONS: ${JOB_JAVA_OPTS:--Xms64m -Xmx224m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${JOB_JAVA_OPTS:--Xms64m -Xmx224m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: "35"
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -291,14 +291,14 @@ services:
     deploy:
       resources:
         limits:
-          memory: 448M
+          memory: 512M
 
   recruitment-service:
     image: ghcr.io/cunos982003/rikkei-job-project-recruitment-service:${RECRUITMENT_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       SERVER_PORT: ${RECRUITMENT_PORT:-8086}
-      JAVA_TOOL_OPTIONS: ${RECRUITMENT_JAVA_OPTS:--Xms96m -Xmx384m -XX:MaxMetaspaceSize=140m -XX:ReservedCodeCacheSize=64m -Xss256k -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${RECRUITMENT_JAVA_OPTS:--Xms96m -Xmx384m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m -Xss256k -XX:+ExitOnOutOfMemoryError}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: "35"
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -376,7 +376,7 @@ services:
     pull_policy: always
     environment:
       SERVER_PORT: "8087"
-      JAVA_TOOL_OPTIONS: ${NOTIFICATION_JAVA_OPTS:--Xms32m -Xmx160m -XX:MaxMetaspaceSize=144m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${NOTIFICATION_JAVA_OPTS:--Xms32m -Xmx160m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: "60"
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -407,14 +407,14 @@ services:
     deploy:
       resources:
         limits:
-          memory: 320M
+          memory: 384M
 
   learning-service:
     image: ghcr.io/cunos982003/rikkei-job-project-learning-service:${LEARNING_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
       SERVER_PORT: ${LEARNING_PORT:-8089}
-      JAVA_TOOL_OPTIONS: ${LEARNING_JAVA_OPTS:--Xms32m -Xmx192m -XX:MaxMetaspaceSize=144m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${LEARNING_JAVA_OPTS:--Xms32m -Xmx192m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: "30"
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -454,13 +454,13 @@ services:
     deploy:
       resources:
         limits:
-          memory: 384M
+          memory: 448M
 
   audit-service:
     image: ghcr.io/cunos982003/rikkei-job-project-audit-service:${AUDIT_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
-      JAVA_TOOL_OPTIONS: ${AUDIT_JAVA_OPTS:--Xms32m -Xmx160m -XX:MaxMetaspaceSize=144m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${AUDIT_JAVA_OPTS:--Xms32m -Xmx160m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-${GATEWAY_ALLOWED_ORIGINS:?Set GATEWAY_ALLOWED_ORIGINS in .env.prod}}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: "30"
@@ -491,13 +491,13 @@ services:
     deploy:
       resources:
         limits:
-          memory: 320M
+          memory: 384M
 
   assessment-service:
     image: ghcr.io/cunos982003/rikkei-job-project-assessment-service:${ASSESSMENT_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
-      JAVA_TOOL_OPTIONS: ${ASSESSMENT_JAVA_OPTS:--Xms64m -Xmx192m -XX:MaxMetaspaceSize=144m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${ASSESSMENT_JAVA_OPTS:--Xms64m -Xmx192m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+ExitOnOutOfMemoryError}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: "30"
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -534,13 +534,13 @@ services:
     deploy:
       resources:
         limits:
-          memory: 384M
+          memory: 448M
 
   evidence-service:
     image: ghcr.io/cunos982003/rikkei-job-project-evidence-service:${EVIDENCE_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: always
     environment:
-      JAVA_TOOL_OPTIONS: ${EVIDENCE_JAVA_OPTS:--Xms32m -Xmx160m -XX:MaxMetaspaceSize=144m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${EVIDENCE_JAVA_OPTS:--Xms32m -Xmx160m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SERVER_TOMCAT_THREADS_MAX: "30"
       SERVER_TOMCAT_THREADS_MIN_SPARE: "4"
@@ -577,7 +577,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 320M
+          memory: 384M
 
   ai-career-service:
     image: ghcr.io/cunos982003/rikkei-job-project-ai-career-service:${AI_CAREER_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
