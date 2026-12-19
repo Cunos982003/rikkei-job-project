@@ -143,7 +143,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               readOnly={isReadOnly}
               placeholder={
                 isLocked
-                  ? "Câu hỏi này đã hết thời gian 180 giây và đã bị khóa."
+                  ? "Câu hỏi này đã hết thời gian trả lời và đã bị khóa."
                   : "Nhập câu trả lời chi tiết và dẫn chứng kinh nghiệm thực tế của bạn..."
               }
               className="w-full text-sm rounded-xl border border-border bg-surface p-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all disabled:opacity-75 disabled:bg-slate-50 resize-none"

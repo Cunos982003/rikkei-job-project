@@ -14,7 +14,7 @@ export interface InterviewCountdownBarProps {
 function computeTotalSeconds(
   startedAt?: string | null,
   deadlineAt?: string | null,
-  fallbackTotalSeconds = 180
+  fallbackTotalSeconds = 300
 ): number {
   if (startedAt && deadlineAt) {
     const startMs = new Date(startedAt).getTime();
@@ -37,7 +37,7 @@ export const InterviewCountdownBar: React.FC<InterviewCountdownBarProps> = ({
   remainingSeconds,
   startedAt,
   deadlineAt,
-  fallbackTotalSeconds = 180,
+  fallbackTotalSeconds = 300,
   label,
   expiredLabel = "Hết giờ (00:00)",
   className = "",

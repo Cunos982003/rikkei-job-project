@@ -52,7 +52,7 @@ Hệ thống áp dụng **Defense-in-Depth**: Frontend route guard chỉ phục 
 2. **Che PII trước khi gọi AI (`AiPiiMasker`)**: Tự động che Email, SĐT, mã học viên/CCCD trước khi gửi prompt ra LLM ngoài; không lưu dữ liệu nhạy cảm thô trong `ai_logs` và tự động dọn log sau `AI_LOG_RETENTION_DAYS=90`.
 3. **Che PII trong Log hệ thống**: Các service dùng `PiiMaskingConverter` + `StructuredJsonLayout` (không in mật khẩu, token, thông tin liên hệ thô ra log Loki).
 4. **Upload tệp an toàn (`profile-service`, `job-service`, `recruitment-service`)**:
-   - Giới hạn dung lượng (chứng chỉ ≤ 5 MB, avatar ≤ 2 MB).
+   - Giới hạn dung lượng mặc định (chứng chỉ ≤ `5 MB`, avatar ≤ `2 MB`; Admin có thể tùy chỉnh động trong khoảng `1 – 10 MB` qua `system_settings`: `profile.max_certificate_size_mb`, `profile.max_avatar_size_mb`, đồng bộ vào `profile-service` qua `UploadLimitSettingsClient`).
    - Kiểm tra phần mở rộng + **magic bytes/MIME thật**, chặn tuyệt đối `.svg`, `.html`, `.js` để chống Stored XSS.
 5. **Audit Log bất biến**: `audit_logs` và `edit_history` (`audit_db`) ghi theo cơ chế append-only (không cung cấp API sửa/xóa kể cả với `ADMIN`).
 

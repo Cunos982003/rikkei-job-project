@@ -52,10 +52,16 @@ public class InterviewPracticeService {
     private final ObjectMapper objectMapper;
     private final RestClient jobClient;
     private AiNotificationClient notificationClient;
+    private AiConfigService aiConfigService;
 
     @Autowired(required = false)
     public void setNotificationClient(AiNotificationClient notificationClient) {
         this.notificationClient = notificationClient;
+    }
+
+    @Autowired(required = false)
+    public void setAiConfigService(AiConfigService aiConfigService) {
+        this.aiConfigService = aiConfigService;
     }
 
     @Value("${app.ai.practice-max-per-user:50}")
@@ -67,8 +73,8 @@ public class InterviewPracticeService {
     @Value("${app.ai.timezone:Asia/Ho_Chi_Minh}")
     private String timezone = "Asia/Ho_Chi_Minh";
 
-    @Value("${app.ai.practice-question-seconds:180}")
-    private int questionTimeLimitSeconds = 180;
+    @Value("${app.ai.practice-question-seconds:300}")
+    private int questionTimeLimitSeconds = 300;
 
     @Autowired
     public InterviewPracticeService(
@@ -106,7 +112,7 @@ public class InterviewPracticeService {
         ZoneId zone = ZoneId.of(timezone != null && !timezone.isBlank() ? timezone : "Asia/Ho_Chi_Minh");
         LocalDate today = LocalDate.now(zone);
         Instant startOfToday = today.atStartOfDay(zone).toInstant();
-        int effectiveDailyLimit = Math.max(1, dailyPracticeLimit);
+        int effectiveDailyLimit = effectiveDailyPracticeLimit();
         int used = (int) practiceRepository.countByUserIdAndCreatedAtGreaterThanEqual(userId, startOfToday);
         int remaining = Math.max(0, effectiveDailyLimit - used);
         ZonedDateTime resetTime = today.plusDays(1).atStartOfDay(zone);
@@ -118,7 +124,7 @@ public class InterviewPracticeService {
         ZoneId zone = ZoneId.of(timezone != null && !timezone.isBlank() ? timezone : "Asia/Ho_Chi_Minh");
         LocalDate today = LocalDate.now(zone);
         Instant startOfToday = today.atStartOfDay(zone).toInstant();
-        int effectiveDailyLimit = Math.max(1, dailyPracticeLimit);
+        int effectiveDailyLimit = effectiveDailyPracticeLimit();
         long todayCount = practiceRepository.countByUserIdAndCreatedAtGreaterThanEqual(userId, startOfToday);
         if (todayCount >= effectiveDailyLimit) {
             ZonedDateTime resetTime = today.plusDays(1).atStartOfDay(zone);
@@ -432,7 +438,17 @@ public class InterviewPracticeService {
         return false;
     }
 
+    private int effectiveDailyPracticeLimit() {
+        if (aiConfigService != null) {
+            return Math.max(1, aiConfigService.getCurrentConfig().getPracticeDailyLimit());
+        }
+        return Math.max(1, dailyPracticeLimit);
+    }
+
     private int effectiveQuestionTimeLimitSeconds() {
+        if (aiConfigService != null) {
+            return Math.max(10, aiConfigService.getCurrentConfig().getPracticeQuestionSeconds());
+        }
         return Math.max(10, questionTimeLimitSeconds);
     }
 

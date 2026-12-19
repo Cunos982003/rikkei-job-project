@@ -181,7 +181,7 @@ public class ConversationService {
         ChatConversation conversation = findOwnedConversation(userId, conversationId);
         boolean allowBlank = autoSubmitted && conversation.getMode() == ConversationMode.INTERVIEW;
         String content = allowBlank ? (rawContent != null ? rawContent.trim() : "") : validateMessageContent(rawContent);
-        String displayUserContent = content.isBlank() ? "(Hết thời gian 180s - tự động nộp bài)" : content;
+        String displayUserContent = content.isBlank() ? "(Hết thời gian trả lời - tự động nộp bài)" : content;
 
         ChatMessage userMessage = saveMessage(conversation, MessageRole.USER, displayUserContent);
         maybeUpdateTitle(conversation, displayUserContent);
@@ -210,7 +210,7 @@ public class ConversationService {
         ChatConversation conversation = findOwnedConversation(userId, conversationId);
         boolean allowBlank = autoSubmitted && conversation.getMode() == ConversationMode.INTERVIEW;
         String content = allowBlank ? (rawContent != null ? rawContent.trim() : "") : validateMessageContent(rawContent);
-        String displayUserContent = content.isBlank() ? "(Hết thời gian 180s - tự động nộp bài)" : content;
+        String displayUserContent = content.isBlank() ? "(Hết thời gian trả lời - tự động nộp bài)" : content;
 
         SseEmitter emitter = new SseEmitter(120_000L);
         String streamMode = conversation.getMode() == ConversationMode.INTERVIEW ? "interview_practice" : "buddy";

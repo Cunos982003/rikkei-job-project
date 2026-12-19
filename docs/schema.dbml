@@ -1517,6 +1517,11 @@ Table ai_db.ai_config {
   temperature double [not null]
   max_tokens int [not null]
   daily_limit_per_user int [not null]
+  practice_question_seconds int [not null]
+  practice_daily_limit int [not null]
+  draft_daily_limit int [not null]
+  draft_max_per_cv int [not null]
+  log_retention_days int [not null]
   enabled boolean [not null]
   updated_by uuid
   updated_at timestamptz [not null]

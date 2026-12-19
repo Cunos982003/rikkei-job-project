@@ -44,15 +44,21 @@ public class FileUploadService {
      * @return the URL the stored file is reachable at
      */
     public String store(MultipartFile file) {
+        return store(file, MAX_SIZE_BYTES);
+    }
+
+    public String store(MultipartFile file, long maxSizeBytes) {
         Timer.Sample sample = fileUploadMetrics != null ? fileUploadMetrics.startTimer() : null;
         try {
             if (file == null || file.isEmpty()) {
                 recordUploadError(FileUploadMetrics.REASON_INVALID_FORMAT);
                 throw new InvalidFileException("Tệp tải lên rỗng");
             }
-            if (file.getSize() > MAX_SIZE_BYTES) {
+            long effectiveMax = maxSizeBytes > 0 ? maxSizeBytes : MAX_SIZE_BYTES;
+            if (file.getSize() > effectiveMax) {
                 recordUploadError(FileUploadMetrics.REASON_SIZE_EXCEEDED);
-                throw new InvalidFileException("Tệp vượt quá dung lượng cho phép (tối đa 5MB)");
+                long maxMb = Math.max(1L, effectiveMax / (1024L * 1024L));
+                throw new InvalidFileException("Tệp vượt quá dung lượng cho phép (tối đa " + maxMb + "MB)");
             }
 
             byte[] content;

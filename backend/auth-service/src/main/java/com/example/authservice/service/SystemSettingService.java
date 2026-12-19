@@ -79,6 +79,13 @@ public class SystemSettingService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public SystemSettingDto getSettingByKey(String key) {
+        SystemSetting setting = settingRepository.findById(key)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy cấu hình: " + key));
+        return toDto(setting);
+    }
+
     @Transactional
     public SystemSettingDto updateSetting(
             String key,
@@ -87,6 +94,8 @@ public class SystemSettingService {
             UUID actorId) {
         SystemSetting setting = settingRepository.findById(key)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy cấu hình: " + key));
+
+        validateSettingBounds(key, newValue);
 
         Map<String, Object> previousValue = parseJsonMap(setting.getSettingValue());
         String serialized;
@@ -173,6 +182,28 @@ public class SystemSettingService {
                 entity.getDescription(),
                 entity.getUpdatedBy(),
                 entity.getUpdatedAt());
+    }
+
+    private void validateSettingBounds(String key, Map<String, Object> newValue) {
+        if (!"profile.max_certificate_size_mb".equals(key) && !"profile.max_avatar_size_mb".equals(key)) {
+            return;
+        }
+        Object raw = newValue != null ? newValue.get("value") : null;
+        int mb;
+        if (raw instanceof Number num) {
+            mb = num.intValue();
+        } else if (raw instanceof String s) {
+            try {
+                mb = Integer.parseInt(s.trim());
+            } catch (NumberFormatException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Giới hạn dung lượng phải là số nguyên (1 – 10 MB)");
+            }
+        } else {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu trường 'value' cho cấu hình dung lượng tệp");
+        }
+        if (mb < 1 || mb > 10) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Giới hạn dung lượng tải lên phải nằm trong khoảng 1 – 10 MB");
+        }
     }
 
     private Map<String, Object> parseJsonMap(String raw) {

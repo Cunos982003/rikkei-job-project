@@ -107,13 +107,14 @@ public class AiUsageService {
 
     @Transactional(readOnly = true)
     public AiQuotaResponse getDraftQuota(UUID userId) {
+        int effectiveDraftLimit = resolveDraftDailyLimit();
         LocalDate today = LocalDate.now(clock);
         int used = aiDraftUsageRepository != null
                 ? aiDraftUsageRepository.findByIdUserIdAndIdDate(userId, today)
                         .map(AiDraftUsage::getCount)
                         .orElse(0)
                 : 0;
-        return toResponse(used, draftDailyLimit, today);
+        return toResponse(used, effectiveDraftLimit, today);
     }
 
     public AiQuotaResponse consumeQuota(UUID userId) {
@@ -131,7 +132,7 @@ public class AiUsageService {
 
     public AiQuotaResponse consumeDraftQuota(UUID userId) {
         if (aiDraftUsageRepository == null) {
-            return toResponse(0, draftDailyLimit, LocalDate.now(clock));
+            return toResponse(0, resolveDraftDailyLimit(), LocalDate.now(clock));
         }
         synchronized (lockFor(userId)) {
             if (requiresNewTx != null) {
@@ -161,21 +162,29 @@ public class AiUsageService {
     }
 
     private AiQuotaResponse doConsumeDraftQuota(UUID userId) {
+        int effectiveDraftLimit = resolveDraftDailyLimit();
         LocalDate today = LocalDate.now(clock);
         AiDraftUsage usage = aiDraftUsageRepository.findByIdUserIdAndIdDate(userId, today)
                 .orElseGet(() -> new AiDraftUsage(userId, today, 0));
 
-        if (usage.getCount() >= draftDailyLimit) {
-            AiQuotaResponse quota = toResponse(usage.getCount(), draftDailyLimit, today);
+        if (usage.getCount() >= effectiveDraftLimit) {
+            AiQuotaResponse quota = toResponse(usage.getCount(), effectiveDraftLimit, today);
             throw new QuotaExceededException(
-                    "Bạn đã sử dụng hết " + draftDailyLimit + " lượt viết CV bằng AI hôm nay. Vui lòng quay lại sau khi đặt lại lúc "
+                    "Bạn đã sử dụng hết " + effectiveDraftLimit + " lượt viết CV bằng AI hôm nay. Vui lòng quay lại sau khi đặt lại lúc "
                             + quota.resetAt() + ".",
                     quota);
         }
 
         usage.setCount(usage.getCount() + 1);
         aiDraftUsageRepository.save(usage);
-        return toResponse(usage.getCount(), draftDailyLimit, today);
+        return toResponse(usage.getCount(), effectiveDraftLimit, today);
+    }
+
+    private int resolveDraftDailyLimit() {
+        if (aiConfigService != null) {
+            return Math.max(1, aiConfigService.getCurrentConfig().getDraftDailyLimit());
+        }
+        return draftDailyLimit;
     }
 
     private int resolveDailyLimit(Integer limitOverride) {

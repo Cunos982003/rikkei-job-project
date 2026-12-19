@@ -49,10 +49,12 @@ flowchart LR
 | Số bản nháp tối đa / CV | `AI_DRAFT_MAX_PER_CV` | `5` | Tránh phình dữ liệu bảng `ai_drafts` |
 | Hạn mức luyện phỏng vấn / ngày | `AI_PRACTICE_DAILY_LIMIT` | `5` | Giới hạn phiên mock interview mỗi ngày |
 | Tổng phiên lưu / user | `AI_PRACTICE_MAX_PER_USER` | `50` | Giới hạn lưu trữ lịch sử luyện phỏng vấn |
-| Thời gian trả lời / câu hỏi | `AI_PRACTICE_QUESTION_SECONDS` | `180` | Thời gian chuẩn cho mỗi câu hỏi phỏng vấn |
+| Thời gian trả lời / câu hỏi | `AI_PRACTICE_QUESTION_SECONDS` | `300` | Thời gian chuẩn cho mỗi câu hỏi phỏng vấn (5 phút) |
 | Timeout gợi ý việc làm | `AI_RECOMMENDATION_TIMEOUT_SECONDS` | `10` | Tránh treo request khi LLM phản hồi chậm |
 | Múi giờ reset quota | `AI_QUOTA_TIMEZONE` | `Asia/Ho_Chi_Minh` | Reset hạn mức vào 00:00 theo giờ Việt Nam |
 | Thời gian lưu log AI | `AI_LOG_RETENTION_DAYS` | `90` | Tự động xóa `ai_logs` quá 90 ngày |
+
+> **Cấu hình động từ trang Admin (`AdminAiConfigPage` → bảng `ai_config`, Flyway `V7`):** Admin có thể thay đổi trực tiếp `provider`, `model`, `temperature`, `maxTokens`, `dailyLimitPerUser` (Chat), `practiceQuestionSeconds` (`60–900s`), `practiceDailyLimit` (`1–50`), `draftDailyLimit` (`1–200`), `draftMaxPerCv` (`1–20`), `logRetentionDays` (`7–365`) và trạng thái `enabled` với hiệu lực tức thì (cache TTL 30 giây, không cần restart).
 
 - **Xử lý khi vượt quota**: Trả HTTP **`429 Too Many Requests`** (`QuotaExceededException`) theo chuẩn `ApiResponse`.
 - **Fallback khi service dữ liệu hoặc LLM gián đoạn**:

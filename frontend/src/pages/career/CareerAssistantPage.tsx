@@ -927,7 +927,7 @@ export const CareerAssistantPage: React.FC = () => {
                   ? "Buổi phỏng vấn đã kết thúc. Chọn JD ở bên trái để bắt đầu buổi phỏng vấn mới."
                   : isInterviewMode
                   ? interviewRemainingSeconds === 0
-                    ? "Đã hết thời gian 180 giây cho câu hỏi này..."
+                    ? "Đã hết thời gian trả lời cho câu hỏi này..."
                     : "Nhập câu trả lời phỏng vấn của bạn (Enter để gửi, Shift+Enter xuống dòng)..."
                   : "Hỏi trợ lý về nghề nghiệp, kỹ năng, học tập hoặc tuyển dụng..."
               }

@@ -59,6 +59,11 @@ public class AdminAiController {
                 request.maxTokens(),
                 request.dailyLimitPerUser(),
                 request.enabled(),
+                request.practiceQuestionSeconds(),
+                request.practiceDailyLimit(),
+                request.draftDailyLimit(),
+                request.draftMaxPerCv(),
+                request.logRetentionDays(),
                 adminId);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật cấu hình AI thành công", AiConfigResponse.from(updated)));
     }

@@ -12,6 +12,11 @@ public record AiConfigResponse(
         int maxTokens,
         int dailyLimitPerUser,
         boolean enabled,
+        int practiceQuestionSeconds,
+        int practiceDailyLimit,
+        int draftDailyLimit,
+        int draftMaxPerCv,
+        int logRetentionDays,
         UUID updatedBy,
         Instant updatedAt) {
 
@@ -24,6 +29,11 @@ public record AiConfigResponse(
                 config.getMaxTokens(),
                 config.getDailyLimitPerUser(),
                 config.isEnabled(),
+                config.getPracticeQuestionSeconds(),
+                config.getPracticeDailyLimit(),
+                config.getDraftDailyLimit(),
+                config.getDraftMaxPerCv(),
+                config.getLogRetentionDays(),
                 config.getUpdatedBy(),
                 config.getUpdatedAt());
     }

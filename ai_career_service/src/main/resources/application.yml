@@ -34,7 +34,7 @@ app:
     draft-max-per-cv: ${AI_DRAFT_MAX_PER_CV:5}
     practice-max-per-user: ${AI_PRACTICE_MAX_PER_USER:50}
     practice-daily-limit: ${AI_PRACTICE_DAILY_LIMIT:5}
-    practice-question-seconds: ${AI_PRACTICE_QUESTION_SECONDS:180}
+    practice-question-seconds: ${AI_PRACTICE_QUESTION_SECONDS:300}
     log-retention-days: ${AI_LOG_RETENTION_DAYS:90}
     recommendation-timeout-seconds: ${AI_RECOMMENDATION_TIMEOUT_SECONDS:10}
     timezone: ${AI_QUOTA_TIMEZONE:Asia/Ho_Chi_Minh}
