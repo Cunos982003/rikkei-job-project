@@ -550,12 +550,6 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
         icon: Sliders,
         items: [
           {
-            title: "Danh mục & Trọng số",
-            description: "Tổng quan chuẩn năng lực, kỹ năng và trọng số đánh giá",
-            path: "/admin/skills",
-            icon: Sliders,
-          },
-          {
             title: "Quản trị Kỹ năng & Mẫu phiếu",
             description: "CRUD danh mục kỹ năng, trọng số tính điểm, mẫu phiếu và báo sai",
             path: "/admin/management",

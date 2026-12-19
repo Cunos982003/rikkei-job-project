@@ -27,7 +27,6 @@ const RumTestPage = isRumTestEnabled
 // Feature Profile Pages
 const EvaluationsPage = lazy(() => import("../features/profile/EvaluationsPage"));
 const InternshipsPage = lazy(() => import("../features/profile/InternshipsPage"));
-const SkillProfilePage = lazy(() => import("../features/profile/SkillProfilePage").then(m => ({ default: m.SkillProfilePage })));
 
 // DG-02: Self Assessment Pages
 const SelfAssessmentPage = lazy(() => import("../features/profile/SelfAssessmentPage"));
@@ -88,8 +87,6 @@ const StaffSyncPage = lazy(() => import("../pages/staff/StaffSyncPage").then(m =
 const StaffEvaluationTemplatesPage = lazy(() => import("../pages/staff/StaffEvaluationTemplatesPage").then(m => ({ default: m.StaffEvaluationTemplatesPage })));
 
 // Admin Pages
-const AdminSkillsPage = lazy(() => import("../pages/admin/AdminSkillsPage").then(m => ({ default: m.AdminSkillsPage })));
-
 // AD-02: Admin Announcements
 const AdminAnnouncementsPage = lazy(() => import("../pages/admin/AdminAnnouncementsPage").then(m => ({ default: m.AdminAnnouncementsPage })));
 
@@ -291,7 +288,7 @@ export function AppRoutes() {
 
                             <Route
                                 path="/profile/skills"
-                                element={<SkillProfilePage />}
+                                element={<Navigate to="/candidate/profile" replace />}
                             />
 
                             <Route
@@ -618,10 +615,10 @@ export function AppRoutes() {
                                 element={<AdminEmailTemplatesPage />}
                             />
 
-                            {/* DG-01: Quản lý kỹ năng */}
+                            {/* DG-01: Chuyển hướng về trang Quản trị Kỹ năng & Mẫu phiếu hợp nhất */}
                             <Route
                                 path="/admin/skills"
-                                element={<AdminSkillsPage />}
+                                element={<Navigate to="/admin/management" replace />}
                             />
 
                             {/* DG-03: Quản lý huy hiệu Candidate */}
