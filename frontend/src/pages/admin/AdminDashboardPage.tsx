@@ -154,15 +154,15 @@ export const AdminDashboardPage: React.FC = () => {
   );
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-4">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-            <LayoutDashboard className="h-6 w-6 text-primary" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <LayoutDashboard className="h-5 w-5 text-primary" />
             Dashboard Tổng Quan Quản Trị
           </h1>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-0.5 text-xs text-muted">
             Theo dõi KPI toàn nền tảng, xu hướng ứng tuyển &amp; tỷ lệ chuyển đổi, cùng cảnh báo vận hành.
           </p>
         </div>
@@ -531,8 +531,8 @@ export const AdminDashboardPage: React.FC = () => {
                 {!hasTrendActivity ? (
                   <BlockEmptyState message={`Chưa có đơn ứng tuyển phát sinh trong khoảng ${range === "week" ? "7 ngày" : "30 ngày"} qua.`} />
                 ) : (
-                  <div className="h-80 w-full min-w-0">
-                    <ResponsiveContainer width="100%" height={320} minWidth={0}>
+                  <div className="h-64 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height={256} minWidth={0}>
                       <ComposedChart data={trends.points} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                         <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#64748b" }} />
@@ -647,7 +647,7 @@ export const AdminDashboardPage: React.FC = () => {
                     </p>
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="space-y-2.5 max-h-[360px] overflow-y-auto pr-1">
                     {alerts.items.map((item) => {
                       const meta = getSeverityMeta(item.severity);
                       return (

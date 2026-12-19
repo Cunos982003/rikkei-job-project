@@ -191,14 +191,14 @@ export function MentorStudentsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Header */}
-      <div className="pb-4 border-b border-border flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="pb-3 border-b border-border flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-foreground">
+          <h1 className="text-xl font-bold text-foreground">
             Thực tập sinh của tôi &amp; Đánh giá năng lực
           </h1>
-          <p className="text-xs text-muted mt-1 truncate">
+          <p className="text-xs text-muted mt-0.5 truncate">
             Mentor: <strong className="text-foreground">{user?.fullName}</strong>{" "}
             • Theo dõi tiến độ thực tập IOC, hạn đánh giá và lịch sử phiếu điểm
           </p>

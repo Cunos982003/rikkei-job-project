@@ -264,10 +264,10 @@ export function StaffSyncPage() {
   const externalRecords: ExternalRecordDetail[] = externalRecordsData || [];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6">
+    <div className="w-full space-y-4">
       {/* 1. BREADCRUMBS */}
       <nav
-        className="flex items-center gap-2 text-sm text-muted"
+        className="flex items-center gap-2 text-xs text-muted"
         aria-label="Breadcrumb"
       >
         <Link
@@ -276,24 +276,24 @@ export function StaffSyncPage() {
         >
           Cán bộ vận hành
         </Link>
-        <ChevronRight className="h-4 w-4" />
+        <ChevronRight className="h-3.5 w-3.5" />
         <span className="text-foreground font-semibold">
           Đồng bộ dữ liệu học tập & Khảo thí
         </span>
       </nav>
 
       {/* 2. PAGE HEADER */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50 text-primary border border-primary-200">
-              <Database className="h-5 w-5" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-50 text-primary border border-primary-200">
+              <Database className="h-4 w-4" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-foreground tracking-tight">
+              <h1 className="text-xl font-bold text-foreground tracking-tight">
                 Đồng bộ dữ liệu học tập & Khảo thí
               </h1>
-              <p className="text-sm text-muted mt-0.5">
+              <p className="text-xs text-muted mt-0.5">
                 Kéo kết quả học tập (LMS), điểm khảo thí (EXAM) và thực tập IOC
                 (PM) làm nguồn bằng chứng năng lực (HS-01).
               </p>

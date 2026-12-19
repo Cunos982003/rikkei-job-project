@@ -60,14 +60,14 @@ export function AdminSettingsPage() {
   };
 
   return (
-    <div className="space-y-6 pb-12">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-4 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <Settings className="h-6 w-6 text-primary shrink-0" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <Settings className="h-5 w-5 text-primary shrink-0" />
             Cấu hình Tham số Vận hành
           </h1>
-          <p className="text-sm text-muted mt-1">
+          <p className="text-xs text-muted mt-0.5">
             Điều chỉnh hạn mức hệ thống, cờ tính năng (Feature Flags) và chế độ bảo trì trực tiếp trên giao diện.
           </p>
         </div>
@@ -85,8 +85,8 @@ export function AdminSettingsPage() {
       </div>
 
       {isLoading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map((i) => (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {[1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-28 rounded-xl" />
           ))}
         </div>
@@ -95,14 +95,14 @@ export function AdminSettingsPage() {
           Không thể tải cấu hình hệ thống.
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           {settings.map((item) => {
             const val = getCurrentValue(item);
             const isMaintenance = item.key === "system.maintenance_mode";
             const isFeatureFlags = item.key === "feature.flags";
 
             return (
-              <Card key={item.key}>
+              <Card key={item.key} className={isMaintenance || isFeatureFlags ? "lg:col-span-2" : ""}>
                 <CardHeader className="pb-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle className="text-sm flex items-center gap-2">

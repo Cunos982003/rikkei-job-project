@@ -209,7 +209,7 @@ export function CandidateSavedJobsPage() {
   }, [rawSavedJobs, keyword, sortBy]);
 
   return (
-    <div className="max-w-7xl mx-auto py-4 sm:py-6 space-y-6 pb-16">
+    <div className="max-w-7xl mx-auto py-1 sm:py-2 space-y-4 pb-6">
       {/* 1. Breadcrumbs & Header Section */}
       <div className="space-y-2">
         <div className="flex items-center gap-2 text-xs text-muted">

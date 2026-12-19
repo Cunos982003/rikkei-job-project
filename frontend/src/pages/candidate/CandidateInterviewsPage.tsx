@@ -154,8 +154,8 @@ export function CandidateInterviewsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto pb-12 dark:bg-slate-950 dark:text-slate-100">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-border">
+    <div className="space-y-4 max-w-5xl mx-auto pb-4 dark:bg-slate-950 dark:text-slate-100">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border">
         <div>
           <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
             <CalendarCheck className="h-5 w-5 text-primary" />

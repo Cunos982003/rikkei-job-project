@@ -205,11 +205,11 @@ export default function RecruitmentReportPage() {
     };
 
     return (
-        <div className="w-full space-y-6">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-border pb-4">
+        <div className="w-full space-y-4">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-border pb-3">
                 <div>
-                    <h1 className="text-2xl font-bold text-foreground">Báo cáo tuyển dụng</h1>
-                    <p className="mt-1 text-sm text-muted">
+                    <h1 className="text-xl font-bold text-foreground">Báo cáo tuyển dụng</h1>
+                    <p className="mt-0.5 text-xs text-muted">
                         Thống kê hiệu quả tuyển dụng từ lượt xem, ứng tuyển, phỏng vấn, offer đến nhận việc
                     </p>
                 </div>

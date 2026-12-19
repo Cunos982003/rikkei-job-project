@@ -304,16 +304,16 @@ export const CandidateLearningPage: React.FC = () => {
         learningPath.completedSteps >= learningPath.totalSteps));
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-4 pb-4">
       {/* Header Bar */}
-      <div className="pb-4 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="pb-3 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <div className="flex items-center gap-2.5">
-            <span className="p-2.5 rounded-xl bg-primary-light text-primary shadow-2xs">
-              <GraduationCap className="h-6 w-6" />
+            <span className="p-2 rounded-xl bg-primary-light text-primary shadow-2xs">
+              <GraduationCap className="h-5 w-5" />
             </span>
             <div>
-              <h1 className="text-2xl font-bold text-foreground">
+              <h1 className="text-xl font-bold text-foreground">
                 Lộ trình Đào tạo & Bổ sung Năng lực
               </h1>
               <p className="text-xs text-muted mt-0.5">

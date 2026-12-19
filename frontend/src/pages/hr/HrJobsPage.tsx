@@ -102,12 +102,12 @@ export function HrJobsPage() {
   ];
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-4">
       {/* Tiêu đề trang */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Tin Tuyển Dụng</h1>
-          <p className="mt-1 text-sm text-muted">
+          <h1 className="text-xl font-bold text-foreground">Tin Tuyển Dụng</h1>
+          <p className="mt-0.5 text-xs text-muted">
             Quản lý các tin tuyển dụng (JD) và kỹ năng yêu cầu của doanh nghiệp.
           </p>
         </div>

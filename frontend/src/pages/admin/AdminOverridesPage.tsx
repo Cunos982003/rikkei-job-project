@@ -163,14 +163,14 @@ export const AdminOverridesPage: React.FC = () => {
         ];
 
   return (
-    <div className="w-full space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
+    <div className="w-full space-y-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-            <AlertOctagon className="h-6 w-6 text-primary" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <AlertOctagon className="h-5 w-5 text-primary" />
             Báo sai bằng chứng & Báo cáo vi phạm
           </h1>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-0.5 text-xs text-muted">
             Tiếp nhận, thẩm định khiếu nại bằng chứng điểm số và báo cáo vi phạm từ người dùng.
           </p>
         </div>

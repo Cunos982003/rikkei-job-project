@@ -103,15 +103,15 @@ export const AdminAiLogsPage: React.FC = () => {
   }));
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-4 pb-4">
       {/* Header */}
-      <div className="pb-4 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="p-2.5 rounded-xl bg-primary-light text-primary">
-            <BarChart3 className="h-6 w-6" />
+      <div className="pb-3 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <span className="p-2 rounded-xl bg-primary-light text-primary">
+            <BarChart3 className="h-5 w-5" />
           </span>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Nhật ký AI &amp; Thống kê</h1>
+            <h1 className="text-xl font-bold text-foreground">Nhật ký AI &amp; Thống kê</h1>
             <p className="text-xs text-muted mt-0.5">
               Theo dõi lượt gọi, token tiêu thụ, prompt đã che PII và phản hồi từ mô hình AI
             </p>
@@ -120,51 +120,51 @@ export const AdminAiLogsPage: React.FC = () => {
       </div>
 
       {/* Summary KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <Card className="border-border">
-          <CardContent className="p-4">
+          <CardContent className="p-3">
             <div className="text-xs text-muted flex items-center gap-1.5">
               <Activity className="h-3.5 w-3.5 text-primary" /> Tổng lượt gọi
             </div>
-            <div className="text-2xl font-bold text-foreground mt-1">
+            <div className="text-xl font-bold text-foreground mt-0.5">
               {isSummaryLoading ? "—" : (summary?.totalRequests ?? 0).toLocaleString("vi-VN")}
             </div>
           </CardContent>
         </Card>
         <Card className="border-border">
-          <CardContent className="p-4">
+          <CardContent className="p-3">
             <div className="text-xs text-muted flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Thành công (OK)
             </div>
-            <div className="text-2xl font-bold text-emerald-700 mt-1">
+            <div className="text-xl font-bold text-emerald-700 mt-0.5">
               {isSummaryLoading ? "—" : (summary?.okCount ?? 0).toLocaleString("vi-VN")}
             </div>
           </CardContent>
         </Card>
         <Card className="border-border">
-          <CardContent className="p-4">
+          <CardContent className="p-3">
             <div className="text-xs text-muted flex items-center gap-1.5">
               <ShieldBan className="h-3.5 w-3.5 text-amber-600" /> Bị chặn (429)
             </div>
-            <div className="text-2xl font-bold text-amber-700 mt-1">
+            <div className="text-xl font-bold text-amber-700 mt-0.5">
               {isSummaryLoading ? "—" : (summary?.blockedCount ?? 0).toLocaleString("vi-VN")}
             </div>
           </CardContent>
         </Card>
         <Card className="border-border">
-          <CardContent className="p-4">
+          <CardContent className="p-3">
             <div className="text-xs text-muted flex items-center gap-1.5">
               <AlertTriangle className="h-3.5 w-3.5 text-rose-600" /> Lỗi (ERROR)
             </div>
-            <div className="text-2xl font-bold text-rose-700 mt-1">
+            <div className="text-xl font-bold text-rose-700 mt-0.5">
               {isSummaryLoading ? "—" : (summary?.errorCount ?? 0).toLocaleString("vi-VN")}
             </div>
           </CardContent>
         </Card>
         <Card className="border-border col-span-2 lg:col-span-1">
-          <CardContent className="p-4">
+          <CardContent className="p-3">
             <div className="text-xs text-muted">Tokens (In / Out)</div>
-            <div className="text-lg font-bold text-foreground mt-1">
+            <div className="text-base font-bold text-foreground mt-0.5">
               {isSummaryLoading
                 ? "—"
                 : `${(summary?.totalTokensIn ?? 0).toLocaleString("vi-VN")} / ${(summary?.totalTokensOut ?? 0).toLocaleString("vi-VN")}`}
@@ -174,12 +174,12 @@ export const AdminAiLogsPage: React.FC = () => {
       </div>
 
       {/* Charts & Feature Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card className="border-border lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-base">Biểu đồ lượt dùng theo ngày</CardTitle>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">Biểu đồ lượt dùng theo ngày</CardTitle>
           </CardHeader>
-          <CardContent className="h-72">
+          <CardContent className="h-56">
             {chartData.length === 0 ? (
               <div className="h-full flex items-center justify-center text-sm text-muted">
                 Chưa có dữ liệu trong khoảng thời gian đã chọn
@@ -200,14 +200,14 @@ export const AdminAiLogsPage: React.FC = () => {
         </Card>
 
         <Card className="border-border">
-          <CardHeader>
-            <CardTitle className="text-base">Theo tính năng</CardTitle>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">Theo tính năng</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-2 max-h-56 overflow-y-auto">
             {(summary?.byFeature ?? []).map((item) => (
               <div
                 key={item.feature}
-                className="p-3 rounded-lg border border-border bg-slate-50/70 flex items-center justify-between"
+                className="p-2.5 rounded-lg border border-border bg-slate-50/70 flex items-center justify-between"
               >
                 <div>
                   <div className="text-sm font-semibold text-foreground">

@@ -67,16 +67,16 @@ export default function HrIocPage() {
   }, [internshipJobs, internsCount]);
 
   return (
-    <div className="container mx-auto py-8 px-4 max-w-6xl space-y-6">
+    <div className="w-full space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="h-11 w-11 rounded-xl bg-primary-light border border-primary-border flex items-center justify-center shrink-0">
-            <Layers className="w-6 h-6 text-primary" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
+        <div className="flex items-start gap-2.5">
+          <div className="h-10 w-10 rounded-xl bg-primary-light border border-primary-border flex items-center justify-center shrink-0">
+            <Layers className="w-5 h-5 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Đợt thực tập IOC</h1>
-            <p className="text-sm text-muted mt-0.5">
+            <h1 className="text-xl font-bold text-foreground">Đợt thực tập IOC</h1>
+            <p className="text-xs text-muted mt-0.5">
               Đăng ký tiếp nhận sinh viên theo các đợt thực tập Rikkei và quản lý nhu cầu thực tập của doanh nghiệp.
             </p>
           </div>
