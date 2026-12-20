@@ -119,6 +119,7 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       AUDIT_SERVICE_URL: http://audit-service:8088
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
+      PROFILE_SERVICE_URL: http://profile-service:8082
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       LMS_BASE_URL: http://mock-api:9000
       SPRING_MAIL_HOST: mailpit

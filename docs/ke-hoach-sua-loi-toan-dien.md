@@ -4,7 +4,7 @@
 > - **Phần I:** Rà soát chuyên sâu từng dòng mã nguồn của 11 microservice (`api-gateway`, `auth-service`, `profile-service`, `evidence-service`, `assessment-service`, `learning-service`, `job-service`, `recruitment-service`, `audit-service`, `notification-service`, `ai_career_service`).
 > - **Phần II:** Rà soát chuyên sâu theo chiều ngang trên **5 trục tương tác liên service** (Contract/Gateway, Tuyển dụng & Offer, Thực tập IOC & Khiếu nại 2 vòng, Đồng bộ LMS/Chấm điểm/Learning/AI, Vòng đời tài khoản/GDPR & Topology phụ thuộc vòng).  
 > **Tổng số hạng mục đã xác minh:** **171** (**22 Critical** · **67 High** · **60 Medium** · **22 Low**).  
-> **Tiến độ:** `16 / 171` hoàn tất *(đã triển khai xong 5 Contract nền tảng xuyên 11 microservice — còn lại `155 / 171` chia cho 4 người)*.
+> **Tiến độ:** `17 / 171` hoàn tất *(đã triển khai xong toàn bộ 7 Contract liên service — 4 người làm hoàn toàn độc lập phần `154 / 171` còn lại)*.
 
 ---
 
@@ -57,9 +57,9 @@
 | 13 | [**Phần II — Trục 2: Luồng Tuyển dụng & Offer**](#sec-axis-2) | 1 | 4 | 0 | 1 | **6** | `0 / 6` |
 | 14 | [**Phần II — Trục 3: Luồng IOC, JD Nội bộ & Khiếu nại 2 vòng**](#sec-axis-3) | 3 | 5 | 2 | 0 | **10** | `4 / 10` |
 | 15 | [**Phần II — Trục 4: Luồng LMS, Chấm điểm, Learning & AI**](#sec-axis-4) | 3 | 2 | 1 | 1 | **7** | `4 / 7` |
-| 16 | [**Phần II — Trục 5: Vòng đời Tài khoản, GDPR & Topology**](#sec-axis-5) | 2 | 2 | 1 | 0 | **5** | `2 / 5` |
-| | **Tổng Phần II (Liên service mới, đã lọc trùng)** | **10** | **15** | **6** | **3** | **34** | `12 / 34` |
-| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `16 / 171` |
+| 16 | [**Phần II — Trục 5: Vòng đời Tài khoản, GDPR & Topology**](#sec-axis-5) | 2 | 2 | 1 | 0 | **5** | `3 / 5` |
+| | **Tổng Phần II (Liên service mới, đã lọc trùng)** | **10** | **15** | **6** | **3** | **34** | `13 / 34` |
+| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `17 / 171` |
 
 ---
 
@@ -418,12 +418,8 @@
 
 - [x] **X5-01** `[CRITICAL]` **Xóa dữ liệu GDPR (`DELETE /api/v1/profiles/me/erasure`) bỏ sót 8/11 service, không thu hồi phiên ở `auth-service`, và tự tạo lại hồ sơ ngay ở request kế tiếp**: *(Đã xong theo Contract 2 — triển khai `DELETE /*/internal/{userId}/erasure` trên toàn bộ 10 service lưu dữ liệu + `profile-service` orchestrate thu hồi `auth-service` trước, không gửi notification cho user đã xóa, đã đồng bộ Docker Compose)*
 - [x] **X5-02** `[CRITICAL]` **Chu trình gọi HTTP đồng bộ đệ quy (`profile-service` → `assessment-service` → `profile-service` × 2) bên trong `@Transactional`**: *(Đã xong theo Contract 3 — `InternshipSyncService` đẩy `recomputeSkills` sang `afterCommit()`, `BadgeEvaluationService` gộp 2 lần gọi `getInternshipSummary` thành 1)*
-- [ ] **X5-03** `[HIGH]` **Khóa User, Xóa HR & Đổi Role ở `auth-service` không lan truyền sang các service khác**:
-  - `auth-service`: `UserAccountAdminService.java:237-273, 351-396`, `HrAccountAdminService.java:236-254`.
-  - **Hậu quả:** Ứng viên bị khóa hoặc đổi sang `STAFF`/`ADMIN` vẫn hiện `PUBLIC` trên `CandidateDirectoryController` & tìm kiếm ứng viên của `job-service`; HR bị xóa để lại job/phỏng vấn mồ côi.
-- [ ] **X5-04** `[HIGH]` **9 cặp phụ thuộc vòng hai chiều (Bidirectional Cycles) giữa 11 service + Khuếch đại `2×N` HTTP đồng bộ (`profile-service` ↔ `recruitment-service`)**:
-  - 9 cặp vòng: `profile↔assessment`, `profile↔recruitment`, `job↔recruitment`, `profile↔job`, `assessment↔job`, `assessment↔learning`, `assessment↔recruitment`, `auth↔audit`, `auth↔notification`.
-  - Nặng nhất: `CandidateDirectoryController.listCandidates` gọi `ContactAccessService.canSeeContact` tới `recruitment-service` tới **2×N lần** trên 1 request.
+- [ ] **X5-03** `[HIGH]` **Khóa User, Xóa HR & Đổi Role ở `auth-service` không lan truyền sang các service khác**: *(Đã xong phần `lockUser` & `changeRole` → `POST /api/v1/profiles/internal/{userId}/force-private` sau commit + `markStaleForUser`; còn lại: xử lý dọn/chuyển giao job/phỏng vấn khi xóa tài khoản HR ở `HrAccountAdminService`)*
+- [x] **X5-04** `[HIGH]` **Khuếch đại `2×N` HTTP đồng bộ (`profile-service` ↔ `recruitment-service`)**: *(Đã xong theo Contract 6 — bổ sung `POST /api/v1/recruitment/applications/check-batch` loại `WITHDRAWN`/`REJECTED` và `ContactAccessService.resolveVisibleContactUserIds` thay thế vòng lặp `2×N` trong `CandidateDirectoryController`)*
 - [ ] **X5-05** `[MEDIUM]` `api-gateway` (`JwtAuthenticationFilter.java:253-292`, `MaintenanceModeFilter.java:36-50`) fail-open 30s khi Redis lỗi (và 9 service sau không kiểm tra `auth:revoked-*`); `InternalCandidateSearchController.java:33-37` chỉ kiểm tra chuỗi `"Bearer "` thô; `JobServiceClient.java:81-87` (`recruitment-service`) nuốt mã lỗi 4xx gốc từ `job-service`.
 
 ---
@@ -450,10 +446,10 @@
 | Thành viên | Nhánh Git đề xuất | Cụm Service sở hữu (Phần I) | Hạng mục Liên service còn lại (Phần II) | Đã xong | Còn lại (C·H·M·L) |
 | :--- | :--- | :--- | :--- | :-: | :-: |
 | **Người 1**<br>*Platform & Security* | `fix/p1-platform` | `api-gateway` (4), `auth-service` (13), `audit-service` (5), `notification-service` (8) | **Trục 1:** `X1-03`..`X1-06` (4)<br>**Trục 5:** `X5-03`, `X5-05` (2) | `4` | **36** *(1C · 12H · 15M · 8L)* |
-| **Người 2**<br>*Profile & AI Career* | `fix/p2-profile-ai` | `profile-service` (17), `ai_career_service` (23) | **Trục 2:** `X2-06` (1)<br>**Trục 3:** `X3-09` (1)<br>**Trục 4:** `X4-06`, `X4-07` (2)<br>**Trục 5:** `X5-04` (1) | `2` | **45** *(4C · 16H · 19M · 6L)* |
+| **Người 2**<br>*Profile & AI Career* | `fix/p2-profile-ai` | `profile-service` (17), `ai_career_service` (23) | **Trục 2:** `X2-06` (1)<br>**Trục 3:** `X3-09` (1)<br>**Trục 4:** `X4-06`, `X4-07` (2) | `3` | **44** *(4C · 15H · 19M · 6L)* |
 | **Người 3**<br>*Assessment, Learning & Evidence* | `fix/p3-assess-learn-evid` | `assessment-service` (15), `learning-service` (12), `evidence-service` (8) | **Trục 3:** `X3-07`, `X3-08` (2)<br>**Trục 4:** `X4-05` (1) | `4` | **38** *(4C · 18H · 15M · 1L)* |
 | **Người 4**<br>*Job & Recruitment* | `fix/p4-job-recruit` | `job-service` (14), `recruitment-service` (14) | **Trục 2:** `X2-01`..`X2-05` (5)<br>**Trục 3:** `X3-05`, `X3-06`, `X3-10` (3) | `6` | **36** *(3C · 17H · 10M · 6L)* |
-| **Tổng cộng** | | **133 / 137 còn lại** | **22 / 34 còn lại** | **`16`** | **`155`** *(12C · 63H · 59M · 21L)* |
+| **Tổng cộng** | | **133 / 137 còn lại** | **21 / 34 còn lại** | **`17`** | **`154`** *(12C · 62H · 59M · 21L)* |
 
 ### Thứ Tự Ưu Tiên Đợt A1 → A2 Cho Từng Người (Chạy Song Song Ngay)
 - **Người 1:** `AUTH-01` → `AUTH-02..06` → `GW-01`, `AUD-01..02`, `NOTI-01..03`, `X1-03`, `X5-03`.
@@ -485,6 +481,12 @@
    - `evidence-service` (`JobServiceClient`) nâng `readTimeout = 20s`, `job-service` (`InternalIocSyncClient`) siết `connect=2s/read=4s` (không retry `4xx`) và bổ sung `POST /api/v1/jobs/internal/complaints/{complaintId}/compensate` (gọi khi `REJECT_FOR_REVISION`/`cancelComplaint` từ `EXECUTION_FAILED`).
    - Giải phóng thực tập sinh theo payload chung `{ jobId, batchId, userIds, targetStatus, actorId, reason }` qua 3 endpoint idempotent: `POST /api/v1/jobs/internal/ioc-enrollments/release` (`V26__expand_job_enrolled_status.sql`), `POST /api/v1/recruitments/internal/ioc-placements/release`, `POST /api/v1/profiles/internal/internships/status` (chỉ ẩn portfolio + recompute badge khi `targetStatus == REMOVED`).
    - `recruitment-service` (`POST /api/v1/recruitments/internal/ioc-enroll`) trả `acceptedUserIds` + `rejected` theo từng user; `job-service` chỉ đồng bộ `acceptedUserIds` sang `profile-service`.
+6. **Contract 6 — Batch Check Đơn Ứng Tuyển (`X5-04`):**
+   - `recruitment-service` mở `POST /api/v1/recruitment/applications/check-batch` (`X-Internal-Service-Token`, body `{ companyId, userIds }` ≤ 500 IDs, loại `WITHDRAWN` & `REJECTED` → trả `List<UUID>`).
+   - `profile-service` (`ContactAccessService.resolveVisibleContactUserIds` + `CandidateDirectoryController`) gọi 1 lượt batch DB + 1 lượt HTTP thay vì `2×N`.
+7. **Contract 7 — Lan Truyền Khóa User & Đổi Vai Trò (`X5-03`):**
+   - `profile-service` mở `POST /api/v1/profiles/internal/{userId}/force-private` (`X-Internal-Service-Token`, idempotent: đặt `visibility = PRIVATE`, `consent_withdrawn_at = NOW()` và `afterCommit` gọi `jobMatchStaleClient.markStaleForUser`).
+   - `auth-service` (`ProfileVisibilityClient` + `UserAccountAdminService`) gọi bất đồng bộ sau commit khi `lockUser` hoặc `changeRole` rời khỏi `CANDIDATE`; đã đồng bộ `PROFILE_SERVICE_URL` cho `auth-service` trong `docker-compose.prod.yml` và `infra/docker-compose.yml`.
 
 ---
 

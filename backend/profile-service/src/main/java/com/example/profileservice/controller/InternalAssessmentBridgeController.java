@@ -40,10 +40,16 @@ public class InternalAssessmentBridgeController {
     private final JdbcTemplate jdbcTemplate;
     private final String internalServiceToken;
     private InternshipSyncService internshipSyncService;
+    private com.example.profileservice.client.JobMatchStaleClient jobMatchStaleClient;
 
     @Autowired(required = false)
     public void setInternshipSyncService(InternshipSyncService internshipSyncService) {
         this.internshipSyncService = internshipSyncService;
+    }
+
+    @Autowired(required = false)
+    public void setJobMatchStaleClient(com.example.profileservice.client.JobMatchStaleClient jobMatchStaleClient) {
+        this.jobMatchStaleClient = jobMatchStaleClient;
     }
 
     public InternalAssessmentBridgeController(
@@ -389,6 +395,37 @@ public class InternalAssessmentBridgeController {
         }
         int updated = internshipSyncService != null ? internshipSyncService.updateInternshipStatus(command) : 0;
         return ResponseEntity.ok(ApiResponse.success("Đã cập nhật trạng thái thực tập IOC", Map.of("updatedCount", updated)));
+    }
+
+    @Operation(summary = "Chuyển hồ sơ ứng viên sang PRIVATE khi bị khóa hoặc đổi vai trò ở auth-service (nội bộ)")
+    @PostMapping("/{userId}/force-private")
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<ApiResponse<Map<String, Object>>> forceProfilePrivate(
+            @PathVariable UUID userId,
+            @RequestBody(required = false) Map<String, Object> body,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        int updated = jdbcTemplate.update(
+                "UPDATE candidate_profiles SET visibility = 'PRIVATE', consent_withdrawn_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP "
+                        + "WHERE user_id = ? AND visibility <> 'PRIVATE'",
+                userId);
+        if (updated > 0 && jobMatchStaleClient != null) {
+            Runnable markStale = () -> jobMatchStaleClient.markStaleForUser(userId);
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                markStale.run();
+                            }
+                        });
+            } else {
+                markStale.run();
+            }
+        }
+        return ResponseEntity.ok(ApiResponse.success("Đã chuyển hồ sơ về trạng thái PRIVATE", Map.of("updated", updated > 0)));
     }
 
     @Operation(summary = "Lấy ứng viên thực tập IOC (nội bộ)")

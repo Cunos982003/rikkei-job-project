@@ -5,7 +5,7 @@
 | **Service** | `recruitment-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
 | **Cổng nội bộ** | `:8086` (`http://recruitment-service:8086` trong Docker network) |
 | **Cơ sở dữ liệu** | `recruitment_db` |
-| **Số Controller / Endpoint** | `14` controller · `69` endpoint |
+| **Số Controller / Endpoint** | `14` controller · `70` endpoint |
 | **Trách nhiệm chính** | Đơn ứng tuyển (@Version), phỏng vấn nhiều vòng, WebRTC signaling + recording, Offer, đợt IOC, link đánh giá, Admin Dashboard |
 
 > **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
@@ -62,6 +62,7 @@
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
 | `GET` | `/api/v1/recruitment/applications/check` | `X-Internal-Service-Token` (Internal) | query: `companyId`, `userId` | Lấy thông tin has đang hoạt động đơn ứng tuyển |
+| `POST` | `/api/v1/recruitment/applications/check-batch` | `X-Internal-Service-Token` (Internal) | JSON body | Kiểm tra hàng loạt ứng viên có đơn ứng tuyển đang hoạt động (loại trừ `WITHDRAWN`/`REJECTED`, tối đa 500 IDs) (nội bộ) |
 
 ### 7b. `InternalRecruitmentErasureController`
 
