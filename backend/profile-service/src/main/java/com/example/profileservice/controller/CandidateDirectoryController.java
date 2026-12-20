@@ -71,10 +71,23 @@ public class CandidateDirectoryController {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 200);
 
-        List<CandidateProfile> allProfiles = profileRepository.findAll().stream()
+        List<CandidateProfile> visibleProfiles = profileRepository.findAll().stream()
                 .filter(p -> p.getVisibility() == Visibility.PUBLIC
                         || p.getVisibility() == Visibility.RECRUITER)
-                .filter(p -> matchesKeyword(p, keyword, canSeeContactForProfile(requesterId, role, companyId, p)))
+                .toList();
+
+        boolean isPrivileged = isStaffOrAdmin(role);
+        java.util.Set<UUID> batchVisibleContacts = (!isPrivileged && companyId != null && !visibleProfiles.isEmpty())
+                ? contactAccessService.resolveVisibleContactUserIds(
+                        companyId,
+                        visibleProfiles.stream().map(CandidateProfile::getUserId).toList())
+                : java.util.Set.of();
+
+        List<CandidateProfile> allProfiles = visibleProfiles.stream()
+                .filter(p -> matchesKeyword(p, keyword,
+                        isPrivileged
+                                || (requesterId != null && requesterId.equals(p.getUserId()))
+                                || batchVisibleContacts.contains(p.getUserId())))
                 .sorted(Comparator.comparing(
                         CandidateProfile::getCreatedAt,
                         Comparator.nullsLast(Comparator.reverseOrder())))
@@ -89,7 +102,9 @@ public class CandidateDirectoryController {
 
         List<Map<String, Object>> items = new ArrayList<>();
         for (CandidateProfile profile : pageProfiles) {
-            boolean canSee = canSeeContactForProfile(requesterId, role, companyId, profile);
+            boolean canSee = isPrivileged
+                    || (requesterId != null && requesterId.equals(profile.getUserId()))
+                    || batchVisibleContacts.contains(profile.getUserId());
             items.add(toCandidatePayload(profile, assessments.get(profile.getUserId()), canSee));
         }
 

@@ -310,6 +310,10 @@ public class InternComplaintService {
             c.setStatus(InternComplaint.STATUS_REVISION_REQUIRED);
 
             InternComplaint saved = complaintRepository.save(c);
+            if (InternComplaint.STATUS_EXECUTION_FAILED.equals(prev)) {
+                UUID cid = saved.getId();
+                runAfterCommit(() -> jobServiceClient.compensateComplaintAction(cid, staffId, rejectionReason));
+            }
             appendHistory(saved.getId(), saved.getRevisionRound(), "STAFF_REQUESTED_REVISION",
                     staffId, "STAFF", staffName, prev, saved.getStatus(),
                     saved.getProposedAction(), saved.getReplacementUserId(),
@@ -389,6 +393,10 @@ public class InternComplaintService {
         c.setStatus(InternComplaint.STATUS_CANCELLED);
         c.setExecutionError(null);
         InternComplaint saved = complaintRepository.save(c);
+        if (InternComplaint.STATUS_EXECUTION_FAILED.equals(prev)) {
+            UUID cid = saved.getId();
+            runAfterCommit(() -> jobServiceClient.compensateComplaintAction(cid, actorId, safeReason));
+        }
         appendHistory(saved.getId(), saved.getRevisionRound(), "CANCELLED",
                 actorId, normRole, actorName, prev, saved.getStatus(), null, null, null, safeReason, null);
 
@@ -422,6 +430,20 @@ public class InternComplaintService {
             );
         }
         return toResponse(saved);
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            action.run();
+                        }
+                    });
+        } else {
+            action.run();
+        }
     }
 
     @Transactional(readOnly = true)

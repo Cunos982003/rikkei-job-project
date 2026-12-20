@@ -60,6 +60,12 @@ public class InternalEvidenceErasureController {
         jdbcTemplate.update(
                 "UPDATE intern_complaints SET mentor_name = 'Người dùng đã xóa', mentor_email = NULL WHERE mentor_id = ?",
                 userId);
+        jdbcTemplate.update(
+                "UPDATE intern_complaint_histories SET actor_name = 'Người dùng đã xóa' WHERE actor_id = ?",
+                userId);
+        jdbcTemplate.update(
+                "UPDATE intern_complaint_histories SET replacement_user_name = 'Người dùng đã xóa' WHERE replacement_user_id = ?",
+                userId);
         return ResponseEntity.ok(ApiResponse.success("Đã xóa và ẩn danh dữ liệu bằng chứng của ứng viên", null));
     }
 

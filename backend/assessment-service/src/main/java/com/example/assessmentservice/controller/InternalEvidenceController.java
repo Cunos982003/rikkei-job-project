@@ -181,20 +181,27 @@ public class InternalEvidenceController {
         }
 
         if (request.getSkillCode() != null && !request.getSkillCode().isBlank()) {
-            Optional<Skill> skillOpt = skillRepo.findByCode(request.getSkillCode());
-            if (skillOpt.isPresent()) {
-                Skill skill = skillOpt.get();
-                List<SkillMapping> existing = mappingRepo.findBySourceAndSourceCode("LMS", request.getCourseId());
-                boolean hasMapping = existing.stream().anyMatch(m -> m.getSkill().getId().equals(skill.getId()));
-                if (!hasMapping) {
-                    SkillMapping newMap = SkillMapping.builder()
-                            .source("LMS")
-                            .sourceCode(request.getCourseId())
-                            .skill(skill)
-                            .weight(new BigDecimal("1.00"))
-                            .build();
-                    mappingRepo.save(newMap);
-                }
+            String normalizedCode = canonicalizeSkillCode(request.getSkillCode());
+            Optional<Skill> skillOpt = skillRepo.findByCode(normalizedCode);
+            if (skillOpt.isEmpty() && !normalizedCode.equals(request.getSkillCode().trim())) {
+                skillOpt = skillRepo.findByCode(request.getSkillCode().trim());
+            }
+            if (skillOpt.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                        .body(ApiResponse.error(HttpStatus.UNPROCESSABLE_ENTITY,
+                                "Không tìm thấy mã kỹ năng hợp lệ: " + normalizedCode));
+            }
+            Skill skill = skillOpt.get();
+            List<SkillMapping> existing = mappingRepo.findBySourceAndSourceCode("LMS", request.getCourseId());
+            boolean hasMapping = existing.stream().anyMatch(m -> m.getSkill().getId().equals(skill.getId()));
+            if (!hasMapping) {
+                SkillMapping newMap = SkillMapping.builder()
+                        .source("LMS")
+                        .sourceCode(request.getCourseId())
+                        .skill(skill)
+                        .weight(new BigDecimal("1.00"))
+                        .build();
+                mappingRepo.save(newMap);
             }
         }
 
@@ -240,6 +247,14 @@ public class InternalEvidenceController {
         }
         oldSb.append(field).append("=").append(oldVal);
         newSb.append(field).append("=").append(newVal);
+    }
+
+    private String canonicalizeSkillCode(String rawCode) {
+        String normalized = rawCode == null ? "" : rawCode.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("JAVA".equals(normalized)) {
+            return "JAVA_CORE";
+        }
+        return normalized;
     }
 
     private boolean isAuthorizedInternalCall(String providedToken) {

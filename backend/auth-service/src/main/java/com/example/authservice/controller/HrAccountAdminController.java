@@ -40,6 +40,7 @@ public class HrAccountAdminController {
 
     @Operation(summary = "Khóa HR tài khoản")
     @PostMapping("/{id}/lock")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
     public ResponseEntity<ApiResponse<HrAccountAdminResponse>> lockHrAccount(
         @PathVariable UUID id,
         @Valid @RequestBody LockHrAccountAdminRequest request,
@@ -51,6 +52,7 @@ public class HrAccountAdminController {
 
     @Operation(summary = "Mở khóa HR tài khoản")
     @PostMapping("/{id}/unlock")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
     public ResponseEntity<ApiResponse<HrAccountAdminResponse>> unlockHrAccount(
         @PathVariable UUID id,
         Authentication authentication

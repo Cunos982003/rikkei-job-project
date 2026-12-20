@@ -73,3 +73,7 @@ Nguồn chuẩn: [backend/api-gateway/src/main/resources/application.yaml](../..
 - **CORS tập trung duy nhất tại Gateway**: Mọi route đều gắn `RemoveResponseHeader=Access-Control-Allow-*` để tránh header CORS bị lặp 2 lần từ downstream service.
 - Danh sách origin hợp lệ cấu hình qua `GATEWAY_ALLOWED_ORIGINS` (mặc định local: `http://localhost:5173`; production: domain thật của hệ thống).
 - Tin cậy `X-Forwarded-For` / `X-Forwarded-Proto` chỉ từ `GATEWAY_INTERNAL_PROXIES` (dải loopback và mạng nội bộ RFC 1918 của Docker/Nginx).
+- **Lọc header bảo mật (`IdentityHeaderFilter`)**:
+  - Xóa và ghi đè `X-User-Id`, `X-User-Role`, `X-Company-Id`, `X-User-Email` từ JWT đã xác thực.
+  - Luôn strip `X-Internal-Service-Token` từ request bên ngoài.
+  - Chỉ cho phép forward `X-Service-Key` duy nhất trên route `POST /integrations/pm/evaluation-links` (phục vụ hệ thống PM tích hợp); strip `X-Service-Key` trên toàn bộ route còn lại.

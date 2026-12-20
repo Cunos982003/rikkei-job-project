@@ -57,8 +57,16 @@ public class SecurityConfig {
                                                                 "/jobs/internal/*/close",
                                                                 "/api/v1/jobs/internal/*/execute-complaint-action",
                                                                 "/jobs/internal/*/execute-complaint-action",
+                                                                "/api/v1/jobs/internal/complaints/*/compensate",
+                                                                "/jobs/internal/complaints/*/compensate",
+                                                                "/api/v1/jobs/internal/ioc-enrollments/release",
+                                                                "/jobs/internal/ioc-enrollments/release",
                                                                 "/api/v1/jobs/internal/companies/*/lock",
                                                                 "/jobs/internal/companies/*/lock")
+                                                .permitAll()
+                                                .requestMatchers(org.springframework.http.HttpMethod.DELETE,
+                                                                "/api/v1/jobs/internal/*/erasure",
+                                                                "/jobs/internal/*/erasure")
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
                                                                 "/api/v1/jobs/internal/*/match/*",

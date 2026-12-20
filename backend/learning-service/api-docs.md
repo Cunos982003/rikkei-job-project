@@ -5,7 +5,7 @@
 | **Service** | `learning-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
 | **Cổng nội bộ** | `:8089` (`http://learning-service:8089` trong Docker network) |
 | **Cơ sở dữ liệu** | `learning_db` |
-| **Số Controller / Endpoint** | `6` controller · `15` endpoint |
+| **Số Controller / Endpoint** | `7` controller · `16` endpoint |
 | **Trách nhiệm chính** | Phân tích Skill Gap, gợi ý khóa học & lộ trình học bù LMS, đồng bộ tiến độ (skill_synced), theo dõi upskilling cho Staff & Mentor |
 
 > **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
@@ -64,6 +64,12 @@
 |:---:|---|---|---|---|
 | `GET` | `/api/v1/learning/target-positions` / `/learning/target-positions` | JWT Bearer | — | Lấy danh sách các vị trí mục tiêu |
 | `GET` | `/api/v1/learning/target-positions/{id}` / `/learning/target-positions/{id}` | JWT Bearer | — | Lấy chi tiết vị trí mục tiêu theo ID |
+
+### 7. `InternalLearningErasureController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `DELETE` | `/api/v1/learning/internal/{userId}/erasure` | `X-Internal-Service-Token` (Internal) | — | Xóa dữ liệu học tập (`learning_paths`, `gap_results`, `enrollments`, `candidate_targets`, `candidate_profiles`) theo GDPR (nội bộ, idempotent) |
 
 ---
 

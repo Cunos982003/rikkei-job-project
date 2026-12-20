@@ -37,7 +37,7 @@ public class CandidateSearchService {
 
     private static final int MAX_PAGE_SIZE = 50;
     private static final int INTERNAL_FETCH_LIMIT = 1500;
-    private static final int BATCH_CHUNK_SIZE = 500;
+    private static final int BATCH_CHUNK_SIZE = 200;
 
     private final JobOwnershipGuard ownershipGuard;
     private final JobSkillRepository jobSkills;
@@ -253,14 +253,21 @@ public class CandidateSearchService {
 
             for (int start = 0; start < needComputeIds.size(); start += BATCH_CHUNK_SIZE) {
                 List<UUID> chunkIds = needComputeIds.subList(start, Math.min(start + BATCH_CHUNK_SIZE, needComputeIds.size()));
-                List<PublicCandidate> chunkCandidates = candidates.getByUserIds(chunkIds);
+                PublicCandidateClient.PublicCandidateBatchResult batchResult = candidates.getByUserIdsWithStatus(chunkIds);
+                if (batchResult == null || batchResult.assessmentsDegraded()) {
+                    continue;
+                }
+                List<PublicCandidate> chunkCandidates = batchResult.items();
                 Map<UUID, PublicCandidate> candMap = chunkCandidates != null
                         ? chunkCandidates.stream().collect(Collectors.toMap(PublicCandidate::userId, Function.identity(), (a, b) -> a))
                         : Collections.emptyMap();
 
                 for (UUID uid : chunkIds) {
                     PublicCandidate cand = candMap.get(uid);
-                    List<CandidateSkillScore> candSkills = cand != null ? cand.skills() : List.of();
+                    if (cand == null) {
+                        continue;
+                    }
+                    List<CandidateSkillScore> candSkills = cand.skills() != null ? cand.skills() : List.of();
                     MatchCalculator.MatchResult computed = MatchCalculator.computeMatch(skills, candSkills);
                     String detailJson = MatchDetailCodec.serialize(objectMapper, computed);
 

@@ -5,7 +5,7 @@
 | **Service** | `ai_career_service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
 | **Cổng nội bộ** | `:8090` (`http://ai_career_service:8090` trong Docker network) |
 | **Cơ sở dữ liệu** | `ai_db` |
-| **Số Controller / Endpoint** | `7` controller · `28` endpoint |
+| **Số Controller / Endpoint** | `8` controller · `29` endpoint |
 | **Trách nhiệm chính** | Trợ lý nghề nghiệp AI: gợi ý việc làm, nháp CV, luyện phỏng vấn giả định theo JD, chat AI, che PII, quota ngày, cấu hình AI |
 
 > **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
@@ -56,6 +56,12 @@
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
 | `GET` | `/internal/v1/ai/stats` | `X-Internal-Service-Token` (Internal) | query: `windowHours` | Lấy AI thống kê (nội bộ) |
+
+### 5b. `InternalAiErasureController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `DELETE` | `/api/v1/ai/internal/{userId}/erasure` / `/internal/{userId}/erasure` | `X-Internal-Service-Token` (Internal) | — | Xóa và ẩn danh dữ liệu AI Career của người dùng theo GDPR (nội bộ, idempotent) |
 
 ### 6. `InterviewPracticeController`
 

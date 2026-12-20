@@ -194,7 +194,7 @@ public class RestAuthClient implements AuthClient {
                         .contentType(MediaType.APPLICATION_JSON)
                         .body(requestBody),
                 typeRef,
-                false);
+                true);
     }
 
     @Override
@@ -205,7 +205,7 @@ public class RestAuthClient implements AuthClient {
                 restClient.post()
                         .uri("/api/v1/auth/internal/hr-accounts/{id}/unlock", userId),
                 typeRef,
-                false);
+                true);
     }
 
     @Override

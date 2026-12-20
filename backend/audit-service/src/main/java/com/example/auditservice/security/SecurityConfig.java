@@ -89,6 +89,8 @@ public class SecurityConfig {
                                 "/actuator/prometheus").permitAll()
                         .requestMatchers(HttpMethod.POST, "/events", "/internal/audit-logs")
                         .hasRole("INTERNAL_SERVICE")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/audit/internal/*/erasure")
+                        .hasRole("INTERNAL_SERVICE")
                         .requestMatchers(HttpMethod.GET, "/logs", "/logs/**")
                         .hasAnyRole("ADMIN", "STAFF")
                         .anyRequest().authenticated())

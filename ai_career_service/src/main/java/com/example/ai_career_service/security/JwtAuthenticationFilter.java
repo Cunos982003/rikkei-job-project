@@ -130,6 +130,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return false;
         }
         boolean isInternalEndpoint = uri.startsWith("/internal/")
+                || uri.startsWith("/api/v1/ai/internal/")
                 || (uri.startsWith("/api/v1/recruitments/") && uri.endsWith("/match-score"));
         if (!isInternalEndpoint) {
             return false;
