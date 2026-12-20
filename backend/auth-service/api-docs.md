@@ -5,7 +5,7 @@
 | **Service** | `auth-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
 | **Cổng nội bộ** | `:8081` (`http://auth-service:8081` trong Docker network) |
 | **Cơ sở dữ liệu** | `auth_db` |
-| **Số Controller / Endpoint** | `5` controller · `38` endpoint |
+| **Số Controller / Endpoint** | `5` controller · `39` endpoint |
 | **Trách nhiệm chính** | SSO ticket (60s), đăng nhập HR/nội bộ, quản lý tài khoản, phát hành JWT HS256, tra cứu lmsUserId nội bộ |
 
 > **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
@@ -56,6 +56,7 @@
 | `GET` | `/api/v1/auth/internal/user-ids-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Lấy người dùng danh sách ID theo vai trò |
 | `POST` | `/api/v1/auth/internal/users/{id}/lock` | `X-Internal-Service-Token` (Internal) | JSON body | Khóa người dùng nội bộ |
 | `GET` | `/api/v1/auth/internal/active-users-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Lấy đang hoạt động người dùng theo vai trò |
+| `DELETE` | `/api/v1/auth/internal/{userId}/erasure` | `X-Internal-Service-Token` (Internal) | — | Xóa và ẩn danh tài khoản, thu hồi JWT/Redis theo GDPR (nội bộ, idempotent) |
 
 ### 4. `SystemSettingAdminController`
 

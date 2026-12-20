@@ -307,6 +307,13 @@ public class InternshipPlacementService {
                 ? recruitmentRepository.findById(saved.getApplicationId()).orElse(null)
                 : null;
         notifyPlacementLifecycle(saved, recruitment, "COMPLETED");
+        notifyJobAndProfileReleaseAfterCommit(
+                saved.getJobId(),
+                saved.getBatchId(),
+                saved.getUserId() != null ? List.of(saved.getUserId()) : List.of(),
+                "COMPLETED",
+                actorId,
+                "Hoàn thành thực tập IOC đợt " + saved.getBatchId());
         if (recruitmentAuditClient != null) {
             recruitmentAuditClient.recordEvent(
                     "STAFF",
@@ -1055,10 +1062,27 @@ public class InternshipPlacementService {
             List<InternalEnrollCandidateItem> candidates
     ) {}
 
+    public record RejectedEnrollItem(UUID userId, String code, String message) {}
+
     public record InternalIocEnrollResponse(
             int enrolledCount,
             List<UUID> placementIds,
-            List<String> warnings
+            List<String> warnings,
+            List<UUID> acceptedUserIds,
+            List<RejectedEnrollItem> rejected
+    ) {
+        public InternalIocEnrollResponse(int enrolledCount, List<UUID> placementIds, List<String> warnings) {
+            this(enrolledCount, placementIds, warnings, List.of(), List.of());
+        }
+    }
+
+    public record ReleasePlacementsRequest(
+            UUID jobId,
+            String batchId,
+            List<UUID> userIds,
+            String targetStatus,
+            UUID actorId,
+            String reason
     ) {}
 
     public record CandidatePlacementSummary(
@@ -1079,16 +1103,18 @@ public class InternshipPlacementService {
         String batchId = request.batchId().trim();
         List<InternalEnrollCandidateItem> candidates = request.candidates() != null ? request.candidates() : List.of();
         List<UUID> placementIds = new ArrayList<>();
+        List<UUID> acceptedUserIds = new ArrayList<>();
+        List<RejectedEnrollItem> rejected = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
 
         for (InternalEnrollCandidateItem c : candidates) {
             if (c == null || c.userId() == null) continue;
             UUID userId = c.userId();
             if (eligibilityService != null && !eligibilityService.isEligibleForInternship(userId, request.jobId())) {
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "Ứng viên đã có vị trí thực tập đang hoạt động ở tin tuyển dụng hoặc đợt khác",
-                        "ACTIVE_INTERNSHIP_EXISTS");
+                String msg = "Ứng viên đã có vị trí thực tập đang hoạt động ở tin tuyển dụng hoặc đợt khác";
+                rejected.add(new RejectedEnrollItem(userId, "ACTIVE_INTERNSHIP_EXISTS", msg));
+                warnings.add("Bỏ qua ứng viên " + userId + ": " + msg);
+                continue;
             }
 
             List<Recruitment> existingRecs = recruitmentRepository.findByJobIdAndUserIdOrderByUpdatedAtDesc(request.jobId(), userId);
@@ -1155,12 +1181,13 @@ public class InternshipPlacementService {
             try {
                 savedPlacement = placementRepository.save(placement);
             } catch (DataIntegrityViolationException ex) {
-                throw new ApiException(
-                        HttpStatus.CONFLICT,
-                        "Ứng viên đã có vị trí thực tập đang hoạt động ở tin tuyển dụng hoặc đợt khác",
-                        "ACTIVE_INTERNSHIP_EXISTS");
+                String msg = "Ứng viên đã có vị trí thực tập đang hoạt động ở tin tuyển dụng hoặc đợt khác";
+                rejected.add(new RejectedEnrollItem(userId, "ACTIVE_INTERNSHIP_EXISTS", msg));
+                warnings.add("Bỏ qua ứng viên " + userId + ": " + msg);
+                continue;
             }
             placementIds.add(savedPlacement.getId());
+            acceptedUserIds.add(userId);
 
             try {
                 String lmsUserId = resolveLmsUserId(userId, recruitment.getCandidate_email());
@@ -1171,7 +1198,111 @@ public class InternshipPlacementService {
             }
         }
 
-        return new InternalIocEnrollResponse(placementIds.size(), placementIds, warnings);
+        return new InternalIocEnrollResponse(placementIds.size(), placementIds, warnings, acceptedUserIds, rejected);
+    }
+
+    @Transactional
+    public int releasePlacements(ReleasePlacementsRequest request) {
+        if (request == null) {
+            return 0;
+        }
+        String target = StringUtils.hasText(request.targetStatus())
+                ? request.targetStatus().trim().toUpperCase(java.util.Locale.ROOT)
+                : "CLOSED";
+        InternshipPlacement.Status nextStatus = "COMPLETED".equals(target)
+                ? InternshipPlacement.Status.COMPLETED
+                : InternshipPlacement.Status.CANCELLED;
+        boolean isRemoved = "REMOVED".equals(target);
+
+        List<InternshipPlacement> candidates;
+        if (request.jobId() != null) {
+            candidates = placementRepository.findByJobIdInAndStatus(
+                    List.of(request.jobId()), InternshipPlacement.Status.PLACED);
+        } else if (StringUtils.hasText(request.batchId())) {
+            candidates = placementRepository.findByBatchIdAndStatus(
+                    request.batchId().trim(), InternshipPlacement.Status.PLACED);
+        } else if (request.userIds() != null && !request.userIds().isEmpty()) {
+            candidates = placementRepository.findByUserIdInAndStatus(
+                    request.userIds(), InternshipPlacement.Status.PLACED);
+        } else {
+            return 0;
+        }
+
+        Set<UUID> filterUsers = request.userIds() != null && !request.userIds().isEmpty()
+                ? new java.util.HashSet<>(request.userIds())
+                : null;
+        int released = 0;
+        Instant now = Instant.now();
+        for (InternshipPlacement p : candidates) {
+            if (filterUsers != null && !filterUsers.contains(p.getUserId())) {
+                continue;
+            }
+            p.setStatus(nextStatus);
+            if (nextStatus == InternshipPlacement.Status.COMPLETED) {
+                p.setCompletedBy(request.actorId());
+                p.setCompletedAt(now);
+            } else {
+                p.setCancelledBy(request.actorId());
+                p.setCancelledAt(now);
+            }
+            placementRepository.save(p);
+            released++;
+
+            if (isRemoved && p.getJobId() != null && p.getUserId() != null) {
+                for (Recruitment rec : recruitmentRepository.findByJobIdAndUserIdOrderByUpdatedAtDesc(p.getJobId(), p.getUserId())) {
+                    if (rec.getStatus() == RecruitmentStatus.HIRED) {
+                        rec.setStatus(RecruitmentStatus.WITHDRAWN);
+                        recruitmentRepository.save(rec);
+                    }
+                }
+            }
+        }
+        return released;
+    }
+
+    public void notifyJobAndProfileReleaseAfterCommit(
+            UUID jobId,
+            String batchId,
+            List<UUID> userIds,
+            String targetStatus,
+            UUID actorId,
+            String reason) {
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        if (jobId != null) payload.put("jobId", jobId);
+        if (StringUtils.hasText(batchId)) payload.put("batchId", batchId.trim());
+        if (userIds != null && !userIds.isEmpty()) payload.put("userIds", List.copyOf(userIds));
+        payload.put("targetStatus", StringUtils.hasText(targetStatus) ? targetStatus.trim().toUpperCase(java.util.Locale.ROOT) : "COMPLETED");
+        if (actorId != null) payload.put("actorId", actorId);
+        if (StringUtils.hasText(reason)) payload.put("reason", reason.trim());
+
+        Runnable sync = () -> {
+            postInternalQuietly(jobRestClient, "/api/v1/jobs/internal/ioc-enrollments/release", payload, "job-service");
+            postInternalQuietly(profileRestClient, "/api/v1/profiles/internal/internships/status", payload, "profile-service");
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            sync.run();
+                        }
+                    });
+        } else {
+            sync.run();
+        }
+    }
+
+    private void postInternalQuietly(RestClient client, String uri, Map<String, Object> body, String serviceName) {
+        if (client == null) return;
+        try {
+            var spec = client.post().uri(uri).contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+            if (StringUtils.hasText(internalServiceToken)) {
+                spec.header("X-Internal-Service-Token", internalServiceToken);
+            }
+            spec.body(body).retrieve().toBodilessEntity();
+        } catch (Exception ex) {
+            log.warn("Không đồng bộ được release IOC sang {} ({}): {}", serviceName, uri, ex.getMessage());
+        }
     }
 
     public record InternalIocUnenrollRequest(

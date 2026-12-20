@@ -379,6 +379,18 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("Đã cập nhật gỡ thực tập IOC", Map.of("removed", removed)));
     }
 
+    @Operation(summary = "Cập nhật trạng thái thực tập IOC theo vòng đời (nội bộ)")
+    @PostMapping("/internships/status")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updateInternshipStatus(
+            @RequestBody InternshipSyncService.UpdateInternshipStatusCommand command,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        int updated = internshipSyncService != null ? internshipSyncService.updateInternshipStatus(command) : 0;
+        return ResponseEntity.ok(ApiResponse.success("Đã cập nhật trạng thái thực tập IOC", Map.of("updatedCount", updated)));
+    }
+
     @Operation(summary = "Lấy ứng viên thực tập IOC (nội bộ)")
     @GetMapping("/internships/user/{userId}")
     public ResponseEntity<ApiResponse<List<CandidateInternshipDetailRow>>> getCandidateInternships(

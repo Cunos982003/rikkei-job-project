@@ -13,7 +13,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,6 +33,7 @@ import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
 import com.example.authservice.security.JwtTokenProvider;
+import com.example.authservice.security.TokenRevocationService;
 import com.example.authservice.service.SystemSettingService;
 import com.example.authservice.service.UserAccountAdminService;
 
@@ -43,6 +47,8 @@ public class InternalUserLookupController {
     private JwtTokenProvider jwtTokenProvider;
     private UserAccountAdminService userAccountAdminService;
     private SystemSettingService systemSettingService;
+    private TokenRevocationService tokenRevocationService;
+    private JdbcTemplate jdbcTemplate;
 
     public InternalUserLookupController(UserRepository userRepository) {
         this.userRepository = userRepository;
@@ -51,6 +57,43 @@ public class InternalUserLookupController {
     @Autowired(required = false)
     public void setSystemSettingService(SystemSettingService systemSettingService) {
         this.systemSettingService = systemSettingService;
+    }
+
+    @Autowired(required = false)
+    public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
+        this.tokenRevocationService = tokenRevocationService;
+    }
+
+    @Autowired(required = false)
+    public void setJdbcTemplate(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Operation(summary = "Xóa và ẩn danh tài khoản theo GDPR (nội bộ)")
+    @DeleteMapping("/{userId}/erasure")
+    @Transactional
+    public ResponseEntity<ApiResponse<Void>> eraseUserAuthData(@PathVariable UUID userId) {
+        userRepository.findById(userId).ifPresent(user -> {
+            user.setEmail("deleted-" + userId + "@erased.local");
+            user.setFullName("Người dùng đã xóa");
+            user.setPasswordHash(null);
+            user.setLmsUserId(null);
+            user.setCompanyId(null);
+            user.setStatus(UserStatus.LOCKED);
+            user.setLockedReason("GDPR_ERASURE");
+            user.setLockedAt(Instant.now());
+            user.setLockedUntil(null);
+            userRepository.save(user);
+        });
+        if (jdbcTemplate != null) {
+            jdbcTemplate.update("DELETE FROM password_reset_tokens WHERE user_id = ?", userId);
+            jdbcTemplate.update("DELETE FROM login_histories WHERE user_id = ?", userId);
+        }
+        if (tokenRevocationService != null) {
+            tokenRevocationService.markUserRevoked(userId);
+            tokenRevocationService.markRevokedBeforeNow(userId);
+        }
+        return ResponseEntity.ok(ApiResponse.ok("Đã ẩn danh tài khoản và thu hồi phiên đăng nhập", null));
     }
 
     @Operation(summary = "Lấy cấu hình hệ thống theo khóa (nội bộ)")

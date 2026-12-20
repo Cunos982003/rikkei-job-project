@@ -87,7 +87,7 @@ public class SecurityConfig {
                                 "/actuator/health/**",
                                 "/actuator/info",
                                 "/actuator/prometheus").permitAll()
-                        .requestMatchers("/internal/**", "/api/v1/recruitments/*/jobs/*/match-score")
+                        .requestMatchers("/internal/**", "/api/v1/ai/internal/**", "/api/v1/recruitments/*/jobs/*/match-score")
                         .hasRole("INTERNAL_SERVICE")
                         .requestMatchers("/admin/**", "/api/v1/admin/**")
                         .hasRole("ADMIN")

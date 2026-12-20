@@ -58,11 +58,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private boolean isValidInternalEventCall(HttpServletRequest request) {
-        if (!StringUtils.hasText(internalServiceToken) || !HttpMethod.POST.matches(request.getMethod())) {
+        if (!StringUtils.hasText(internalServiceToken)) {
             return false;
         }
         String uri = request.getRequestURI();
-        if (!"/events".equals(uri) && !"/internal/audit-logs".equals(uri)) {
+        boolean postAllowed = HttpMethod.POST.matches(request.getMethod())
+                && ("/events".equals(uri) || "/internal/audit-logs".equals(uri));
+        boolean erasureAllowed = HttpMethod.DELETE.matches(request.getMethod())
+                && uri != null
+                && uri.matches("^/api/v1/audit/internal/[0-9a-fA-F-]{36}/erasure/?$");
+        if (!postAllowed && !erasureAllowed) {
             return false;
         }
         String providedToken = request.getHeader("X-Internal-Service-Token");

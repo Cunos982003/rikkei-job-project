@@ -78,8 +78,8 @@ public class InternalIocSyncClient {
 
     private static RestClient buildClient(String baseUrl) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(2500);
-        factory.setReadTimeout(6000);
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(4000);
         String resolved = StringUtils.hasText(baseUrl) ? baseUrl.trim().replaceAll("/+$", "") : "http://localhost:8080";
         return RestClient.builder()
                 .baseUrl(resolved)
@@ -107,33 +107,93 @@ public class InternalIocSyncClient {
                 "fullName", c.candidateName() != null ? c.candidateName() : ""
         )).toList());
 
-        boolean recOk = postWithRetry(recruitmentClient, "/api/v1/recruitments/internal/ioc-enroll", recBody,
+        String recResponseBody = postForBodyWithRetry(recruitmentClient, "/api/v1/recruitments/internal/ioc-enroll", recBody,
                 "recruitment-service", warnings);
+        boolean recOk = recResponseBody != null;
 
-        Map<String, Object> profBody = new LinkedHashMap<>();
-        profBody.put("jobId", command.jobId());
-        profBody.put("jobTitle", command.jobTitle());
-        profBody.put("companyName", command.companyName());
-        profBody.put("batchId", command.iocBatchId());
-        profBody.put("batchName", StringUtils.hasText(command.iocBatchName()) ? command.iocBatchName() : command.iocBatchId());
-        profBody.put("groupName", StringUtils.hasText(command.groupName()) ? command.groupName() : "Nhóm thực tập nội bộ");
-        profBody.put("topicName", StringUtils.hasText(command.topicName()) ? command.topicName() : command.jobTitle());
-        profBody.put("mentorId", command.mentorId());
-        profBody.put("mentorEmail", command.mentorEmail());
-        profBody.put("startDate", command.startDate());
-        profBody.put("endDate", command.endDate());
-        profBody.put("actorId", command.actorId());
-        profBody.put("candidates", command.candidates().stream().map(c -> Map.of(
-                "userId", c.userId(),
-                "email", c.candidateEmail() != null ? c.candidateEmail() : "",
-                "fullName", c.candidateName() != null ? c.candidateName() : ""
-        )).toList());
+        List<EnrolledCandidatePayload> acceptedForProfile = command.candidates();
+        if (recOk && StringUtils.hasText(recResponseBody)) {
+            try {
+                JsonNode root = objectMapper.readTree(recResponseBody);
+                JsonNode data = root.has("data") ? root.get("data") : root;
+                if (data != null && data.has("acceptedUserIds") && data.get("acceptedUserIds").isArray()) {
+                    Set<UUID> acceptedSet = new HashSet<>();
+                    for (JsonNode idNode : data.get("acceptedUserIds")) {
+                        if (idNode != null && idNode.isTextual()) {
+                            try {
+                                acceptedSet.add(UUID.fromString(idNode.asText().trim()));
+                            } catch (IllegalArgumentException ignored) {
+                            }
+                        }
+                    }
+                    acceptedForProfile = command.candidates().stream()
+                            .filter(c -> c.userId() != null && acceptedSet.contains(c.userId()))
+                            .toList();
+                }
+                if (data != null && data.has("rejected") && data.get("rejected").isArray()) {
+                    for (JsonNode rej : data.get("rejected")) {
+                        String uid = rej.path("userId").asText("");
+                        String msg = rej.path("message").asText("Không đủ điều kiện ghi danh");
+                        warnings.add("Bỏ qua ứng viên " + uid + ": " + msg);
+                    }
+                }
+            } catch (Exception ex) {
+                log.debug("Could not parse acceptedUserIds from recruitment-service response: {}", ex.getMessage());
+            }
+        } else if (!recOk) {
+            acceptedForProfile = List.of();
+        }
 
-        boolean profOk = postWithRetry(profileClient, "/api/v1/profiles/internal/internships/enroll", profBody,
-                "profile-service", warnings);
+        boolean profOk = true;
+        if (!acceptedForProfile.isEmpty()) {
+            Map<String, Object> profBody = new LinkedHashMap<>();
+            profBody.put("jobId", command.jobId());
+            profBody.put("jobTitle", command.jobTitle());
+            profBody.put("companyName", command.companyName());
+            profBody.put("batchId", command.iocBatchId());
+            profBody.put("batchName", StringUtils.hasText(command.iocBatchName()) ? command.iocBatchName() : command.iocBatchId());
+            profBody.put("groupName", StringUtils.hasText(command.groupName()) ? command.groupName() : "Nhóm thực tập nội bộ");
+            profBody.put("topicName", StringUtils.hasText(command.topicName()) ? command.topicName() : command.jobTitle());
+            profBody.put("mentorId", command.mentorId());
+            profBody.put("mentorEmail", command.mentorEmail());
+            profBody.put("startDate", command.startDate());
+            profBody.put("endDate", command.endDate());
+            profBody.put("actorId", command.actorId());
+            profBody.put("candidates", acceptedForProfile.stream().map(c -> Map.of(
+                    "userId", c.userId(),
+                    "email", c.candidateEmail() != null ? c.candidateEmail() : "",
+                    "fullName", c.candidateName() != null ? c.candidateName() : ""
+            )).toList());
+
+            profOk = postWithRetry(profileClient, "/api/v1/profiles/internal/internships/enroll", profBody,
+                    "profile-service", warnings);
+        }
 
         String status = (recOk && profOk) ? "SYNCED" : "PARTIAL_FAILED";
         return new SyncOutcome(status, warnings);
+    }
+
+    public SyncOutcome releasePrivateJobInterns(
+            UUID jobId,
+            String batchId,
+            List<UUID> userIds,
+            String targetStatus,
+            UUID actorId,
+            String reason) {
+        List<String> warnings = new ArrayList<>();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (jobId != null) payload.put("jobId", jobId);
+        if (StringUtils.hasText(batchId)) payload.put("batchId", batchId.trim());
+        if (userIds != null && !userIds.isEmpty()) payload.put("userIds", userIds);
+        payload.put("targetStatus", StringUtils.hasText(targetStatus) ? targetStatus.trim().toUpperCase(Locale.ROOT) : "CLOSED");
+        if (actorId != null) payload.put("actorId", actorId);
+        if (StringUtils.hasText(reason)) payload.put("reason", reason.trim());
+
+        boolean recOk = postWithRetry(recruitmentClient, "/api/v1/recruitments/internal/ioc-placements/release", payload,
+                "recruitment-service", warnings);
+        boolean profOk = postWithRetry(profileClient, "/api/v1/profiles/internal/internships/status", payload,
+                "profile-service", warnings);
+        return new SyncOutcome((recOk && profOk) ? "SYNCED" : "PARTIAL_FAILED", warnings);
     }
 
     public SyncOutcome unenrollPrivateJobIntern(UUID jobId, UUID userId, String batchId, UUID actorId, String reason) {
@@ -162,6 +222,32 @@ public class InternalIocSyncClient {
         return new SyncOutcome(status, warnings);
     }
 
+    private String postForBodyWithRetry(RestClient client, String uri, Map<String, Object> body, String serviceName, List<String> warnings) {
+        int maxAttempts = 2;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                var spec = client.post()
+                        .uri(uri)
+                        .contentType(MediaType.APPLICATION_JSON);
+                if (StringUtils.hasText(internalServiceToken)) {
+                    spec.header("X-Internal-Service-Token", internalServiceToken);
+                }
+                String res = spec.body(body).retrieve().body(String.class);
+                return res != null ? res : "";
+            } catch (org.springframework.web.client.HttpClientErrorException ex) {
+                log.warn("IOC sync 4xx to {} ({}) — no retry: {}", serviceName, uri, ex.getMessage());
+                warnings.add("Đồng bộ " + serviceName + " bị từ chối: " + ex.getMessage());
+                return null;
+            } catch (Exception ex) {
+                log.warn("IOC sync attempt {}/{} to {} ({}) failed: {}", attempt, maxAttempts, serviceName, uri, ex.getMessage());
+                if (attempt == maxAttempts) {
+                    warnings.add("Đồng bộ " + serviceName + " chưa hoàn tất: " + ex.getMessage());
+                }
+            }
+        }
+        return null;
+    }
+
     private boolean postWithRetry(RestClient client, String uri, Map<String, Object> body, String serviceName, List<String> warnings) {
         int maxAttempts = 2;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -174,6 +260,10 @@ public class InternalIocSyncClient {
                 }
                 spec.body(body).retrieve().toBodilessEntity();
                 return true;
+            } catch (org.springframework.web.client.HttpClientErrorException ex) {
+                log.warn("IOC sync 4xx to {} ({}) — no retry: {}", serviceName, uri, ex.getMessage());
+                warnings.add("Đồng bộ " + serviceName + " bị từ chối: " + ex.getMessage());
+                return false;
             } catch (Exception ex) {
                 log.warn("IOC sync attempt {}/{} to {} ({}) failed: {}", attempt, maxAttempts, serviceName, uri, ex.getMessage());
                 if (attempt == maxAttempts) {

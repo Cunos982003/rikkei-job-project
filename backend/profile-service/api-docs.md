@@ -5,7 +5,7 @@
 | **Service** | `profile-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
 | **Cổng nội bộ** | `:8082` (`http://profile-service:8082` trong Docker network) |
 | **Cơ sở dữ liệu** | `profile_db` |
-| **Số Controller / Endpoint** | `15` controller · `89` endpoint |
+| **Số Controller / Endpoint** | `15` controller · `90` endpoint |
 | **Trách nhiệm chính** | Hồ sơ ứng viên, CV chuẩn (PDF), portfolio, chứng chỉ, upload an toàn, consent công khai, mở khóa liên hệ, đồng bộ nguồn ngoài |
 
 > **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
@@ -82,6 +82,7 @@
 | `GET` | `/api/v1/profiles/internal/internships/user/{userId}/tasks` | `X-Internal-Service-Token` (Internal) | query: `mentorEmail`, `batchId` | Lấy ứng viên thực tập IOC nhiệm vụ (nội bộ) |
 | `POST` | `/api/v1/profiles/internal/internships/enroll` | `X-Internal-Service-Token` (Internal) | JSON body | Ghi danh nội bộ tin tuyển dụng (JD) thực tập IOC |
 | `POST` | `/api/v1/profiles/internal/internships/unenroll` | `X-Internal-Service-Token` (Internal) | JSON body | Hủy ghi danh nội bộ tin tuyển dụng (JD) thực tập IOC |
+| `POST` | `/api/v1/profiles/internal/internships/status` | `X-Internal-Service-Token` (Internal) | JSON body | Cập nhật trạng thái thực tập IOC theo vòng đời (`COMPLETED`/`CLOSED`/`REMOVED`, chỉ ẩn portfolio & recompute badge khi `REMOVED`) (nội bộ, idempotent) |
 | `GET` | `/api/v1/profiles/internal/internships/user/{userId}` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên thực tập IOC (nội bộ) |
 | `GET` | `/api/v1/profiles/internal/mentor/assigned-candidates` | `X-Internal-Service-Token` (Internal) | query: `mentorId`, `mentorEmail` | Lấy Mentor được phân công ứng viên (nội bộ) |
 

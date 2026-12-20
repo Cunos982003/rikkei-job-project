@@ -97,8 +97,18 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
             }
         }
 
-        List<Double> normalizedInternshipScores = loadNormalizedInternshipScores(userId);
-        boolean hasInternshipTask = hasAnyInternshipTask(userId);
+        List<Double> normalizedInternshipScores;
+        boolean hasInternshipTask;
+        if (profileServiceClient != null) {
+            ProfileServiceClient.InternshipSummary summary = profileServiceClient.getInternshipSummary(userId);
+            normalizedInternshipScores = summary != null && summary.normalizedFinalScores() != null
+                    ? summary.normalizedFinalScores()
+                    : List.of();
+            hasInternshipTask = summary != null && summary.hasAnyInternshipTask();
+        } else {
+            normalizedInternshipScores = loadNormalizedInternshipScores(userId);
+            hasInternshipTask = hasAnyInternshipTask(userId);
+        }
 
         Map<UUID, ProfileBadge> activeByRuleId = new HashMap<>();
         Set<UUID> manuallyRevokedRuleIds = new HashSet<>();

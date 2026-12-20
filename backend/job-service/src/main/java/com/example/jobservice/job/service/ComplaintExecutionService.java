@@ -78,6 +78,20 @@ public class ComplaintExecutionService {
             String replacementCandidateEmail
     ) {}
 
+    public record CompensateComplaintRequest(
+            UUID actorId,
+            String reason
+    ) {}
+
+    public record ReleaseIocEnrollmentsRequest(
+            UUID jobId,
+            String batchId,
+            List<UUID> userIds,
+            String targetStatus,
+            UUID actorId,
+            String reason
+    ) {}
+
     public record EnrolledInternSkillItem(
             String name,
             Integer score,
@@ -364,6 +378,113 @@ public class ComplaintExecutionService {
                 replacementName,
                 replacementEmail
         );
+    }
+
+    @Transactional
+    public Map<String, Object> compensateComplaintAction(UUID complaintId, CompensateComplaintRequest request) {
+        if (complaintId == null) {
+            return Map.of("compensated", false);
+        }
+        UUID actorId = request != null ? request.actorId() : null;
+        String reason = request != null && StringUtils.hasText(request.reason())
+                ? request.reason().trim()
+                : "Hoàn tác khiếu nại từ trạng thái lỗi thực thi";
+
+        boolean restrictionLifted = false;
+        Optional<InternDisciplinaryRestriction> restrictionOpt = restrictionRepository.findBySourceComplaintId(complaintId);
+        if (restrictionOpt.isPresent() && restrictionOpt.get().isActive()) {
+            InternDisciplinaryRestriction r = restrictionOpt.get();
+            r.setActive(false);
+            r.setLiftedBy(actorId);
+            r.setLiftedAt(OffsetDateTime.now(ZoneOffset.UTC));
+            restrictionRepository.save(r);
+            restrictionLifted = true;
+        }
+
+        Optional<ComplaintExecutionLog> logOpt = executionLogRepository.findById(complaintId);
+        if (logOpt.isPresent()) {
+            ComplaintExecutionLog execLog = logOpt.get();
+            UUID jobId = execLog.getJobId();
+            Job job = jobId != null ? jobRepository.findById(jobId).orElse(null) : null;
+            String batchId = job != null ? job.getIocBatchId() : null;
+
+            if (execLog.getViolatingUserId() != null && jobId != null) {
+                enrolledRepository.findByJobIdAndUserId(jobId, execLog.getViolatingUserId()).ifPresent(v -> {
+                    if (complaintId.equals(v.getSourceComplaintId())
+                            && JobEnrolledCandidate.STATUS_REMOVED.equalsIgnoreCase(v.getStatus())) {
+                        v.setStatus(JobEnrolledCandidate.STATUS_ACTIVE);
+                        v.setRemovedAt(null);
+                        v.setRemovalReason(null);
+                        v.setSourceComplaintId(null);
+                        enrolledRepository.save(v);
+                    }
+                });
+            }
+            if (execLog.getReplacementUserId() != null && jobId != null) {
+                UUID repId = execLog.getReplacementUserId();
+                enrolledRepository.findByJobIdAndUserId(jobId, repId).ifPresent(rep -> {
+                    if (complaintId.equals(rep.getSourceComplaintId())
+                            && JobEnrolledCandidate.STATUS_ACTIVE.equalsIgnoreCase(rep.getStatus())) {
+                        rep.setStatus(JobEnrolledCandidate.STATUS_REMOVED);
+                        rep.setRemovedAt(OffsetDateTime.now(ZoneOffset.UTC));
+                        rep.setRemovalReason(reason);
+                        enrolledRepository.save(rep);
+                    }
+                });
+                if (iocSyncClient != null) {
+                    iocSyncClient.unenrollPrivateJobIntern(jobId, repId, batchId, actorId, reason);
+                }
+            }
+            execLog.setSyncStatus("COMPENSATED");
+            executionLogRepository.save(execLog);
+        }
+
+        return Map.of("complaintId", complaintId.toString(), "compensated", true, "restrictionLifted", restrictionLifted);
+    }
+
+    @Transactional
+    public int releaseIocEnrollments(ReleaseIocEnrollmentsRequest request) {
+        if (request == null) {
+            return 0;
+        }
+        String target = StringUtils.hasText(request.targetStatus())
+                ? request.targetStatus().trim().toUpperCase(Locale.ROOT)
+                : "CLOSED";
+        if (!Set.of("COMPLETED", "CLOSED", "REMOVED").contains(target)) {
+            target = "CLOSED";
+        }
+        List<JobEnrolledCandidate> candidates;
+        if (request.jobId() != null) {
+            candidates = enrolledRepository.findByJobIdAndStatusOrderByEnrolledAtAsc(
+                    request.jobId(), JobEnrolledCandidate.STATUS_ACTIVE);
+        } else if (StringUtils.hasText(request.batchId())) {
+            candidates = enrolledRepository.findByBatchIdAndStatus(
+                    request.batchId().trim(), JobEnrolledCandidate.STATUS_ACTIVE);
+        } else if (request.userIds() != null && !request.userIds().isEmpty()) {
+            candidates = enrolledRepository.findByUserIdInAndStatus(
+                    request.userIds(), JobEnrolledCandidate.STATUS_ACTIVE);
+        } else {
+            return 0;
+        }
+
+        Set<UUID> filterUsers = request.userIds() != null && !request.userIds().isEmpty()
+                ? new HashSet<>(request.userIds())
+                : null;
+        int released = 0;
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        for (JobEnrolledCandidate row : candidates) {
+            if (filterUsers != null && !filterUsers.contains(row.getUserId())) {
+                continue;
+            }
+            row.setStatus(target);
+            row.setRemovedAt(now);
+            if (StringUtils.hasText(request.reason())) {
+                row.setRemovalReason(request.reason().trim());
+            }
+            enrolledRepository.save(row);
+            released++;
+        }
+        return released;
     }
 
     public void validateCandidateEligibility(UUID candidateId, String batchId, UUID currentJobId, UUID allowedComplaintId) {

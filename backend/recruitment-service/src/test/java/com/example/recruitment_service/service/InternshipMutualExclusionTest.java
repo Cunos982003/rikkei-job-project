@@ -154,13 +154,12 @@ class InternshipMutualExclusionTest {
                 jobId, UUID.randomUUID(), "IOC-2026-B1", UUID.randomUUID(), "mentor@test.com", UUID.randomUUID(),
                 List.of(new InternalEnrollCandidateItem(userId, "cand@test.com", "Candidate")));
 
-        assertThatThrownBy(() -> placementService.bulkEnrollInternalIoc(bulkReq))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> {
-                    ApiException api = (ApiException) ex;
-                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(api.getCode()).isEqualTo("ACTIVE_INTERNSHIP_EXISTS");
-                });
+        var bulkRes = placementService.bulkEnrollInternalIoc(bulkReq);
+        assertThat(bulkRes.enrolledCount()).isZero();
+        assertThat(bulkRes.acceptedUserIds()).isEmpty();
+        assertThat(bulkRes.rejected()).hasSize(1);
+        assertThat(bulkRes.rejected().get(0).userId()).isEqualTo(userId);
+        assertThat(bulkRes.rejected().get(0).code()).isEqualTo("ACTIVE_INTERNSHIP_EXISTS");
     }
 
     @Test

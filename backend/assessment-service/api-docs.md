@@ -110,7 +110,7 @@
 | `GET` | `/api/v1/profiles/internal/{userId}/skills` | `X-Internal-Service-Token` (Internal) | — | Lấy người dùng kỹ năng nội bộ |
 | `POST` | `/api/v1/profiles/internal/skills/batch` | `X-Internal-Service-Token` (Internal) | JSON body | Lấy hàng loạt người dùng bài đánh giá (nội bộ) |
 | `POST` | `/api/v1/profiles/internal/evaluations/ensure-for-link` | `X-Internal-Service-Token` (Internal) | JSON body | Tạo mới / gửi ensure phiếu đánh giá cho liên kết (nội bộ) |
-| `DELETE` | `/api/v1/profiles/internal/{userId}/erasure` | `X-Internal-Service-Token` (Internal) | — | Xóa erase người dùng bài đánh giá dữ liệu (nội bộ) |
+| `DELETE` | `/api/v1/profiles/internal/{userId}/erasure` | `X-Internal-Service-Token` (Internal) | — | Xóa toàn bộ dữ liệu năng lực, `score_adjustments` và `evaluations` của ứng viên theo GDPR (nội bộ, idempotent) |
 
 ### 11. `InternalEvidenceController`
 
@@ -118,7 +118,7 @@
 |:---:|---|---|---|---|
 | `GET` | `/api/v1/profiles/internal/evidences/{evidenceId}` | `X-Internal-Service-Token` (Internal) | — | Lấy bằng chứng thông tin (nội bộ) |
 | `PUT` | `/api/v1/profiles/internal/evidences/{evidenceId}/mentor-resolve` | `X-Internal-Service-Token` (Internal) | JSON body | Cập nhật Mentor resolve bằng chứng (nội bộ) |
-| `POST` | `/api/v1/profiles/internal/lms-evidence` | `X-Internal-Service-Token` (Internal) | JSON body | Thêm LMS bằng chứng (nội bộ) |
+| `POST` | `/api/v1/profiles/internal/lms-evidence` | `X-Internal-Service-Token` (Internal) | JSON body | Thêm LMS bằng chứng (chuẩn hóa `JAVA` → `JAVA_CORE`, trả `422` nếu không tìm thấy `skillCode`) (nội bộ) |
 
 ### 12. Mentor Tasks (DG-04) (`MentorEvaluationTaskController`)
 *API danh sách ứng viên/vòng phỏng vấn cần mentor đánh giá và tóm tắt năng lực ứng viên*

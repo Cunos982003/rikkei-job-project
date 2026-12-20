@@ -873,6 +873,7 @@ public class JobService {
         job.setStatus(JobStatus.CLOSED);
         Job saved = jobRepository.save(job);
         recordStatusTransition(previousStatus, JobStatus.CLOSED, 1);
+        releaseEnrolledInternsForClosedPrivateJob(saved, principal != null ? principal.getId() : null, "HR đóng JD thực tập nội bộ");
 
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
@@ -1584,6 +1585,7 @@ public class JobService {
         if (expiredJobs != null) {
             for (Job expiredJob : expiredJobs) {
                 if (expiredJob == null) continue;
+                releaseEnrolledInternsForClosedPrivateJob(expiredJob, null, "JD thực tập nội bộ tự động đóng do hết hạn");
                 notifyCompanyHrsJobEvent(
                         expiredJob,
                         "JOB_REVIEWED",
@@ -1606,6 +1608,35 @@ public class JobService {
             }
         }
         return count;
+    }
+
+    private void releaseEnrolledInternsForClosedPrivateJob(Job job, UUID actorId, String reason) {
+        if (job == null || job.getVisibility() != JobVisibility.PRIVATE || enrolledCandidateRepository == null) {
+            return;
+        }
+        List<JobEnrolledCandidate> activeEnrolled = enrolledCandidateRepository
+                .findByJobIdAndStatusOrderByEnrolledAtAsc(job.getId(), JobEnrolledCandidate.STATUS_ACTIVE);
+        if (activeEnrolled == null || activeEnrolled.isEmpty()) {
+            return;
+        }
+        List<UUID> userIds = new ArrayList<>(activeEnrolled.size());
+        OffsetDateTime now = OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        for (JobEnrolledCandidate row : activeEnrolled) {
+            row.setStatus("CLOSED");
+            row.setRemovedAt(now);
+            row.setRemovalReason(reason);
+            enrolledCandidateRepository.save(row);
+            if (row.getUserId() != null) {
+                userIds.add(row.getUserId());
+            }
+        }
+        if (internalIocSyncClient != null && !userIds.isEmpty()) {
+            UUID jobId = job.getId();
+            String batchId = job.getIocBatchId();
+            List<UUID> snapshotIds = List.copyOf(userIds);
+            runAfterCommitAsync(() -> internalIocSyncClient.releasePrivateJobInterns(
+                    jobId, batchId, snapshotIds, "CLOSED", actorId, reason));
+        }
     }
 
     private JobResponse buildJobResponse(Job job, UserPrincipal principal) {

@@ -5,7 +5,7 @@
 | **Service** | `recruitment-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
 | **Cổng nội bộ** | `:8086` (`http://recruitment-service:8086` trong Docker network) |
 | **Cơ sở dữ liệu** | `recruitment_db` |
-| **Số Controller / Endpoint** | `13` controller · `67` endpoint |
+| **Số Controller / Endpoint** | `14` controller · `69` endpoint |
 | **Trách nhiệm chính** | Đơn ứng tuyển (@Version), phỏng vấn nhiều vòng, WebRTC signaling + recording, Offer, đợt IOC, link đánh giá, Admin Dashboard |
 
 > **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
@@ -43,8 +43,9 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/recruitments/internal/ioc-enroll` | `X-Internal-Service-Token` (Internal) | JSON body | Xử lý hàng loạt enroll IOC (nội bộ) |
+| `POST` | `/api/v1/recruitments/internal/ioc-enroll` | `X-Internal-Service-Token` (Internal) | JSON body | Xử lý hàng loạt enroll IOC theo từng ứng viên (`acceptedUserIds`, `rejected`) (nội bộ) |
 | `POST` | `/api/v1/recruitments/internal/ioc-unenroll` | `X-Internal-Service-Token` (Internal) | JSON body | Hủy ghi danh IOC (nội bộ) |
+| `POST` | `/api/v1/recruitments/internal/ioc-placements/release` | `X-Internal-Service-Token` (Internal) | JSON body | Giải phóng phân công thực tập IOC theo vòng đời (`COMPLETED`/`CLOSED`/`REMOVED`) (nội bộ, idempotent) |
 | `GET` | `/api/v1/recruitments/internal/candidates/{userId}/placements` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên phân công thực tập IOC (nội bộ) |
 | `GET` | `/api/v1/recruitments/internal/ioc-batches` | `X-Internal-Service-Token` (Internal) | query: `includeClosed` | Lấy IOC đợt thực tập IOC (nội bộ) |
 | `GET` | `/api/v1/recruitments/internal/candidates/{userId}/active-internship` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên đang hoạt động thực tập IOC (nội bộ) |
@@ -61,6 +62,12 @@
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
 | `GET` | `/api/v1/recruitment/applications/check` | `X-Internal-Service-Token` (Internal) | query: `companyId`, `userId` | Lấy thông tin has đang hoạt động đơn ứng tuyển |
+
+### 7b. `InternalRecruitmentErasureController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `DELETE` | `/api/v1/recruitments/internal/{userId}/erasure` | `X-Internal-Service-Token` (Internal) | — | Xóa/ẩn danh dữ liệu tuyển dụng, hủy lịch phỏng vấn mở và đóng phòng WebSocket theo GDPR (nội bộ, idempotent) |
 
 ### 8. `InternshipPlacementController`
 

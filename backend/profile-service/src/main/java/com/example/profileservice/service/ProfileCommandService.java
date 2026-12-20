@@ -43,6 +43,12 @@ public class ProfileCommandService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.example.profileservice.client.ProfileNotificationClient notificationClient;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.GdprErasureClient gdprErasureClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
     @org.springframework.beans.factory.annotation.Value("${app.upload.dir:uploads}")
     private String uploadDir = "uploads";
 
@@ -108,67 +114,87 @@ public class ProfileCommandService {
         return updateProfile(userId.value(), update);
     }
 
-    @Transactional
     public void eraseProfile(UUID userId) {
-        java.util.List<String> fileUrls = new java.util.ArrayList<>();
-        profileRepo.findByUserId(userId).ifPresent(p -> {
-            if (p.getAvatarUrl() != null && !p.getAvatarUrl().isBlank()) {
-                fileUrls.add(p.getAvatarUrl());
-            }
-        });
-        if (jdbcTemplate != null) {
-            try {
-                fileUrls.addAll(jdbcTemplate.queryForList("SELECT pdf_url FROM cvs WHERE user_id = ? AND pdf_url IS NOT NULL", String.class, userId));
-                fileUrls.addAll(jdbcTemplate.queryForList(
-                        "SELECT m.url FROM portfolio_media m JOIN portfolio_projects p ON p.id = m.project_id WHERE p.user_id = ? AND m.url IS NOT NULL",
-                        String.class, userId));
-                fileUrls.addAll(jdbcTemplate.queryForList("SELECT file_url FROM certificates WHERE user_id = ? AND file_url IS NOT NULL", String.class, userId));
-            } catch (Exception ignored) {}
-
-            jdbcTemplate.update("DELETE FROM cv_sections WHERE cv_id IN (SELECT id FROM cvs WHERE user_id = ?)", userId);
-            jdbcTemplate.update("DELETE FROM cvs WHERE user_id = ?", userId);
-            jdbcTemplate.update("DELETE FROM portfolio_media WHERE project_id IN (SELECT id FROM portfolio_projects WHERE user_id = ?)", userId);
-            jdbcTemplate.update("DELETE FROM portfolio_projects WHERE user_id = ?", userId);
-            jdbcTemplate.update("DELETE FROM certificates WHERE user_id = ?", userId);
-            jdbcTemplate.update("DELETE FROM educations WHERE user_id = ?", userId);
+        // 1. Revoke auth session first (outside DB transaction) so concurrent requests cannot recreate the profile
+        java.util.List<String> failedServices = new java.util.ArrayList<>();
+        if (gdprErasureClient != null && !gdprErasureClient.eraseAuthAccount(userId)) {
+            failedServices.add("auth-service");
         }
-        profileRepo.findByUserId(userId).ifPresent(profileRepo::delete);
 
-        Runnable afterCommitSideEffects = () -> {
-            deleteStoredFilesBestEffort(fileUrls);
+        // 2. Collect file URLs and erase all profile-db tables in a short DB transaction
+        java.util.List<String> fileUrls = new java.util.ArrayList<>();
+        Runnable dbErasure = () -> {
+            profileRepo.findByUserId(userId).ifPresent(p -> {
+                if (p.getAvatarUrl() != null && !p.getAvatarUrl().isBlank()) {
+                    fileUrls.add(p.getAvatarUrl());
+                }
+            });
+            if (jdbcTemplate != null) {
+                collectFileUrlsQuietly(fileUrls, "SELECT pdf_url FROM cvs WHERE user_id = ? AND pdf_url IS NOT NULL", userId);
+                collectFileUrlsQuietly(fileUrls,
+                        "SELECT m.url FROM portfolio_media m JOIN portfolio_projects p ON p.id = m.project_id WHERE p.user_id = ? AND m.url IS NOT NULL",
+                        userId);
+                collectFileUrlsQuietly(fileUrls, "SELECT file_url FROM certificates WHERE user_id = ? AND file_url IS NOT NULL", userId);
+
+                safeJdbcUpdate("DELETE FROM cv_sections WHERE cv_id IN (SELECT id FROM cvs WHERE user_id = ?)", userId);
+                safeJdbcUpdate("DELETE FROM cvs WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM portfolio_media WHERE project_id IN (SELECT id FROM portfolio_projects WHERE user_id = ?)", userId);
+                safeJdbcUpdate("DELETE FROM portfolio_projects WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM certificates WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM educations WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM internship_tasks WHERE internship_id IN (SELECT id FROM internships WHERE user_id = ?)", userId);
+                safeJdbcUpdate("DELETE FROM internships WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM manual_overrides WHERE record_id IN (SELECT id FROM external_records WHERE user_id = ?)", userId);
+                safeJdbcUpdate("DELETE FROM external_records WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM contact_requests WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM contact_access_logs WHERE user_id = ? OR hr_id = ?", userId, userId);
+                safeJdbcUpdate("DELETE FROM mentor_candidate_assignments WHERE candidate_user_id = ? OR mentor_id = ?", userId, userId);
+                safeJdbcUpdate("DELETE FROM profile_reviews WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM profile_edits WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM files WHERE user_id = ?", userId);
+            }
+            profileRepo.findByUserId(userId).ifPresent(profileRepo::delete);
+        };
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> dbErasure.run());
+        } else {
+            dbErasure.run();
+        }
+
+        // 3. Post-commit side effects outside DB transaction (no notification sent to the erased user)
+        deleteStoredFilesBestEffort(fileUrls);
+        if (gdprErasureClient != null) {
+            failedServices.addAll(gdprErasureClient.eraseAllDownstream(userId));
+        } else {
             if (assessmentServiceClient != null) {
                 assessmentServiceClient.eraseUserAssessmentData(userId);
             }
             if (evidenceServiceClient != null) {
                 evidenceServiceClient.eraseUserEvidenceData(userId);
             }
-            if (jobMatchStaleClient != null) {
-                jobMatchStaleClient.markStaleForUser(userId);
-            }
-            emitErasureAuditBestEffort(userId);
-            if (notificationClient != null) {
-                long minuteBucket = java.time.Instant.now().getEpochSecond() / 60L;
-                notificationClient.sendNotification(
-                        userId,
-                        "CANDIDATE",
-                        "ACCOUNT_SECURITY",
-                        "Xác nhận xóa dữ liệu hồ sơ cá nhân",
-                        "Yêu cầu xóa dữ liệu hồ sơ cá nhân (CV, Portfolio, chứng chỉ và dữ liệu đánh giá liên quan) của bạn đã được xử lý hoàn tất.",
-                        "/candidate/profile",
-                        java.util.Map.of("kind", "GDPR_PROFILE_ERASURE"),
-                        "gdpr-erasure:" + userId + ":" + minuteBucket);
-            }
-        };
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            afterCommitSideEffects.run();
-                        }
-                    });
-        } else {
-            afterCommitSideEffects.run();
+        }
+        if (jobMatchStaleClient != null) {
+            jobMatchStaleClient.markStaleForUser(userId);
+        }
+        emitErasureAuditBestEffort(userId);
+        if (!failedServices.isEmpty()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_GATEWAY,
+                    "Xóa dữ liệu cục bộ đã xong nhưng đồng bộ GDPR thất bại tại: " + String.join(", ", failedServices));
+        }
+    }
+
+    private void collectFileUrlsQuietly(java.util.List<String> target, String sql, UUID userId) {
+        try {
+            target.addAll(jdbcTemplate.queryForList(sql, String.class, userId));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void safeJdbcUpdate(String sql, Object... args) {
+        try {
+            jdbcTemplate.update(sql, args);
+        } catch (Exception ignored) {
         }
     }
 

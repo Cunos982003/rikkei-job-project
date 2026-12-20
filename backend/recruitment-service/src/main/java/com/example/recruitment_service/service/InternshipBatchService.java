@@ -36,12 +36,18 @@ public class InternshipBatchService {
     private final InternshipBatchRepository batchRepository;
     private final PmBatchClient pmBatchClient;
     private InternshipPlacementRepository placementRepository;
+    private InternshipPlacementService placementService;
     private NotificationClient notificationClient;
     private RecruitmentAuditClient recruitmentAuditClient;
 
     @Autowired(required = false)
     public void setPlacementRepository(InternshipPlacementRepository placementRepository) {
         this.placementRepository = placementRepository;
+    }
+
+    @Autowired(required = false)
+    public void setPlacementService(InternshipPlacementService placementService) {
+        this.placementService = placementService;
     }
 
     @Autowired(required = false)
@@ -195,6 +201,9 @@ public class InternshipBatchService {
                 && (saved.getStatus() == InternshipBatch.Status.IN_PROGRESS
                         || saved.getStatus() == InternshipBatch.Status.CLOSED)) {
             notifyBatchStatusChanged(saved);
+            if (saved.getStatus() == InternshipBatch.Status.CLOSED) {
+                releasePlacementsForClosedBatch(saved);
+            }
         }
         return InternshipBatchDto.from(saved);
     }
@@ -213,8 +222,41 @@ public class InternshipBatchService {
         if (next != previousStatus
                 && (next == InternshipBatch.Status.IN_PROGRESS || next == InternshipBatch.Status.CLOSED)) {
             notifyBatchStatusChanged(saved);
+            if (next == InternshipBatch.Status.CLOSED) {
+                releasePlacementsForClosedBatch(saved);
+            }
         }
         return InternshipBatchDto.from(saved);
+    }
+
+    private void releasePlacementsForClosedBatch(InternshipBatch batch) {
+        if (batch == null || placementRepository == null) {
+            return;
+        }
+        List<InternshipPlacement> placed = placementRepository.findByBatchIdAndStatus(
+                batch.getBatchCode(), InternshipPlacement.Status.PLACED);
+        if (placed == null || placed.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        List<UUID> releasedUserIds = new java.util.ArrayList<>(placed.size());
+        for (InternshipPlacement p : placed) {
+            p.setStatus(InternshipPlacement.Status.COMPLETED);
+            p.setCompletedAt(now);
+            placementRepository.save(p);
+            if (p.getUserId() != null) {
+                releasedUserIds.add(p.getUserId());
+            }
+        }
+        if (placementService != null && !releasedUserIds.isEmpty()) {
+            placementService.notifyJobAndProfileReleaseAfterCommit(
+                    null,
+                    batch.getBatchCode(),
+                    releasedUserIds,
+                    "CLOSED",
+                    null,
+                    "Đợt thực tập IOC " + batch.getBatchCode() + " đã đóng");
+        }
     }
 
     private void notifyBatchStatusChanged(InternshipBatch batch) {

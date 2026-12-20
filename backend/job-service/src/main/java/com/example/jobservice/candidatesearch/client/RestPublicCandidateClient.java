@@ -126,7 +126,14 @@ public class RestPublicCandidateClient implements PublicCandidateClient {
 
     @Override
     public List<PublicCandidate> getByUserIds(List<UUID> userIds) {
-        if (userIds == null || userIds.isEmpty()) return List.of();
+        return getByUserIdsWithStatus(userIds).items();
+    }
+
+    @Override
+    public PublicCandidateBatchResult getByUserIdsWithStatus(List<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return new PublicCandidateBatchResult(List.of(), false);
+        }
         try {
             RestClient.RequestBodySpec spec = restClient.post()
                     .uri("/api/v1/profiles/internal/batch-public-candidates")
@@ -139,11 +146,13 @@ public class RestPublicCandidateClient implements PublicCandidateClient {
             if (auth != null) {
                 spec = spec.header(HttpHeaders.AUTHORIZATION, auth);
             }
-            String body = spec.body(userIds).retrieve().body(String.class);
-            return parse(body);
+            org.springframework.http.ResponseEntity<String> entity = spec.body(userIds).retrieve().toEntity(String.class);
+            String degradedHeader = entity.getHeaders().getFirst("X-Assessments-Degraded");
+            boolean degraded = "true".equalsIgnoreCase(degradedHeader);
+            return new PublicCandidateBatchResult(parse(entity.getBody()), degraded);
         } catch (Exception e) {
             log.warn("Không thể lấy thông tin batch ứng viên public từ profile-service: {}", e.getMessage());
-            return List.of();
+            return new PublicCandidateBatchResult(List.of(), true);
         }
     }
 

@@ -175,14 +175,26 @@ public class InternshipSyncService {
         }
 
         if (recomputeSkills && !evidence.isEmpty()) {
-            assessmentServiceClient.recomputeSkills(userId, evidence);
+            List<ExternalRecordDto> evidenceSnapshot = List.copyOf(evidence);
+            Runnable triggerRecompute = () -> assessmentServiceClient.recomputeSkills(userId, evidenceSnapshot);
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                triggerRecompute.run();
+                            }
+                        });
+            } else {
+                triggerRecompute.run();
+            }
         }
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getInternshipsWithTasks(UUID userId) {
         List<Map<String, Object>> result = jdbc.queryForList(
-                "SELECT i.* FROM internships i WHERE i.user_id=? AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE' ORDER BY i.start_date DESC NULLS LAST, i.batch_id",
+                "SELECT i.* FROM internships i WHERE i.user_id=? AND COALESCE(i.status, 'ACTIVE') <> 'REMOVED' ORDER BY i.start_date DESC NULLS LAST, i.batch_id",
                 userId);
         if (result.isEmpty()) {
             return result;
@@ -662,6 +674,119 @@ public class InternshipSyncService {
             // optional in minimal H2 test schemas
         }
 
+        return updated;
+    }
+
+    public record UpdateInternshipStatusCommand(
+            UUID jobId,
+            String batchId,
+            List<UUID> userIds,
+            String targetStatus,
+            UUID actorId,
+            String reason
+    ) {}
+
+    @Transactional
+    public int updateInternshipStatus(UpdateInternshipStatusCommand cmd) {
+        if (cmd == null) {
+            return 0;
+        }
+        String normalizedStatus = cmd.targetStatus() != null
+                ? cmd.targetStatus().trim().toUpperCase(java.util.Locale.ROOT)
+                : "";
+        if (!Set.of("COMPLETED", "CLOSED", "REMOVED", "ACTIVE").contains(normalizedStatus)) {
+            return 0;
+        }
+        String batchId = cmd.batchId() != null ? cmd.batchId().trim() : null;
+        if (cmd.jobId() == null && (batchId == null || batchId.isBlank())
+                && (cmd.userIds() == null || cmd.userIds().isEmpty())) {
+            return 0;
+        }
+
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> params = new ArrayList<>();
+        if (cmd.jobId() != null) {
+            where.append(" AND job_id = ?");
+            params.add(cmd.jobId());
+        } else if (batchId != null && !batchId.isBlank()) {
+            where.append(" AND batch_id = ?");
+            params.add(batchId);
+        }
+        if (cmd.userIds() != null && !cmd.userIds().isEmpty()) {
+            List<UUID> distinct = cmd.userIds().stream().filter(Objects::nonNull).distinct().toList();
+            if (!distinct.isEmpty()) {
+                where.append(" AND user_id IN (")
+                        .append(String.join(",", Collections.nCopies(distinct.size(), "?")))
+                        .append(")");
+                params.addAll(distinct);
+            }
+        }
+
+        List<Map<String, Object>> targetRows = jdbc.queryForList(
+                "SELECT id, user_id, batch_id FROM internships" + where, params.toArray());
+        if (targetRows.isEmpty()) {
+            return 0;
+        }
+
+        int updated = 0;
+        Set<UUID> affectedUsersForRecompute = new LinkedHashSet<>();
+        boolean isRemoved = "REMOVED".equals(normalizedStatus);
+        String reason = cmd.reason() != null && !cmd.reason().isBlank() ? cmd.reason().trim() : null;
+
+        for (Map<String, Object> row : targetRows) {
+            UUID iid = (UUID) row.get("id");
+            UUID uid = (UUID) row.get("user_id");
+            String rowBatch = row.get("batch_id") != null ? row.get("batch_id").toString() : batchId;
+            if (iid == null) continue;
+
+            if (isRemoved) {
+                updated += jdbc.update(
+                        "UPDATE internships SET status = 'REMOVED', removed_at = CURRENT_TIMESTAMP, removal_reason = COALESCE(?, removal_reason) WHERE id = ?",
+                        reason, iid);
+                if (uid != null) {
+                    jdbc.update("UPDATE portfolio_projects SET visible = false WHERE user_id = ? AND source = 'IOC' AND internship_id = ?", uid, iid);
+                    if (rowBatch != null && !rowBatch.isBlank()) {
+                        jdbc.update("UPDATE portfolio_projects SET visible = false WHERE user_id = ? AND source = 'IOC' AND source_ref = ?", uid, rowBatch);
+                    }
+                    affectedUsersForRecompute.add(uid);
+                }
+            } else {
+                updated += jdbc.update(
+                        "UPDATE internships SET status = ?, removed_at = NULL WHERE id = ? AND COALESCE(status, 'ACTIVE') <> 'REMOVED'",
+                        normalizedStatus, iid);
+            }
+
+            if (uid != null && (isRemoved || "CLOSED".equals(normalizedStatus) || "COMPLETED".equals(normalizedStatus))) {
+                try {
+                    if (cmd.jobId() != null) {
+                        jdbc.update("UPDATE mentor_candidate_assignments SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP WHERE candidate_user_id = ? AND job_id = ?", uid, cmd.jobId());
+                    } else if (rowBatch != null && !rowBatch.isBlank()) {
+                        jdbc.update("UPDATE mentor_candidate_assignments SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP WHERE candidate_user_id = ? AND batch_id = ?", uid, rowBatch);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        if (isRemoved && !affectedUsersForRecompute.isEmpty() && assessmentServiceClient != null) {
+            List<UUID> usersSnapshot = List.copyOf(affectedUsersForRecompute);
+            Runnable trigger = () -> {
+                for (UUID uid : usersSnapshot) {
+                    assessmentServiceClient.recomputeSkills(uid, List.of());
+                }
+            };
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                trigger.run();
+                            }
+                        });
+            } else {
+                trigger.run();
+            }
+        }
         return updated;
     }
 

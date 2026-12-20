@@ -87,6 +87,12 @@ public class AuthUserClient {
         return summary;
     }
 
+    public void evictUser(UUID userId) {
+        if (userId != null) {
+            cache.remove(userId);
+        }
+    }
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record AuthUserSummary(
             UUID id,
