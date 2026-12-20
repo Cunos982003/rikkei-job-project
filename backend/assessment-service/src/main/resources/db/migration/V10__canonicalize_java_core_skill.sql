@@ -26,7 +26,16 @@ BEGIN
           );
         UPDATE skill_mappings SET skill_id = v_java_core_id WHERE skill_id = v_java_id;
 
-        -- skill_evidences: drop exact duplicates on (user_id, skill_id, source, source_ref) if any
+        -- skill_evidences: drop duplicates on UNIQUE (user_id, skill_id, source, source_ref) before repointing
+        DELETE FROM skill_evidences se
+        WHERE se.skill_id = v_java_id
+          AND EXISTS (
+              SELECT 1 FROM skill_evidences se2
+              WHERE se2.user_id = se.user_id
+                AND se2.source = se.source
+                AND se2.source_ref = se.source_ref
+                AND se2.skill_id = v_java_core_id
+          );
         UPDATE skill_evidences SET skill_id = v_java_core_id WHERE skill_id = v_java_id;
 
         -- skill_scores: keep higher verified_score when both rows exist

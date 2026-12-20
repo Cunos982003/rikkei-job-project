@@ -27,7 +27,18 @@ public class InternalNotificationErasureController {
     @Transactional
     public ResponseEntity<ApiResponse<Void>> eraseUserNotifications(@PathVariable UUID userId) {
         jdbcTemplate.update("DELETE FROM notifications WHERE user_id = ?", userId);
-        notificationSseService.closeUserConnections(userId.toString());
+        Runnable closeSse = () -> notificationSseService.closeUserConnections(userId.toString());
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            closeSse.run();
+                        }
+                    });
+        } else {
+            closeSse.run();
+        }
         return ResponseEntity.ok(ApiResponse.success("Đã xóa dữ liệu thông báo của người dùng", null));
     }
 }

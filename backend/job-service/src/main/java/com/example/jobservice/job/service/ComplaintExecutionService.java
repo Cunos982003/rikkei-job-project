@@ -432,7 +432,18 @@ public class ComplaintExecutionService {
                     }
                 });
                 if (iocSyncClient != null) {
-                    iocSyncClient.unenrollPrivateJobIntern(jobId, repId, batchId, actorId, reason);
+                    Runnable unenroll = () -> iocSyncClient.unenrollPrivateJobIntern(jobId, repId, batchId, actorId, reason);
+                    if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                                new org.springframework.transaction.support.TransactionSynchronization() {
+                                    @Override
+                                    public void afterCommit() {
+                                        unenroll.run();
+                                    }
+                                });
+                    } else {
+                        unenroll.run();
+                    }
                 }
             }
             execLog.setSyncStatus("COMPENSATED");

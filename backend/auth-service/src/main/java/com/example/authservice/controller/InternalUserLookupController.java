@@ -90,8 +90,21 @@ public class InternalUserLookupController {
             jdbcTemplate.update("DELETE FROM login_histories WHERE user_id = ?", userId);
         }
         if (tokenRevocationService != null) {
-            tokenRevocationService.markUserRevoked(userId);
-            tokenRevocationService.markRevokedBeforeNow(userId);
+            Runnable revokeTokens = () -> {
+                tokenRevocationService.markUserRevoked(userId);
+                tokenRevocationService.markRevokedBeforeNow(userId);
+            };
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                revokeTokens.run();
+                            }
+                        });
+            } else {
+                revokeTokens.run();
+            }
         }
         return ResponseEntity.ok(ApiResponse.ok("Đã ẩn danh tài khoản và thu hồi phiên đăng nhập", null));
     }

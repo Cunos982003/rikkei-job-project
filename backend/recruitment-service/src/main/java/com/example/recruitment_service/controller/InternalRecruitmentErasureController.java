@@ -87,12 +87,26 @@ public class InternalRecruitmentErasureController {
         jdbcTemplate.update("DELETE FROM contact_grants WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM evaluation_links WHERE user_id = ?", userId);
 
-        if (signalingHandler != null && activeScheduleIds != null) {
-            for (UUID scheduleId : activeScheduleIds) {
-                try {
-                    signalingHandler.closeRoom(scheduleId, "GDPR_ERASURE");
-                } catch (Exception ignored) {
+        if (signalingHandler != null && activeScheduleIds != null && !activeScheduleIds.isEmpty()) {
+            List<UUID> scheduleIdsSnapshot = List.copyOf(activeScheduleIds);
+            Runnable closeRooms = () -> {
+                for (UUID scheduleId : scheduleIdsSnapshot) {
+                    try {
+                        signalingHandler.closeRoom(scheduleId, "GDPR_ERASURE");
+                    } catch (Exception ignored) {
+                    }
                 }
+            };
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                closeRooms.run();
+                            }
+                        });
+            } else {
+                closeRooms.run();
             }
         }
         return ResponseEntity.ok(ApiResponse.success("Đã xóa và ẩn danh dữ liệu tuyển dụng của người dùng", null));

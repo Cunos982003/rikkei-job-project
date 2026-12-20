@@ -48,8 +48,8 @@ public class InternalJobErasureController {
         jdbcTemplate.update("DELETE FROM job_invitations WHERE candidate_user_id = ?", userId);
         jdbcTemplate.update(
                 "UPDATE job_enrolled_candidates SET candidate_name = 'Người dùng đã xóa', candidate_email = NULL, "
-                        + "status = CASE WHEN status = 'ACTIVE' THEN 'REMOVED' ELSE status END, "
-                        + "removed_at = CASE WHEN status = 'ACTIVE' THEN NOW() ELSE removed_at END "
+                        + "removed_at = CASE WHEN status = 'ACTIVE' THEN NOW() ELSE removed_at END, "
+                        + "status = CASE WHEN status = 'ACTIVE' THEN 'REMOVED' ELSE status END "
                         + "WHERE user_id = ?",
                 userId);
         jdbcTemplate.update(
