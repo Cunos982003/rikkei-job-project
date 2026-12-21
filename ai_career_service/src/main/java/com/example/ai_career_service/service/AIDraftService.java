@@ -194,8 +194,8 @@ public class AIDraftService {
             draft.setStatus(nextStatus);
             return draft;
         }
-        // Fallback when repository is a Mockito mock without updateStatusIfMatches stubbed
-        if (draft.getStatus() == AIDraftStatus.DRAFT && repository.save(draft) != null) {
+        // Fallback only for unit tests running without Spring TransactionManager/JPA query execution
+        if (txTemplate == null) {
             draft.setStatus(nextStatus);
             return repository.save(draft);
         }
