@@ -14,7 +14,10 @@ import java.util.Map;
 abstract class AbstractHttpAIProvider implements AIProvider {
 
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
-    private static final Duration CHAT_TIMEOUT = Duration.ofSeconds(30);
+    private static final Duration CHAT_TIMEOUT = Duration.ofSeconds(60);
+    protected static final String TRUNCATION_NOTICE =
+            "\n\n_(Phản hồi đã chạm giới hạn độ dài tối đa — bạn có thể nhắn \"Tiếp tục\" để mình trả lời phần còn lại.)_";
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AbstractHttpAIProvider.class);
     private static final String EXPLANATION_SYSTEM_PROMPT =
             "Bạn là trợ lý tuyển dụng. Giải thích ngắn gọn bằng tiếng Việt (tối đa 60 từ) "
                     + "mức độ phù hợp của ứng viên với công việc dựa trên kỹ năng đã xác thực và kỹ năng còn thiếu.";
@@ -54,7 +57,7 @@ abstract class AbstractHttpAIProvider implements AIProvider {
 
     @Override
     public String chat(String systemPrompt, String userPrompt) {
-        return execute(systemPrompt, userPrompt, new AiExecutionOptions(null, 0.7, 1024)).content();
+        return execute(systemPrompt, userPrompt, new AiExecutionOptions(null, 0.7, 2048)).content();
     }
 
     @Override
@@ -89,7 +92,7 @@ abstract class AbstractHttpAIProvider implements AIProvider {
             String systemPrompt,
             String userPrompt,
             AiExecutionOptions options) throws IOException {
-        int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 1024;
+        int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 2048;
         return createRequest(systemPrompt, userPrompt, maxTokens);
     }
 
@@ -99,7 +102,7 @@ abstract class AbstractHttpAIProvider implements AIProvider {
             int maxOutputTokens) throws IOException;
 
     protected HttpRequest createChatRequest(String systemPrompt, String userPrompt) throws IOException {
-        return createRequest(systemPrompt != null ? systemPrompt : "", userPrompt != null ? userPrompt : "", 1024);
+        return createRequest(systemPrompt != null ? systemPrompt : "", userPrompt != null ? userPrompt : "", 2048);
     }
 
     protected abstract String extractText(JsonNode response);
@@ -158,5 +161,13 @@ abstract class AbstractHttpAIProvider implements AIProvider {
             throw new IllegalStateException("AI provider returned an empty explanation");
         }
         return text.asText();
+    }
+
+    protected final String appendTruncationNoticeIfNeeded(String content, boolean truncated, String provider, String reason) {
+        if (!truncated) {
+            return content;
+        }
+        LOG.warn("{} response truncated due to finish reason: {}", provider, reason);
+        return content + TRUNCATION_NOTICE;
     }
 }

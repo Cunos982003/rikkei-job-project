@@ -204,7 +204,9 @@ export default function SkillComparisonPage() {
                           variant="outline"
                           className="bg-gray-50 text-gray-600 border-gray-200 py-1 px-3"
                         >
-                          Chưa có dữ liệu đo
+                          {hasMeasured && !hasSelf
+                            ? "Chưa tự đánh giá"
+                            : "Chưa có dữ liệu đo"}
                         </Badge>
                       )}
                     </div>

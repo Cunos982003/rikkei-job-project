@@ -57,7 +57,6 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { candidateKeys } from "../../api/queryKeys";
 import { toast } from "sonner";
 import { VisibilitySection } from "../../features/profile/components/VisibilitySection";
-import { MentorEvaluationsBlock } from "../../features/profile/components/MentorEvaluations";
 // BỔ SUNG: Import component DG-03
 import { OverallCompetencyBlock } from "../../features/profile/components/OverallCompetencyBlock";
 // BỔ SUNG: Import component TT-03
@@ -193,7 +192,7 @@ export function CandidateProfilePage() {
     }
   }, [isCandidate, navigate]);
 
-  const [activeTab, setActiveTab] = useState<"info" | "education" | "certificate" | "skills" | "portfolio" | "internships" | "evaluations">("info");
+  const [activeTab, setActiveTab] = useState<"info" | "education" | "certificate" | "skills" | "portfolio" | "internships">("info");
 
   const [isEducationModalOpen, setIsEducationModalOpen] = useState(false);
   const [editingEducation, setEditingEducation] = useState<EducationItem | null>(null);
@@ -877,7 +876,6 @@ export function CandidateProfilePage() {
     { id: "skills", label: "Kỹ năng", icon: Star },
     { id: "portfolio", label: "Portfolio", icon: Briefcase },
     { id: "internships", label: "Thực tập IOC", icon: Code2 },
-    { id: "evaluations", label: "Đánh giá từ mentor", icon: CheckCircle2 },
   ] as const;
 
   return (
@@ -1928,13 +1926,6 @@ export function CandidateProfilePage() {
           {activeTab === "internships" && (
               <div className="space-y-4">
                 <InternshipBlock userId={user?.id} internName={profile?.fullName || user?.fullName} />
-              </div>
-          )}
-
-          {/* ===== Đánh giá từ mentor (DG-01) ===== */}
-          {activeTab === "evaluations" && (
-              <div className="space-y-4">
-                <MentorEvaluationsBlock userId={user?.id} />
               </div>
           )}
 

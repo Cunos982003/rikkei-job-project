@@ -66,15 +66,24 @@ export default function SelfAssessmentPage() {
     if (!template || template.skills.length === 0) {
       return;
     }
-    setSubmitError(null);
-    setIsSubmitting(true);
-    try {
-      const scoresPayload = template.skills.map((skill) => ({
+    const scoresPayload = template.skills
+      .filter((skill) => scores[skill.skillId] !== undefined)
+      .map((skill) => ({
         skillId: skill.skillId,
-        score: scores[skill.skillId] ?? 0,
+        score: scores[skill.skillId],
         note: notes[skill.skillId]?.trim() || undefined,
       }));
 
+    if (scoresPayload.length === 0) {
+      const msg = "Vui lòng tự đánh giá ít nhất 1 kỹ năng trước khi gửi.";
+      setSubmitError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    setSubmitError(null);
+    setIsSubmitting(true);
+    try {
       await selfAssessmentApi.submit({
         templateId: template.templateId,
         scores: scoresPayload,
@@ -156,7 +165,9 @@ export default function SelfAssessmentPage() {
           <Card className="border-gray-200 shadow-sm">
             <CardContent className="p-6 md:p-8 space-y-8">
               {activeSkills.map((skill, index) => {
-                const currentScore = scores[skill.skillId] ?? 0;
+                const rawScore = scores[skill.skillId];
+                const hasScore = rawScore !== undefined;
+                const sliderValue = rawScore ?? 0;
                 return (
                   <div key={skill.skillId} className="space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -172,13 +183,50 @@ export default function SelfAssessmentPage() {
                             "Đánh giá mức độ thành thạo và khả năng áp dụng thực tế"}
                         </p>
                       </div>
-                      <div className="text-right sm:text-right text-left">
-                        <span className="text-3xl font-black text-red-600">
-                          {currentScore}
-                        </span>
-                        <span className="text-sm font-medium text-gray-400">
-                          /100
-                        </span>
+                      <div className="text-right sm:text-right text-left flex items-center sm:justify-end gap-2">
+                        {hasScore ? (
+                          <>
+                            <span>
+                              <span className="text-3xl font-black text-red-600">
+                                {rawScore}
+                              </span>
+                              <span className="text-sm font-medium text-gray-400">
+                                /100
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setScores((prev) => {
+                                  const next = { ...prev };
+                                  delete next[skill.skillId];
+                                  return next;
+                                })
+                              }
+                              className="text-xs text-gray-500 hover:text-gray-800 underline"
+                            >
+                              Bỏ chọn
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <span className="inline-flex items-center rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600">
+                              Chưa đánh giá
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setScores((prev) => ({
+                                  ...prev,
+                                  [skill.skillId]: 0,
+                                }))
+                              }
+                              className="text-xs text-gray-500 hover:text-primary underline"
+                            >
+                              Chấm 0 điểm
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -189,7 +237,7 @@ export default function SelfAssessmentPage() {
                         max={100}
                         step={1}
                         aria-label={`Điểm tự đánh giá ${skill.skillName}`}
-                        value={currentScore}
+                        value={sliderValue}
                         onChange={(e) =>
                           setScores((prev) => ({
                             ...prev,

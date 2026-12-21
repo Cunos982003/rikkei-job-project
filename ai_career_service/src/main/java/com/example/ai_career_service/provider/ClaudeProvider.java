@@ -33,7 +33,7 @@ public class ClaudeProvider extends AbstractHttpAIProvider {
         String resolvedModel = (options != null && options.model() != null && !options.model().isBlank())
                 ? options.model()
                 : defaultModel;
-        int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 1024;
+        int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 2048;
         double temperature = options != null ? options.temperature() : 0.7;
 
         Map<String, Object> body = new HashMap<>();
@@ -54,7 +54,31 @@ public class ClaudeProvider extends AbstractHttpAIProvider {
 
     @Override
     protected String extractText(JsonNode response) {
-        return requiredText(response, "/content/0/text");
+        String stopReason = response.at("/stop_reason").asText("");
+        if ("refusal".equalsIgnoreCase(stopReason)) {
+            throw new IllegalStateException("AI provider refused response");
+        }
+        StringBuilder content = new StringBuilder();
+        JsonNode blocks = response.at("/content");
+        if (blocks.isArray()) {
+            for (JsonNode block : blocks) {
+                if ("text".equalsIgnoreCase(block.path("type").asText("text"))) {
+                    JsonNode textNode = block.get("text");
+                    if (textNode != null && textNode.isTextual() && !textNode.asText().isEmpty()) {
+                        content.append(textNode.asText());
+                    }
+                }
+            }
+        }
+        String extracted = content.toString();
+        if (extracted.isBlank()) {
+            extracted = requiredText(response, "/content/0/text");
+        }
+        return appendTruncationNoticeIfNeeded(
+                extracted,
+                "max_tokens".equalsIgnoreCase(stopReason),
+                "Claude",
+                stopReason);
     }
 
     @Override

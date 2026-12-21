@@ -22,7 +22,7 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 | 7 | `notification_db` | `notification-service` (`:8087`) | 5 | 3 | 0 | Thông báo in-app (idempotency key), thông báo toàn hệ thống, mẫu email |
 | 8 | `audit_db` | `audit-service` (`:8088`) | 3 | 2 | 0 | Nhật ký thao tác bất biến (audit_logs) và lịch sử chỉnh sửa (edit_history) |
 | 9 | `learning_db` | `learning-service` (`:8089`) | 7 | 11 | 4 | Vị trí mục tiêu, phân tích Skill Gap, ánh xạ kỹ năng–khóa học LMS, ghi danh (skill_synced), lộ trình & bước học bổ sung |
-| 10 | `ai_db` | `ai_career_service` (`:8090`) | 8 | 10 | 3 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI |
+| 10 | `ai_db` | `ai_career_service` (`:8090`) | 9 | 10 | 3 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI |
 
 ---
 
@@ -1314,7 +1314,7 @@ erDiagram
 ### 3.10. `ai_db` (`ai_career_service` `:8090`)
 
 - **Phạm vi**: Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI.
-- **Thống kê**: `10` bảng · `3` khóa ngoại vật lý · `8` Flyway migrations.
+- **Thống kê**: `10` bảng · `3` khóa ngoại vật lý · `9` Flyway migrations.
 
 ```mermaid
 erDiagram

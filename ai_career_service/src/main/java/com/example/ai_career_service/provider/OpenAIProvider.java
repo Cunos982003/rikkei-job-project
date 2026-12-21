@@ -34,7 +34,7 @@ public class OpenAIProvider extends AbstractHttpAIProvider {
         String resolvedModel = (options != null && options.model() != null && !options.model().isBlank())
                 ? options.model()
                 : defaultModel;
-        int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 1024;
+        int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 2048;
         double temperature = options != null ? options.temperature() : 0.7;
 
         List<Map<String, String>> messages = new ArrayList<>();
@@ -57,7 +57,16 @@ public class OpenAIProvider extends AbstractHttpAIProvider {
 
     @Override
     protected String extractText(JsonNode response) {
-        return requiredText(response, "/choices/0/message/content");
+        String finishReason = response.at("/choices/0/finish_reason").asText("");
+        if ("content_filter".equalsIgnoreCase(finishReason)) {
+            throw new IllegalStateException("AI provider blocked response (content_filter)");
+        }
+        String text = requiredText(response, "/choices/0/message/content");
+        return appendTruncationNoticeIfNeeded(
+                text,
+                "length".equalsIgnoreCase(finishReason),
+                "OpenAI",
+                finishReason);
     }
 
     @Override
