@@ -152,6 +152,9 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                     if (skill.hasNonNull("skillId")) {
                         item.put("skillId", skill.get("skillId").asText());
                     }
+                    if (skill.hasNonNull("skillCode")) {
+                        item.put("skillCode", skill.get("skillCode").asText());
+                    }
                     if (skill.hasNonNull("skillName")) {
                         item.put("skillName", skill.get("skillName").asText());
                     }
@@ -198,6 +201,13 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
             }
             if (js.hasNonNull("skillId")) {
                 jobTokens.add(js.get("skillId").asText().trim().toLowerCase(Locale.ROOT));
+            }
+            if (js.hasNonNull("skillCode")) {
+                String sc = js.get("skillCode").asText().trim().toLowerCase(Locale.ROOT);
+                jobTokens.add(sc);
+                if ("java".equals(sc)) {
+                    jobTokens.add("java_core");
+                }
             }
         }
         for (JsonNode vs : verifiedSkills) {

@@ -74,7 +74,7 @@ public class MatchController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ", null));
         }
-        MatchResultResponse response = matchService.computeMatch(id, userId, null);
+        MatchResultResponse response = matchService.computeMatchInternal(id, userId);
         return ResponseEntity.ok(ApiResponse.success("Lấy điểm khớp kỹ năng thành công", response));
     }
 

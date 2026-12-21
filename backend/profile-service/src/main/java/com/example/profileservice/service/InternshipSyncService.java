@@ -164,7 +164,8 @@ public class InternshipSyncService {
                             + "repo_url=EXCLUDED.repo_url, demo_url=EXCLUDED.demo_url, "
                             + "start_date=COALESCE(EXCLUDED.start_date, portfolio_projects.start_date), "
                             + "end_date=COALESCE(EXCLUDED.end_date, portfolio_projects.end_date), "
-                            + "visible=EXCLUDED.visible, sort_order=EXCLUDED.sort_order, internship_id=EXCLUDED.internship_id",
+                            + "visible = CASE WHEN EXISTS (SELECT 1 FROM internships i2 WHERE i2.id = EXCLUDED.internship_id AND COALESCE(i2.status, 'ACTIVE') = 'REMOVED') THEN false ELSE portfolio_projects.visible END, "
+                            + "sort_order=EXCLUDED.sort_order, internship_id=EXCLUDED.internship_id",
                     userId, batchId, topic, role, description, techStack, repoUrl, demoUrl, startDate, endDate, internshipId);
 
             if (recomputeSkills && item.hasNonNull("finalScore")) {
@@ -570,8 +571,17 @@ public class InternshipSyncService {
                 }
             }
 
-            // Upsert mentor_candidate_assignments
+            // Upsert mentor_candidate_assignments & deactivate any previous mentor for the same assignment (X3-09)
             if (cmd.mentorId() != null) {
+                jdbc.update("""
+                        UPDATE mentor_candidate_assignments
+                        SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP
+                        WHERE candidate_user_id = ? AND batch_id = ?
+                          AND ((? IS NULL AND job_id IS NULL) OR job_id = ?)
+                          AND mentor_id <> ?
+                          AND status = 'ACTIVE'
+                        """,
+                        userId, batchId, cmd.jobId(), cmd.jobId(), cmd.mentorId());
                 Integer existingAssign = jdbc.queryForObject("""
                         SELECT COUNT(*) FROM mentor_candidate_assignments
                         WHERE mentor_id = ? AND candidate_user_id = ? AND batch_id = ?
@@ -674,6 +684,20 @@ public class InternshipSyncService {
             // optional in minimal H2 test schemas
         }
 
+        if (updated && assessmentServiceClient != null) {
+            Runnable recompute = () -> assessmentServiceClient.recomputeSkills(userId, List.of());
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                recompute.run();
+                            }
+                        });
+            } else {
+                recompute.run();
+            }
+        }
         return updated;
     }
 

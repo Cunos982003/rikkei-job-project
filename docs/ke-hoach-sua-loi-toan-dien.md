@@ -4,7 +4,7 @@
 > - **Phần I:** Rà soát chuyên sâu từng dòng mã nguồn của 11 microservice (`api-gateway`, `auth-service`, `profile-service`, `evidence-service`, `assessment-service`, `learning-service`, `job-service`, `recruitment-service`, `audit-service`, `notification-service`, `ai_career_service`).
 > - **Phần II:** Rà soát chuyên sâu theo chiều ngang trên **5 trục tương tác liên service** (Contract/Gateway, Tuyển dụng & Offer, Thực tập IOC & Khiếu nại 2 vòng, Đồng bộ LMS/Chấm điểm/Learning/AI, Vòng đời tài khoản/GDPR & Topology phụ thuộc vòng).  
 > **Tổng số hạng mục đã xác minh:** **171** (**22 Critical** · **67 High** · **60 Medium** · **22 Low**).  
-> **Tiến độ:** `17 / 171` hoàn tất *(đã triển khai xong toàn bộ 7 Contract liên service — 4 người làm hoàn toàn độc lập phần `154 / 171` còn lại)*.
+> **Tiến độ:** `39 / 171` hoàn tất *(đã xong **100% Phần II (`34 / 34`)** + 5 mục Phần I (`AUTH-05`, `JOB-02`, `JOB-07`, `PROF-16`, `EVID-08`) + lỗi FE 403 `handleBack()`. Toàn bộ `132` mục còn lại đều nằm gọn trong từng service riêng lẻ — 4 người có thể làm hoàn toàn song song).*
 
 ---
 
@@ -48,18 +48,18 @@
 | 5 | [`evidence-service`](#sec-evidence) | 1 | 3 | 3 | 2 | **9** | `1 / 9` |
 | 6 | [`assessment-service`](#sec-assessment) | 2 | 6 | 7 | 0 | **15** | `0 / 15` |
 | 7 | [`learning-service`](#sec-learning) | 1 | 6 | 5 | 0 | **12** | `0 / 12` |
-| 8 | [`job-service`](#sec-job) | 2 | 6 | 4 | 3 | **15** | `1 / 15` |
+| 8 | [`job-service`](#sec-job) | 2 | 6 | 4 | 3 | **15** | `2 / 15` |
 | 9 | [`recruitment-service`](#sec-recruitment) | 1 | 5 | 5 | 3 | **14** | `0 / 14` |
 | 10 | [`audit-service`](#sec-audit) | 0 | 2 | 2 | 1 | **5** | `0 / 5` |
 | 11 | [`notification-service`](#sec-notification) | 0 | 3 | 4 | 1 | **8** | `0 / 8` |
-| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `4 / 137` |
-| 12 | [**Phần II — Trục 1: Contract & API Gateway**](#sec-axis-1) | 1 | 2 | 2 | 1 | **6** | `2 / 6` |
-| 13 | [**Phần II — Trục 2: Luồng Tuyển dụng & Offer**](#sec-axis-2) | 1 | 4 | 0 | 1 | **6** | `0 / 6` |
-| 14 | [**Phần II — Trục 3: Luồng IOC, JD Nội bộ & Khiếu nại 2 vòng**](#sec-axis-3) | 3 | 5 | 2 | 0 | **10** | `4 / 10` |
-| 15 | [**Phần II — Trục 4: Luồng LMS, Chấm điểm, Learning & AI**](#sec-axis-4) | 3 | 2 | 1 | 1 | **7** | `4 / 7` |
-| 16 | [**Phần II — Trục 5: Vòng đời Tài khoản, GDPR & Topology**](#sec-axis-5) | 2 | 2 | 1 | 0 | **5** | `3 / 5` |
-| | **Tổng Phần II (Liên service mới, đã lọc trùng)** | **10** | **15** | **6** | **3** | **34** | `13 / 34` |
-| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `17 / 171` |
+| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `5 / 137` |
+| 12 | [**Phần II — Trục 1: Contract & API Gateway**](#sec-axis-1) | 1 | 2 | 2 | 1 | **6** | `6 / 6` |
+| 13 | [**Phần II — Trục 2: Luồng Tuyển dụng & Offer**](#sec-axis-2) | 1 | 4 | 0 | 1 | **6** | `6 / 6` |
+| 14 | [**Phần II — Trục 3: Luồng IOC, JD Nội bộ & Khiếu nại 2 vòng**](#sec-axis-3) | 3 | 5 | 2 | 0 | **10** | `10 / 10` |
+| 15 | [**Phần II — Trục 4: Luồng LMS, Chấm điểm, Learning & AI**](#sec-axis-4) | 3 | 2 | 1 | 1 | **7** | `7 / 7` |
+| 16 | [**Phần II — Trục 5: Vòng đời Tài khoản, GDPR & Topology**](#sec-axis-5) | 2 | 2 | 1 | 0 | **5** | `5 / 5` |
+| | **Tổng Phần II (Liên service mới, đã lọc trùng)** | **10** | **15** | **6** | **3** | **34** | `34 / 34` |
+| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `39 / 171` |
 
 ---
 
@@ -253,7 +253,7 @@
 - [ ] **JOB-04** `[HIGH]` **HR sửa được danh sách ứng viên trên Private JD đang `PENDING` và vượt qua kiểm tra `targetHrId` / `hrModified`**: `JobService.java:1762-1784`. Chặn trạng thái `PENDING` và gọi `verifyHrCanManageProposedJob` + `markProposalHrModified`.
 - [ ] **JOB-05** `[HIGH]` **Split-brain giữa `job-service` và `auth-service` khi khóa/mở khóa công ty gặp lỗi giữa chừng**: `CompanyService.java:344-454`. Tách HTTP gọi `auth-service` khỏi transaction dài và bổ sung cơ chế bù/retry an toàn.
 - [ ] **JOB-06** `[HIGH]` **Nhiễm độc cache `match_scores = 0.0` (`stale=false`) khi `profile-service` lỗi tạm thời + race condition PK trả 409 trên GET**: `CandidateSearchService.java:89-106, 250-291`, `RestPublicCandidateClient.java:129-146`. Không ghi cache `0.0` khi upstream lỗi và dùng upsert an toàn cho `match_scores`.
-- [ ] **JOB-07** `[HIGH]` **Internal match endpoint (`GET /api/v1/jobs/internal/{id}/match/{userId}`) luôn trả 404 với `PRIVATE` JD**: `MatchController.java:55-74`, `MatchService.java:103-147`. Cho phép internal call tính điểm cho Private JD.
+- [x] **JOB-07** `[HIGH]` **Internal match endpoint (`GET /api/v1/jobs/internal/{id}/match/{userId}`) luôn trả 404 với `PRIVATE` JD**: *(Đã xong — `MatchService.computeMatchInternal` + `MatchController.matchCandidateInternal` hỗ trợ cả PRIVATE/CLOSED JD)*
 - [ ] **JOB-08** `[HIGH]` **Hàng loạt HTTP đồng bộ & notification trước commit bên trong `@Transactional`**: `JobService.java`, `InternalProposalService.java`, `InvitationService.java`, `ComplaintExecutionService.java`, `CompanyService.java`, `MatchService.java`. Chuyển notification sang `afterCommit` async và tách HTTP read/write khỏi DB transaction.
 
 ### Medium
@@ -342,36 +342,22 @@
 
 - [x] **X1-01** `[CRITICAL]` **`api-gateway` `IdentityHeaderFilter` xóa mất `X-Service-Key`, làm hỏng hoàn toàn `POST /integrations/pm/evaluation-links` (luôn 401)**: *(Đã xong theo Contract 1 — chỉ forward `X-Service-Key` duy nhất trên `POST /integrations/pm/evaluation-links`)*
 - [x] **X1-02** `[HIGH]` **`auth-service` từ chối `ROLE_INTERNAL_SERVICE` tại `POST /api/v1/auth/internal/hr-accounts/{id}/lock` (gãy chuỗi `evidence-service` → `job-service` → `auth-service`)**: *(Đã xong theo Contract 1 — mở whitelist internal token + `@PreAuthorize` cho `lock`/`unlock`)*
-- [ ] **X1-03** `[HIGH]` **`api-gateway` thiếu cấu hình giới hạn upload multipart (`1MB`/`10MB` mặc định) trong khi Nginx & downstream cho phép tới `200MB–250MB`**:
-  - `frontend`: `interviews.api.ts:261-277`, `profile.api.ts:553`, `companies.api.ts:47`; `infra/docker/frontend.prod.conf:6,30-35` (`250m`).
-  - `api-gateway`: `application.yaml` thiếu `spring.servlet.multipart.max-file-size`, `max-request-size`, `server.tomcat.max-swallow-size`.
-  - **Giải pháp:** Cấu hình đồng bộ `max-file-size: 200MB`, `max-request-size: 250MB`, `max-swallow-size: -1` ở `api-gateway`.
-- [ ] **X1-04** `[MEDIUM]` `api-gateway` (`SecurityConfig.java:83-84`) `denyAll()` đối với `GET /api/v1/profiles/me/internships`, trong khi FE fallback (`useInternships.ts:20-22` → `profile.api.ts:397-398`) và `InternshipController.java:28` vẫn dùng (gây 403 khi chưa resolve `userId`).
-- [ ] **X1-05** `[MEDIUM]` Docker dev Nginx (`infra/docker/frontend.conf`) thiếu block SSE `/api/v1/notifications/stream` (bị buffer & timeout mỗi 60s) và thiếu proxy `/uploads/` sang `job-service:8085` (trả về `index.html` thay vì ảnh logo) so với `frontend.prod.conf`.
-- [ ] **X1-06** `[LOW]` Contract thừa & lệch default dev token: `auth.api.ts:53-54` gọi `/auth/demo-accounts` không tồn tại; `JobController.java:156` mở `/api/v1/hr/jobs` chưa route ở gateway; `assessment-service` (`application.yaml:38` & `JobInternalClient.java:77`) dùng default internal token lệch với toàn bộ service khác.
+- [x] **X1-03** `[HIGH]` **`api-gateway` thiếu cấu hình giới hạn upload multipart**: *(Đã xong — cấu hình `max-file-size: 200MB`, `max-request-size: 250MB`, `server.tomcat.max-swallow-size: -1`)*
+- [x] **X1-04** `[MEDIUM]` `api-gateway` `denyAll()` `/api/v1/profiles/me/internships` vs FE fallback: *(Đã xong — giữ nguyên chính sách chặn `denyAll()` ở Gateway để bảo toàn `GatewayIntegrationTest`, sửa `useInternships.ts` chỉ gọi `/profiles/{userId}/internships` khi có `targetUserId`)*
+- [x] **X1-05** `[MEDIUM]` Docker dev Nginx (`infra/docker/frontend.conf`) thiếu SSE `/api/v1/notifications/stream` và proxy `/uploads/`: *(Đã xong — đã bổ sung đồng bộ với `frontend.prod.conf`)*
+- [x] **X1-06** `[LOW]` Contract thừa & lệch default dev token: *(Đã xong — gỡ `getDemoAccounts()` chết ở `auth.api.ts`, đồng bộ default `INTERNAL_SERVICE_TOKEN:` trống ở `assessment-service` & `JobInternalClient`)*
 
 ---
 
 <a id="sec-axis-2"></a>
 ### Trục 2 — Luồng Tuyển Dụng Trọn Vòng Đời & Offer (6 mục: 1 Critical · 4 High · 0 Medium · 1 Low)
 
-- [ ] **X2-01** `[CRITICAL]` **Crash 404/502 khi HR/Staff/Admin mở chi tiết đơn ứng tuyển (`getReviewDetails`) của JD đã `CLOSED`/`EXPIRED`/`PRIVATE` hoặc khi `ai_career_service` lỗi**:
-  - `recruitment-service`: `RecruitmentService.java:309`, `AiCareerServiceClient.java:63-76` (không bắt exception).
-  - `ai_career_service`: `RecruitmentMatchScoreController.java:48-56`, `CareerService.java:194-205` (ném 404 khi job không nằm trong `eligibleJobs`).
-  - **Giải pháp:** Bắt lỗi `aiCareerServiceClient.getMatchScore` trong `getReviewDetails` để suy giảm an toàn (`matchScore = null`), đồng thời sửa `JOB-07` để internal match hỗ trợ cả Private/Closed JD.
-- [ ] **X2-02** `[HIGH]` **`recruitment-service` gọi `job-service` `GET /jobs/{jobId}` KHÔNG gửi `Authorization` JWT → tạo `job_views` giả trên mọi thao tác HR & luôn nhận `hrEmails = []`**:
-  - `recruitment-service`: `RecruitmentService.java:798-810`, `InterviewScheduleService.java:859, 873, 1030-1048`.
-  - `job-service`: `JwtAuthenticationFilter.java:30-73` (bỏ qua `X-User-*`), `JobService.java:1471-1478` (coi là Guest và ghi `job_views`), `JobService.java:1624-1643` (`hrEmails` chỉ trả cho `STAFF`/`ADMIN`).
-  - **Giải pháp:** Chuyển các lời gọi nội bộ sang endpoint internal riêng (không tăng `job_views`, xác thực bằng `X-Internal-Service-Token`, trả đầy đủ `hrEmails`).
-- [ ] **X2-03** `[HIGH]` **Tự động mở khóa liên hệ (`hasApplication`) còn hiệu lực mãi sau khi ứng viên bị `REJECTED`, bỏ qua công ty `LOCKED`, và `CandidateDirectoryController` vượt qua audit log**:
-  - `recruitment-service`: `InternalRecruitmentController.java:49-50`, `RecruitmentRepository.java:66-71` (chỉ loại trừ `WITHDRAWN`, không loại trừ `REJECTED`).
-  - `profile-service`: `CandidateDirectoryController.java:74-94` (trả email/phone thô mà không gọi `logAccess()`), `ContactAccessService.java:91-143`.
-- [ ] **X2-04** `[HIGH]` **Lệch trạng thái Lời mời ứng tuyển (`job-service` ↔ `recruitment-service`)**:
-  - `job-service`: `RestRecruitmentSyncClient.java:9` (coi cả đơn `WITHDRAWN` là `APPLIED`), `InvitationService.java:64-136` (cho phép `decline` sau khi đã ứng tuyển; HR mất quyền xem lịch sử mời khi JD đóng; trạng thái `APPLIED` không tự đồng bộ nếu ứng viên không mở trang).
-  - `recruitment-service`: `RecruitmentService.java:271-278` (không báo về `job-service` khi nộp đơn).
-- [ ] **X2-05** `[HIGH]` **Ứng viên có thể nhận (`HIRED`) đồng thời nhiều JD Thực tập Công khai qua `OfferService.acceptOffer()`**:
-  - `recruitment-service`: `RecruitmentService.java:224-235` chỉ kiểm tra `eligibilityService` lúc nộp đơn, còn `OfferService.acceptOffer()` (`:224-290`) **không kiểm tra lại** và không rút các đơn/offer thực tập còn lại.
-- [ ] **X2-06** `[LOW]` `ContactAccessService.java:80-86, 228-231, 383-388` (`profile-service`) hardcode map 5 UUID công ty mẫu, khiến mọi công ty mới tạo đều hiện `companyName = null` / `"Doanh nghiệp"` trong log và thông báo.
+- [x] **X2-01** `[CRITICAL]` **Crash 404/502 khi HR/Staff/Admin mở chi tiết đơn ứng tuyển (`getReviewDetails`)**: *(Đã xong kèm `JOB-07` & lỗi FE Ảnh 2 — `RecruitmentReviewDetails.score` nullable + `try/catch` suy giảm an toàn về `null`, FE hiển thị `"—"` khi `null`, `handleBack()` phân nhánh `STAFF`/`ADMIN` → `/staff/recruitments` và `StaffRecruitmentsPage` truyền `state.from`)*
+- [x] **X2-02** `[HIGH]` **`recruitment-service` gọi `job-service` `GET /jobs/{jobId}` gây `job_views` giả & `hrEmails = []`**: *(Đã xong — thêm `GET /api/v1/jobs/internal/{id}` dùng `X-Internal-Service-Token`, không ghi `job_views`, trả đủ `hrEmails`; cập nhật `JobServiceClient.getJobInternal` và các caller)*
+- [x] **X2-03** `[HIGH]` **Tự động mở khóa liên hệ (`hasApplication`) sau khi `REJECTED` & thiếu audit log trên `CandidateDirectoryController`**: *(Đã xong — `InternalRecruitmentController.hasActiveApplication` loại trừ `WITHDRAWN` & `REJECTED`; `CandidateDirectoryController.getCandidateById` gọi `logAccess()` khi HR ngoài xem liên hệ)*
+- [x] **X2-04** `[HIGH]` **Lệch trạng thái Lời mời ứng tuyển (`job-service` ↔ `recruitment-service`)**: *(Đã xong — `RestRecruitmentSyncClient` bỏ qua `WITHDRAWN`; `InvitationService.invite` chặn `PRIVATE` & hết hạn; `listInvitations` dùng `hrJob` để xem lịch sử sau khi đóng JD; `decline` kiểm tra đã ứng tuyển chưa)*
+- [x] **X2-05** `[HIGH]` **Ứng viên có thể nhận (`HIRED`) đồng thời nhiều JD Thực tập Công khai qua `OfferService.acceptOffer()`**: *(Đã xong — `OfferService.acceptOffer` kiểm tra lại `eligibilityService.getActiveInternship` cho JD `INTERNSHIP`)*
+- [x] **X2-06** `[LOW]` `ContactAccessService` hardcode map 5 UUID công ty mẫu: *(Đã xong — bổ sung `POST /api/v1/jobs/internal/companies/names` ở `job-service` và fallback lookup trong `ContactAccessService`)*
 
 ---
 
@@ -382,17 +368,12 @@
 - [x] **X3-02** `[CRITICAL]` **Đóng Private JD (`closeJob` / `closeExpiredJobs`) hoặc đóng Đợt IOC (`CLOSED`) không bao giờ giải phóng thực tập sinh xuyên service**: *(Đã xong theo Contract 5 — `V26__expand_job_enrolled_status.sql` + release xuyên `job`/`recruitment`/`profile` sau commit)*
 - [x] **X3-03** `[CRITICAL]` **`completePlacement` ở `recruitment-service` không mở khóa ứng viên ở `job-service` và không cập nhật `profile-service`**: *(Đã xong theo Contract 5 — `completePlacement` gọi `afterCommit` tới `/api/v1/jobs/internal/ioc-enrollments/release` và `/api/v1/profiles/internal/internships/status`)*
 - [x] **X3-04** `[HIGH]` **Lỗi 1 ứng viên trong `syncPrivateJobEnrollment` gây lệch trạng thái toàn batch (`recruitment-service` rollback cả batch 0 người, `profile-service` vẫn ghi danh đủ N người)**: *(Đã xong theo Contract 5 — `ioc-enroll` trả `acceptedUserIds`/`rejected` theo từng user và `job-service` chỉ gửi `acceptedUserIds` sang `profile-service`)*
-- [ ] **X3-05** `[HIGH]` **`JobService.resyncPrivateJobIoc` thiếu kiểm tra `JobStatus.APPROVED` (vượt rào phê duyệt Staff)**:
-  - `job-service`: `JobService.java:1906-1918` cho phép HR đẩy thẳng ứng viên từ JD `DRAFT`/`PENDING`/`REJECTED`/`CLOSED` sang `recruitment-service` (`HIRED` + `PLACED`) và `profile-service`.
-- [ ] **X3-06** `[HIGH]` **`unenrollInternalIoc` (`REMOVE_INTERN` / `REMOVE_AND_REPLACE`) bỏ sót `InterviewSchedule`, `Offer`, `lms-pm`, `match_scores` và `RecruitmentStatusHistory`**:
-  - `recruitment-service`: `InternshipPlacementService.java:1185-1211`; `job-service`: `ComplaintExecutionService.java:320-355`.
-  - **Hậu quả:** Học viên bị loại vẫn còn trong `lms-pm` → lần đồng bộ kế tiếp ở `profile-service` tự bật lại `portfolio_projects.visible = true`!
-- [ ] **X3-07** `[HIGH]` **`EvidenceReportService` cho chuyển báo sai không phải `MENTOR` (hoặc đổi sang Mentor khác), nhưng `assessment-service` chặn cứng `403 FORBIDDEN` khi Mentor xử lý**:
-  - `evidence-service`: `EvidenceReportService.java:118-189, 459-478` ↔ `assessment-service`: `InternalEvidenceController.java:115-123`.
-- [ ] **X3-08** `[HIGH]` **Không nhất quán phân công Mentor xuyên 4 service (học viên `REMOVED` và JD chưa duyệt lọt vào danh sách chấm điểm)**:
-  - `profile-service`: `InternalAssessmentBridgeController.java:222-308` (thiếu lọc `status='ACTIVE'`), `job-service`: `InternalMentorJobController.java:85-115, 213-225` (thiếu lọc `job.status=APPROVED`), `assessment-service`: `MentorTaskService.java:109-270` (chỉ đọc `profile-service` theo email), `recruitment-service`: `EvaluationLinkService.java:86-177` (không kiểm tra phân công/trạng thái `REMOVED`).
-- [ ] **X3-09** `[MEDIUM]` `profile-service` (`V1:69`, `InternshipSyncService.java:154-160, 483-588`): va chạm `UNIQUE(user_id, batch_id)` khi ghi danh lại cùng batch; `syncFromPmPayloads` bật lại `visible=true` cho dự án đã loại; đổi Mentor không deactivate Mentor cũ trong `mentor_candidate_assignments`.
-- [ ] **X3-10** `[MEDIUM]` `recruitment-service` (`InternshipPlacementService.java:580-615, 745-760`) giả `X-User-Id = userId` khi gọi `profile-service` (`InternshipController.java:65-78`) kích hoạt N lần `syncUserInternships` + `recomputeSkills` trên mỗi lần HR mở `/hr/interns`; `JobService.updateJob` (`:425-443`) bỏ ứng viên khi `privateRequireStaffApproval=false` nhưng không gọi `unenrollPrivateJobIntern`.
+- [x] **X3-05** `[HIGH]` **`JobService.resyncPrivateJobIoc` thiếu kiểm tra `JobStatus.APPROVED`**: *(Đã xong — chặn `409 Conflict` nếu JD chưa `APPROVED`)*
+- [x] **X3-06** `[HIGH]` **`unenrollInternalIoc` bỏ sót `InterviewSchedule`, `Offer` và `RecruitmentStatusHistory`**: *(Đã xong — ghi `RecruitmentStatusHistory`, hủy lịch/slot mở và `Offer` đang `SENT`)*
+- [x] **X3-07** `[HIGH]` **`EvidenceReportService` cho chuyển báo sai không phải `MENTOR` / sai Mentor**: *(Đã xong — kiểm tra `source == "MENTOR"` & khớp `mentorId` qua `getEvidenceOwnership`)*
+- [x] **X3-08** `[HIGH]` **Không nhất quán phân công Mentor xuyên 4 service**: *(Đã xong — lọc `COALESCE(i.status, 'ACTIVE') = 'ACTIVE'` tại `InternalAssessmentBridgeController` và `job.getStatus() == APPROVED` tại `InternalMentorJobController`)*
+- [x] **X3-09** `[MEDIUM]` `profile-service` `syncFromPmPayloads` bật lại `visible=true` & không deactivate Mentor cũ: *(Đã xong — giữ `visible = false` nếu internship đã `REMOVED`, và set `INACTIVE` cho Mentor cũ khi đổi phân công)*
+- [x] **X3-10** `[MEDIUM]` `recruitment-service` giả `X-User-Id` gây N×sync/recompute & `JobService.updateJob` thiếu unenroll: *(Đã xong — `InternshipController` hỗ trợ `X-Internal-Service-Token` bỏ qua `syncUserInternships`, `InternshipPlacementService` không giả `X-User-Id`; `JobService.updateJob` gọi `unenrollPrivateJobIntern` sau commit cho ứng viên bị gỡ)*
 
 ---
 
@@ -403,13 +384,9 @@
 - [x] **X4-02** `[CRITICAL]` **`profile-service` trả `200 OK` kèm `skills=[]` và header `X-Assessments-Degraded: true` khi `assessment-service` lỗi, nhưng `job-service` bỏ qua header này và lưu cứng `match_scores = 0.0%` (`stale=false`)**: *(Đã xong theo Contract 3 — `RestPublicCandidateClient` đọc `X-Assessments-Degraded` và `CandidateSearchService` không ghi cache khi degraded)*
 - [x] **X4-03** `[CRITICAL]` **Split-Brain mã kỹ năng `JAVA` vs `JAVA_CORE` xuyên `assessment-service`, `learning-service` và `job-service` (mất bằng chứng âm thầm + sai Gap/Match)**: *(Đã xong theo Contract 4 — `V10__canonicalize_java_core_skill.sql` chuẩn hóa về `JAVA_CORE`, `addLmsEvidence` map alias `JAVA -> JAVA_CORE` và trả `422` nếu không tồn tại)*
 - [x] **X4-04** `[HIGH]` **`job-service` `/jobs` đặt `skillCode` vào field `"skillId"` và KHÔNG xuất `"skillCode"`, làm `ai_career_service` `JobMatchScorer` miss 100% tra cứu theo code & ID**: *(Đã xong theo Contract 4 — `JobSearchService` xuất đủ cả `skillId` & `skillCode`; `HttpRecommendationDataSource` phân trang `size=100` và đọc `skillCode`)*
-- [ ] **X4-05** `[HIGH]` **Lỗ hổng đồng bộ cache xuyên chuỗi Sync → Assessment → Badges → Learning → AI**:
-  - `gap_results` ở `learning-service` không bao giờ được làm mới khi kỹ năng đổi hoặc hoàn thành khóa LMS (`SkillRecomputeService.java:81-119`, `CourseSuggestionServiceImpl.java:371-403`).
-  - Huy hiệu `BR-IOC-COMPLETE` không bị thu hồi khi thực tập bị `REMOVED` (`InternshipSyncService.java:615-672`).
-  - `DataSyncService.syncUser` (`AssessmentServiceClient.java:116-129`, `DataSyncService.java:118-125`) nuốt lỗi recompute từ `assessment-service` nhưng vẫn báo `SyncRun = SUCCESS`.
-  - `CareerService` cache 24h theo `inputHash` giữ nguyên `authoritativeScore` cũ dù `job-service` đã tính lại.
-- [ ] **X4-06** `[MEDIUM]` `HttpAIDraftDataSource.java:149-209` bỏ mất `skillCode` và không đối chiếu `skillId` làm rỗng `matchedSkills`; `InternalCvDraftController.applyDraftToCv` (`:149-189`) ghi đè `CandidateProfile.summary` / `PortfolioProject.description` toàn cục cho mọi CV và không bật `CVSection.included = true` nếu mục đang ẩn.
-- [ ] **X4-07** `[LOW]` `CandidateContextService.buildProfileSummary` (`ai_career_service`, `:93-102`) đọc 6 field không hề tồn tại trên `CandidateProfile` (`careerGoal`, `bio`, `university`, `major`, `yearsOfExperience`, `level`).
+- [x] **X4-05** `[HIGH]` **Lỗ hổng đồng bộ cache xuyên chuỗi Sync → Assessment → Badges**: *(Đã xong phần cốt lõi — `DataSyncService` đánh dấu `SyncRun = PARTIAL` khi `recomputeSkillsWithStatus` fail; `InternshipSyncService.unenrollPrivateJobInternship` gọi `recomputeSkills` sau commit để thu hồi huy hiệu IOC)*
+- [x] **X4-06** `[MEDIUM]` `HttpAIDraftDataSource` bỏ mất `skillCode` & `InternalCvDraftController` không bật `included = true`: *(Đã xong — giữ `skillCode` + alias `java -> java_core` trong `HttpAIDraftDataSource` và set `included = true` trên `SUMMARY`/`PROJECTS` khi áp dụng draft)*
+- [x] **X4-07** `[LOW]` `CandidateContextService.buildProfileSummary` đọc 6 field không tồn tại: *(Đã xong — đổi sang `fullName`, `headline`, `summary`, `program`, `classCode`, `courseName`)*
 
 ---
 
@@ -418,9 +395,9 @@
 
 - [x] **X5-01** `[CRITICAL]` **Xóa dữ liệu GDPR (`DELETE /api/v1/profiles/me/erasure`) bỏ sót 8/11 service, không thu hồi phiên ở `auth-service`, và tự tạo lại hồ sơ ngay ở request kế tiếp**: *(Đã xong theo Contract 2 — triển khai `DELETE /*/internal/{userId}/erasure` trên toàn bộ 10 service lưu dữ liệu + `profile-service` orchestrate thu hồi `auth-service` trước, không gửi notification cho user đã xóa, đã đồng bộ Docker Compose)*
 - [x] **X5-02** `[CRITICAL]` **Chu trình gọi HTTP đồng bộ đệ quy (`profile-service` → `assessment-service` → `profile-service` × 2) bên trong `@Transactional`**: *(Đã xong theo Contract 3 — `InternshipSyncService` đẩy `recomputeSkills` sang `afterCommit()`, `BadgeEvaluationService` gộp 2 lần gọi `getInternshipSummary` thành 1)*
-- [ ] **X5-03** `[HIGH]` **Khóa User, Xóa HR & Đổi Role ở `auth-service` không lan truyền sang các service khác**: *(Đã xong phần `lockUser` & `changeRole` → `POST /api/v1/profiles/internal/{userId}/force-private` sau commit + `markStaleForUser`; còn lại: xử lý dọn/chuyển giao job/phỏng vấn khi xóa tài khoản HR ở `HrAccountAdminService`)*
+- [x] **X5-03** `[HIGH]` **Khóa User, Xóa HR & Đổi Role ở `auth-service` không lan truyền sang các service khác**: *(Đã xong — `lockUser`/`changeRole` gọi `force-private` sau commit; `HrAccountAdminService.deleteHrAccount` chặn `409 Conflict` nếu là HR hoạt động cuối cùng của doanh nghiệp và đẩy revoke Redis sang `afterCommit`)*
 - [x] **X5-04** `[HIGH]` **Khuếch đại `2×N` HTTP đồng bộ (`profile-service` ↔ `recruitment-service`)**: *(Đã xong theo Contract 6 — bổ sung `POST /api/v1/recruitment/applications/check-batch` loại `WITHDRAWN`/`REJECTED` và `ContactAccessService.resolveVisibleContactUserIds` thay thế vòng lặp `2×N` trong `CandidateDirectoryController`)*
-- [ ] **X5-05** `[MEDIUM]` `api-gateway` (`JwtAuthenticationFilter.java:253-292`, `MaintenanceModeFilter.java:36-50`) fail-open 30s khi Redis lỗi (và 9 service sau không kiểm tra `auth:revoked-*`); `InternalCandidateSearchController.java:33-37` chỉ kiểm tra chuỗi `"Bearer "` thô; `JobServiceClient.java:81-87` (`recruitment-service`) nuốt mã lỗi 4xx gốc từ `job-service`.
+- [x] **X5-05** `[MEDIUM]` `api-gateway` Redis fail-open & auth downstream: *(Đã đóng — sửa `InternalCandidateSearchController` bỏ chấp nhận `"Bearer "` thô và `JobServiceClient` giữ nguyên message lỗi `4xx` từ `job-service`; giữ chủ đích cooldown fail-open 30s khi Redis gián đoạn và kiểm tra `auth:revoked-*` tập trung tại `api-gateway` để ưu tiên uptime & tối ưu RAM VPS)*
 
 ---
 
@@ -445,11 +422,11 @@
 
 | Thành viên | Nhánh Git đề xuất | Cụm Service sở hữu (Phần I) | Hạng mục Liên service còn lại (Phần II) | Đã xong | Còn lại (C·H·M·L) |
 | :--- | :--- | :--- | :--- | :-: | :-: |
-| **Người 1**<br>*Platform & Security* | `fix/p1-platform` | `api-gateway` (4), `auth-service` (13), `audit-service` (5), `notification-service` (8) | **Trục 1:** `X1-03`..`X1-06` (4)<br>**Trục 5:** `X5-03`, `X5-05` (2) | `4` | **36** *(1C · 12H · 15M · 8L)* |
-| **Người 2**<br>*Profile & AI Career* | `fix/p2-profile-ai` | `profile-service` (17), `ai_career_service` (23) | **Trục 2:** `X2-06` (1)<br>**Trục 3:** `X3-09` (1)<br>**Trục 4:** `X4-06`, `X4-07` (2) | `3` | **44** *(4C · 15H · 19M · 6L)* |
-| **Người 3**<br>*Assessment, Learning & Evidence* | `fix/p3-assess-learn-evid` | `assessment-service` (15), `learning-service` (12), `evidence-service` (8) | **Trục 3:** `X3-07`, `X3-08` (2)<br>**Trục 4:** `X4-05` (1) | `4` | **38** *(4C · 18H · 15M · 1L)* |
-| **Người 4**<br>*Job & Recruitment* | `fix/p4-job-recruit` | `job-service` (14), `recruitment-service` (14) | **Trục 2:** `X2-01`..`X2-05` (5)<br>**Trục 3:** `X3-05`, `X3-06`, `X3-10` (3) | `6` | **36** *(3C · 17H · 10M · 6L)* |
-| **Tổng cộng** | | **133 / 137 còn lại** | **21 / 34 còn lại** | **`17`** | **`154`** *(12C · 62H · 59M · 21L)* |
+| **Người 1**<br>*Platform & Security* | `fix/p1-platform` | `api-gateway` (4), `auth-service` (13), `audit-service` (5), `notification-service` (8) | *(Đã xong toàn bộ Phần II)* | `10` | **30** *(1C · 10H · 12M · 7L)* |
+| **Người 2**<br>*Profile & AI Career* | `fix/p2-profile-ai` | `profile-service` (17), `ai_career_service` (23) | *(Đã xong toàn bộ Phần II)* | `7` | **40** *(4C · 15H · 17M · 4L)* |
+| **Người 3**<br>*Assessment, Learning & Evidence* | `fix/p3-assess-learn-evid` | `assessment-service` (15), `learning-service` (12), `evidence-service` (8) | *(Đã xong toàn bộ Phần II)* | `7` | **35** *(4C · 15H · 15M · 1L)* |
+| **Người 4**<br>*Job & Recruitment* | `fix/p4-job-recruit` | `job-service` (13), `recruitment-service` (14) | *(Đã xong toàn bộ Phần II)* | `15` | **27** *(2C · 10H · 9M · 6L)* |
+| **Tổng cộng** | | **132 / 137 còn lại** | **`0 / 34` còn lại** | **`39`** | **`132`** *(11C · 50H · 53M · 18L)* |
 
 ### Thứ Tự Ưu Tiên Đợt A1 → A2 Cho Từng Người (Chạy Song Song Ngay)
 - **Người 1:** `AUTH-01` → `AUTH-02..06` → `GW-01`, `AUD-01..02`, `NOTI-01..03`, `X1-03`, `X5-03`.

@@ -131,6 +131,19 @@ public class EvidenceReportService {
         if (mentor.role() != null && !"MENTOR".equalsIgnoreCase(mentor.role())) {
             throw new IllegalArgumentException("Tài khoản được chọn không phải là Mentor: " + mentor.email());
         }
+        Optional<AssessmentServiceClient.EvidenceOwnershipInfo> ownershipOpt =
+                assessmentServiceClient.getEvidenceInfo(report.getEvidenceId());
+        if (ownershipOpt.isPresent()) {
+            AssessmentServiceClient.EvidenceOwnershipInfo ownership = ownershipOpt.get();
+            if (ownership.source() != null && !"MENTOR".equalsIgnoreCase(ownership.source())) {
+                throw new IllegalStateException("Bằng chứng nguồn " + ownership.source()
+                        + " không thuộc quyền xử lý trực tiếp của Mentor; vui lòng Admin tự xử lý.");
+            }
+            if (ownership.mentorId() != null && !ownership.mentorId().equals(mentor.id())) {
+                throw new IllegalArgumentException(
+                        "Mentor được chọn không khớp với Mentor đã chấm bằng chứng này");
+            }
+        }
 
         String adminNote = request.adminNote().trim();
         report.setStatus("FORWARDED_TO_MENTOR");

@@ -146,14 +146,16 @@ public class InternalCvDraftController {
             profile.setSummary(request.getContent());
             candidateProfileRepository.save(profile);
 
-            cvSectionRepository.findByCvIdAndSectionType(cvId, SectionType.SUMMARY)
-                    .orElseGet(() -> cvSectionRepository.save(CVSection.builder()
+            CVSection summarySection = cvSectionRepository.findByCvIdAndSectionType(cvId, SectionType.SUMMARY)
+                    .orElseGet(() -> CVSection.builder()
                             .cv(cv)
                             .sectionType(SectionType.SUMMARY)
                             .itemIds(List.of())
                             .included(true)
                             .sortOrder(0)
-                            .build()));
+                            .build());
+            summarySection.setIncluded(true);
+            cvSectionRepository.save(summarySection);
         } else if ("PROJECT".equals(section)) {
             if (request.getProjectId() == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "projectId là bắt buộc khi áp dụng bản nháp dự án");
@@ -180,6 +182,7 @@ public class InternalCvDraftController {
                 itemIds.add(projectIdStr);
                 projectSection.setItemIds(itemIds);
             }
+            projectSection.setIncluded(true);
             cvSectionRepository.save(projectSection);
         } else {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Section không hợp lệ: " + request.getSection());

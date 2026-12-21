@@ -228,7 +228,7 @@ export function StaffRecruitmentsPage() {
                           size="sm"
                           variant="ghost"
                           leftIcon={<Eye className="h-3.5 w-3.5" />}
-                          onClick={() => navigate(`/staff/recruitments/${item.id}`)}
+                          onClick={() => navigate(`/staff/recruitments/${item.id}`, { state: { from: "/staff/recruitments" } })}
                         >
                           Chi tiết
                         </Button>

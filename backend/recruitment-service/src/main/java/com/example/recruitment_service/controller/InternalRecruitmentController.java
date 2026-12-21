@@ -46,8 +46,10 @@ public class InternalRecruitmentController {
             @RequestParam UUID userId,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String providedToken) {
         verifyInternalToken(providedToken);
-        boolean exists = recruitmentRepository.existsActiveByCompanyAndUser(
-                companyId, userId, RecruitmentStatus.WITHDRAWN);
+        boolean exists = !recruitmentRepository.findActiveApplicantUserIdsByCompany(
+                companyId,
+                List.of(userId),
+                List.of(RecruitmentStatus.WITHDRAWN, RecruitmentStatus.REJECTED)).isEmpty();
         return ResponseEntity.ok(exists);
     }
 

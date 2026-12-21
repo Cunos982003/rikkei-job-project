@@ -62,13 +62,17 @@ public class SecurityConfig {
                                                                 "/api/v1/jobs/internal/ioc-enrollments/release",
                                                                 "/jobs/internal/ioc-enrollments/release",
                                                                 "/api/v1/jobs/internal/companies/*/lock",
-                                                                "/jobs/internal/companies/*/lock")
+                                                                "/jobs/internal/companies/*/lock",
+                                                                "/api/v1/jobs/internal/companies/names",
+                                                                "/jobs/internal/companies/names")
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.DELETE,
                                                                 "/api/v1/jobs/internal/*/erasure",
                                                                 "/jobs/internal/*/erasure")
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                                                "/api/v1/jobs/internal/*",
+                                                                "/jobs/internal/*",
                                                                 "/api/v1/jobs/internal/*/match/*",
                                                                 "/jobs/internal/*/match/*",
                                                                 "/api/v1/jobs/internal/admin-stats",

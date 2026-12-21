@@ -25,6 +25,13 @@ public class JobServiceClient {
     private final RestClient restClient;
     private final String jobPath;
     private final UpstreamResilienceSupport resilience;
+    private String internalServiceToken = "";
+
+    @Autowired(required = false)
+    public void setInternalServiceToken(
+            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+    }
 
     @Autowired
     public JobServiceClient(
@@ -52,6 +59,60 @@ public class JobServiceClient {
                         HttpStatus.SERVICE_UNAVAILABLE,
                         "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
                         "SERVICE_UNAVAILABLE"));
+    }
+
+    /**
+     * Fetch job metadata via internal endpoint without incrementing job_views and with hrEmails populated (X2-02).
+     */
+    public JobDetails getJobInternal(UUID jobId) {
+        if (!StringUtils.hasText(internalServiceToken)) {
+            return getJob(jobId, null, "ADMIN", null);
+        }
+        return resilience.execute(
+                CLIENT_NAME,
+                () -> fetchJobInternal(jobId),
+                () -> new ApiException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
+                        "SERVICE_UNAVAILABLE"));
+    }
+
+    private JobDetails fetchJobInternal(UUID jobId) {
+        try {
+            JobServiceResponse response = restClient.get()
+                    .uri("/api/v1/jobs/internal/{jobId}", jobId)
+                    .header("X-Internal-Service-Token", internalServiceToken)
+                    .retrieve()
+                    .body(JobServiceResponse.class);
+            if (response == null || response.data() == null) {
+                throw new ApiException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Dịch vụ tin tuyển dụng tạm thời gián đoạn, vui lòng thử lại sau",
+                        "SERVICE_UNAVAILABLE");
+            }
+            return response.data();
+        } catch (RestClientResponseException exception) {
+            if (exception.getStatusCode().value() == 404) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "Job not found");
+            }
+            if (exception.getStatusCode().is4xxClientError()) {
+                HttpStatus status = HttpStatus.resolve(exception.getStatusCode().value());
+                String detail = exception.getResponseBodyAsString();
+                String message = "Job request rejected by job-service";
+                if (StringUtils.hasText(detail)) {
+                    try {
+                        com.fasterxml.jackson.databind.JsonNode root =
+                                new com.fasterxml.jackson.databind.ObjectMapper().readTree(detail);
+                        if (root.hasNonNull("message") && StringUtils.hasText(root.get("message").asText())) {
+                            message = root.get("message").asText();
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                throw new ApiException(status != null ? status : HttpStatus.BAD_REQUEST, message);
+            }
+            throw exception;
+        }
     }
 
     private JobDetails fetchJob(UUID jobId, String userId, String userRole, String authorization) {
@@ -84,9 +145,19 @@ public class JobServiceClient {
             }
             if (exception.getStatusCode().is4xxClientError()) {
                 HttpStatus status = HttpStatus.resolve(exception.getStatusCode().value());
-                throw new ApiException(
-                        status != null ? status : HttpStatus.BAD_REQUEST,
-                        "Job request rejected by job-service");
+                String detail = exception.getResponseBodyAsString();
+                String message = "Job request rejected by job-service";
+                if (StringUtils.hasText(detail)) {
+                    try {
+                        com.fasterxml.jackson.databind.JsonNode root =
+                                new com.fasterxml.jackson.databind.ObjectMapper().readTree(detail);
+                        if (root.hasNonNull("message") && StringUtils.hasText(root.get("message").asText())) {
+                            message = root.get("message").asText();
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                throw new ApiException(status != null ? status : HttpStatus.BAD_REQUEST, message);
             }
             throw exception;
         }

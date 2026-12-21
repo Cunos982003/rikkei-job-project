@@ -311,7 +311,18 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view this recruitment");
         }
 
-        var matchScore = aiCareerServiceClient.getMatchScore(recruitment.getUser_id(), recruitment.getJob_id());
+        Double matchScoreValue = null;
+        try {
+            var matchScore = aiCareerServiceClient.getMatchScore(recruitment.getUser_id(), recruitment.getJob_id());
+            if (matchScore != null && Double.isFinite(matchScore.score())) {
+                matchScoreValue = matchScore.score();
+            }
+        } catch (Exception ex) {
+            // Degrade gracefully when JD is closed/private/expired or AI service is temporarily unavailable (X2-01)
+            org.slf4j.LoggerFactory.getLogger(RecruitmentService.class)
+                    .warn("Could not fetch match score for recruitment {} (user={}, job={}): {}",
+                            recruitmentId, recruitment.getUser_id(), recruitment.getJob_id(), ex.getMessage());
+        }
         List<InterviewRound> roundEntities = interviewRoundRepository
                 .findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
         List<InterviewRoundSummary> rounds = mapRoundSummaries(roundEntities);
@@ -334,7 +345,7 @@ public class RecruitmentService {
                 recruitment.getCandidate_email(),
                 recruitment.getCover_letter(),
                 recruitment.getCv_snapshot_url(),
-                matchScore.score(),
+                matchScoreValue,
                 rounds,
                 history,
                 offer,
@@ -781,7 +792,7 @@ public class RecruitmentService {
 
     private UUID resolveCompanyId(Recruitment recruitment, String userId, String userRole) {
         try {
-            var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
+            var job = jobServiceClient.getJobInternal(recruitment.getJob_id());
             if (job != null && job.companyId() != null) {
                 return job.companyId();
             }

@@ -153,6 +153,38 @@ public class JobController {
         return ResponseEntity.ok(ApiResponse.success("Đã khóa doanh nghiệp vi phạm", response));
     }
 
+    @GetMapping({ "/api/v1/jobs/internal/{id:[0-9a-fA-F-]{36}}", "/jobs/internal/{id:[0-9a-fA-F-]{36}}" })
+    @Operation(summary = "Lấy chi tiết tin tuyển dụng nội bộ (không ghi job_views, trả đủ hrEmails)")
+    public ResponseEntity<ApiResponse<JobResponse>> getJobInternal(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isValidInternalToken(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Token dịch vụ nội bộ không hợp lệ", (JobResponse) null));
+        }
+        return ResponseEntity.ok(ApiResponse.success("Lấy thông tin tin tuyển dụng nội bộ thành công", jobService.getJobInternal(id)));
+    }
+
+    @PostMapping({ "/api/v1/jobs/internal/companies/names", "/jobs/internal/companies/names" })
+    @Operation(summary = "Lấy tên doanh nghiệp theo danh sách ID (nội bộ)")
+    public ResponseEntity<ApiResponse<Map<UUID, String>>> getCompanyNamesInternal(
+            @RequestBody(required = false) List<UUID> companyIds,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isValidInternalToken(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Token dịch vụ nội bộ không hợp lệ", null));
+        }
+        return ResponseEntity.ok(ApiResponse.success("OK", jobService.getCompanyNamesBatch(companyIds)));
+    }
+
+    private boolean isValidInternalToken(String requestToken) {
+        return !internalServiceToken.isBlank()
+                && requestToken != null
+                && MessageDigest.isEqual(
+                        internalServiceToken.trim().getBytes(StandardCharsets.UTF_8),
+                        requestToken.trim().getBytes(StandardCharsets.UTF_8));
+    }
+
     @GetMapping({ "/api/v1/companies/me/jobs", "/companies/me/jobs", "/api/v1/hr/jobs", "/hr/jobs" })
     @PreAuthorize("hasRole('HR')")
     @Operation(summary = "Danh sách tin tuyển dụng của công ty tôi", description = "HR xem danh sách các tin tuyển dụng của công ty mình có phân trang, lọc trạng thái và phạm vi PUBLIC/PRIVATE.")

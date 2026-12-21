@@ -33,8 +33,7 @@ public class InternalCandidateSearchController {
 
     private boolean isAuthorizedRequest(String authHeader) {
         Authentication a = SecurityContextHolder.getContext().getAuthentication();
-        return (a != null && a.isAuthenticated() && !"anonymousUser".equals(a.getPrincipal()))
-                || (authHeader != null && authHeader.startsWith("Bearer "));
+        return a != null && a.isAuthenticated() && !"anonymousUser".equals(a.getPrincipal());
     }
 
     @Operation(summary = "Tìm kiếm ứng viên search (nội bộ)")

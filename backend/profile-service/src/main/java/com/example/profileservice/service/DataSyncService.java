@@ -106,22 +106,31 @@ public class DataSyncService {
                     "total", total
             );
 
-            run.setStatus("SUCCESS");
+            // Tự động tính toán lại điểm kỹ năng (HS-01) và ghi nhận PARTIAL nếu recompute lỗi (X4-05)
+            boolean recomputeOk = true;
+            if (!dtosToRecompute.isEmpty()) {
+                try {
+                    recomputeOk = assessmentServiceClient.recomputeSkillsWithStatus(userId, dtosToRecompute);
+                    if (recomputeOk) {
+                        log.info("Successfully recomputed skills for candidate {}", userId);
+                    } else {
+                        log.warn("Skill recompute returned failure for candidate {}; marking SyncRun PARTIAL", userId);
+                    }
+                } catch (Exception ex) {
+                    recomputeOk = false;
+                    log.error("Failed to recompute skills for candidate {}: {}", userId, ex.getMessage(), ex);
+                }
+            }
+
+            run.setStatus(recomputeOk ? "SUCCESS" : "PARTIAL");
+            if (!recomputeOk) {
+                run.setError("Đồng bộ dữ liệu hoàn tất nhưng chưa cập nhật lại điểm kỹ năng ở assessment-service");
+            }
             OffsetDateTime now = OffsetDateTime.now();
             run.setFinishedAt(now);
             run.setCompletedAt(now);
             run.setCounts(objectMapper.writeValueAsString(countsMap));
             run = syncRunRepo.save(run);
-
-            // Tự động tính toán lại điểm kỹ năng (HS-01)
-            if (!dtosToRecompute.isEmpty()) {
-                try {
-                    assessmentServiceClient.recomputeSkills(userId, dtosToRecompute);
-                    log.info("Successfully recomputed skills for candidate {}", userId);
-                } catch (Exception ex) {
-                    log.error("Failed to recompute skills for candidate {}: {}", userId, ex.getMessage(), ex);
-                }
-            }
 
             log.info("Sync finished successfully for candidate {}: total {} records", userId, total);
             if (total > 0 && !"ON_OPEN".equalsIgnoreCase(trigger)) {
