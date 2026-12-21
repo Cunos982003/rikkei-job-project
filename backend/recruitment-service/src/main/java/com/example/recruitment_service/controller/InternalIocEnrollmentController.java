@@ -73,6 +73,19 @@ public class InternalIocEnrollmentController {
         return ResponseEntity.ok(ApiResponse.success("Đã gỡ thực tập sinh khỏi đợt thực tập IOC", response));
     }
 
+    @Operation(summary = "Giải phóng phân công thực tập IOC theo vòng đời (nội bộ)")
+    @PostMapping("/ioc-placements/release")
+    public ResponseEntity<ApiResponse<?>> releaseIocPlacements(
+            @RequestBody InternshipPlacementService.ReleasePlacementsRequest request,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        int released = placementService.releasePlacements(request);
+        return ResponseEntity.ok(ApiResponse.success("Đã giải phóng phân công thực tập IOC", java.util.Map.of("releasedCount", released)));
+    }
+
     @Operation(summary = "Lấy ứng viên phân công thực tập IOC (nội bộ)")
     @GetMapping("/candidates/{userId}/placements")
     public ResponseEntity<ApiResponse<?>> getCandidatePlacements(

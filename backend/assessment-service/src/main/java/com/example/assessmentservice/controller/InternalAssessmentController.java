@@ -330,8 +330,13 @@ public class InternalAssessmentController {
         jdbcTemplate.update("DELETE FROM skill_evidences WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM skill_scores WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM candidate_composite_scores WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM self_assessment_scores WHERE assessment_id IN (SELECT id FROM self_assessments WHERE user_id = ?)", userId);
         jdbcTemplate.update("DELETE FROM self_assessments WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM profile_badges WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM score_adjustments WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM evaluation_scores WHERE evaluation_id IN (SELECT id FROM evaluations WHERE user_id = ?)", userId);
+        jdbcTemplate.update("DELETE FROM evaluation_jd_skill_scores WHERE evaluation_id IN (SELECT id FROM evaluations WHERE user_id = ?)", userId);
+        jdbcTemplate.update("DELETE FROM evaluations WHERE user_id = ?", userId);
         return ResponseEntity.ok(ApiResponse.success("Đã xóa dữ liệu năng lực của ứng viên", null));
     }
 

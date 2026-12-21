@@ -40,8 +40,8 @@ Hệ thống áp dụng **Defense-in-Depth**: Frontend route guard chỉ phục 
 
 | Kênh | Cơ chế xác thực | Chính sách khi thiếu/sai |
 |---|---|---|
-| **Service ↔ Service (`/internal/**`)** | Header `X-Internal-Service-Token` khớp `INTERNAL_SERVICE_TOKEN` (so sánh `MessageDigest.isEqual`) | **Fail-closed → `403 Forbidden`** (không có giá trị fallback hardcoded, không bypass bằng JWT user) |
-| **Backend → LMS / Exam / PM / Mock** | Header `X-Service-Key` khớp `LMS_SERVICE_KEY` | Trả `401 Unauthorized` |
+| **Service ↔ Service (`/internal/**`)** | Header `X-Internal-Service-Token` khớp `INTERNAL_SERVICE_TOKEN` (so sánh `MessageDigest.isEqual`) | **Fail-closed → `403 Forbidden`** (không có giá trị fallback hardcoded, không bypass bằng JWT user). Bao gồm `auth-service` (`/internal/settings/**`, `/internal/hr-accounts/*/lock|unlock`, `/internal/*/erasure`) và endpoint erasure/IOC nội bộ ở các service |
+| **Backend ↔ LMS / Exam / PM / Mock** | Header `X-Service-Key` khớp `LMS_SERVICE_KEY` / `PM_SERVICE_KEY` (`api-gateway` chỉ forward `X-Service-Key` trên `POST /integrations/pm/evaluation-links`) | Trả `401 Unauthorized` |
 | **Client → Gateway (`X-User-Id`)** | `IdentityHeaderFilter` xóa header client gửi và ghi đè từ JWT đã xác minh | Chống giả mạo danh tính (Header Spoofing) |
 
 ---
@@ -55,6 +55,7 @@ Hệ thống áp dụng **Defense-in-Depth**: Frontend route guard chỉ phục 
    - Giới hạn dung lượng mặc định (chứng chỉ ≤ `5 MB`, avatar ≤ `2 MB`; Admin có thể tùy chỉnh động trong khoảng `1 – 10 MB` qua `system_settings`: `profile.max_certificate_size_mb`, `profile.max_avatar_size_mb`, đồng bộ vào `profile-service` qua `UploadLimitSettingsClient`).
    - Kiểm tra phần mở rộng + **magic bytes/MIME thật**, chặn tuyệt đối `.svg`, `.html`, `.js` để chống Stored XSS.
 5. **Audit Log bất biến**: `audit_logs` và `edit_history` (`audit_db`) ghi theo cơ chế append-only (không cung cấp API sửa/xóa kể cả với `ADMIN`).
+6. **Xóa & ẩn danh dữ liệu theo GDPR (`DELETE /api/v1/profiles/me/erasure`)**: `profile-service` điều phối xóa/ẩn danh xuyên toàn bộ 10 service lưu dữ liệu qua chuẩn idempotent `DELETE <internal-prefix>/{userId}/erasure` (`X-Internal-Service-Token`). Thứ tự bắt buộc: gọi `auth-service` trước để khóa tài khoản + thu hồi toàn bộ JWT/refresh token trên Redis (ngăn request đồng thời tự tạo lại hồ sơ), xóa toàn bộ bảng và tệp cục bộ tại `profile_db`, sau đó fan-out tới 8 service còn lại (`assessment`, `evidence`, `learning`, `job`, `recruitment`, `ai_career`, `notification`, `audit` — riêng `audit-service` giữ bản ghi bất biến và xóa cache danh tính); không gửi thông báo in-app mới cho tài khoản vừa xóa và trả `502` nếu có service downstream lỗi.
 
 ---
 

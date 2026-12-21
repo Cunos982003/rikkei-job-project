@@ -32,6 +32,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Pattern INTERNAL_USER_LOCK_PATTERN = Pattern.compile(
             "^/api/v1/auth/internal/users/[0-9a-fA-F-]{36}/lock/?$");
+    private static final Pattern INTERNAL_HR_LOCK_UNLOCK_PATTERN = Pattern.compile(
+            "^/api/v1/auth/internal/hr-accounts/[0-9a-fA-F-]{36}/(lock|unlock)/?$");
+    private static final Pattern INTERNAL_USER_ERASURE_PATTERN = Pattern.compile(
+            "^/api/v1/auth/internal/[0-9a-fA-F-]{36}/erasure/?$");
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserRepository userRepository;
@@ -156,10 +160,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     || "/api/v1/auth/internal/user-counts-by-roles".equals(uri)
                     || "/api/v1/auth/internal/user-ids-by-roles".equals(uri)
                     || "/api/v1/auth/internal/active-users-by-roles".equals(uri)
+                    || uri.startsWith("/api/v1/auth/internal/settings/")
                     || uri.startsWith("/api/v1/auth/internal/users/");
         } else if (HttpMethod.POST.matches(request.getMethod())) {
             pathAllowed = "/api/v1/auth/internal/users/mentor-session".equals(uri)
-                    || INTERNAL_USER_LOCK_PATTERN.matcher(uri).matches();
+                    || INTERNAL_USER_LOCK_PATTERN.matcher(uri).matches()
+                    || INTERNAL_HR_LOCK_UNLOCK_PATTERN.matcher(uri).matches();
+        } else if (HttpMethod.DELETE.matches(request.getMethod())) {
+            pathAllowed = INTERNAL_USER_ERASURE_PATTERN.matcher(uri).matches();
         } else {
             pathAllowed = false;
         }

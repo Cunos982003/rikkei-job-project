@@ -5,7 +5,7 @@
 | **Service** | `notification-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
 | **Cổng nội bộ** | `:8087` (`http://notification-service:8087` trong Docker network) |
 | **Cơ sở dữ liệu** | `notification_db` |
-| **Số Controller / Endpoint** | `4` controller · `21` endpoint |
+| **Số Controller / Endpoint** | `5` controller · `22` endpoint |
 | **Trách nhiệm chính** | Thông báo in-app (WebSocket + idempotency key), thông báo toàn hệ thống, mẫu email SMTP |
 
 > **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
@@ -42,7 +42,13 @@
 |:---:|---|---|---|---|
 | `POST` | `/api/v1/notifications/internal/email-templates/{code}/render` | `X-Internal-Service-Token` (Internal) | JSON body | Tạo mới / gửi render mẫu |
 
-### 4. `NotificationController`
+### 4. `InternalNotificationErasureController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `DELETE` | `/api/v1/notifications/internal/{userId}/erasure` | `X-Internal-Service-Token` (Internal) | — | Xóa thông báo và đóng kết nối SSE của người dùng theo GDPR (nội bộ, idempotent) |
+
+### 5. `NotificationController`
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|

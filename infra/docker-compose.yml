@@ -119,6 +119,7 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-internal-service-token-dev}
       AUDIT_SERVICE_URL: http://audit-service:8088
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
+      PROFILE_SERVICE_URL: http://profile-service:8082
       LMS_SERVICE_KEY: ${LMS_SERVICE_KEY:-fbc368ffa97a999a71577c552ecc2546815f245fd4ebee014732afcba1b52870}
       LMS_BASE_URL: http://mock-api:9000
       SPRING_MAIL_HOST: mailpit
@@ -180,6 +181,10 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8081
       ASSESSMENT_SERVICE_URL: http://assessment-service:8084
       EVIDENCE_SERVICE_URL: http://evidence-service:8083
+      JOB_SERVICE_URL: http://job-service:8085
+      RECRUITMENT_SERVICE_URL: http://recruitment-service:8086
+      LEARNING_SERVICE_URL: http://learning-service:8089
+      AI_CAREER_SERVICE_URL: http://ai-career-service:8090
       AUDIT_SERVICE_URL: http://audit-service:8088
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}

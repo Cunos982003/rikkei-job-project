@@ -5,7 +5,7 @@
 | **Service** | `job-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
 | **Cổng nội bộ** | `:8085` (`http://job-service:8085` trong Docker network) |
 | **Cơ sở dữ liệu** | `job_db` |
-| **Số Controller / Endpoint** | `18` controller · `74` endpoint |
+| **Số Controller / Endpoint** | `19` controller · `77` endpoint |
 | **Trách nhiệm chính** | Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), duyệt JD, điểm khớp, ứng viên ghi danh thực tập, đề xuất IOC, kỷ luật thực tập |
 
 > **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
@@ -103,6 +103,8 @@
 |:---:|---|---|---|---|
 | `GET` | `/api/v1/jobs/internal/{jobId}/enrollment-context/{candidateId}` | `X-Internal-Service-Token` (Internal) | — | Xác thực ngữ cảnh ghi danh học viên cho evidence-service lúc tạo khiếu nại |
 | `POST` | `/api/v1/jobs/internal/{jobId}/execute-complaint-action` | `X-Internal-Service-Token` (Internal) | JSON body | Facade thực thi nguyên tử (idempotent) phương án xử lý khiếu nại học viên |
+| `POST` | `/api/v1/jobs/internal/complaints/{complaintId}/compensate` | `X-Internal-Service-Token` (Internal) | JSON body | Hoàn tác khiếu nại từ trạng thái lỗi thực thi (nội bộ, idempotent) |
+| `POST` | `/api/v1/jobs/internal/ioc-enrollments/release` | `X-Internal-Service-Token` (Internal) | JSON body | Giải phóng học viên thực tập IOC khi đóng JD hoặc hoàn thành đợt (nội bộ, idempotent) |
 | `GET` | `/` | `X-Internal-Service-Token` (Internal) | — | Danh sách học viên tham gia JD nội bộ kèm kỹ năng và lịch đợt IOC |
 | `GET` | `/api/v1/staff/intern-restrictions` | `X-Internal-Service-Token` (Internal) | — | Danh sách học viên đang bị đình chỉ/thu hồi quyền thực tập nội bộ |
 | `POST` | `/api/v1/staff/intern-restrictions/{id}/lift` | `X-Internal-Service-Token` (Internal) | — | Danh sách học viên đang bị đình chỉ/thu hồi quyền thực tập nội bộ |
@@ -112,6 +114,12 @@
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
 | `GET` | `/api/v1/jobs/internal/internship-demands` / `/jobs/internal/internship-demands` | `X-Internal-Service-Token` (Internal) | — | Lấy approved thực tập IOC nhu cầu thực tập (nội bộ) |
+
+### 10b. `InternalJobErasureController`
+
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `DELETE` | `/api/v1/jobs/internal/{userId}/erasure` / `/jobs/internal/{userId}/erasure` | `X-Internal-Service-Token` (Internal) | — | Xóa và ẩn danh dữ liệu việc làm của người dùng theo GDPR (nội bộ, idempotent) |
 
 ### 11. `InternalJobAdminStatsController`
 

@@ -2,6 +2,8 @@ package com.example.recruitment_service.controller;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -9,6 +11,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -33,12 +37,45 @@ public class InternalRecruitmentController {
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
+    public record BatchApplicationCheckRequest(UUID companyId, List<UUID> userIds) {}
+
     @Operation(summary = "Lấy thông tin has đang hoạt động đơn ứng tuyển")
     @GetMapping("/check")
     public ResponseEntity<Boolean> hasActiveApplication(
             @RequestParam UUID companyId,
             @RequestParam UUID userId,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String providedToken) {
+        verifyInternalToken(providedToken);
+        boolean exists = recruitmentRepository.existsActiveByCompanyAndUser(
+                companyId, userId, RecruitmentStatus.WITHDRAWN);
+        return ResponseEntity.ok(exists);
+    }
+
+    @Operation(summary = "Kiểm tra hàng loạt ứng viên có đơn ứng tuyển đang hoạt động tại doanh nghiệp (nội bộ)")
+    @PostMapping("/check-batch")
+    public ResponseEntity<List<UUID>> findActiveApplicantsBatch(
+            @RequestBody BatchApplicationCheckRequest request,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String providedToken) {
+        verifyInternalToken(providedToken);
+        if (request == null || request.companyId() == null || request.userIds() == null || request.userIds().isEmpty()) {
+            return ResponseEntity.ok(List.of());
+        }
+        List<UUID> distinctIds = request.userIds().stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .limit(500)
+                .toList();
+        if (distinctIds.isEmpty()) {
+            return ResponseEntity.ok(List.of());
+        }
+        List<UUID> matched = recruitmentRepository.findActiveApplicantUserIdsByCompany(
+                request.companyId(),
+                distinctIds,
+                List.of(RecruitmentStatus.WITHDRAWN, RecruitmentStatus.REJECTED));
+        return ResponseEntity.ok(matched != null ? matched : List.of());
+    }
+
+    private void verifyInternalToken(String providedToken) {
         if (!StringUtils.hasText(internalServiceToken)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Internal service token is not configured");
         }
@@ -47,8 +84,5 @@ public class InternalRecruitmentController {
         if (!MessageDigest.isEqual(expected, actual)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal service token");
         }
-        boolean exists = recruitmentRepository.existsActiveByCompanyAndUser(
-                companyId, userId, RecruitmentStatus.WITHDRAWN);
-        return ResponseEntity.ok(exists);
     }
 }

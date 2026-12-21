@@ -97,6 +97,57 @@ public class ContactAccessService {
         return requestRepo.countApprovedRequest(companyId, userId) > 0;
     }
 
+    /**
+     * Batch alternative to canSeeContact to avoid 2*N HTTP+DB calls when listing candidates (X5-04).
+     */
+    public java.util.Set<UUID> resolveVisibleContactUserIds(UUID companyId, java.util.Collection<UUID> userIds) {
+        if (companyId == null || userIds == null || userIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        List<UUID> distinctIds = userIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (distinctIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        java.util.Set<UUID> visible = new java.util.HashSet<>();
+        for (int start = 0; start < distinctIds.size(); start += 500) {
+            List<UUID> chunk = distinctIds.subList(start, Math.min(start + 500, distinctIds.size()));
+            List<UUID> approved = requestRepo.findApprovedUserIdsByCompanyAndUsers(companyId, chunk);
+            if (approved != null) {
+                visible.addAll(approved);
+            }
+            List<UUID> remaining = chunk.stream().filter(id -> !visible.contains(id)).toList();
+            if (!remaining.isEmpty()) {
+                visible.addAll(findApplicationsBatch(companyId, remaining));
+            }
+        }
+        return visible;
+    }
+
+    private java.util.Set<UUID> findApplicationsBatch(UUID companyId, List<UUID> userIds) {
+        try {
+            String baseUrl = recruitmentServiceUrl != null && !recruitmentServiceUrl.isBlank()
+                    ? recruitmentServiceUrl.replaceAll("/+$", "")
+                    : "http://recruitment-service:8086";
+            String url = baseUrl + "/api/v1/recruitment/applications/check-batch";
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+            if (StringUtils.hasText(internalServiceToken)) {
+                headers.set("X-Internal-Service-Token", internalServiceToken.trim());
+            }
+            Map<String, Object> body = Map.of("companyId", companyId, "userIds", userIds);
+            ResponseEntity<List<UUID>> response = restTemplate.exchange(
+                    url,
+                    HttpMethod.POST,
+                    new HttpEntity<>(body, headers),
+                    new org.springframework.core.ParameterizedTypeReference<>() {});
+            List<UUID> matched = response.getBody();
+            return matched != null ? new java.util.HashSet<>(matched) : java.util.Set.of();
+        } catch (Exception e) {
+            log.warn("Could not batch check application status: {}", e.getMessage());
+            return java.util.Set.of();
+        }
+    }
+
     private boolean hasApplication(UUID companyId, UUID userId) {
         try {
             String baseUrl = recruitmentServiceUrl != null && !recruitmentServiceUrl.isBlank()

@@ -29,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.example.authservice.client.AuditLogClient;
 import com.example.authservice.client.InAppNotificationClient;
+import com.example.authservice.client.ProfileVisibilityClient;
 import com.example.authservice.dto.AdminUserResponse;
 import com.example.authservice.dto.AdminUserSummaryResponse;
 import com.example.authservice.dto.CreateInternalUserRequest;
@@ -62,6 +63,12 @@ public class UserAccountAdminService {
     private com.example.authservice.metrics.EmailMetrics emailMetrics;
     private TokenRevocationService tokenRevocationService;
     private InAppNotificationClient inAppNotificationClient;
+    private ProfileVisibilityClient profileVisibilityClient;
+
+    @Autowired(required = false)
+    public void setProfileVisibilityClient(ProfileVisibilityClient profileVisibilityClient) {
+        this.profileVisibilityClient = profileVisibilityClient;
+    }
 
     @Autowired(required = false)
     public void setEmailMetrics(com.example.authservice.metrics.EmailMetrics emailMetrics) {
@@ -271,6 +278,7 @@ public class UserAccountAdminService {
         User saved = userRepository.save(user);
 
         markUserRevokedInRedis(saved.getId());
+        forceProfilePrivateAfterCommit(saved.getId(), "USER_LOCKED");
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("reason", reason.trim());
@@ -398,6 +406,9 @@ public class UserAccountAdminService {
         User saved = userRepository.save(user);
 
         markRevokedBeforeNowInRedis(saved.getId());
+        if (prevRole == UserRole.CANDIDATE && saved.getRole() != UserRole.CANDIDATE) {
+            forceProfilePrivateAfterCommit(saved.getId(), "ROLE_CHANGED_TO_" + saved.getRole().name());
+        }
 
         Map<String, Object> detail = new LinkedHashMap<>();
         if (reason != null && !reason.isBlank()) {
@@ -566,6 +577,24 @@ public class UserAccountAdminService {
                 .map(LoginHistory::getCreatedAt)
                 .orElse(null);
         return toResponse(user, temporaryPassword, emailSent, lastLoginAt);
+    }
+
+    private void forceProfilePrivateAfterCommit(UUID userId, String reason) {
+        if (profileVisibilityClient == null || userId == null) {
+            return;
+        }
+        Runnable dispatch = () -> profileVisibilityClient.forcePrivateAsync(userId, reason);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            dispatch.run();
+                        }
+                    });
+        } else {
+            dispatch.run();
+        }
     }
 
     private AdminUserResponse toResponse(User user, String temporaryPassword, boolean emailSent, Instant lastLoginAt) {

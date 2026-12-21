@@ -270,16 +270,18 @@ public class JobSearchService {
             String skillName = jsEntity.getSkillName();
             String skillCode = jsEntity.getSkillCode();
             String skillIdCol = jsEntity.getSkillId();
-            String effectiveSkillId = StringUtils.hasText(skillCode) ? skillCode : skillIdCol;
+            String effectiveSkillCode = StringUtils.hasText(skillCode) ? skillCode : skillIdCol;
+            String effectiveSkillId = StringUtils.hasText(skillIdCol) ? skillIdCol : skillCode;
             boolean isMandatory = jsEntity.isRequired();
             int minScore = jsEntity.getMinScore();
 
             if (isMandatory) {
-                requiredSkills.add(StringUtils.hasText(skillName) ? skillName : effectiveSkillId);
+                requiredSkills.add(StringUtils.hasText(skillName) ? skillName : effectiveSkillCode);
             }
 
             Map<String, Object> js = new LinkedHashMap<>();
             js.put("skillId", effectiveSkillId);
+            js.put("skillCode", effectiveSkillCode);
             js.put("skillName", skillName);
             js.put("minScore", minScore);
             js.put("isMandatory", isMandatory);

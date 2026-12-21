@@ -50,6 +50,8 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
         final String finalUserEmail = (userEmail != null && !userEmail.isBlank()) ? userEmail.trim() : null;
         final String SERVICE_KEY_HEADER = "X-Service-Key";
         final String INTERNAL_TOKEN_HEADER = "X-Internal-Service-Token";
+        final boolean allowServiceKey = "POST".equalsIgnoreCase(request.getMethod())
+                && "/integrations/pm/evaluation-links".equals(request.getRequestURI());
 
         chain.doFilter(new HttpServletRequestWrapper(request) {
             @Override
@@ -66,7 +68,8 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 if (EMAIL_HEADER.equalsIgnoreCase(name)) {
                     return finalUserEmail;
                 }
-                if (SERVICE_KEY_HEADER.equalsIgnoreCase(name) || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(name)) {
+                if (INTERNAL_TOKEN_HEADER.equalsIgnoreCase(name)
+                        || (SERVICE_KEY_HEADER.equalsIgnoreCase(name) && !allowServiceKey)) {
                     return null;
                 }
                 return super.getHeader(name);
@@ -86,7 +89,8 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                 if (EMAIL_HEADER.equalsIgnoreCase(name)) {
                     return Collections.enumeration(finalUserEmail == null ? List.of() : List.of(finalUserEmail));
                 }
-                if (SERVICE_KEY_HEADER.equalsIgnoreCase(name) || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(name)) {
+                if (INTERNAL_TOKEN_HEADER.equalsIgnoreCase(name)
+                        || (SERVICE_KEY_HEADER.equalsIgnoreCase(name) && !allowServiceKey)) {
                     return Collections.emptyEnumeration();
                 }
                 return super.getHeaders(name);
@@ -99,7 +103,7 @@ final class IdentityHeaderFilter extends OncePerRequestFilter {
                         || ROLE_HEADER.equalsIgnoreCase(h)
                         || COMPANY_HEADER.equalsIgnoreCase(h)
                         || EMAIL_HEADER.equalsIgnoreCase(h)
-                        || SERVICE_KEY_HEADER.equalsIgnoreCase(h)
+                        || (SERVICE_KEY_HEADER.equalsIgnoreCase(h) && !allowServiceKey)
                         || INTERNAL_TOKEN_HEADER.equalsIgnoreCase(h));
                 if (finalUserId != null) {
                     names.add(USER_HEADER);
