@@ -233,7 +233,7 @@ public class AiConfigService {
         config.setProvider(defaultProvider);
         config.setModel(defaultModelFor(defaultProvider));
         config.setTemperature(0.7);
-        config.setMaxTokens(1024);
+        config.setMaxTokens(4096);
         config.setDailyLimitPerUser(defaultDailyLimit);
         config.setPracticeQuestionSeconds(defaultPracticeQuestionSeconds);
         config.setPracticeDailyLimit(defaultPracticeDailyLimit);

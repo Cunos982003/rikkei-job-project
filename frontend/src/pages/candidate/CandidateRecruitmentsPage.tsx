@@ -352,6 +352,10 @@ function WithdrawModal({
   isPending: boolean;
 }) {
   const [reason, setReason] = useState("");
+  const [touched, setTouched] = useState(false);
+
+  const trimmedReason = reason.trim();
+  const showRequiredError = touched && trimmedReason.length === 0;
 
   return (
     <Modal
@@ -369,7 +373,13 @@ function WithdrawModal({
             variant="primary"
             size="sm"
             className="bg-red-600 hover:bg-red-700"
-            onClick={() => applicationId && onConfirm(applicationId, reason)}
+            disabled={!trimmedReason || isPending}
+            onClick={() => {
+              setTouched(true);
+              if (applicationId && trimmedReason) {
+                onConfirm(applicationId, trimmedReason);
+              }
+            }}
             isLoading={isPending}
           >
             Xác nhận rút
@@ -377,17 +387,24 @@ function WithdrawModal({
         </div>
       }
     >
-      <div className="space-y-3">
+      <div className="space-y-2">
         <label className="block text-xs font-medium text-foreground">
-          Lý do rút đơn (tuỳ chọn)
+          Lý do rút đơn <span className="text-red-500">*</span>
         </label>
         <textarea
           className="w-full border border-border rounded-lg px-3 py-2 text-sm text-foreground bg-surface resize-none focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
           rows={3}
-          placeholder="Nhập lý do nếu muốn..."
+          maxLength={1000}
+          placeholder="Nhập lý do rút đơn..."
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onChange={(e) => {
+            setReason(e.target.value);
+            if (!touched) setTouched(true);
+          }}
         />
+        {showRequiredError && (
+          <p className="text-xs text-red-500">Vui lòng nhập lý do rút đơn.</p>
+        )}
       </div>
     </Modal>
   );
@@ -658,6 +675,7 @@ export function CandidateRecruitmentsPage() {
 
       {/* Withdraw Modal */}
       <WithdrawModal
+        key={withdrawId ?? "closed"}
         applicationId={withdrawId}
         onClose={() => setWithdrawId(null)}
         onConfirm={(id, reason) => withdrawMutation.mutate({ id, reason })}

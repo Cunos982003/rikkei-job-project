@@ -111,16 +111,35 @@ describe("SelfAssessmentPage (DG-02)", () => {
             score: 84,
             note: "Làm tốt Spring & OOP",
           },
-          {
-            skillId: "22222222-2222-2222-2222-222222222202",
-            score: 0,
-            note: undefined,
-          },
         ],
       });
     });
 
     expect(mockNavigate).toHaveBeenCalledWith("/profile/skill-comparison");
+  });
+
+  it("blocks submit and shows validation error when no skills have been scored", async () => {
+    vi.spyOn(selfAssessmentApi, "getTemplate").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: sampleTemplate,
+      timestamp: "2026-12-16T00:00:00Z",
+    });
+    const submitSpy = vi.spyOn(selfAssessmentApi, "submit");
+
+    renderWithProviders(<SelfAssessmentPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Java")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Gửi tự đánh giá/i }));
+
+    expect(submitSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Vui lòng tự đánh giá ít nhất 1 kỹ năng trước khi gửi."
+    );
   });
 
   it("displays 409 cooldown error banner and blocks navigation when submitted twice within 7 days", async () => {
@@ -161,6 +180,9 @@ describe("SelfAssessmentPage (DG-02)", () => {
       expect(screen.getByText("Java")).toBeInTheDocument();
     });
 
+    fireEvent.change(screen.getByLabelText("Điểm tự đánh giá Java"), {
+      target: { value: "75" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /Gửi tự đánh giá/i }));
 
     await waitFor(() => {
@@ -216,6 +238,15 @@ describe("SkillComparisonPage (DG-02)", () => {
         flag: "NO_DATA",
         note: "Chưa có bài kiểm tra",
       },
+      {
+        skillId: "sk-noself",
+        skillName: "HTML/CSS",
+        measured: 85,
+        self: null,
+        gap: null,
+        flag: "NO_DATA",
+        note: null,
+      },
     ];
 
     vi.spyOn(selfAssessmentApi, "getComparison").mockResolvedValue({
@@ -256,5 +287,10 @@ describe("SkillComparisonPage (DG-02)", () => {
     expect(screen.getByTestId("no-measured-note-sk-nodata")).toHaveTextContent(
       "Tự đánh giá: 72/100"
     );
+
+    // Measured skill without self score shows "Chưa tự đánh giá" instead of "Chưa có dữ liệu đo"
+    const noselfItem = screen.getByTestId("skill-comparison-item-sk-noself");
+    expect(noselfItem).toHaveTextContent("Chưa tự đánh giá");
+    expect(noselfItem).toHaveTextContent("Đo: 85");
   });
 });

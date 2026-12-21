@@ -1,8 +1,9 @@
 import { AxiosError, type AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import { CandidateJobDetailPage } from "@/pages/candidate/CandidateJobDetailPage";
 import { jobsApi, type JobPostingItem } from "@/api/endpoints/jobs.api";
 import { candidateJobsApi } from "@/api/endpoints/candidateJobs.api";
@@ -148,5 +149,84 @@ describe("CandidateJobDetailPage", () => {
     expect(await screen.findByRole("heading", { name: "Backend Java Intern (IOC)" })).toBeInTheDocument();
     const unsafeLink = screen.queryByRole("link", { name: "javascript:alert(1)" });
     expect(unsafeLink).not.toBeInTheDocument();
+  });
+
+  it("shows accurate non-inverted toast messages when saving and unsaving a job", async () => {
+    const job: JobPostingItem = {
+      id: "11111111-1111-4111-8111-111111111111",
+      title: "Frontend React Developer",
+      companyId: "comp-1",
+      companyName: "Rikkei Corp",
+      location: "Hà Nội",
+      jobType: "FULL_TIME",
+      requiredSkills: ["React"],
+      description: "Phát triển giao diện web.",
+      status: "PUBLISHED",
+      createdAt: "2026-10-15T08:00:00Z",
+    };
+
+    vi.spyOn(jobsApi, "getJobById").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: job,
+      timestamp: new Date().toISOString(),
+    });
+    const saveSpy = vi.spyOn(candidateJobsApi, "saveJob").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: { jobId: job.id, saved: true },
+      timestamp: new Date().toISOString(),
+    });
+    const unsaveSpy = vi.spyOn(candidateJobsApi, "unsaveJob").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: { jobId: job.id, saved: false },
+      timestamp: new Date().toISOString(),
+    });
+    const successToast = vi.spyOn(toast, "success").mockImplementation(() => "");
+    const infoToast = vi.spyOn(toast, "info").mockImplementation(() => "");
+
+    vi.spyOn(candidateJobsApi, "getSavedJobs")
+      .mockResolvedValueOnce({
+        success: true,
+        statusCode: 200,
+        message: "OK",
+        data: [],
+        timestamp: new Date().toISOString(),
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        statusCode: 200,
+        message: "OK",
+        data: [{ ...job, savedAt: new Date().toISOString() } as any],
+        timestamp: new Date().toISOString(),
+      })
+      .mockResolvedValue({
+        success: true,
+        statusCode: 200,
+        message: "OK",
+        data: [],
+        timestamp: new Date().toISOString(),
+      });
+
+    renderCandidateJobDetail(job.id);
+
+    const saveBtn = await screen.findByRole("button", { name: /Lưu việc làm/i });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => expect(saveSpy).toHaveBeenCalledWith(job.id));
+    await waitFor(() =>
+      expect(successToast).toHaveBeenCalledWith("Đã lưu việc làm vào danh sách theo dõi!")
+    );
+    expect(infoToast).not.toHaveBeenCalled();
+
+    const savedBtn = await screen.findByRole("button", { name: /Đã lưu việc làm/i });
+    fireEvent.click(savedBtn);
+
+    await waitFor(() => expect(unsaveSpy).toHaveBeenCalledWith(job.id));
+    await waitFor(() => expect(infoToast).toHaveBeenCalledWith("Đã bỏ lưu việc làm."));
   });
 });

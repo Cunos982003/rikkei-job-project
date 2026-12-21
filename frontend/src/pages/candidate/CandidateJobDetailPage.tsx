@@ -114,22 +114,20 @@ export function CandidateJobDetailPage() {
 
   // 5. Thao tác Lưu / Bỏ lưu
   const toggleSaveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (currentlySaved: boolean) => {
       if (!job) return;
-      if (isSaved) {
-        return candidateJobsApi.unsaveJob(job.id);
-      } else {
-        return candidateJobsApi.saveJob(job.id);
-      }
+      return currentlySaved
+        ? candidateJobsApi.unsaveJob(job.id)
+        : candidateJobsApi.saveJob(job.id);
     },
-    onMutate: async () => {
+    onMutate: async (currentlySaved: boolean) => {
       if (!job) return;
       await queryClient.cancelQueries({ queryKey: candidateKeys.jobs.saved() });
       const previous = queryClient.getQueryData(candidateKeys.jobs.saved());
 
       queryClient.setQueryData(candidateKeys.jobs.saved(), (old: any) => {
         const currentData = Array.isArray(old?.data) ? old.data : [];
-        if (isSaved) {
+        if (currentlySaved) {
           return { ...old, data: currentData.filter((j: any) => j.id !== job.id) };
         } else {
           return { ...old, data: [...currentData, job] };
@@ -138,7 +136,7 @@ export function CandidateJobDetailPage() {
 
       return { previous };
     },
-    onError: (err, _vars, context) => {
+    onError: (err, _currentlySaved, context) => {
       if (context?.previous) {
         queryClient.setQueryData(candidateKeys.jobs.saved(), context.previous);
       }
@@ -146,8 +144,8 @@ export function CandidateJobDetailPage() {
         toast.error(extractJobErrorMessage(err, "Không thể cập nhật danh sách việc làm đã lưu!"));
       }
     },
-    onSuccess: () => {
-      if (isSaved) {
+    onSuccess: (_res, currentlySaved) => {
+      if (currentlySaved) {
         toast.info("Đã bỏ lưu việc làm.");
       } else {
         toast.success("Đã lưu việc làm vào danh sách theo dõi!");
@@ -360,7 +358,8 @@ export function CandidateJobDetailPage() {
 
             <button
               type="button"
-              onClick={() => toggleSaveMutation.mutate()}
+              disabled={toggleSaveMutation.isPending}
+              onClick={() => toggleSaveMutation.mutate(isSaved)}
               className={cn(
                 "p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-center md:w-48 gap-2 text-xs font-semibold",
                 isSaved
