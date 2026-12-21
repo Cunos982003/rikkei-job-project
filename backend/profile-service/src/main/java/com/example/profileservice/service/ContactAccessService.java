@@ -86,15 +86,14 @@ public class ContactAccessService {
             UUID.fromString("55555555-5555-4555-8555-555555555555"), "VNG Corporation"
     );
 
-    // Shared function - used by ALL APIs returning candidate info
-    @Transactional(readOnly = true)
+    // Shared function - used by ALL APIs returning candidate info (no @Transactional across HTTP call)
     public boolean canSeeContact(UUID companyId, UUID userId) {
-        // Check 1: Candidate applied to this company's job
-        if (hasApplication(companyId, userId)) {
+        // Check 1: STAFF approved contact request (fast DB check first)
+        if (requestRepo.countApprovedRequest(companyId, userId) > 0) {
             return true;
         }
-        // Check 2: STAFF approved contact request
-        return requestRepo.countApprovedRequest(companyId, userId) > 0;
+        // Check 2: Candidate applied to this company's job (HTTP)
+        return hasApplication(companyId, userId);
     }
 
     /**
@@ -171,7 +170,7 @@ public class ContactAccessService {
     @Transactional
     public ContactRequest requestContactAccess(UUID companyId, UUID hrId, UUID userId, UUID jobId, String reason) {
         // Check if already has pending or approved request
-        Optional<ContactRequest> existing = requestRepo.findByCompanyIdAndUserIdAndJobId(companyId, userId, jobId);
+        Optional<ContactRequest> existing = requestRepo.findTopByCompanyIdAndUserIdAndJobIdOrderByCreatedAtDesc(companyId, userId, jobId);
         if (existing.isPresent()) {
             ContactRequest cr = existing.get();
             if (cr.getStatus() == ContactRequest.ContactRequestStatus.PENDING) {

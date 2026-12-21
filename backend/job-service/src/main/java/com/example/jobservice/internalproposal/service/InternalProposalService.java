@@ -701,6 +701,12 @@ public class InternalProposalService {
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy luồng trao đổi JD nội bộ"));
         }
 
+        if ("HR".equals(normalizeRole(principal))
+                && proposal.getTargetHrId() != null
+                && !proposal.getTargetHrId().equals(principal.getId())) {
+            throw new ForbiddenException("Đề xuất này được gửi đích danh cho tài khoản HR khác trong doanh nghiệp");
+        }
+
         String companyName = companyRepository.findById(proposal.getCompanyId())
                 .map(Company::getName)
                 .orElse("Doanh nghiệp");
@@ -728,6 +734,9 @@ public class InternalProposalService {
         } else if ("HR".equals(role)) {
             if (principal.getCompanyId() == null || !proposal.getCompanyId().equals(principal.getCompanyId())) {
                 throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
+            }
+            if (proposal.getTargetHrId() != null && !proposal.getTargetHrId().equals(principal.getId())) {
+                throw new ForbiddenException("Đề xuất này được gửi đích danh cho tài khoản HR khác trong doanh nghiệp");
             }
         } else if (!"STAFF".equals(role) && !"ADMIN".equals(role)) {
             throw new ForbiddenException("Chỉ Mentor, HR hoặc Cán bộ vận hành (Staff) mới có thể trao đổi trên đề xuất này");

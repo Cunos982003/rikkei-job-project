@@ -106,7 +106,7 @@ public class ProfileDataService {
 
     public List<String> getAllInternshipIds(UUID userId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id FROM internships WHERE user_id = ? ORDER BY start_date DESC NULLS LAST",
+                "SELECT id FROM internships WHERE user_id = ? AND COALESCE(status, 'ACTIVE') <> 'REMOVED' ORDER BY start_date DESC NULLS LAST",
                 userId);
         return rows.stream()
                 .map(r -> r.get("id"))
@@ -168,7 +168,7 @@ public class ProfileDataService {
         }
 
         String placeholders = itemIds.stream().map(id -> "?").collect(Collectors.joining(","));
-        String sql = "SELECT i.* FROM internships i WHERE i.user_id = ? AND i.id IN (" + placeholders + ")";
+        String sql = "SELECT i.* FROM internships i WHERE i.user_id = ? AND COALESCE(i.status, 'ACTIVE') <> 'REMOVED' AND i.id IN (" + placeholders + ")";
 
         List<Object> params = new ArrayList<>();
         params.add(userId);

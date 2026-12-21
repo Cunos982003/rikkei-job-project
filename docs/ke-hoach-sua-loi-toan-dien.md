@@ -145,28 +145,28 @@
 ## 4. `profile-service` (18 mục: 3 Critical · 8 High · 7 Medium · 0 Low)
 
 ### Critical
-- [ ] **PROF-01** `[CRITICAL]` **Thiếu `@GeneratedValue` / `@PrePersist` trên `ContactRequest` và `ContactAccessLog`**: `ContactRequest.java:14-16`, `ContactAccessLog.java:14-16`, `ContactAccessService.java:126-189`. Gây crash `IdentifierGenerationException` trên mọi yêu cầu mở khóa/xem liên hệ!
-- [ ] **PROF-02** `[CRITICAL]` **Public CV & Public Internship làm lộ PII thô (`email`, `phone`, `address`, `dob`) và bỏ qua `CandidateProfile.visibility`**: `CVService.java:159-192, 502-516, 651-656`, `ProfileDataService.java:46-76`, `InternshipSyncService.java:260-273`. Che/ẩn PII trên Public CV theo chính sách UT-03 và chặn truy cập khi `visibility != PUBLIC`.
-- [ ] **PROF-03** `[CRITICAL]` **`DataSyncService.syncAllCandidates` giữ 1 `@Transactional` khổng lồ cho toàn bộ ứng viên + HTTP + self-invocation**: `DataSyncService.java:72-269`. Tách transaction theo từng user và tách lời gọi `ExternalMockClient` / `AssessmentServiceClient` / `NotificationClient` ra ngoài transaction.
+- [x] **PROF-01** `[CRITICAL]` **Thiếu `@GeneratedValue` / `@PrePersist` trên `ContactRequest` và `ContactAccessLog`**: `ContactRequest.java:14-16`, `ContactAccessLog.java:14-16`, `ContactAccessService.java:126-189`. Gây crash `IdentifierGenerationException` trên mọi yêu cầu mở khóa/xem liên hệ!
+- [x] **PROF-02** `[CRITICAL]` **Public CV & Public Internship làm lộ PII thô (`email`, `phone`, `address`, `dob`) và bỏ qua `CandidateProfile.visibility`**: `CVService.java:159-192, 502-516, 651-656`, `ProfileDataService.java:46-76`, `InternshipSyncService.java:260-273`. Che/ẩn PII trên Public CV theo chính sách UT-03 và chặn truy cập khi `visibility != PUBLIC`.
+- [x] **PROF-03** `[CRITICAL]` **`DataSyncService.syncAllCandidates` giữ 1 `@Transactional` khổng lồ cho toàn bộ ứng viên + HTTP + self-invocation**: `DataSyncService.java:72-269`. Tách transaction theo từng user và tách lời gọi `ExternalMockClient` / `AssessmentServiceClient` / `NotificationClient` ra ngoài transaction.
 
 ### High
-- [ ] **PROF-04** `[HIGH]` **Lỗ hổng phân quyền tải file chứng chỉ & MinIO (fail-open + bỏ qua ảnh JPG/PNG)**: `FileController.java:108-220`, `SecurityConfig.java:98`. Sửa fail-open thành fail-closed, kiểm tra quyền cho mọi object MinIO (không chỉ `cvs/*.pdf`), không cho HR/Mentor tùy tiện tải chứng chỉ của hồ sơ `PRIVATE`.
-- [ ] **PROF-05** `[HIGH]` **`ContactAccessService.requestContactAccess` crash `IncorrectResultSizeDataAccessException` sau khi có đơn `REJECTED` + thiếu lock**: `ContactAccessService.java:115-160`, `ContactRequestRepository.java:14`. Đổi sang `findTopBy...OrderByCreatedAtDesc` hoặc partial unique index + thêm `@Version`.
-- [ ] **PROF-06** `[HIGH]` **`ContactAccessService.canSeeContact` / `getContact` gọi HTTP đồng bộ trong `@Transactional` (và gọi đúp `hasApplication`)**: `ContactAccessService.java:86-113, 162-179`.
-- [ ] **PROF-07** `[HIGH]` **`CandidateDirectoryController.listCandidates` dùng `findAll()` + N+1 HTTP/DB calls cho từng hồ sơ**: `CandidateDirectoryController.java:70-90`. Chuyển sang query phân trang DB + batch check contact access.
-- [ ] **PROF-08** `[HIGH]` **`LmsClient` & `AuthClient` thiếu HTTP timeout + `ProfileCommandService.getOrCreateProfile` gọi `.block()` trong `@Transactional`**: `LmsClient.java:18-42`, `LmsProfileService.java:26-37`, `AuthClient.java:24-45`, `ProfileCommandService.java:46-81`.
-- [ ] **PROF-09** `[HIGH]` **`CVService` tạo PDF giữ `@Transactional` qua HTTP/MinIO/iText + decode Base64 `data:image/` không giới hạn dung lượng**: `CVService.java:473-516, 1083-1089, 1126-1166`.
-- [ ] **PROF-10** `[HIGH]` **Unbounded `findAll()` ở `StaffSyncController` (`:149-154`), `ContactAccessService` (`:361, 391, 395`), `InternalCandidateSearchController` (`:63-68`)**: Bổ sung phân trang DB và chunking `IN` clause.
-- [ ] **PROF-11** `[HIGH]` **CORS `*` + `allowCredentials=true` và `/actuator/**` mở công khai với `show-details: always` ở `prod`**: `SecurityConfig.java:53-62, 101`, `application.yaml:98, 122-145`.
+- [x] **PROF-04** `[HIGH]` **Lỗ hổng phân quyền tải file chứng chỉ & MinIO (fail-open + bỏ qua ảnh JPG/PNG)**: `FileController.java:108-220`, `SecurityConfig.java:98`. Sửa fail-open thành fail-closed, kiểm tra quyền cho mọi object MinIO (không chỉ `cvs/*.pdf`), không cho HR/Mentor tùy tiện tải chứng chỉ của hồ sơ `PRIVATE`.
+- [x] **PROF-05** `[HIGH]` **`ContactAccessService.requestContactAccess` crash `IncorrectResultSizeDataAccessException` sau khi có đơn `REJECTED` + thiếu lock**: `ContactAccessService.java:115-160`, `ContactRequestRepository.java:14`. Đổi sang `findTopBy...OrderByCreatedAtDesc` hoặc partial unique index + thêm `@Version`.
+- [x] **PROF-06** `[HIGH]` **`ContactAccessService.canSeeContact` / `getContact` gọi HTTP đồng bộ trong `@Transactional` (và gọi đúp `hasApplication`)**: `ContactAccessService.java:86-113, 162-179`.
+- [x] **PROF-07** `[HIGH]` **`CandidateDirectoryController.listCandidates` dùng `findAll()` + N+1 HTTP/DB calls cho từng hồ sơ**: `CandidateDirectoryController.java:70-90`. Chuyển sang query phân trang DB + batch check contact access.
+- [x] **PROF-08** `[HIGH]` **`LmsClient` & `AuthClient` thiếu HTTP timeout + `ProfileCommandService.getOrCreateProfile` gọi `.block()` trong `@Transactional`**: `LmsClient.java:18-42`, `LmsProfileService.java:26-37`, `AuthClient.java:24-45`, `ProfileCommandService.java:46-81`.
+- [x] **PROF-09** `[HIGH]` **`CVService` tạo PDF giữ `@Transactional` qua HTTP/MinIO/iText + decode Base64 `data:image/` không giới hạn dung lượng**: `CVService.java:473-516, 1083-1089, 1126-1166`.
+- [x] **PROF-10** `[HIGH]` **Unbounded `findAll()` ở `StaffSyncController` (`:149-154`), `ContactAccessService` (`:361, 391, 395`), `InternalCandidateSearchController` (`:63-68`)**: Bổ sung phân trang DB và chunking `IN` clause.
+- [x] **PROF-11** `[HIGH]` **CORS `*` + `allowCredentials=true` và `/actuator/**` mở công khai với `show-details: always` ở `prod`**: `SecurityConfig.java:53-62, 101`, `application.yaml:98, 122-145`.
 
 ### Medium
-- [ ] **PROF-12** `[MEDIUM]` `ContactController.java:164-166` fallback `companyId = hrId` khi thiếu header `X-Company-Id`.
-- [ ] **PROF-13** `[MEDIUM]` Thực tập trạng thái `REMOVED` vẫn lọt vào CV preview, AI CV snapshot, danh sách Mentor và trang chi tiết: `InternalAssessmentBridgeController.java:240-315`, `InternalCvDraftController.java:203-208`, `ProfileDataService.java:105-161`, `InternshipSyncService.java:209, 255`.
-- [ ] **PROF-14** `[MEDIUM]` `DataSyncService.java:204-224, 362, 459`: Không chống chạy trùng `triggerBackgroundSyncIfStale` cho cùng user; lệch thang điểm LMS (`* 10` vs `<= 10 ? * 10 : score`).
-- [ ] **PROF-15** `[MEDIUM]` `InternshipController.java:58-92` bỏ qua `X-User-Role` khi gọi `visibility.canViewProfile`, khiến `STAFF`/`ADMIN` bị 404 với hồ sơ chưa công khai.
+- [x] **PROF-12** `[MEDIUM]` `ContactController.java:164-166` fallback `companyId = hrId` khi thiếu header `X-Company-Id`.
+- [x] **PROF-13** `[MEDIUM]` Thực tập trạng thái `REMOVED` vẫn lọt vào CV preview, AI CV snapshot, danh sách Mentor và trang chi tiết: `InternalAssessmentBridgeController.java:240-315`, `InternalCvDraftController.java:203-208`, `ProfileDataService.java:105-161`, `InternshipSyncService.java:209, 255`.
+- [x] **PROF-14** `[MEDIUM]` `DataSyncService.java:204-224, 362, 459`: Không chống chạy trùng `triggerBackgroundSyncIfStale` cho cùng user; lệch thang điểm LMS (`* 10` vs `<= 10 ? * 10 : score`).
+- [x] **PROF-15** `[MEDIUM]` `InternshipController.java:58-92` bỏ qua `X-User-Role` khi gọi `visibility.canViewProfile`, khiến `STAFF`/`ADMIN` bị 404 với hồ sơ chưa công khai.
 - [x] **PROF-16** `[MEDIUM]` `ProfileCommandService.eraseProfile`: *(Đã xong theo Contract 2)* Đã bổ sung xóa toàn bộ các bảng dữ liệu hồ sơ (`internships`, `internship_tasks`, `external_records`, `manual_overrides`, `contact_requests`, `contact_access_logs`, `mentor_candidate_assignments`, `profile_reviews`, `profile_edits`, `files`).
-- [ ] **PROF-17** `[MEDIUM]` HTTP calls bên trong `@Transactional` ở `InternshipSyncService.java:46-119`, `VisibilityService.java:152-265`, `InternalCvDraftController.java:41-70`.
-- [ ] **PROF-18** `[MEDIUM]` Race condition giới hạn `MAX_CVS_PER_USER` ở `CVService.createCV` (`:199-229`); `PortfolioService.java:133-265` không kiểm tra ID trùng khi reorder + N+1 media query.
+- [x] **PROF-17** `[MEDIUM]` HTTP calls bên trong `@Transactional` ở `InternshipSyncService.java:46-119`, `VisibilityService.java:152-265`, `InternalCvDraftController.java:41-70`.
+- [x] **PROF-18** `[MEDIUM]` Race condition giới hạn `MAX_CVS_PER_USER` ở `CVService.createCV` (`:199-229`); `PortfolioService.java:133-265` không kiểm tra ID trùng khi reorder + N+1 media query.
 
 ---
 
@@ -245,27 +245,27 @@
 ## 8. `job-service` (15 mục: 2 Critical · 6 High · 4 Medium · 3 Low)
 
 ### Critical
-- [ ] **JOB-01** `[CRITICAL]` **`JobService.approveJob()` gửi nhầm thông báo `JOB_REJECTED` ("bị từ chối ... Lý do: null") cho HR & Mentor trên MỌI lần duyệt tin!**: `JobService.java:1260-1296` (lỗi copy-paste từ `rejectJob()`). Xóa ngay khối thông báo `JOB_REJECTED` thừa trong `approveJob()`.
+- [x] **JOB-01** `[CRITICAL]` **`JobService.approveJob()` gửi nhầm thông báo `JOB_REJECTED` ("bị từ chối ... Lý do: null") cho HR & Mentor trên MỌI lần duyệt tin!**: `JobService.java:1260-1296` (lỗi copy-paste từ `rejectJob()`). Xóa ngay khối thông báo `JOB_REJECTED` thừa trong `approveJob()`.
 - [x] **JOB-02** `[CRITICAL]` **API nội bộ khóa công ty (`POST /api/v1/jobs/internal/companies/{id}/lock`) luôn thất bại khi công ty có ≥ 1 HR đang hoạt động**: *(Đã xong theo Contract 1)* `RestAuthClient.lockHrAccount` và `unlockHrAccount` đã đổi sang `allowInternalToken = true`.
 
 ### High
-- [ ] **JOB-03** `[HIGH]` **IDOR vượt rào `targetHrId` trong `InternalProposalService`**: `InternalProposalService.java:679-804, 1245-1255` (`by-job/{jobId}` và `postMessage` không kiểm tra `targetHrId`; `postMessage` còn bắn notification trước khi `getProposalDetail` ném 404).
-- [ ] **JOB-04** `[HIGH]` **HR sửa được danh sách ứng viên trên Private JD đang `PENDING` và vượt qua kiểm tra `targetHrId` / `hrModified`**: `JobService.java:1762-1784`. Chặn trạng thái `PENDING` và gọi `verifyHrCanManageProposedJob` + `markProposalHrModified`.
-- [ ] **JOB-05** `[HIGH]` **Split-brain giữa `job-service` và `auth-service` khi khóa/mở khóa công ty gặp lỗi giữa chừng**: `CompanyService.java:344-454`. Tách HTTP gọi `auth-service` khỏi transaction dài và bổ sung cơ chế bù/retry an toàn.
-- [ ] **JOB-06** `[HIGH]` **Nhiễm độc cache `match_scores = 0.0` (`stale=false`) khi `profile-service` lỗi tạm thời + race condition PK trả 409 trên GET**: `CandidateSearchService.java:89-106, 250-291`, `RestPublicCandidateClient.java:129-146`. Không ghi cache `0.0` khi upstream lỗi và dùng upsert an toàn cho `match_scores`.
-- [ ] **JOB-07** `[HIGH]` **Internal match endpoint (`GET /api/v1/jobs/internal/{id}/match/{userId}`) luôn trả 404 với `PRIVATE` JD**: `MatchController.java:55-74`, `MatchService.java:103-147`. Cho phép internal call tính điểm cho Private JD.
-- [ ] **JOB-08** `[HIGH]` **Hàng loạt HTTP đồng bộ & notification trước commit bên trong `@Transactional`**: `JobService.java`, `InternalProposalService.java`, `InvitationService.java`, `ComplaintExecutionService.java`, `CompanyService.java`, `MatchService.java`. Chuyển notification sang `afterCommit` async và tách HTTP read/write khỏi DB transaction.
+- [x] **JOB-03** `[HIGH]` **IDOR vượt rào `targetHrId` trong `InternalProposalService`**: `InternalProposalService.java:679-804, 1245-1255` (`by-job/{jobId}` và `postMessage` không kiểm tra `targetHrId`; `postMessage` còn bắn notification trước khi `getProposalDetail` ném 404).
+- [x] **JOB-04** `[HIGH]` **HR sửa được danh sách ứng viên trên Private JD đang `PENDING` và vượt qua kiểm tra `targetHrId` / `hrModified`**: `JobService.java:1762-1784`. Chặn trạng thái `PENDING` và gọi `verifyHrCanManageProposedJob` + `markProposalHrModified`.
+- [x] **JOB-05** `[HIGH]` **Split-brain giữa `job-service` và `auth-service` khi khóa/mở khóa công ty gặp lỗi giữa chừng**: `CompanyService.java:344-454`. Tách HTTP gọi `auth-service` khỏi transaction dài và bổ sung cơ chế bù/retry an toàn.
+- [x] **JOB-06** `[HIGH]` **Nhiễm độc cache `match_scores = 0.0` (`stale=false`) khi `profile-service` lỗi tạm thời + race condition PK trả 409 trên GET**: `CandidateSearchService.java:89-106, 250-291`, `RestPublicCandidateClient.java:129-146`. Không ghi cache `0.0` khi upstream lỗi và dùng upsert an toàn cho `match_scores`.
+- [x] **JOB-07** `[HIGH]` **Internal match endpoint (`GET /api/v1/jobs/internal/{id}/match/{userId}`) luôn trả 404 với `PRIVATE` JD**: `MatchController.java:55-74`, `MatchService.java:103-147`. Cho phép internal call tính điểm cho Private JD.
+- [x] **JOB-08** `[HIGH]` **Hàng loạt HTTP đồng bộ & notification trước commit bên trong `@Transactional`**: `JobService.java`, `InternalProposalService.java`, `InvitationService.java`, `ComplaintExecutionService.java`, `CompanyService.java`, `MatchService.java`. Chuyển notification sang `afterCommit` async và tách HTTP read/write khỏi DB transaction.
 
 ### Medium
 - [ ] **JOB-09** `[MEDIUM]` Thiếu `@Version` / khóa hàng cho chuyển trạng thái `Job`, `InternalProposal`, `ComplaintExecution` (`JobService.java:1228-1370`, `ComplaintExecutionService.java:201-268`, `InternalProposalService.java:466-828`).
-- [ ] **JOB-10** `[MEDIUM]` Lỗ hổng nghiệp vụ: `approveJob` không kiểm tra `Company != LOCKED`; `applyMentorAssignment` (`:1933-1945`) fail-open khi mentor không tồn tại; `InvitationService.invite` (`:67-86`) không chặn `PRIVATE` JD / JD quá hạn; `closeJob` (`:871-880`) không kiểm tra `verifyHrCanManageProposedJob`.
-- [ ] **JOB-11** `[MEDIUM]` Thiếu `flush()` giữa `jobSkillRepository.deleteByJobId(...)` và `saveJobSkills(...)` (`JobService.java:456-457, 554-555`).
+- [x] **JOB-10** `[MEDIUM]` Lỗ hổng nghiệp vụ: `approveJob` không kiểm tra `Company != LOCKED`; `applyMentorAssignment` (`:1933-1945`) fail-open khi mentor không tồn tại; `InvitationService.invite` (`:67-86`) không chặn `PRIVATE` JD / JD quá hạn; `closeJob` (`:871-880`) không kiểm tra `verifyHrCanManageProposedJob`.
+- [x] **JOB-11** `[MEDIUM]` Thiếu `flush()` giữa `jobSkillRepository.deleteByJobId(...)` và `saveJobSkills(...)` (`JobService.java:456-457, 554-555`).
 - [ ] **JOB-12** `[MEDIUM]` OOM & N+1: `JobViewRepositoryImpl.findViewTimestamps` tải toàn bộ `viewed_at` vào RAM thay vì `GROUP BY`; `CandidateSearchService.java:294` không chunk `IN (:userIds)`; N+1 ở `getHrJobs`, `listStaffJobs`, `mapProposalList`, `getCandidateJds`, `JobSummaryService`, `SavedJobService`, `InvitationService`.
 
 ### Low
-- [ ] **JOB-13** `[LOW]` Rò rỉ `ThreadLocal` `MatchService.LAST_COMPUTE_SOURCE` ở `MatchController.matchCandidate` & `matchCandidateInternal` (`:72, 113`).
-- [ ] **JOB-14** `[LOW]` `/actuator/**` mở công khai với `show-details: always` (`SecurityConfig.java:46`, `application.yaml:83, 146`).
-- [ ] **JOB-15** `[LOW]` Rác file logo cũ trên ổ đĩa khi thay logo hoặc rollback (`CompanyService.java:659-676`).
+- [x] **JOB-13** `[LOW]` Rò rỉ `ThreadLocal` `MatchService.LAST_COMPUTE_SOURCE` ở `MatchController.matchCandidate` & `matchCandidateInternal` (`:72, 113`).
+- [x] **JOB-14** `[LOW]` `/actuator/**` mở công khai với `show-details: always` (`SecurityConfig.java:46`, `application.yaml:83, 146`).
+- [x] **JOB-15** `[LOW]` Rác file logo cũ trên ổ đĩa khi thay logo hoặc rollback (`CompanyService.java:659-676`).
 
 ---
 

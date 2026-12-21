@@ -44,6 +44,7 @@ public class DataSyncService {
     private org.springframework.beans.factory.ObjectProvider<DataSyncService> selfProvider;
     private ProfileNotificationClient notificationClient;
     private AuthClient authClient;
+    private final java.util.Set<UUID> inFlightUserSyncs = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @org.springframework.beans.factory.annotation.Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
     private String internalServiceToken = "";
@@ -71,7 +72,6 @@ public class DataSyncService {
     /**
      * Đồng bộ dữ liệu cho một ứng viên cụ thể
      */
-    @Transactional
     public SyncRun syncUser(UUID userId, String trigger) {
         log.info("Starting sync for candidate userId={} with trigger={}", userId, trigger);
         SyncRun run = SyncRun.builder()
@@ -142,7 +142,6 @@ public class DataSyncService {
     /**
      * Đồng bộ cho toàn bộ ứng viên (Dùng cho Nightly Job)
      */
-    @Transactional
     public SyncRun syncAllCandidates(String trigger) {
         log.info("Starting nightly sync for ALL candidates with trigger={}", trigger);
         SyncRun run = SyncRun.builder()
@@ -207,7 +206,9 @@ public class DataSyncService {
      * Kiểm tra và kích hoạt đồng bộ nền khi ứng viên mở hồ sơ nếu đã quá 1 giờ
      */
     public void triggerBackgroundSyncIfStale(UUID userId) {
-        if (userId == null) return;
+        if (userId == null || !inFlightUserSyncs.add(userId)) {
+            return;
+        }
         CompletableFuture.runAsync(() -> {
             try {
                 Optional<OffsetDateTime> lastSynced = externalRecordRepo.findMaxSyncedAtByUserId(userId);
@@ -225,6 +226,8 @@ public class DataSyncService {
                 }
             } catch (Exception e) {
                 log.warn("Background on-open sync error for userId={}: {}", userId, e.getMessage());
+            } finally {
+                inFlightUserSyncs.remove(userId);
             }
         });
     }

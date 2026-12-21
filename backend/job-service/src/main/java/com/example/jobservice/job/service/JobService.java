@@ -451,6 +451,7 @@ public class JobService {
         List<JobSkillResponse> skillResponses;
         if (request.skills() != null) {
             jobSkillRepository.deleteByJobId(saved.getId());
+            jobSkillRepository.flush();
             skillResponses = saveJobSkills(saved.getId(), request.skills());
             if (matchScoreRepository != null) {
                 try {
@@ -550,6 +551,7 @@ public class JobService {
                 : Collections.emptySet();
 
         jobSkillRepository.deleteByJobId(job.getId());
+        jobSkillRepository.flush();
         List<JobSkillResponse> skillResponses = saveJobSkills(job.getId(), skills);
 
         if (isStaffDraftSkills && !prevSkillSig.equals(toSkillSignaturesFromResponses(skillResponses))) {
@@ -867,6 +869,9 @@ public class JobService {
 
         if (job.getStatus() == JobStatus.CLOSED) {
             throw new ConflictException("Tin đã được đóng");
+        }
+        if (job.getProposalId() != null && internalProposalService != null) {
+            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
         }
 
         JobStatus previousStatus = job.getStatus();
@@ -1235,6 +1240,10 @@ public class JobService {
         if (job.getStatus() != JobStatus.PENDING) {
             throw new ConflictException("Chỉ có thể phê duyệt tin đang chờ duyệt");
         }
+        Company precheckCompany = companyRepository.findById(job.getCompanyId()).orElse(null);
+        if (precheckCompany != null && precheckCompany.getStatus() == CompanyStatus.LOCKED) {
+            throw new ConflictException("Doanh nghiệp đang bị khóa, không thể phê duyệt tin tuyển dụng");
+        }
         JobStatus previousStatus = job.getStatus();
         job.setStatus(JobStatus.APPROVED);
         job.setRejectedReason(null);
@@ -1258,44 +1267,6 @@ public class JobService {
 
         Company company = companyRepository.findById(saved.getCompanyId()).orElse(null);
         String companyName = company != null ? company.getName() : "Không xác định";
-
-        String rejectReason = saved.getRejectedReason();
-        String rejectTitle = saved.getVisibility() == JobVisibility.PRIVATE
-                ? "JD Nội bộ cần chỉnh sửa (bị trả lại)"
-                : "Tin tuyển dụng cần chỉnh sửa (bị trả lại)";
-        String rejectBody = "Cán bộ vận hành (" + staffName + ") đã từ chối tin \"" + saved.getTitle()
-                + "\". Lý do: " + rejectReason;
-        String rejectIdemSuffix = saved.getReviewedAt() != null ? String.valueOf(saved.getReviewedAt().toEpochSecond()) : "now";
-        notifyCompanyHrsJobEvent(
-                saved,
-                "JOB_REVIEWED",
-                rejectTitle,
-                rejectBody,
-                "JOB_REJECTED",
-                "job-rejected:" + saved.getId() + ":" + rejectIdemSuffix
-        );
-        if (saved.getVisibility() == JobVisibility.PRIVATE && saved.getAssignedMentorId() != null && notificationClient != null) {
-            UUID mentorId = saved.getAssignedMentorId();
-            UUID jobId = saved.getId();
-            String jobTitle = saved.getTitle();
-            runAfterCommitAsync(() -> {
-                try {
-                    notificationClient.sendNotification(
-                            mentorId,
-                            "MENTOR",
-                            "JOB_REVIEWED",
-                            "JD Nội bộ chưa được duyệt và cần chỉnh sửa",
-                            "Cán bộ vận hành (" + staffName + ") đã trả lại JD Nội bộ \"" + jobTitle
-                                    + "\". Lý do: " + rejectReason,
-                            "/mentor/internal-proposals",
-                            Map.of("kind", "JOB_REJECTED", "jobId", jobId.toString()),
-                            "job-rejected-mentor:" + jobId + ":" + rejectIdemSuffix + ":" + mentorId
-                    );
-                } catch (Exception ex) {
-                    log.warn("Không gửi được thông báo từ chối JD Nội bộ tới Mentor {}: {}", mentorId, ex.getMessage());
-                }
-            });
-        }
 
         if (saved.getVisibility() == JobVisibility.PRIVATE) {
             if (saved.getProposalId() == null) {
@@ -1795,17 +1766,23 @@ public class JobService {
         if (job.getVisibility() != JobVisibility.PRIVATE) {
             throw new BadRequestException("Chỉ JD nội bộ (Private) mới hỗ trợ ghi danh danh sách ứng viên trực tiếp");
         }
-        if (job.getStatus() == JobStatus.CLOSED) {
-            throw new ConflictException("Tin đã đóng, không thể cập nhật danh sách ứng viên");
+        if (job.getStatus() == JobStatus.CLOSED || job.getStatus() == JobStatus.PENDING) {
+            throw new ConflictException("Tin đang chờ duyệt hoặc đã đóng, không thể cập nhật danh sách ứng viên");
         }
         if (job.getStatus() == JobStatus.APPROVED) {
             throw new ConflictException(
                     "JD nội bộ đã được phê duyệt nên không thể tự ý chỉnh sửa danh sách học viên. Vui lòng tạo đơn khiếu nại nếu học viên vi phạm.");
         }
+        if (job.getProposalId() != null && internalProposalService != null) {
+            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
+        }
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
 
         upsertEnrolledCandidates(job, candidateIds != null ? candidateIds : List.of(), principal.getId());
+        if (job.getProposalId() != null && internalProposalService != null) {
+            internalProposalService.markProposalHrModified(job.getProposalId(), job);
+        }
         if (job.getStatus() == JobStatus.APPROVED) {
             syncEnrolledCandidatesToDownstream(job, company, principal.getId());
         }
@@ -1950,7 +1927,7 @@ public class JobService {
         AuthClient.AuthUserSummary resolved = mentorId != null && authClient != null ? authClient.getUserById(mentorId) : null;
         if (mentorId != null) {
             if (resolved == null) {
-                log.warn("Không thể xác thực vai trò Mentor từ auth-service cho userId={}, giữ nguyên gán Mentor hiện có", mentorId);
+                throw new BadRequestException("Không tìm thấy hoặc không thể xác thực tài khoản Mentor");
             } else {
                 String resolvedRole = resolved.role() != null ? resolved.role().trim() : "";
                 if (resolvedRole.startsWith("ROLE_")) {

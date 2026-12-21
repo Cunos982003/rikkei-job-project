@@ -173,14 +173,14 @@ public class FileController {
                     UUID.class,
                     "%" + storedName);
         } catch (Exception ignored) {
-            return true;
+            return false;
         }
         if (ownerIds == null || ownerIds.isEmpty()) {
             return true;
         }
         UUID requesterId = resolveUserId(userIdHeader);
         String role = resolveRole(roleHeader);
-        if ("ADMIN".equals(role) || "STAFF".equals(role) || "HR".equals(role) || "MENTOR".equals(role)) {
+        if ("ADMIN".equals(role) || "STAFF".equals(role)) {
             return true;
         }
         for (UUID ownerId : ownerIds) {
@@ -200,7 +200,8 @@ public class FileController {
             @PathVariable String storedName,
             @RequestParam(value = "exp", required = false) Long exp,
             @RequestParam(value = "sig", required = false) String sig,
-            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader) {
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader) {
         if (storedName == null || storedName.contains("..")) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
@@ -221,6 +222,8 @@ public class FileController {
             if (!cvService.canAccessCVPdf(userId, cvId)) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
             }
+        } else if (!validSigned && !canAccessCertificateFile(storedName, userIdHeader, roleHeader)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
 
         InputStream inputStream = minioFileUploadService.getObject("/files/" + storedName);

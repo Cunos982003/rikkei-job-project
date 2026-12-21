@@ -42,6 +42,7 @@ import com.itextpdf.layout.property.UnitValue;
 import com.itextpdf.layout.property.VerticalAlignment;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -95,6 +96,9 @@ public class CVService {
 
     @Value("${app.upload.dir:uploads}")
     private String uploadDir;
+
+    @Autowired(required = false)
+    private com.example.profileservice.repository.CandidateProfileRepository candidateProfileRepository;
 
     private static final int MAX_CVS_PER_USER = 5;
     private static final SectionType[] VALID_SECTION_TYPES = SectionType.values();
@@ -156,7 +160,52 @@ public class CVService {
     public Optional<CVDto.CVPreviewResponse> getPublicCVPreviewOptional(String publicToken) {
         return cvRepository.findByPublicTokenWithSections(publicToken)
                 .filter(CV::isPublic)
+                .filter(cv -> isProfilePublic(cv.getUserId()))
                 .map(this::buildPublicPreviewResponse);
+    }
+
+    private boolean isProfilePublic(UUID userId) {
+        if (candidateProfileRepository == null || userId == null) {
+            return true;
+        }
+        return candidateProfileRepository.findByUserId(userId)
+                .map(p -> p.getVisibility() == com.example.profileservice.common.domain.Visibility.PUBLIC)
+                .orElse(false);
+    }
+
+    private CVDto.ProfileHeader maskHeaderPii(CVDto.ProfileHeader header) {
+        if (header == null) {
+            return null;
+        }
+        return CVDto.ProfileHeader.builder()
+                .fullName(header.getFullName())
+                .avatarUrl(header.getAvatarUrl())
+                .email(maskEmailValue(header.getEmail()))
+                .phone(maskPhoneValue(header.getPhone()))
+                .address(null)
+                .dob(null)
+                .gender(header.getGender())
+                .headline(header.getHeadline())
+                .program(header.getProgram())
+                .classCode(header.getClassCode())
+                .courseName(header.getCourseName())
+                .githubUrl(header.getGithubUrl())
+                .portfolioUrl(header.getPortfolioUrl())
+                .build();
+    }
+
+    private String maskEmailValue(String email) {
+        if (!hasText(email) || !email.contains("@")) return null;
+        int at = email.indexOf('@');
+        String local = email.substring(0, at);
+        String domain = email.substring(at);
+        String prefix = local.length() <= 3 ? "" : local.substring(0, 3);
+        return prefix + "***" + domain;
+    }
+
+    private String maskPhoneValue(String phone) {
+        if (!hasText(phone) || phone.length() < 4) return null;
+        return phone.substring(0, 3) + "***" + phone.charAt(phone.length() - 1);
     }
 
     private CVDto.CVPreviewResponse buildPublicPreviewResponse(CV cv) {
@@ -175,7 +224,7 @@ public class CVService {
         response.setTemplate(cv.getTemplate());
         response.setPublicToken(cv.getPublicToken());
         response.setPublic(cv.isPublic());
-        response.setHeader(resolveProfileHeader(cv));
+        response.setHeader(maskHeaderPii(resolveProfileHeader(cv)));
         response.setSections(previewSections);
         return response;
     }
@@ -510,6 +559,7 @@ public class CVService {
     public byte[] getOrGeneratePublicPdfBytes(String publicToken, String baseUrlOverride) throws IOException {
         CV cv = cvRepository.findByPublicTokenWithSections(publicToken)
                 .filter(CV::isPublic)
+                .filter(found -> isProfilePublic(found.getUserId()))
                 .orElseThrow(() -> new ResourceNotFoundException("CV không tồn tại hoặc không công khai"));
         byte[] existing = loadStoredPdfBytes(cv.getId(), cv.getPdfUrl());
         if (existing != null) {
@@ -1120,7 +1170,14 @@ public class CVService {
         try {
             if (trimmed.startsWith("data:image/") && trimmed.contains(",")) {
                 String base64Data = trimmed.substring(trimmed.indexOf(',') + 1);
+                if (base64Data.length() > 3_000_000) {
+                    log.warn("Blocked oversized Base64 avatar data ({} chars)", base64Data.length());
+                    return null;
+                }
                 byte[] decoded = java.util.Base64.getDecoder().decode(base64Data);
+                if (decoded.length > 2 * 1024 * 1024) {
+                    return null;
+                }
                 try (InputStream is = new java.io.ByteArrayInputStream(decoded)) {
                     return ImageIO.read(is);
                 }

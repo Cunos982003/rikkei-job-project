@@ -74,8 +74,12 @@ public class MatchController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ", null));
         }
-        MatchResultResponse response = matchService.computeMatch(id, userId, null);
-        return ResponseEntity.ok(ApiResponse.success("Lấy điểm khớp kỹ năng thành công", response));
+        try {
+            MatchResultResponse response = matchService.computeMatchInternal(id, userId);
+            return ResponseEntity.ok(ApiResponse.success("Lấy điểm khớp kỹ năng thành công", response));
+        } finally {
+            MatchService.clearLastComputeSource();
+        }
     }
 
     @Operation(summary = "Xem điểm khớp của chính mình với tin tuyển dụng (CANDIDATE)",
@@ -113,8 +117,12 @@ public class MatchController {
             @PathVariable("id") UUID id,
             @PathVariable("userId") UUID userId,
             @AuthenticationPrincipal UserPrincipal principal) {
-        MatchResultResponse response = matchService.computeMatch(id, userId, principal);
-        return ResponseEntity.ok(ApiResponse.success("Lấy điểm khớp kỹ năng ứng viên thành công", response));
+        try {
+            MatchResultResponse response = matchService.computeMatch(id, userId, principal);
+            return ResponseEntity.ok(ApiResponse.success("Lấy điểm khớp kỹ năng ứng viên thành công", response));
+        } finally {
+            MatchService.clearLastComputeSource();
+        }
     }
 
     @Operation(summary = "Đánh dấu stale cache match_scores của một ứng viên (Internal)",

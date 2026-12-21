@@ -71,10 +71,8 @@ public class CandidateDirectoryController {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 200);
 
-        List<CandidateProfile> visibleProfiles = profileRepository.findAll().stream()
-                .filter(p -> p.getVisibility() == Visibility.PUBLIC
-                        || p.getVisibility() == Visibility.RECRUITER)
-                .toList();
+        List<CandidateProfile> visibleProfiles = profileRepository.findByVisibilityInOrderByCreatedAtDesc(
+                List.of(Visibility.PUBLIC, Visibility.RECRUITER));
 
         boolean isPrivileged = isStaffOrAdmin(role);
         java.util.Set<UUID> batchVisibleContacts = (!isPrivileged && companyId != null && !visibleProfiles.isEmpty())
