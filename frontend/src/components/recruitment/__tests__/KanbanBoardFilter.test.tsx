@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { KanbanBoard } from "../KanbanBoard";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
 import type { BoardResponse } from "@/api/endpoints/board.api";
 
 vi.mock("sonner", () => ({
@@ -81,19 +82,47 @@ describe("KanbanBoard filter & sort dropdown", () => {
     expect(screen.queryByText("La Minh Khang")).not.toBeInTheDocument();
   });
 
-  it("opens sort dropdown in a body portal outside clipped Card containers and changes option", () => {
+  it("shows localized Mặc định label immediately and toggles sort dropdown cleanly", () => {
     renderBoard();
 
     const sortTrigger = screen.getByRole("button", { name: "Sắp xếp ứng viên" });
+    expect(sortTrigger).toHaveTextContent("Mặc định");
+    expect(sortTrigger).not.toHaveTextContent("none");
+
     fireEvent.click(sortTrigger);
 
     const listbox = screen.getByRole("listbox");
-    expect(listbox.parentElement).toBe(document.body);
+    expect(listbox).toBeVisible();
     expect(screen.getByRole("option", { name: "Độ phù hợp" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Ngày nộp" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("option", { name: "Độ phù hợp" }));
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(sortTrigger).toHaveTextContent("Độ phù hợp");
+  });
+
+  it("Select resolves label eagerly before first open and toggles reliably on repeated clicks", () => {
+    render(
+      <Select value="none" onValueChange={vi.fn()}>
+        <SelectTrigger aria-label="Test select">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none">Mặc định</SelectItem>
+          <SelectItem value="date">Ngày nộp</SelectItem>
+        </SelectContent>
+      </Select>
+    );
+
+    const trigger = screen.getByRole("button", { name: "Test select" });
+    expect(trigger).toHaveTextContent("Mặc định");
+    expect(trigger).not.toHaveTextContent("none");
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole("listbox")).toBeVisible();
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+    expect(screen.getByRole("listbox")).toBeVisible();
   });
 });

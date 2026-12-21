@@ -647,6 +647,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 <div className="flex items-center gap-2 shrink-0 ml-auto">
                   <Select
                     value={sortBy}
+                    displayValue={sortOptions.find((opt) => opt.value === sortBy)?.label}
                     onValueChange={(value) => setSortBy(value as "matchScore" | "appliedAt" | "none")}
                     className="w-auto"
                   >
@@ -656,7 +657,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     >
                       <SelectValue placeholder="Sắp xếp..." />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className="right-0 left-auto">
                       {sortOptions.map((opt) => (
                         <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                       ))}
