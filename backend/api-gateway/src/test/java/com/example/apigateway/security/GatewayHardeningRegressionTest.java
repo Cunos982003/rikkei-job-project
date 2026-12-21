@@ -150,10 +150,24 @@ class GatewayHardeningRegressionTest {
             HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.headers().allValues("traceparent")).hasSize(1);
-            assertThat(contextAppender.list).isEmpty();
-            assertThat(correlationAppender.list).isNotEmpty();
 
-            ILoggingEvent completionLog = correlationAppender.list.get(correlationAppender.list.size() - 1);
+            long deadline = System.currentTimeMillis() + 2_000L;
+            ILoggingEvent completionLog = null;
+            while (System.currentTimeMillis() < deadline) {
+                synchronized (correlationAppender) {
+                    completionLog = correlationAppender.list.stream()
+                            .filter(e -> e.getFormattedMessage().contains("/api/v1/jobs/ok"))
+                            .findFirst()
+                            .orElse(null);
+                }
+                if (completionLog != null) {
+                    break;
+                }
+                Thread.sleep(20L);
+            }
+
+            assertThat(contextAppender.list).isEmpty();
+            assertThat(completionLog).isNotNull();
             assertThat(completionLog.getMDCPropertyMap()).containsEntry("userId", "real-cand-1");
             assertThat(completionLog.getMDCPropertyMap()).containsEntry("role", "CANDIDATE");
             assertThat(completionLog.getMDCPropertyMap().get("userId")).isNotEqualTo("spoofed-hacker");
