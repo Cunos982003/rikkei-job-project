@@ -2,6 +2,7 @@ server:
   port: ${PORT:8080}
   forward-headers-strategy: native
   tomcat:
+    max-swallow-size: -1
     remoteip:
       remote-ip-header: X-Forwarded-For
       protocol-header: X-Forwarded-Proto
@@ -12,6 +13,13 @@ spring:
     import: optional:file:../../.env[.properties],optional:file:../.env[.properties],optional:file:.env[.properties]
   application:
     name: api-gateway
+  http:
+    clients:
+      connect-timeout: ${GATEWAY_CONNECT_TIMEOUT:3s}
+  servlet:
+    multipart:
+      max-file-size: 200MB
+      max-request-size: 250MB
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -309,6 +317,9 @@ spring:
               filters: *cors-response-filters
 
 app:
+  logging:
+    trace-context-filter:
+      enabled: false
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
   gateway:
@@ -317,6 +328,10 @@ app:
     auth-rate-limit-per-minute: ${GATEWAY_AUTH_RATE_LIMIT_PER_MINUTE:20}
     rate-limit-fail-open: ${GATEWAY_RATE_LIMIT_FAIL_OPEN:true}
     auth-fallback-rate-limit-per-minute: ${GATEWAY_AUTH_FALLBACK_RATE_LIMIT_PER_MINUTE:10}
+    http-client:
+      connect-timeout: ${GATEWAY_CONNECT_TIMEOUT:3s}
+      read-timeout: ${GATEWAY_READ_TIMEOUT:30s}
+      streaming-read-timeout: ${GATEWAY_STREAMING_READ_TIMEOUT:35m}
 
 management:
   endpoints:

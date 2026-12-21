@@ -58,7 +58,7 @@ class CareerServiceTests {
     }
 
     @Test
-    void ranksResultsAndSkipsAiWhenMoreThanFiveRecommendations() {
+    void ranksResultsAndUsesAiForTopFiveOnly() {
         List<RecommendationSnapshot.EligibleJob> jobs = java.util.stream.IntStream.rangeClosed(1, 7)
                 .mapToObj(index -> new RecommendationSnapshot.EligibleJob(
                         jobId(index),
@@ -73,6 +73,7 @@ class CareerServiceTests {
                         jobs));
         when(repository.findByUserIdAndJobId(any(), any())).thenReturn(Optional.empty());
         when(repository.save(any(JobRecommendation.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(aiProvider.generateExplanation(any())).thenReturn("AI explanation");
 
         CareerService service = createService();
         var recommendations = service.getRecommendations(USER_ID, 10);
@@ -81,8 +82,8 @@ class CareerServiceTests {
                 .containsExactly(jobId(7), jobId(6), jobId(5), jobId(4), jobId(3), jobId(2), jobId(1));
         assertThat(recommendations).extracting("explanation")
                 .filteredOn("AI explanation"::equals)
-                .isEmpty();
-        verify(aiProvider, times(0)).generateExplanation(any());
+                .hasSize(5);
+        verify(aiProvider, times(5)).generateExplanation(any());
         verify(repository, times(7)).save(any(JobRecommendation.class));
     }
 
@@ -115,7 +116,7 @@ class CareerServiceTests {
     }
 
     @Test
-    void returnsDataBasedExplanationWhenAiProviderFails() {
+    void returnsDataBasedExplanationWhenAiProviderFailsWithoutCaching() {
         var job = new RecommendationSnapshot.EligibleJob(
                 jobId(1),
                 "revision-1",
@@ -127,7 +128,6 @@ class CareerServiceTests {
                         List.of(new RecommendationSnapshot.VerifiedSkill("Java", 80)),
                         List.of(job)));
         when(repository.findByUserIdAndJobId(USER_ID, jobId(1))).thenReturn(Optional.empty());
-        when(repository.save(any(JobRecommendation.class))).thenAnswer(invocation -> invocation.getArgument(0));
         doThrow(new IllegalStateException("provider unavailable"))
                 .when(aiProvider).generateExplanation(any());
 
@@ -137,6 +137,7 @@ class CareerServiceTests {
         assertThat(recommendation.score()).isEqualTo(100);
         assertThat(recommendation.explanation()).contains("Java");
         assertThat(recommendation.explanation().split("\\s+")).hasSizeLessThanOrEqualTo(60);
+        org.mockito.Mockito.verify(repository, org.mockito.Mockito.never()).save(any(JobRecommendation.class));
     }
 
     @Test

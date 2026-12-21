@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -18,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 @Component
 public class InAppNotificationClient {
@@ -27,6 +29,12 @@ public class InAppNotificationClient {
     private final RestClient restClient;
     private final String internalServiceToken;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private Executor asyncExecutor;
+
+    @Autowired(required = false)
+    public void setAsyncExecutor(@Qualifier("authAsyncExecutor") Executor asyncExecutor) {
+        this.asyncExecutor = asyncExecutor;
+    }
 
     @Autowired
     public InAppNotificationClient(
@@ -54,8 +62,13 @@ public class InAppNotificationClient {
             Map<String, String> metadata,
             String idempotencyKey) {
         if (userId == null) return;
-        CompletableFuture.runAsync(AsyncContextSupport.wrap(() ->
-                sendNotification(userId, recipientRole, type, title, body, actionUrl, metadata, idempotencyKey)));
+        Runnable task = AsyncContextSupport.wrap(() ->
+                sendNotification(userId, recipientRole, type, title, body, actionUrl, metadata, idempotencyKey));
+        if (asyncExecutor != null) {
+            CompletableFuture.runAsync(task, asyncExecutor);
+        } else {
+            CompletableFuture.runAsync(task);
+        }
     }
 
     public void sendNotification(

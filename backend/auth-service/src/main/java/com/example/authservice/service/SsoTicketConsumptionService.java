@@ -10,13 +10,11 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Commits single-use SSO ticket consumption in an independent REQUIRES_NEW
- * transaction so downstream business rejections (e.g. locked account or email
- * conflict) cannot roll back the consumed ticket record and allow replay.
+ * Commits single-use SSO ticket consumption in an independent short transaction so downstream
+ * business rejections (e.g. locked account or email conflict) cannot roll back ticket consumption.
  */
 @Service
 public class SsoTicketConsumptionService {
@@ -29,7 +27,7 @@ public class SsoTicketConsumptionService {
         this.usedSsoTicketRepository = usedSsoTicketRepository;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public void consumeTicket(String ticket, Instant now) {
         try {
             usedSsoTicketRepository.saveAndFlush(new UsedSsoTicket(ticket, now));

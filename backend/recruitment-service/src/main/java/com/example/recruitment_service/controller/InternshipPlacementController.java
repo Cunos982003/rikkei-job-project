@@ -102,8 +102,10 @@ public class InternshipPlacementController {
     @Operation(summary = "Lấy thông tin has any vai trò")
     @GetMapping("/staff/internship-placements/history")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
-    public ResponseEntity<ApiResponse<List<InternshipPlacementService.PlacementHistoryItem>>> getPlacementHistory() {
-        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getPlacementHistory()));
+    public ResponseEntity<ApiResponse<List<InternshipPlacementService.PlacementHistoryItem>>> getPlacementHistory(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "200") int size) {
+        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getPlacementHistory(page, size)));
     }
 
     @Operation(summary = "Tạo mới / gửi has any vai trò")

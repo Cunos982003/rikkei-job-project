@@ -33,11 +33,17 @@ public class TraceCorrelationFilter extends OncePerRequestFilter {
 
     public static final String CORRELATION_ID_HEADER = "X-Correlation-Id";
     public static final String TRACEPARENT_HEADER = "traceparent";
+    static final String VERIFIED_USER_ID_ATTR = TraceCorrelationFilter.class.getName() + ".verifiedUserId";
+    static final String VERIFIED_USER_ROLE_ATTR = TraceCorrelationFilter.class.getName() + ".verifiedUserRole";
     private static final String REQUEST_ID_HEADER = "X-Request-Id";
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        request.removeAttribute(VERIFIED_USER_ID_ATTR);
+        request.removeAttribute(VERIFIED_USER_ROLE_ATTR);
+        MDC.remove("userId");
+        MDC.remove("role");
 
         // 1. Resolve or generate Correlation ID
         String correlationId = request.getHeader(CORRELATION_ID_HEADER);
@@ -134,6 +140,14 @@ public class TraceCorrelationFilter extends OncePerRequestFilter {
             }
             MDC.put("status", String.valueOf(response.getStatus()));
             MDC.put("durationMs", String.valueOf(durationMs));
+            Object verifiedUserId = request.getAttribute(VERIFIED_USER_ID_ATTR);
+            if (verifiedUserId instanceof String userId && !userId.isBlank()) {
+                MDC.put("userId", userId);
+            }
+            Object verifiedRole = request.getAttribute(VERIFIED_USER_ROLE_ATTR);
+            if (verifiedRole instanceof String role && !role.isBlank()) {
+                MDC.put("role", role);
+            }
 
             // Structured completion log
             log.info("Gateway Ingress {} {} -> status={} ({} ms)", request.getMethod(), request.getRequestURI(), response.getStatus(), durationMs);

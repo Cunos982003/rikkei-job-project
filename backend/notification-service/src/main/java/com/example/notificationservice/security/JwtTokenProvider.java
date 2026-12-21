@@ -39,10 +39,20 @@ public class JwtTokenProvider {
 
     public boolean validateToken(String token) {
         try {
-            Jwts.parser()
+            Claims claims = Jwts.parser()
                     .verifyWith(key)
                     .build()
-                    .parseSignedClaims(token);
+                    .parseSignedClaims(token)
+                    .getPayload();
+            if (claims.getExpiration() == null) {
+                return false;
+            }
+            if ("refresh".equals(claims.get("tokenUse", String.class))) {
+                return false;
+            }
+            if ("grafana-sso".equals(claims.get("type", String.class))) {
+                return false;
+            }
             return true;
         } catch (JwtException | IllegalArgumentException e) {
             log.debug("Invalid JWT token: {}", e.getMessage());
@@ -73,14 +83,14 @@ public class JwtTokenProvider {
         } else {
             String role = claims.get("role", String.class);
             if (role == null || role.isBlank()) {
-                role = "ROLE_CANDIDATE";
+                authorities = List.of();
             } else {
                 role = role.trim();
                 if (!role.startsWith("ROLE_")) {
                     role = "ROLE_" + role;
                 }
+                authorities = List.of(new SimpleGrantedAuthority(role));
             }
-            authorities = List.of(new SimpleGrantedAuthority(role));
         }
         String principal = claims.getSubject();
 

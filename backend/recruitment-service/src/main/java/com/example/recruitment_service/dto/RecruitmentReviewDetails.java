@@ -9,7 +9,7 @@ public record RecruitmentReviewDetails(
         String candidateEmail,
         String coverLetter,
         String cvSnapshotUrl,
-        double score,
+        Double score,
         List<InterviewRoundSummary> rounds,
         List<RecruitmentHistoryItem> history,
         OfferResponse offer,
@@ -20,7 +20,7 @@ public record RecruitmentReviewDetails(
             String candidateEmail,
             String coverLetter,
             String cvSnapshotUrl,
-            double score,
+            Double score,
             List<InterviewRoundSummary> rounds,
             List<RecruitmentHistoryItem> history) {
         this(recruitment, candidateId, candidateEmail, coverLetter, cvSnapshotUrl, score, rounds, history, null, null);

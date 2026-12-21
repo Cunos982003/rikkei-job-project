@@ -6,13 +6,17 @@ import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -42,10 +46,15 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final UserRepository userRepository;
     private final ObjectMapper objectMapper;
+    private final boolean h2ConsoleEnabled;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, UserRepository userRepository) {
+    public SecurityConfig(
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            UserRepository userRepository,
+            @Value("${spring.h2.console.enabled:false}") boolean h2ConsoleEnabled) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.userRepository = userRepository;
+        this.h2ConsoleEnabled = h2ConsoleEnabled;
         this.objectMapper = new ObjectMapper().findAndRegisterModules();
     }
 
@@ -135,13 +144,29 @@ public class SecurityConfig {
                     objectMapper.writeValue(response.getOutputStream(), error);
                 })
             )
-            .authorizeHttpRequests(auth -> auth
+            .authorizeHttpRequests(auth -> {
+                auth
                 .requestMatchers(
-                        "/actuator/**")
+                        "/actuator/health",
+                        "/actuator/health/liveness",
+                        "/actuator/health/readiness")
                 .permitAll()
+                .requestMatchers("/actuator/prometheus")
+                .access((authenticationSupplier, context) -> {
+                    boolean internalIp = isInternalNetworkIp(context.getRequest().getRemoteAddr());
+                    boolean isAdmin = authenticationSupplier.get() != null
+                            && authenticationSupplier.get().isAuthenticated()
+                            && authenticationSupplier.get().getAuthorities().stream()
+                                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+                    return new AuthorizationDecision(internalIp || isAdmin);
+                })
+                .requestMatchers("/actuator/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/**", "/webjars/**").permitAll()
-                .requestMatchers("/h2-console/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/**", "/webjars/**").permitAll();
+                if (h2ConsoleEnabled) {
+                    auth.requestMatchers("/h2-console/**").permitAll();
+                }
+                auth
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/sso", "/auth/sso").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/auth/login", "/api/v1/auth/hr/login", "/auth/hr/login").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/auth/refresh", "/api/v1/auth/logout", "/auth/logout").permitAll()
@@ -164,10 +189,22 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.DELETE,
                         "/api/v1/auth/internal/*/erasure").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
                 .requestMatchers("/api/v1/auth/internal/hr-accounts/**").hasAnyRole("STAFF", "ADMIN")
-                .anyRequest().authenticated()
-            )
+                .anyRequest().authenticated();
+            })
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    static boolean isInternalNetworkIp(String remoteAddr) {
+        if (remoteAddr == null || remoteAddr.isBlank()) {
+            return false;
+        }
+        try {
+            InetAddress address = InetAddress.getByName(remoteAddr.trim());
+            return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress();
+        } catch (UnknownHostException ex) {
+            return false;
+        }
     }
 }

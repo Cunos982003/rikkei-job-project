@@ -74,7 +74,7 @@ public class JobInternalClient {
 
     public JobInternalClient(
             @Value("${app.job.base-url:${JOB_SERVICE_URL:http://localhost:8085}}") String jobServiceUrl,
-            @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}") String internalServiceToken) {
+            @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(4000);

@@ -97,20 +97,14 @@ class MentorAssignmentRoleValidationTest {
     }
 
     @Test
-    @DisplayName("JOB-06c: Khi authClient.getUserById trả null (auth-service lỗi) -> giữ hành vi cũ, không chặn")
-    void createPrivateJob_authServiceReturnsNull_keepsFallbackBehavior() {
+    @DisplayName("JOB-10: Khi authClient.getUserById trả null (mentor không tồn tại/không xác thực được) -> chặn fail-closed với BadRequestException")
+    void createPrivateJob_authServiceReturnsNull_rejectsFailClosed() {
         UUID mentorId = UUID.randomUUID();
         when(authClient.getUserById(mentorId)).thenReturn(null);
-        when(jobRepository.save(any(Job.class))).thenAnswer(inv -> {
-            Job j = inv.getArgument(0);
-            if (j.getId() == null) j.setId(UUID.randomUUID());
-            return j;
-        });
 
-        JobResponse res = jobService.createJob(hr, privateJobRequest(mentorId, "hint@test.local", "Hint Name"));
-        assertThat(res.assignedMentorId()).isEqualTo(mentorId);
-        assertThat(res.assignedMentorEmail()).isEqualTo("hint@test.local");
-        assertThat(res.assignedMentorName()).isEqualTo("Hint Name");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        jobService.createJob(hr, privateJobRequest(mentorId, "hint@test.local", "Hint Name")))
+                .isInstanceOf(BadRequestException.class);
     }
 }
 

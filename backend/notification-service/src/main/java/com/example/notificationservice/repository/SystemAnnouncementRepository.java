@@ -28,4 +28,35 @@ public interface SystemAnnouncementRepository extends JpaRepository<SystemAnnoun
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE SystemAnnouncement sa SET sa.status = com.example.notificationservice.entity.SystemAnnouncement.AnnouncementStatus.SENDING, sa.sentAt = :sentAt WHERE sa.id = :id AND sa.status = com.example.notificationservice.entity.SystemAnnouncement.AnnouncementStatus.DRAFT")
     int markSendingIfDraft(@Param("id") UUID id, @Param("sentAt") OffsetDateTime sentAt);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE SystemAnnouncement sa
+            SET sa.status = com.example.notificationservice.entity.SystemAnnouncement.AnnouncementStatus.SENDING,
+                sa.sentAt = :sentAt,
+                sa.completedAt = null,
+                sa.errorMessage = null
+            WHERE sa.id = :id
+              AND (sa.status = com.example.notificationservice.entity.SystemAnnouncement.AnnouncementStatus.FAILED
+                   OR (sa.status = com.example.notificationservice.entity.SystemAnnouncement.AnnouncementStatus.SENDING
+                       AND sa.sentAt < :staleBefore))
+            """)
+    int markSendingIfRetryable(
+            @Param("id") UUID id,
+            @Param("staleBefore") OffsetDateTime staleBefore,
+            @Param("sentAt") OffsetDateTime sentAt);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE SystemAnnouncement sa
+            SET sa.status = com.example.notificationservice.entity.SystemAnnouncement.AnnouncementStatus.FAILED,
+                sa.completedAt = :completedAt,
+                sa.errorMessage = :errorMessage
+            WHERE sa.status = com.example.notificationservice.entity.SystemAnnouncement.AnnouncementStatus.SENDING
+              AND sa.sentAt < :staleBefore
+            """)
+    int markStuckSendingAsFailed(
+            @Param("staleBefore") OffsetDateTime staleBefore,
+            @Param("completedAt") OffsetDateTime completedAt,
+            @Param("errorMessage") String errorMessage);
 }

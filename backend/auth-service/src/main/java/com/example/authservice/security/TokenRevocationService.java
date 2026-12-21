@@ -31,37 +31,52 @@ public class TokenRevocationService {
 
     private final ObjectProvider<StringRedisTemplate> redisProvider;
     private final long jwtExpirationSeconds;
+    private final long refreshExpirationSeconds;
+    private final long revocationKeyTtlSeconds;
     private volatile long redisReadSkipUntilMs = 0L;
+
+    public TokenRevocationService(
+            ObjectProvider<StringRedisTemplate> redisProvider,
+            long jwtExpirationSeconds) {
+        this(redisProvider, jwtExpirationSeconds, 604_800L);
+    }
 
     @Autowired
     public TokenRevocationService(
             ObjectProvider<StringRedisTemplate> redisProvider,
-            @Value("${app.jwt.expiration-seconds:28800}") long jwtExpirationSeconds) {
+            @Value("${app.jwt.expiration-seconds:28800}") long jwtExpirationSeconds,
+            @Value("${app.jwt.refresh-expiration-seconds:604800}") long refreshExpirationSeconds) {
         this.redisProvider = redisProvider;
         this.jwtExpirationSeconds = Math.max(60L, jwtExpirationSeconds);
+        this.refreshExpirationSeconds = Math.max(60L, refreshExpirationSeconds);
+        this.revocationKeyTtlSeconds = Math.max(this.jwtExpirationSeconds, this.refreshExpirationSeconds);
     }
 
     public long markRevokedBeforeNow(UUID userId) {
         long nowSec = Instant.now().getEpochSecond();
+        markRevokedBeforeEpoch(userId, nowSec);
+        return nowSec;
+    }
+
+    public void markRevokedBeforeEpoch(UUID userId, long epochSeconds) {
         if (userId == null) {
-            return nowSec;
+            return;
         }
         StringRedisTemplate redis = getRedis();
         if (redis == null) {
-            return nowSec;
+            return;
         }
         try {
             ValueOperations<String, String> ops = redis.opsForValue();
             if (ops != null) {
                 ops.set(
                         REVOKED_BEFORE_KEY_PREFIX + userId,
-                        String.valueOf(nowSec),
-                        Duration.ofSeconds(jwtExpirationSeconds));
+                        String.valueOf(epochSeconds),
+                        Duration.ofSeconds(revocationKeyTtlSeconds));
             }
         } catch (Exception ex) {
             log.warn("Could not write auth:revoked-before key to Redis for userId={}: {}", userId, ex.getMessage());
         }
-        return nowSec;
     }
 
     public void markUserRevoked(UUID userId) {
@@ -78,7 +93,7 @@ public class TokenRevocationService {
                 ops.set(
                         REVOKED_USER_KEY_PREFIX + userId,
                         "1",
-                        Duration.ofSeconds(jwtExpirationSeconds));
+                        Duration.ofSeconds(revocationKeyTtlSeconds));
             }
         } catch (Exception ex) {
             log.warn("Could not write auth:revoked-user key to Redis for userId={}: {}", userId, ex.getMessage());
@@ -186,6 +201,33 @@ public class TokenRevocationService {
         return null;
     }
 
+    public boolean tryRevokeRefreshToken(String jti, Date expiresAt) {
+        if (jti == null || jti.isBlank()) {
+            return false;
+        }
+        StringRedisTemplate redis = getRedis();
+        if (redis == null) {
+            return true;
+        }
+        long ttlSeconds = expiresAt != null
+                ? Math.max(60L, Duration.between(Instant.now(), expiresAt.toInstant()).getSeconds())
+                : refreshExpirationSeconds;
+        try {
+            ValueOperations<String, String> ops = redis.opsForValue();
+            if (ops == null) {
+                return true;
+            }
+            Boolean inserted = ops.setIfAbsent(
+                    REVOKED_REFRESH_KEY_PREFIX + jti.trim(),
+                    "1",
+                    Duration.ofSeconds(ttlSeconds));
+            return !Boolean.FALSE.equals(inserted);
+        } catch (Exception ex) {
+            log.warn("Could not atomically revoke refresh token for jti={}: {}", jti, ex.getMessage());
+            return true;
+        }
+    }
+
     public void revokeRefreshToken(String jti, Date expiresAt) {
         if (jti == null || jti.isBlank()) {
             return;
@@ -196,7 +238,7 @@ public class TokenRevocationService {
         }
         long ttlSeconds = expiresAt != null
                 ? Math.max(60L, Duration.between(Instant.now(), expiresAt.toInstant()).getSeconds())
-                : 604_800L;
+                : refreshExpirationSeconds;
         try {
             ValueOperations<String, String> ops = redis.opsForValue();
             if (ops != null) {

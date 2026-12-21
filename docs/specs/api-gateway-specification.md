@@ -77,3 +77,6 @@ Nguồn chuẩn: [backend/api-gateway/src/main/resources/application.yaml](../..
   - Xóa và ghi đè `X-User-Id`, `X-User-Role`, `X-Company-Id`, `X-User-Email` từ JWT đã xác thực.
   - Luôn strip `X-Internal-Service-Token` từ request bên ngoài.
   - Chỉ cho phép forward `X-Service-Key` duy nhất trên route `POST /integrations/pm/evaluation-links` (phục vụ hệ thống PM tích hợp); strip `X-Service-Key` trên toàn bộ route còn lại.
+- **Upload multipart & đồng bộ Dev/Prod Nginx**:
+  - `api-gateway` cấu hình đồng bộ `spring.servlet.multipart.max-file-size: 200MB`, `max-request-size: 250MB`, `server.tomcat.max-swallow-size: -1` (khớp Nginx `250m` cho recording phỏng vấn).
+  - `infra/docker/frontend.conf` (dev) đã bổ sung proxy SSE `/api/v1/notifications/stream` (`proxy_buffering off`, timeout `3600s`) và `/uploads/` sang `job-service:8085` khớp với `frontend.prod.conf`.

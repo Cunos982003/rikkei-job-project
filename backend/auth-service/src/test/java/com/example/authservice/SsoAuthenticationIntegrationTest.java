@@ -549,4 +549,32 @@ class SsoAuthenticationIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.user.role", is("ROLE_ADMIN")));
     }
+
+    @Test
+    @DisplayName("17. AUTH-11: SSO tự động mở khóa tài khoản bị khóa tạm 15 phút khi lockedUntil đã hết hạn")
+    void ssoAutomaticallyUnlocksExpiredTemporaryLockout() throws Exception {
+        User tempLocked = new User(
+                "lms-student-1001",
+                "student1001@rikkei.edu.vn",
+                "Nguyen Van Student",
+                "ROLE_CANDIDATE",
+                Instant.now().minusSeconds(3600),
+                Instant.now().minusSeconds(1200));
+        tempLocked.setStatus(com.example.authservice.entity.UserStatus.LOCKED);
+        tempLocked.setFailedLoginCount(5);
+        tempLocked.setLockedReason(null);
+        tempLocked.setLockedUntil(Instant.now().minusSeconds(60));
+        userRepository.save(tempLocked);
+
+        mockMvc.perform(post("/api/v1/auth/sso")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new SsoRequest("ticket-new-user-01"))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.accessToken", notNullValue()));
+
+        User reloaded = userRepository.findByLmsUserId("lms-student-1001").orElseThrow();
+        assertThat(reloaded.getStatus()).isEqualTo(com.example.authservice.entity.UserStatus.ACTIVE);
+        assertThat(reloaded.getFailedLoginCount()).isZero();
+        assertThat(reloaded.getLockedUntil()).isNull();
+    }
 }

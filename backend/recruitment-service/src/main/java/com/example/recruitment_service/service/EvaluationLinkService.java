@@ -16,7 +16,9 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -41,6 +43,19 @@ public class EvaluationLinkService {
     private final RestClient assessmentRestClient;
     private final String internalServiceToken;
     private ObjectProvider<JavaMailSender> mailSenderProvider;
+    private TransactionTemplate txTemplate;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.txTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
+
+    private <T> T runInTx(java.util.function.Supplier<T> action) {
+        if (txTemplate != null) {
+            return txTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
 
     @Value("${app.frontend.base-url:http://localhost:5173}")
     private String frontendBaseUrl;
@@ -86,7 +101,6 @@ public class EvaluationLinkService {
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
-    @Transactional
     public String createLink(String mentorEmail, String lmsUserId, String batchId) {
         String cleanEmail = mentorEmail.trim().toLowerCase();
         String cleanLmsUserId = lmsUserId.trim();
@@ -106,7 +120,7 @@ public class EvaluationLinkService {
         link.setBatchId(cleanBatchId);
         link.setExpiresAt(Instant.now().plus(7, ChronoUnit.DAYS));
 
-        linkRepository.save(link);
+        runInTx(() -> linkRepository.save(link));
 
         String url = frontendBaseUrl + "/evaluate/" + rawToken;
         sendEvaluationLinkEmailSafely(cleanEmail, cleanBatchId, url);
@@ -140,7 +154,10 @@ public class EvaluationLinkService {
 
     @Transactional(readOnly = true)
     public EvaluationLink resolveToken(String rawToken) {
-        String hash = sha256Hex(rawToken);
+        if (!StringUtils.hasText(rawToken)) {
+            throw new InvalidEvaluationLinkException("Link không hợp lệ hoặc đã bị thay đổi");
+        }
+        String hash = sha256Hex(rawToken.trim());
         EvaluationLink link = linkRepository.findByTokenHash(hash)
                 .orElseThrow(() -> new InvalidEvaluationLinkException("Link không hợp lệ hoặc đã bị thay đổi"));
 
@@ -150,38 +167,62 @@ public class EvaluationLinkService {
         return link;
     }
 
-    @Transactional
     public EvaluationFormResponse resolveAndBuildForm(String rawToken) {
-        EvaluationLink link = resolveToken(rawToken);
+        EvaluationLink link = runInTx(() -> {
+            EvaluationLink found = resolveToken(rawToken);
+            if (found.getUsedAt() != null) {
+                throw new InvalidEvaluationLinkException(
+                        "Liên kết đánh giá đã được sử dụng. Vui lòng đăng nhập bằng tài khoản Mentor hoặc liên hệ cán bộ quản lý thực tập.");
+            }
+            Instant now = Instant.now();
+            int claimed = linkRepository.claimUnusedLink(found.getId(), now);
+            if (txTemplate != null && claimed == 0) {
+                throw new InvalidEvaluationLinkException(
+                        "Liên kết đánh giá đã được sử dụng. Vui lòng đăng nhập bằng tài khoản Mentor hoặc liên hệ cán bộ quản lý thực tập.");
+            }
+            found.setUsedAt(now);
+            return found;
+        });
 
-        MentorSessionResult mentorSession = issueMentorSession(link.getMentorEmail());
-        EnsureEvaluationResult evalResult = ensureEvaluation(
-                link.getUserId(),
-                link.getBatchId(),
-                mentorSession.userId(),
-                link.getEvaluationId()
-        );
+        try {
+            MentorSessionResult mentorSession = issueMentorSession(link.getMentorEmail());
+            EnsureEvaluationResult evalResult = ensureEvaluation(
+                    link.getUserId(),
+                    link.getBatchId(),
+                    mentorSession.userId(),
+                    link.getEvaluationId()
+            );
 
-        link.setEvaluationId(evalResult.evaluationId());
-        if (link.getUsedAt() == null) {
-            link.setUsedAt(Instant.now());
+            runInTx(() -> {
+                linkRepository.updateEvaluationId(link.getId(), evalResult.evaluationId());
+                return null;
+            });
+
+            String internName = resolveCandidateName(link.getUserId());
+
+            return new EvaluationFormResponse(
+                    evalResult.evaluationId(),
+                    evalResult.status(),
+                    evalResult.readOnly(),
+                    internName,
+                    link.getBatchId(),
+                    mentorSession.accessToken(),
+                    mentorSession.userId(),
+                    mentorSession.email(),
+                    mentorSession.fullName(),
+                    mentorSession.role()
+            );
+        } catch (RuntimeException ex) {
+            try {
+                runInTx(() -> {
+                    linkRepository.resetUsedAt(link.getId());
+                    return null;
+                });
+            } catch (Exception rollbackEx) {
+                log.warn("Không thể hoàn tác usedAt cho evaluationLink {}: {}", link.getId(), rollbackEx.getMessage());
+            }
+            throw ex;
         }
-        linkRepository.save(link);
-
-        String internName = resolveCandidateName(link.getUserId());
-
-        return new EvaluationFormResponse(
-                evalResult.evaluationId(),
-                evalResult.status(),
-                evalResult.readOnly(),
-                internName,
-                link.getBatchId(),
-                mentorSession.accessToken(),
-                mentorSession.userId(),
-                mentorSession.email(),
-                mentorSession.fullName(),
-                mentorSession.role()
-        );
     }
 
     private UUID resolveCandidateUserId(String lmsUserId) {

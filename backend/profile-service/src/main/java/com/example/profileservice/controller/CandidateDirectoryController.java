@@ -71,10 +71,8 @@ public class CandidateDirectoryController {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 200);
 
-        List<CandidateProfile> visibleProfiles = profileRepository.findAll().stream()
-                .filter(p -> p.getVisibility() == Visibility.PUBLIC
-                        || p.getVisibility() == Visibility.RECRUITER)
-                .toList();
+        List<CandidateProfile> visibleProfiles = profileRepository.findByVisibilityInOrderByCreatedAtDesc(
+                List.of(Visibility.PUBLIC, Visibility.RECRUITER));
 
         boolean isPrivileged = isStaffOrAdmin(role);
         java.util.Set<UUID> batchVisibleContacts = (!isPrivileged && companyId != null && !visibleProfiles.isEmpty())
@@ -136,6 +134,17 @@ public class CandidateDirectoryController {
                 .get(userId);
 
         boolean canSee = canSeeContactForProfile(requesterId, role, companyId, profile);
+        boolean isExternalHr = !isOwner && !isPrivileged && companyId != null && requesterId != null;
+        if (canSee && isExternalHr && contactAccessService != null) {
+            try {
+                contactAccessService.logAccess(
+                        companyId,
+                        requesterId,
+                        userId,
+                        com.example.profileservice.entity.ContactAccessLog.ViaType.APPROVED_REQUEST);
+            } catch (Exception ignored) {
+            }
+        }
         return ResponseEntity
                 .ok(ApiResponse.success("Lấy thông tin ứng viên thành công", toCandidatePayload(profile, summary, canSee)));
     }

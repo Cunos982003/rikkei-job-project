@@ -80,9 +80,8 @@ public class InternalAiStatsController {
         long okCount = counts.getOrDefault(AiLogStatus.OK, 0L);
         long errorCount = counts.getOrDefault(AiLogStatus.ERROR, 0L);
         long blockedCount = counts.getOrDefault(AiLogStatus.BLOCKED, 0L);
-        long metricFallbacks = aiMetrics != null ? aiMetrics.getTotalFallbacks() : 0L;
-        long fallbackCount = Math.max(errorCount, metricFallbacks);
-        long totalRequests = Math.max(okCount + errorCount + blockedCount, okCount + fallbackCount + blockedCount);
+        long fallbackCount = errorCount;
+        long totalRequests = okCount + errorCount + blockedCount;
         double fallbackRatePercent = totalRequests > 0
                 ? Math.round((fallbackCount * 10_000.0) / totalRequests) / 100.0
                 : 0.0;

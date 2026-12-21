@@ -13,8 +13,16 @@ import java.util.UUID;
 public class ContactRequest {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, columnDefinition = "uuid")
     private UUID id;
+
+    @PrePersist
+    public void ensureId() {
+        if (this.id == null) {
+            this.id = UUID.randomUUID();
+        }
+    }
 
     @Column(name = "company_id", nullable = false, columnDefinition = "uuid")
     private UUID companyId;

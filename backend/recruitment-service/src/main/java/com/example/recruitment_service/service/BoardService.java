@@ -40,14 +40,14 @@ public class BoardService {
 
     @Transactional(readOnly = true)
     public BoardResponseDto getBoard(UUID jobId, UserPrincipal actor, String authorization, String userId, String userRole) {
-        // Check authorization
+        // Check authorization and reuse fetched job metadata (REC-08)
+        JobServiceClient.JobDetails cachedJob = null;
         if ("HR".equals(actor.role())) {
             if (actor.companyId() == null) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "HR must have a company to view board");
             }
-            // Verify HR owns the job's company
-            var job = jobServiceClient.getJob(jobId, userId, userRole, authorization);
-            if (!actor.companyId().equals(job.companyId())) {
+            cachedJob = jobServiceClient.getJob(jobId, userId, userRole, authorization);
+            if (!actor.companyId().equals(cachedJob.companyId())) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Job not found");
             }
         } else if (!"STAFF".equals(actor.role()) && !"ADMIN".equals(actor.role())) {
@@ -100,11 +100,15 @@ public class BoardService {
             columns.add(new BoardColumnDto(status, items.size(), cards));
         }
 
-        // Get job title from job service
+        // Reuse job metadata if already fetched, otherwise load once
         String jobTitle = "";
         try {
-            var job = jobServiceClient.getJob(jobId, userId, userRole, authorization);
-            jobTitle = job.title() != null ? job.title() : (job.companyName() != null ? job.companyName() : "Unknown");
+            JobServiceClient.JobDetails job = cachedJob != null
+                    ? cachedJob
+                    : jobServiceClient.getJob(jobId, userId, userRole, authorization);
+            if (job != null) {
+                jobTitle = job.title() != null ? job.title() : (job.companyName() != null ? job.companyName() : "Unknown");
+            }
         } catch (Exception e) {
             // Job service might be unavailable, continue with empty title
         }

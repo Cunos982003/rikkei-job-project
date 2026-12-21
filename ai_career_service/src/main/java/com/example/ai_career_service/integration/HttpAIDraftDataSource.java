@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -19,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -40,11 +42,16 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
             @Value("${app.integrations.job-service-url:http://localhost:8085}") String jobServiceUrl,
             @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken,
             ObjectMapper objectMapper) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(3));
+        requestFactory.setReadTimeout(Duration.ofSeconds(8));
         this.profileClient = RestClient.builder()
+                .requestFactory(requestFactory)
                 .requestInterceptor(new TracingClientHttpRequestInterceptor())
                 .baseUrl(profileServiceUrl)
                 .build();
         this.jobClient = RestClient.builder()
+                .requestFactory(requestFactory)
                 .requestInterceptor(new TracingClientHttpRequestInterceptor())
                 .baseUrl(jobServiceUrl)
                 .build();
@@ -110,6 +117,8 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                     HttpStatus.BAD_GATEWAY,
                     "Không thể tải dữ liệu hồ sơ từ profile-service",
                     ex);
+        } catch (ResponseStatusException ex) {
+            throw ex;
         } catch (RestClientException ex) {
             log.warn("Profile service unavailable for cvId={} userId={}: {}", cvId, userId, ex.getMessage());
             throw new ResponseStatusException(
@@ -152,6 +161,9 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                     if (skill.hasNonNull("skillId")) {
                         item.put("skillId", skill.get("skillId").asText());
                     }
+                    if (skill.hasNonNull("skillCode")) {
+                        item.put("skillCode", skill.get("skillCode").asText());
+                    }
                     if (skill.hasNonNull("skillName")) {
                         item.put("skillName", skill.get("skillName").asText());
                     }
@@ -172,6 +184,8 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
                     HttpStatus.BAD_GATEWAY,
                     "Không thể tải kỹ năng từ tin tuyển dụng mục tiêu",
                     ex);
+        } catch (ResponseStatusException ex) {
+            throw ex;
         } catch (RestClientException ex) {
             log.warn("Job service unavailable for jobId={}: {}", jobId, ex.getMessage());
             throw new ResponseStatusException(
@@ -198,6 +212,13 @@ public class HttpAIDraftDataSource implements AIDraftDataSource {
             }
             if (js.hasNonNull("skillId")) {
                 jobTokens.add(js.get("skillId").asText().trim().toLowerCase(Locale.ROOT));
+            }
+            if (js.hasNonNull("skillCode")) {
+                String sc = js.get("skillCode").asText().trim().toLowerCase(Locale.ROOT);
+                jobTokens.add(sc);
+                if ("java".equals(sc)) {
+                    jobTokens.add("java_core");
+                }
             }
         }
         for (JsonNode vs : verifiedSkills) {

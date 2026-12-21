@@ -30,7 +30,7 @@ public class JwtTokenProvider {
         if (!StringUtils.hasText(secret)) {
             throw new IllegalStateException("app.jwt.secret must not be blank");
         }
-        byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
+        byte[] keyBytes = secret.trim().getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
             byte[] padded = new byte[32];
             System.arraycopy(keyBytes, 0, padded, 0, keyBytes.length);
@@ -41,10 +41,16 @@ public class JwtTokenProvider {
 
     public boolean validateToken(String token) {
         try {
-            Jwts.parser()
+            Claims claims = Jwts.parser()
                     .verifyWith(key)
                     .build()
-                    .parseSignedClaims(token);
+                    .parseSignedClaims(token)
+                    .getPayload();
+            String tokenUse = claims.get("tokenUse", String.class);
+            String tokenType = claims.get("type", String.class);
+            if ("refresh".equalsIgnoreCase(tokenUse) || "grafana-sso".equalsIgnoreCase(tokenType)) {
+                return false;
+            }
             return true;
         } catch (JwtException | IllegalArgumentException ex) {
             log.debug("Invalid JWT token in ai-career-service: {}", ex.getMessage());

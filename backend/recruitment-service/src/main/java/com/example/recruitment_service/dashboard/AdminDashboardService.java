@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -79,6 +80,13 @@ public class AdminDashboardService {
     private final ExecutorService executor;
     private final ConcurrentHashMap<String, CacheEntry<?>> cache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Object> keyLocks = new ConcurrentHashMap<>();
+    private com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository historyRepository;
+
+    @Autowired(required = false)
+    public void setHistoryRepository(
+            com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository historyRepository) {
+        this.historyRepository = historyRepository;
+    }
 
     @Autowired
     public AdminDashboardService(
@@ -94,7 +102,7 @@ public class AdminDashboardService {
         this.offerRepository = offerRepository;
         this.properties = properties;
         this.clock = clock != null ? clock : Clock.systemUTC();
-        this.executor = Executors.newFixedThreadPool(4, runnable -> {
+        this.executor = Executors.newFixedThreadPool(16, runnable -> {
             Thread thread = new Thread(runnable, "admin-dashboard-worker");
             thread.setDaemon(true);
             return thread;
@@ -222,6 +230,19 @@ public class AdminDashboardService {
         List<BucketRange> bucketRanges = buildBucketRanges(fromDate, today, isMonth);
         try {
             List<Recruitment> records = recruitmentRepository.findAllCreatedSince(sinceUtc);
+            Map<UUID, Set<RecruitmentStatus>> reachedByRecId = new java.util.HashMap<>();
+            if (historyRepository != null && !records.isEmpty()) {
+                List<UUID> recIds = records.stream().map(Recruitment::getId).filter(java.util.Objects::nonNull).toList();
+                for (int start = 0; start < recIds.size(); start += 500) {
+                    List<UUID> chunk = recIds.subList(start, Math.min(recIds.size(), start + 500));
+                    for (Object[] row : historyRepository.findReachedStagesByRecruitmentIds(chunk, INTERVIEW_OR_BEYOND)) {
+                        if (row[0] instanceof UUID rid && row[1] instanceof RecruitmentStatus st) {
+                            reachedByRecId.computeIfAbsent(rid, k -> java.util.EnumSet.noneOf(RecruitmentStatus.class)).add(st);
+                        }
+                    }
+                }
+            }
+
             long[] applicationsPerBucket = new long[bucketRanges.size()];
             long[] interviewsPerBucket = new long[bucketRanges.size()];
             long[] offersPerBucket = new long[bucketRanges.size()];
@@ -249,14 +270,20 @@ public class AdminDashboardService {
                 }
 
                 RecruitmentStatus status = rec.getStatus();
+                Set<RecruitmentStatus> histStages = rec.getId() != null ? reachedByRecId.getOrDefault(rec.getId(), Set.of()) : Set.of();
+                boolean reachedInterview = (status != null && INTERVIEW_OR_BEYOND.contains(status))
+                        || histStages.stream().anyMatch(INTERVIEW_OR_BEYOND::contains);
+                boolean reachedOffer = (status != null && OFFER_OR_BEYOND.contains(status))
+                        || histStages.stream().anyMatch(OFFER_OR_BEYOND::contains);
+
                 applicationsPerBucket[bucketIdx]++;
                 totalApplications++;
 
-                if (status != null && INTERVIEW_OR_BEYOND.contains(status)) {
+                if (reachedInterview) {
                     interviewsPerBucket[bucketIdx]++;
                     interviewStageCount++;
                 }
-                if (status != null && OFFER_OR_BEYOND.contains(status)) {
+                if (reachedOffer) {
                     offersPerBucket[bucketIdx]++;
                     offerStageCount++;
                 }

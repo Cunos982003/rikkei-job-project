@@ -162,4 +162,59 @@ class NotificationServiceTest {
         // Verify exact remaining unread count in DB
         assertEquals(2L, notificationService.getUnreadCount(staffUserId).get("unreadCount"));
     }
+
+    @Test
+    @DisplayName("NOTI-06: markReadByContext xử lý phân trang khi có > 205 thông báo chưa đọc và đếm remaining chính xác")
+    void testMarkReadByContextPaginatedAcrossMoreThan200Unread() {
+        String staffUserId = "staff-paged-context-001";
+        String targetJobId = "44444444-9890-48df-b257-645fa18d1327";
+
+        for (int i = 0; i < 205; i++) {
+            notificationService.createNotification(CreateNotificationRequest.builder()
+                    .userId(staffUserId)
+                    .recipientRole("STAFF")
+                    .type(NotificationType.JOB_REVIEWED)
+                    .title("Thông báo công việc #" + i)
+                    .body("Chi tiết khác #" + i)
+                    .actionUrl("/staff/jobs/99999999-0000-0000-0000-" + String.format("%012d", i))
+                    .build());
+        }
+        notificationService.createNotification(CreateNotificationRequest.builder()
+                .userId(staffUserId)
+                .recipientRole("STAFF")
+                .type(NotificationType.JOB_REVIEWED)
+                .title("Tin đích cần đánh dấu")
+                .body("Khớp job hiện tại")
+                .actionUrl("/staff/jobs/" + targetJobId)
+                .build());
+        notificationService.createNotification(CreateNotificationRequest.builder()
+                .userId(staffUserId)
+                .recipientRole("STAFF")
+                .type(NotificationType.SYSTEM_ANNOUNCEMENT)
+                .title("System notice without URL")
+                .body("Should stay unread")
+                .build());
+
+        Map<String, Object> result = notificationService.markReadByContext(staffUserId, "/staff/jobs/" + targetJobId, "");
+        assertEquals(1, result.get("updatedCount"));
+        assertEquals(206L, result.get("unreadCount"));
+        assertEquals(206L, notificationService.getUnreadCount(staffUserId).get("unreadCount"));
+    }
+
+    @Test
+    @DisplayName("NOTI-03: createSystemAnnouncementBatch kiểm tra idempotency theo từng user và bỏ qua bản ghi trùng")
+    void testCreateSystemAnnouncementBatchDeduplicatesPerUser() {
+        java.util.UUID announcementId = java.util.UUID.randomUUID();
+        var recipients = java.util.List.of(
+                new com.example.notificationservice.client.AuthServiceClient.ActiveUserRecipient("batch-u1", "HR"),
+                new com.example.notificationservice.client.AuthServiceClient.ActiveUserRecipient("batch-u2", "CANDIDATE"));
+
+        int firstInserted = notificationService.createSystemAnnouncementBatch(
+                announcementId, "Thông báo mới", "Nội dung chi tiết", recipients);
+        int secondInserted = notificationService.createSystemAnnouncementBatch(
+                announcementId, "Thông báo mới", "Nội dung chi tiết", recipients);
+
+        assertEquals(2, firstInserted);
+        assertEquals(0, secondInserted);
+    }
 }

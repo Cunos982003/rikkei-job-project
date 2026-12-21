@@ -216,12 +216,16 @@ public class InternalMentorJobController {
         Map<UUID, Job> byId = new LinkedHashMap<>();
         if (mentorId != null) {
             for (Job j : jobRepository.findByAssignedMentorIdOrderByCreatedAtDesc(mentorId)) {
-                byId.put(j.getId(), j);
+                if (j.getStatus() == JobStatus.APPROVED) {
+                    byId.put(j.getId(), j);
+                }
             }
         }
         if (StringUtils.hasText(mentorEmail)) {
             for (Job j : jobRepository.findByAssignedMentorEmailIgnoreCaseOrderByCreatedAtDesc(mentorEmail.trim())) {
-                byId.putIfAbsent(j.getId(), j);
+                if (j.getStatus() == JobStatus.APPROVED) {
+                    byId.putIfAbsent(j.getId(), j);
+                }
             }
         }
         return new ArrayList<>(byId.values());

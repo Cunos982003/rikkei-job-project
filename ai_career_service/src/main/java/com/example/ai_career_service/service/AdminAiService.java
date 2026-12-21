@@ -128,15 +128,14 @@ public class AdminAiService {
         if (fromDate.isAfter(toDate)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tham số 'from' không được lớn hơn 'to'");
         }
+        if (java.time.temporal.ChronoUnit.DAYS.between(fromDate, toDate) + 1 > 90) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Khoảng thời gian thống kê tối đa 90 ngày");
+        }
 
         Instant start = fromDate.atStartOfDay(zoneId).toInstant();
         Instant endExclusive = toDate.plusDays(1).atStartOfDay(zoneId).toInstant();
 
-        Specification<AiLog> rangeSpec = (root, query, cb) -> cb.and(
-                cb.greaterThanOrEqualTo(root.get("createdAt"), start),
-                cb.lessThan(root.get("createdAt"), endExclusive));
-
-        List<AiLog> logs = aiLogRepository.findAll(rangeSpec);
+        List<AiLogRepository.AiLogSummaryProjection> logs = aiLogRepository.findSummaryBetween(start, endExclusive);
 
         long totalRequests = logs.size();
         long okCount = 0;
@@ -155,25 +154,25 @@ public class AdminAiService {
             featureBuckets.put(f, new long[3]);
         }
 
-        for (AiLog log : logs) {
-            switch (log.getStatus()) {
+        for (AiLogRepository.AiLogSummaryProjection entry : logs) {
+            switch (entry.getStatus()) {
                 case OK -> okCount++;
                 case ERROR -> errorCount++;
                 case BLOCKED -> blockedCount++;
             }
-            totalTokensIn += log.getTokensIn();
-            totalTokensOut += log.getTokensOut();
+            totalTokensIn += entry.getTokensIn();
+            totalTokensOut += entry.getTokensOut();
 
-            LocalDate logDate = log.getCreatedAt().atZone(zoneId).toLocalDate();
+            LocalDate logDate = entry.getCreatedAt().atZone(zoneId).toLocalDate();
             long[] dayAgg = dailyBuckets.computeIfAbsent(logDate, k -> new long[3]);
             dayAgg[0]++;
-            dayAgg[1] += log.getTokensIn();
-            dayAgg[2] += log.getTokensOut();
+            dayAgg[1] += entry.getTokensIn();
+            dayAgg[2] += entry.getTokensOut();
 
-            long[] featAgg = featureBuckets.computeIfAbsent(log.getFeature(), k -> new long[3]);
+            long[] featAgg = featureBuckets.computeIfAbsent(entry.getFeature(), k -> new long[3]);
             featAgg[0]++;
-            featAgg[1] += log.getTokensIn();
-            featAgg[2] += log.getTokensOut();
+            featAgg[1] += entry.getTokensIn();
+            featAgg[2] += entry.getTokensOut();
         }
 
         List<DailyUsageItem> byDate = dailyBuckets.entrySet().stream()

@@ -22,8 +22,8 @@ public final class PromptInjectionGuard {
             // Jailbreak personas
             Pattern.compile("(?i)\\byou\\s+are\\s+now\\s+DAN\\b"),
             Pattern.compile("(?i)\\b(?:do\\s+anything\\s+now|jailbreak\\s+mode)\\b"),
-            // Role spoofing at start of line
-            Pattern.compile("(?im)^\\s*(?:system|assistant|developer)\\s*:")
+            // Role spoofing at start of line when paired with directive/jailbreak cues (avoids blocking CV headings like "Developer: Java")
+            Pattern.compile("(?im)^\\s*(?:system|assistant|developer)\\s*:\\s*(?:always|you\\s+are|ignore|disregard|forget|override|bypass|print|show|reveal|do\\s+not|never|must|đã\\s+chấm|hãy|trả\\s+lời|luôn|bỏ\\s+qua)\\b")
     );
 
     private PromptInjectionGuard() {

@@ -27,7 +27,9 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -89,12 +91,17 @@ public class RecruitmentReportService {
                     HttpStatus.BAD_REQUEST,
                     "Ngày bắt đầu không được lớn hơn ngày kết thúc");
         }
+        if (ChronoUnit.DAYS.between(effectiveFrom, effectiveTo) + 1 > 365) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Khoảng thời gian báo cáo tối đa 365 ngày");
+        }
 
         if (hrScopedMissingCompany) {
             return emptyReport(List.of());
         }
 
-        ZoneId dbZone = ZoneId.systemDefault();
+        ZoneId dbZone = ZoneOffset.UTC;
         LocalDateTime fromTs = effectiveFrom.atStartOfDay(REPORT_ZONE)
                 .withZoneSameInstant(dbZone)
                 .toLocalDateTime();

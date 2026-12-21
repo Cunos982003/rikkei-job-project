@@ -71,6 +71,9 @@ public class ContactAccessService {
     @Value("${RECRUITMENT_SERVICE_URL:http://recruitment-service:8086}")
     private String recruitmentServiceUrl;
 
+    @Value("${app.integrations.job-service-url:${JOB_SERVICE_URL:http://job-service:8085}}")
+    private String jobServiceUrl;
+
     @Autowired(required = false)
     private ProfileNotificationClient notificationClient;
 
@@ -86,15 +89,14 @@ public class ContactAccessService {
             UUID.fromString("55555555-5555-4555-8555-555555555555"), "VNG Corporation"
     );
 
-    // Shared function - used by ALL APIs returning candidate info
-    @Transactional(readOnly = true)
+    // Shared function - used by ALL APIs returning candidate info (no @Transactional across HTTP call)
     public boolean canSeeContact(UUID companyId, UUID userId) {
-        // Check 1: Candidate applied to this company's job
-        if (hasApplication(companyId, userId)) {
+        // Check 1: STAFF approved contact request (fast DB check first)
+        if (requestRepo.countApprovedRequest(companyId, userId) > 0) {
             return true;
         }
-        // Check 2: STAFF approved contact request
-        return requestRepo.countApprovedRequest(companyId, userId) > 0;
+        // Check 2: Candidate applied to this company's job (HTTP)
+        return hasApplication(companyId, userId);
     }
 
     /**
@@ -171,7 +173,7 @@ public class ContactAccessService {
     @Transactional
     public ContactRequest requestContactAccess(UUID companyId, UUID hrId, UUID userId, UUID jobId, String reason) {
         // Check if already has pending or approved request
-        Optional<ContactRequest> existing = requestRepo.findByCompanyIdAndUserIdAndJobId(companyId, userId, jobId);
+        Optional<ContactRequest> existing = requestRepo.findTopByCompanyIdAndUserIdAndJobIdOrderByCreatedAtDesc(companyId, userId, jobId);
         if (existing.isPresent()) {
             ContactRequest cr = existing.get();
             if (cr.getStatus() == ContactRequest.ContactRequestStatus.PENDING) {
@@ -285,7 +287,52 @@ public class ContactAccessService {
 
     private String resolveCompanyName(UUID companyId) {
         if (companyId == null) return "Một doanh nghiệp";
-        return COMPANY_NAMES.getOrDefault(companyId, "Doanh nghiệp");
+        String seeded = COMPANY_NAMES.get(companyId);
+        if (seeded != null) return seeded;
+        Map<UUID, String> fetched = fetchCompanyNames(List.of(companyId));
+        return fetched.getOrDefault(companyId, "Doanh nghiệp");
+    }
+
+    private Map<UUID, String> fetchCompanyNames(java.util.Collection<UUID> companyIds) {
+        if (companyIds == null || companyIds.isEmpty()) return Map.of();
+        List<UUID> missing = companyIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .filter(id -> !COMPANY_NAMES.containsKey(id))
+                .toList();
+        if (missing.isEmpty()) return Map.of();
+        try {
+            String baseUrl = jobServiceUrl != null && !jobServiceUrl.isBlank()
+                    ? jobServiceUrl.replaceAll("/+$", "")
+                    : "http://job-service:8085";
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+            if (StringUtils.hasText(internalServiceToken)) {
+                headers.set("X-Internal-Service-Token", internalServiceToken.trim());
+            }
+            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                    baseUrl + "/api/v1/jobs/internal/companies/names",
+                    HttpMethod.POST,
+                    new HttpEntity<>(missing, headers),
+                    new org.springframework.core.ParameterizedTypeReference<>() {});
+            Map<String, Object> body = response.getBody();
+            Object data = body != null ? body.get("data") : null;
+            if (data instanceof Map<?, ?> map) {
+                Map<UUID, String> resolved = new java.util.HashMap<>();
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    if (entry.getKey() != null && entry.getValue() != null) {
+                        try {
+                            resolved.put(UUID.fromString(entry.getKey().toString()), entry.getValue().toString());
+                        } catch (IllegalArgumentException ignored) {
+                        }
+                    }
+                }
+                return resolved;
+            }
+        } catch (Exception ex) {
+            log.debug("Could not resolve company names from job-service: {}", ex.getMessage());
+        }
+        return Map.of();
     }
 
     private void notifyReviewersContactRequestSubmitted(ContactRequest req) {
@@ -432,9 +479,12 @@ public class ContactAccessService {
 
     private List<ContactAccessLogDto> enrichWithCompanyNames(List<ContactAccessLog> logs) {
         if (logs.isEmpty()) return List.of();
-
+        Map<UUID, String> remoteNames = fetchCompanyNames(
+                logs.stream().map(ContactAccessLog::getCompanyId).toList());
         return logs.stream()
-                .map(log -> ContactAccessLogDto.from(log, COMPANY_NAMES.get(log.getCompanyId())))
+                .map(log -> ContactAccessLogDto.from(
+                        log,
+                        COMPANY_NAMES.getOrDefault(log.getCompanyId(), remoteNames.get(log.getCompanyId()))))
                 .toList();
     }
 

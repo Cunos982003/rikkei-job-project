@@ -645,11 +645,13 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
                 "scheduleId", scheduleId.toString(),
                 "reason", effectiveReason);
         List<ParticipantSession> participants = new ArrayList<>();
-        participants.addAll(room.admittedParticipants.values());
-        participants.addAll(room.waitingParticipants.values());
-        room.admittedParticipants.clear();
-        room.waitingParticipants.clear();
-        room.admittedUserIds.clear();
+        synchronized (room) {
+            participants.addAll(room.admittedParticipants.values());
+            participants.addAll(room.waitingParticipants.values());
+            room.admittedParticipants.clear();
+            room.waitingParticipants.clear();
+            room.admittedUserIds.clear();
+        }
         for (ParticipantSession participant : participants) {
             sendToSession(participant.session, payload);
             closeQuietly(participant.session, new CloseStatus(4000, "Interview completed"));

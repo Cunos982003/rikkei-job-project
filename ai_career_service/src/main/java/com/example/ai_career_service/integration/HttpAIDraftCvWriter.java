@@ -4,6 +4,7 @@ import com.example.ai_career_service.integration.AIDraftCvWriter;
 
 import com.example.ai_career_service.model.AIDraft;
 import com.example.common.logging.TracingClientHttpRequestInterceptor;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -28,7 +30,11 @@ public class HttpAIDraftCvWriter implements AIDraftCvWriter {
     public HttpAIDraftCvWriter(
             @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
             @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(3));
+        requestFactory.setReadTimeout(Duration.ofSeconds(8));
         this.profileClient = RestClient.builder()
+                .requestFactory(requestFactory)
                 .requestInterceptor(new TracingClientHttpRequestInterceptor())
                 .baseUrl(profileServiceUrl)
                 .build();

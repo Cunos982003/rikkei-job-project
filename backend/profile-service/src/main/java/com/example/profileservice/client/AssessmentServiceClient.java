@@ -105,8 +105,12 @@ public class AssessmentServiceClient {
     }
 
     public void recomputeSkills(UUID userId, List<ExternalRecordDto> records) {
+        recomputeSkillsWithStatus(userId, records);
+    }
+
+    public boolean recomputeSkillsWithStatus(UUID userId, List<ExternalRecordDto> records) {
         if (userId == null) {
-            return;
+            return true;
         }
         try {
             withInternalToken(
@@ -115,8 +119,10 @@ public class AssessmentServiceClient {
                             .contentType(MediaType.APPLICATION_JSON)
                             .body(records != null ? records : List.of())
             ).retrieve().toBodilessEntity();
+            return true;
         } catch (Exception ex) {
             log.warn("Failed to call assessment-service recompute for user {}: {}", userId, ex.getMessage());
+            return false;
         }
     }
 

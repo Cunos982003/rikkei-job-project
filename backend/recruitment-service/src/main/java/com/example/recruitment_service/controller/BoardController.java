@@ -34,10 +34,10 @@ public class BoardController {
     public ResponseEntity<ApiResponse<BoardDto.BoardResponseDto>> getBoard(
             @PathVariable UUID id,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
-            @RequestHeader(value = "X-User-Id", required = false) String userId,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
-        BoardDto.BoardResponseDto board = boardService.getBoard(id, actor, authorization, userId, userRole);
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        String trustedUserId = actor != null && actor.id() != null ? actor.id().toString() : null;
+        String trustedUserRole = actor != null ? actor.role() : null;
+        BoardDto.BoardResponseDto board = boardService.getBoard(id, actor, authorization, trustedUserId, trustedUserRole);
         return ResponseEntity.ok(ApiResponse.success("Lấy bảng kanban thành công", board));
     }
 }

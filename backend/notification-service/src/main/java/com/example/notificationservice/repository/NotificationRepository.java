@@ -24,11 +24,19 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
 
     List<Notification> findByUserIdAndReadAtIsNull(String userId);
 
+    Page<Notification> findByUserIdAndReadAtIsNullAndActionUrlIsNotNullOrderByCreatedAtDesc(
+            String userId, Pageable pageable);
+
     long countByUserIdAndReadAtIsNull(String userId);
 
     Optional<Notification> findByIdAndUserId(UUID id, String userId);
 
     Optional<Notification> findByUserIdAndIdempotencyKey(String userId, String idempotencyKey);
+
+    @Query("SELECT n.idempotencyKey FROM Notification n WHERE n.userId IN :userIds AND n.idempotencyKey IN :keys")
+    List<String> findExistingIdempotencyKeysForUsers(
+            @Param("userIds") Collection<String> userIds,
+            @Param("keys") Collection<String> keys);
 
     @Query("SELECT n.idempotencyKey FROM Notification n WHERE n.idempotencyKey IN :keys")
     List<String> findExistingIdempotencyKeys(@Param("keys") Collection<String> keys);

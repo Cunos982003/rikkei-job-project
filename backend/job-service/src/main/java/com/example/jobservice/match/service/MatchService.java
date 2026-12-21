@@ -99,6 +99,16 @@ public class MatchService {
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
     }
 
+    public MatchResultResponse computeMatchInternal(UUID jobId, UUID candidateUserId) {
+        UserPrincipal internalStaff = UserPrincipal.of(
+                candidateUserId,
+                "internal@system.local",
+                "Internal Service",
+                "STAFF",
+                null);
+        return computeMatch(jobId, candidateUserId, internalStaff);
+    }
+
     public MatchResultResponse computeMatch(UUID jobId, UUID candidateUserId, UserPrincipal principal) {
         log.info("Tính toán điểm khớp cho jobId={}, candidateUserId={}, requesterId={}",
                 jobId, candidateUserId, principal != null ? principal.getId() : "anonymous");

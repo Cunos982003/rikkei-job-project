@@ -159,6 +159,8 @@ app:
     secret: ${JWT_SECRET}
   integrations:
     internal-service-token: ${INTERNAL_SERVICE_TOKEN}
+  pm:
+    service-key: ${PM_SERVICE_KEY}
 management:
   tracing:
     sampling:

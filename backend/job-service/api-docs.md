@@ -5,7 +5,7 @@
 | **Service** | `job-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
 | **Cổng nội bộ** | `:8085` (`http://job-service:8085` trong Docker network) |
 | **Cơ sở dữ liệu** | `job_db` |
-| **Số Controller / Endpoint** | `19` controller · `77` endpoint |
+| **Số Controller / Endpoint** | `19` controller · `79` endpoint |
 | **Trách nhiệm chính** | Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), duyệt JD, điểm khớp, ứng viên ghi danh thực tập, đề xuất IOC, kỷ luật thực tập |
 
 > **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
@@ -153,6 +153,8 @@
 | `POST` | `/` | JWT: HR | — | Đóng tin tuyển dụng |
 | `POST` | `/` | `X-Internal-Service-Token` (Internal) | JSON body | Đóng tin tuyển dụng nội bộ (Internal) |
 | `POST` | `/` | `X-Internal-Service-Token` (Internal) | JSON body | Khóa doanh nghiệp nội bộ (Internal) |
+| `GET` | `/api/v1/jobs/internal/{id}` / `/jobs/internal/{id}` | `X-Internal-Service-Token` (Internal) | — | Lấy chi tiết tin tuyển dụng nội bộ (không ghi `job_views`, trả đủ `hrEmails`) |
+| `POST` | `/api/v1/jobs/internal/companies/names` / `/jobs/internal/companies/names` | `X-Internal-Service-Token` (Internal) | JSON body | Lấy tên doanh nghiệp theo danh sách ID (nội bộ) |
 | `GET` | `/api/v1/companies/me/jobs` / `/companies/me/jobs` | JWT: HR | query: `status`, `visibility`, `page`, `size` | Danh sách tin tuyển dụng của công ty tôi |
 | `PUT` | `/` | JWT: HR | JSON body | Cập nhật danh sách ứng viên ghi danh vào JD nội bộ (Private) |
 | `POST` | `/` | JWT: HR | — | Đồng bộ lại ứng viên của JD nội bộ sang Recruitment & Profile IOC |

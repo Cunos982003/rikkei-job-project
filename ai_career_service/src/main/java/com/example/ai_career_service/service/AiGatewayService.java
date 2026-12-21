@@ -229,6 +229,17 @@ public class AiGatewayService {
             AiCallResult finalResult = new AiCallResult(restoredContent, result.tokensIn(), result.tokensOut());
             return new AiExecutionOutcome(finalResult, quota);
         } catch (RuntimeException ex) {
+            if (consumeQuota && userId != null && quota != null && aiUsageService != null) {
+                try {
+                    if (feature == AiFeature.CV) {
+                        aiUsageService.refundDraftQuota(userId);
+                    } else if (feature == AiFeature.CHAT) {
+                        aiUsageService.refundQuota(userId);
+                    }
+                } catch (Exception refundEx) {
+                    log.warn("Failed to refund quota for feature {} user {}: {}", feature, userId, refundEx.getMessage());
+                }
+            }
             long latencyMs = elapsedMs(startNanos);
             if (aiMetrics != null) {
                 aiMetrics.recordRequestDuration(providerName, System.nanoTime() - providerStartNanos);
