@@ -4,13 +4,45 @@ import React, {
   useState,
   useRef,
   useEffect,
-  useLayoutEffect,
   useCallback,
+  useMemo,
   forwardRef,
 } from "react";
-import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, Check } from "lucide-react";
 import { cn } from "../../utils/cn";
+
+function extractNodeText(node: React.ReactNode): string {
+  if (node === null || node === undefined || typeof node === "boolean") {
+    return "";
+  }
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractNodeText).join("");
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractNodeText(node.props.children);
+  }
+  return "";
+}
+
+function collectSelectLabels(children: React.ReactNode, acc: Record<string, string>) {
+  React.Children.forEach(children, (child) => {
+    if (!React.isValidElement<{ value?: unknown; children?: React.ReactNode }>(child)) {
+      return;
+    }
+    if (typeof child.props.value === "string") {
+      const text = extractNodeText(child.props.children).trim();
+      if (text) {
+        acc[child.props.value] = text;
+      }
+    }
+    if (child.props.children) {
+      collectSelectLabels(child.props.children, acc);
+    }
+  });
+}
 
 interface SelectContextValue {
   value?: string;
@@ -22,8 +54,6 @@ interface SelectContextValue {
   displayValue?: string;
   selectedLabel?: string;
   registerLabel: (val: string, label: string) => void;
-  triggerContainerRef: React.RefObject<HTMLDivElement | null>;
-  contentRef: React.MutableRefObject<HTMLDivElement | null>;
 }
 
 const SelectContext = createContext<SelectContextValue | null>(null);
@@ -54,19 +84,22 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(
     const [isOpen, setIsOpen] = useState(false);
     const [labels, setLabels] = useState<Record<string, string>>({});
     const containerRef = useRef<HTMLDivElement>(null);
-    const contentRef = useRef<HTMLDivElement | null>(null);
 
     const registerLabel = useCallback((val: string, label: string) => {
       setLabels((prev) => (prev[val] === label ? prev : { ...prev, [val]: label }));
     }, []);
 
+    const eagerLabels = useMemo(() => {
+      const acc: Record<string, string> = {};
+      collectSelectLabels(children, acc);
+      return acc;
+    }, [children]);
+
     useEffect(() => {
       if (!isOpen) return;
       const handleClickOutside = (event: MouseEvent) => {
         const target = event.target as Node;
-        const insideTrigger = containerRef.current?.contains(target);
-        const insideContent = contentRef.current?.contains(target);
-        if (!insideTrigger && !insideContent) {
+        if (containerRef.current && !containerRef.current.contains(target)) {
           setIsOpen(false);
         }
       };
@@ -83,16 +116,20 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(
       };
     }, [isOpen]);
 
-    const setRefs = (node: HTMLDivElement | null) => {
-      containerRef.current = node;
-      if (typeof ref === "function") {
-        ref(node);
-      } else if (ref) {
-        ref.current = node;
-      }
-    };
+    const setRefs = useCallback(
+      (node: HTMLDivElement | null) => {
+        containerRef.current = node;
+        if (typeof ref === "function") {
+          ref(node);
+        } else if (ref) {
+          ref.current = node;
+        }
+      },
+      [ref]
+    );
 
-    const selectedLabel = value ? labels[value] : undefined;
+    const selectedLabel =
+      value !== undefined ? (eagerLabels[value] ?? labels[value]) : undefined;
 
     return (
       <SelectContext.Provider
@@ -106,8 +143,6 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(
           displayValue,
           selectedLabel,
           registerLabel,
-          triggerContainerRef: containerRef,
-          contentRef,
         }}
       >
         <div ref={setRefs} className={cn("relative inline-block w-full", className)} {...props}>
@@ -186,71 +221,24 @@ export interface SelectContentProps extends React.HTMLAttributes<HTMLDivElement>
 }
 
 export const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(
-  ({ children, className, style, ...props }, ref) => {
+  ({ children, className, ...props }, ref) => {
     const ctx = useContext(SelectContext);
-    const [coords, setCoords] = useState<{ top: number; left: number; width: number } | null>(null);
-    const isOpen = Boolean(ctx?.isOpen);
+    if (!ctx?.isOpen) return null;
 
-    const updatePosition = useCallback(() => {
-      const anchor = ctx?.triggerContainerRef.current;
-      if (!anchor) return;
-      const rect = anchor.getBoundingClientRect();
-      setCoords({
-        top: rect.bottom + 4,
-        left: rect.left,
-        width: Math.max(rect.width, 160),
-      });
-    }, [ctx]);
-
-    useLayoutEffect(() => {
-      if (!isOpen) return;
-      updatePosition();
-      window.addEventListener("scroll", updatePosition, true);
-      window.addEventListener("resize", updatePosition);
-      return () => {
-        window.removeEventListener("scroll", updatePosition, true);
-        window.removeEventListener("resize", updatePosition);
-      };
-    }, [isOpen, updatePosition]);
-
-    if (!isOpen) return null;
-
-    const assignRefs = (node: HTMLDivElement | null) => {
-      if (ctx) {
-        ctx.contentRef.current = node;
-      }
-      if (typeof ref === "function") {
-        ref(node);
-      } else if (ref) {
-        ref.current = node;
-      }
-    };
-
-    const menuNode = (
+    return (
       <div
-        ref={assignRefs}
+        ref={ref}
         role="listbox"
-        aria-label={ctx?.placeholder}
+        aria-label={ctx.placeholder}
         className={cn(
-          "max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg",
-          coords ? "fixed z-[80]" : "absolute left-0 top-full z-50 mt-1 w-full min-w-[160px]",
+          "absolute left-0 top-full z-[70] mt-1.5 w-full min-w-[160px] max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg",
           className
         )}
-        style={
-          coords
-            ? { top: coords.top, left: coords.left, minWidth: coords.width, ...style }
-            : style
-        }
         {...props}
       >
         {children}
       </div>
     );
-
-    if (typeof document !== "undefined") {
-      return createPortal(menuNode, document.body);
-    }
-    return menuNode;
   }
 );
 SelectContent.displayName = "SelectContent";
