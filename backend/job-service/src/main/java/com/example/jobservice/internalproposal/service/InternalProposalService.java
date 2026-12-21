@@ -287,11 +287,107 @@ public class InternalProposalService {
 
     @Transactional(readOnly = true)
     public List<ProposalResponse> listStaffProposals(String statusFilter) {
+        return listStaffProposals(statusFilter, "ALL");
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProposalResponse> listStaffProposals(String statusFilter, String sourceFilter) {
         ProposalStatus parsedStatus = parseOptionalStatus(statusFilter);
         List<InternalInternshipProposal> list = parsedStatus != null
-                ? proposalRepository.findByCreatedByRoleAndStatusOrderByCreatedAtDesc("STAFF", parsedStatus)
-                : proposalRepository.findByCreatedByRoleOrderByCreatedAtDesc("STAFF");
-        return mapProposalList(list);
+                ? proposalRepository.findByStatusOrderByCreatedAtDesc(parsedStatus)
+                : proposalRepository.findAllByOrderByCreatedAtDesc();
+        String normalizedSource = StringUtils.hasText(sourceFilter)
+                ? sourceFilter.trim().toUpperCase(Locale.ROOT)
+                : "ALL";
+        List<InternalInternshipProposal> filtered = switch (normalizedSource) {
+            case "STAFF" -> list.stream()
+                    .filter(p -> "STAFF".equalsIgnoreCase(p.getCreatedByRole()))
+                    .toList();
+            case "HR" -> list.stream()
+                    .filter(this::isHrOriginatedProposal)
+                    .toList();
+            case "MENTOR" -> list.stream()
+                    .filter(p -> !"STAFF".equalsIgnoreCase(p.getCreatedByRole()) && !isHrOriginatedProposal(p))
+                    .toList();
+            case "INBOUND" -> list.stream()
+                    .filter(p -> !"STAFF".equalsIgnoreCase(p.getCreatedByRole()))
+                    .toList();
+            default -> list;
+        };
+        return sortByLatestActivity(mapProposalList(filtered));
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProposalResponse> listMyDiscussions(UserPrincipal principal, String statusFilter) {
+        String role = normalizeRole(principal);
+        ProposalStatus parsedStatus = parseOptionalStatus(statusFilter);
+        List<InternalInternshipProposal> raw;
+        if ("STAFF".equals(role) || "ADMIN".equals(role)) {
+            raw = parsedStatus != null
+                    ? proposalRepository.findByStatusOrderByCreatedAtDesc(parsedStatus)
+                    : proposalRepository.findAllByOrderByCreatedAtDesc();
+        } else if ("HR".equals(role)) {
+            if (principal == null || principal.getCompanyId() == null) {
+                throw new BadRequestException("Tài khoản HR chưa được liên kết với doanh nghiệp");
+            }
+            List<InternalInternshipProposal> companyProposals = parsedStatus != null
+                    ? proposalRepository.findByCompanyIdAndStatusOrderByCreatedAtDesc(principal.getCompanyId(), parsedStatus)
+                    : proposalRepository.findByCompanyIdOrderByCreatedAtDesc(principal.getCompanyId());
+            UUID currentHrId = principal.getId();
+            raw = companyProposals.stream()
+                    .filter(p -> p.getTargetHrId() == null || (currentHrId != null && currentHrId.equals(p.getTargetHrId())))
+                    .toList();
+        } else if ("MENTOR".equals(role)) {
+            if (principal == null || principal.getId() == null) {
+                raw = List.of();
+            } else {
+                raw = parsedStatus != null
+                        ? proposalRepository.findByMentorIdAndStatusOrderByCreatedAtDesc(principal.getId(), parsedStatus)
+                        : proposalRepository.findByMentorIdOrderByCreatedAtDesc(principal.getId());
+            }
+        } else {
+            throw new ForbiddenException("Bạn không có quyền truy cập kênh trao đổi JD Nội bộ");
+        }
+        return sortByLatestActivity(mapProposalList(raw));
+    }
+
+    private boolean isHrOriginatedProposal(InternalInternshipProposal proposal) {
+        if (proposal == null) {
+            return false;
+        }
+        if ("HR".equalsIgnoreCase(proposal.getCreatedByRole())) {
+            return true;
+        }
+        return !StringUtils.hasText(proposal.getCreatedByRole())
+                && proposal.getCreatedJobId() != null
+                && StringUtils.hasText(proposal.getMessage())
+                && (proposal.getMessage().startsWith("HR đã khởi tạo JD Nội bộ")
+                        || DIRECT_PENDING_MESSAGE.equals(proposal.getMessage())
+                        || DIRECT_APPROVED_MESSAGE.equals(proposal.getMessage()));
+    }
+
+    private List<ProposalResponse> sortByLatestActivity(List<ProposalResponse> items) {
+        if (items == null || items.size() <= 1) {
+            return items != null ? items : List.of();
+        }
+        return items.stream()
+                .sorted(Comparator.comparing(this::resolveLatestActivityTime, Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+    }
+
+    private OffsetDateTime resolveLatestActivityTime(ProposalResponse response) {
+        if (response == null) {
+            return null;
+        }
+        OffsetDateTime latest = response.updatedAt() != null ? response.updatedAt() : response.createdAt();
+        if (response.messages() != null && !response.messages().isEmpty()) {
+            for (ProposalMessageDto msg : response.messages()) {
+                if (msg != null && msg.createdAt() != null && (latest == null || msg.createdAt().isAfter(latest))) {
+                    latest = msg.createdAt();
+                }
+            }
+        }
+        return latest;
     }
 
     @Transactional(readOnly = true)
@@ -917,6 +1013,9 @@ public class InternalProposalService {
         }
 
         InternalInternshipProposal proposal = new InternalInternshipProposal();
+        proposal.setCreatedByRole("HR");
+        proposal.setCreatedByUserId(hrUserId);
+        proposal.setCreatedByName(StringUtils.hasText(hrDisplayName) ? hrDisplayName.trim() : "HR doanh nghiệp");
         proposal.setMentorId(job.getAssignedMentorId());
         proposal.setMentorEmail(StringUtils.hasText(job.getAssignedMentorEmail())
                 ? job.getAssignedMentorEmail().trim()
@@ -1236,7 +1335,9 @@ public class InternalProposalService {
                 linkedJob != null ? linkedJob.getRejectedReason() : null,
                 linkedJob != null ? linkedJob.getReviewedBy() : null,
                 linkedJob != null ? linkedJob.getReviewedAt() : null,
-                StringUtils.hasText(p.getCreatedByRole()) ? p.getCreatedByRole() : "MENTOR",
+                StringUtils.hasText(p.getCreatedByRole())
+                        ? p.getCreatedByRole()
+                        : (isHrOriginatedProposal(p) ? "HR" : "MENTOR"),
                 p.getCreatedByUserId(),
                 p.getCreatedByName(),
                 p.getTargetHrId(),

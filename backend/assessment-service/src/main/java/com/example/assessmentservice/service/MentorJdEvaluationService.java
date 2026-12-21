@@ -85,6 +85,327 @@ public class MentorJdEvaluationService {
     }
 
     @Transactional(readOnly = true)
+    public MentorAssignedJdsResponse getAssignedJds(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            String batchIdFilter,
+            String keyword) {
+        if (mentorId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
+        Map<UUID, AssignedCandidateAccumulator> accMap = collectAssignedCandidates(mentorId, mentorEmail);
+        if (accMap.isEmpty()) {
+            return new MentorAssignedJdsResponse(List.of(), List.of());
+        }
+
+        List<Evaluation> mentorEvals = evaluationRepository.findDetailedByMentorId(mentorId);
+        Map<UUID, Map<UUID, List<Evaluation>>> evalsByJobAndUser = new HashMap<>();
+        for (Evaluation eval : mentorEvals) {
+            if (eval.getJobId() != null && eval.getUserId() != null) {
+                evalsByJobAndUser
+                        .computeIfAbsent(eval.getJobId(), k -> new HashMap<>())
+                        .computeIfAbsent(eval.getUserId(), k -> new ArrayList<>())
+                        .add(eval);
+            }
+        }
+
+        Map<UUID, AssignedJdAccumulator> jdMap = new LinkedHashMap<>();
+        Map<String, AssignedBatchAccumulator> batchMap = new LinkedHashMap<>();
+
+        for (AssignedCandidateAccumulator acc : accMap.values()) {
+            List<CandidateInternshipDetailRow> internships = profileServiceClient.getCandidateInternships(acc.userId);
+            List<CandidatePlacementSummary> placements = recruitmentInternalClient.getCandidatePlacements(acc.userId);
+
+            Set<UUID> extraJobIds = new LinkedHashSet<>(acc.jobIds);
+            Map<UUID, CandidateInternshipDetailRow> internshipByJobId = new HashMap<>();
+            Map<String, CandidateInternshipDetailRow> internshipByBatchId = new HashMap<>();
+            for (CandidateInternshipDetailRow row : internships) {
+                if (row.jobId() != null) {
+                    extraJobIds.add(row.jobId());
+                    internshipByJobId.putIfAbsent(row.jobId(), row);
+                }
+                if (StringUtils.hasText(row.batchId())) {
+                    internshipByBatchId.putIfAbsent(row.batchId().trim(), row);
+                }
+            }
+            Map<UUID, CandidatePlacementSummary> placementByJobId = new HashMap<>();
+            for (CandidatePlacementSummary p : placements) {
+                if (p.jobId() != null) {
+                    extraJobIds.add(p.jobId());
+                    placementByJobId.putIfAbsent(p.jobId(), p);
+                }
+            }
+
+            List<CandidateJobSummaryRow> candidateJds = jobInternalClient.getCandidateJds(acc.userId, extraJobIds);
+            for (CandidateJobSummaryRow jd : candidateJds) {
+                if (jd == null || jd.jobId() == null) continue;
+                CandidatePlacementSummary placement = placementByJobId.get(jd.jobId());
+                String resolvedBatchId = firstNonBlank(
+                        jd.iocBatchId(),
+                        placement != null ? placement.batchId() : null
+                );
+                CandidateInternshipDetailRow intern = internshipByJobId.get(jd.jobId());
+                if (intern == null && StringUtils.hasText(resolvedBatchId)) {
+                    intern = internshipByBatchId.get(resolvedBatchId);
+                }
+                if (intern == null && !internships.isEmpty()) {
+                    intern = internships.get(0);
+                }
+                final String finalBatchId = !StringUtils.hasText(resolvedBatchId) && intern != null
+                        ? intern.batchId()
+                        : resolvedBatchId;
+                final String finalBatchName = firstNonBlank(
+                        jd.iocBatchName(),
+                        intern != null ? intern.batchName() : null,
+                        finalBatchId
+                );
+                boolean assignedToMe = mentorId.equals(jd.assignedMentorId())
+                        || (StringUtils.hasText(mentorEmail) && StringUtils.hasText(jd.assignedMentorEmail())
+                                && mentorEmail.equalsIgnoreCase(jd.assignedMentorEmail().trim()));
+
+                AssignedJdAccumulator jdAcc = jdMap.computeIfAbsent(jd.jobId(), k -> new AssignedJdAccumulator(
+                        jd.jobId(),
+                        jd.title(),
+                        jd.position(),
+                        jd.companyId(),
+                        jd.companyName(),
+                        jd.visibility(),
+                        finalBatchId,
+                        finalBatchName,
+                        assignedToMe,
+                        jd.skillCount()
+                ));
+                jdAcc.assignedToCurrentMentor = jdAcc.assignedToCurrentMentor || assignedToMe;
+                jdAcc.candidateIds.add(acc.userId);
+                if (StringUtils.hasText(finalBatchId)) {
+                    if (!StringUtils.hasText(jdAcc.iocBatchId)) {
+                        jdAcc.iocBatchId = finalBatchId;
+                        jdAcc.iocBatchName = finalBatchName;
+                    }
+                    jdAcc.batchIds.add(finalBatchId);
+                    AssignedBatchAccumulator batchAcc = batchMap.computeIfAbsent(
+                            finalBatchId,
+                            k -> new AssignedBatchAccumulator(finalBatchId, finalBatchName));
+                    batchAcc.jobIds.add(jd.jobId());
+                    batchAcc.candidateIds.add(acc.userId);
+                }
+                for (String b : acc.batchIds) {
+                    if (!StringUtils.hasText(b)) continue;
+                    jdAcc.batchIds.add(b.trim());
+                }
+            }
+        }
+
+        List<MentorAssignedBatchOptionDto> batches = batchMap.values().stream()
+                .map(b -> new MentorAssignedBatchOptionDto(
+                        b.batchId,
+                        StringUtils.hasText(b.batchName) ? b.batchName : b.batchId,
+                        b.jobIds.size(),
+                        b.candidateIds.size()))
+                .sorted(Comparator.comparing(MentorAssignedBatchOptionDto::batchName, Comparator.nullsLast(String::compareToIgnoreCase)))
+                .toList();
+
+        String bFilter = StringUtils.hasText(batchIdFilter) ? batchIdFilter.trim() : "";
+        String kw = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase(Locale.ROOT) : "";
+
+        List<MentorAssignedJdOptionDto> jds = new ArrayList<>();
+        for (AssignedJdAccumulator jd : jdMap.values()) {
+            if (StringUtils.hasText(bFilter)) {
+                boolean matchesBatch = bFilter.equalsIgnoreCase(jd.iocBatchId)
+                        || jd.batchIds.stream().anyMatch(b -> bFilter.equalsIgnoreCase(b));
+                if (!matchesBatch) continue;
+            }
+            if (StringUtils.hasText(kw)) {
+                boolean matched = (jd.jobTitle != null && jd.jobTitle.toLowerCase(Locale.ROOT).contains(kw))
+                        || (jd.position != null && jd.position.toLowerCase(Locale.ROOT).contains(kw))
+                        || (jd.companyName != null && jd.companyName.toLowerCase(Locale.ROOT).contains(kw))
+                        || (jd.iocBatchName != null && jd.iocBatchName.toLowerCase(Locale.ROOT).contains(kw))
+                        || (jd.iocBatchId != null && jd.iocBatchId.toLowerCase(Locale.ROOT).contains(kw));
+                if (!matched) continue;
+            }
+
+            Map<UUID, List<Evaluation>> jobUserEvals = evalsByJobAndUser.getOrDefault(jd.jobId, Map.of());
+            int submittedCount = 0;
+            for (UUID uid : jd.candidateIds) {
+                boolean hasSubmitted = jobUserEvals.getOrDefault(uid, List.of()).stream()
+                        .anyMatch(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()));
+                if (hasSubmitted) submittedCount++;
+            }
+            int candidateCount = jd.candidateIds.size();
+            int pendingCount = Math.max(0, candidateCount - submittedCount);
+
+            jds.add(new MentorAssignedJdOptionDto(
+                    jd.jobId,
+                    jd.jobTitle,
+                    jd.position,
+                    jd.companyId,
+                    jd.companyName,
+                    jd.visibility,
+                    jd.iocBatchId,
+                    jd.iocBatchName,
+                    jd.assignedToCurrentMentor,
+                    jd.jdSkillCount,
+                    candidateCount,
+                    pendingCount,
+                    submittedCount
+            ));
+        }
+
+        jds.sort(Comparator
+                .comparing(MentorAssignedJdOptionDto::assignedToCurrentMentor).reversed()
+                .thenComparing(o -> "PRIVATE".equalsIgnoreCase(o.visibility()) ? 0 : 1)
+                .thenComparing(MentorAssignedJdOptionDto::jobTitle, Comparator.nullsLast(String::compareToIgnoreCase)));
+
+        return new MentorAssignedJdsResponse(batches, jds);
+    }
+
+    @Transactional(readOnly = true)
+    public List<JdAssignedCandidateItemDto> getAssignedCandidatesForJd(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            UUID jobId,
+            String batchIdFilter,
+            String keyword) {
+        if (mentorId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        if (jobId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn JD cần đánh giá");
+        }
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
+        String normRole = requesterRole != null ? requesterRole.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "") : "";
+        boolean isPrivileged = "STAFF".equals(normRole) || "ADMIN".equals(normRole);
+
+        JobSkillsDetailRow jobDetail = jobInternalClient.getJobSkillsDetail(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+
+        Map<UUID, AssignedCandidateAccumulator> accMap = collectAssignedCandidates(mentorId, mentorEmail);
+        boolean isAssignedMentorForJd = mentorId.equals(jobDetail.assignedMentorId())
+                || (StringUtils.hasText(mentorEmail)
+                        && StringUtils.hasText(jobDetail.assignedMentorEmail())
+                        && mentorEmail.equalsIgnoreCase(jobDetail.assignedMentorEmail().trim()));
+
+        List<Evaluation> mentorEvalsForJob = evaluationRepository.findDetailedByMentorId(mentorId).stream()
+                .filter(e -> jobId.equals(e.getJobId()) && e.getUserId() != null)
+                .toList();
+        List<UUID> evalIds = mentorEvalsForJob.stream().map(Evaluation::getId).toList();
+        Map<UUID, List<EvaluationJdSkillScore>> jdScoresByEval = evalIds.isEmpty()
+                ? Map.of()
+                : jdSkillScoreRepository.findDetailedByEvaluationIdIn(evalIds).stream()
+                        .collect(Collectors.groupingBy(s -> s.getEvaluation().getId()));
+        Map<UUID, List<Evaluation>> evalsByUser = mentorEvalsForJob.stream()
+                .collect(Collectors.groupingBy(Evaluation::getUserId));
+
+        String bFilter = StringUtils.hasText(batchIdFilter) ? batchIdFilter.trim() : "";
+        String kw = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase(Locale.ROOT) : "";
+
+        List<JdAssignedCandidateItemDto> items = new ArrayList<>();
+        boolean foundAnyAuthorizedCandidate = false;
+
+        for (AssignedCandidateAccumulator acc : accMap.values()) {
+            List<CandidateInternshipDetailRow> internships = profileServiceClient.getCandidateInternships(acc.userId);
+            List<CandidatePlacementSummary> placements = recruitmentInternalClient.getCandidatePlacements(acc.userId);
+
+            boolean belongsToJob = (jobDetail.enrolledCandidateIds() != null && jobDetail.enrolledCandidateIds().contains(acc.userId))
+                    || acc.jobIds.contains(jobId);
+
+            CandidateInternshipDetailRow matchedInternship = null;
+            Set<UUID> extraJobIds = new LinkedHashSet<>(acc.jobIds);
+            Set<String> candidateBatches = new LinkedHashSet<>(acc.batchIds);
+            for (CandidateInternshipDetailRow row : internships) {
+                if (row.batchId() != null) candidateBatches.add(row.batchId().trim());
+                if (row.jobId() != null) extraJobIds.add(row.jobId());
+                if (jobId.equals(row.jobId())
+                        || (StringUtils.hasText(jobDetail.iocBatchId())
+                                && StringUtils.hasText(row.batchId())
+                                && jobDetail.iocBatchId().trim().equalsIgnoreCase(row.batchId().trim()))) {
+                    belongsToJob = true;
+                    if (matchedInternship == null) matchedInternship = row;
+                }
+            }
+            if (matchedInternship == null && !internships.isEmpty()) {
+                matchedInternship = internships.get(0);
+            }
+            for (CandidatePlacementSummary placement : placements) {
+                if (placement.jobId() != null) extraJobIds.add(placement.jobId());
+                if (jobId.equals(placement.jobId())) {
+                    belongsToJob = true;
+                }
+                if (StringUtils.hasText(placement.batchId())) {
+                    candidateBatches.add(placement.batchId().trim());
+                }
+            }
+            if (!belongsToJob) {
+                List<CandidateJobSummaryRow> candidateJds = jobInternalClient.getCandidateJds(acc.userId, extraJobIds);
+                belongsToJob = candidateJds.stream().anyMatch(j -> jobId.equals(j.jobId()));
+            }
+            if (!belongsToJob) {
+                continue;
+            }
+            foundAnyAuthorizedCandidate = true;
+
+            if (StringUtils.hasText(jobDetail.iocBatchId())) {
+                candidateBatches.add(jobDetail.iocBatchId().trim());
+            }
+            if (StringUtils.hasText(bFilter)
+                    && candidateBatches.stream().noneMatch(b -> bFilter.equalsIgnoreCase(b))) {
+                continue;
+            }
+
+            String displayName = StringUtils.hasText(acc.fullName)
+                    ? acc.fullName
+                    : (StringUtils.hasText(acc.email) ? acc.email : acc.userId.toString());
+            if (StringUtils.hasText(kw)) {
+                boolean matched = displayName.toLowerCase(Locale.ROOT).contains(kw)
+                        || (acc.email != null && acc.email.toLowerCase(Locale.ROOT).contains(kw))
+                        || (acc.classCode != null && acc.classCode.toLowerCase(Locale.ROOT).contains(kw));
+                if (!matched) continue;
+            }
+
+            List<Evaluation> userJobEvals = evalsByUser.getOrDefault(acc.userId, List.of());
+            Evaluation primaryEval = userJobEvals.stream()
+                    .filter(e -> Evaluation.STATUS_DRAFT.equalsIgnoreCase(e.getStatus()))
+                    .findFirst()
+                    .orElse(userJobEvals.isEmpty() ? null : userJobEvals.get(0));
+            Evaluation latestSubmitted = userJobEvals.stream()
+                    .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()))
+                    .findFirst()
+                    .orElse(null);
+            int submittedCount = (int) userJobEvals.stream()
+                    .filter(e -> Evaluation.STATUS_SUBMITTED.equalsIgnoreCase(e.getStatus()))
+                    .count();
+            Evaluation avgSource = latestSubmitted != null ? latestSubmitted : primaryEval;
+            Double avgScore = avgSource != null
+                    ? MentorEvaluationService.computeWeightedAverageScore(avgSource, jdScoresByEval.getOrDefault(avgSource.getId(), List.of()))
+                    : null;
+
+            items.add(new JdAssignedCandidateItemDto(
+                    acc.userId,
+                    displayName,
+                    acc.email,
+                    acc.classCode,
+                    new ArrayList<>(candidateBatches),
+                    matchedInternship != null ? matchedInternship.taskCount() : 0L,
+                    matchedInternship != null ? matchedInternship.finalScore() : null,
+                    primaryEval != null ? primaryEval.getId() : null,
+                    primaryEval != null ? primaryEval.getStatus() : "PENDING",
+                    submittedCount,
+                    avgScore
+            ));
+        }
+
+        if (!isPrivileged && !isAssignedMentorForJd && !foundAnyAuthorizedCandidate) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập danh sách ứng viên của JD này");
+        }
+
+        items.sort(Comparator.comparing(JdAssignedCandidateItemDto::fullName, Comparator.nullsLast(String::compareToIgnoreCase)));
+        return items;
+    }
+
+    @Transactional(readOnly = true)
     public List<AssignedCandidateItemDto> getAssignedCandidates(
             UUID mentorId,
             String mentorEmailHint,
@@ -680,6 +1001,56 @@ public class MentorJdEvaluationService {
 
         AssignedCandidateAccumulator(UUID userId) {
             this.userId = userId;
+        }
+    }
+
+    private static final class AssignedBatchAccumulator {
+        final String batchId;
+        String batchName;
+        final Set<UUID> jobIds = new LinkedHashSet<>();
+        final Set<UUID> candidateIds = new LinkedHashSet<>();
+
+        AssignedBatchAccumulator(String batchId, String batchName) {
+            this.batchId = batchId;
+            this.batchName = batchName;
+        }
+    }
+
+    private static final class AssignedJdAccumulator {
+        final UUID jobId;
+        final String jobTitle;
+        final String position;
+        final UUID companyId;
+        final String companyName;
+        final String visibility;
+        String iocBatchId;
+        String iocBatchName;
+        boolean assignedToCurrentMentor;
+        final int jdSkillCount;
+        final Set<UUID> candidateIds = new LinkedHashSet<>();
+        final Set<String> batchIds = new LinkedHashSet<>();
+
+        AssignedJdAccumulator(
+                UUID jobId,
+                String jobTitle,
+                String position,
+                UUID companyId,
+                String companyName,
+                String visibility,
+                String iocBatchId,
+                String iocBatchName,
+                boolean assignedToCurrentMentor,
+                int jdSkillCount) {
+            this.jobId = jobId;
+            this.jobTitle = jobTitle;
+            this.position = position;
+            this.companyId = companyId;
+            this.companyName = companyName;
+            this.visibility = visibility;
+            this.iocBatchId = iocBatchId;
+            this.iocBatchName = iocBatchName;
+            this.assignedToCurrentMentor = assignedToCurrentMentor;
+            this.jdSkillCount = jdSkillCount;
         }
     }
 }

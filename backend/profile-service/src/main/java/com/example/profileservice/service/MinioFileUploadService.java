@@ -31,28 +31,38 @@ public class MinioFileUploadService {
     private final String bucket;
     private final Path fallbackUploadDir;
     private final FileUploadMetrics fileUploadMetrics;
+    private final boolean minioEnabled;
 
     public MinioFileUploadService(MinioClient minioClient,
                                   @Value("${app.minio.bucket}") String bucket) {
-        this(minioClient, bucket, "uploads", null);
+        this(minioClient, bucket, "uploads", null, true);
     }
 
     public MinioFileUploadService(MinioClient minioClient,
                                   @Value("${app.minio.bucket}") String bucket,
                                   @Value("${app.upload.dir:uploads}") String uploadDir) {
-        this(minioClient, bucket, uploadDir, null);
+        this(minioClient, bucket, uploadDir, null, true);
     }
 
-    @Autowired
     public MinioFileUploadService(MinioClient minioClient,
                                   @Value("${app.minio.bucket}") String bucket,
                                   @Value("${app.upload.dir:uploads}") String uploadDir,
-                                  @Autowired(required = false) FileUploadMetrics fileUploadMetrics) {
+                                  FileUploadMetrics fileUploadMetrics) {
+        this(minioClient, bucket, uploadDir, fileUploadMetrics, true);
+    }
+
+    @Autowired
+    public MinioFileUploadService(@Autowired(required = false) MinioClient minioClient,
+                                  @Value("${app.minio.bucket:portfolio}") String bucket,
+                                  @Value("${app.upload.dir:uploads}") String uploadDir,
+                                  @Autowired(required = false) FileUploadMetrics fileUploadMetrics,
+                                  @Value("${app.minio.enabled:true}") boolean minioEnabled) {
         this.minioClient = minioClient;
         this.bucket = bucket;
         this.fallbackUploadDir = Paths.get(uploadDir != null && !uploadDir.isBlank() ? uploadDir : "uploads")
                 .toAbsolutePath().normalize();
         this.fileUploadMetrics = fileUploadMetrics;
+        this.minioEnabled = minioEnabled && minioClient != null;
     }
 
     /**
@@ -138,14 +148,16 @@ public class MinioFileUploadService {
             log.warn("Invalid filename format: {}", objectName);
             throw new InvalidFileException("Tên tệp không hợp lệ: " + objectName);
         }
-        try {
-            minioClient.removeObject(
-                    RemoveObjectArgs.builder()
-                            .bucket(bucket)
-                            .object(objectName)
-                            .build());
-        } catch (Exception e) {
-            log.warn("MinIO removeObject failed for '{}' ({}), attempting local fallback delete", objectName, e.getMessage());
+        if (minioEnabled) {
+            try {
+                minioClient.removeObject(
+                        RemoveObjectArgs.builder()
+                                .bucket(bucket)
+                                .object(objectName)
+                                .build());
+            } catch (Exception e) {
+                log.warn("MinIO removeObject failed for '{}' ({}), attempting local fallback delete", objectName, e.getMessage());
+            }
         }
         try {
             Path localPath = resolveLocalPath(objectName);
@@ -220,40 +232,53 @@ public class MinioFileUploadService {
             log.warn("Invalid filename format: {}", objectName);
             throw new InvalidFileException("Tên tệp không hợp lệ: " + objectName);
         }
-        try {
-            return minioClient.getObject(
-                    GetObjectArgs.builder()
-                            .bucket(bucket)
-                            .object(objectName)
-                            .build());
-        } catch (Exception minioEx) {
+        if (minioEnabled) {
             try {
-                Path localPath = resolveLocalPath(objectName);
-                if (Files.exists(localPath)) {
-                    return Files.newInputStream(localPath);
+                return minioClient.getObject(
+                        GetObjectArgs.builder()
+                                .bucket(bucket)
+                                .object(objectName)
+                                .build());
+            } catch (Exception minioEx) {
+                try {
+                    Path localPath = resolveLocalPath(objectName);
+                    if (Files.exists(localPath)) {
+                        return Files.newInputStream(localPath);
+                    }
+                } catch (Exception localEx) {
+                    log.warn("Local fallback read failed for '{}': {}", objectName, localEx.getMessage());
                 }
-            } catch (Exception localEx) {
-                log.warn("Local fallback read failed for '{}': {}", objectName, localEx.getMessage());
+                log.error("Failed to get file from MinIO and local fallback: {}", objectName, minioEx);
+                throw new InvalidFileException("Không thể đọc tệp: " + minioEx.getMessage());
             }
-            log.error("Failed to get file from MinIO and local fallback: {}", objectName, minioEx);
-            throw new InvalidFileException("Không thể đọc tệp: " + minioEx.getMessage());
         }
+        try {
+            Path localPath = resolveLocalPath(objectName);
+            if (Files.exists(localPath)) {
+                return Files.newInputStream(localPath);
+            }
+        } catch (Exception localEx) {
+            log.warn("Local read failed for '{}': {}", objectName, localEx.getMessage());
+        }
+        throw new InvalidFileException("Không tìm thấy tệp: " + objectName);
     }
 
     private void writeObjectWithFallback(String objectName, byte[] content, String contentType) {
-        try {
-            minioClient.putObject(
-                    PutObjectArgs.builder()
-                            .bucket(bucket)
-                            .object(objectName)
-                            .stream(new ByteArrayInputStream(content), content.length, -1)
-                            .contentType(contentType)
-                            .build());
-            return;
-        } catch (Exception minioEx) {
-            recordUploadError(FileUploadMetrics.REASON_MINIO_ERROR);
-            log.warn("MinIO putObject unavailable for '{}' ({}), falling back to local dir '{}'",
-                    objectName, minioEx.getMessage(), fallbackUploadDir);
+        if (minioEnabled) {
+            try {
+                minioClient.putObject(
+                        PutObjectArgs.builder()
+                                .bucket(bucket)
+                                .object(objectName)
+                                .stream(new ByteArrayInputStream(content), content.length, -1)
+                                .contentType(contentType)
+                                .build());
+                return;
+            } catch (Exception minioEx) {
+                recordUploadError(FileUploadMetrics.REASON_MINIO_ERROR);
+                log.warn("MinIO putObject unavailable for '{}' ({}), falling back to local dir '{}'",
+                        objectName, minioEx.getMessage(), fallbackUploadDir);
+            }
         }
         try {
             Path localPath = resolveLocalPath(objectName);

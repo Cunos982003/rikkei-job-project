@@ -121,6 +121,49 @@ public class MentorEvaluationTaskController {
         return ResponseEntity.ok(ApiResponse.success("Lấy lịch sử đánh giá học viên thành công", evaluations));
     }
 
+    @GetMapping("/assigned-jds")
+    @Operation(
+            summary = "Bước 1: Lấy danh sách Đợt thực tập IOC & JD được phân công cho Mentor hiện tại",
+            description = "Phân nhóm các đợt thực tập IOC trước để Mentor lọc đợt và chọn JD cần đánh giá"
+    )
+    public ResponseEntity<ApiResponse<MentorAssignedJdsResponse>> getAssignedJds(
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String emailHeader,
+            @RequestParam(required = false) String batchId,
+            @RequestParam(required = false) String keyword) {
+        UUID mentorId = resolveUserId(userIdHeader);
+        requireMentorRole(mentorId, roleHeader);
+        String mentorEmail = resolveMentorEmail(emailHeader);
+        String role = resolveRole(roleHeader);
+        MentorAssignedJdsResponse res = mentorJdEvaluationService != null
+                ? mentorJdEvaluationService.getAssignedJds(mentorId, mentorEmail, role, batchId, keyword)
+                : new MentorAssignedJdsResponse(List.of(), List.of());
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đợt thực tập và JD được phân công thành công", res));
+    }
+
+    @GetMapping("/assigned-jds/{jobId}/candidates")
+    @Operation(
+            summary = "Bước 2: Lấy danh sách ứng viên đang tham gia JD (thuộc phạm vi Mentor phụ trách)",
+            description = "Trả danh sách ứng viên đã được phân công trong JD đã chọn kèm trạng thái đánh giá theo JD"
+    )
+    public ResponseEntity<ApiResponse<List<JdAssignedCandidateItemDto>>> getAssignedCandidatesForJd(
+            @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String emailHeader,
+            @PathVariable UUID jobId,
+            @RequestParam(required = false) String batchId,
+            @RequestParam(required = false) String keyword) {
+        UUID mentorId = resolveUserId(userIdHeader);
+        requireMentorRole(mentorId, roleHeader);
+        String mentorEmail = resolveMentorEmail(emailHeader);
+        String role = resolveRole(roleHeader);
+        List<JdAssignedCandidateItemDto> items = mentorJdEvaluationService != null
+                ? mentorJdEvaluationService.getAssignedCandidatesForJd(mentorId, mentorEmail, role, jobId, batchId, keyword)
+                : List.of();
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên trong JD thành công", items));
+    }
+
     @GetMapping("/assigned-candidates")
     @Operation(
             summary = "Bước 1: Lấy danh sách ứng viên được phân công cho Mentor hiện tại",

@@ -350,4 +350,131 @@ class StaffPrivateJdProposalTest {
         assertEquals(JobStatus.APPROVED, submittedUntouched.status());
         verify(proposalSvcMock).notifyStaffProposalAccepted(eq(proposalId), eq("Rikkeisoft"), eq(targetHr));
     }
+
+    @Test
+    void listStaffProposals_syncsHrAndMentorProposalsAndSupportsSourceFiltering() {
+        UUID companyId = UUID.randomUUID();
+        UUID hrProposalId = UUID.randomUUID();
+        UUID staffProposalId = UUID.randomUUID();
+        UUID mentorProposalId = UUID.randomUUID();
+
+        InternalInternshipProposal hrProposal = new InternalInternshipProposal();
+        hrProposal.setId(hrProposalId);
+        hrProposal.setCreatedByRole("HR");
+        hrProposal.setCreatedByName("HR Account One");
+        hrProposal.setCompanyId(companyId);
+        hrProposal.setMentorId(UUID.randomUUID());
+        hrProposal.setTitle("12");
+        hrProposal.setPosition("Intern");
+        hrProposal.setIocBatchId("1212");
+        hrProposal.setStatus(ProposalStatus.IN_DISCUSSION);
+
+        InternalInternshipProposal staffProposal = new InternalInternshipProposal();
+        staffProposal.setId(staffProposalId);
+        staffProposal.setCreatedByRole("STAFF");
+        staffProposal.setCreatedByName("Hoàng Thu Hà");
+        staffProposal.setCompanyId(companyId);
+        staffProposal.setMentorId(UUID.randomUUID());
+        staffProposal.setTitle("Thực tập sinh Backend");
+        staffProposal.setPosition("Backend Intern");
+        staffProposal.setIocBatchId("1212");
+        staffProposal.setStatus(ProposalStatus.ACCEPTED);
+
+        InternalInternshipProposal mentorProposal = new InternalInternshipProposal();
+        mentorProposal.setId(mentorProposalId);
+        mentorProposal.setCreatedByRole(null);
+        mentorProposal.setCompanyId(companyId);
+        mentorProposal.setMentorId(UUID.randomUUID());
+        mentorProposal.setTitle("henshin");
+        mentorProposal.setPosition("Intern");
+        mentorProposal.setIocBatchId("1212");
+        mentorProposal.setStatus(ProposalStatus.ACCEPTED);
+
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+
+        when(proposalRepository.findAllByOrderByCreatedAtDesc())
+                .thenReturn(List.of(hrProposal, staffProposal, mentorProposal));
+        when(companyRepository.findAllById(any())).thenReturn(List.of(company));
+        when(candidateRepository.findByProposalIdIn(any())).thenReturn(List.of());
+        when(messageRepository.findByProposalIdInOrderByCreatedAtAsc(any())).thenReturn(List.of());
+
+        List<ProposalResponse> all = service.listStaffProposals(null, "ALL");
+        assertEquals(3, all.size());
+
+        List<ProposalResponse> inbound = service.listStaffProposals(null, "INBOUND");
+        assertEquals(2, inbound.size());
+        assertTrue(inbound.stream().anyMatch(p -> "12".equals(p.title())));
+        assertTrue(inbound.stream().anyMatch(p -> "henshin".equals(p.title())));
+
+        List<ProposalResponse> onlyStaff = service.listStaffProposals(null, "STAFF");
+        assertEquals(1, onlyStaff.size());
+        assertEquals(staffProposalId, onlyStaff.get(0).id());
+    }
+
+    @Test
+    void listMyDiscussions_sortsByNewestMessageTimestampDescending() {
+        UUID companyId = UUID.randomUUID();
+        UUID olderProposalId = UUID.randomUUID();
+        UUID newerMsgProposalId = UUID.randomUUID();
+        UUID hrId = UUID.randomUUID();
+
+        InternalInternshipProposal older = new InternalInternshipProposal();
+        older.setId(olderProposalId);
+        older.setCompanyId(companyId);
+        older.setMentorId(UUID.randomUUID());
+        older.setCreatedByRole("STAFF");
+        older.setTitle("JD cũ chưa có tin mới");
+        older.setPosition("Intern");
+        older.setIocBatchId("1212");
+        older.setStatus(ProposalStatus.IN_DISCUSSION);
+
+        InternalInternshipProposal newer = new InternalInternshipProposal();
+        newer.setId(newerMsgProposalId);
+        newer.setCompanyId(companyId);
+        newer.setMentorId(UUID.randomUUID());
+        newer.setCreatedByRole("HR");
+        newer.setTitle("JD có tin nhắn mới nhất");
+        newer.setPosition("Intern");
+        newer.setIocBatchId("1212");
+        newer.setStatus(ProposalStatus.IN_DISCUSSION);
+
+        InternalInternshipProposalMessage oldMsg = new InternalInternshipProposalMessage();
+        oldMsg.setId(UUID.randomUUID());
+        oldMsg.setProposalId(olderProposalId);
+        oldMsg.setSenderId(hrId);
+        oldMsg.setSenderRole("HR");
+        oldMsg.setContent("Tin nhắn cũ");
+
+        InternalInternshipProposalMessage freshMsg = new InternalInternshipProposalMessage();
+        freshMsg.setId(UUID.randomUUID());
+        freshMsg.setProposalId(newerMsgProposalId);
+        freshMsg.setSenderId(UUID.randomUUID());
+        freshMsg.setSenderRole("STAFF");
+        freshMsg.setContent("Tin nhắn vừa gửi");
+
+        // Reflectively set createdAt timestamps since JPA Auditing doesn't run in pure unit test
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                oldMsg, "createdAt", java.time.OffsetDateTime.parse("2026-12-20T08:00:00Z"));
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                freshMsg, "createdAt", java.time.OffsetDateTime.parse("2026-12-21T09:30:00Z"));
+
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+
+        when(proposalRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(older, newer));
+        when(companyRepository.findAllById(any())).thenReturn(List.of(company));
+        when(candidateRepository.findByProposalIdIn(any())).thenReturn(List.of());
+        when(messageRepository.findByProposalIdInOrderByCreatedAtAsc(any()))
+                .thenReturn(List.of(oldMsg, freshMsg));
+
+        UserPrincipal staff = new UserPrincipal(UUID.randomUUID(), "staff@test.com", "Staff", "STAFF", null, false, null);
+        List<ProposalResponse> discussions = service.listMyDiscussions(staff, null);
+
+        assertEquals(2, discussions.size());
+        assertEquals(newerMsgProposalId, discussions.get(0).id());
+        assertEquals(olderProposalId, discussions.get(1).id());
+    }
 }

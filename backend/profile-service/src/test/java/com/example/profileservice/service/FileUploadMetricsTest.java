@@ -117,5 +117,29 @@ class FileUploadMetricsTest {
         assertThat(counter).isNotNull();
         assertThat(counter.count()).isEqualTo(1.0);
     }
+
+    @Test
+    void writesReadsAndDeletesLocallyWithoutCallingMinioWhenDisabled() throws Exception {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        FileUploadMetrics metrics = new FileUploadMetrics(registry);
+        MinioClient minioClient = mock(MinioClient.class);
+
+        MinioFileUploadService service = new MinioFileUploadService(
+                minioClient, "rikkei-bucket", uploadDir.toString(), metrics, false);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "avatar.png", "image/png", pngOfSize(512));
+
+        String url = service.store(file);
+        assertThat(url).startsWith("/api/v1/files/minio/").endsWith(".png");
+        try (var stream = service.getObject(url)) {
+            assertThat(stream.readAllBytes()).hasSize(512);
+        }
+        service.delete(url);
+
+        org.mockito.Mockito.verifyNoInteractions(minioClient);
+        assertThat(registry.find("file_upload_errors_total")
+                .tag("reason", FileUploadMetrics.REASON_MINIO_ERROR)
+                .counter()).isNull();
+    }
 }
 

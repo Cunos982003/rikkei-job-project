@@ -107,4 +107,46 @@ public final class MentorJdEvaluationDtos {
             EvaluationDetailResponse existingDraft,
             List<EvaluationDetailResponse> submittedEvaluations
     ) {}
+
+    public record MentorAssignedBatchOptionDto(
+            String batchId,
+            String batchName,
+            int jdCount,
+            int candidateCount
+    ) {}
+
+    public record MentorAssignedJdOptionDto(
+            UUID jobId,
+            String jobTitle,
+            String position,
+            UUID companyId,
+            String companyName,
+            String visibility,
+            String iocBatchId,
+            String iocBatchName,
+            boolean assignedToCurrentMentor,
+            int jdSkillCount,
+            int candidateCount,
+            int pendingEvalCount,
+            int submittedEvalCount
+    ) {}
+
+    public record MentorAssignedJdsResponse(
+            List<MentorAssignedBatchOptionDto> batches,
+            List<MentorAssignedJdOptionDto> jds
+    ) {}
+
+    public record JdAssignedCandidateItemDto(
+            UUID userId,
+            String fullName,
+            String email,
+            String classCode,
+            List<String> batchIds,
+            long acceptedTasksCount,
+            BigDecimal finalScore,
+            UUID latestEvaluationId,
+            String latestEvaluationStatus,
+            int submittedCount,
+            Double latestAverageScore
+    ) {}
 }
