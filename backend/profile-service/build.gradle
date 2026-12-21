@@ -103,13 +103,14 @@ tasks.named('test') {
     exclude '**/SkillRecomputeServiceTest*.class'
     exclude '**/PublicProfileQueryTest*.class'
     exclude '**/SkillProfileServiceTest*.class'
-    // Exclude file tests that need storage
+    // Exclude pre-existing file tests with stale assertions (scheduled for Phase 1 fix)
     exclude '**/File*Test*.class'
-    exclude '**/MagicBytesValidatorTest*.class'
 }
 
 task integrationTest(type: Test) {
     useJUnitPlatform()
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
     include '**/integration/**'
     include '**/*IntegrationTest*.class'
     include '**/SchemaMigrationTest*.class'

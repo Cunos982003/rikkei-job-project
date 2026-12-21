@@ -217,6 +217,7 @@ services:
       AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
       APP_PUBLIC_BASE_URL: ${FRONTEND_BASE_URL:-${PUBLIC_BASE_URL:-https://app.example.test}}
       APP_UPLOAD_DIR: ${APP_UPLOAD_DIR:-/app/uploads}
+      MINIO_ENABLED: ${MINIO_ENABLED:-false}
       MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
       SPRING_FLYWAY_ENABLED: "true"
     volumes:
