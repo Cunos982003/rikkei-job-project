@@ -10,19 +10,22 @@ import com.example.auditservice.metrics.AuditMetricsService;
 import com.example.auditservice.repository.AuditLogRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -30,6 +33,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Slf4j
 @Service
@@ -41,10 +46,26 @@ public class AuditLogService {
 
     private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ExecutorService actorLookupExecutor = Executors.newFixedThreadPool(4, runnable -> {
+        Thread thread = new Thread(runnable, "audit-actor-lookup");
+        thread.setDaemon(true);
+        return thread;
+    });
     private AuditMetricsService auditMetricsService;
     private AuthUserClient authUserClient;
+    private PlatformTransactionManager transactionManager;
     private String internalServiceToken = "";
     private Clock clock = Clock.systemUTC();
+
+    @PreDestroy
+    void shutdownActorLookupExecutor() {
+        actorLookupExecutor.shutdownNow();
+    }
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
 
     @Autowired(required = false)
     public void setAuditMetricsService(AuditMetricsService auditMetricsService) {
@@ -65,7 +86,6 @@ public class AuditLogService {
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
-    @Transactional
     public AuditLogResponse recordEvent(AuditEventRequest request) {
         if (request.eventId() != null) {
             Optional<AuditLog> existing = auditLogRepository.findByEventId(request.eventId());
@@ -113,11 +133,12 @@ public class AuditLogService {
 
         AuditLog saved;
         try {
-            saved = auditLogRepository.save(entity);
-        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            saved = persistAuditLogInTransaction(entity);
+        } catch (DataIntegrityViolationException ex) {
             if (request.eventId() != null) {
                 Optional<AuditLog> concurrent = auditLogRepository.findByEventId(request.eventId());
                 if (concurrent.isPresent()) {
+                    log.debug("Concurrent duplicate audit eventId={} recovered idempotently", request.eventId());
                     return toResponse(concurrent.get());
                 }
             }
@@ -136,6 +157,20 @@ public class AuditLogService {
                 saved.getTargetId(),
                 latency != null ? latency.toMillis() : -1);
         return toResponse(saved);
+    }
+
+    private AuditLog persistAuditLogInTransaction(AuditLog entity) {
+        if (transactionManager != null) {
+            TransactionTemplate tx = new TransactionTemplate(transactionManager);
+            return tx.execute(status -> {
+                AuditLog persisted = auditLogRepository.save(entity);
+                auditLogRepository.flush();
+                return persisted;
+            });
+        }
+        AuditLog persisted = auditLogRepository.save(entity);
+        auditLogRepository.flush();
+        return persisted;
     }
 
     @Transactional(readOnly = true)
@@ -260,7 +295,14 @@ public class AuditLogService {
 
     private String csvCell(Object val) {
         if (val == null) return "";
-        String text = val.toString().replace("\"", "\"\"");
+        String raw = val.toString();
+        if (!raw.isEmpty()) {
+            char first = raw.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+                raw = "'" + raw;
+            }
+        }
+        String text = raw.replace("\"", "\"\"");
         return "\"" + text + "\"";
     }
 
@@ -278,7 +320,7 @@ public class AuditLogService {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (actorType != null && !actorType.isBlank()) {
-                predicates.add(cb.equal(cb.upper(root.get("actorType")), actorType.trim().toUpperCase(Locale.ROOT)));
+                predicates.add(cb.equal(root.get("actorType"), actorType.trim().toUpperCase(Locale.ROOT)));
             }
             if (actorId != null) {
                 predicates.add(cb.equal(root.get("actorId"), actorId));
@@ -327,31 +369,12 @@ public class AuditLogService {
         if (actorIds.isEmpty()) {
             return Map.of();
         }
-        Map<UUID, AuthUserClient.AuthUserSummary> map = new java.util.concurrent.ConcurrentHashMap<>();
-        Map<String, String> mdcSnapshot = MDC.getCopyOfContextMap();
-        actorIds.parallelStream().forEach(id -> {
-            Map<String, String> previous = MDC.getCopyOfContextMap();
-            try {
-                if (mdcSnapshot != null) {
-                    MDC.setContextMap(mdcSnapshot);
-                } else {
-                    MDC.clear();
-                }
-                AuthUserClient.AuthUserSummary summary = authUserClient.getUserById(id, internalServiceToken, authorizationHeader);
-                if (summary != null) {
-                    map.put(id, summary);
-                }
-            } catch (Exception ex) {
-                log.debug("Could not resolve actor info for actorId={}: {}", id, ex.getMessage());
-            } finally {
-                if (previous != null) {
-                    MDC.setContextMap(previous);
-                } else {
-                    MDC.clear();
-                }
-            }
-        });
-        return map;
+        try {
+            return authUserClient.getUsersByIds(actorIds, internalServiceToken, authorizationHeader, actorLookupExecutor);
+        } catch (Exception ex) {
+            log.debug("Could not resolve actor batch info: {}", ex.getMessage());
+            return Map.of();
+        }
     }
 
     private AuthUserClient.AuthUserSummary lookupActor(Map<UUID, AuthUserClient.AuthUserSummary> actorMap, UUID actorId) {

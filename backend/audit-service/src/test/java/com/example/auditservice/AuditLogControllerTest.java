@@ -213,4 +213,54 @@ class AuditLogControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("AI_LOGS_RETENTION_CLEANUP")));
     }
+
+    @Test
+    void rejectsRefreshAndGrafanaSsoTokensAndNeutralizesCsvFormulas() throws Exception {
+        UUID adminId = UUID.randomUUID();
+        String refreshToken = Jwts.builder()
+                .subject(adminId.toString())
+                .claim("userId", adminId.toString())
+                .claim("role", "ROLE_ADMIN")
+                .claim("tokenUse", "refresh")
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor(TEST_JWT_SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+        String grafanaSsoToken = Jwts.builder()
+                .subject(adminId.toString())
+                .claim("userId", adminId.toString())
+                .claim("role", "ROLE_ADMIN")
+                .claim("type", "grafana-sso")
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor(TEST_JWT_SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        mockMvc.perform(get("/logs").header("Authorization", "Bearer " + refreshToken))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/logs").header("Authorization", "Bearer " + grafanaSsoToken))
+                .andExpect(status().isUnauthorized());
+
+        String adminToken = jwt(adminId, "ADMIN");
+        Map<String, Object> formulaPayload = Map.of(
+                "eventId", UUID.randomUUID().toString(),
+                "actorType", "ADMIN",
+                "actorId", adminId.toString(),
+                "action", "=cmd|' /C calc'!A0",
+                "targetType", "+DANGEROUS_TARGET",
+                "detail", Map.of("note", "@SUM(1,2)")
+        );
+        mockMvc.perform(post("/events")
+                        .header("X-Internal-Service-Token", "test-internal-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(formulaPayload)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/logs/export")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("format", "csv"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"'=cmd|' /C calc'!A0\"")))
+                .andExpect(content().string(containsString("\"'+DANGEROUS_TARGET\"")));
+    }
 }

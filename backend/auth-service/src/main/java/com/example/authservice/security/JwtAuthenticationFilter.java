@@ -163,7 +163,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     || uri.startsWith("/api/v1/auth/internal/settings/")
                     || uri.startsWith("/api/v1/auth/internal/users/");
         } else if (HttpMethod.POST.matches(request.getMethod())) {
-            pathAllowed = "/api/v1/auth/internal/users/mentor-session".equals(uri)
+            pathAllowed = "/api/v1/auth/internal/users/batch".equals(uri)
+                    || "/api/v1/auth/internal/users/mentor-session".equals(uri)
                     || INTERNAL_USER_LOCK_PATTERN.matcher(uri).matches()
                     || INTERNAL_HR_LOCK_UNLOCK_PATTERN.matcher(uri).matches();
         } else if (HttpMethod.DELETE.matches(request.getMethod())) {

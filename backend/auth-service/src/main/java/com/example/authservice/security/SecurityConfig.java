@@ -182,6 +182,7 @@ public class SecurityConfig {
                         "/api/v1/auth/internal/settings/**",
                         "/api/v1/auth/internal/users/**").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
                 .requestMatchers(HttpMethod.POST,
+                        "/api/v1/auth/internal/users/batch",
                         "/api/v1/auth/internal/users/mentor-session",
                         "/api/v1/auth/internal/users/*/lock",
                         "/api/v1/auth/internal/hr-accounts/*/lock",

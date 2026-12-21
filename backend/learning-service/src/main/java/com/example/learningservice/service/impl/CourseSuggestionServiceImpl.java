@@ -32,9 +32,12 @@ import com.example.learningservice.service.CourseSuggestionService;
 import com.example.learningservice.service.GapAnalysisService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -44,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -62,6 +66,7 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
     private final LearningPathStepRepository learningPathStepRepository;
     private LearningNotificationClient notificationClient;
     private AuthServiceClient authServiceClient;
+    private TransactionTemplate transactionTemplate;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setNotificationClient(LearningNotificationClient notificationClient) {
@@ -73,8 +78,18 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
         this.authServiceClient = authServiceClient;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
+
+    private <T> T executeInTx(Supplier<T> action) {
+        return transactionTemplate != null
+                ? transactionTemplate.execute(status -> action.get())
+                : action.get();
+    }
+
     @Override
-    @Transactional
     public List<SkillCourseSuggestionResponse> getSuggestionsForCandidate(UUID userId, String authHeader) {
         log.info("Lấy danh sách khóa học gợi ý theo kỹ năng thiếu cho userId: {}", userId);
 
@@ -221,7 +236,6 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
     }
 
     @Override
-    @Transactional
     public EnrollmentResponse enrollCourse(UUID userId, EnrollmentRequest request) {
         String lmsCourseId = request.getLmsCourseId().trim();
         String skillId = request.getSkillId().trim();
@@ -236,21 +250,38 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
             );
         }
 
-        // 2. AC4: Gọi Mock LMS POST /lms/enrollments theo lmsUserId thực. Nếu mock lỗi -> ném Exception, không lưu DB
+        // 2. AC4: Gọi Mock LMS POST /lms/enrollments NGOÀI DB transaction
         LmsEnrollmentDto lmsRes = lmsClient.enrollCourse(resolveLmsStudentId(userId), lmsCourseId);
 
-        // 3. Mock thành công -> Lưu vào cơ sở dữ liệu
-        Enrollment enrollment = Enrollment.builder()
-                .userId(userId)
-                .lmsCourseId(lmsCourseId)
-                .skillId(skillId)
-                .status(EnrollmentStatus.IN_PROGRESS)
-                .progress(lmsRes != null && lmsRes.getProgress() != null ? lmsRes.getProgress() : BigDecimal.ZERO)
-                .score(lmsRes != null ? lmsRes.getScore() : null)
-                .enrolledAt(Instant.now())
-                .build();
-
-        Enrollment saved = enrollmentRepository.save(enrollment);
+        // 3. Lưu vào cơ sở dữ liệu trong transaction ngắn và chống race condition
+        Enrollment saved;
+        try {
+            saved = executeInTx(() -> {
+                if (enrollmentRepository.existsByUserIdAndLmsCourseId(userId, lmsCourseId)) {
+                    throw new BusinessException(
+                            "Bạn đã ghi danh khóa học " + lmsCourseId + " này rồi (không được ghi danh trùng).",
+                            HttpStatus.CONFLICT
+                    );
+                }
+                Enrollment enrollment = Enrollment.builder()
+                        .userId(userId)
+                        .lmsCourseId(lmsCourseId)
+                        .skillId(skillId)
+                        .status(EnrollmentStatus.IN_PROGRESS)
+                        .progress(lmsRes != null && lmsRes.getProgress() != null ? lmsRes.getProgress() : BigDecimal.ZERO)
+                        .score(lmsRes != null ? lmsRes.getScore() : null)
+                        .enrolledAt(Instant.now())
+                        .build();
+                Enrollment persisted = enrollmentRepository.save(enrollment);
+                enrollmentRepository.flush();
+                return persisted;
+            });
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(
+                    "Bạn đã ghi danh khóa học " + lmsCourseId + " này rồi (không được ghi danh trùng).",
+                    HttpStatus.CONFLICT
+            );
+        }
         log.info("Lưu thành công ghi danh enrollmentId={} cho userId={}", saved.getId(), userId);
 
         String courseName = skillCourseMappingRepository.findBySkillIdAndLmsCourseId(skillId, lmsCourseId)
@@ -297,12 +328,11 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
     }
 
     @Override
-    @Transactional
     public RefreshEnrollmentsResponse refreshEnrollments(UUID userId, String authHeader) {
         log.info("Bắt đầu làm mới tiến độ học tập từ LMS cho userId={}", userId);
 
-        List<Enrollment> enrollments = enrollmentRepository.findByUserId(userId);
-        if (enrollments.isEmpty()) {
+        List<Enrollment> initialEnrollments = enrollmentRepository.findByUserId(userId);
+        if (initialEnrollments.isEmpty()) {
             return RefreshEnrollmentsResponse.builder()
                     .totalUpdated(0)
                     .completedCoursesCount(0)
@@ -310,7 +340,7 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
                     .build();
         }
 
-        // Tra cứu lmsUserId thực từ auth-service; không dùng fallback dữ liệu mẫu "std-001"
+        // Tra cứu lmsUserId và dữ liệu LMS NGOÀI DB transaction
         String lmsStudentId = resolveLmsStudentId(userId);
         List<LmsEnrollmentDto> lmsList = lmsClient.getStudentEnrollments(lmsStudentId);
         if ((lmsList == null || lmsList.isEmpty()) && !userId.toString().equals(lmsStudentId)) {
@@ -321,89 +351,135 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
         }
 
         Map<String, LmsEnrollmentDto> lmsMap = lmsList.stream()
+                .filter(e -> e != null && (e.getCourseId() != null || e.getLmsCourseId() != null))
                 .collect(Collectors.toMap(
                         e -> e.getCourseId() != null ? e.getCourseId() : e.getLmsCourseId(),
                         Function.identity(),
                         (a, b) -> a
                 ));
 
-        int updatedCount = 0;
-        int completedCount = 0;
+        record SyncPendingItem(Enrollment enrollment, short scoreVal, boolean newlyCompleted) {}
+        record RefreshPhaseResult(int updatedCount, int completedCount, List<SyncPendingItem> pendingSyncs) {}
 
-        for (Enrollment enr : enrollments) {
-            LmsEnrollmentDto lmsDto = lmsMap.get(enr.getLmsCourseId());
-            boolean changed = false;
-            boolean newlyCompleted = false;
-            boolean needsSkillSync = false;
+        // Pha 1: Khóa bi quan ghi nhận cập nhật progress/status trong transaction ngắn
+        RefreshPhaseResult phase1 = executeInTx(() -> {
+            List<Enrollment> lockedEnrollments = transactionTemplate != null
+                    ? enrollmentRepository.findByUserIdForUpdate(userId)
+                    : enrollmentRepository.findByUserId(userId);
+            if (lockedEnrollments == null || lockedEnrollments.isEmpty()) {
+                return new RefreshPhaseResult(0, 0, List.of());
+            }
 
-            if (lmsDto != null) {
-                if (lmsDto.getProgress() != null && !lmsDto.getProgress().equals(enr.getProgress())) {
-                    enr.setProgress(lmsDto.getProgress());
-                    changed = true;
-                }
-                if (lmsDto.getScore() != null && !lmsDto.getScore().equals(enr.getScore())) {
-                    enr.setScore(lmsDto.getScore());
-                    changed = true;
-                }
+            int updatedCount = 0;
+            int completedCount = 0;
+            List<SyncPendingItem> pendingSyncs = new ArrayList<>();
 
-                // AC3: Kiểm tra hoàn thành khóa học kèm điểm
-                if ("COMPLETED".equalsIgnoreCase(lmsDto.getStatus())) {
-                    if (enr.getStatus() != EnrollmentStatus.COMPLETED) {
-                        enr.setStatus(EnrollmentStatus.COMPLETED);
-                        if (enr.getCompletedAt() == null) {
-                            enr.setCompletedAt(Instant.now());
-                        }
-                        enr.setSkillSynced(false);
+            for (Enrollment enr : lockedEnrollments) {
+                LmsEnrollmentDto lmsDto = lmsMap.get(enr.getLmsCourseId());
+                boolean changed = false;
+                boolean newlyCompleted = false;
+                boolean needsSkillSync = false;
+
+                if (lmsDto != null) {
+                    if (lmsDto.getProgress() != null && !lmsDto.getProgress().equals(enr.getProgress())) {
+                        enr.setProgress(lmsDto.getProgress());
                         changed = true;
-                        newlyCompleted = true;
-                        completedCount++;
-                        needsSkillSync = true;
+                    }
+                    if (lmsDto.getScore() != null && !lmsDto.getScore().equals(enr.getScore())) {
+                        enr.setScore(lmsDto.getScore());
+                        changed = true;
+                    }
+
+                    String remoteStatus = lmsDto.getStatus() != null ? lmsDto.getStatus().trim().toUpperCase() : "";
+                    if ("COMPLETED".equals(remoteStatus)) {
+                        if (enr.getStatus() != EnrollmentStatus.COMPLETED) {
+                            enr.setStatus(EnrollmentStatus.COMPLETED);
+                            if (enr.getCompletedAt() == null) {
+                                enr.setCompletedAt(Instant.now());
+                            }
+                            enr.setSkillSynced(false);
+                            changed = true;
+                            newlyCompleted = true;
+                            completedCount++;
+                            needsSkillSync = true;
+                        }
+                    } else if ("FAILED".equals(remoteStatus)) {
+                        if (enr.getStatus() != EnrollmentStatus.COMPLETED && enr.getStatus() != EnrollmentStatus.FAILED) {
+                            enr.setStatus(EnrollmentStatus.FAILED);
+                            changed = true;
+                        }
+                    } else if ("IN_PROGRESS".equals(remoteStatus)) {
+                        if (enr.getStatus() == EnrollmentStatus.ENROLLED) {
+                            enr.setStatus(EnrollmentStatus.IN_PROGRESS);
+                            changed = true;
+                        }
                     }
                 }
-            }
-            if (!needsSkillSync && enr.getStatus() == EnrollmentStatus.COMPLETED && !enr.isSkillSynced()) {
-                // Retry đồng bộ kỹ năng cho các khóa học đã COMPLETED nhưng lần trước assessment-service lỗi
-                needsSkillSync = true;
-            }
+                if (!needsSkillSync && enr.getStatus() == EnrollmentStatus.COMPLETED && !enr.isSkillSynced()) {
+                    needsSkillSync = true;
+                }
 
-            if (needsSkillSync) {
-                BigDecimal effectiveScore = (lmsDto != null && lmsDto.getScore() != null)
-                        ? lmsDto.getScore()
-                        : enr.getScore();
-                short scoreVal = effectiveScore != null ? effectiveScore.shortValue() : (short) 85;
-                boolean allSynced = syncCompletedCourseSkills(userId, enr, scoreVal);
-                if (allSynced && !enr.isSkillSynced()) {
+                if (needsSkillSync) {
+                    BigDecimal effectiveScore = (lmsDto != null && lmsDto.getScore() != null)
+                            ? lmsDto.getScore()
+                            : enr.getScore();
+                    short scoreVal = effectiveScore != null ? effectiveScore.shortValue() : (short) 85;
+                    pendingSyncs.add(new SyncPendingItem(enr, scoreVal, newlyCompleted));
+                }
+
+                if (changed) {
+                    enrollmentRepository.save(enr);
+                    updatedCount++;
+                }
+            }
+            return new RefreshPhaseResult(updatedCount, completedCount, pendingSyncs);
+        });
+
+        int updatedCount = phase1.updatedCount();
+        int completedCount = phase1.completedCount();
+
+        // Pha 2: Đồng bộ kỹ năng sang assessment-service NGOÀI transaction và đánh dấu skillSynced atomic
+        for (SyncPendingItem pending : phase1.pendingSyncs()) {
+            Enrollment enr = pending.enrollment();
+            short scoreVal = pending.scoreVal();
+            boolean allSynced = syncCompletedCourseSkills(userId, enr, scoreVal);
+            boolean wonSync = false;
+            if (allSynced && !enr.isSkillSynced()) {
+                if (transactionTemplate != null) {
+                    int rows = executeInTx(() -> enrollmentRepository.markSkillSyncedIfPending(enr.getId()));
+                    wonSync = rows > 0;
                     enr.setSkillSynced(true);
-                    changed = true;
+                } else {
+                    enr.setSkillSynced(true);
+                    enrollmentRepository.save(enr);
+                    wonSync = true;
                 }
-                if (newlyCompleted) {
-                    String courseName = skillCourseMappingRepository.findBySkillIdAndLmsCourseId(enr.getSkillId(), enr.getLmsCourseId())
-                            .map(SkillCourseMapping::getCourseName)
-                            .orElse(enr.getLmsCourseId());
-                    if (notificationClient != null) {
-                        notificationClient.sendNotification(
-                                userId,
-                                "CANDIDATE",
-                                "LMS_SYNC",
-                                "Chúc mừng! Bạn đã hoàn thành khóa học",
-                                "Bạn đã hoàn thành khóa học \"" + courseName + "\" với điểm " + scoreVal
-                                        + "/100. Hệ thống đã cập nhật bằng chứng và điểm kỹ năng trên hồ sơ của bạn.",
-                                "/candidate/learning",
-                                Map.of(
-                                        "kind", "COURSE_COMPLETED",
-                                        "lmsCourseId", enr.getLmsCourseId(),
-                                        "skillId", enr.getSkillId(),
-                                        "score", String.valueOf(scoreVal)),
-                                "lms-course-completed:" + userId + ":" + enr.getLmsCourseId());
-                    }
-                    // DT-03: Tự động chuyển mọi bước tương ứng với khóa học này trong active learning path sang DONE
-                    updateLearningPathStepToDone(userId, enr.getLmsCourseId(), enr.getSkillId(), enr.getCompletedAt());
+                if (wonSync) {
+                    updatedCount++;
                 }
             }
 
-            if (changed) {
-                enrollmentRepository.save(enr);
-                updatedCount++;
+            if (pending.newlyCompleted() || wonSync) {
+                String courseName = skillCourseMappingRepository.findBySkillIdAndLmsCourseId(enr.getSkillId(), enr.getLmsCourseId())
+                        .map(SkillCourseMapping::getCourseName)
+                        .orElse(enr.getLmsCourseId());
+                if (notificationClient != null) {
+                    notificationClient.sendNotification(
+                            userId,
+                            "CANDIDATE",
+                            "LMS_SYNC",
+                            "Chúc mừng! Bạn đã hoàn thành khóa học",
+                            "Bạn đã hoàn thành khóa học \"" + courseName + "\" với điểm " + scoreVal
+                                    + "/100. Hệ thống đã cập nhật bằng chứng và điểm kỹ năng trên hồ sơ của bạn.",
+                            "/candidate/learning",
+                            Map.of(
+                                    "kind", "COURSE_COMPLETED",
+                                    "lmsCourseId", enr.getLmsCourseId(),
+                                    "skillId", enr.getSkillId(),
+                                    "score", String.valueOf(scoreVal)),
+                            "lms-course-completed:" + userId + ":" + enr.getLmsCourseId());
+                }
+                updateLearningPathStepToDone(userId, enr.getLmsCourseId(), enr.getSkillId(), enr.getCompletedAt());
             }
         }
 
@@ -451,47 +527,49 @@ public class CourseSuggestionServiceImpl implements CourseSuggestionService {
 
     private void updateLearningPathStepToDone(UUID userId, String lmsCourseId, String skillId, Instant completedAt) {
         try {
-            learningPathRepository.findByUserIdAndStatus(userId, LearningPathStatus.ACTIVE).ifPresent(path -> {
+            UUID completedPathId = executeInTx(() -> {
+                var pathOpt = learningPathRepository.findByUserIdAndStatus(userId, LearningPathStatus.ACTIVE);
+                if (pathOpt.isEmpty()) {
+                    return null;
+                }
+                var path = pathOpt.get();
                 List<LearningPathStep> matchedSteps = learningPathStepRepository
                         .findByLearningPathIdAndLmsCourseId(path.getId(), lmsCourseId);
                 if (matchedSteps == null || matchedSteps.isEmpty()) {
                     learningPathStepRepository.findByLearningPathIdAndLmsCourseIdAndSkillId(path.getId(), lmsCourseId, skillId)
-                            .ifPresent(step -> markStepDone(path, step, userId, completedAt));
+                            .ifPresent(step -> markStepDoneInTx(step, userId, completedAt));
                 } else {
                     for (LearningPathStep step : matchedSteps) {
-                        markStepDone(path, step, userId, completedAt);
+                        markStepDoneInTx(step, userId, completedAt);
                     }
                 }
+                boolean allDone = path.getSteps() != null && !path.getSteps().isEmpty()
+                        && path.getSteps().stream().allMatch(s -> s.getStatus() == StepStatus.DONE);
+                return allDone ? path.getId() : null;
             });
+
+            if (completedPathId != null && notificationClient != null) {
+                notificationClient.sendNotification(
+                        userId,
+                        "CANDIDATE",
+                        "LEARNING_MILESTONE",
+                        "Chúc mừng! Bạn đã hoàn thành 100% lộ trình học tập",
+                        "Tất cả các bước trong lộ trình học tập mục tiêu của bạn đã hoàn thành. Hãy cập nhật hồ sơ và khám phá việc làm phù hợp!",
+                        "/candidate/learning",
+                        Map.of("kind", "LEARNING_PATH_COMPLETED", "pathId", String.valueOf(completedPathId)),
+                        "learning-path-done:" + completedPathId);
+            }
         } catch (Exception ex) {
             log.warn("Không thể cập nhật trạng thái bước học sang DONE cho userId={}: {}", userId, ex.getMessage());
         }
     }
 
-    private void markStepDone(
-            com.example.learningservice.model.entity.LearningPath path,
-            LearningPathStep step,
-            UUID userId,
-            Instant completedAt) {
+    private void markStepDoneInTx(LearningPathStep step, UUID userId, Instant completedAt) {
         if (step.getStatus() != StepStatus.DONE) {
             step.setStatus(StepStatus.DONE);
             step.setDoneAt(completedAt != null ? completedAt : Instant.now());
             learningPathStepRepository.save(step);
-            log.info("DT-03: Đã cập nhật bước học trong lộ trình (order={}) sang DONE cho userId: {}", step.getStepOrder(), userId);
-            if (notificationClient != null && path.getSteps() != null && !path.getSteps().isEmpty()) {
-                boolean allDone = path.getSteps().stream().allMatch(s -> s.getStatus() == StepStatus.DONE);
-                if (allDone) {
-                    notificationClient.sendNotification(
-                            userId,
-                            "CANDIDATE",
-                            "LEARNING_MILESTONE",
-                            "Chúc mừng! Bạn đã hoàn thành 100% lộ trình học tập",
-                            "Tất cả các bước trong lộ trình học tập mục tiêu của bạn đã hoàn thành. Hãy cập nhật hồ sơ và khám phá việc làm phù hợp!",
-                            "/candidate/learning",
-                            Map.of("kind", "LEARNING_PATH_COMPLETED", "pathId", String.valueOf(path.getId())),
-                            "learning-path-done:" + path.getId());
-                }
-            }
+            log.info("DT-03: Đã đánh dấu bước học trong lộ trình (order={}) sang DONE cho userId: {}", step.getStepOrder(), userId);
         }
     }
 

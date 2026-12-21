@@ -12,7 +12,7 @@ public interface JobViewRepositoryCustom {
             UUID companyId,
             UUID jobId);
 
-    List<OffsetDateTime> findViewTimestamps(
+    List<Object[]> aggregateHourlyJobViews(
             OffsetDateTime fromTs,
             OffsetDateTime toTs,
             UUID companyId,

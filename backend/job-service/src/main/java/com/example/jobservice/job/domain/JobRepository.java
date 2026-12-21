@@ -43,7 +43,7 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
             Pageable pageable);
 
     @Modifying
-    @Query("UPDATE Job j SET j.status = com.example.jobservice.job.domain.JobStatus.CLOSED, j.updatedAt = :now WHERE j.status = com.example.jobservice.job.domain.JobStatus.APPROVED AND j.visibility = com.example.jobservice.job.domain.JobVisibility.PUBLIC AND j.deadline < :today")
+    @Query("UPDATE Job j SET j.status = com.example.jobservice.job.domain.JobStatus.CLOSED, j.updatedAt = :now, j.version = j.version + 1 WHERE j.status = com.example.jobservice.job.domain.JobStatus.APPROVED AND j.visibility = com.example.jobservice.job.domain.JobVisibility.PUBLIC AND j.deadline < :today")
     int closeExpiredJobs(@Param("today") LocalDate today, @Param("now") OffsetDateTime now);
 
     default int closeExpiredJobs(LocalDate today) {

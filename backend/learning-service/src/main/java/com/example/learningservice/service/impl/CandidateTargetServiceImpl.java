@@ -10,6 +10,7 @@ import com.example.learningservice.model.entity.LearningPathStatus;
 import com.example.learningservice.model.entity.TargetPosition;
 import com.example.learningservice.model.entity.TargetType;
 import com.example.learningservice.repository.CandidateTargetRepository;
+import com.example.learningservice.repository.GapResultRepository;
 import com.example.learningservice.repository.LearningPathRepository;
 import com.example.learningservice.repository.TargetPositionRepository;
 import com.example.learningservice.service.CandidateTargetService;
@@ -31,6 +32,12 @@ public class CandidateTargetServiceImpl implements CandidateTargetService {
     private final TargetPositionRepository targetPositionRepository;
     private final LearningPathRepository learningPathRepository;
     private final JobServiceClient jobServiceClient;
+    private GapResultRepository gapResultRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setGapResultRepository(GapResultRepository gapResultRepository) {
+        this.gapResultRepository = gapResultRepository;
+    }
 
     @Override
     @Transactional
@@ -78,6 +85,9 @@ public class CandidateTargetServiceImpl implements CandidateTargetService {
         );
         if (archivedPaths > 0) {
             log.info("Đã chuyển {} lộ trình cũ sang ARCHIVED cho userId: {} do thay đổi mục tiêu", archivedPaths, userId);
+        }
+        if (gapResultRepository != null) {
+            gapResultRepository.deleteByUserId(userId);
         }
 
         return CandidateTargetResponse.builder()

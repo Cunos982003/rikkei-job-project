@@ -4,7 +4,7 @@
 > - **Phần I:** Rà soát chuyên sâu từng dòng mã nguồn của 11 microservice (`api-gateway`, `auth-service`, `profile-service`, `evidence-service`, `assessment-service`, `learning-service`, `job-service`, `recruitment-service`, `audit-service`, `notification-service`, `ai_career_service`).
 > - **Phần II:** Rà soát chuyên sâu theo chiều ngang trên **5 trục tương tác liên service** (Contract/Gateway, Tuyển dụng & Offer, Thực tập IOC & Khiếu nại 2 vòng, Đồng bộ LMS/Chấm điểm/Learning/AI, Vòng đời tài khoản/GDPR & Topology phụ thuộc vòng).  
 > **Tổng số hạng mục đã xác minh:** **171** (**22 Critical** · **67 High** · **60 Medium** · **22 Low**).  
-> **Tiến độ:** `129 / 171` hoàn tất *(đã xong **100% Phần II (`34 / 34`)** + `95` mục Phần I (`AI-01..23`, `GW-01..04`, `AUTH-01..14`, `PROF-01..18`, `EVID-08`, `JOB-01..08`, `JOB-10..11`, `JOB-13..15`, `REC-01..14`, `NOTI-01..08`) + lỗi FE 403 `handleBack()`. Còn lại `42` mục đơn lẻ từng service)*.
+> **Tiến độ:** `171 / 171` hoàn tất *(đã xong **100% Phần I (`137 / 137`) + 100% Phần II (`34 / 34`)** trên toàn bộ 11 microservices + sửa UX `handleBack()` & `AdminOverridesPage`)*.
 
 ---
 
@@ -45,21 +45,21 @@
 | 2 | [`api-gateway`](#sec-api-gateway) | 0 | 1 | 2 | 1 | **4** | `4 / 4` |
 | 3 | [`auth-service`](#sec-auth) | 1 | 5 | 4 | 4 | **14** | `14 / 14` |
 | 4 | [`profile-service`](#sec-profile) | 3 | 8 | 7 | 0 | **18** | `18 / 18` |
-| 5 | [`evidence-service`](#sec-evidence) | 1 | 3 | 3 | 2 | **9** | `1 / 9` |
-| 6 | [`assessment-service`](#sec-assessment) | 2 | 6 | 7 | 0 | **15** | `0 / 15` |
-| 7 | [`learning-service`](#sec-learning) | 1 | 6 | 5 | 0 | **12** | `0 / 12` |
-| 8 | [`job-service`](#sec-job) | 2 | 6 | 4 | 3 | **15** | `13 / 15` |
+| 5 | [`evidence-service`](#sec-evidence) | 1 | 3 | 3 | 2 | **9** | `9 / 9` |
+| 6 | [`assessment-service`](#sec-assessment) | 2 | 6 | 7 | 0 | **15** | `15 / 15` |
+| 7 | [`learning-service`](#sec-learning) | 1 | 6 | 5 | 0 | **12** | `12 / 12` |
+| 8 | [`job-service`](#sec-job) | 2 | 6 | 4 | 3 | **15** | `15 / 15` |
 | 9 | [`recruitment-service`](#sec-recruitment) | 1 | 5 | 5 | 3 | **14** | `14 / 14` |
-| 10 | [`audit-service`](#sec-audit) | 0 | 2 | 2 | 1 | **5** | `0 / 5` |
+| 10 | [`audit-service`](#sec-audit) | 0 | 2 | 2 | 1 | **5** | `5 / 5` |
 | 11 | [`notification-service`](#sec-notification) | 0 | 3 | 4 | 1 | **8** | `8 / 8` |
-| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `95 / 137` |
+| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `137 / 137` |
 | 12 | [**Phần II — Trục 1: Contract & API Gateway**](#sec-axis-1) | 1 | 2 | 2 | 1 | **6** | `6 / 6` |
 | 13 | [**Phần II — Trục 2: Luồng Tuyển dụng & Offer**](#sec-axis-2) | 1 | 4 | 0 | 1 | **6** | `6 / 6` |
 | 14 | [**Phần II — Trục 3: Luồng IOC, JD Nội bộ & Khiếu nại 2 vòng**](#sec-axis-3) | 3 | 5 | 2 | 0 | **10** | `10 / 10` |
 | 15 | [**Phần II — Trục 4: Luồng LMS, Chấm điểm, Learning & AI**](#sec-axis-4) | 3 | 2 | 1 | 1 | **7** | `7 / 7` |
 | 16 | [**Phần II — Trục 5: Vòng đời Tài khoản, GDPR & Topology**](#sec-axis-5) | 2 | 2 | 1 | 0 | **5** | `5 / 5` |
 | | **Tổng Phần II (Liên service mới, đã lọc trùng)** | **10** | **15** | **6** | **3** | **34** | `34 / 34` |
-| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `129 / 171` |
+| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `171 / 171` |
 
 ---
 
@@ -174,21 +174,21 @@
 ## 5. `evidence-service` (9 mục: 1 Critical · 3 High · 3 Medium · 2 Low)
 
 ### Critical
-- [ ] **EVID-01** `[CRITICAL]` **PostgreSQL CHECK constraint của `evidence_reports.status` từ chối `'FORWARDED_TO_MENTOR'`**: `V1__init_evidence.sql:11`, `V4__add_mentor_forwarding_to_evidence_reports.sql`, `EvidenceReportService.java:132`. Tạo Flyway migration cập nhật `CHECK (status IN ('OPEN', 'FORWARDED_TO_MENTOR', 'RESOLVED', 'REJECTED'))` — hiện toàn bộ luồng Admin chuyển báo sai cho Mentor bị lỗi `23514` trên PostgreSQL!
+- [x] **EVID-01** `[CRITICAL]` **PostgreSQL CHECK constraint của `evidence_reports.status` từ chối `'FORWARDED_TO_MENTOR'`**: Đã thêm `V6__fix_evidence_reports_status_check.sql` (sửa CHECK thành `('OPEN', 'FORWARDED_TO_MENTOR', 'RESOLVED', 'REJECTED')`).
 
 ### High
-- [ ] **EVID-02** `[HIGH]` **Thiếu `@Version` / khóa ghi & race condition trùng đơn báo sai ở `EvidenceReport` / `ViolationReport`**: `EvidenceReport.java`, `ViolationReport.java`, `EvidenceReportService.java:55-360`. Thêm `@Version`, partial unique index cho báo sai đang mở, tránh double-mutation sang `assessment-service` / `job-service` / `auth-service`.
-- [ ] **EVID-03** `[HIGH]` **HTTP đồng bộ (kèm retry `Thread.sleep`) bên trong `@Transactional` gây cạn pool & split-brain khi rollback**: `EvidenceReportService.java:119-402`, `InternComplaintService.java:48-589`, `AuditEventClient.java:101-125`, `NotificationClient.java:85-115`. Đẩy audit & notification sang `afterCommit` async, tách bước gọi downstream khỏi transaction mở dài.
-- [ ] **EVID-04** `[HIGH]` **`InternComplaintService` dùng `findAllByOrderByUpdatedAtDesc()` không phân trang + N+1 query lịch sử**: `InternComplaintService.java:399-424, 591-656`. Chuyển sang Specification + Pageable DB và batch-load histories theo `complaintId IN (...)`.
+- [x] **EVID-02** `[HIGH]` **Thiếu `@Version` / khóa ghi & race condition trùng đơn báo sai ở `EvidenceReport` / `ViolationReport`**: Đã thêm `@Version`, `V7__add_version_and_unique_open_reports.sql` (partial unique index) và mapping `409 Conflict` trong `GlobalExceptionHandler`.
+- [x] **EVID-03** `[HIGH]` **HTTP đồng bộ (kèm retry `Thread.sleep`) bên trong `@Transactional`**: Đã tách toàn bộ lời gọi HTTP sang `assessment-service`/`auth-service`/`job-service` ra khỏi `TransactionTemplate` ở `EvidenceReportService` & `InternComplaintService`, đẩy audit/notification sang sau commit qua bounded async executor.
+- [x] **EVID-04** `[HIGH]` **`InternComplaintService` dùng `findAllByOrderByUpdatedAtDesc()` không phân trang + N+1 query lịch sử**: Đã chuyển sang `Specification` + `Pageable` (`PageData`), batch-load `findByComplaintIdInOrderByCreatedAtAsc` và cập nhật FE pagination callers.
 
 ### Medium
-- [ ] **EVID-05** `[MEDIUM]` `EvidenceReportService.createEvidenceReport` (`:43-49`) fail-open khi `assessment-service` lỗi/404, cho phép ứng viên tạo báo sai cho `evidenceId` không thuộc về mình.
-- [ ] **EVID-06** `[MEDIUM]` `InternComplaintController.cancelComplaint` (`:160`) thiếu `@Valid` trên `@RequestBody CancelComplaintRequest`.
-- [ ] **EVID-07** `[MEDIUM]` `InternComplaintService.mentorProposeResolution` (`:220-231`) âm thầm chấp nhận `replacementUserId` không tồn tại.
+- [x] **EVID-05** `[MEDIUM]` `EvidenceReportService.createEvidenceReport` chuyển sang fail-closed khi `assessment-service` lỗi/404.
+- [x] **EVID-06** `[MEDIUM]` `InternComplaintController.cancelComplaint` đã bổ sung `@Valid`.
+- [x] **EVID-07** `[MEDIUM]` `InternComplaintService.mentorProposeResolution` kiểm tra `replacementUserId` tồn tại & đúng vai trò `CANDIDATE` qua `findByIdOrThrowOnFailure`.
 
 ### Low
-- [x] **EVID-08** `[LOW]` `InternalEvidenceErasureController.java:41-61`: *(Đã xong theo Contract 2)* Đã ẩn danh `actor_name` / `replacement_user_name` trong `intern_complaint_histories`.
-- [ ] **EVID-09** `[LOW]` `InternComplaintService.java:147-502` hardcode `actorRole = "STAFF"` trong history kể cả khi người thao tác là `ADMIN`.
+- [x] **EVID-08** `[LOW]` `InternalEvidenceErasureController.java`: *(Đã xong theo Contract 2)* Đã ẩn danh `actor_name` / `replacement_user_name` trong `intern_complaint_histories`.
+- [x] **EVID-09** `[LOW]` `InternComplaintService`: Đã dùng `normRole` (`ADMIN`/`STAFF`) trong `intern_complaint_histories` và chuẩn hóa vai trò người thao tác (`Quản trị viên`/`Staff`) trong thông báo.
 
 ---
 
@@ -196,25 +196,25 @@
 ## 6. `assessment-service` (15 mục: 2 Critical · 6 High · 7 Medium · 0 Low)
 
 ### Critical
-- [ ] **ASSESS-01** `[CRITICAL]` **IDOR — Bất kỳ Mentor nào cũng có thể tạo & nộp phiếu đánh giá `TEMPLATE` cho bất kỳ ứng viên nào**: `MentorEvaluationService.java:160-241`. Bổ sung kiểm tra quan hệ phân công Mentor–Candidate cho chế độ `TEMPLATE` giống như `JD_SKILL`.
-- [ ] **ASSESS-02** `[CRITICAL]` **`AdminScoreWeightService.updateWeights` chạy recompute toàn hệ thống + `3 * N` HTTP đồng bộ trong 1 `@Transactional`**: `AdminScoreWeightService.java:55-102`, `SkillRecomputeService.java:28, 113-121`, `BadgeEvaluationService.java:56-100, 254-301` (gọi đúp `getInternshipSummary` 2 lần/user!). Tách recompute toàn hệ thống sang tác vụ nền bất đồng bộ theo batch sau khi commit trọng số và gộp 2 lần gọi `getInternshipSummary` thành 1.
+- [x] **ASSESS-01** `[CRITICAL]` **IDOR — Bất kỳ Mentor nào cũng có thể tạo & nộp phiếu đánh giá `TEMPLATE` cho bất kỳ ứng viên nào**: Đã bổ sung `enforceTemplateAssignmentFailClosed` trong `MentorEvaluationService`.
+- [x] **ASSESS-02** `[CRITICAL]` **`AdminScoreWeightService.updateWeights` chạy recompute toàn hệ thống + `3 * N` HTTP đồng bộ trong 1 `@Transactional`**: Đã tách recompute toàn hệ thống sang `recomputeExecutor` bất đồng bộ sau commit theo batch 50 user (`REQUIRES_NEW`) và gộp `tryGetInternshipSummary`.
 
 ### High
-- [ ] **ASSESS-03** `[HIGH]` **IDOR — Bất kỳ Mentor nào cũng đọc được toàn bộ phiếu đánh giá của ứng viên không thuộc mình quản lý (kể cả hồ sơ `PRIVATE`)**: `CompetencyProfileController.java:97-108`, `MentorEvaluationService.java:594-612`.
-- [ ] **ASSESS-04** `[HIGH]` **Mất kết nối tạm thời tới `profile-service` tự động thu hồi nhầm toàn bộ huy hiệu `AUTO` đang có**: `ProfileServiceClient.java:173-189`, `BadgeEvaluationService.java:95-137`. Phân biệt rõ lỗi kết nối/timeout (`Optional.empty()` → bỏ qua đánh giá lại rule IOC) với trạng thái thực sự không có task thực tập.
-- [ ] **ASSESS-05** `[HIGH]` **HTTP đồng bộ trước DB commit trong `@Transactional`**: `SkillRecomputeService.java:118-120`, `AdminSkillAdjustmentController.java:114-178`, `AdminBadgeService.java:125-133`, `MentorEvaluationService.java:160-838`. Đẩy `markStaleForUser` ra `afterCommit` và tách HTTP read ra trước transaction.
-- [ ] **ASSESS-06** `[HIGH]` **Race condition ở Self-Assessment cooldown 7 ngày, Evaluation Submit, và Badge Auto-Grant**: `SelfAssessmentService.java:125-134`, `MentorEvaluationService.java:185-440`, `BadgeEvaluationService.java:118-131` (xung đột unique index `uq_profile_badges_active` làm rollback cả recompute điểm!).
-- [ ] **ASSESS-07** `[HIGH]` **Bỏ qua kiểm tra quyền sở hữu Mentor trong `InternalEvidenceController` khi `sourceRef` null/không parse được**: `InternalEvidenceController.java:118-121, 211-225` (sửa thành fail-closed).
-- [ ] **ASSESS-08** `[HIGH]` **`initializeDefaultWeights` và `updateSingleWeight` luôn lỗi do DB trigger `trg_score_weights_sum` (`SUM=100`)**: `AdminScoreWeightService.java:134-171`, `V3__scoring_and_adjustments_schema.sql:20-32`. Dùng batch insert 1 câu lệnh (hoặc `DEFERRABLE INITIALLY DEFERRED` constraint trigger) và bỏ/chặn sửa đơn lẻ vi phạm tổng 100.
+- [x] **ASSESS-03** `[HIGH]` **IDOR — Chặn Mentor đọc đánh giá của ứng viên không thuộc quyền quản lý / đánh giá `INTERVIEW` của Mentor khác**: `CompetencyProfileController`, `MentorEvaluationService`.
+- [x] **ASSESS-04** `[HIGH]` **Mất kết nối tạm thời tới `profile-service` thu hồi nhầm huy hiệu `AUTO`**: `ProfileServiceClient.tryGetInternshipSummary` trả `Optional.empty()` để bỏ qua rule IOC khi mất kết nối.
+- [x] **ASSESS-05** `[HIGH]` **HTTP đồng bộ trước DB commit trong `@Transactional`**: Đẩy `markStaleForUser`, `notifySkillAdjustedAfterCommit`, `forwardToCentralAudit` ra sau commit; `AdminBadgeService` gọi HTTP trước `TransactionTemplate`.
+- [x] **ASSESS-06** `[HIGH]` **Race condition ở Self-Assessment cooldown 7 ngày, Evaluation Submit, và Badge Auto-Grant**: Khóa cooldown theo user, `V11__batch2_hardening.sql` thêm `evaluations.version`, `BadgeEvaluationService` dùng `ON CONFLICT DO NOTHING` / catch `DataIntegrityViolationException`.
+- [x] **ASSESS-07** `[HIGH]` **Fail-closed quyền Mentor trong `InternalEvidenceController`** khi `assignedMentorId` null hoặc không khớp.
+- [x] **ASSESS-08** `[HIGH]` **`initializeDefaultWeights` và `updateSingleWeight` vs trigger `trg_score_weights_sum`**: `V11__batch2_hardening.sql` chuyển constraint trigger thành `DEFERRABLE INITIALLY DEFERRED`, batch insert mặc định và chặn sửa đơn lẻ làm lệch tổng 100.
 
 ### Medium
-- [ ] **ASSESS-09** `[MEDIUM]` N+1 query ở `SkillProfileController.java:105-111`, `InternalAssessmentController.java:169-182`, `InternalSkillScoreController.java:66-76`.
-- [ ] **ASSESS-10** `[MEDIUM]` `MentorTaskService.java:352, 384-385`: Tính sai `acceptedTasks` (1/10 task có điểm báo 100%) và bỏ qua tham số `batchId`.
-- [ ] **ASSESS-11** `[MEDIUM]` `AdminSkillService.java:87-105` & `AdminEvaluationTemplateService.java:352-377`: Thiếu kiểm tra đủ bảng FK trước khi hard-delete (gây lỗi FK 409 thay vì soft-deactivate).
-- [ ] **ASSESS-12** `[MEDIUM]` `AdminEvaluationTemplateService.java:111-130, 454-471`: Cho phép tạo/xóa để lại template `active=true` có 0 tiêu chí.
-- [ ] **ASSESS-13** `[MEDIUM]` Lỗi phân biệt hoa/thường khi validate trùng ở `AdminSkillService.java:41, 67` & `AdminScoreWeightService.java:188, 198`.
-- [ ] **ASSESS-14** `[MEDIUM]` `AdminChangeLogService.java:115-131`: Lọc `adminName` in-memory sau khi phân trang DB làm sai `totalElements`/`totalPages`.
-- [ ] **ASSESS-15** `[MEDIUM]` *(Phần GDPR `score_adjustments` & `evaluations` đã xong theo Contract 2; còn lại:)* `InternalEvidenceController.java:176-198` thiếu validate `score` (0..100) & `courseId` length.
+- [x] **ASSESS-09** `[MEDIUM]` Sửa N+1 query ở `SkillProfileController`, `InternalAssessmentController`, `InternalSkillScoreController`.
+- [x] **ASSESS-10** `[MEDIUM]` `MentorTaskService`: Tính đúng `acceptedTaskCount` và lọc `batchId`.
+- [x] **ASSESS-11** `[MEDIUM]` `AdminSkillService` & `AdminEvaluationTemplateService`: Kiểm tra đủ bảng FK trước khi quyết định hard-delete hay soft-deactivate.
+- [x] **ASSESS-12** `[MEDIUM]` `AdminEvaluationTemplateService`: Chặn bật active khi 0 tiêu chí và chặn xóa tiêu chí cuối khi mẫu đang `active=true`.
+- [x] **ASSESS-13** `[MEDIUM]` Chuẩn hóa so sánh không phân biệt hoa/thường (`IgnoreCase`) ở `AdminSkillService` & `AdminScoreWeightService`.
+- [x] **ASSESS-14** `[MEDIUM]` `AdminChangeLogService`: Lọc `adminName` tại DB qua `authClient.searchUserIds` thay vì lọc in-memory sau phân trang.
+- [x] **ASSESS-15** `[MEDIUM]` `InternalEvidenceController`: Validate `score` (0..100) & `courseId` length.
 
 ---
 
@@ -222,22 +222,22 @@
 ## 7. `learning-service` (12 mục: 1 Critical · 6 High · 5 Medium · 0 Low)
 
 ### Critical
-- [ ] **LEARN-01** `[CRITICAL]` **Nested `REQUIRES_NEW` (`analyzeGap`) bên trong `@Transactional` + HTTP đồng bộ (`LearningNotificationClient` retry `Thread.sleep`) → HikariCP Deadlock & Side-effect trước commit**: `LearningPathServiceImpl.java:58-211`, `CourseSuggestionServiceImpl.java:71-411`, `GapAnalysisServiceImpl.java:50-60`, `LearningNotificationClient.java:42-99`. Tách HTTP/LMS/notification khỏi transaction và bỏ lồng `REQUIRES_NEW`.
+- [x] **LEARN-01** `[CRITICAL]` **Nested `REQUIRES_NEW` (`analyzeGap`) bên trong `@Transactional` + HTTP đồng bộ (`LearningNotificationClient` retry `Thread.sleep`) → HikariCP Deadlock & Side-effect trước commit**: Gỡ `REQUIRES_NEW` ở `GapAnalysisServiceImpl`; chuyển toàn bộ HTTP/LMS sang ngoài `TransactionTemplate` ở `LearningPathServiceImpl`, `CourseSuggestionServiceImpl`, `GapAnalysisServiceImpl`; đẩy `LearningNotificationClient` sang bounded async executor.
 
 ### High
-- [ ] **LEARN-02** `[HIGH]` **Race condition ở `generateLearningPath` tạo 2 row `ACTIVE` làm hỏng vĩnh viễn `GET /learning-path` (HTTP 500)**: `LearningPathServiceImpl.java:97-182`, `V4__init_dt03_learning_paths.sql`. Thêm partial unique index `(user_id) WHERE status = 'ACTIVE'` + khóa/xử lý idempotent.
-- [ ] **LEARN-03** `[HIGH]` **TOCTOU race ở `enrollCourse` → ghi danh đúp sang LMS & trả HTTP 500**: `CourseSuggestionServiceImpl.java:228-252`, `GlobalHandleException.java:22-105`. Thêm handler `DataIntegrityViolationException` → `409 Conflict` và khóa theo `(userId, lmsCourseId)`.
-- [ ] **LEARN-04** `[HIGH]` **Race condition `refreshEnrollments` giữa user bấm thủ công và `DailyEnrollmentSyncJob`**: `CourseSuggestionServiceImpl.java:296-411`, `DailyEnrollmentSyncJob.java:29-63`. Dùng khóa bi quan (`FOR UPDATE`) hoặc conditional status update để chống bắn đúp `syncLmsSkillEvidence` & notification.
-- [ ] **LEARN-05** `[HIGH]` **Unbounded `findAll()` + phân trang in-memory ở `StaffUpskillingServiceImpl`**: `StaffUpskillingServiceImpl.java:118-145, 297-305`. Chuyển sang phân trang DB & aggregate query.
-- [ ] **LEARN-06** `[HIGH]` **Dữ liệu `gap_results` cũ không xóa khi đổi target / phân tích JD làm sai lệch báo cáo Staff & Top Missing Skills**: `GapAnalysisServiceImpl.java:138`, `StaffUpskillingServiceImpl.java:136-339`, `GapResultRepository.java:22`. Lọc theo `targetId` hiện tại và dùng `COUNT(DISTINCT g.userId)`.
-- [ ] **LEARN-07** `[HIGH]` **Tính sai Readiness (0% hoặc 100% `COMPLETED` cho người chưa từng phân tích gap) & đếm thiếu `ENROLLED` ở `StaffUpskillingServiceImpl`**: `StaffUpskillingServiceImpl.java:237-321`.
+- [x] **LEARN-02** `[HIGH]` **Race condition ở `generateLearningPath` tạo 2 row `ACTIVE` làm hỏng vĩnh viễn `GET /learning-path`**: Đã thêm `V7__learning_hardening.sql` (deduplicate và tạo partial unique index `uq_learning_paths_user_active`) + `flush()` & bắt `DataIntegrityViolationException` → `409 Conflict`.
+- [x] **LEARN-03** `[HIGH]` **TOCTOU race ở `enrollCourse` → ghi danh đúp sang LMS & trả HTTP 500**: Bổ sung handler `DataIntegrityViolationException` → `409 Conflict` ở `GlobalHandleException` và bọc `save` + `flush` trong `TransactionTemplate`.
+- [x] **LEARN-04** `[HIGH]` **Race condition `refreshEnrollments` giữa user bấm thủ công và `DailyEnrollmentSyncJob`**: Khóa bi quan `findByUserIdForUpdate` trong pha DB và đánh dấu `skillSynced` atomic (`markSkillSyncedIfPending`) sau khi đồng bộ LMS xong ngoài transaction.
+- [x] **LEARN-05** `[HIGH]` **Unbounded `findAll()` + phân trang in-memory ở `StaffUpskillingServiceImpl`**: Đẩy phân trang DB qua `CandidateProfileRepository.findFilteredPage` và dùng `count()` + projection `findUserIdAndStatusSummary()` cho summary.
+- [x] **LEARN-06** `[HIGH]` **Dữ liệu `gap_results` cũ không xóa khi đổi target / phân tích JD**: Xóa `gap_results` cũ khi đổi target (`CandidateTargetServiceImpl` + `deleteByUserIdAndTargetIdNot`), không lưu `gap_results` khi preview JD ad-hoc, lọc theo `targetId` hiện tại ở `StaffUpskillingServiceImpl` và dùng `COUNT(DISTINCT g.userId)` ở `GapResultRepository.findTopMissingSkills()`.
+- [x] **LEARN-07** `[HIGH]` **Tính sai Readiness và thiếu `ENROLLED` ở `StaffUpskillingServiceImpl`**: Trả `NOT_STARTED` / `readiness = 0.0` cho người chưa chọn mục tiêu & chưa có ghi danh; tính cả `ENROLLED` vào `inProgressCount`.
 
 ### Medium
-- [ ] **LEARN-08** `[MEDIUM]` `MentorLearningPathController.java:42-48`, `JobServiceClient.java:103-138`: Mentor thực tập IOC bị 403 khi xem lộ trình học vì chỉ kiểm tra danh sách Private JD từ `job-service` mà bỏ qua phân công IOC ở `profile-service`.
-- [ ] **LEARN-09** `[MEDIUM]` `CourseSuggestionServiceImpl.java:354-366`: Không bao giờ đồng bộ trạng thái `FAILED` hay `ENROLLED -> IN_PROGRESS` từ LMS.
-- [ ] **LEARN-10** `[MEDIUM]` NPE tiềm ẩn ở `StaffUpskillingServiceImpl.java:233` (sort `fullName` null) và `CourseSuggestionServiceImpl.java:319` (`toMap` key null).
-- [ ] **LEARN-11** `[MEDIUM]` N+1 lazy-loading `entity.getSkills()` ở `TargetPositionServiceImpl.getAllPositions` (`:24-28`).
-- [ ] **LEARN-12** `[MEDIUM]` `UserContextHelper.java:42, 85, 121` chỉ đọc claim `"role"` số ít, bỏ qua mảng `"roles"`.
+- [x] **LEARN-08** `[MEDIUM]` `MentorLearningPathController` kiểm tra thêm phân công IOC từ `profile-service` (`ProfileServiceClient.isMentorAssignedToCandidate`).
+- [x] **LEARN-09** `[MEDIUM]` `CourseSuggestionServiceImpl.refreshEnrollments` đồng bộ đủ trạng thái `FAILED` và `ENROLLED -> IN_PROGRESS`.
+- [x] **LEARN-10** `[MEDIUM]` Khắc phục NPE khi `fullName` null ở `StaffUpskillingServiceImpl` và khi `courseId`/`lmsCourseId` null ở `CourseSuggestionServiceImpl`.
+- [x] **LEARN-11** `[MEDIUM]` `TargetPositionRepository.findAll()` đã gắn `@EntityGraph(attributePaths = {"skills"})` tránh N+1.
+- [x] **LEARN-12** `[MEDIUM]` `UserContextHelper` hỗ trợ đọc mảng claim `"roles"` và từ chối token `refresh`/`grafana-sso`.
 
 ---
 
@@ -257,10 +257,10 @@
 - [x] **JOB-08** `[HIGH]` **Hàng loạt HTTP đồng bộ & notification trước commit bên trong `@Transactional`**: `JobService.java`, `InternalProposalService.java`, `InvitationService.java`, `ComplaintExecutionService.java`, `CompanyService.java`, `MatchService.java`. Chuyển notification sang `afterCommit` async và tách HTTP read/write khỏi DB transaction.
 
 ### Medium
-- [ ] **JOB-09** `[MEDIUM]` Thiếu `@Version` / khóa hàng cho chuyển trạng thái `Job`, `InternalProposal`, `ComplaintExecution` (`JobService.java:1228-1370`, `ComplaintExecutionService.java:201-268`, `InternalProposalService.java:466-828`).
+- [x] **JOB-09** `[MEDIUM]` Thiếu `@Version` / khóa hàng cho chuyển trạng thái `Job`, `InternalProposal`, `ComplaintExecution` (`Job.java`, `InternalInternshipProposal.java`, `ComplaintExecutionLog.java`, `V27__add_optimistic_lock_version_columns.sql`, `GlobalExceptionHandler.java`).
 - [x] **JOB-10** `[MEDIUM]` Lỗ hổng nghiệp vụ: `approveJob` không kiểm tra `Company != LOCKED`; `applyMentorAssignment` (`:1933-1945`) fail-open khi mentor không tồn tại; `InvitationService.invite` (`:67-86`) không chặn `PRIVATE` JD / JD quá hạn; `closeJob` (`:871-880`) không kiểm tra `verifyHrCanManageProposedJob`.
 - [x] **JOB-11** `[MEDIUM]` Thiếu `flush()` giữa `jobSkillRepository.deleteByJobId(...)` và `saveJobSkills(...)` (`JobService.java:456-457, 554-555`).
-- [ ] **JOB-12** `[MEDIUM]` OOM & N+1: `JobViewRepositoryImpl.findViewTimestamps` tải toàn bộ `viewed_at` vào RAM thay vì `GROUP BY`; `CandidateSearchService.java:294` không chunk `IN (:userIds)`; N+1 ở `getHrJobs`, `listStaffJobs`, `mapProposalList`, `getCandidateJds`, `JobSummaryService`, `SavedJobService`, `InvitationService`.
+- [x] **JOB-12** `[MEDIUM]` OOM & N+1: `JobViewRepositoryImpl.aggregateHourlyJobViews` thay `findViewTimestamps` dùng `GROUP BY` tránh tải toàn bộ `viewed_at` vào RAM; `CandidateSearchService` chunk `IN (:userIds)` theo lô 500; sửa N+1 ở `getHrJobs`, `listStaffJobs`, `mapProposalList`, `getCandidateJds`, `JobSummaryService`, `SavedJobService`, `InvitationService`.
 
 ### Low
 - [x] **JOB-13** `[LOW]` Rò rỉ `ThreadLocal` `MatchService.LAST_COMPUTE_SOURCE` ở `MatchController.matchCandidate` & `matchCandidateInternal` (`:72, 113`).
@@ -300,15 +300,15 @@
 ## 10. `audit-service` (5 mục: 0 Critical · 2 High · 2 Medium · 1 Low)
 
 ### High
-- [ ] **AUD-01** `[HIGH]` **Hỏng idempotency `eventId` & lỗi PostgreSQL `current transaction is aborted` trong `AuditLogService.recordEvent()`**: `AuditLogService.java:68-135`. `save()` hoãn `INSERT` tới lúc commit (vượt ra ngoài `try/catch`), và nếu có `flush()` thì `findByEventId` trong cùng transaction đã abort vẫn lỗi. Dùng `INSERT ... ON CONFLICT (event_id) DO NOTHING` hoặc bắt exception ở lớp ngoài transaction.
-- [ ] **AUD-02** `[HIGH]` **N+1 HTTP đồng bộ trên `ForkJoinPool.commonPool()` (tối đa 5.000 call khi export) + xóa sạch cache không nguyên tử**: `AuditLogService.java:203-219, 315-349`, `AuthUserClient.java:23-86`. Bổ sung batch lookup user ở `auth-service`, dùng bounded executor riêng, negative-cache 404 và giới hạn kích thước cache bằng eviction hợp lý.
+- [x] **AUD-01** `[HIGH]` **Hỏng idempotency `eventId` & lỗi PostgreSQL `current transaction is aborted` trong `AuditLogService.recordEvent()`**: `AuditLogService.java`. Tách giao dịch lưu + `flush()` qua `TransactionTemplate` và bắt `DataIntegrityViolationException` ở ngoài transaction để truy vấn lại `findByEventId`.
+- [x] **AUD-02** `[HIGH]` **N+1 HTTP đồng bộ trên `ForkJoinPool.commonPool()` (tối đa 5.000 call khi export) + xóa sạch cache không nguyên tử**: `AuditLogService.java`, `AuthUserClient.java`, `InternalUserLookupController.java`. Bổ sung `POST /api/v1/auth/internal/users/batch` ở `auth-service`, dùng `actorLookupExecutor` riêng có giới hạn, negative-cache 404 và bounded LRU eviction.
 
 ### Medium
-- [ ] **AUD-03** `[MEDIUM]` **CSV Formula Injection trong `AuditLogService.exportCsvBytes()` / `csvCell()`**: `AuditLogService.java:221-255`. Neutralize các giá trị bắt đầu bằng `=`, `+`, `-`, `@`, `\t`, `\r` (thêm tiền tố `'`).
-- [ ] **AUD-04** `[MEDIUM]` **Thiếu index `audit_logs(created_at DESC)` & `cb.upper(...)` vô hiệu hóa index**: `V1__init_audit.sql`, `AuditLogService.java:271-298`. Thêm migration index `created_at DESC` và bỏ `cb.upper` với các cột đã chuẩn hóa chữ hoa.
+- [x] **AUD-03** `[MEDIUM]` **CSV Formula Injection trong `AuditLogService.exportCsvBytes()` / `csvCell()`**: `AuditLogService.java`. Neutralize các giá trị bắt đầu bằng `=`, `+`, `-`, `@`, `\t`, `\r` (thêm tiền tố `'`).
+- [x] **AUD-04** `[MEDIUM]` **Thiếu index `audit_logs(created_at DESC)` & `cb.upper(...)` vô hiệu hóa index**: `V3__add_audit_logs_created_at_index.sql`, `AuditLogService.java`. Thêm migration index `created_at DESC` và bỏ `cb.upper` với cột `actorType`.
 
 ### Low
-- [ ] **AUD-05** `[LOW]` `JwtTokenProvider.validateToken()` (`:41-52`) chưa từ chối `tokenUse == "refresh"`.
+- [x] **AUD-05** `[LOW]` `JwtTokenProvider.validateToken()` từ chối `tokenUse == "refresh"` và `type == "grafana-sso"`.
 
 ---
 

@@ -10,16 +10,18 @@ import com.example.evidenceservice.entity.ViolationReport;
 import com.example.evidenceservice.repository.EvidenceReportRepository;
 import com.example.evidenceservice.repository.ViolationReportRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -34,6 +36,18 @@ public class EvidenceReportService {
     private final AssessmentServiceClient assessmentServiceClient;
     private final NotificationClient notificationClient;
     private final AuthServiceClient authServiceClient;
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
+
+    private <T> T executeInTx(Supplier<T> action) {
+        return transactionTemplate != null
+                ? transactionTemplate.execute(status -> action.get())
+                : action.get();
+    }
 
     public EvidenceReport createEvidenceReport(CreateEvidenceReportRequest req, UUID reporterId) {
         if (reporterId == null) {
@@ -63,33 +77,33 @@ public class EvidenceReportService {
             UUID reporterId,
             UUID targetUserId,
             String normalizedTargetType) {
-        if (evidenceReportRepo.existsByEvidenceIdAndUserIdAndStatusIn(
-                req.evidenceId(), targetUserId, List.of("OPEN", "FORWARDED_TO_MENTOR"))) {
-            throw new IllegalStateException("Bạn đã gửi báo sai đang chờ xử lý cho mục này");
-        }
         String cleanTargetLabel = req.targetLabel() != null && !req.targetLabel().isBlank()
                 ? req.targetLabel().trim()
                 : null;
-        EvidenceReport report = EvidenceReport.builder()
-                .evidenceId(req.evidenceId())
-                .userId(targetUserId)
-                .reporterId(reporterId)
-                .targetType(normalizedTargetType)
-                .targetLabel(cleanTargetLabel)
-                .reason(req.reason().trim())
-                .status("OPEN")
-                .build();
-        EvidenceReport saved = evidenceReportRepo.saveAndFlush(report);
+        EvidenceReport saved = executeInTx(() -> {
+            if (evidenceReportRepo.existsByEvidenceIdAndUserIdAndStatusIn(
+                    req.evidenceId(), targetUserId, List.of("OPEN", "FORWARDED_TO_MENTOR"))) {
+                throw new IllegalStateException("Bạn đã gửi báo sai đang chờ xử lý cho mục này");
+            }
+            EvidenceReport report = EvidenceReport.builder()
+                    .evidenceId(req.evidenceId())
+                    .userId(targetUserId)
+                    .reporterId(reporterId)
+                    .targetType(normalizedTargetType)
+                    .targetLabel(cleanTargetLabel)
+                    .reason(req.reason().trim())
+                    .status("OPEN")
+                    .build();
+            return evidenceReportRepo.saveAndFlush(report);
+        });
 
         String labelSuffix = cleanTargetLabel != null ? " (" + cleanTargetLabel + ")" : "";
-        UUID savedId = saved.getId();
-        String savedReason = saved.getReason();
-        runAfterCommit(() -> notifyAdmins(
+        notifyAdmins(
                 "Có báo sai bằng chứng mới",
-                "Ứng viên vừa gửi báo sai bằng chứng" + labelSuffix + ": " + savedReason,
+                "Ứng viên vừa gửi báo sai bằng chứng" + labelSuffix + ": " + saved.getReason(),
                 "/admin/overrides",
-                Map.of("kind", "EVIDENCE_REPORT_CREATED", "reportId", savedId.toString())
-        ));
+                Map.of("kind", "EVIDENCE_REPORT_CREATED", "reportId", saved.getId().toString())
+        );
 
         return saved;
     }
@@ -127,20 +141,19 @@ public class EvidenceReportService {
         return PageData.from(result);
     }
 
-    @Transactional
     public EvidenceReport forwardEvidenceReportToMentor(UUID reportId, ForwardToMentorRequest request, UUID adminId) {
-        EvidenceReport report = evidenceReportRepo.findByIdForUpdate(reportId)
+        EvidenceReport precheck = evidenceReportRepo.findById(reportId)
                 .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo bằng chứng: " + reportId));
-        if (!"OPEN".equals(report.getStatus())) {
+        if (!"OPEN".equals(precheck.getStatus())) {
             throw new IllegalStateException("Chỉ có thể chuyển Mentor khi yêu cầu đang ở trạng thái OPEN");
         }
 
-        AuthServiceClient.UserSummary mentor = resolveMentor(request, report, adminId);
+        AuthServiceClient.UserSummary mentor = resolveMentor(request, precheck, adminId);
         if (mentor.role() != null && !"MENTOR".equalsIgnoreCase(mentor.role())) {
             throw new IllegalArgumentException("Tài khoản được chọn không phải là Mentor: " + mentor.email());
         }
         Optional<AssessmentServiceClient.EvidenceOwnershipInfo> ownershipOpt =
-                assessmentServiceClient.getEvidenceInfo(report.getEvidenceId());
+                assessmentServiceClient.getEvidenceInfo(precheck.getEvidenceId());
         if (ownershipOpt.isPresent()) {
             AssessmentServiceClient.EvidenceOwnershipInfo ownership = ownershipOpt.get();
             if (ownership.source() != null && !"MENTOR".equalsIgnoreCase(ownership.source())) {
@@ -154,13 +167,20 @@ public class EvidenceReportService {
         }
 
         String adminNote = request.adminNote().trim();
-        report.setStatus("FORWARDED_TO_MENTOR");
-        report.setAssignedMentorId(mentor.id());
-        report.setAssignedMentorEmail(mentor.email());
-        report.setForwardedBy(adminId);
-        report.setForwardedAt(OffsetDateTime.now());
-        report.setAdminNote(adminNote);
-        EvidenceReport saved = evidenceReportRepo.saveAndFlush(report);
+        EvidenceReport saved = executeInTx(() -> {
+            EvidenceReport report = evidenceReportRepo.findByIdForUpdate(reportId)
+                    .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo bằng chứng: " + reportId));
+            if (!"OPEN".equals(report.getStatus())) {
+                throw new IllegalStateException("Chỉ có thể chuyển Mentor khi yêu cầu đang ở trạng thái OPEN");
+            }
+            report.setStatus("FORWARDED_TO_MENTOR");
+            report.setAssignedMentorId(mentor.id());
+            report.setAssignedMentorEmail(mentor.email());
+            report.setForwardedBy(adminId);
+            report.setForwardedAt(OffsetDateTime.now());
+            report.setAdminNote(adminNote);
+            return evidenceReportRepo.saveAndFlush(report);
+        });
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("reason", adminNote);
@@ -175,36 +195,33 @@ public class EvidenceReportService {
         UUID mentorUserId = mentor.id();
         String labelSuffix = saved.getTargetLabel() != null ? " (" + saved.getTargetLabel() + ")" : "";
         UUID notifyUserId = saved.getReporterId() != null ? saved.getReporterId() : saved.getUserId();
-        runAfterCommit(() -> {
-            auditEventClient.emitAdminAction("EVIDENCE_REPORT_FORWARDED_TO_MENTOR", "SKILL_OVERRIDE", savedId, adminId, detail);
-            notificationClient.sendInAppNotification(
-                    mentorUserId,
-                    "Yêu cầu kiểm tra báo sai bằng chứng",
-                    "Admin đã chuyển một yêu cầu báo sai bằng chứng" + labelSuffix + " cho bạn kiểm tra. Ghi chú Admin: " + adminNote,
-                    "/mentor/reports",
-                    Map.of("kind", "EVIDENCE_REPORT_FORWARDED", "reportId", savedId.toString())
-            );
-            notificationClient.sendInAppNotification(
-                    notifyUserId,
-                    "Báo sai đang được Mentor kiểm tra",
-                    "Admin đã xác nhận và chuyển yêu cầu báo sai" + labelSuffix + " cho Mentor kiểm tra.",
-                    "/candidate/profile",
-                    Map.of("kind", "EVIDENCE_REPORT_FORWARDED", "reportId", savedId.toString())
-            );
-        });
+        auditEventClient.emitAdminAction("EVIDENCE_REPORT_FORWARDED_TO_MENTOR", "SKILL_OVERRIDE", savedId, adminId, detail);
+        notificationClient.sendInAppNotification(
+                mentorUserId,
+                "Yêu cầu kiểm tra báo sai bằng chứng",
+                "Admin đã chuyển một yêu cầu báo sai bằng chứng" + labelSuffix + " cho bạn kiểm tra. Ghi chú Admin: " + adminNote,
+                "/mentor/reports",
+                Map.of("kind", "EVIDENCE_REPORT_FORWARDED", "reportId", savedId.toString())
+        );
+        notificationClient.sendInAppNotification(
+                notifyUserId,
+                "Báo sai đang được Mentor kiểm tra",
+                "Admin đã xác nhận và chuyển yêu cầu báo sai" + labelSuffix + " cho Mentor kiểm tra.",
+                "/candidate/profile",
+                Map.of("kind", "EVIDENCE_REPORT_FORWARDED", "reportId", savedId.toString())
+        );
 
         return saved;
     }
 
-    @Transactional
     public EvidenceReport handleMentorEvidenceReport(UUID reportId, String nextStatus, ResolveReportRequest request, UUID mentorId) {
         String reason = request.reason();
-        EvidenceReport report = evidenceReportRepo.findByIdForUpdate(reportId)
+        EvidenceReport precheck = evidenceReportRepo.findById(reportId)
                 .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo bằng chứng: " + reportId));
-        if (!"FORWARDED_TO_MENTOR".equals(report.getStatus())) {
+        if (!"FORWARDED_TO_MENTOR".equals(precheck.getStatus())) {
             throw new IllegalStateException("Yêu cầu này chưa được chuyển cho Mentor hoặc đã xử lý trước đó");
         }
-        if (mentorId == null || !mentorId.equals(report.getAssignedMentorId())) {
+        if (mentorId == null || !mentorId.equals(precheck.getAssignedMentorId())) {
             throw new SecurityException("Bạn không phải Mentor được phân công xử lý yêu cầu này");
         }
 
@@ -214,7 +231,7 @@ public class EvidenceReportService {
                 || (request.updatedTitle() != null && !request.updatedTitle().isBlank())
                 || request.verified() != null)) {
             assessmentServiceClient.updateSkillEvidenceByMentor(
-                    report.getEvidenceId(),
+                    precheck.getEvidenceId(),
                     mentorId,
                     reason,
                     request.updatedScore(),
@@ -224,17 +241,28 @@ public class EvidenceReportService {
             syncedProfile = true;
         }
 
-        report.setStatus(nextStatus);
-        report.setResolutionNote(reason.trim());
-        report.setHandledBy(mentorId);
-        report.setResolvedAt(OffsetDateTime.now());
-        EvidenceReport saved = evidenceReportRepo.saveAndFlush(report);
+        String trimmedReason = reason.trim();
+        EvidenceReport saved = executeInTx(() -> {
+            EvidenceReport report = evidenceReportRepo.findByIdForUpdate(reportId)
+                    .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo bằng chứng: " + reportId));
+            if (!"FORWARDED_TO_MENTOR".equals(report.getStatus())) {
+                throw new IllegalStateException("Yêu cầu này chưa được chuyển cho Mentor hoặc đã xử lý trước đó");
+            }
+            if (!mentorId.equals(report.getAssignedMentorId())) {
+                throw new SecurityException("Bạn không phải Mentor được phân công xử lý yêu cầu này");
+            }
+            report.setStatus(nextStatus);
+            report.setResolutionNote(trimmedReason);
+            report.setHandledBy(mentorId);
+            report.setResolvedAt(OffsetDateTime.now());
+            return evidenceReportRepo.saveAndFlush(report);
+        });
 
         String auditAction = "RESOLVED".equals(nextStatus)
                 ? "EVIDENCE_REPORT_MENTOR_RESOLVED"
                 : "EVIDENCE_REPORT_MENTOR_REJECTED";
         Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("reason", reason.trim());
+        detail.put("reason", trimmedReason);
         detail.put("before", Map.of("status", "FORWARDED_TO_MENTOR"));
         detail.put("after", Map.of("status", nextStatus));
         detail.put("metadata", Map.of(
@@ -247,51 +275,46 @@ public class EvidenceReportService {
         String labelSuffix = saved.getTargetLabel() != null ? " (" + saved.getTargetLabel() + ")" : "";
         UUID notifyUserId = saved.getReporterId() != null ? saved.getReporterId() : saved.getUserId();
         UUID forwardedBy = saved.getForwardedBy();
-        String trimmedReason = reason.trim();
-        runAfterCommit(() -> {
-            auditEventClient.emitAdminAction(auditAction, "SKILL_OVERRIDE", savedId, mentorId, detail);
+        auditEventClient.emitAdminAction(auditAction, "SKILL_OVERRIDE", savedId, mentorId, detail);
+        notificationClient.sendInAppNotification(
+                notifyUserId,
+                approved ? "Báo sai dữ liệu đã được Mentor xử lý" : "Báo sai dữ liệu bị Mentor từ chối",
+                (approved ? "Mentor đã xác nhận và xử lý báo sai" : "Mentor đã kiểm tra và từ chối yêu cầu báo sai")
+                        + labelSuffix + ". Phản hồi: " + trimmedReason,
+                "/candidate/profile",
+                Map.of("kind", "EVIDENCE_REPORT_RESOLVED", "reportId", savedId.toString(), "status", nextStatus)
+        );
+        if (forwardedBy != null && !forwardedBy.equals(mentorId)) {
             notificationClient.sendInAppNotification(
-                    notifyUserId,
-                    approved ? "Báo sai dữ liệu đã được Mentor xử lý" : "Báo sai dữ liệu bị Mentor từ chối",
-                    (approved ? "Mentor đã xác nhận và xử lý báo sai" : "Mentor đã kiểm tra và từ chối yêu cầu báo sai")
-                            + labelSuffix + ". Phản hồi: " + trimmedReason,
-                    "/candidate/profile",
-                    Map.of("kind", "EVIDENCE_REPORT_RESOLVED", "reportId", savedId.toString(), "status", nextStatus)
+                    forwardedBy,
+                    "Mentor đã hoàn tất xử lý báo sai",
+                    "Mentor đã " + (approved ? "phê duyệt" : "từ chối") + " yêu cầu báo sai"
+                            + labelSuffix + ". Ghi chú: " + trimmedReason,
+                    "/admin/overrides",
+                    Map.of("kind", "EVIDENCE_REPORT_MENTOR_COMPLETED", "reportId", savedId.toString(), "status", nextStatus)
             );
-            if (forwardedBy != null && !forwardedBy.equals(mentorId)) {
-                notificationClient.sendInAppNotification(
-                        forwardedBy,
-                        "Mentor đã hoàn tất xử lý báo sai",
-                        "Mentor đã " + (approved ? "phê duyệt" : "từ chối") + " yêu cầu báo sai"
-                                + labelSuffix + ". Ghi chú: " + trimmedReason,
-                        "/admin/overrides",
-                        Map.of("kind", "EVIDENCE_REPORT_MENTOR_COMPLETED", "reportId", savedId.toString(), "status", nextStatus)
-                );
-            }
-        });
+        }
 
         return saved;
     }
 
-    @Transactional
     public EvidenceReport handleEvidenceReport(UUID reportId, String nextStatus, ResolveReportRequest request, UUID adminId) {
         String reason = request.reason();
-        EvidenceReport report = evidenceReportRepo.findByIdForUpdate(reportId)
+        EvidenceReport precheck = evidenceReportRepo.findById(reportId)
                 .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo bằng chứng: " + reportId));
-        if (!"OPEN".equals(report.getStatus()) && !"FORWARDED_TO_MENTOR".equals(report.getStatus())) {
+        if (!"OPEN".equals(precheck.getStatus()) && !"FORWARDED_TO_MENTOR".equals(precheck.getStatus())) {
             throw new IllegalStateException("Yêu cầu này đã được xử lý trước đó");
         }
-        String previousStatus = report.getStatus();
 
         boolean syncedProfile = false;
         if ("RESOLVED".equals(nextStatus)) {
-            String targetType = normalizeTargetType(report.getTargetType());
+            String targetType = normalizeTargetType(precheck.getTargetType());
             if ("SKILL_EVIDENCE".equals(targetType)
                     && (request.updatedScore() != null
                     || (request.updatedTitle() != null && !request.updatedTitle().isBlank())
                     || request.verified() != null)) {
                 assessmentServiceClient.updateSkillEvidence(
-                        report.getEvidenceId(),
+                        precheck.getEvidenceId(),
                         adminId,
                         reason,
                         request.updatedScore(),
@@ -302,15 +325,27 @@ public class EvidenceReportService {
             }
         }
 
-        report.setStatus(nextStatus);
-        report.setResolutionNote(reason.trim());
-        report.setHandledBy(adminId);
-        report.setResolvedAt(OffsetDateTime.now());
-        EvidenceReport saved = evidenceReportRepo.saveAndFlush(report);
+        String trimmedReason = reason.trim();
+        record SavedAdminResult(EvidenceReport report, String previousStatus) {}
+        SavedAdminResult txResult = executeInTx(() -> {
+            EvidenceReport report = evidenceReportRepo.findByIdForUpdate(reportId)
+                    .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo bằng chứng: " + reportId));
+            if (!"OPEN".equals(report.getStatus()) && !"FORWARDED_TO_MENTOR".equals(report.getStatus())) {
+                throw new IllegalStateException("Yêu cầu này đã được xử lý trước đó");
+            }
+            String previousStatus = report.getStatus();
+            report.setStatus(nextStatus);
+            report.setResolutionNote(trimmedReason);
+            report.setHandledBy(adminId);
+            report.setResolvedAt(OffsetDateTime.now());
+            return new SavedAdminResult(evidenceReportRepo.saveAndFlush(report), previousStatus);
+        });
+        EvidenceReport saved = txResult.report();
+        String previousStatus = txResult.previousStatus();
 
         String auditAction = "RESOLVED".equals(nextStatus) ? "SCORE_OVERRIDE_APPROVED" : "SCORE_OVERRIDE_REJECTED";
         Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("reason", reason.trim());
+        detail.put("reason", trimmedReason);
         detail.put("before", Map.of("status", previousStatus));
         detail.put("after", Map.of("status", nextStatus));
         detail.put("metadata", Map.of(
@@ -324,61 +359,56 @@ public class EvidenceReportService {
         UUID assignedMentorId = saved.getAssignedMentorId();
         boolean approved = "RESOLVED".equals(nextStatus);
         String labelSuffix = saved.getTargetLabel() != null ? " (" + saved.getTargetLabel() + ")" : "";
-        String trimmedReason = reason.trim();
-        runAfterCommit(() -> {
-            auditEventClient.emitAdminAction(auditAction, "SKILL_OVERRIDE", savedId, adminId, detail);
+        auditEventClient.emitAdminAction(auditAction, "SKILL_OVERRIDE", savedId, adminId, detail);
+        notificationClient.sendInAppNotification(
+                notifyUserId,
+                approved ? "Báo sai dữ liệu đã được xử lý" : "Báo sai dữ liệu bị từ chối",
+                (approved ? "Admin đã chấp nhận xử lý báo sai" : "Admin đã từ chối yêu cầu báo sai")
+                        + labelSuffix + ". Phản hồi: " + trimmedReason,
+                "/candidate/profile",
+                Map.of("kind", "EVIDENCE_REPORT_RESOLVED", "reportId", savedId.toString(), "status", nextStatus)
+        );
+        if ("FORWARDED_TO_MENTOR".equals(previousStatus)
+                && assignedMentorId != null
+                && !assignedMentorId.equals(adminId)) {
             notificationClient.sendInAppNotification(
-                    notifyUserId,
-                    approved ? "Báo sai dữ liệu đã được xử lý" : "Báo sai dữ liệu bị từ chối",
-                    (approved ? "Admin đã chấp nhận xử lý báo sai" : "Admin đã từ chối yêu cầu báo sai")
-                            + labelSuffix + ". Phản hồi: " + trimmedReason,
-                    "/candidate/profile",
-                    Map.of("kind", "EVIDENCE_REPORT_RESOLVED", "reportId", savedId.toString(), "status", nextStatus)
+                    assignedMentorId,
+                    "Admin đã trực tiếp xử lý yêu cầu báo sai được giao",
+                    "Yêu cầu báo sai" + labelSuffix + " đã được Admin trực tiếp "
+                            + (approved ? "phê duyệt" : "từ chối") + ". Ghi chú: " + trimmedReason,
+                    "/mentor/reports",
+                    Map.of("kind", "EVIDENCE_REPORT_ADMIN_HANDLED", "reportId", savedId.toString(), "status", nextStatus)
             );
-            if ("FORWARDED_TO_MENTOR".equals(previousStatus)
-                    && assignedMentorId != null
-                    && !assignedMentorId.equals(adminId)) {
-                notificationClient.sendInAppNotification(
-                        assignedMentorId,
-                        "Admin đã trực tiếp xử lý yêu cầu báo sai được giao",
-                        "Yêu cầu báo sai" + labelSuffix + " đã được Admin trực tiếp "
-                                + (approved ? "phê duyệt" : "từ chối") + ". Ghi chú: " + trimmedReason,
-                        "/mentor/reports",
-                        Map.of("kind", "EVIDENCE_REPORT_ADMIN_HANDLED", "reportId", savedId.toString(), "status", nextStatus)
-                );
-            }
-        });
+        }
 
         return saved;
     }
 
-    @Transactional
     public ViolationReport createViolationReport(CreateViolationReportRequest req, UUID reporterId) {
         String targetType = req.targetType().trim().toUpperCase(Locale.ROOT);
-        if (reporterId != null && violationReportRepo.existsByTargetTypeAndTargetIdAndReporterIdAndStatus(
-                targetType, req.targetId(), reporterId, "OPEN")) {
-            throw new IllegalStateException("Bạn đã gửi báo cáo vi phạm đang chờ xử lý cho mục này");
-        }
-        ViolationReport report = ViolationReport.builder()
-                .targetType(targetType)
-                .targetId(req.targetId())
-                .targetLabel(req.targetLabel() != null ? req.targetLabel().trim() : null)
-                .reporterId(reporterId)
-                .category(req.category().trim())
-                .reason(req.reason().trim())
-                .status("OPEN")
-                .build();
-        ViolationReport saved = violationReportRepo.saveAndFlush(report);
+        ViolationReport saved = executeInTx(() -> {
+            if (reporterId != null && violationReportRepo.existsByTargetTypeAndTargetIdAndReporterIdAndStatus(
+                    targetType, req.targetId(), reporterId, "OPEN")) {
+                throw new IllegalStateException("Bạn đã gửi báo cáo vi phạm đang chờ xử lý cho mục này");
+            }
+            ViolationReport report = ViolationReport.builder()
+                    .targetType(targetType)
+                    .targetId(req.targetId())
+                    .targetLabel(req.targetLabel() != null ? req.targetLabel().trim() : null)
+                    .reporterId(reporterId)
+                    .category(req.category().trim())
+                    .reason(req.reason().trim())
+                    .status("OPEN")
+                    .build();
+            return violationReportRepo.saveAndFlush(report);
+        });
         String labelSuffix = saved.getTargetLabel() != null ? " (" + saved.getTargetLabel() + ")" : "";
-        UUID savedId = saved.getId();
-        String savedTargetType = saved.getTargetType();
-        String savedReason = saved.getReason();
-        runAfterCommit(() -> notifyAdmins(
+        notifyAdmins(
                 "Có báo cáo vi phạm mới",
-                "Người dùng vừa gửi báo cáo vi phạm " + savedTargetType + labelSuffix + ": " + savedReason,
+                "Người dùng vừa gửi báo cáo vi phạm " + saved.getTargetType() + labelSuffix + ": " + saved.getReason(),
                 "/admin/overrides",
-                Map.of("kind", "VIOLATION_REPORT_CREATED", "reportId", savedId.toString())
-        ));
+                Map.of("kind", "VIOLATION_REPORT_CREATED", "reportId", saved.getId().toString())
+        );
         return saved;
     }
 
@@ -400,26 +430,20 @@ public class EvidenceReportService {
         return PageData.from(result);
     }
 
-    @Transactional
     public ViolationReport handleViolationReport(UUID reportId, String nextStatus, String reason, boolean closeTarget, UUID adminId) {
-        ViolationReport report = violationReportRepo.findByIdForUpdate(reportId)
+        ViolationReport precheck = violationReportRepo.findById(reportId)
                 .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo vi phạm: " + reportId));
-        if (!"OPEN".equals(report.getStatus())) {
+        if (!"OPEN".equals(precheck.getStatus())) {
             throw new IllegalStateException("Báo cáo vi phạm này đã được xử lý trước đó");
         }
-        report.setStatus(nextStatus);
-        report.setResolutionNote(reason.trim());
-        report.setHandledBy(adminId);
-        report.setResolvedAt(OffsetDateTime.now());
-        ViolationReport saved = violationReportRepo.saveAndFlush(report);
-
+        String trimmedReason = reason.trim();
         boolean targetClosed = false;
         if ("RESOLVED".equals(nextStatus) && closeTarget) {
-            String targetType = saved.getTargetType() != null ? saved.getTargetType().trim().toUpperCase() : "";
+            String targetType = precheck.getTargetType() != null ? precheck.getTargetType().trim().toUpperCase() : "";
             targetClosed = switch (targetType) {
-                case "JOB_POSTING" -> jobServiceClient.closeViolatingJob(saved.getTargetId(), reason.trim());
-                case "COMPANY" -> jobServiceClient.lockViolatingCompany(saved.getTargetId(), reason.trim(), adminId);
-                case "USER" -> authServiceClient.lockViolatingUser(saved.getTargetId(), reason.trim(), adminId);
+                case "JOB_POSTING" -> jobServiceClient.closeViolatingJob(precheck.getTargetId(), trimmedReason);
+                case "COMPANY" -> jobServiceClient.lockViolatingCompany(precheck.getTargetId(), trimmedReason, adminId);
+                case "USER" -> authServiceClient.lockViolatingUser(precheck.getTargetId(), trimmedReason, adminId);
                 default -> false;
             };
             if (!targetClosed) {
@@ -427,9 +451,22 @@ public class EvidenceReportService {
             }
         }
 
+        ViolationReport saved = executeInTx(() -> {
+            ViolationReport report = violationReportRepo.findByIdForUpdate(reportId)
+                    .orElseThrow(() -> new NoSuchElementException("Không tìm thấy báo cáo vi phạm: " + reportId));
+            if (!"OPEN".equals(report.getStatus())) {
+                throw new IllegalStateException("Báo cáo vi phạm này đã được xử lý trước đó");
+            }
+            report.setStatus(nextStatus);
+            report.setResolutionNote(trimmedReason);
+            report.setHandledBy(adminId);
+            report.setResolvedAt(OffsetDateTime.now());
+            return violationReportRepo.saveAndFlush(report);
+        });
+
         String auditAction = "RESOLVED".equals(nextStatus) ? "VIOLATION_REPORT_RESOLVED" : "VIOLATION_REPORT_DISMISSED";
         Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("reason", reason.trim());
+        detail.put("reason", trimmedReason);
         detail.put("before", Map.of("status", "OPEN"));
         detail.put("after", Map.of("status", nextStatus));
         detail.put("metadata", Map.of(
@@ -442,35 +479,31 @@ public class EvidenceReportService {
         UUID targetId = saved.getTargetId();
         String savedTargetType = saved.getTargetType();
         String labelSuffix = saved.getTargetLabel() != null ? " (" + saved.getTargetLabel() + ")" : "";
-        String trimmedReason = reason.trim();
         boolean resolved = "RESOLVED".equals(nextStatus);
-        boolean closedTarget = targetClosed;
-        runAfterCommit(() -> {
-            auditEventClient.emitAdminAction(auditAction, "VIOLATION_REPORT", savedId, adminId, detail);
-            if (reporterId != null) {
-                String reporterActionUrl = resolveViolationReporterActionUrl(savedTargetType, targetId, reporterId);
-                notificationClient.sendInAppNotification(
-                        reporterId,
-                        resolved ? "Báo cáo vi phạm đã được xử lý" : "Báo cáo vi phạm đã đóng",
-                        (resolved ? "Admin đã xử lý báo cáo vi phạm của bạn" : "Admin đã xem xét và bỏ qua báo cáo vi phạm")
-                                + labelSuffix + ". Ghi chú: " + trimmedReason,
-                        reporterActionUrl,
-                        Map.of("kind", "VIOLATION_REPORT_HANDLED", "reportId", savedId.toString(), "status", nextStatus)
-                );
-            }
-            if (resolved && closeTarget && closedTarget
-                    && "USER".equalsIgnoreCase(savedTargetType)
-                    && targetId != null
-                    && !targetId.equals(reporterId)) {
-                notificationClient.sendInAppNotification(
-                        targetId,
-                        "Tài khoản của bạn đã bị khóa do vi phạm",
-                        "Quản trị viên đã xử lý báo cáo vi phạm và khóa tài khoản của bạn. Lý do: " + trimmedReason,
-                        null,
-                        Map.of("kind", "VIOLATION_TARGET_LOCKED", "reportId", savedId.toString())
-                );
-            }
-        });
+        auditEventClient.emitAdminAction(auditAction, "VIOLATION_REPORT", savedId, adminId, detail);
+        if (reporterId != null) {
+            String reporterActionUrl = resolveViolationReporterActionUrl(savedTargetType, targetId, reporterId);
+            notificationClient.sendInAppNotification(
+                    reporterId,
+                    resolved ? "Báo cáo vi phạm đã được xử lý" : "Báo cáo vi phạm đã đóng",
+                    (resolved ? "Admin đã xử lý báo cáo vi phạm của bạn" : "Admin đã xem xét và bỏ qua báo cáo vi phạm")
+                            + labelSuffix + ". Ghi chú: " + trimmedReason,
+                    reporterActionUrl,
+                    Map.of("kind", "VIOLATION_REPORT_HANDLED", "reportId", savedId.toString(), "status", nextStatus)
+            );
+        }
+        if (resolved && closeTarget && targetClosed
+                && "USER".equalsIgnoreCase(savedTargetType)
+                && targetId != null
+                && !targetId.equals(reporterId)) {
+            notificationClient.sendInAppNotification(
+                    targetId,
+                    "Tài khoản của bạn đã bị khóa do vi phạm",
+                    "Quản trị viên đã xử lý báo cáo vi phạm và khóa tài khoản của bạn. Lý do: " + trimmedReason,
+                    null,
+                    Map.of("kind", "VIOLATION_TARGET_LOCKED", "reportId", savedId.toString())
+            );
+        }
 
         return saved;
     }
@@ -492,19 +525,6 @@ public class EvidenceReportService {
             case "MENTOR" -> "/mentor/reports";
             default -> "/candidate/jobs/" + targetId;
         };
-    }
-
-    private void runAfterCommit(Runnable action) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    action.run();
-                }
-            });
-        } else {
-            action.run();
-        }
     }
 
     private AuthServiceClient.UserSummary resolveMentor(

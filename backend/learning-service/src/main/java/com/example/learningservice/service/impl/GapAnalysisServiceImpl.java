@@ -25,9 +25,10 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -49,11 +51,22 @@ public class GapAnalysisServiceImpl implements GapAnalysisService {
     private final GapResultRepository gapResultRepository;
     private final ProfileServiceClient profileServiceClient;
     private final JobServiceClient jobServiceClient;
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
+
+    private void executeInTx(Runnable action) {
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> action.run());
+        } else {
+            action.run();
+        }
+    }
 
     @Override
-    @Transactional(
-            propagation = Propagation.REQUIRES_NEW,
-            noRollbackFor = {BusinessException.class, ResourceNotFoundException.class})
     public GapAnalysisResponse analyzeGap(UUID userId, String jobIdOverride, String authHeader) {
         log.info("Bắt đầu phân tích khoảng thiếu hụt năng lực cho userId: {}, jobIdOverride: {}", userId, jobIdOverride);
 
@@ -140,9 +153,15 @@ public class GapAnalysisServiceImpl implements GapAnalysisService {
             readiness = Math.round(((double) passedSkillsCount / totalRequiredSkills) * 1000.0) / 10.0;
         }
 
-        gapResultRepository.deleteByUserIdAndTargetId(userId, targetContext.getTargetId());
-        if (!gapResultEntities.isEmpty()) {
-            gapResultRepository.saveAll(gapResultEntities);
+        boolean isAdHocOverride = jobIdOverride != null && !jobIdOverride.trim().isEmpty();
+        if (!isAdHocOverride) {
+            executeInTx(() -> {
+                gapResultRepository.deleteByUserIdAndTargetId(userId, targetContext.getTargetId());
+                gapResultRepository.deleteByUserIdAndTargetIdNot(userId, targetContext.getTargetId());
+                if (!gapResultEntities.isEmpty()) {
+                    gapResultRepository.saveAll(gapResultEntities);
+                }
+            });
         }
 
         return GapAnalysisResponse.builder()

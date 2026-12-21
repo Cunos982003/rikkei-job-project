@@ -1125,13 +1125,16 @@ public class InternalProposalService {
                 ? enrolledCandidateRepository.findByJobIdInOrderByEnrolledAtAsc(linkedJobIds).stream()
                         .collect(Collectors.groupingBy(JobEnrolledCandidate::getJobId))
                 : Map.of();
+        Map<UUID, List<InternalInternshipProposalMessage>> messagesByProposal = messageRepository
+                .findByProposalIdInOrderByCreatedAtAsc(proposalIds).stream()
+                .collect(Collectors.groupingBy(InternalInternshipProposalMessage::getProposalId));
 
         return list.stream()
                 .map(p -> toResponse(
                         p,
                         companyNames.getOrDefault(p.getCompanyId(), "Doanh nghiệp"),
                         candidatesByProposal.getOrDefault(p.getId(), List.of()),
-                        messageRepository.findByProposalIdOrderByCreatedAtAsc(p.getId()),
+                        messagesByProposal.getOrDefault(p.getId(), List.of()),
                         p.getCreatedJobId() != null ? jobsById.get(p.getCreatedJobId()) : null,
                         p.getCreatedJobId() != null ? liveEnrolledByJob.getOrDefault(p.getCreatedJobId(), List.of()) : List.of()
                 ))

@@ -38,12 +38,12 @@
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
 | `POST` | `/api/v1/hr/intern-complaints` | JWT: HR (hoặc STAFF/ADMIN) | JSON body | Tạo mới khiếu nại |
-| `GET` | `/api/v1/hr/intern-complaints` | JWT: HR (hoặc STAFF/ADMIN) | query: `status`, `jobId` | Lấy danh sách HR khiếu nại |
-| `GET` | `/api/v1/staff/intern-complaints` | JWT: STAFF, ADMIN | query: `status`, `companyId`, `jobId` | Lấy danh sách Cán bộ khiếu nại |
+| `GET` | `/api/v1/hr/intern-complaints` | JWT: HR (hoặc STAFF/ADMIN) | query: `status`, `jobId`, `page`, `size` | Lấy danh sách HR khiếu nại (phân trang `PageData`) |
+| `GET` | `/api/v1/staff/intern-complaints` | JWT: STAFF, ADMIN | query: `status`, `companyId`, `jobId`, `page`, `size` | Lấy danh sách Cán bộ khiếu nại (phân trang `PageData`) |
 | `POST` | `/api/v1/staff/intern-complaints/{id}/review` | JWT: STAFF, ADMIN | JSON body | Tạo mới / gửi Cán bộ duyệt step1 |
 | `POST` | `/api/v1/staff/intern-complaints/{id}/resolution-decision` | JWT: STAFF, ADMIN | JSON body | Tạo mới / gửi Cán bộ resolution decision |
 | `POST` | `/api/v1/staff/intern-complaints/{id}/retry-execution` | JWT: STAFF, ADMIN | — | Tạo mới / gửi retry execution |
-| `GET` | `/api/v1/mentor/intern-complaints` | JWT: MENTOR (hoặc STAFF/ADMIN) | query: `status` | Lấy danh sách Mentor khiếu nại |
+| `GET` | `/api/v1/mentor/intern-complaints` | JWT: MENTOR (hoặc STAFF/ADMIN) | query: `status`, `page`, `size` | Lấy danh sách Mentor khiếu nại (phân trang `PageData`) |
 | `POST` | `/api/v1/mentor/intern-complaints/{id}/propose-resolution` | JWT: MENTOR (hoặc STAFF/ADMIN) | JSON body | Tạo mới / gửi Mentor propose resolution |
 | `POST` | `/api/v1/intern-complaints/{id}/cancel` | JWT Bearer | JSON body | Hủy khiếu nại |
 | `GET` | `/api/v1/intern-complaints/{id}` | JWT Bearer | — | Lấy chi tiết |

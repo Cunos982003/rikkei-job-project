@@ -359,6 +359,7 @@ TableGroup evidence_db [color: #D97706] {
 
 Table evidence_db.evidence_reports {
   id uuid [pk]
+  version bigint [not null]
   evidence_id uuid [not null]
   user_id uuid [not null]
   reporter_id uuid
@@ -379,6 +380,7 @@ Table evidence_db.evidence_reports {
 
 Table evidence_db.violation_reports {
   id uuid [pk]
+  version bigint [not null]
   target_type varchar(30) [not null]
   target_id uuid [not null]
   target_label varchar(255)
@@ -652,6 +654,7 @@ Table assessment_db.evaluation_criteria {
 
 Table assessment_db.evaluations {
   id uuid [pk]
+  version bigint [not null]
   template_id uuid [not null]
   user_id uuid [not null]
   mentor_id uuid [not null]
@@ -853,6 +856,7 @@ Table job_db.internal_internship_proposals {
   target_hr_email varchar(200)
   target_hr_name varchar(200)
   hr_modified boolean [not null]
+  version bigint [not null]
 }
 
 Table job_db.internal_internship_proposal_candidates {
@@ -885,6 +889,7 @@ Table job_db.complaint_execution_logs {
   sync_warnings text
   executed_by uuid
   executed_at timestamptz [not null]
+  version bigint [not null]
 }
 
 Table job_db.intern_disciplinary_restrictions {
@@ -925,6 +930,7 @@ Table job_db.jobs {
   updated_at timestamptz [not null]
   reviewed_by varchar(100)
   reviewed_at timestamptz
+  version bigint [not null]
 }
 
 Table job_db.job_skills {

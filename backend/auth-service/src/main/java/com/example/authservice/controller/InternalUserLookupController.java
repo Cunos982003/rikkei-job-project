@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -206,6 +207,31 @@ public class InternalUserLookupController {
                 user.getFullName(),
                 user.getRole() != null ? user.getRole().name() : null,
                 user.getLmsUserId())));
+    }
+
+    @Operation(summary = "Lấy danh sách người dùng theo danh sách ID")
+    @PostMapping("/users/batch")
+    public ResponseEntity<ApiResponse<List<InternalUserSummary>>> getUsersBatch(@RequestBody(required = false) List<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.ok("OK", List.of()));
+        }
+        List<UUID> distinctIds = userIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .limit(200)
+                .toList();
+        if (distinctIds.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.ok("OK", List.of()));
+        }
+        List<InternalUserSummary> users = userRepository.findAllById(distinctIds).stream()
+                .map(u -> new InternalUserSummary(
+                        u.getId(),
+                        u.getEmail(),
+                        u.getFullName(),
+                        u.getRole() != null ? u.getRole().name() : null,
+                        u.getLmsUserId()))
+                .toList();
+        return ResponseEntity.ok(ApiResponse.ok("OK", users));
     }
 
     @Operation(summary = "Lấy người dùng theo email")

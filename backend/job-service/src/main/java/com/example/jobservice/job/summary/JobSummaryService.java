@@ -8,7 +8,10 @@ import com.example.jobservice.security.UserPrincipal;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @Service
 public class JobSummaryService {
@@ -28,12 +31,37 @@ public class JobSummaryService {
 
     public List<JobSummaryResponse> summaries(UserPrincipal principal) {
         ownershipGuard.ensureHrCompany(principal);
-        List<JobSummaryResponse> result = new ArrayList<>();
-        for (Job job : jobs.findAllByCompanyId(principal.getCompanyId(), org.springframework.data.domain.Pageable.unpaged()).getContent()) {
-            result.add(new JobSummaryResponse(job.getId(), job.getTitle(), job.getStatus().name(),
-                    shortlists.countByJobId(job.getId()), invitations.countByJobId(job.getId())));
+        List<Job> companyJobs = jobs.findAllByCompanyId(
+                principal.getCompanyId(), org.springframework.data.domain.Pageable.unpaged()).getContent();
+        if (companyJobs.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> jobIds = companyJobs.stream().map(Job::getId).toList();
+        Map<UUID, Long> shortlistCounts = toCountMap(shortlists.countByJobIdIn(jobIds));
+        Map<UUID, Long> invitationCounts = toCountMap(invitations.countByJobIdIn(jobIds));
+
+        List<JobSummaryResponse> result = new ArrayList<>(companyJobs.size());
+        for (Job job : companyJobs) {
+            result.add(new JobSummaryResponse(
+                    job.getId(),
+                    job.getTitle(),
+                    job.getStatus().name(),
+                    shortlistCounts.getOrDefault(job.getId(), 0L),
+                    invitationCounts.getOrDefault(job.getId(), 0L)));
         }
         return result;
     }
-}
 
+    private static Map<UUID, Long> toCountMap(List<Object[]> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, Long> counts = new HashMap<>(rows.size());
+        for (Object[] row : rows) {
+            if (row != null && row.length >= 2 && row[0] instanceof UUID id && row[1] instanceof Number count) {
+                counts.put(id, count.longValue());
+            }
+        }
+        return counts;
+    }
+}

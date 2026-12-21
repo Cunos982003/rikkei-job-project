@@ -110,11 +110,23 @@ public class InternalJobViewsController {
                 .toList();
 
         Map<LocalDate, Long> dailyCounts = new TreeMap<>();
-        for (OffsetDateTime viewedAt : jobViewRepository.findViewTimestamps(fromTs, toTs, effectiveCompanyId, jobId)) {
-            if (viewedAt != null) {
-                LocalDate day = viewedAt.atZoneSameInstant(REPORT_ZONE).toLocalDate();
-                dailyCounts.merge(day, 1L, Long::sum);
+        java.time.ZoneId dbZone = java.time.ZoneId.systemDefault();
+        for (Object[] row : jobViewRepository.aggregateHourlyJobViews(fromTs, toTs, effectiveCompanyId, jobId)) {
+            if (row == null || row.length < 5 || row[0] == null || row[1] == null || row[2] == null || row[3] == null) {
+                continue;
             }
+            int year = ((Number) row[0]).intValue();
+            int month = ((Number) row[1]).intValue();
+            int dayOfMonth = ((Number) row[2]).intValue();
+            int hour = ((Number) row[3]).intValue();
+            long count = row[4] instanceof Number n ? n.longValue() : 0L;
+            if (count <= 0L) {
+                continue;
+            }
+            LocalDate day = java.time.ZonedDateTime.of(year, month, dayOfMonth, hour, 0, 0, 0, dbZone)
+                    .withZoneSameInstant(REPORT_ZONE)
+                    .toLocalDate();
+            dailyCounts.merge(day, count, Long::sum);
         }
         List<DailyViewItem> byDay = dailyCounts.entrySet().stream()
                 .map(e -> new DailyViewItem(e.getKey().toString(), e.getValue()))

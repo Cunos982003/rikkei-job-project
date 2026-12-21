@@ -11,7 +11,9 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.UUID;
 
 @Slf4j
@@ -40,11 +42,11 @@ public class UserContextHelper {
             String token = authHeader.substring(7).trim();
             try {
                 Claims claims = parseJwtClaims(token);
-                Object roleClaim = claims.get("role");
-                if (roleClaim == null || roleClaim.toString().isBlank()) {
+                String primaryRole = extractPrimaryRole(claims);
+                if (primaryRole == null || primaryRole.isBlank()) {
                     throw new ForbiddenException("Bạn không có quyền thực hiện thao tác này. Token thiếu vai trò hợp lệ.");
                 }
-                validateCandidateRole(roleClaim.toString());
+                validateCandidateRole(primaryRole);
                 String subject = claims.get("userId") != null
                         ? claims.get("userId").toString()
                         : claims.getSubject();
@@ -84,15 +86,9 @@ public class UserContextHelper {
             String token = authHeader.substring(7).trim();
             try {
                 Claims claims = parseJwtClaims(token);
-                Object roleClaim = claims.get("role");
-                if (roleClaim != null) {
-                    String normalized = roleClaim.toString().trim().toUpperCase().replace("ROLE_", "");
-                    if ("STAFF".equals(normalized) || "ADMIN".equals(normalized)) {
-                        return;
-                    }
-                    if ("HR".equals(normalized) || "CANDIDATE".equals(normalized)) {
-                        throw new ForbiddenException("Bạn không có quyền thực hiện thao tác này. Chức năng chỉ dành cho Cán bộ (STAFF).");
-                    }
+                Collection<String> roles = extractRoles(claims);
+                if (roles.contains("STAFF") || roles.contains("ADMIN")) {
+                    return;
                 }
                 throw new ForbiddenException("Bạn không có quyền thực hiện thao tác này. Chức năng chỉ dành cho Cán bộ (STAFF).");
             } catch (ForbiddenException e) {
@@ -121,14 +117,14 @@ public class UserContextHelper {
             String token = authHeader.substring(7).trim();
             try {
                 Claims claims = parseJwtClaims(token);
-                Object roleClaim = claims.get("role");
-                if (roleClaim == null || roleClaim.toString().isBlank()) {
+                Collection<String> roles = extractRoles(claims);
+                if (roles.isEmpty()) {
                     throw new ForbiddenException("Token thiếu thông tin vai trò.");
                 }
-                String normalized = roleClaim.toString().trim().toUpperCase().replace("ROLE_", "");
-                if (!"MENTOR".equals(normalized) && !"STAFF".equals(normalized) && !"ADMIN".equals(normalized)) {
-                    throw new ForbiddenException("Bạn không có quyền xem lộ trình học tập của thực tập sinh.");
-                }
+                String normalized = roles.stream()
+                        .filter(r -> "MENTOR".equals(r) || "STAFF".equals(r) || "ADMIN".equals(r))
+                        .findFirst()
+                        .orElseThrow(() -> new ForbiddenException("Bạn không có quyền xem lộ trình học tập của thực tập sinh."));
                 String subject = claims.get("userId") != null ? claims.get("userId").toString() : claims.getSubject();
                 if (subject == null || subject.isBlank()) {
                     throw new UnauthorizedException("Token không chứa thông tin định danh người dùng.");
@@ -163,11 +159,45 @@ public class UserContextHelper {
         }
     }
 
+    private String extractPrimaryRole(Claims claims) {
+        Collection<String> roles = extractRoles(claims);
+        return roles.isEmpty() ? null : roles.iterator().next();
+    }
+
+    private Collection<String> extractRoles(Claims claims) {
+        java.util.LinkedHashSet<String> result = new java.util.LinkedHashSet<>();
+        Object single = claims.get("role");
+        if (single != null && !single.toString().isBlank()) {
+            addNormalizedRoles(result, single.toString());
+        }
+        Object multi = claims.get("roles");
+        if (multi instanceof Collection<?> col) {
+            for (Object item : col) {
+                if (item != null && !item.toString().isBlank()) {
+                    addNormalizedRoles(result, item.toString());
+                }
+            }
+        } else if (multi != null && !multi.toString().isBlank()) {
+            addNormalizedRoles(result, multi.toString());
+        }
+        return result;
+    }
+
+    private void addNormalizedRoles(java.util.Set<String> target, String raw) {
+        for (String part : raw.split(",")) {
+            String norm = part.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "");
+            if (!norm.isEmpty()) {
+                target.add(norm);
+            }
+        }
+    }
+
     private Claims parseJwtClaims(String token) {
+        Claims claims;
         // Ưu tiên cách mã hóa UTF-8 bytes đồng bộ với auth-service
         try {
             SecretKey key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
-            return Jwts.parser()
+            claims = Jwts.parser()
                     .verifyWith(key)
                     .build()
                     .parseSignedClaims(token)
@@ -176,7 +206,7 @@ public class UserContextHelper {
             // Dự phòng giải mã qua HexFormat nếu token được ký bằng key Hex
             try {
                 SecretKey hexKey = Keys.hmacShaKeyFor(HexFormat.of().parseHex(jwtSecret));
-                return Jwts.parser()
+                claims = Jwts.parser()
                         .verifyWith(hexKey)
                         .build()
                         .parseSignedClaims(token)
@@ -185,5 +215,14 @@ public class UserContextHelper {
                 throw e;
             }
         }
+        String tokenUse = claims.get("tokenUse", String.class);
+        String type = claims.get("type", String.class);
+        if ("refresh".equalsIgnoreCase(tokenUse)
+                || "refresh".equalsIgnoreCase(type)
+                || "grafana-sso".equalsIgnoreCase(tokenUse)
+                || "grafana-sso".equalsIgnoreCase(type)) {
+            throw new UnauthorizedException("Token không hợp lệ cho truy cập API.");
+        }
+        return claims;
     }
 }

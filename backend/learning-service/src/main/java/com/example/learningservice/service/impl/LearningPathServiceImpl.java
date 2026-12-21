@@ -22,8 +22,12 @@ import com.example.learningservice.service.GapAnalysisService;
 import com.example.learningservice.service.LearningPathService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -38,6 +42,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -52,14 +57,25 @@ public class LearningPathServiceImpl implements LearningPathService {
     private final CandidateTargetRepository candidateTargetRepository;
     private final GapAnalysisService gapAnalysisService;
     private LearningNotificationClient notificationClient;
+    private TransactionTemplate transactionTemplate;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setNotificationClient(LearningNotificationClient notificationClient) {
         this.notificationClient = notificationClient;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
+
+    private <T> T executeInTx(Supplier<T> action) {
+        return transactionTemplate != null
+                ? transactionTemplate.execute(status -> action.get())
+                : action.get();
+    }
+
     @Override
-    @Transactional
     public LearningPathResponse generateLearningPath(UUID userId, String authHeader) {
         log.info("Bắt đầu sinh lộ trình học tập tối ưu cho userId={}", userId);
 
@@ -98,124 +114,142 @@ public class LearningPathServiceImpl implements LearningPathService {
             return Integer.compare(bGap, aGap);
         });
 
-        // 5. Lấy danh sách khóa học đã ghi danh của ứng viên để xác định trạng thái bước học (ánh xạ theo lmsCourseId cho khóa đa kỹ năng)
-        List<Enrollment> enrollments = enrollmentRepository.findByUserId(userId);
-        Map<String, Enrollment> enrollmentByCourse = indexEnrollmentsByCourse(enrollments);
+        // 5-8. Lưu trữ ACTIVE cũ và lưu lộ trình mới trong giao dịch ngắn gọn
+        List<SkillCourseMapping> allMappings = skillCourseMappingRepository.findAll();
+        record PersistedPathResult(LearningPath path, List<Enrollment> enrollments) {}
+        PersistedPathResult persisted;
+        try {
+            persisted = executeInTx(() -> {
+                List<Enrollment> enrollments = enrollmentRepository.findByUserId(userId);
+                Map<String, Enrollment> enrollmentByCourse = indexEnrollmentsByCourse(enrollments);
 
-        // 6. Lưu trữ (ARCHIVED) các lộ trình ACTIVE cũ của ứng viên
-        learningPathRepository.updateStatusByUserIdAndCurrentStatus(
-                userId,
-                LearningPathStatus.ACTIVE,
-                LearningPathStatus.ARCHIVED
-        );
+                learningPathRepository.updateStatusByUserIdAndCurrentStatus(
+                        userId,
+                        LearningPathStatus.ACTIVE,
+                        LearningPathStatus.ARCHIVED
+                );
+                learningPathRepository.flush();
 
-        // 7. Tạo lộ trình mới
-        BigDecimal readinessAtStart = gapAnalysis.getReadiness() != null
-                ? BigDecimal.valueOf(gapAnalysis.getReadiness()).setScale(2, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
+                BigDecimal readinessAtStart = gapAnalysis.getReadiness() != null
+                        ? BigDecimal.valueOf(gapAnalysis.getReadiness()).setScale(2, RoundingMode.HALF_UP)
+                        : BigDecimal.ZERO;
 
-        LearningPath learningPath = LearningPath.builder()
-                .userId(userId)
-                .targetType(gapAnalysis.getTarget().getType())
-                .targetId(gapAnalysis.getTarget().getId())
-                .readinessAtStart(readinessAtStart)
-                .status(LearningPathStatus.ACTIVE)
-                .build();
+                LearningPath learningPath = LearningPath.builder()
+                        .userId(userId)
+                        .targetType(gapAnalysis.getTarget().getType())
+                        .targetId(gapAnalysis.getTarget().getId())
+                        .readinessAtStart(readinessAtStart)
+                        .status(LearningPathStatus.ACTIVE)
+                        .build();
 
-        // 8. Chọn tối đa 1–2 khóa học phù hợp cho từng kỹ năng thiếu
-        int stepOrder = 1;
-        Set<String> chosenCourseIds = new HashSet<>();
+                int stepOrder = 1;
+                Set<String> chosenCourseIds = new HashSet<>();
 
-        for (GapItemResponse skillItem : missingSkills) {
-            String skillId = skillItem.getSkillId();
-            List<SkillCourseMapping> mappings = skillCourseMappingRepository.findBySkillId(skillId);
-            if (mappings.isEmpty() && skillItem.getSkill() != null) {
-                mappings = skillCourseMappingRepository.findBySkillId(skillItem.getSkill());
-            }
+                for (GapItemResponse skillItem : missingSkills) {
+                    String skillId = skillItem.getSkillId();
+                    List<SkillCourseMapping> mappings = skillCourseMappingRepository.findBySkillId(skillId);
+                    if (mappings.isEmpty() && skillItem.getSkill() != null) {
+                        mappings = skillCourseMappingRepository.findBySkillId(skillItem.getSkill());
+                    }
 
-            if (mappings.isEmpty()) {
-                log.warn("Không tìm thấy khóa học ánh xạ cho kỹ năng: {}", skillId);
-                continue;
-            }
+                    if (mappings.isEmpty()) {
+                        log.warn("Không tìm thấy khóa học ánh xạ cho kỹ năng: {}", skillId);
+                        continue;
+                    }
 
-            // Ưu tiên các khóa chưa từng xuất hiện trong lộ trình; giới hạn 1–2 khóa
-            List<SkillCourseMapping> selectedCourses = mappings.stream()
-                    .sorted(Comparator.comparing(m -> chosenCourseIds.contains(m.getLmsCourseId()) ? 1 : 0))
-                    .limit(2)
-                    .toList();
+                    List<SkillCourseMapping> selectedCourses = mappings.stream()
+                            .sorted(Comparator.comparing(m -> chosenCourseIds.contains(m.getLmsCourseId()) ? 1 : 0))
+                            .limit(2)
+                            .toList();
 
-            for (SkillCourseMapping courseMapping : selectedCourses) {
-                chosenCourseIds.add(courseMapping.getLmsCourseId());
+                    for (SkillCourseMapping courseMapping : selectedCourses) {
+                        chosenCourseIds.add(courseMapping.getLmsCourseId());
 
-                Enrollment enr = enrollmentByCourse.get(courseMapping.getLmsCourseId());
+                        Enrollment enr = enrollmentByCourse.get(courseMapping.getLmsCourseId());
 
-                StepStatus stepStatus = StepStatus.TODO;
-                Instant doneAt = null;
+                        StepStatus stepStatus = StepStatus.TODO;
+                        Instant doneAt = null;
 
-                if (enr != null) {
-                    if (enr.getStatus() == EnrollmentStatus.COMPLETED) {
-                        stepStatus = StepStatus.DONE;
-                        doneAt = enr.getCompletedAt() != null ? enr.getCompletedAt() : Instant.now();
-                    } else if (enr.getStatus() == EnrollmentStatus.ENROLLED || enr.getStatus() == EnrollmentStatus.IN_PROGRESS) {
-                        stepStatus = StepStatus.DOING;
+                        if (enr != null) {
+                            if (enr.getStatus() == EnrollmentStatus.COMPLETED) {
+                                stepStatus = StepStatus.DONE;
+                                doneAt = enr.getCompletedAt() != null ? enr.getCompletedAt() : Instant.now();
+                            } else if (enr.getStatus() == EnrollmentStatus.ENROLLED || enr.getStatus() == EnrollmentStatus.IN_PROGRESS) {
+                                stepStatus = StepStatus.DOING;
+                            }
+                        }
+
+                        LearningPathStep step = LearningPathStep.builder()
+                                .stepOrder(stepOrder++)
+                                .skillId(skillId)
+                                .lmsCourseId(courseMapping.getLmsCourseId())
+                                .status(stepStatus)
+                                .doneAt(doneAt)
+                                .build();
+
+                        learningPath.addStep(step);
                     }
                 }
 
-                LearningPathStep step = LearningPathStep.builder()
-                        .stepOrder(stepOrder++)
-                        .skillId(skillId)
-                        .lmsCourseId(courseMapping.getLmsCourseId())
-                        .status(stepStatus)
-                        .doneAt(doneAt)
-                        .build();
-
-                learningPath.addStep(step);
-            }
+                LearningPath saved = learningPathRepository.save(learningPath);
+                return new PersistedPathResult(saved, enrollments);
+            });
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(
+                    "Lộ trình học tập đang được cập nhật đồng thời, vui lòng thử lại",
+                    HttpStatus.CONFLICT
+            );
         }
 
-        LearningPath saved = learningPathRepository.save(learningPath);
+        LearningPath saved = persisted.path();
         log.info("Sinh lộ trình thành công cho userId={}, pathId={}, tổng số bước={}", userId, saved.getId(), saved.getSteps().size());
 
-        return toLearningPathResponse(saved, gapAnalysis, enrollments);
+        return toLearningPathResponse(saved, gapAnalysis, persisted.enrollments(), allMappings);
     }
 
     @Override
-    @Transactional
     public LearningPathResponse getMyLearningPath(UUID userId, String authHeader) {
         log.info("Lấy lộ trình học tập hiện tại cho userId={}", userId);
 
-        Optional<LearningPath> pathOpt = learningPathRepository.findByUserIdAndStatus(userId, LearningPathStatus.ACTIVE);
-        if (pathOpt.isEmpty()) {
+        record PathSnapshot(LearningPath path, List<Enrollment> enrollments) {}
+        PathSnapshot snapshot = executeInTx(() -> {
+            Optional<LearningPath> pathOpt = learningPathRepository.findByUserIdAndStatus(userId, LearningPathStatus.ACTIVE);
+            if (pathOpt.isEmpty()) {
+                return null;
+            }
+            LearningPath path = pathOpt.get();
+            List<Enrollment> enrollments = enrollmentRepository.findByUserId(userId);
+            Map<String, Enrollment> enrollmentByCourse = indexEnrollmentsByCourse(enrollments);
+
+            boolean updated = false;
+            for (LearningPathStep step : path.getSteps()) {
+                Enrollment enr = enrollmentByCourse.get(step.getLmsCourseId());
+                if (enr != null) {
+                    if (enr.getStatus() == EnrollmentStatus.COMPLETED && step.getStatus() != StepStatus.DONE) {
+                        step.setStatus(StepStatus.DONE);
+                        step.setDoneAt(enr.getCompletedAt() != null ? enr.getCompletedAt() : Instant.now());
+                        updated = true;
+                    } else if ((enr.getStatus() == EnrollmentStatus.ENROLLED || enr.getStatus() == EnrollmentStatus.IN_PROGRESS)
+                            && step.getStatus() == StepStatus.TODO) {
+                        step.setStatus(StepStatus.DOING);
+                        updated = true;
+                    }
+                }
+            }
+
+            if (updated) {
+                learningPathRepository.save(path);
+            }
+            // Touch steps before exiting transaction
+            path.getSteps().size();
+            return new PathSnapshot(path, enrollments);
+        });
+
+        if (snapshot == null) {
             return null;
         }
 
-        LearningPath path = pathOpt.get();
-
-        // 1. Tự động đồng bộ trạng thái các bước với các bản ghi Enrollment mới nhất (hỗ trợ khóa học đa kỹ năng theo lmsCourseId)
-        List<Enrollment> enrollments = enrollmentRepository.findByUserId(userId);
-        Map<String, Enrollment> enrollmentByCourse = indexEnrollmentsByCourse(enrollments);
-
-        boolean updated = false;
-        for (LearningPathStep step : path.getSteps()) {
-            Enrollment enr = enrollmentByCourse.get(step.getLmsCourseId());
-            if (enr != null) {
-                if (enr.getStatus() == EnrollmentStatus.COMPLETED && step.getStatus() != StepStatus.DONE) {
-                    step.setStatus(StepStatus.DONE);
-                    step.setDoneAt(enr.getCompletedAt() != null ? enr.getCompletedAt() : Instant.now());
-                    updated = true;
-                } else if ((enr.getStatus() == EnrollmentStatus.ENROLLED || enr.getStatus() == EnrollmentStatus.IN_PROGRESS)
-                        && step.getStatus() == StepStatus.TODO) {
-                    step.setStatus(StepStatus.DOING);
-                    updated = true;
-                }
-            }
-        }
-
-        if (updated) {
-            learningPathRepository.save(path);
-        }
-
-        // 2. Lấy Gap analysis mới nhất để cập nhật currentReadiness
+        // 2. Lấy Gap analysis mới nhất ở ngoài transaction DB
         GapAnalysisResponse gapAnalysis = null;
         try {
             gapAnalysis = gapAnalysisService.analyzeGap(userId, null, authHeader);
@@ -223,7 +257,7 @@ public class LearningPathServiceImpl implements LearningPathService {
             log.warn("Không thể lấy GapAnalysis mới nhất cho userId={}: {}", userId, e.getMessage());
         }
 
-        return toLearningPathResponse(path, gapAnalysis, enrollments);
+        return toLearningPathResponse(snapshot.path(), gapAnalysis, snapshot.enrollments(), skillCourseMappingRepository.findAll());
     }
 
     @Override
@@ -238,50 +272,56 @@ public class LearningPathServiceImpl implements LearningPathService {
     }
 
     @Override
-    @Transactional
     public void markStepDoneIfCourseCompleted(UUID userId, String lmsCourseId, String skillId) {
         log.info("Kiểm tra và cập nhật hoàn thành bước học: userId={}, lmsCourseId={}, skillId={}", userId, lmsCourseId, skillId);
 
-        Optional<LearningPath> pathOpt = learningPathRepository.findByUserIdAndStatus(userId, LearningPathStatus.ACTIVE);
-        if (pathOpt.isEmpty()) {
-            return;
-        }
-
-        LearningPath path = pathOpt.get();
-        boolean changed = false;
-
-        for (LearningPathStep step : path.getSteps()) {
-            boolean matchCourse = lmsCourseId.equalsIgnoreCase(step.getLmsCourseId());
-            boolean matchSkill = skillId == null || skillId.equalsIgnoreCase(step.getSkillId());
-
-            if (matchCourse && matchSkill && step.getStatus() != StepStatus.DONE) {
-                step.setStatus(StepStatus.DONE);
-                step.setDoneAt(Instant.now());
-                changed = true;
-                log.info("Đã đánh dấu bước order={} thành DONE cho khóa {}", step.getStepOrder(), lmsCourseId);
+        UUID completedPathId = executeInTx(() -> {
+            Optional<LearningPath> pathOpt = learningPathRepository.findByUserIdAndStatus(userId, LearningPathStatus.ACTIVE);
+            if (pathOpt.isEmpty()) {
+                return null;
             }
-        }
+            LearningPath path = pathOpt.get();
+            boolean changed = false;
 
-        if (changed) {
-            learningPathRepository.save(path);
-            if (notificationClient != null && path.getSteps() != null && !path.getSteps().isEmpty()) {
-                boolean allDone = path.getSteps().stream().allMatch(s -> s.getStatus() == StepStatus.DONE);
-                if (allDone) {
-                    notificationClient.sendNotification(
-                            userId,
-                            "CANDIDATE",
-                            "LEARNING_MILESTONE",
-                            "Chúc mừng! Bạn đã hoàn thành 100% lộ trình học tập",
-                            "Tất cả các bước trong lộ trình học tập mục tiêu của bạn đã hoàn thành. Hãy kiểm tra mức độ sẵn sàng nghề nghiệp mới nhất!",
-                            "/candidate/learning",
-                            Map.of("kind", "LEARNING_PATH_COMPLETED", "pathId", String.valueOf(path.getId())),
-                            "learning-path-done:" + path.getId());
+            for (LearningPathStep step : path.getSteps()) {
+                boolean matchCourse = lmsCourseId.equalsIgnoreCase(step.getLmsCourseId());
+                boolean matchSkill = skillId == null || skillId.equalsIgnoreCase(step.getSkillId());
+
+                if (matchCourse && matchSkill && step.getStatus() != StepStatus.DONE) {
+                    step.setStatus(StepStatus.DONE);
+                    step.setDoneAt(Instant.now());
+                    changed = true;
+                    log.info("Đã đánh dấu bước order={} thành DONE cho khóa {}", step.getStepOrder(), lmsCourseId);
                 }
             }
+
+            if (!changed) {
+                return null;
+            }
+            learningPathRepository.save(path);
+            boolean allDone = path.getSteps() != null && !path.getSteps().isEmpty()
+                    && path.getSteps().stream().allMatch(s -> s.getStatus() == StepStatus.DONE);
+            return allDone ? path.getId() : null;
+        });
+
+        if (completedPathId != null && notificationClient != null) {
+            notificationClient.sendNotification(
+                    userId,
+                    "CANDIDATE",
+                    "LEARNING_MILESTONE",
+                    "Chúc mừng! Bạn đã hoàn thành 100% lộ trình học tập",
+                    "Tất cả các bước trong lộ trình học tập mục tiêu của bạn đã hoàn thành. Hãy kiểm tra mức độ sẵn sàng nghề nghiệp mới nhất!",
+                    "/candidate/learning",
+                    Map.of("kind", "LEARNING_PATH_COMPLETED", "pathId", String.valueOf(completedPathId)),
+                    "learning-path-done:" + completedPathId);
         }
     }
 
-    private LearningPathResponse toLearningPathResponse(LearningPath path, GapAnalysisResponse gapAnalysis, List<Enrollment> enrollments) {
+    private LearningPathResponse toLearningPathResponse(
+            LearningPath path,
+            GapAnalysisResponse gapAnalysis,
+            List<Enrollment> enrollments,
+            List<SkillCourseMapping> allMappings) {
         Map<String, Enrollment> enrollmentByCourse = indexEnrollmentsByCourse(enrollments);
 
         // Bản đồ thông tin kỹ năng từ GapAnalysis (ưu tiên allSkills chứa đầy đủ cả kỹ năng đã đạt và còn thiếu)
@@ -298,7 +338,6 @@ public class LearningPathServiceImpl implements LearningPathService {
                 .collect(Collectors.toMap(GapItemResponse::getSkillId, Function.identity(), (a, b) -> a));
 
         // Bản đồ thông tin khóa học từ mappings
-        List<SkillCourseMapping> allMappings = skillCourseMappingRepository.findAll();
         Map<String, SkillCourseMapping> mappingMap = allMappings.stream()
                 .collect(Collectors.toMap(
                         m -> m.getSkillId() + "_" + m.getLmsCourseId(),

@@ -4,6 +4,8 @@ import com.example.jobservice.common.ApiResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -45,6 +47,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiResponse.error(HttpStatus.CONFLICT,
                         "Dữ liệu đã tồn tại trong hệ thống hoặc vi phạm ràng buộc dữ liệu"));
+    }
+
+    @ExceptionHandler({OptimisticLockingFailureException.class, PessimisticLockingFailureException.class})
+    public ResponseEntity<ApiResponse<Void>> handleLockingConflict(Exception ex) {
+        log.warn("Concurrent modification conflict", ex);
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error(HttpStatus.CONFLICT,
+                        "Dữ liệu đang được cập nhật đồng thời bởi yêu cầu khác, vui lòng tải lại trang và thử lại"));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

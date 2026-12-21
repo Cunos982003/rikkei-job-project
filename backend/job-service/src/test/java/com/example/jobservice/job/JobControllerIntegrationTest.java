@@ -299,6 +299,7 @@ class JobControllerIntegrationTest {
                 .andExpect(jsonPath("$.message", containsString("Tin đang chờ duyệt, không thể chỉnh sửa")));
 
         // 3) Sửa khi đã CLOSED -> 409
+        job = jobRepository.findById(job.getId()).orElseThrow();
         job.setStatus(JobStatus.CLOSED);
         job = jobRepository.save(job);
 
