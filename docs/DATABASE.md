@@ -15,8 +15,8 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 |---:|---|---|---:|---:|---:|---|
 | 1 | `auth_db` | `auth-service` (`:8081`) | 9 | 5 | 1 | Tài khoản, SSO ticket chống dùng lại, đặt lại mật khẩu, lịch sử đăng nhập, cấu hình hệ thống |
 | 2 | `profile_db` | `profile-service` (`:8082`) | 23 | 20 | 6 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, đồng bộ nguồn ngoài |
-| 3 | `evidence_db` | `evidence-service` (`:8083`) | 5 | 4 | 1 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
-| 4 | `assessment_db` | `assessment-service` (`:8084`) | 10 | 21 | 19 | Danh mục kỹ năng (`JAVA_CORE` chuẩn hóa) & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu |
+| 3 | `evidence_db` | `evidence-service` (`:8083`) | 7 | 4 | 1 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
+| 4 | `assessment_db` | `assessment-service` (`:8084`) | 11 | 21 | 19 | Danh mục kỹ năng (`JAVA_CORE` chuẩn hóa) & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu |
 | 5 | `job_db` | `job-service` (`:8085`) | 25 | 15 | 11 | Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), kỹ năng JD, điểm khớp, ứng viên ghi danh thực tập (`ACTIVE/COMPLETED/CLOSED/REMOVED`), đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời |
 | 6 | `recruitment_db` | `recruitment-service` (`:8086`) | 22 | 17 | 8 | Đơn ứng tuyển (@Version), lịch sử trạng thái, vòng/khung giờ/lịch/ghi hình phỏng vấn, Offer, đợt & phân công thực tập IOC, link đánh giá |
 | 7 | `notification_db` | `notification-service` (`:8087`) | 5 | 3 | 0 | Thông báo in-app (idempotency key), thông báo toàn hệ thống, mẫu email |
@@ -370,7 +370,7 @@ erDiagram
 ### 3.3. `evidence_db` (`evidence-service` `:8083`)
 
 - **Phạm vi**: Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý.
-- **Thống kê**: `4` bảng · `1` khóa ngoại vật lý · `5` Flyway migrations.
+- **Thống kê**: `4` bảng · `1` khóa ngoại vật lý · `7` Flyway migrations *(gồm `V6__fix_evidence_reports_status_check.sql` và `V7__add_version_and_unique_open_reports.sql` bổ sung `@Version` + partial unique index)* .
 
 ```mermaid
 erDiagram
@@ -378,6 +378,7 @@ erDiagram
 
     evidence_reports {
         uuid id PK
+        bigint version
         uuid evidence_id
         uuid user_id
         uuid reporter_id
@@ -397,6 +398,7 @@ erDiagram
     }
     violation_reports {
         uuid id PK
+        bigint version
         varchar target_type
         uuid target_id
         varchar target_label
@@ -473,7 +475,7 @@ erDiagram
 ### 3.4. `assessment_db` (`assessment-service` `:8084`)
 
 - **Phạm vi**: Danh mục kỹ năng & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu.
-- **Thống kê**: `21` bảng · `19` khóa ngoại vật lý · `10` Flyway migrations *(gồm `V10__canonicalize_java_core_skill.sql` chuẩn hóa mã kỹ năng `JAVA` → `JAVA_CORE`)*.
+- **Thống kê**: `21` bảng · `19` khóa ngoại vật lý · `11` Flyway migrations *(gồm `V10__canonicalize_java_core_skill.sql` chuẩn hóa mã kỹ năng `JAVA` → `JAVA_CORE` và `V11__batch2_hardening.sql` bổ sung `evaluations.version` + constraint trigger `DEFERRABLE`)* .
 
 ```mermaid
 erDiagram
@@ -652,6 +654,7 @@ erDiagram
     }
     evaluations {
         uuid id PK
+        bigint version
         uuid template_id FK
         uuid user_id
         uuid mentor_id

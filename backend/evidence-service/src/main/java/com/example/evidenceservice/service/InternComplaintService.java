@@ -25,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.function.Supplier;
 
 @Slf4j
 @Service
@@ -64,6 +65,12 @@ public class InternComplaintService {
     @Autowired(required = false)
     public void setTransactionManager(PlatformTransactionManager transactionManager) {
         this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
+
+    private <T> T executeInTx(Supplier<T> action) {
+        return transactionTemplate != null
+                ? transactionTemplate.execute(status -> action.get())
+                : action.get();
     }
 
     public InternComplaintResponse createComplaint(
@@ -161,7 +168,6 @@ public class InternComplaintService {
         return toResponse(saved);
     }
 
-    @Transactional
     public InternComplaintResponse staffReviewStep1(
             UUID complaintId,
             UUID staffId,
@@ -169,109 +175,103 @@ public class InternComplaintService {
             String staffNameHint,
             StaffStep1ReviewRequest request
     ) {
-        InternComplaint c = loadComplaint(complaintId);
-        if (!InternComplaint.STATUS_PENDING_STAFF_REVIEW.equals(c.getStatus())) {
+        InternComplaint precheck = loadComplaint(complaintId);
+        if (!InternComplaint.STATUS_PENDING_STAFF_REVIEW.equals(precheck.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn khiếu nại không ở trạng thái Chờ Staff duyệt vòng 1");
         }
         String normRole = normalizeStaffOrAdminRole(actorRole);
-        String defaultActorName = "ADMIN".equals(normRole) ? "Quản trị viên" : "Cán bộ vận hành";
+        String defaultActorName = actorTitle(normRole);
         String decision = request.decision() != null ? request.decision().trim().toUpperCase(Locale.ROOT) : "";
         String note = trimToNull(request.note());
-        String staffName = resolveUserDisplayName(staffId, staffNameHint, defaultActorName);
-
         String confirmedViolation = validateViolationType(request.confirmedViolationType(), false);
-        if (confirmedViolation != null) {
-            c.setConfirmedViolationType(confirmedViolation);
+        if ("REJECT".equals(decision) && note == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng nhập lý do từ chối đơn khiếu nại");
         }
+        if (!"REJECT".equals(decision) && !"APPROVE_TO_MENTOR".equals(decision)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quyết định duyệt không hợp lệ (APPROVE_TO_MENTOR hoặc REJECT)");
+        }
+        String staffName = resolveUserDisplayName(staffId, staffNameHint, defaultActorName);
+        String roleLabel = actorTitle(normRole);
 
-        c.setStaffReviewerId(staffId);
-        c.setStaffReviewNote(note);
-        c.setStaffReviewedAt(OffsetDateTime.now(ZoneOffset.UTC));
-
-        if ("REJECT".equals(decision)) {
-            if (note == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng nhập lý do từ chối đơn khiếu nại");
+        InternComplaintResponse response = executeInTx(() -> {
+            InternComplaint c = loadComplaint(complaintId);
+            if (!InternComplaint.STATUS_PENDING_STAFF_REVIEW.equals(c.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn khiếu nại không ở trạng thái Chờ Staff duyệt vòng 1");
             }
-            String prev = c.getStatus();
-            c.setStatus(InternComplaint.STATUS_REJECTED_BY_STAFF);
-            InternComplaint saved = complaintRepository.save(c);
-            appendHistory(saved.getId(), saved.getRevisionRound(), "STAFF_REJECTED_COMPLAINT",
-                    staffId, normRole, staffName, prev, saved.getStatus(), null, null, null, note, null);
+            if (confirmedViolation != null) {
+                c.setConfirmedViolationType(confirmedViolation);
+            }
+            c.setStaffReviewerId(staffId);
+            c.setStaffReviewNote(note);
+            c.setStaffReviewedAt(OffsetDateTime.now(ZoneOffset.UTC));
 
-            UUID hrUserId = saved.getHrUserId();
-            UUID savedId = saved.getId();
-            String violatingLabel = displayName(saved.getViolatingUserName(), saved.getViolatingUserEmail());
-            runAfterCommit(() -> notificationClient.sendInAppNotification(
-                    hrUserId,
-                    "Đơn khiếu nại học viên không được phê duyệt",
-                    "Cán bộ vận hành đã từ chối khiếu nại về học viên "
-                            + violatingLabel
-                            + " với lý do: " + note,
-                    "/hr/intern-complaints",
-                    Map.of("kind", "INTERN_COMPLAINT_REJECTED", "complaintId", savedId.toString())
-            ));
-            return toResponse(saved);
-        }
-
-        if ("APPROVE_TO_MENTOR".equals(decision)) {
             String prev = c.getStatus();
+            if ("REJECT".equals(decision)) {
+                c.setStatus(InternComplaint.STATUS_REJECTED_BY_STAFF);
+                InternComplaint saved = complaintRepository.save(c);
+                appendHistory(saved.getId(), saved.getRevisionRound(), "STAFF_REJECTED_COMPLAINT",
+                        staffId, normRole, staffName, prev, saved.getStatus(), null, null, null, note, null);
+                return toResponse(saved);
+            }
+
             c.setStatus(InternComplaint.STATUS_ASSIGNED_TO_MENTOR);
             InternComplaint saved = complaintRepository.save(c);
             appendHistory(saved.getId(), saved.getRevisionRound(), "STAFF_FORWARDED_TO_MENTOR",
                     staffId, normRole, staffName, prev, saved.getStatus(), null, null, null,
                     note != null ? note : "Đã duyệt và chuyển tiếp cho Mentor trực tiếp phụ trách", null);
-
-            UUID savedId = saved.getId();
-            UUID mentorUserId = saved.getMentorId();
-            UUID hrUserId = saved.getHrUserId();
-            String companyName = saved.getCompanyName();
-            String effectiveViolation = saved.getEffectiveViolationType();
-            String violatingLabel = displayName(saved.getViolatingUserName(), saved.getViolatingUserEmail());
-            String mentorLabel = displayName(saved.getMentorName(), saved.getMentorEmail());
-            String jobTitle = saved.getJobTitle();
-            runAfterCommit(() -> {
-                notificationClient.sendInAppNotification(
-                        mentorUserId,
-                        "Có đơn khiếu nại học viên vi phạm cần bạn xử lý",
-                        "Staff đã duyệt đơn khiếu nại từ " + companyName
-                                + " (" + violationLabel(effectiveViolation) + ") đối với học viên "
-                                + violatingLabel
-                                + " trên JD \"" + jobTitle + "\". Vui lòng đề xuất phương án xử lý.",
-                        "/mentor/intern-complaints",
-                        Map.of("kind", "INTERN_COMPLAINT_ASSIGNED_MENTOR", "complaintId", savedId.toString())
-                );
-                if (hrUserId != null) {
-                    notificationClient.sendInAppNotification(
-                            hrUserId,
-                            "Đơn khiếu nại đã được Staff duyệt và chuyển Mentor xử lý",
-                            "Cán bộ vận hành đã tiếp nhận khiếu nại đối với học viên "
-                                    + violatingLabel
-                                    + " và chuyển tới Mentor "
-                                    + mentorLabel + " đề xuất phương án.",
-                            "/hr/intern-complaints",
-                            Map.of("kind", "INTERN_COMPLAINT_FORWARDED_HR", "complaintId", savedId.toString())
-                    );
-                }
-            });
             return toResponse(saved);
+        });
+
+        if ("REJECT".equals(decision)) {
+            notificationClient.sendInAppNotification(
+                    response.hrUserId(),
+                    "Đơn khiếu nại học viên không được phê duyệt",
+                    roleLabel + " đã từ chối khiếu nại về học viên "
+                            + displayName(response.violatingUserName(), response.violatingUserEmail())
+                            + " với lý do: " + note,
+                    "/hr/intern-complaints",
+                    Map.of("kind", "INTERN_COMPLAINT_REJECTED", "complaintId", response.id().toString())
+            );
+            return response;
         }
 
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quyết định duyệt không hợp lệ (APPROVE_TO_MENTOR hoặc REJECT)");
+        notificationClient.sendInAppNotification(
+                response.mentorId(),
+                "Có đơn khiếu nại học viên vi phạm cần bạn xử lý",
+                roleLabel + " đã duyệt đơn khiếu nại từ " + response.companyName()
+                        + " (" + violationLabel(response.effectiveViolationType()) + ") đối với học viên "
+                        + displayName(response.violatingUserName(), response.violatingUserEmail())
+                        + " trên JD \"" + response.jobTitle() + "\". Vui lòng đề xuất phương án xử lý.",
+                "/mentor/intern-complaints",
+                Map.of("kind", "INTERN_COMPLAINT_ASSIGNED_MENTOR", "complaintId", response.id().toString())
+        );
+        if (response.hrUserId() != null) {
+            notificationClient.sendInAppNotification(
+                    response.hrUserId(),
+                    "Đơn khiếu nại đã được duyệt và chuyển Mentor xử lý",
+                    roleLabel + " đã tiếp nhận khiếu nại đối với học viên "
+                            + displayName(response.violatingUserName(), response.violatingUserEmail())
+                            + " và chuyển tới Mentor "
+                            + displayName(response.mentorName(), response.mentorEmail()) + " đề xuất phương án.",
+                    "/hr/intern-complaints",
+                    Map.of("kind", "INTERN_COMPLAINT_FORWARDED_HR", "complaintId", response.id().toString())
+            );
+        }
+        return response;
     }
 
-    @Transactional
     public InternComplaintResponse mentorProposeResolution(
             UUID complaintId,
             UUID mentorId,
             String mentorNameHint,
             MentorResolutionRequest request
     ) {
-        InternComplaint c = loadComplaint(complaintId);
-        if (mentorId == null || !mentorId.equals(c.getMentorId())) {
+        InternComplaint precheck = loadComplaint(complaintId);
+        if (mentorId == null || !mentorId.equals(precheck.getMentorId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không phải Mentor quản lý trực tiếp học viên trong đơn khiếu nại này");
         }
-        if (!InternComplaint.STATUS_ASSIGNED_TO_MENTOR.equals(c.getStatus())
-                && !InternComplaint.STATUS_REVISION_REQUIRED.equals(c.getStatus())) {
+        if (!InternComplaint.STATUS_ASSIGNED_TO_MENTOR.equals(precheck.getStatus())
+                && !InternComplaint.STATUS_REVISION_REQUIRED.equals(precheck.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn khiếu nại hiện không chờ Mentor gửi phương án xử lý");
         }
 
@@ -292,7 +292,7 @@ public class InternComplaintService {
             if (replacementId == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn học viên mới thay thế");
             }
-            if (replacementId.equals(c.getViolatingUserId())) {
+            if (replacementId.equals(precheck.getViolatingUserId())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Học viên thay thế không được trùng với học viên vi phạm");
             }
             final UUID selectedReplacementId = replacementId;
@@ -312,42 +312,58 @@ public class InternComplaintService {
             replacementEmail = repSummary.email();
         }
 
-        String prev = c.getStatus();
-        int nextRound = c.getRevisionRound() + 1;
-        c.setRevisionRound(nextRound);
-        c.setProposedAction(action);
-        c.setMentorResolutionNote(resolutionNote);
-        c.setReplacementUserId(replacementId);
-        c.setReplacementUserName(replacementName);
-        c.setReplacementUserEmail(replacementEmail);
-        c.setMentorRespondedAt(OffsetDateTime.now(ZoneOffset.UTC));
-        c.setExecutionError(null);
-        c.setStatus(InternComplaint.STATUS_PENDING_STAFF_APPROVAL);
+        String mentorName = resolveUserDisplayName(mentorId, mentorNameHint != null ? mentorNameHint : precheck.getMentorName(), "Mentor");
+        final UUID finalReplacementId = replacementId;
+        final String finalReplacementName = replacementName;
+        final String finalReplacementEmail = replacementEmail;
 
-        String mentorName = resolveUserDisplayName(mentorId, mentorNameHint != null ? mentorNameHint : c.getMentorName(), "Mentor");
-        InternComplaint saved = complaintRepository.save(c);
-        appendHistory(saved.getId(), nextRound, "MENTOR_PROPOSED_RESOLUTION",
-                mentorId, "MENTOR", mentorName, prev, saved.getStatus(),
-                action, replacementId, displayName(replacementName, replacementEmail),
-                resolutionNote, null);
+        InternComplaintResponse response = executeInTx(() -> {
+            InternComplaint c = loadComplaint(complaintId);
+            if (!mentorId.equals(c.getMentorId())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không phải Mentor quản lý trực tiếp học viên trong đơn khiếu nại này");
+            }
+            if (!InternComplaint.STATUS_ASSIGNED_TO_MENTOR.equals(c.getStatus())
+                    && !InternComplaint.STATUS_REVISION_REQUIRED.equals(c.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn khiếu nại hiện không chờ Mentor gửi phương án xử lý");
+            }
 
-        UUID savedId = saved.getId();
-        String violatingLabel = displayName(saved.getViolatingUserName(), saved.getViolatingUserEmail());
-        String repDisplay = replacementId != null ? displayName(replacementName, replacementEmail) : null;
-        runAfterCommit(() -> notifyReviewers(
-                "Mentor đã gửi phương án xử lý khiếu nại học viên (Vòng " + nextRound + ")",
+            String prev = c.getStatus();
+            int nextRound = c.getRevisionRound() + 1;
+            c.setRevisionRound(nextRound);
+            c.setProposedAction(action);
+            c.setMentorResolutionNote(resolutionNote);
+            c.setReplacementUserId(finalReplacementId);
+            c.setReplacementUserName(finalReplacementName);
+            c.setReplacementUserEmail(finalReplacementEmail);
+            c.setMentorRespondedAt(OffsetDateTime.now(ZoneOffset.UTC));
+            c.setExecutionError(null);
+            c.setStatus(InternComplaint.STATUS_PENDING_STAFF_APPROVAL);
+
+            InternComplaint saved = complaintRepository.save(c);
+            appendHistory(saved.getId(), nextRound, "MENTOR_PROPOSED_RESOLUTION",
+                    mentorId, "MENTOR", mentorName, prev, saved.getStatus(),
+                    action, finalReplacementId, displayName(finalReplacementName, finalReplacementEmail),
+                    resolutionNote, null);
+            return toResponse(saved);
+        });
+
+        String violatingLabel = displayName(response.violatingUserName(), response.violatingUserEmail());
+        String repDisplay = response.replacementUserId() != null
+                ? displayName(response.replacementUserName(), response.replacementUserEmail())
+                : null;
+        notifyReviewers(
+                "Mentor đã gửi phương án xử lý khiếu nại học viên (Vòng " + response.revisionRound() + ")",
                 mentorName + " đề xuất phương án \"" + actionLabel(action) + "\" cho học viên "
                         + violatingLabel
                         + (repDisplay != null ? " (thay thế bằng " + repDisplay + ")" : "")
                         + ". Vui lòng kiểm tra và phê duyệt thực thi.",
                 "/staff/intern-complaints",
-                Map.of("kind", "INTERN_COMPLAINT_MENTOR_PROPOSED", "complaintId", savedId.toString(), "round", nextRound)
-        ));
+                Map.of("kind", "INTERN_COMPLAINT_MENTOR_PROPOSED", "complaintId", response.id().toString(), "round", response.revisionRound())
+        );
 
-        return toResponse(saved);
+        return response;
     }
 
-    @Transactional
     public InternComplaintResponse staffResolutionDecision(
             UUID complaintId,
             UUID staffId,
@@ -355,20 +371,15 @@ public class InternComplaintService {
             String staffNameHint,
             StaffStep2DecisionRequest request
     ) {
-        InternComplaint c = loadComplaint(complaintId);
         String normRole = normalizeStaffOrAdminRole(actorRole);
-        String defaultActorName = "ADMIN".equals(normRole) ? "Quản trị viên" : "Cán bộ vận hành";
+        String roleLabel = actorTitle(normRole);
         String decision = request.decision() != null ? request.decision().trim().toUpperCase(Locale.ROOT) : "";
-        String staffName = resolveUserDisplayName(staffId, staffNameHint, defaultActorName);
-
         String confirmedViolation = validateViolationType(request.confirmedViolationType(), false);
-        if (confirmedViolation != null) {
-            c.setConfirmedViolationType(confirmedViolation);
-        }
 
         if ("REJECT_FOR_REVISION".equals(decision)) {
-            if (!InternComplaint.STATUS_PENDING_STAFF_APPROVAL.equals(c.getStatus())
-                    && !InternComplaint.STATUS_EXECUTION_FAILED.equals(c.getStatus())) {
+            InternComplaint precheck = loadComplaint(complaintId);
+            if (!InternComplaint.STATUS_PENDING_STAFF_APPROVAL.equals(precheck.getStatus())
+                    && !InternComplaint.STATUS_EXECUTION_FAILED.equals(precheck.getStatus())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Chỉ có thể trả lại phương án khi đơn đang chờ duyệt phương án hoặc lỗi thực thi");
             }
             String rejectionReason = trimToNull(request.rejectionReason());
@@ -376,74 +387,84 @@ public class InternComplaintService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng nhập lý do từ chối phương án của Mentor");
             }
             String suggestion = trimToNull(request.suggestion());
-            String prev = c.getStatus();
+            String staffName = resolveUserDisplayName(staffId, staffNameHint, roleLabel);
 
-            c.setStaffApproverId(staffId);
-            c.setStaffRejectionReason(rejectionReason);
-            c.setStaffSuggestion(suggestion);
-            c.setExecutionError(null);
-            c.setStatus(InternComplaint.STATUS_REVISION_REQUIRED);
+            record RevisionResult(InternComplaintResponse response, String prevStatus) {}
+            RevisionResult txRes = executeInTx(() -> {
+                InternComplaint c = loadComplaint(complaintId);
+                if (!InternComplaint.STATUS_PENDING_STAFF_APPROVAL.equals(c.getStatus())
+                        && !InternComplaint.STATUS_EXECUTION_FAILED.equals(c.getStatus())) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Chỉ có thể trả lại phương án khi đơn đang chờ duyệt phương án hoặc lỗi thực thi");
+                }
+                if (confirmedViolation != null) {
+                    c.setConfirmedViolationType(confirmedViolation);
+                }
+                String prev = c.getStatus();
+                c.setStaffApproverId(staffId);
+                c.setStaffRejectionReason(rejectionReason);
+                c.setStaffSuggestion(suggestion);
+                c.setExecutionError(null);
+                c.setStatus(InternComplaint.STATUS_REVISION_REQUIRED);
 
-            InternComplaint saved = complaintRepository.save(c);
-            if (InternComplaint.STATUS_EXECUTION_FAILED.equals(prev)) {
-                UUID cid = saved.getId();
-                runAfterCommit(() -> jobServiceClient.compensateComplaintAction(cid, staffId, rejectionReason));
+                InternComplaint saved = complaintRepository.save(c);
+                appendHistory(saved.getId(), saved.getRevisionRound(), "STAFF_REQUESTED_REVISION",
+                        staffId, normRole, staffName, prev, saved.getStatus(),
+                        saved.getProposedAction(), saved.getReplacementUserId(),
+                        displayName(saved.getReplacementUserName(), saved.getReplacementUserEmail()),
+                        rejectionReason, suggestion);
+                return new RevisionResult(toResponse(saved), prev);
+            });
+
+            InternComplaintResponse saved = txRes.response();
+            if (InternComplaint.STATUS_EXECUTION_FAILED.equals(txRes.prevStatus())) {
+                jobServiceClient.compensateComplaintAction(saved.id(), staffId, rejectionReason);
             }
-            appendHistory(saved.getId(), saved.getRevisionRound(), "STAFF_REQUESTED_REVISION",
-                    staffId, normRole, staffName, prev, saved.getStatus(),
-                    saved.getProposedAction(), saved.getReplacementUserId(),
-                    displayName(saved.getReplacementUserName(), saved.getReplacementUserEmail()),
-                    rejectionReason, suggestion);
 
             StringBuilder body = new StringBuilder();
-            body.append("Staff đã từ chối phương án xử lý khiếu nại học viên ")
-                    .append(displayName(saved.getViolatingUserName(), saved.getViolatingUserEmail()))
-                    .append(" (Vòng ").append(saved.getRevisionRound()).append("). ")
+            body.append(roleLabel).append(" đã từ chối phương án xử lý khiếu nại học viên ")
+                    .append(displayName(saved.violatingUserName(), saved.violatingUserEmail()))
+                    .append(" (Vòng ").append(saved.revisionRound()).append("). ")
                     .append("Lý do: ").append(rejectionReason);
             if (suggestion != null) {
-                body.append(" | Đề xuất từ Staff: ").append(suggestion);
+                body.append(" | Đề xuất từ ").append(roleLabel).append(": ").append(suggestion);
             }
             body.append(". Vui lòng cập nhật và gửi lại phương án mới.");
 
-            UUID savedId = saved.getId();
-            UUID mentorUserId = saved.getMentorId();
-            int round = saved.getRevisionRound();
-            String bodyText = body.toString();
-            runAfterCommit(() -> notificationClient.sendInAppNotification(
-                    mentorUserId,
+            notificationClient.sendInAppNotification(
+                    saved.mentorId(),
                     "Phương án xử lý khiếu nại cần chỉnh sửa lại",
-                    bodyText,
+                    body.toString(),
                     "/mentor/intern-complaints",
-                    Map.of("kind", "INTERN_COMPLAINT_REVISION_REQUIRED", "complaintId", savedId.toString(), "round", round)
-            ));
-            return toResponse(saved);
+                    Map.of("kind", "INTERN_COMPLAINT_REVISION_REQUIRED", "complaintId", saved.id().toString(), "round", saved.revisionRound())
+            );
+            return saved;
         }
 
         if ("APPROVE_AND_EXECUTE".equals(decision)) {
-            if (!InternComplaint.STATUS_PENDING_STAFF_APPROVAL.equals(c.getStatus())) {
+            InternComplaint precheck = loadComplaint(complaintId);
+            if (!InternComplaint.STATUS_PENDING_STAFF_APPROVAL.equals(precheck.getStatus())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn khiếu nại không ở trạng thái Chờ Staff duyệt phương án");
             }
-            c.setStaffApproverId(staffId);
-            c.setStaffApprovalNote(trimToNull(request.approvalNote()));
-            return executeAndFinalize(c, staffId, normRole, staffName, trimToNull(request.approvalNote()));
+            String staffName = resolveUserDisplayName(staffId, staffNameHint, roleLabel);
+            String approvalNote = trimToNull(request.approvalNote());
+            return executeAndFinalize(
+                    precheck, InternComplaint.STATUS_PENDING_STAFF_APPROVAL, confirmedViolation, staffId, normRole, staffName, approvalNote);
         }
 
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quyết định không hợp lệ (APPROVE_AND_EXECUTE hoặc REJECT_FOR_REVISION)");
     }
 
-    @Transactional
     public InternComplaintResponse retryExecution(UUID complaintId, UUID staffId, String actorRole, String staffNameHint) {
-        InternComplaint c = loadComplaint(complaintId);
-        if (!InternComplaint.STATUS_EXECUTION_FAILED.equals(c.getStatus())) {
+        InternComplaint precheck = loadComplaint(complaintId);
+        if (!InternComplaint.STATUS_EXECUTION_FAILED.equals(precheck.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Chỉ có thể thử thực thi lại khi đơn đang ở trạng thái Lỗi thực thi");
         }
         String normRole = normalizeStaffOrAdminRole(actorRole);
-        String defaultActorName = "ADMIN".equals(normRole) ? "Quản trị viên" : "Cán bộ vận hành";
-        String staffName = resolveUserDisplayName(staffId, staffNameHint, defaultActorName);
-        return executeAndFinalize(c, staffId, normRole, staffName, "Thử thực thi lại sau lỗi đồng bộ");
+        String staffName = resolveUserDisplayName(staffId, staffNameHint, actorTitle(normRole));
+        return executeAndFinalize(
+                precheck, InternComplaint.STATUS_EXECUTION_FAILED, null, staffId, normRole, staffName, "Thử thực thi lại sau lỗi đồng bộ");
     }
 
-    @Transactional
     public InternComplaintResponse cancelComplaint(
             UUID complaintId,
             UUID actorId,
@@ -452,72 +473,81 @@ public class InternComplaintService {
             String actorNameHint,
             String reason
     ) {
-        InternComplaint c = loadComplaint(complaintId);
-        if (TERMINAL_STATUSES.contains(c.getStatus())) {
+        InternComplaint precheck = loadComplaint(complaintId);
+        if (TERMINAL_STATUSES.contains(precheck.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn khiếu nại đã ở trạng thái kết thúc, không thể hủy");
         }
         String normRole = normalizeRole(actorRole);
         if ("HR".equals(normRole)) {
-            if (actorCompanyId == null || !actorCompanyId.equals(c.getCompanyId())) {
+            if (actorCompanyId == null || !actorCompanyId.equals(precheck.getCompanyId())) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền hủy đơn khiếu nại này");
             }
-            if (!InternComplaint.STATUS_PENDING_STAFF_REVIEW.equals(c.getStatus())) {
+            if (!InternComplaint.STATUS_PENDING_STAFF_REVIEW.equals(precheck.getStatus())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "HR chỉ có thể hủy đơn khi đơn đang Chờ Staff duyệt vòng 1");
             }
         } else if (!"STAFF".equals(normRole) && !"ADMIN".equals(normRole)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Không có quyền hủy đơn khiếu nại");
         }
 
-        String prev = c.getStatus();
         String safeReason = trimToNull(reason) != null ? reason.trim() : "Đơn khiếu nại đã được hủy";
-        String actorName = resolveUserDisplayName(actorId, actorNameHint, normRole);
-        c.setStatus(InternComplaint.STATUS_CANCELLED);
-        c.setExecutionError(null);
-        InternComplaint saved = complaintRepository.save(c);
-        if (InternComplaint.STATUS_EXECUTION_FAILED.equals(prev)) {
-            UUID cid = saved.getId();
-            runAfterCommit(() -> jobServiceClient.compensateComplaintAction(cid, actorId, safeReason));
-        }
-        appendHistory(saved.getId(), saved.getRevisionRound(), "CANCELLED",
-                actorId, normRole, actorName, prev, saved.getStatus(), null, null, null, safeReason, null);
+        String actorName = resolveUserDisplayName(actorId, actorNameHint, "HR".equals(normRole) ? "HR doanh nghiệp" : actorTitle(normRole));
 
-        UUID savedId = saved.getId();
-        UUID hrUserId = saved.getHrUserId();
-        UUID mentorUserId = saved.getMentorId();
-        String companyName = saved.getCompanyName();
-        String violatingLabel = displayName(saved.getViolatingUserName(), saved.getViolatingUserEmail());
-        runAfterCommit(() -> {
-            if ("STAFF".equals(normRole) || "ADMIN".equals(normRole)) {
+        record CancelResult(InternComplaintResponse response, String prevStatus) {}
+        CancelResult txRes = executeInTx(() -> {
+            InternComplaint c = loadComplaint(complaintId);
+            if (TERMINAL_STATUSES.contains(c.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn khiếu nại đã ở trạng thái kết thúc, không thể hủy");
+            }
+            if ("HR".equals(normRole) && !InternComplaint.STATUS_PENDING_STAFF_REVIEW.equals(c.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "HR chỉ có thể hủy đơn khi đơn đang Chờ Staff duyệt vòng 1");
+            }
+            String prev = c.getStatus();
+            c.setStatus(InternComplaint.STATUS_CANCELLED);
+            c.setExecutionError(null);
+            InternComplaint saved = complaintRepository.save(c);
+            appendHistory(saved.getId(), saved.getRevisionRound(), "CANCELLED",
+                    actorId, normRole, actorName, prev, saved.getStatus(), null, null, null, safeReason, null);
+            return new CancelResult(toResponse(saved), prev);
+        });
+
+        InternComplaintResponse saved = txRes.response();
+        String prev = txRes.prevStatus();
+        if (InternComplaint.STATUS_EXECUTION_FAILED.equals(prev)) {
+            jobServiceClient.compensateComplaintAction(saved.id(), actorId, safeReason);
+        }
+
+        String violatingLabel = displayName(saved.violatingUserName(), saved.violatingUserEmail());
+        String roleLabel = actorTitle(normRole);
+        if ("STAFF".equals(normRole) || "ADMIN".equals(normRole)) {
+            notificationClient.sendInAppNotification(
+                    saved.hrUserId(),
+                    "Đơn khiếu nại học viên đã được đóng/hủy",
+                    "Đơn khiếu nại đối với học viên " + violatingLabel
+                            + " đã được " + roleLabel + " hủy với lý do: " + safeReason,
+                    "/hr/intern-complaints",
+                    Map.of("kind", "INTERN_COMPLAINT_CANCELLED", "complaintId", saved.id().toString())
+            );
+            if (!InternComplaint.STATUS_PENDING_STAFF_REVIEW.equals(prev)) {
                 notificationClient.sendInAppNotification(
-                        hrUserId,
-                        "Đơn khiếu nại học viên đã được đóng/hủy",
-                        "Đơn khiếu nại đối với học viên " + violatingLabel
-                                + " đã được Staff hủy với lý do: " + safeReason,
-                        "/hr/intern-complaints",
-                        Map.of("kind", "INTERN_COMPLAINT_CANCELLED", "complaintId", savedId.toString())
-                );
-                if (!InternComplaint.STATUS_PENDING_STAFF_REVIEW.equals(prev)) {
-                    notificationClient.sendInAppNotification(
-                            mentorUserId,
-                            "Đơn khiếu nại học viên đã được hủy",
-                            "Đơn khiếu nại học viên " + violatingLabel
-                                    + " đã được Staff hủy: " + safeReason,
-                            "/mentor/intern-complaints",
-                            Map.of("kind", "INTERN_COMPLAINT_CANCELLED", "complaintId", savedId.toString())
-                    );
-                }
-            } else if ("HR".equals(normRole)) {
-                notifyReviewers(
-                        "HR đã hủy đơn khiếu nại học viên",
-                        actorName + " (" + companyName + ") đã hủy đơn khiếu nại học viên "
-                                + violatingLabel
-                                + ". Lý do: " + safeReason,
-                        "/staff/intern-complaints",
-                        Map.of("kind", "INTERN_COMPLAINT_CANCELLED_BY_HR", "complaintId", savedId.toString())
+                        saved.mentorId(),
+                        "Đơn khiếu nại học viên đã được hủy",
+                        "Đơn khiếu nại học viên " + violatingLabel
+                                + " đã được " + roleLabel + " hủy: " + safeReason,
+                        "/mentor/intern-complaints",
+                        Map.of("kind", "INTERN_COMPLAINT_CANCELLED", "complaintId", saved.id().toString())
                 );
             }
-        });
-        return toResponse(saved);
+        } else if ("HR".equals(normRole)) {
+            notifyReviewers(
+                    "HR đã hủy đơn khiếu nại học viên",
+                    actorName + " (" + saved.companyName() + ") đã hủy đơn khiếu nại học viên "
+                            + violatingLabel
+                            + ". Lý do: " + safeReason,
+                    "/staff/intern-complaints",
+                    Map.of("kind", "INTERN_COMPLAINT_CANCELLED_BY_HR", "complaintId", saved.id().toString())
+            );
+        }
+        return saved;
     }
 
     private void runAfterCommit(Runnable action) {
@@ -621,26 +651,29 @@ public class InternComplaintService {
     }
 
     private InternComplaintResponse executeAndFinalize(
-            InternComplaint c,
+            InternComplaint precheck,
+            String expectedStatus,
+            String confirmedViolation,
             UUID staffId,
             String actorRole,
             String staffName,
             String approvalNote
     ) {
         String normRole = normalizeStaffOrAdminRole(actorRole);
-        String effectiveViolation = c.getEffectiveViolationType();
-        String prevStatus = c.getStatus();
+        String roleLabel = actorTitle(normRole);
+        String effectiveViolation = confirmedViolation != null ? confirmedViolation : precheck.getEffectiveViolationType();
 
+        // Call downstream job-service OUTSIDE DB transaction to avoid holding locks or causing split-brain
         JobServiceClient.ExecutionOutcome outcome = jobServiceClient.executeComplaintAction(
-                c.getJobId(),
+                precheck.getJobId(),
                 new JobServiceClient.ExecuteComplaintActionPayload(
-                        c.getId(),
-                        c.getProposedAction(),
+                        precheck.getId(),
+                        precheck.getProposedAction(),
                         effectiveViolation,
-                        c.getViolatingUserId(),
-                        c.getReplacementUserId(),
+                        precheck.getViolatingUserId(),
+                        precheck.getReplacementUserId(),
                         staffId,
-                        "[" + violationLabel(effectiveViolation) + "] " + c.getTitle()
+                        "[" + violationLabel(effectiveViolation) + "] " + precheck.getTitle()
                                 + (approvalNote != null ? " — " + approvalNote : "")
                 )
         );
@@ -655,145 +688,172 @@ public class InternComplaintService {
 
         // Retryable 5xx / network / PARTIAL_FAILED
         if (outcome.retryableFailure() || !outcome.synced()) {
-            c.setStatus(InternComplaint.STATUS_EXECUTION_FAILED);
-            c.setExecutionError(outcome.errorMessage());
-            InternComplaint failed = complaintRepository.save(c);
-            appendHistory(failed.getId(), failed.getRevisionRound(), "EXECUTION_FAILED",
-                    staffId, normRole, staffName, prevStatus, failed.getStatus(),
-                    failed.getProposedAction(), failed.getReplacementUserId(),
-                    displayName(failed.getReplacementUserName(), failed.getReplacementUserEmail()),
-                    outcome.errorMessage(), null);
-            return toResponse(failed);
+            return executeInTx(() -> {
+                InternComplaint c = loadComplaint(precheck.getId());
+                if (!expectedStatus.equals(c.getStatus())) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Trạng thái đơn khiếu nại vừa thay đổi, vui lòng tải lại");
+                }
+                if (confirmedViolation != null) {
+                    c.setConfirmedViolationType(confirmedViolation);
+                }
+                c.setStaffApproverId(staffId);
+                if (!InternComplaint.STATUS_EXECUTION_FAILED.equals(expectedStatus)) {
+                    c.setStaffApprovalNote(approvalNote);
+                }
+                String prevStatus = c.getStatus();
+                c.setStatus(InternComplaint.STATUS_EXECUTION_FAILED);
+                c.setExecutionError(outcome.errorMessage());
+                InternComplaint failed = complaintRepository.save(c);
+                appendHistory(failed.getId(), failed.getRevisionRound(), "EXECUTION_FAILED",
+                        staffId, normRole, staffName, prevStatus, failed.getStatus(),
+                        failed.getProposedAction(), failed.getReplacementUserId(),
+                        displayName(failed.getReplacementUserName(), failed.getReplacementUserEmail()),
+                        outcome.errorMessage(), null);
+                return toResponse(failed);
+            });
         }
 
-        // Execution succeeded -> finalize, audit, and send 2 MANDATORY notifications (HR + Mentor)
-        if (outcome.replacementCandidateName() != null && !outcome.replacementCandidateName().isBlank()) {
-            c.setReplacementUserName(outcome.replacementCandidateName());
-        }
-        if (outcome.replacementCandidateEmail() != null && !outcome.replacementCandidateEmail().isBlank()) {
-            c.setReplacementUserEmail(outcome.replacementCandidateEmail());
-        }
-        c.setStatus(InternComplaint.STATUS_EXECUTED);
-        c.setExecutedAt(OffsetDateTime.now(ZoneOffset.UTC));
-        c.setExecutionError(null);
-        InternComplaint executed = complaintRepository.save(c);
-
-        appendHistory(executed.getId(), executed.getRevisionRound(), "STAFF_APPROVED_AND_EXECUTED",
-                staffId, normRole, staffName, prevStatus, executed.getStatus(),
-                executed.getProposedAction(), executed.getReplacementUserId(),
-                displayName(executed.getReplacementUserName(), executed.getReplacementUserEmail()),
-                approvalNote != null ? approvalNote : "Đã phê duyệt và thực thi thành công", null);
-
-        Map<String, Object> auditDetail = new LinkedHashMap<>();
-        auditDetail.put("complaintId", executed.getId().toString());
-        auditDetail.put("jobId", executed.getJobId().toString());
-        auditDetail.put("iocBatchId", executed.getIocBatchId());
-        auditDetail.put("violatingUserId", executed.getViolatingUserId().toString());
-        auditDetail.put("violationType", effectiveViolation);
-        auditDetail.put("proposedAction", executed.getProposedAction());
-        auditDetail.put("appliedRestrictionType", outcome.appliedRestrictionType() != null ? outcome.appliedRestrictionType() : "NONE");
-        if (executed.getReplacementUserId() != null) {
-            auditDetail.put("replacementUserId", executed.getReplacementUserId().toString());
-        }
-
-        UUID executedId = executed.getId();
-        UUID hrUserId = executed.getHrUserId();
-        UUID mentorUserId = executed.getMentorId();
-        UUID violatingUserId = executed.getViolatingUserId();
-        UUID replacementUserId = executed.getReplacementUserId();
-        UUID jobId = executed.getJobId();
-        String jobTitle = executed.getJobTitle();
-        String companyName = executed.getCompanyName();
-        String batchId = executed.getIocBatchId();
-        String proposedAction = executed.getProposedAction();
-        String internLabel = displayName(executed.getViolatingUserName(), executed.getViolatingUserEmail());
-        String actionText = actionLabel(proposedAction);
-        String replacementText = replacementUserId != null
-                ? " | Học viên thay thế: " + displayName(executed.getReplacementUserName(), executed.getReplacementUserEmail())
-                : "";
-        String severityNote = restrictionSummaryText(proposedAction, effectiveViolation, batchId);
-
-        runAfterCommit(() -> {
-            auditEventClient.emitAdminAction("INTERN_COMPLAINT_EXECUTED", "INTERN_COMPLAINT", executedId, staffId, auditDetail);
-
-            // Mandatory Notification #1: HR
-            notificationClient.sendInAppNotification(
-                    hrUserId,
-                    "Khiếu nại học viên vi phạm đã được giải quyết & thực thi",
-                    "Đơn khiếu nại học viên " + internLabel + " trên JD \"" + jobTitle
-                            + "\" đã được Staff phê duyệt và thực thi. Mức độ: " + violationLabel(effectiveViolation)
-                            + " | Phương án: " + actionText + replacementText + severityNote,
-                    "/hr/intern-complaints",
-                    Map.of(
-                            "kind", "INTERN_COMPLAINT_EXECUTED_HR",
-                            "complaintId", executedId.toString(),
-                            "jobId", jobId.toString(),
-                            "action", proposedAction
-                    )
-            );
-
-            // Mandatory Notification #2: Mentor
-            notificationClient.sendInAppNotification(
-                    mentorUserId,
-                    "Phương án xử lý khiếu nại của bạn đã được duyệt & thực thi",
-                    "Staff đã phê duyệt và thực thi phương án \"" + actionText + "\" đối với học viên "
-                            + internLabel + " trên JD \"" + jobTitle + "\"" + replacementText
-                            + ". Danh sách thực tập IOC đã được cập nhật đồng bộ.",
-                    "/mentor/intern-complaints",
-                    Map.of(
-                            "kind", "INTERN_COMPLAINT_EXECUTED_MENTOR",
-                            "complaintId", executedId.toString(),
-                            "jobId", jobId.toString(),
-                            "action", proposedAction
-                    )
-            );
-
-            // Notification #3: Violating Candidate
-            if (violatingUserId != null) {
-                boolean kept = InternComplaint.ACTION_KEEP_INTERN.equals(proposedAction);
-                String candTitle = kept
-                        ? "Kết quả xử lý khiếu nại thực tập IOC"
-                        : "Thông báo quyết định kỷ luật & gỡ khỏi đợt thực tập IOC";
-                String candBody = kept
-                        ? "Đơn khiếu nại liên quan đến quá trình thực tập của bạn tại JD \"" + jobTitle
-                                + "\" (" + companyName + ") đã được xem xét và bạn tiếp tục tham gia đợt thực tập."
-                        : "Bạn đã bị gỡ khỏi JD thực tập nội bộ \"" + jobTitle + "\" tại "
-                                + companyName + " (Đợt " + batchId
-                                + ") do " + violationLabel(effectiveViolation) + "." + severityNote;
-                notificationClient.sendInAppNotification(
-                        violatingUserId,
-                        candTitle,
-                        candBody,
-                        "/profile/internships",
-                        Map.of(
-                                "kind", "INTERN_COMPLAINT_EXECUTED_CANDIDATE",
-                                "complaintId", executedId.toString(),
-                                "jobId", jobId.toString(),
-                                "action", proposedAction
-                        )
-                );
+        // Execution succeeded -> persist EXECUTED state in short transaction, then audit & notify
+        InternComplaintResponse executed = executeInTx(() -> {
+            InternComplaint c = loadComplaint(precheck.getId());
+            if (!expectedStatus.equals(c.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Trạng thái đơn khiếu nại vừa thay đổi, vui lòng tải lại");
             }
-
-            // Notification #4: Replacement Candidate (when REMOVE_AND_REPLACE)
-            if (InternComplaint.ACTION_REMOVE_AND_REPLACE.equals(proposedAction)
-                    && replacementUserId != null) {
-                notificationClient.sendInAppNotification(
-                        replacementUserId,
-                        "Bạn đã được bổ sung vào đợt thực tập nội bộ IOC",
-                        "Bạn vừa được Mentor và Cán bộ vận hành bổ sung tham gia JD thực tập nội bộ \""
-                                + jobTitle + "\" tại " + companyName
-                                + " (Đợt " + batchId + ").",
-                        "/profile/internships",
-                        Map.of(
-                                "kind", "INTERN_COMPLAINT_REPLACEMENT_ENROLLED",
-                                "complaintId", executedId.toString(),
-                                "jobId", jobId.toString()
-                        )
-                );
+            if (confirmedViolation != null) {
+                c.setConfirmedViolationType(confirmedViolation);
             }
+            c.setStaffApproverId(staffId);
+            if (!InternComplaint.STATUS_EXECUTION_FAILED.equals(expectedStatus)) {
+                c.setStaffApprovalNote(approvalNote);
+            }
+            if (outcome.replacementCandidateName() != null && !outcome.replacementCandidateName().isBlank()) {
+                c.setReplacementUserName(outcome.replacementCandidateName());
+            }
+            if (outcome.replacementCandidateEmail() != null && !outcome.replacementCandidateEmail().isBlank()) {
+                c.setReplacementUserEmail(outcome.replacementCandidateEmail());
+            }
+            String prevStatus = c.getStatus();
+            c.setStatus(InternComplaint.STATUS_EXECUTED);
+            c.setExecutedAt(OffsetDateTime.now(ZoneOffset.UTC));
+            c.setExecutionError(null);
+            InternComplaint saved = complaintRepository.save(c);
+            appendHistory(saved.getId(), saved.getRevisionRound(), "STAFF_APPROVED_AND_EXECUTED",
+                    staffId, normRole, staffName, prevStatus, saved.getStatus(),
+                    saved.getProposedAction(), saved.getReplacementUserId(),
+                    displayName(saved.getReplacementUserName(), saved.getReplacementUserEmail()),
+                    approvalNote != null ? approvalNote : "Đã phê duyệt và thực thi thành công", null);
+            return toResponse(saved);
         });
 
-        return toResponse(executed);
+        String resolvedViolation = executed.effectiveViolationType();
+        Map<String, Object> auditDetail = new LinkedHashMap<>();
+        auditDetail.put("complaintId", executed.id().toString());
+        auditDetail.put("jobId", executed.jobId().toString());
+        auditDetail.put("iocBatchId", executed.iocBatchId());
+        auditDetail.put("violatingUserId", executed.violatingUserId().toString());
+        auditDetail.put("violationType", resolvedViolation);
+        auditDetail.put("proposedAction", executed.proposedAction());
+        auditDetail.put("appliedRestrictionType", outcome.appliedRestrictionType() != null ? outcome.appliedRestrictionType() : "NONE");
+        if (executed.replacementUserId() != null) {
+            auditDetail.put("replacementUserId", executed.replacementUserId().toString());
+        }
+
+        UUID executedId = executed.id();
+        UUID hrUserId = executed.hrUserId();
+        UUID mentorUserId = executed.mentorId();
+        UUID violatingUserId = executed.violatingUserId();
+        UUID replacementUserId = executed.replacementUserId();
+        UUID jobId = executed.jobId();
+        String jobTitle = executed.jobTitle();
+        String companyName = executed.companyName();
+        String batchId = executed.iocBatchId();
+        String proposedAction = executed.proposedAction();
+        String internLabel = displayName(executed.violatingUserName(), executed.violatingUserEmail());
+        String actionText = actionLabel(proposedAction);
+        String replacementText = replacementUserId != null
+                ? " | Học viên thay thế: " + displayName(executed.replacementUserName(), executed.replacementUserEmail())
+                : "";
+        String severityNote = restrictionSummaryText(proposedAction, resolvedViolation, batchId);
+
+        auditEventClient.emitAdminAction("INTERN_COMPLAINT_EXECUTED", "INTERN_COMPLAINT", executedId, staffId, auditDetail);
+
+        // Mandatory Notification #1: HR
+        notificationClient.sendInAppNotification(
+                hrUserId,
+                "Khiếu nại học viên vi phạm đã được giải quyết & thực thi",
+                "Đơn khiếu nại học viên " + internLabel + " trên JD \"" + jobTitle
+                        + "\" đã được " + roleLabel + " phê duyệt và thực thi. Mức độ: " + violationLabel(resolvedViolation)
+                        + " | Phương án: " + actionText + replacementText + severityNote,
+                "/hr/intern-complaints",
+                Map.of(
+                        "kind", "INTERN_COMPLAINT_EXECUTED_HR",
+                        "complaintId", executedId.toString(),
+                        "jobId", jobId.toString(),
+                        "action", proposedAction
+                )
+        );
+
+        // Mandatory Notification #2: Mentor
+        notificationClient.sendInAppNotification(
+                mentorUserId,
+                "Phương án xử lý khiếu nại của bạn đã được duyệt & thực thi",
+                roleLabel + " đã phê duyệt và thực thi phương án \"" + actionText + "\" đối với học viên "
+                        + internLabel + " trên JD \"" + jobTitle + "\"" + replacementText
+                        + ". Danh sách thực tập IOC đã được cập nhật đồng bộ.",
+                "/mentor/intern-complaints",
+                Map.of(
+                        "kind", "INTERN_COMPLAINT_EXECUTED_MENTOR",
+                        "complaintId", executedId.toString(),
+                        "jobId", jobId.toString(),
+                        "action", proposedAction
+                )
+        );
+
+        // Notification #3: Violating Candidate
+        if (violatingUserId != null) {
+            boolean kept = InternComplaint.ACTION_KEEP_INTERN.equals(proposedAction);
+            String candTitle = kept
+                    ? "Kết quả xử lý khiếu nại thực tập IOC"
+                    : "Thông báo quyết định kỷ luật & gỡ khỏi đợt thực tập IOC";
+            String candBody = kept
+                    ? "Đơn khiếu nại liên quan đến quá trình thực tập của bạn tại JD \"" + jobTitle
+                            + "\" (" + companyName + ") đã được xem xét và bạn tiếp tục tham gia đợt thực tập."
+                    : "Bạn đã bị gỡ khỏi JD thực tập nội bộ \"" + jobTitle + "\" tại "
+                            + companyName + " (Đợt " + batchId
+                            + ") do " + violationLabel(resolvedViolation) + "." + severityNote;
+            notificationClient.sendInAppNotification(
+                    violatingUserId,
+                    candTitle,
+                    candBody,
+                    "/profile/internships",
+                    Map.of(
+                            "kind", "INTERN_COMPLAINT_EXECUTED_CANDIDATE",
+                            "complaintId", executedId.toString(),
+                            "jobId", jobId.toString(),
+                            "action", proposedAction
+                    )
+            );
+        }
+
+        // Notification #4: Replacement Candidate (when REMOVE_AND_REPLACE)
+        if (InternComplaint.ACTION_REMOVE_AND_REPLACE.equals(proposedAction)
+                && replacementUserId != null) {
+            notificationClient.sendInAppNotification(
+                    replacementUserId,
+                    "Bạn đã được bổ sung vào đợt thực tập nội bộ IOC",
+                    "Bạn vừa được Mentor và " + roleLabel + " bổ sung tham gia JD thực tập nội bộ \""
+                            + jobTitle + "\" tại " + companyName
+                            + " (Đợt " + batchId + ").",
+                    "/profile/internships",
+                    Map.of(
+                            "kind", "INTERN_COMPLAINT_REPLACEMENT_ENROLLED",
+                            "complaintId", executedId.toString(),
+                            "jobId", jobId.toString()
+                    )
+            );
+        }
+
+        return executed;
     }
 
     private List<InternComplaintResponse> toResponses(List<InternComplaint> rows) {
@@ -951,6 +1011,10 @@ public class InternComplaintService {
     private static String normalizeStaffOrAdminRole(String role) {
         String norm = normalizeRole(role);
         return "ADMIN".equals(norm) ? "ADMIN" : "STAFF";
+    }
+
+    private static String actorTitle(String normRole) {
+        return "ADMIN".equals(normRole) ? "Quản trị viên" : "Staff";
     }
 
     private static String trimToNull(String val) {

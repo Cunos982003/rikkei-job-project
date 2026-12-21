@@ -105,7 +105,9 @@ public class AdminChangeLogService {
                 .createdAt(OffsetDateTime.now())
                 .build();
 
-        return changeLogRepository.save(log);
+        ChangeLog saved = changeLogRepository.save(log);
+        forwardToCentralAudit(saved);
+        return saved;
     }
 
     public Page<ChangeLog> getChangeLogs(String entity, UUID entityId, UUID adminId,
