@@ -4,7 +4,7 @@
 > - **Phần I:** Rà soát chuyên sâu từng dòng mã nguồn của 11 microservice (`api-gateway`, `auth-service`, `profile-service`, `evidence-service`, `assessment-service`, `learning-service`, `job-service`, `recruitment-service`, `audit-service`, `notification-service`, `ai_career_service`).
 > - **Phần II:** Rà soát chuyên sâu theo chiều ngang trên **5 trục tương tác liên service** (Contract/Gateway, Tuyển dụng & Offer, Thực tập IOC & Khiếu nại 2 vòng, Đồng bộ LMS/Chấm điểm/Learning/AI, Vòng đời tài khoản/GDPR & Topology phụ thuộc vòng).  
 > **Tổng số hạng mục đã xác minh:** **171** (**22 Critical** · **67 High** · **60 Medium** · **22 Low**).  
-> **Tiến độ:** `67 / 171` hoàn tất *(đã xong **100% Phần II (`34 / 34`)** + `33` mục Phần I (`AUTH-05`, `PROF-01..18`, `EVID-08`, `JOB-01..08`, `JOB-10..11`, `JOB-13..15`) + lỗi FE 403 `handleBack()`. Còn lại `104` mục nằm gọn trong từng service riêng lẻ — 4 người có thể làm hoàn toàn song song).*
+> **Tiến độ:** `90 / 171` hoàn tất *(đã xong **100% Phần II (`34 / 34`)** + `56` mục Phần I (`AI-01..23`, `AUTH-05`, `PROF-01..18`, `EVID-08`, `JOB-01..08`, `JOB-10..11`, `JOB-13..15`) + lỗi FE 403 `handleBack()`. Còn lại `81` mục nằm gọn trong từng service riêng lẻ — 4 người có thể làm hoàn toàn song song).*
 
 ---
 
@@ -41,7 +41,7 @@
 
 | # | Service / Trục | Critical | High | Medium | Low | Tổng | Tiến độ |
 | :-: | :--- | :-: | :-: | :-: | :-: | :-: | :-: |
-| 1 | [`ai_career_service`](#sec-ai-career) | 1 | 7 | 11 | 4 | **23** | `0 / 23` |
+| 1 | [`ai_career_service`](#sec-ai-career) | 1 | 7 | 11 | 4 | **23** | `23 / 23` |
 | 2 | [`api-gateway`](#sec-api-gateway) | 0 | 1 | 2 | 1 | **4** | `0 / 4` |
 | 3 | [`auth-service`](#sec-auth) | 1 | 5 | 4 | 4 | **14** | `1 / 14` |
 | 4 | [`profile-service`](#sec-profile) | 3 | 8 | 7 | 0 | **18** | `18 / 18` |
@@ -52,14 +52,14 @@
 | 9 | [`recruitment-service`](#sec-recruitment) | 1 | 5 | 5 | 3 | **14** | `0 / 14` |
 | 10 | [`audit-service`](#sec-audit) | 0 | 2 | 2 | 1 | **5** | `0 / 5` |
 | 11 | [`notification-service`](#sec-notification) | 0 | 3 | 4 | 1 | **8** | `0 / 8` |
-| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `33 / 137` |
+| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `56 / 137` |
 | 12 | [**Phần II — Trục 1: Contract & API Gateway**](#sec-axis-1) | 1 | 2 | 2 | 1 | **6** | `6 / 6` |
 | 13 | [**Phần II — Trục 2: Luồng Tuyển dụng & Offer**](#sec-axis-2) | 1 | 4 | 0 | 1 | **6** | `6 / 6` |
 | 14 | [**Phần II — Trục 3: Luồng IOC, JD Nội bộ & Khiếu nại 2 vòng**](#sec-axis-3) | 3 | 5 | 2 | 0 | **10** | `10 / 10` |
 | 15 | [**Phần II — Trục 4: Luồng LMS, Chấm điểm, Learning & AI**](#sec-axis-4) | 3 | 2 | 1 | 1 | **7** | `7 / 7` |
 | 16 | [**Phần II — Trục 5: Vòng đời Tài khoản, GDPR & Topology**](#sec-axis-5) | 2 | 2 | 1 | 0 | **5** | `5 / 5` |
 | | **Tổng Phần II (Liên service mới, đã lọc trùng)** | **10** | **15** | **6** | **3** | **34** | `34 / 34` |
-| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `67 / 171` |
+| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `90 / 171` |
 
 ---
 
@@ -67,35 +67,35 @@
 ## 1. `ai_career_service` (23 mục: 1 Critical · 7 High · 11 Medium · 4 Low)
 
 ### Critical
-- [ ] **AI-01** `[CRITICAL]` **HikariCP Deadlock do HTTP/LLM trong `@Transactional` + `REQUIRES_NEW`**: `ConversationService.java:116-197`, `InterviewPracticeService.java:124-401`, `AIDraftService.java:117-140`, `AiUsageService.java:118-137`, `AiGatewayService.java:256-259`. Tách HTTP/LLM ra khỏi `@Transactional`, chỉ mở transaction ngắn quanh DB read/write và đẩy notification ra `afterCommit`.
+- [x] **AI-01** `[CRITICAL]` **HikariCP Deadlock do HTTP/LLM trong `@Transactional` + `REQUIRES_NEW`**: `ConversationService.java:116-197`, `InterviewPracticeService.java:124-401`, `AIDraftService.java:117-140`, `AiUsageService.java:118-137`, `AiGatewayService.java:256-259`. Tách HTTP/LLM ra khỏi `@Transactional`, chỉ mở transaction ngắn quanh DB read/write và đẩy notification ra `afterCommit`.
 
 ### High
-- [ ] **AI-02** `[HIGH]` **Mất oan quota khi LLM lỗi / JSON CV Draft hỏng**: `AiGatewayService.java:180-239`, `AIDraftService.java:212-246`. Bổ sung `refundQuota` / `refundDraftQuota` khi provider thất bại hoặc parse JSON lỗi `502`.
-- [ ] **AI-03** `[HIGH]` **`@CreationTimestamp` trên `JobRecommendation.createdAt` làm hỏng vĩnh viễn cache 24h**: `JobRecommendation.java:45-47`, `CareerService.java:118-175`. Bỏ `@CreationTimestamp`, dùng `@PrePersist` để cho phép cập nhật `created_at` khi refresh cache (hết warning `HHH000502`).
-- [ ] **AI-04** `[HIGH]` **Cho phép nộp lại đáp án vô hạn trong 300s & bỏ qua timer câu 2–5 trong Chat Interview**: `InterviewPracticeService.java:212-336`, `ConversationService.java:377-391`. Chặn nộp lại khi `alreadyAnswered == true`; tự động start timer câu `N+1` ngay khi phát câu tiếp theo.
-- [ ] **AI-05** `[HIGH]` **`AiPiiMasker` che nhầm từ tiếng Việt thông dụng**: `AiPiiMasker.java:60-61` (`STREET_ADDRESS_PATTERN` biến *"con đường sự nghiệp"*, *"mạng xã hội"*, *"liên quan đến"* thành `[ADDRESS_DETAIL]`). Thêm word boundary Unicode và ngữ cảnh địa chỉ rõ ràng.
-- [ ] **AI-06** `[HIGH]` **Thiếu HTTP Connect/Read Timeout trên `RestClient` ở 4 class**: `CandidateContextService.java:41-48`, `InterviewPracticeService.java:89-93`, `HttpAIDraftDataSource.java:42-49`, `HttpAIDraftCvWriter.java:31-34`. Gắn `SimpleClientHttpRequestFactory` (connect 3s / read 8s).
-- [ ] **AI-07** `[HIGH]` **OOM risk tại `AdminAiService.getUsageSummary`**: `AdminAiService.java:125-184` tải toàn bộ `AiLog` (cả cột `TEXT` `prompt_masked`, `response`) lên RAM, không giới hạn ngày. Chuyển sang JPQL/SQL aggregate projection + giới hạn tối đa 90 ngày.
-- [ ] **AI-08** `[HIGH]` **Race condition quota ở `InterviewPracticeService` & `AiUsageService`**: `InterviewPracticeService.java:124-150`, `AiUsageService.java:118-174`. Dùng atomic DB upsert/conditional update cho `AiUsage`/`AiDraftUsage` và khóa khi tạo phiên luyện phỏng vấn.
+- [x] **AI-02** `[HIGH]` **Mất oan quota khi LLM lỗi / JSON CV Draft hỏng**: `AiGatewayService.java:180-239`, `AIDraftService.java:212-246`. Bổ sung `refundQuota` / `refundDraftQuota` khi provider thất bại hoặc parse JSON lỗi `502`.
+- [x] **AI-03** `[HIGH]` **`@CreationTimestamp` trên `JobRecommendation.createdAt` làm hỏng vĩnh viễn cache 24h**: `JobRecommendation.java:45-47`, `CareerService.java:118-175`. Bỏ `@CreationTimestamp`, dùng `@PrePersist` để cho phép cập nhật `created_at` khi refresh cache (hết warning `HHH000502`).
+- [x] **AI-04** `[HIGH]` **Cho phép nộp lại đáp án vô hạn trong 300s & bỏ qua timer câu 2–5 trong Chat Interview**: `InterviewPracticeService.java:212-336`, `ConversationService.java:377-391`. Chặn nộp lại khi `alreadyAnswered == true`; tự động start timer câu `N+1` ngay khi phát câu tiếp theo.
+- [x] **AI-05** `[HIGH]` **`AiPiiMasker` che nhầm từ tiếng Việt thông dụng**: `AiPiiMasker.java:60-61` (`STREET_ADDRESS_PATTERN` biến *"con đường sự nghiệp"*, *"mạng xã hội"*, *"liên quan đến"* thành `[ADDRESS_DETAIL]`). Thêm word boundary Unicode và ngữ cảnh địa chỉ rõ ràng.
+- [x] **AI-06** `[HIGH]` **Thiếu HTTP Connect/Read Timeout trên `RestClient` ở 4 class**: `CandidateContextService.java:41-48`, `InterviewPracticeService.java:89-93`, `HttpAIDraftDataSource.java:42-49`, `HttpAIDraftCvWriter.java:31-34`. Gắn `SimpleClientHttpRequestFactory` (connect 3s / read 8s).
+- [x] **AI-07** `[HIGH]` **OOM risk tại `AdminAiService.getUsageSummary`**: `AdminAiService.java:125-184` tải toàn bộ `AiLog` (cả cột `TEXT` `prompt_masked`, `response`) lên RAM, không giới hạn ngày. Chuyển sang JPQL/SQL aggregate projection + giới hạn tối đa 90 ngày.
+- [x] **AI-08** `[HIGH]` **Race condition quota ở `InterviewPracticeService` & `AiUsageService`**: `InterviewPracticeService.java:124-150`, `AiUsageService.java:118-174`. Dùng atomic DB upsert/conditional update cho `AiUsage`/`AiDraftUsage` và khóa khi tạo phiên luyện phỏng vấn.
 
 ### Medium
-- [ ] **AI-09** `[MEDIUM]` `CareerService.java:114` dùng `jobs.size() <= 5` thay vì `index < 5` → mặc định `limit=10` không bao giờ gọi AI giải thích.
-- [ ] **AI-10** `[MEDIUM]` `CareerService.java:142-175` lưu nhầm thông báo bảo trì / fallback tạm thời vào cache 24h.
-- [ ] **AI-11** `[MEDIUM]` `CareerService.java:162-175` race condition unique constraint `uk_job_recommendations_user_job` gây HTTP 500 khi 2 tab tải song song.
-- [ ] **AI-12** `[MEDIUM]` `PromptInjectionGuard.java:28` chặn nhầm dòng `Developer:`, `System:`, `Assistant:` trong CV/JD hợp lệ (400 + cảnh báo Admin giả).
-- [ ] **AI-13** `[MEDIUM]` `AiPiiMasker.maskJson()` (`AiPiiMasker.java:113-135`) bỏ lọt PII dạng cặp key-value JSON (`dob`, `gender`, `studentId`, `bankAccount`).
-- [ ] **AI-14** `[MEDIUM]` `InternalAiStatsController.java:68-86` trộn counter `AiMetrics` cộng dồn lifetime với cửa sổ `windowHours`, làm sai `fallbackRatePercent`.
-- [ ] **AI-15** `[MEDIUM]` `AiConfigService.java:83-163` mượn DB connection cả khi cache hit 30s; cập nhật cache & gửi thông báo trước commit (`finishPractice` tương tự).
-- [ ] **AI-16** `[MEDIUM]` `AIDraftService.java:142-155` `accept`/`discard` thiếu `@Transactional` và khóa trạng thái (nguy cơ ghi đè CV 2 lần).
-- [ ] **AI-17** `[MEDIUM]` `ConversationService.java:232-265` chạy `Thread.sleep(15)` trên `aiExecutor` chung với `CareerService`; `AiGatewayService.java:135-137` gọi lặp `GET /api/v1/profiles/me` nhiều lần mỗi request.
-- [ ] **AI-18** `[MEDIUM]` `GeminiProvider.java:48-53` không escape regex `Matcher.quoteReplacement`; `UpdateAiConfigRequest.model` thiếu `@Size(max=120)` + allowlist; `AIProviderConfiguration.java:36-43` bỏ qua `app.ai.gemini.model`; `HttpRecommendationDataSource.isExpired()` (`:228-246`) lệch UTC+7; `AbstractHttpAIProvider.java:58-76` NPE khi `userPrompt == null`.
-- [ ] **AI-19** `[MEDIUM]` `SubmitAnswerRequest.java:3-5` thiếu `@Size` cho `answer`; `JwtTokenProvider.java:25-56` chưa `.trim()` secret và chưa chặn `tokenUse=refresh`.
+- [x] **AI-09** `[MEDIUM]` `CareerService.java:114` dùng `jobs.size() <= 5` thay vì `index < 5` → mặc định `limit=10` không bao giờ gọi AI giải thích.
+- [x] **AI-10** `[MEDIUM]` `CareerService.java:142-175` lưu nhầm thông báo bảo trì / fallback tạm thời vào cache 24h.
+- [x] **AI-11** `[MEDIUM]` `CareerService.java:162-175` race condition unique constraint `uk_job_recommendations_user_job` gây HTTP 500 khi 2 tab tải song song.
+- [x] **AI-12** `[MEDIUM]` `PromptInjectionGuard.java:28` chặn nhầm dòng `Developer:`, `System:`, `Assistant:` trong CV/JD hợp lệ (400 + cảnh báo Admin giả).
+- [x] **AI-13** `[MEDIUM]` `AiPiiMasker.maskJson()` (`AiPiiMasker.java:113-135`) bỏ lọt PII dạng cặp key-value JSON (`dob`, `gender`, `studentId`, `bankAccount`).
+- [x] **AI-14** `[MEDIUM]` `InternalAiStatsController.java:68-86` trộn counter `AiMetrics` cộng dồn lifetime với cửa sổ `windowHours`, làm sai `fallbackRatePercent`.
+- [x] **AI-15** `[MEDIUM]` `AiConfigService.java:83-163` mượn DB connection cả khi cache hit 30s; cập nhật cache & gửi thông báo trước commit (`finishPractice` tương tự).
+- [x] **AI-16** `[MEDIUM]` `AIDraftService.java:142-155` `accept`/`discard` thiếu `@Transactional` và khóa trạng thái (nguy cơ ghi đè CV 2 lần).
+- [x] **AI-17** `[MEDIUM]` `ConversationService.java:232-265` chạy `Thread.sleep(15)` trên `aiExecutor` chung với `CareerService`; `AiGatewayService.java:135-137` gọi lặp `GET /api/v1/profiles/me` nhiều lần mỗi request.
+- [x] **AI-18** `[MEDIUM]` `GeminiProvider.java:48-53` không escape regex `Matcher.quoteReplacement`; `UpdateAiConfigRequest.model` thiếu `@Size(max=120)` + allowlist; `AIProviderConfiguration.java:36-43` bỏ qua `app.ai.gemini.model`; `HttpRecommendationDataSource.isExpired()` (`:228-246`) lệch UTC+7; `AbstractHttpAIProvider.java:58-76` NPE khi `userPrompt == null`.
+- [x] **AI-19** `[MEDIUM]` `SubmitAnswerRequest.java:3-5` thiếu `@Size` cho `answer`; `JwtTokenProvider.java:25-56` chưa `.trim()` secret và chưa chặn `tokenUse=refresh`.
 
 ### Low
-- [ ] **AI-20** `[LOW]` `ConversationService.splitIntoChunks` (`:500-508`) cắt theo `char` làm hỏng emoji UTF-16.
-- [ ] **AI-21** `[LOW]` `RecommendationExplanation.limitWords` (`:46-53`) chỉ giới hạn 60 từ, chưa chặn `<= 1000` ký tự của `VARCHAR(1000)`.
-- [ ] **AI-22** `[LOW]` `AiMetrics.java:108-119` rò rỉ cardinality Micrometer theo tag `date`; thiếu index FK `chat_conversations(practice_id)` (`V2:10`).
-- [ ] **AI-23** `[LOW]` `MockProvider.java:104` tìm `"kỹ năng đạt"` thay vì `"kỹ năng khớp"`; `RecruitmentMatchScoreController.java:58-66` chưa `.trim()` internal token; `HttpAIDraftDataSource.java:95-177` bọc đè `ResponseStatusException`; `InterviewPracticeService.java:287` set `timedOut=true` dù `autoSubmitted` trước `deadlineAt`.
+- [x] **AI-20** `[LOW]` `ConversationService.splitIntoChunks` (`:500-508`) cắt theo `char` làm hỏng emoji UTF-16.
+- [x] **AI-21** `[LOW]` `RecommendationExplanation.limitWords` (`:46-53`) chỉ giới hạn 60 từ, chưa chặn `<= 1000` ký tự của `VARCHAR(1000)`.
+- [x] **AI-22** `[LOW]` `AiMetrics.java:108-119` rò rỉ cardinality Micrometer theo tag `date`; thiếu index FK `chat_conversations(practice_id)` (`V2:10`).
+- [x] **AI-23** `[LOW]` `MockProvider.java:104` tìm `"kỹ năng đạt"` thay vì `"kỹ năng khớp"`; `RecruitmentMatchScoreController.java:58-66` chưa `.trim()` internal token; `HttpAIDraftDataSource.java:95-177` bọc đè `ResponseStatusException`; `InterviewPracticeService.java:287` set `timedOut=true` dù `autoSubmitted` trước `deadlineAt`.
 
 ---
 

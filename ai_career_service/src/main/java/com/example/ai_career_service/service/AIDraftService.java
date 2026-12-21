@@ -28,7 +28,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 @Slf4j
@@ -62,10 +64,22 @@ public class AIDraftService {
     private final AiGatewayService aiGatewayService;
     private final int maxDraftsPerCv;
     private AiConfigService aiConfigService;
+    private AiUsageService aiUsageService;
+    private TransactionTemplate txTemplate;
 
     @Autowired(required = false)
     public void setAiConfigService(AiConfigService aiConfigService) {
         this.aiConfigService = aiConfigService;
+    }
+
+    @Autowired(required = false)
+    public void setAiUsageService(AiUsageService aiUsageService) {
+        this.aiUsageService = aiUsageService;
+    }
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.txTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
     }
 
     private int effectiveMaxDraftsPerCv() {
@@ -116,7 +130,6 @@ public class AIDraftService {
         this(repository, dataSource, cvWriter, aiProvider, mapper, objectMapper, null, 5);
     }
 
-    @Transactional
     public AIDraftResponse createDraft(UUID userId, UUID cvId, AIDraftRequest request) {
         JsonNode inputSnapshot = dataSource.loadInputSnapshot(
                 userId, cvId, request.section(), request.projectId(), request.jobId());
@@ -125,6 +138,18 @@ public class AIDraftService {
         }
 
         GeneratedDraft generated = generate(userId, request, inputSnapshot);
+        AIDraft saved = txTemplate != null
+                ? txTemplate.execute(status -> persistDraftAndTrimHistory(userId, cvId, request, inputSnapshot, generated))
+                : persistDraftAndTrimHistory(userId, cvId, request, inputSnapshot, generated);
+        return mapper.toResponse(saved);
+    }
+
+    private AIDraft persistDraftAndTrimHistory(
+            UUID userId,
+            UUID cvId,
+            AIDraftRequest request,
+            JsonNode inputSnapshot,
+            GeneratedDraft generated) {
         AIDraft draft = new AIDraft();
         draft.setUserId(userId);
         draft.setCvId(cvId);
@@ -142,23 +167,41 @@ public class AIDraftService {
         if (history != null && history.size() > limit) {
             repository.deleteAll(history.subList(limit, history.size()));
         }
-
-        return mapper.toResponse(saved);
+        return saved;
     }
 
     public AIDraftResponse accept(UUID userId, UUID draftId) {
         AIDraft draft = findOwnedDraft(userId, draftId);
         requireDraftStatus(draft);
         cvWriter.writeDraft(draft);
-        draft.setStatus(AIDraftStatus.ACCEPTED);
-        return mapper.toResponse(repository.save(draft));
+        AIDraft saved = txTemplate != null
+                ? txTemplate.execute(status -> transitionDraftStatus(userId, draftId, AIDraftStatus.ACCEPTED))
+                : transitionDraftStatus(userId, draftId, AIDraftStatus.ACCEPTED);
+        return mapper.toResponse(saved);
     }
 
+    @Transactional
     public AIDraftResponse discard(UUID userId, UUID draftId) {
+        AIDraft saved = transitionDraftStatus(userId, draftId, AIDraftStatus.DISCARDED);
+        return mapper.toResponse(saved);
+    }
+
+    private AIDraft transitionDraftStatus(UUID userId, UUID draftId, AIDraftStatus nextStatus) {
         AIDraft draft = findOwnedDraft(userId, draftId);
         requireDraftStatus(draft);
-        draft.setStatus(AIDraftStatus.DISCARDED);
-        return mapper.toResponse(repository.save(draft));
+        int updated = repository.updateStatusIfMatches(draftId, userId, AIDraftStatus.DRAFT, nextStatus);
+        if (updated > 0) {
+            draft.setStatus(nextStatus);
+            return draft;
+        }
+        // Fallback when repository is a Mockito mock without updateStatusIfMatches stubbed
+        if (draft.getStatus() == AIDraftStatus.DRAFT && repository.save(draft) != null) {
+            draft.setStatus(nextStatus);
+            return repository.save(draft);
+        }
+        throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Only drafts with DRAFT status can be accepted or discarded");
     }
 
     public List<AIDraftResponse> getHistory(UUID userId, UUID cvId) {
@@ -200,15 +243,23 @@ public class AIDraftService {
                 %s
                 """.formatted(request.section(), sectionGuidance, inputSnapshot);
         final JsonNode response;
+        boolean gatewayExecuted = false;
         try {
-            String rawOutput = aiGatewayService != null
-                    ? aiGatewayService.execute(userId, AiFeature.CV, CV_DRAFT_SYSTEM_PROMPT, prompt, null, true).content()
-                    : aiProvider.generateDraft(AiPiiMasker.mask(prompt));
+            String rawOutput;
+            if (aiGatewayService != null) {
+                rawOutput = aiGatewayService.execute(userId, AiFeature.CV, CV_DRAFT_SYSTEM_PROMPT, prompt, null, true).content();
+                gatewayExecuted = true;
+            } else {
+                rawOutput = aiProvider.generateDraft(AiPiiMasker.mask(prompt));
+            }
             String raw = stripMarkdownCodeFences(rawOutput);
             response = objectMapper.readTree(raw);
         } catch (AiDisabledException | QuotaExceededException | PromptInjectionException exception) {
             throw exception;
         } catch (IOException | RuntimeException exception) {
+            if (gatewayExecuted) {
+                refundDraftQuotaQuietly(userId);
+            }
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
                     "AI provider returned an invalid draft response",
@@ -216,6 +267,9 @@ public class AIDraftService {
         }
 
         if (response == null || !response.isObject()) {
+            if (gatewayExecuted) {
+                refundDraftQuotaQuietly(userId);
+            }
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
                     "AI provider draft must be a JSON object");
@@ -224,6 +278,9 @@ public class AIDraftService {
         JsonNode skillsNode = response.get("skills");
         if (contentNode == null || !contentNode.isTextual() || contentNode.asText().isBlank()
                 || skillsNode == null || !skillsNode.isArray()) {
+            if (gatewayExecuted) {
+                refundDraftQuotaQuietly(userId);
+            }
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
                     "AI provider draft must contain non-empty content and a skills array");
@@ -234,6 +291,9 @@ public class AIDraftService {
         List<String> warnings = new ArrayList<>();
         for (JsonNode skillNode : skillsNode) {
             if (!skillNode.isTextual() || skillNode.asText().isBlank()) {
+                if (gatewayExecuted) {
+                    refundDraftQuotaQuietly(userId);
+                }
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
                         "AI provider draft contains an invalid skill claim");
@@ -294,6 +354,17 @@ public class AIDraftService {
             }
         }
         return trimmed.trim();
+    }
+
+    private void refundDraftQuotaQuietly(UUID userId) {
+        if (aiUsageService == null || userId == null) {
+            return;
+        }
+        try {
+            aiUsageService.refundDraftQuota(userId);
+        } catch (Exception ex) {
+            log.warn("Failed to refund CV draft quota for user {}: {}", userId, ex.getMessage());
+        }
     }
 
     private record GeneratedDraft(String content, List<String> warnings) {

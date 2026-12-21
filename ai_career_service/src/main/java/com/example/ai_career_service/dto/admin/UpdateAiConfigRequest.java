@@ -7,12 +7,15 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 public record UpdateAiConfigRequest(
         @NotBlank(message = "Provider không được để trống")
         @Pattern(regexp = "(?i)mock|openai|gemini|claude", message = "Provider chỉ hỗ trợ: mock, openai, gemini, claude")
         String provider,
         @NotBlank(message = "Model không được để trống")
+        @Size(max = 120, message = "Model tối đa 120 ký tự")
+        @Pattern(regexp = "^[a-zA-Z0-9._:/-]+$", message = "Tên model chứa ký tự không hợp lệ")
         String model,
         @DecimalMin(value = "0.0", message = "Temperature tối thiểu là 0.0")
         @DecimalMax(value = "2.0", message = "Temperature tối đa là 2.0")

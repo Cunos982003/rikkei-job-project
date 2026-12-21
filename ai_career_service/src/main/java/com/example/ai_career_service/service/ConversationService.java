@@ -35,7 +35,9 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -106,45 +108,65 @@ public class ConversationService {
         this.aiMetrics = aiMetrics;
     }
     private final Executor aiExecutor;
+    private TransactionTemplate txTemplate;
 
-    @Transactional
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.txTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
+
+    private <T> T runInTx(java.util.function.Supplier<T> action) {
+        if (txTemplate != null) {
+            return txTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
     public ConversationResponse createConversation(UUID userId, CreateConversationRequest request) {
         if (request.mode() == ConversationMode.INTERVIEW && request.jobId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn tin tuyển dụng (JD) để bắt đầu luyện phỏng vấn");
         }
 
-        ChatConversation conversation = new ChatConversation();
-        conversation.setUserId(userId);
-        conversation.setMode(request.mode());
-        conversation.setJobId(request.jobId());
-        conversation.setCreatedAt(Instant.now());
-
         if (request.mode() == ConversationMode.INTERVIEW) {
             InterviewPracticeResponse practice = interviewPracticeService.createPractice(userId, request.jobId());
-            conversation.setPracticeId(practice.id());
-            String customTitle = request.title() != null && !request.title().isBlank()
-                    ? request.title().trim()
-                    : "Phỏng vấn: " + practice.jobTitle();
-            conversation.setTitle(truncateTitle(customTitle));
-            conversation = conversationRepository.save(conversation);
+            return runInTx(() -> {
+                ChatConversation conversation = new ChatConversation();
+                conversation.setUserId(userId);
+                conversation.setMode(request.mode());
+                conversation.setJobId(request.jobId());
+                conversation.setCreatedAt(Instant.now());
+                conversation.setPracticeId(practice.id());
+                String customTitle = request.title() != null && !request.title().isBlank()
+                        ? request.title().trim()
+                        : "Phỏng vấn: " + practice.jobTitle();
+                conversation.setTitle(truncateTitle(customTitle));
+                conversation = conversationRepository.save(conversation);
 
-            String openingContent = buildInterviewOpeningMessage(practice);
-            saveMessage(conversation, MessageRole.ASSISTANT, openingContent);
+                String openingContent = buildInterviewOpeningMessage(practice);
+                saveMessage(conversation, MessageRole.ASSISTANT, openingContent);
+                if (aiMetrics != null) {
+                    aiMetrics.recordConversation("interview_practice");
+                }
+                return ConversationResponse.from(conversation);
+            });
+        }
+
+        return runInTx(() -> {
+            ChatConversation conversation = new ChatConversation();
+            conversation.setUserId(userId);
+            conversation.setMode(request.mode());
+            conversation.setJobId(request.jobId());
+            conversation.setCreatedAt(Instant.now());
+            String title = (request.title() != null && !request.title().isBlank())
+                    ? truncateTitle(request.title().trim())
+                    : DEFAULT_CAREER_TITLE;
+            conversation.setTitle(title);
+            conversation = conversationRepository.save(conversation);
             if (aiMetrics != null) {
-                aiMetrics.recordConversation("interview_practice");
+                aiMetrics.recordConversation("buddy");
             }
             return ConversationResponse.from(conversation);
-        }
-
-        String title = (request.title() != null && !request.title().isBlank())
-                ? truncateTitle(request.title().trim())
-                : DEFAULT_CAREER_TITLE;
-        conversation.setTitle(title);
-        conversation = conversationRepository.save(conversation);
-        if (aiMetrics != null) {
-            aiMetrics.recordConversation("buddy");
-        }
-        return ConversationResponse.from(conversation);
+        });
     }
 
     @Transactional(readOnly = true)
@@ -171,20 +193,15 @@ public class ConversationService {
         conversationRepository.delete(conversation);
     }
 
-    @Transactional
     public SendMessageResponse sendMessage(UUID userId, UUID conversationId, String rawContent) {
         return sendMessage(userId, conversationId, rawContent, false);
     }
 
-    @Transactional
     public SendMessageResponse sendMessage(UUID userId, UUID conversationId, String rawContent, boolean autoSubmitted) {
         ChatConversation conversation = findOwnedConversation(userId, conversationId);
         boolean allowBlank = autoSubmitted && conversation.getMode() == ConversationMode.INTERVIEW;
         String content = allowBlank ? (rawContent != null ? rawContent.trim() : "") : validateMessageContent(rawContent);
         String displayUserContent = content.isBlank() ? "(Hết thời gian trả lời - tự động nộp bài)" : content;
-
-        ChatMessage userMessage = saveMessage(conversation, MessageRole.USER, displayUserContent);
-        maybeUpdateTitle(conversation, displayUserContent);
 
         String assistantReply;
         try {
@@ -192,14 +209,19 @@ public class ConversationService {
         } catch (AiDisabledException ex) {
             assistantReply = ex.getMessage();
         }
-        AiQuotaResponse quota = aiUsageService.getQuota(userId);
-        ChatMessage assistantMessage = saveMessage(conversation, MessageRole.ASSISTANT, assistantReply);
+        final String finalReply = assistantReply;
 
-        return new SendMessageResponse(
-                ChatMessageResponse.from(userMessage),
-                ChatMessageResponse.from(assistantMessage),
-                quota
-        );
+        return runInTx(() -> {
+            ChatMessage userMessage = saveMessage(conversation, MessageRole.USER, displayUserContent);
+            maybeUpdateTitle(conversation, displayUserContent);
+            AiQuotaResponse quota = aiUsageService.getQuota(userId);
+            ChatMessage assistantMessage = saveMessage(conversation, MessageRole.ASSISTANT, finalReply);
+            return new SendMessageResponse(
+                    ChatMessageResponse.from(userMessage),
+                    ChatMessageResponse.from(assistantMessage),
+                    quota
+            );
+        });
     }
 
     public SseEmitter streamMessage(UUID userId, UUID conversationId, String rawContent) {
@@ -263,7 +285,6 @@ public class ConversationService {
                     emitter.send(SseEmitter.event()
                             .name("delta")
                             .data(Map.of("content", chunk), MediaType.APPLICATION_JSON));
-                    Thread.sleep(15L);
                 }
 
                 emitter.send(SseEmitter.event()
@@ -288,10 +309,6 @@ public class ConversationService {
                 emitter.complete();
             } catch (IOException ex) {
                 log.debug("SSE client disconnected during streaming for conversation {}: {}", conversationId, ex.getMessage());
-                recordAborted.run();
-                emitter.complete();
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
                 recordAborted.run();
                 emitter.complete();
             } catch (ResponseStatusException ex) {
@@ -418,6 +435,7 @@ public class ConversationService {
                 .orElse(null);
 
         if (nextQuestion != null) {
+            interviewPracticeService.startQuestion(userId, practiceId, nextQuestion.id());
             reply.append("\n---\n")
                     .append("**Câu ").append(nextQuestion.qOrder()).append("/")
                     .append(updatedPractice.questions().size())
@@ -501,9 +519,14 @@ public class ConversationService {
         if (text == null || text.isEmpty()) {
             return List.of();
         }
+        int step = Math.max(1, chunkSize);
         List<String> chunks = new ArrayList<>();
-        for (int i = 0; i < text.length(); i += chunkSize) {
-            chunks.add(text.substring(i, Math.min(text.length(), i + chunkSize)));
+        int index = 0;
+        int len = text.length();
+        while (index < len) {
+            int nextIndex = text.offsetByCodePoints(index, Math.min(step, text.codePointCount(index, len)));
+            chunks.add(text.substring(index, nextIndex));
+            index = nextIndex;
         }
         return chunks;
     }

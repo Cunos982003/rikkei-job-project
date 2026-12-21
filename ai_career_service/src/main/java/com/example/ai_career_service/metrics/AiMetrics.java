@@ -8,6 +8,8 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -28,7 +30,10 @@ public class AiMetrics {
     private static final List<String> USAGE_UNITS = List.of("requests", "tokens_in", "tokens_out");
     private static final ZoneId DEFAULT_USAGE_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
+    private static final int MAX_RETAINED_USAGE_DATES = 7;
+
     private final MeterRegistry meterRegistry;
+    private final Deque<String> registeredUsageDates = new ArrayDeque<>();
 
     public AiMetrics(MeterRegistry meterRegistry) {
         this.meterRegistry = meterRegistry;
@@ -203,6 +208,20 @@ public class AiMetrics {
     }
 
     private Counter usageCounterFor(String date, String unit) {
+        synchronized (registeredUsageDates) {
+            if (!registeredUsageDates.contains(date)) {
+                registeredUsageDates.addLast(date);
+                while (registeredUsageDates.size() > MAX_RETAINED_USAGE_DATES) {
+                    String evictedDate = registeredUsageDates.removeFirst();
+                    for (String u : USAGE_UNITS) {
+                        Counter old = meterRegistry.find("ai.usage").tag("date", evictedDate).tag("unit", u).counter();
+                        if (old != null) {
+                            meterRegistry.remove(old);
+                        }
+                    }
+                }
+            }
+        }
         return Counter.builder("ai.usage")
                 .description("Daily AI usage by unit (requests, tokens_in, tokens_out) without userId")
                 .tag("date", date)

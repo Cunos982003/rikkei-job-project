@@ -2,14 +2,18 @@ package com.example.ai_career_service.service;
 
 import com.example.ai_career_service.dto.ApiResponse;
 import com.example.ai_career_service.dto.recommendation.ProfileSkillResponse;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -21,9 +25,14 @@ import org.springframework.web.client.RestClient;
 @Slf4j
 public class CandidateContextService {
 
+    private static final long NAME_CACHE_TTL_NANOS = TimeUnit.SECONDS.toNanos(60);
+
     private final RestClient profileClient;
     private final RestClient assessmentClient;
     private final String internalServiceToken;
+    private final ConcurrentHashMap<UUID, CachedName> fullNameCache = new ConcurrentHashMap<>();
+
+    private record CachedName(String name, long expiresAtNanos) {}
 
     public CandidateContextService(String profileServiceUrl) {
         this(profileServiceUrl, "http://localhost:8084", "");
@@ -38,11 +47,16 @@ public class CandidateContextService {
             @Value("${app.integrations.profile-service-url:http://localhost:8082}") String profileServiceUrl,
             @Value("${app.integrations.assessment-service-url:http://localhost:8084}") String assessmentServiceUrl,
             @Value("${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(3));
+        requestFactory.setReadTimeout(Duration.ofSeconds(8));
         this.profileClient = RestClient.builder()
+                .requestFactory(requestFactory)
                 .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .baseUrl(profileServiceUrl)
                 .build();
         this.assessmentClient = RestClient.builder()
+                .requestFactory(requestFactory)
                 .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .baseUrl(assessmentServiceUrl)
                 .build();
@@ -53,6 +67,11 @@ public class CandidateContextService {
     public Optional<String> fetchCandidateFullName(UUID userId) {
         if (userId == null) {
             return Optional.empty();
+        }
+        CachedName cached = fullNameCache.get(userId);
+        long now = System.nanoTime();
+        if (cached != null && now < cached.expiresAtNanos()) {
+            return Optional.ofNullable(cached.name());
         }
         try {
             RestClient.RequestHeadersSpec<?> spec = profileClient.get()
@@ -71,6 +90,7 @@ public class CandidateContextService {
                 if (rawName != null) {
                     String name = String.valueOf(rawName).trim();
                     if (!name.isBlank() && !"null".equalsIgnoreCase(name)) {
+                        fullNameCache.put(userId, new CachedName(name, now + NAME_CACHE_TTL_NANOS));
                         return Optional.of(name);
                     }
                 }
@@ -97,6 +117,13 @@ public class CandidateContextService {
                     .body(new ParameterizedTypeReference<Map<String, Object>>() {});
 
             if (profileRes != null && profileRes.get("data") instanceof Map<?, ?> data) {
+                Object rawName = data.get("fullName");
+                if (rawName != null) {
+                    String name = String.valueOf(rawName).trim();
+                    if (!name.isBlank() && !"null".equalsIgnoreCase(name)) {
+                        fullNameCache.put(userId, new CachedName(name, System.nanoTime() + NAME_CACHE_TTL_NANOS));
+                    }
+                }
                 appendIfPresent(summary, "Họ tên", data.get("fullName"));
                 appendIfPresent(summary, "Chức danh / Mục tiêu", data.get("headline"));
                 appendIfPresent(summary, "Tóm tắt", data.get("summary"));
