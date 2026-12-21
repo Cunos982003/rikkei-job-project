@@ -95,7 +95,10 @@ public class SecurityConfig {
                         .hasRole("ADMIN")
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/api/v1/recruitments/*/cv-snapshot",
+                                "/api/v1/recruitments/*/cv-snapshot")
+                        .hasAnyRole("CANDIDATE", "HR", "STAFF", "ADMIN")
+                        .requestMatchers(
+                                HttpMethod.GET,
                                 "/api/v1/interviews/*/room-access")
                         .hasAnyRole("CANDIDATE", "HR")
                         .requestMatchers(

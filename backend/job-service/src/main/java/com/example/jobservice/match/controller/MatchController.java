@@ -32,6 +32,7 @@ public class MatchController {
 
     private final MatchService matchService;
     private final MatchScoreRepository matchScoreRepository;
+
     private final String internalServiceKey;
     private final String internalServiceToken;
     private JobLatencyMetrics jobLatencyMetrics;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Search,
@@ -37,6 +37,7 @@ const STATUS_CONFIG: Record<
 
 export function StaffRecruitmentsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Filters state
   const [companyId, setCompanyId] = useState("");
@@ -228,7 +229,11 @@ export function StaffRecruitmentsPage() {
                           size="sm"
                           variant="ghost"
                           leftIcon={<Eye className="h-3.5 w-3.5" />}
-                          onClick={() => navigate(`/staff/recruitments/${item.id}`)}
+                          onClick={() =>
+                            navigate(`/staff/recruitments/${item.id}`, {
+                              state: { from: `${location.pathname}${location.search}` },
+                            })
+                          }
                         >
                           Chi tiết
                         </Button>

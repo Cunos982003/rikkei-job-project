@@ -40,7 +40,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "internal.service.token=test-internal-token")
 @ActiveProfiles("test")
 @Transactional
 class MatchPrivateJdAndServiceKeyTest {
@@ -237,6 +237,25 @@ class MatchPrivateJdAndServiceKeyTest {
     }
 
     @Test
+    @DisplayName("Internal match endpoint cho phép ROLE_INTERNAL_SERVICE tính điểm cho Private JD và Closed JD")
+    void matchCandidateInternal_allowsPrivateAndClosedJobsWithValidInternalToken() throws Exception {
+        Job privateJob = saveJob(activeCompany.getId(), JobVisibility.PRIVATE, JobStatus.APPROVED, "Private IOC JD Internal");
+        Job closedJob = saveJob(activeCompany.getId(), JobVisibility.PUBLIC, JobStatus.CLOSED, "Closed Public JD Internal");
+
+        mockMvc.perform(get("/api/v1/jobs/internal/" + privateJob.getId() + "/match/" + enrolledCandidateId)
+                        .header("X-Internal-Service-Token", "test-internal-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.jobId").value(privateJob.getId().toString()))
+                .andExpect(jsonPath("$.data.score").value(100.0));
+
+        mockMvc.perform(get("/api/v1/jobs/internal/" + closedJob.getId() + "/match/" + enrolledCandidateId)
+                        .header("X-Internal-Service-Token", "test-internal-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.jobId").value(closedJob.getId().toString()))
+                .andExpect(jsonPath("$.data.score").value(100.0));
+    }
+
+    @Test
     @DisplayName("JOB-03: MatchController bỏ fallback dev-key và fail-closed khi service-key cấu hình rỗng")
     void matchController_failClosedWhenServiceKeyBlank_keepsInternalTokenWorking() {
         MatchService matchService = mock(MatchService.class);
@@ -244,8 +263,12 @@ class MatchPrivateJdAndServiceKeyTest {
         UUID jobId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
 
-        when(matchService.computeMatch(jobId, userId, null)).thenReturn(
-                new MatchResultResponse(jobId, userId, 80.0, false, List.of(), List.of(), OffsetDateTime.now(), false));
+        when(matchService.computeMatch(
+                eq(jobId),
+                eq(userId),
+                argThat(p -> p != null && "ROLE_INTERNAL_SERVICE".equals(p.getRole()))))
+                .thenReturn(new MatchResultResponse(
+                        jobId, userId, 80.0, false, List.of(), List.of(), OffsetDateTime.now(), false));
         when(matchScoreRepository.markStaleByUserId(userId)).thenReturn(1);
 
         // Khi service-key rỗng và token rỗng -> mọi request dùng key (kể cả "dev-key" hay "") đều bị từ chối 401
