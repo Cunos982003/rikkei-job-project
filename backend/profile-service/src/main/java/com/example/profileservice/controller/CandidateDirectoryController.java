@@ -134,6 +134,17 @@ public class CandidateDirectoryController {
                 .get(userId);
 
         boolean canSee = canSeeContactForProfile(requesterId, role, companyId, profile);
+        boolean isExternalHr = !isOwner && !isPrivileged && companyId != null && requesterId != null;
+        if (canSee && isExternalHr && contactAccessService != null) {
+            try {
+                contactAccessService.logAccess(
+                        companyId,
+                        requesterId,
+                        userId,
+                        com.example.profileservice.entity.ContactAccessLog.ViaType.APPROVED_REQUEST);
+            } catch (Exception ignored) {
+            }
+        }
         return ResponseEntity
                 .ok(ApiResponse.success("Lấy thông tin ứng viên thành công", toCandidatePayload(profile, summary, canSee)));
     }

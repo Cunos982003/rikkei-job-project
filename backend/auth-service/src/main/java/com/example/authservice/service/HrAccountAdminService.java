@@ -244,10 +244,31 @@ public class HrAccountAdminService {
         User user = userRepository.findById(id)
                 .filter(this::isHrUser)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
+        if (user.getCompanyId() != null) {
+            long otherActiveHrs = userRepository.findHrAccountsByCompanyId(user.getCompanyId()).stream()
+                    .filter(u -> !id.equals(u.getId()) && u.getStatus() == UserStatus.ACTIVE)
+                    .count();
+            if (otherActiveHrs == 0 && user.getStatus() == UserStatus.ACTIVE) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Không thể xóa tài khoản HR hoạt động cuối cùng của doanh nghiệp; vui lòng thêm HR thay thế hoặc khóa doanh nghiệp");
+            }
+        }
         String email = user.getEmail();
         String fullName = user.getFullName();
         userRepository.delete(user);
-        markUserRevokedInRedis(id);
+        Runnable revoke = () -> markUserRevokedInRedis(id);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            revoke.run();
+                        }
+                    });
+        } else {
+            revoke.run();
+        }
 
         recordAudit(actorId, "HR_ACCOUNT_DELETED", id, Map.of(
                 "metadata", Map.of("email", email != null ? email : "")));

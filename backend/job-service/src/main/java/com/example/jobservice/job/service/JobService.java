@@ -442,9 +442,34 @@ public class JobService {
         }
 
         if (saved.getVisibility() == JobVisibility.PRIVATE && request.enrolledCandidateIds() != null) {
+            List<UUID> previouslyActiveIds = enrolledCandidateRepository != null
+                    ? enrolledCandidateRepository.findByJobIdAndStatusOrderByEnrolledAtAsc(
+                            saved.getId(), JobEnrolledCandidate.STATUS_ACTIVE).stream()
+                            .map(JobEnrolledCandidate::getUserId)
+                            .filter(Objects::nonNull)
+                            .toList()
+                    : List.of();
             upsertEnrolledCandidates(saved, request.enrolledCandidateIds(), principal.getId());
             if (saved.getStatus() == JobStatus.APPROVED) {
                 syncEnrolledCandidatesToDownstream(saved, company, principal.getId());
+                if (internalIocSyncClient != null && !previouslyActiveIds.isEmpty()) {
+                    Set<UUID> keepSet = new HashSet<>(request.enrolledCandidateIds());
+                    UUID jobId = saved.getId();
+                    String batchId = saved.getIocBatchId();
+                    UUID actorId = principal.getId();
+                    List<UUID> removedIds = previouslyActiveIds.stream()
+                            .filter(uid -> !keepSet.contains(uid))
+                            .toList();
+                    if (!removedIds.isEmpty()) {
+                        runAfterCommitAsync(() -> {
+                            for (UUID removedUserId : removedIds) {
+                                internalIocSyncClient.unenrollPrivateJobIntern(
+                                        jobId, removedUserId, batchId, actorId,
+                                        "HR gỡ ứng viên khỏi danh sách JD nội bộ");
+                            }
+                        });
+                    }
+                }
             }
         }
 
@@ -1652,6 +1677,28 @@ public class JobService {
         return buildJobResponse(job, null);
     }
 
+    @Transactional(readOnly = true)
+    public JobResponse getJobInternal(UUID id) {
+        Job job = jobRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+        UserPrincipal internalAdmin = new UserPrincipal(null, null, "INTERNAL_SERVICE", "ADMIN", null, false, null);
+        return buildJobResponse(job, internalAdmin);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, String> getCompanyNamesBatch(List<UUID> companyIds) {
+        if (companyIds == null || companyIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<UUID, String> names = new LinkedHashMap<>();
+        for (Company c : companyRepository.findAllById(companyIds.stream().filter(Objects::nonNull).distinct().toList())) {
+            if (c.getId() != null && c.getName() != null) {
+                names.put(c.getId(), c.getName());
+            }
+        }
+        return names;
+    }
+
     private JobResponse mapToJobResponse(
             Job job,
             String companyName,
@@ -1916,6 +1963,9 @@ public class JobService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
         if (job.getVisibility() != JobVisibility.PRIVATE) {
             throw new BadRequestException("Chỉ JD nội bộ (Private) mới hỗ trợ đồng bộ IOC");
+        }
+        if (job.getStatus() != JobStatus.APPROVED) {
+            throw new ConflictException("Chỉ có thể đồng bộ IOC cho JD nội bộ đã được phê duyệt (APPROVED)");
         }
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));

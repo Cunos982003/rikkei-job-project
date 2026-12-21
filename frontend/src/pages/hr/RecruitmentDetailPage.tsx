@@ -587,7 +587,7 @@ export function RecruitmentDetailPage() {
           <CardContent className="space-y-4 text-center">
             <div className="inline-flex flex-col items-center justify-center p-6 rounded-2xl bg-amber-50 border border-amber-200 w-full">
               <span className="text-4xl font-extrabold text-amber-600">
-                {detail.score.toFixed(1)}%
+                {detail.score != null ? `${detail.score.toFixed(1)}%` : "—"}
               </span>
               <span className="text-xs text-amber-700 font-medium mt-1">
                 Độ phù hợp hồ sơ với vị trí

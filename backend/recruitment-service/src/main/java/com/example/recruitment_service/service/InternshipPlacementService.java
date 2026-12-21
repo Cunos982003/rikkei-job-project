@@ -81,6 +81,9 @@ public class InternshipPlacementService {
     @Autowired(required = false)
     private com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository statusHistoryRepository;
 
+    @Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     @Autowired
     public InternshipPlacementService(
             InternshipPlacementRepository placementRepository,
@@ -635,10 +638,11 @@ public class InternshipPlacementService {
     private InternProgressDetail fetchInternDetailProgress(UUID userId, String batchId) {
         try {
             var listSpec = profileRestClient.get()
-                    .uri("/api/v1/profiles/{userId}/internships", userId)
-                    .header("X-User-Id", userId.toString());
+                    .uri("/api/v1/profiles/{userId}/internships", userId);
             if (StringUtils.hasText(internalServiceToken)) {
                 listSpec = listSpec.header("X-Internal-Service-Token", internalServiceToken);
+            } else {
+                listSpec = listSpec.header("X-User-Id", userId.toString());
             }
             ProfileInternshipsEnvelope listEnvelope = listSpec.retrieve().body(ProfileInternshipsEnvelope.class);
             if (listEnvelope != null && listEnvelope.data() != null && !listEnvelope.data().isEmpty()) {
@@ -653,10 +657,11 @@ public class InternshipPlacementService {
                 }
                 if (chosen != null && chosen.id() != null) {
                     var detailSpec = profileRestClient.get()
-                            .uri("/api/v1/profiles/{userId}/internships/{id}", userId, chosen.id())
-                            .header("X-User-Id", userId.toString());
+                            .uri("/api/v1/profiles/{userId}/internships/{id}", userId, chosen.id());
                     if (StringUtils.hasText(internalServiceToken)) {
                         detailSpec = detailSpec.header("X-Internal-Service-Token", internalServiceToken);
+                    } else {
+                        detailSpec = detailSpec.header("X-User-Id", userId.toString());
                     }
                     ProfileInternshipDetailEnvelope detailEnv = detailSpec.retrieve()
                             .body(ProfileInternshipDetailEnvelope.class);
@@ -741,10 +746,11 @@ public class InternshipPlacementService {
     private ProgressSnapshot fetchInternProgress(UUID userId, String batchId) {
         try {
             var spec = profileRestClient.get()
-                    .uri("/api/v1/profiles/{userId}/internships", userId)
-                    .header("X-User-Id", userId.toString());
+                    .uri("/api/v1/profiles/{userId}/internships", userId);
             if (StringUtils.hasText(internalServiceToken)) {
                 spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            } else {
+                spec = spec.header("X-User-Id", userId.toString());
             }
             ProfileInternshipsEnvelope envelope = spec
                     .retrieve()
@@ -1340,6 +1346,35 @@ public class InternshipPlacementService {
             if (rec.getStatus() == RecruitmentStatus.HIRED) {
                 rec.setStatus(RecruitmentStatus.WITHDRAWN);
                 recruitmentRepository.save(rec);
+                if (statusHistoryRepository != null) {
+                    com.example.recruitment_service.entity.RecruitmentStatusHistory history =
+                            new com.example.recruitment_service.entity.RecruitmentStatusHistory();
+                    history.setRecruitmentId(rec.getId());
+                    history.setFromStatus(RecruitmentStatus.HIRED);
+                    history.setToStatus(RecruitmentStatus.WITHDRAWN);
+                    history.setActor_id(request.actorId() != null ? request.actorId() : request.userId());
+                    history.setNote(StringUtils.hasText(request.reason())
+                            ? request.reason().trim()
+                            : "Gỡ thực tập sinh khỏi đợt thực tập IOC");
+                    statusHistoryRepository.save(history);
+                }
+                if (jdbcTemplate != null) {
+                    try {
+                        jdbcTemplate.update(
+                                "UPDATE interview_schedules SET status = 'CANCELLED', updated_at = NOW() "
+                                        + "WHERE status = 'SCHEDULED' AND round_id IN (SELECT id FROM interview_rounds WHERE recruitment_id = ?)",
+                                rec.getId());
+                        jdbcTemplate.update(
+                                "UPDATE interview_slots SET status = 'CANCELLED' "
+                                        + "WHERE status IN ('OPEN', 'PICKED') AND round_id IN (SELECT id FROM interview_rounds WHERE recruitment_id = ?)",
+                                rec.getId());
+                        jdbcTemplate.update(
+                                "UPDATE offers SET status = 'DECLINED', decline_reason = 'IOC_UNENROLLED', updated_at = NOW() "
+                                        + "WHERE status = 'SENT' AND application_id = ?",
+                                rec.getId());
+                    } catch (Exception ignored) {
+                    }
+                }
                 recruitmentWithdrawn = true;
             }
         }

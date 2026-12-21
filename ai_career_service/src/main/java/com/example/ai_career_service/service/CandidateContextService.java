@@ -97,14 +97,12 @@ public class CandidateContextService {
                     .body(new ParameterizedTypeReference<Map<String, Object>>() {});
 
             if (profileRes != null && profileRes.get("data") instanceof Map<?, ?> data) {
+                appendIfPresent(summary, "Họ tên", data.get("fullName"));
                 appendIfPresent(summary, "Chức danh / Mục tiêu", data.get("headline"));
-                appendIfPresent(summary, "Định hướng nghề nghiệp", data.get("careerGoal"));
-                appendIfPresent(summary, "Giới thiệu năng lực", data.get("bio"));
                 appendIfPresent(summary, "Tóm tắt", data.get("summary"));
-                appendIfPresent(summary, "Trường học", data.get("university"));
-                appendIfPresent(summary, "Chuyên ngành", data.get("major"));
-                appendIfPresent(summary, "Số năm kinh nghiệm", data.get("yearsOfExperience"));
-                appendIfPresent(summary, "Cấp độ hiện tại", data.get("level"));
+                appendIfPresent(summary, "Chương trình đào tạo", data.get("program"));
+                appendIfPresent(summary, "Lớp", data.get("classCode"));
+                appendIfPresent(summary, "Khóa học", data.get("courseName"));
             }
         } catch (Exception ex) {
             log.debug("Profile details unavailable for user {}: {}", userId, ex.getMessage());

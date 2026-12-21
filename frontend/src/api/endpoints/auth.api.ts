@@ -48,13 +48,6 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
  */
 export const authApi = {
   /**
-   * Lấy danh sách tài khoản demo phục vụ kiểm thử nhanh
-   */
-  getDemoAccounts(): Promise<ApiResponse<DemoAccount[]>> {
-    return api.get<DemoAccount[]>("/auth/demo-accounts", { silentError: true });
-  },
-
-  /**
    * Đăng nhập HR / Cán bộ bằng email & mật khẩu
    */
   login(payload: LoginRequest): Promise<ApiResponse<AuthResponseData>> {

@@ -308,7 +308,7 @@ class RecruitmentServiceTest {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.SUBMITTED);
         recruitment.setCandidate_email(CANDIDATE_EMAIL);
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
-        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR")).thenReturn(jobDetails());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
         when(transitionPolicy.allows(RecruitmentStatus.SUBMITTED, RecruitmentStatus.SCREENING)).thenReturn(true);
         when(recruitmentRepository.save(recruitment)).thenReturn(recruitment);
 
@@ -335,7 +335,7 @@ class RecruitmentServiceTest {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.SUBMITTED);
         recruitment.setCandidate_email(CANDIDATE_EMAIL);
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
-        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR")).thenReturn(jobDetails());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
         when(transitionPolicy.allows(RecruitmentStatus.SUBMITTED, RecruitmentStatus.HIRED)).thenReturn(false);
 
         ApiException exception = assertThrows(
@@ -355,7 +355,7 @@ class RecruitmentServiceTest {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.INTERVIEW);
         recruitment.setCandidate_email(CANDIDATE_EMAIL);
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
-        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR")).thenReturn(jobDetails());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
         when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(RECRUITMENT_ID))
                 .thenReturn(List.of(round(recruitment, 1), round(recruitment, 2)));
         when(interviewRoundRepository.save(any(InterviewRound.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -375,7 +375,7 @@ class RecruitmentServiceTest {
     void rejectsRoundScoreOutsideZeroToHundred() {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.INTERVIEW);
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
-        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR")).thenReturn(jobDetails());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
 
         ApiException exception = assertThrows(
                 ApiException.class,
@@ -396,7 +396,7 @@ class RecruitmentServiceTest {
         InterviewRound r1 = round(recruitment, 1);
         InterviewRound r2 = round(recruitment, 2);
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
-        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR")).thenReturn(jobDetails());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
         when(interviewRoundRepository.findById(ROUND_ID)).thenReturn(java.util.Optional.of(r1));
         when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(RECRUITMENT_ID)).thenReturn(List.of(r2));
 
@@ -411,7 +411,7 @@ class RecruitmentServiceTest {
     void rejectsRoundWriteOutsideInterview() {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.SCREENING);
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
-        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR")).thenReturn(jobDetails());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
 
         ApiException exception = assertThrows(
                 ApiException.class,
@@ -426,7 +426,7 @@ class RecruitmentServiceTest {
     void rejectsLegacyTransitionWithoutCandidateEmail() {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.SUBMITTED);
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
-        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR")).thenReturn(jobDetails());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
 
         ApiException exception = assertThrows(
                 ApiException.class,
@@ -453,7 +453,7 @@ class RecruitmentServiceTest {
         history.setActor_id(HR_ID);
         history.setNote("Interview");
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
-        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR")).thenReturn(jobDetails());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
         when(aiCareerServiceClient.getMatchScore(USER_ID, JOB_ID))
                 .thenReturn(new RecruitmentMatchScoreResponse(USER_ID, JOB_ID, 87.5));
         when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(RECRUITMENT_ID))
@@ -469,7 +469,7 @@ class RecruitmentServiceTest {
         assertEquals(87.5, result.score());
         assertEquals(1, result.rounds().size());
         assertEquals(1, result.history().size());
-        verify(jobServiceClient).getJob(JOB_ID, HR_ID.toString(), "HR");
+        verify(jobServiceClient).getJobInternal(JOB_ID);
         verify(aiCareerServiceClient).getMatchScore(USER_ID, JOB_ID);
     }
 
@@ -477,7 +477,7 @@ class RecruitmentServiceTest {
     void hidesRecruitmentFromOtherCompanyHr() {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.SUBMITTED);
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
-        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR")).thenReturn(jobDetails());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
         UserPrincipal otherHr = new UserPrincipal(HR_ID, "HR", UUID.randomUUID(), "other@example.test");
 
         ApiException exception = assertThrows(
@@ -507,26 +507,23 @@ class RecruitmentServiceTest {
     }
 
     @Test
-    void returnsBadGatewayWhenAiUpstreamFails() {
+    void returnsNullScoreWhenAiUpstreamFails() {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.SUBMITTED);
         recruitment.setCompany_id(COMPANY_ID);
         when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
-        when(jobServiceClient.getJob(JOB_ID, HR_ID.toString(), "HR")).thenReturn(jobDetails());
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
         when(aiCareerServiceClient.getMatchScore(USER_ID, JOB_ID)).thenThrow(
                 new ApiException(HttpStatus.BAD_GATEWAY, "AI Career service is unavailable", "UPSTREAM_ERROR"));
 
-        ApiException exception = assertThrows(
-                ApiException.class,
-                () -> recruitmentService.getReviewDetails(RECRUITMENT_ID, hr, "Bearer token", HR_ID.toString(), "HR"));
+        var result = recruitmentService.getReviewDetails(RECRUITMENT_ID, hr, "Bearer token", HR_ID.toString(), "HR");
 
-        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatus());
-        assertEquals("UPSTREAM_ERROR", exception.getCode());
-        verify(jobServiceClient).getJob(JOB_ID, HR_ID.toString(), "HR");
+        assertNull(result.score());
+        verify(jobServiceClient).getJobInternal(JOB_ID);
         verify(aiCareerServiceClient).getMatchScore(USER_ID, JOB_ID);
     }
 
     @Test
-    void returnsReviewDetailsWithZeroScoreWhenAiMatchScoreNotFound() {
+    void returnsReviewDetailsWithNullScoreWhenAiMatchScoreNotFound() {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.HIRED);
         recruitment.setCompany_id(COMPANY_ID);
         recruitment.setCandidate_email(CANDIDATE_EMAIL);
@@ -542,7 +539,7 @@ class RecruitmentServiceTest {
 
         assertEquals(USER_ID, result.candidateId());
         assertEquals(CANDIDATE_EMAIL, result.candidateEmail());
-        assertEquals(0.0, result.score());
+        assertNull(result.score());
         verify(aiCareerServiceClient).getMatchScore(USER_ID, JOB_ID);
     }
 
