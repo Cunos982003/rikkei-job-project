@@ -59,13 +59,13 @@ public class JobViewRepositoryImpl implements JobViewRepositoryCustom {
     }
 
     @Override
-    public List<OffsetDateTime> findViewTimestamps(
+    public List<Object[]> aggregateHourlyJobViews(
             OffsetDateTime fromTs,
             OffsetDateTime toTs,
             UUID companyId,
             UUID jobId) {
         StringBuilder jpql = new StringBuilder("""
-                SELECT v.viewedAt
+                SELECT YEAR(v.viewedAt), MONTH(v.viewedAt), DAY(v.viewedAt), HOUR(v.viewedAt), COUNT(v.id)
                 FROM JobView v
                 JOIN Job j ON j.id = v.jobId
                 WHERE 1 = 1
@@ -82,9 +82,10 @@ public class JobViewRepositoryImpl implements JobViewRepositoryCustom {
         if (jobId != null) {
             jpql.append(" AND j.id = :jobId");
         }
-        jpql.append(" ORDER BY v.viewedAt ASC");
+        jpql.append(" GROUP BY YEAR(v.viewedAt), MONTH(v.viewedAt), DAY(v.viewedAt), HOUR(v.viewedAt)");
+        jpql.append(" ORDER BY YEAR(v.viewedAt) ASC, MONTH(v.viewedAt) ASC, DAY(v.viewedAt) ASC, HOUR(v.viewedAt) ASC");
 
-        TypedQuery<OffsetDateTime> query = entityManager.createQuery(jpql.toString(), OffsetDateTime.class);
+        TypedQuery<Object[]> query = entityManager.createQuery(jpql.toString(), Object[].class);
         if (fromTs != null) {
             query.setParameter("fromTs", fromTs);
         }

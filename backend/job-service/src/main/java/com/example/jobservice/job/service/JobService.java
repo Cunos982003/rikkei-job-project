@@ -45,6 +45,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -1129,13 +1130,30 @@ public class JobService {
             jobPage = jobRepository.findByCompanyId(companyId, pageable);
         }
 
-        List<JobListItemResponse> items = jobPage.getContent().stream()
+        List<Job> pageJobs = jobPage.getContent();
+        List<UUID> pageJobIds = pageJobs.stream().map(Job::getId).toList();
+        Map<UUID, Long> requiredSkillCountsByJob = pageJobIds.isEmpty()
+                ? Map.of()
+                : jobSkillRepository.findByJobIdIn(pageJobIds).stream()
+                        .filter(JobSkill::isRequired)
+                        .collect(Collectors.groupingBy(JobSkill::getJobId, Collectors.counting()));
+        Map<UUID, Long> enrolledCountsByJob = new HashMap<>();
+        if (enrolledCandidateRepository != null && !pageJobIds.isEmpty()) {
+            List<Object[]> countRows = enrolledCandidateRepository.countByJobIdInAndStatus(
+                    pageJobIds, JobEnrolledCandidate.STATUS_ACTIVE);
+            if (countRows != null) {
+                for (Object[] row : countRows) {
+                    if (row != null && row.length >= 2 && row[0] instanceof UUID id && row[1] instanceof Number cnt) {
+                        enrolledCountsByJob.put(id, cnt.longValue());
+                    }
+                }
+            }
+        }
+
+        List<JobListItemResponse> items = pageJobs.stream()
                 .map(job -> {
-                    int requiredSkillCount = (int) jobSkillRepository.findByJobId(job.getId())
-                            .stream().filter(JobSkill::isRequired).count();
-                    long enrolledCount = enrolledCandidateRepository != null
-                            ? enrolledCandidateRepository.countByJobIdAndStatus(job.getId(), JobEnrolledCandidate.STATUS_ACTIVE)
-                            : 0L;
+                    int requiredSkillCount = requiredSkillCountsByJob.getOrDefault(job.getId(), 0L).intValue();
+                    long enrolledCount = enrolledCountsByJob.getOrDefault(job.getId(), 0L);
                     return new JobListItemResponse(
                             job.getId(),
                             job.getTitle(),
@@ -1206,13 +1224,36 @@ public class JobService {
             jobPage = jobRepository.findAll(pageable);
         }
 
-        List<JobResponse> items = jobPage.getContent().stream()
+        List<Job> staffJobs = jobPage.getContent();
+        List<UUID> staffJobIds = staffJobs.stream().map(Job::getId).toList();
+        Set<UUID> staffCompanyIds = staffJobs.stream()
+                .map(Job::getCompanyId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, Company> companiesById = staffCompanyIds.isEmpty()
+                ? Map.of()
+                : companyRepository.findAllById(staffCompanyIds).stream()
+                        .collect(Collectors.toMap(Company::getId, c -> c, (a, b) -> a));
+        Map<UUID, List<JobSkill>> skillsByJobId = staffJobIds.isEmpty()
+                ? Map.of()
+                : jobSkillRepository.findByJobIdIn(staffJobIds).stream()
+                        .collect(Collectors.groupingBy(JobSkill::getJobId));
+        Map<UUID, List<JobResponse.EnrolledCandidateItem>> enrolledByJobId = (enrolledCandidateRepository != null && !staffJobIds.isEmpty())
+                ? enrolledCandidateRepository.findByJobIdInOrderByEnrolledAtAsc(staffJobIds).stream()
+                        .filter(e -> JobEnrolledCandidate.STATUS_ACTIVE.equalsIgnoreCase(e.getStatus()))
+                        .collect(Collectors.groupingBy(
+                                JobEnrolledCandidate::getJobId,
+                                Collectors.mapping(
+                                        e -> new JobResponse.EnrolledCandidateItem(
+                                                e.getUserId(), e.getCandidateEmail(), e.getCandidateName(), e.getBatchId(), e.getEnrolledAt()),
+                                        Collectors.toList())))
+                : Map.of();
+
+        List<JobResponse> items = staffJobs.stream()
                 .map(job -> {
-                    String companyName = companyRepository.findById(job.getCompanyId())
-                            .map(Company::getName)
-                            .orElse("Không xác định");
-                    List<JobSkill> jobSkills = jobSkillRepository.findByJobId(job.getId());
-                    List<JobSkillResponse> skillResponses = jobSkills.stream()
+                    Company company = companiesById.get(job.getCompanyId());
+                    String companyName = company != null && company.getName() != null ? company.getName() : "Không xác định";
+                    List<JobSkillResponse> skillResponses = skillsByJobId.getOrDefault(job.getId(), List.of()).stream()
                             .map(s -> new JobSkillResponse(
                                     s.getSkillId(),
                                     s.getSkillCode(),
@@ -1220,7 +1261,13 @@ public class JobService {
                                     s.isRequired(),
                                     s.getMinScore()))
                             .toList();
-                    return mapToJobResponse(job, companyName, skillResponses, Collections.emptyList());
+                    return mapToJobResponse(
+                            job,
+                            companyName,
+                            skillResponses,
+                            Collections.emptyList(),
+                            company,
+                            enrolledByJobId.getOrDefault(job.getId(), List.of()));
                 })
                 .toList();
 
@@ -1678,6 +1725,72 @@ public class JobService {
     }
 
     @Transactional(readOnly = true)
+    public Map<UUID, JobResponse> buildVisiblePublicJobResponses(List<Job> candidateJobs, UUID candidateUserId) {
+        if (candidateJobs == null || candidateJobs.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Set<UUID> companyIds = candidateJobs.stream()
+                .map(Job::getCompanyId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, Company> companiesById = companyIds.isEmpty()
+                ? Collections.emptyMap()
+                : companyRepository.findAllById(companyIds).stream()
+                        .collect(Collectors.toMap(Company::getId, c -> c, (a, b) -> a));
+
+        boolean hasPrivateCandidateJob = candidateJobs.stream()
+                .anyMatch(j -> j != null && j.getStatus() == JobStatus.APPROVED && j.getVisibility() == JobVisibility.PRIVATE);
+        Set<UUID> enrolledJobIds = Collections.emptySet();
+        if (hasPrivateCandidateJob && candidateUserId != null && enrolledCandidateRepository != null) {
+            enrolledJobIds = enrolledCandidateRepository
+                    .findByUserIdAndStatus(candidateUserId, JobEnrolledCandidate.STATUS_ACTIVE)
+                    .stream()
+                    .map(JobEnrolledCandidate::getJobId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+        }
+
+        List<Job> visibleJobs = new ArrayList<>();
+        for (Job job : candidateJobs) {
+            if (job == null || job.getStatus() != JobStatus.APPROVED) {
+                continue;
+            }
+            Company company = companiesById.get(job.getCompanyId());
+            if (company != null && company.getStatus() == CompanyStatus.LOCKED) {
+                continue;
+            }
+            if (job.getVisibility() == JobVisibility.PRIVATE && !enrolledJobIds.contains(job.getId())) {
+                continue;
+            }
+            visibleJobs.add(job);
+        }
+        if (visibleJobs.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        List<UUID> visibleIds = visibleJobs.stream().map(Job::getId).toList();
+        Map<UUID, List<JobSkill>> skillsByJobId = jobSkillRepository.findByJobIdIn(visibleIds).stream()
+                .collect(Collectors.groupingBy(JobSkill::getJobId));
+
+        Map<UUID, JobResponse> responses = new LinkedHashMap<>(visibleJobs.size());
+        for (Job job : visibleJobs) {
+            Company company = companiesById.get(job.getCompanyId());
+            String companyName = company != null && company.getName() != null ? company.getName() : "";
+            List<JobSkillResponse> skillResponses = skillsByJobId.getOrDefault(job.getId(), List.of()).stream()
+                    .map(s -> new JobSkillResponse(
+                            s.getSkillId(),
+                            s.getSkillCode(),
+                            s.getSkillName(),
+                            s.isRequired(),
+                            s.getMinScore()))
+                    .toList();
+            responses.put(job.getId(), mapToJobResponse(
+                    job, companyName, skillResponses, Collections.emptyList(), company, List.of()));
+        }
+        return responses;
+    }
+
+    @Transactional(readOnly = true)
     public JobResponse getJobInternal(UUID id) {
         Job job = jobRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
@@ -1723,6 +1836,22 @@ public class JobService {
             List<String> hrEmails,
             Company company,
             boolean includeEnrolledCandidates) {
+        return mapToJobResponse(
+                job,
+                companyName,
+                skills,
+                hrEmails,
+                company,
+                includeEnrolledCandidates ? loadEnrolledCandidateItems(job.getId()) : List.of());
+    }
+
+    private JobResponse mapToJobResponse(
+            Job job,
+            String companyName,
+            List<JobSkillResponse> skills,
+            List<String> hrEmails,
+            Company company,
+            List<JobResponse.EnrolledCandidateItem> enrolledCandidates) {
 
         Instant expiresAt = job.getDeadline() != null
                 ? job.getDeadline().plusDays(1).atStartOfDay(VIETNAM_ZONE).toInstant()
@@ -1801,7 +1930,7 @@ public class JobService {
                 job.getEvaluationTemplateName(),
                 job.getIocSyncStatus(),
                 job.getIocSyncError(),
-                includeEnrolledCandidates ? loadEnrolledCandidateItems(job.getId()) : List.of());
+                enrolledCandidates != null ? enrolledCandidates : List.of());
     }
 
     @Transactional

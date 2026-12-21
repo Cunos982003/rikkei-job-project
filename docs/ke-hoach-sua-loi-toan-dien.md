@@ -4,7 +4,7 @@
 > - **Phần I:** Rà soát chuyên sâu từng dòng mã nguồn của 11 microservice (`api-gateway`, `auth-service`, `profile-service`, `evidence-service`, `assessment-service`, `learning-service`, `job-service`, `recruitment-service`, `audit-service`, `notification-service`, `ai_career_service`).
 > - **Phần II:** Rà soát chuyên sâu theo chiều ngang trên **5 trục tương tác liên service** (Contract/Gateway, Tuyển dụng & Offer, Thực tập IOC & Khiếu nại 2 vòng, Đồng bộ LMS/Chấm điểm/Learning/AI, Vòng đời tài khoản/GDPR & Topology phụ thuộc vòng).  
 > **Tổng số hạng mục đã xác minh:** **171** (**22 Critical** · **67 High** · **60 Medium** · **22 Low**).  
-> **Tiến độ:** `129 / 171` hoàn tất *(đã xong **100% Phần II (`34 / 34`)** + `95` mục Phần I (`AI-01..23`, `GW-01..04`, `AUTH-01..14`, `PROF-01..18`, `EVID-08`, `JOB-01..08`, `JOB-10..11`, `JOB-13..15`, `REC-01..14`, `NOTI-01..08`) + lỗi FE 403 `handleBack()`. Còn lại `42` mục đơn lẻ từng service)*.
+> **Tiến độ:** `136 / 171` hoàn tất *(đã xong **100% Phần II (`34 / 34`)** + `102` mục Phần I (`AI-01..23`, `GW-01..04`, `AUTH-01..14`, `PROF-01..18`, `EVID-08`, `JOB-01..15`, `REC-01..14`, `AUD-01..05`, `NOTI-01..08`) + lỗi FE 403 `handleBack()` & `AdminOverridesPage`. Còn lại `35` mục đơn lẻ từng service)*.
 
 ---
 
@@ -48,18 +48,18 @@
 | 5 | [`evidence-service`](#sec-evidence) | 1 | 3 | 3 | 2 | **9** | `1 / 9` |
 | 6 | [`assessment-service`](#sec-assessment) | 2 | 6 | 7 | 0 | **15** | `0 / 15` |
 | 7 | [`learning-service`](#sec-learning) | 1 | 6 | 5 | 0 | **12** | `0 / 12` |
-| 8 | [`job-service`](#sec-job) | 2 | 6 | 4 | 3 | **15** | `13 / 15` |
+| 8 | [`job-service`](#sec-job) | 2 | 6 | 4 | 3 | **15** | `15 / 15` |
 | 9 | [`recruitment-service`](#sec-recruitment) | 1 | 5 | 5 | 3 | **14** | `14 / 14` |
-| 10 | [`audit-service`](#sec-audit) | 0 | 2 | 2 | 1 | **5** | `0 / 5` |
+| 10 | [`audit-service`](#sec-audit) | 0 | 2 | 2 | 1 | **5** | `5 / 5` |
 | 11 | [`notification-service`](#sec-notification) | 0 | 3 | 4 | 1 | **8** | `8 / 8` |
-| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `95 / 137` |
+| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `102 / 137` |
 | 12 | [**Phần II — Trục 1: Contract & API Gateway**](#sec-axis-1) | 1 | 2 | 2 | 1 | **6** | `6 / 6` |
 | 13 | [**Phần II — Trục 2: Luồng Tuyển dụng & Offer**](#sec-axis-2) | 1 | 4 | 0 | 1 | **6** | `6 / 6` |
 | 14 | [**Phần II — Trục 3: Luồng IOC, JD Nội bộ & Khiếu nại 2 vòng**](#sec-axis-3) | 3 | 5 | 2 | 0 | **10** | `10 / 10` |
 | 15 | [**Phần II — Trục 4: Luồng LMS, Chấm điểm, Learning & AI**](#sec-axis-4) | 3 | 2 | 1 | 1 | **7** | `7 / 7` |
 | 16 | [**Phần II — Trục 5: Vòng đời Tài khoản, GDPR & Topology**](#sec-axis-5) | 2 | 2 | 1 | 0 | **5** | `5 / 5` |
 | | **Tổng Phần II (Liên service mới, đã lọc trùng)** | **10** | **15** | **6** | **3** | **34** | `34 / 34` |
-| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `129 / 171` |
+| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `136 / 171` |
 
 ---
 
@@ -257,10 +257,10 @@
 - [x] **JOB-08** `[HIGH]` **Hàng loạt HTTP đồng bộ & notification trước commit bên trong `@Transactional`**: `JobService.java`, `InternalProposalService.java`, `InvitationService.java`, `ComplaintExecutionService.java`, `CompanyService.java`, `MatchService.java`. Chuyển notification sang `afterCommit` async và tách HTTP read/write khỏi DB transaction.
 
 ### Medium
-- [ ] **JOB-09** `[MEDIUM]` Thiếu `@Version` / khóa hàng cho chuyển trạng thái `Job`, `InternalProposal`, `ComplaintExecution` (`JobService.java:1228-1370`, `ComplaintExecutionService.java:201-268`, `InternalProposalService.java:466-828`).
+- [x] **JOB-09** `[MEDIUM]` Thiếu `@Version` / khóa hàng cho chuyển trạng thái `Job`, `InternalProposal`, `ComplaintExecution` (`Job.java`, `InternalInternshipProposal.java`, `ComplaintExecutionLog.java`, `V27__add_optimistic_lock_version_columns.sql`, `GlobalExceptionHandler.java`).
 - [x] **JOB-10** `[MEDIUM]` Lỗ hổng nghiệp vụ: `approveJob` không kiểm tra `Company != LOCKED`; `applyMentorAssignment` (`:1933-1945`) fail-open khi mentor không tồn tại; `InvitationService.invite` (`:67-86`) không chặn `PRIVATE` JD / JD quá hạn; `closeJob` (`:871-880`) không kiểm tra `verifyHrCanManageProposedJob`.
 - [x] **JOB-11** `[MEDIUM]` Thiếu `flush()` giữa `jobSkillRepository.deleteByJobId(...)` và `saveJobSkills(...)` (`JobService.java:456-457, 554-555`).
-- [ ] **JOB-12** `[MEDIUM]` OOM & N+1: `JobViewRepositoryImpl.findViewTimestamps` tải toàn bộ `viewed_at` vào RAM thay vì `GROUP BY`; `CandidateSearchService.java:294` không chunk `IN (:userIds)`; N+1 ở `getHrJobs`, `listStaffJobs`, `mapProposalList`, `getCandidateJds`, `JobSummaryService`, `SavedJobService`, `InvitationService`.
+- [x] **JOB-12** `[MEDIUM]` OOM & N+1: `JobViewRepositoryImpl.aggregateHourlyJobViews` thay `findViewTimestamps` dùng `GROUP BY` tránh tải toàn bộ `viewed_at` vào RAM; `CandidateSearchService` chunk `IN (:userIds)` theo lô 500; sửa N+1 ở `getHrJobs`, `listStaffJobs`, `mapProposalList`, `getCandidateJds`, `JobSummaryService`, `SavedJobService`, `InvitationService`.
 
 ### Low
 - [x] **JOB-13** `[LOW]` Rò rỉ `ThreadLocal` `MatchService.LAST_COMPUTE_SOURCE` ở `MatchController.matchCandidate` & `matchCandidateInternal` (`:72, 113`).
@@ -300,15 +300,15 @@
 ## 10. `audit-service` (5 mục: 0 Critical · 2 High · 2 Medium · 1 Low)
 
 ### High
-- [ ] **AUD-01** `[HIGH]` **Hỏng idempotency `eventId` & lỗi PostgreSQL `current transaction is aborted` trong `AuditLogService.recordEvent()`**: `AuditLogService.java:68-135`. `save()` hoãn `INSERT` tới lúc commit (vượt ra ngoài `try/catch`), và nếu có `flush()` thì `findByEventId` trong cùng transaction đã abort vẫn lỗi. Dùng `INSERT ... ON CONFLICT (event_id) DO NOTHING` hoặc bắt exception ở lớp ngoài transaction.
-- [ ] **AUD-02** `[HIGH]` **N+1 HTTP đồng bộ trên `ForkJoinPool.commonPool()` (tối đa 5.000 call khi export) + xóa sạch cache không nguyên tử**: `AuditLogService.java:203-219, 315-349`, `AuthUserClient.java:23-86`. Bổ sung batch lookup user ở `auth-service`, dùng bounded executor riêng, negative-cache 404 và giới hạn kích thước cache bằng eviction hợp lý.
+- [x] **AUD-01** `[HIGH]` **Hỏng idempotency `eventId` & lỗi PostgreSQL `current transaction is aborted` trong `AuditLogService.recordEvent()`**: `AuditLogService.java`. Tách giao dịch lưu + `flush()` qua `TransactionTemplate` và bắt `DataIntegrityViolationException` ở ngoài transaction để truy vấn lại `findByEventId`.
+- [x] **AUD-02** `[HIGH]` **N+1 HTTP đồng bộ trên `ForkJoinPool.commonPool()` (tối đa 5.000 call khi export) + xóa sạch cache không nguyên tử**: `AuditLogService.java`, `AuthUserClient.java`, `InternalUserLookupController.java`. Bổ sung `POST /api/v1/auth/internal/users/batch` ở `auth-service`, dùng `actorLookupExecutor` riêng có giới hạn, negative-cache 404 và bounded LRU eviction.
 
 ### Medium
-- [ ] **AUD-03** `[MEDIUM]` **CSV Formula Injection trong `AuditLogService.exportCsvBytes()` / `csvCell()`**: `AuditLogService.java:221-255`. Neutralize các giá trị bắt đầu bằng `=`, `+`, `-`, `@`, `\t`, `\r` (thêm tiền tố `'`).
-- [ ] **AUD-04** `[MEDIUM]` **Thiếu index `audit_logs(created_at DESC)` & `cb.upper(...)` vô hiệu hóa index**: `V1__init_audit.sql`, `AuditLogService.java:271-298`. Thêm migration index `created_at DESC` và bỏ `cb.upper` với các cột đã chuẩn hóa chữ hoa.
+- [x] **AUD-03** `[MEDIUM]` **CSV Formula Injection trong `AuditLogService.exportCsvBytes()` / `csvCell()`**: `AuditLogService.java`. Neutralize các giá trị bắt đầu bằng `=`, `+`, `-`, `@`, `\t`, `\r` (thêm tiền tố `'`).
+- [x] **AUD-04** `[MEDIUM]` **Thiếu index `audit_logs(created_at DESC)` & `cb.upper(...)` vô hiệu hóa index**: `V3__add_audit_logs_created_at_index.sql`, `AuditLogService.java`. Thêm migration index `created_at DESC` và bỏ `cb.upper` với cột `actorType`.
 
 ### Low
-- [ ] **AUD-05** `[LOW]` `JwtTokenProvider.validateToken()` (`:41-52`) chưa từ chối `tokenUse == "refresh"`.
+- [x] **AUD-05** `[LOW]` `JwtTokenProvider.validateToken()` từ chối `tokenUse == "refresh"` và `type == "grafana-sso"`.
 
 ---
 

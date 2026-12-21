@@ -213,7 +213,7 @@ class StaffHrDiscussionServiceTest {
         when(jobRepository.findAllById(any())).thenReturn(List.of(approvedJob));
         when(enrolledCandidateRepository.findByJobIdInOrderByEnrolledAtAsc(any()))
                 .thenReturn(List.of(removedRow, activeReplacement));
-        when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposalId)).thenReturn(List.of());
+        when(messageRepository.findByProposalIdInOrderByCreatedAtAsc(List.of(proposalId))).thenReturn(List.of());
 
         UserPrincipal hr = new UserPrincipal(hrId, "hr@rikkei.test", "HR One", "HR", companyId, false, null);
         List<ProposalResponse> list = service.listHrProposals(hr, "ALL");

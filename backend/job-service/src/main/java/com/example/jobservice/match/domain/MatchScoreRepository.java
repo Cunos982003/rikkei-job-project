@@ -46,4 +46,6 @@ public interface MatchScoreRepository extends JpaRepository<MatchScore, MatchSco
     List<UUID> findFreshUserIdsByJobId(@Param("jobId") UUID jobId);
 
     List<MatchScore> findByJobId(UUID jobId);
+
+    List<MatchScore> findByJobIdAndUserIdIn(UUID jobId, Collection<UUID> userIds);
 }

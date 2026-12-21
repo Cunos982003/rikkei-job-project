@@ -59,14 +59,17 @@ public class SavedJobService {
         List<UUID> jobIds = savedList.stream().map(SavedJob::getJobId).distinct().toList();
         Map<UUID, Job> jobsById = jobRepository.findAllById(jobIds).stream()
                 .collect(Collectors.toMap(Job::getId, Function.identity()));
+        List<Job> orderedJobs = savedList.stream()
+                .map(saved -> jobsById.get(saved.getJobId()))
+                .filter(Objects::nonNull)
+                .toList();
+        Map<UUID, com.example.jobservice.job.dto.JobResponse> visibleResponses =
+                jobService.buildVisiblePublicJobResponses(orderedJobs, userId);
 
         return savedList.stream()
                 .map(saved -> {
-                    Job job = jobsById.get(saved.getJobId());
-                    if (job == null || !jobService.isJobVisibleToCandidate(job, userId)) {
-                        return null;
-                    }
-                    return SavedJobResponse.from(jobService.buildPublicJobResponse(job), saved.getSavedAt());
+                    com.example.jobservice.job.dto.JobResponse response = visibleResponses.get(saved.getJobId());
+                    return response != null ? SavedJobResponse.from(response, saved.getSavedAt()) : null;
                 })
                 .filter(Objects::nonNull)
                 .toList();

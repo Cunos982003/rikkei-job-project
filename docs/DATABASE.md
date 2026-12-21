@@ -17,10 +17,10 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 | 2 | `profile_db` | `profile-service` (`:8082`) | 23 | 20 | 6 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, đồng bộ nguồn ngoài |
 | 3 | `evidence_db` | `evidence-service` (`:8083`) | 5 | 4 | 1 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
 | 4 | `assessment_db` | `assessment-service` (`:8084`) | 10 | 21 | 19 | Danh mục kỹ năng (`JAVA_CORE` chuẩn hóa) & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu |
-| 5 | `job_db` | `job-service` (`:8085`) | 24 | 15 | 11 | Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), kỹ năng JD, điểm khớp, ứng viên ghi danh thực tập (`ACTIVE/COMPLETED/CLOSED/REMOVED`), đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời |
+| 5 | `job_db` | `job-service` (`:8085`) | 25 | 15 | 11 | Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), kỹ năng JD, điểm khớp, ứng viên ghi danh thực tập (`ACTIVE/COMPLETED/CLOSED/REMOVED`), đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời |
 | 6 | `recruitment_db` | `recruitment-service` (`:8086`) | 22 | 17 | 8 | Đơn ứng tuyển (@Version), lịch sử trạng thái, vòng/khung giờ/lịch/ghi hình phỏng vấn, Offer, đợt & phân công thực tập IOC, link đánh giá |
 | 7 | `notification_db` | `notification-service` (`:8087`) | 5 | 3 | 0 | Thông báo in-app (idempotency key), thông báo toàn hệ thống, mẫu email |
-| 8 | `audit_db` | `audit-service` (`:8088`) | 2 | 2 | 0 | Nhật ký thao tác bất biến (audit_logs) và lịch sử chỉnh sửa (edit_history) |
+| 8 | `audit_db` | `audit-service` (`:8088`) | 3 | 2 | 0 | Nhật ký thao tác bất biến (audit_logs) và lịch sử chỉnh sửa (edit_history) |
 | 9 | `learning_db` | `learning-service` (`:8089`) | 6 | 11 | 4 | Vị trí mục tiêu, phân tích Skill Gap, ánh xạ kỹ năng–khóa học LMS, ghi danh (skill_synced), lộ trình & bước học bổ sung |
 | 10 | `ai_db` | `ai_career_service` (`:8090`) | 8 | 10 | 3 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI |
 
@@ -718,7 +718,7 @@ erDiagram
 ### 3.5. `job_db` (`job-service` `:8085`)
 
 - **Phạm vi**: Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), kỹ năng JD, điểm khớp, ứng viên ghi danh thực tập, đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời.
-- **Thống kê**: `15` bảng · `11` khóa ngoại vật lý · `24` Flyway migrations *(gồm `V26__expand_job_enrolled_status.sql` mở rộng `chk_job_enrolled_status` thành `ACTIVE`, `COMPLETED`, `CLOSED`, `REMOVED`)*.
+- **Thống kê**: `15` bảng · `11` khóa ngoại vật lý · `25` Flyway migrations *(gồm `V26__expand_job_enrolled_status.sql` mở rộng `chk_job_enrolled_status` thành `ACTIVE`, `COMPLETED`, `CLOSED`, `REMOVED` và `V27__add_optimistic_lock_version_columns.sql` bổ sung `@Version` cho `jobs`, `internal_internship_proposals`, `complaint_execution_logs`)*.
 
 ```mermaid
 erDiagram
@@ -1170,7 +1170,7 @@ erDiagram
 ### 3.8. `audit_db` (`audit-service` `:8088`)
 
 - **Phạm vi**: Nhật ký thao tác bất biến (audit_logs) và lịch sử chỉnh sửa (edit_history).
-- **Thống kê**: `2` bảng · `0` khóa ngoại vật lý · `2` Flyway migrations.
+- **Thống kê**: `2` bảng · `0` khóa ngoại vật lý · `3` Flyway migrations.
 
 ```mermaid
 erDiagram

@@ -125,6 +125,10 @@ public class Job {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version = 0L;
+
     public Job() {
     }
 
@@ -435,6 +439,14 @@ public class Job {
 
     public void setIocSyncError(String iocSyncError) {
         this.iocSyncError = iocSyncError;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    public void setVersion(Long version) {
+        this.version = version;
     }
 }
 

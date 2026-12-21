@@ -5,7 +5,7 @@
 | **Service** | `auth-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
 | **Cổng nội bộ** | `:8081` (`http://auth-service:8081` trong Docker network) |
 | **Cơ sở dữ liệu** | `auth_db` |
-| **Số Controller / Endpoint** | `5` controller · `39` endpoint |
+| **Số Controller / Endpoint** | `5` controller · `40` endpoint |
 | **Trách nhiệm chính** | SSO ticket (60s), đăng nhập HR/nội bộ, quản lý tài khoản, phát hành JWT HS256, tra cứu lmsUserId nội bộ |
 
 > **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
@@ -46,6 +46,7 @@
 | `GET` | `/api/v1/auth/internal/settings/{key}` | `X-Internal-Service-Token` (Internal) | — | Lấy cấu hình hệ thống theo khóa (nội bộ) |
 | `GET` | `/api/v1/auth/internal/users/stats` | `X-Internal-Service-Token` (Internal) | — | Lấy người dùng thống kê |
 | `GET` | `/api/v1/auth/internal/users/{userId:[0-9a-fA-F-]{36}}` | `X-Internal-Service-Token` (Internal) | — | Lấy người dùng theo ID |
+| `POST` | `/api/v1/auth/internal/users/batch` | `X-Internal-Service-Token` (Internal) | JSON body (`UUID[]`, tối đa 200) | Lấy danh sách người dùng theo danh sách ID |
 | `GET` | `/api/v1/auth/internal/users/by-email` | `X-Internal-Service-Token` (Internal) | query: `email` | Lấy người dùng theo email |
 | `GET` | `/api/v1/auth/internal/users/mentors` | `X-Internal-Service-Token` (Internal) | query: `q` | Lấy danh sách Mentor |
 | `GET` | `/api/v1/auth/internal/users/admins` | `X-Internal-Service-Token` (Internal) | — | Lấy danh sách đang hoạt động Quản trị viên danh sách ID |

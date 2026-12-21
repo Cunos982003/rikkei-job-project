@@ -39,6 +39,7 @@ public class CandidateSearchService {
     private static final int MAX_PAGE_SIZE = 50;
     private static final int INTERNAL_FETCH_LIMIT = 1500;
     private static final int BATCH_CHUNK_SIZE = 200;
+    private static final int MATCH_IN_CHUNK_SIZE = 500;
 
     private final JobOwnershipGuard ownershipGuard;
     private final JobSkillRepository jobSkills;
@@ -250,8 +251,16 @@ public class CandidateSearchService {
                 .toList();
 
         if (!needComputeIds.isEmpty()) {
-            Map<UUID, MatchScore> existingMap = matchScoreRepository.findByJobId(jobId).stream()
-                    .collect(Collectors.toMap(MatchScore::getUserId, Function.identity(), (a, b) -> a));
+            Map<UUID, MatchScore> existingMap = new HashMap<>();
+            for (int start = 0; start < needComputeIds.size(); start += MATCH_IN_CHUNK_SIZE) {
+                List<UUID> chunk = needComputeIds.subList(start, Math.min(start + MATCH_IN_CHUNK_SIZE, needComputeIds.size()));
+                List<MatchScore> existingChunk = matchScoreRepository.findByJobIdAndUserIdIn(jobId, chunk);
+                if (existingChunk != null) {
+                    for (MatchScore ms : existingChunk) {
+                        existingMap.putIfAbsent(ms.getUserId(), ms);
+                    }
+                }
+            }
 
             OffsetDateTime now = OffsetDateTime.now();
             List<MatchScore> toSave = new ArrayList<>(needComputeIds.size());
@@ -298,9 +307,11 @@ public class CandidateSearchService {
             }
         }
 
-        // Truy vấn trực tiếp qua chỉ mục B-Tree (job_id, score DESC) chỉ đọc đúng 1 trang (<= 50 dòng)
-        Page<MatchScore> pageScores = matchScoreRepository.findFreshByJobIdForUsers(
-                jobId, publicUserIds, minScore, PageRequest.of(safePage, safeSize));
+        // Truy vấn trực tiếp qua chỉ mục B-Tree (job_id, score DESC) chỉ đọc đúng 1 trang (<= 50 dòng), chunk IN (:userIds) <= 500
+        Page<MatchScore> pageScores = publicUserIds.size() <= MATCH_IN_CHUNK_SIZE
+                ? matchScoreRepository.findFreshByJobIdForUsers(
+                        jobId, publicUserIds, minScore, PageRequest.of(safePage, safeSize))
+                : fetchFreshScoresChunked(jobId, publicUserIds, minScore, safePage, safeSize);
 
         List<MatchScore> scoresOnPage = pageScores.getContent();
         if (scoresOnPage.isEmpty()) {
@@ -333,6 +344,33 @@ public class CandidateSearchService {
         }
 
         return PageResult.of(items, safePage, safeSize, pageScores.getTotalElements());
+    }
+
+    private Page<MatchScore> fetchFreshScoresChunked(
+            UUID jobId,
+            List<UUID> publicUserIds,
+            BigDecimal minScore,
+            int safePage,
+            int safeSize) {
+        int needed = Math.max(1, (safePage + 1) * safeSize);
+        List<MatchScore> merged = new ArrayList<>();
+        long totalElements = 0L;
+        for (int start = 0; start < publicUserIds.size(); start += MATCH_IN_CHUNK_SIZE) {
+            List<UUID> chunk = publicUserIds.subList(start, Math.min(start + MATCH_IN_CHUNK_SIZE, publicUserIds.size()));
+            Page<MatchScore> chunkPage = matchScoreRepository.findFreshByJobIdForUsers(
+                    jobId, chunk, minScore, PageRequest.of(0, needed));
+            if (chunkPage != null) {
+                totalElements += chunkPage.getTotalElements();
+                merged.addAll(chunkPage.getContent());
+            }
+        }
+        merged.sort(Comparator.comparing(MatchScore::getScore, Comparator.nullsLast(Comparator.reverseOrder())));
+        int from = Math.min(safePage * safeSize, merged.size());
+        int to = Math.min(from + safeSize, merged.size());
+        return new org.springframework.data.domain.PageImpl<>(
+                merged.subList(from, to),
+                PageRequest.of(safePage, safeSize),
+                totalElements);
     }
 
     private boolean matchesKeyword(PublicCandidate c, String kw) {

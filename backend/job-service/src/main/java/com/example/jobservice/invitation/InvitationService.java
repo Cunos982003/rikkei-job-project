@@ -127,17 +127,42 @@ public class InvitationService {
             authorization = request.getHeader("Authorization");
         }
         Set<UUID> appliedJobIds = recruitment.appliedJobIds(authorization);
-        for (JobInvitation invitation : invitations.findByCandidateUserId(principal.getId())) {
+        List<JobInvitation> candidateInvitations = invitations.findByCandidateUserId(principal.getId());
+        if (candidateInvitations.isEmpty()) {
+            return List.of();
+        }
+        List<JobInvitation> updatedToApplied = new ArrayList<>();
+        Set<UUID> jobIds = new java.util.HashSet<>();
+        for (JobInvitation invitation : candidateInvitations) {
             if (invitation.getStatus() == InvitationStatus.PENDING && appliedJobIds.contains(invitation.getJobId())) {
                 invitation.setStatus(InvitationStatus.APPLIED);
-                invitations.save(invitation);
+                updatedToApplied.add(invitation);
+            }
+            if (invitation.getJobId() != null) {
+                jobIds.add(invitation.getJobId());
             }
         }
+        if (!updatedToApplied.isEmpty()) {
+            invitations.saveAll(updatedToApplied);
+        }
 
-        List<InvitationResponse> result = new ArrayList<>();
-        for (JobInvitation invitation : invitations.findByCandidateUserId(principal.getId())) {
-            Job job = jobs.findById(invitation.getJobId()).orElse(null);
-            Company company = job != null ? companies.findById(job.getCompanyId()).orElse(null) : null;
+        Map<UUID, Job> jobsById = jobIds.isEmpty()
+                ? Map.of()
+                : jobs.findAllById(jobIds).stream()
+                        .collect(java.util.stream.Collectors.toMap(Job::getId, j -> j, (a, b) -> a));
+        Set<UUID> companyIds = jobsById.values().stream()
+                .map(Job::getCompanyId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        Map<UUID, Company> companiesById = companyIds.isEmpty()
+                ? Map.of()
+                : companies.findAllById(companyIds).stream()
+                        .collect(java.util.stream.Collectors.toMap(Company::getId, c -> c, (a, b) -> a));
+
+        List<InvitationResponse> result = new ArrayList<>(candidateInvitations.size());
+        for (JobInvitation invitation : candidateInvitations) {
+            Job job = jobsById.get(invitation.getJobId());
+            Company company = job != null ? companiesById.get(job.getCompanyId()) : null;
             result.add(new InvitationResponse(invitation.getId(), invitation.getJobId(), invitation.getCandidateUserId(),
                     invitation.getStatus(), invitation.getMessage(), invitation.getCreatedAt(), invitation.getUpdatedAt(),
                     job != null ? job.getTitle() : null, company != null ? company.getName() : null));

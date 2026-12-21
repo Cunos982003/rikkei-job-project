@@ -145,10 +145,12 @@ public class InternalMentorJobController {
 
         List<Job> jobs = jobRepository.findByIdIn(new ArrayList<>(jobIds));
         Map<UUID, String> companyNames = loadCompanyNames(jobs);
+        Map<UUID, List<JobSkill>> skillsByJobId = jobSkillRepository.findByJobIdIn(new ArrayList<>(jobIds)).stream()
+                .collect(Collectors.groupingBy(JobSkill::getJobId));
         List<CandidateJobSummaryRow> result = jobs.stream()
                 .sorted(Comparator.comparing(Job::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(j -> {
-                    List<JobSkillResponse> skills = toSkillResponses(jobSkillRepository.findByJobId(j.getId()));
+                    List<JobSkillResponse> skills = toSkillResponses(skillsByJobId.getOrDefault(j.getId(), List.of()));
                     return new CandidateJobSummaryRow(
                             j.getId(),
                             j.getTitle(),

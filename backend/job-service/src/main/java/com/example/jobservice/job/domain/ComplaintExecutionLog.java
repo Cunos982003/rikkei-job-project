@@ -40,6 +40,10 @@ public class ComplaintExecutionLog {
     @Column(name = "executed_at", nullable = false)
     private OffsetDateTime executedAt;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version = 0L;
+
     @PrePersist
     protected void onCreate() {
         if (executedAt == null) executedAt = OffsetDateTime.now(ZoneOffset.UTC);
@@ -75,4 +79,7 @@ public class ComplaintExecutionLog {
 
     public OffsetDateTime getExecutedAt() { return executedAt; }
     public void setExecutedAt(OffsetDateTime executedAt) { this.executedAt = executedAt; }
+
+    public Long getVersion() { return version; }
+    public void setVersion(Long version) { this.version = version; }
 }

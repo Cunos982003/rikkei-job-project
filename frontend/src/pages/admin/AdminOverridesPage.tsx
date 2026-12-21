@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import axios from "axios";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -137,6 +138,9 @@ export const AdminOverridesPage: React.FC = () => {
       void queryClient.invalidateQueries({ queryKey: ["admin-violation-reports"] });
     },
     onError: (err: unknown) => {
+      if (axios.isAxiosError(err)) {
+        return;
+      }
       const message = err instanceof Error ? err.message : "Không thể xử lý yêu cầu lúc này";
       toast.error(message);
     },
@@ -505,7 +509,7 @@ export const AdminOverridesPage: React.FC = () => {
           {actionModal?.kind === "evidence" && actionModal.mode === "forward" && (
             <div className="space-y-3 rounded-lg border border-primary/25 bg-primary-light p-3 text-xs">
               <p className="text-foreground">
-                Mặc định hệ thống sẽ tự động chuyển cho <span className="font-semibold">Mentor đã chấm đánh giá này</span>. Bạn chỉ cần chọn bên dưới nếu muốn chỉ định Mentor khác (hoặc khi bằng chứng không có Mentor gắn sẵn).
+                Chỉ áp dụng cho bằng chứng do <span className="font-semibold">Mentor chấm</span>; mặc định hệ thống tự chuyển cho Mentor đã chấm đánh giá này. Chỉ chọn bên dưới nếu muốn đổi Mentor khác.
               </p>
               <div>
                 <label className="mb-1 block font-medium text-foreground">

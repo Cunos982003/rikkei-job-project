@@ -39,7 +39,7 @@ class InternalJobViewsControllerScopeTest {
 
         when(repo.aggregateJobViews(any(), any(), eq(hrCompanyId), eq(null)))
                 .thenReturn(List.<Object[]>of(new Object[]{hrJobId, "HR Job", hrCompanyId, "HR Co", 7L}));
-        when(repo.findViewTimestamps(any(), any(), eq(hrCompanyId), eq(null))).thenReturn(List.of());
+        when(repo.aggregateHourlyJobViews(any(), any(), eq(hrCompanyId), eq(null))).thenReturn(List.of());
         when(repo.findCompanyOptions()).thenReturn(List.of(
                 new Object[]{hrCompanyId, "HR Co"},
                 new Object[]{otherCompanyId, "Other Co"}));
@@ -60,7 +60,7 @@ class InternalJobViewsControllerScopeTest {
                 .containsExactly(hrCompanyId.toString());
 
         verify(repo).aggregateJobViews(any(), any(), eq(hrCompanyId), eq(null));
-        verify(repo).findViewTimestamps(any(), any(), eq(hrCompanyId), eq(null));
+        verify(repo).aggregateHourlyJobViews(any(), any(), eq(hrCompanyId), eq(null));
         verify(repo).findJobOptions(eq(hrCompanyId));
         verify(repo, never()).aggregateJobViews(any(), any(), eq(otherCompanyId), any());
     }
@@ -86,7 +86,7 @@ class InternalJobViewsControllerScopeTest {
         UUID companyB = UUID.randomUUID();
 
         when(repo.aggregateJobViews(any(), any(), eq(null), eq(null))).thenReturn(List.of());
-        when(repo.findViewTimestamps(any(), any(), eq(null), eq(null))).thenReturn(List.of());
+        when(repo.aggregateHourlyJobViews(any(), any(), eq(null), eq(null))).thenReturn(List.of());
         when(repo.findCompanyOptions()).thenReturn(List.of(
                 new Object[]{companyA, "Company A"},
                 new Object[]{companyB, "Company B"}));
@@ -102,7 +102,7 @@ class InternalJobViewsControllerScopeTest {
         // Token nội bộ có thể truyền bất kỳ companyId nào kể cả khi không có principal
         SecurityContextHolder.clearContext();
         when(repo.aggregateJobViews(any(), any(), eq(companyB), eq(null))).thenReturn(List.of());
-        when(repo.findViewTimestamps(any(), any(), eq(companyB), eq(null))).thenReturn(List.of());
+        when(repo.aggregateHourlyJobViews(any(), any(), eq(companyB), eq(null))).thenReturn(List.of());
         when(repo.findJobOptions(eq(companyB))).thenReturn(List.of());
 
         var tokenRes = controller.getJobViewsStats(null, null, companyB, null, "internal-secret");

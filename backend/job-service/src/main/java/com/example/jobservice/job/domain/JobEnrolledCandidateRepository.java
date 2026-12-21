@@ -1,6 +1,8 @@
 package com.example.jobservice.job.domain;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
@@ -34,4 +36,7 @@ public interface JobEnrolledCandidateRepository extends JpaRepository<JobEnrolle
     boolean existsByJobIdAndUserIdAndStatus(UUID jobId, UUID userId, String status);
 
     long countByJobIdAndStatus(UUID jobId, String status);
+
+    @Query("SELECT e.jobId, COUNT(e) FROM JobEnrolledCandidate e WHERE e.jobId IN :jobIds AND e.status = :status GROUP BY e.jobId")
+    List<Object[]> countByJobIdInAndStatus(@Param("jobIds") Collection<UUID> jobIds, @Param("status") String status);
 }
