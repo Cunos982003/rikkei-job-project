@@ -113,6 +113,17 @@ public class AdminAnnouncementController {
         return ResponseEntity.ok(ApiResponse.success("Đã bắt đầu gửi thông báo hệ thống", sent));
     }
 
+    @Operation(summary = "Gửi lại thông báo hệ thống thất bại hoặc bị treo")
+    @PostMapping("/{id:[0-9a-fA-F-]{36}}/retry")
+    public ResponseEntity<ApiResponse<SystemAnnouncementDto>> retryAnnouncement(
+            @PathVariable UUID id,
+            Authentication authentication) {
+
+        UUID actorId = resolveActorId(authentication);
+        SystemAnnouncementDto retried = announcementService.retryAnnouncement(id, actorId);
+        return ResponseEntity.ok(ApiResponse.success("Đã khởi động gửi lại thông báo hệ thống", retried));
+    }
+
     private UUID resolveActorId(Authentication authentication) {
         if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
             return null;

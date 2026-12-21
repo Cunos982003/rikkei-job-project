@@ -9,10 +9,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.Executor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -46,6 +49,12 @@ public class AuditLogClient {
 
     private Counter publishedCounter;
     private Counter dlqCounter;
+    private Executor asyncExecutor;
+
+    @Autowired(required = false)
+    public void setAsyncExecutor(@Qualifier("notificationAsyncExecutor") Executor asyncExecutor) {
+        this.asyncExecutor = asyncExecutor;
+    }
 
     @Autowired
     public AuditLogClient(
@@ -163,7 +172,7 @@ public class AuditLogClient {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    java.util.concurrent.CompletableFuture.runAsync(() -> {
+                    Runnable task = () -> {
                         Map<String, String> previous = MDC.getCopyOfContextMap();
                         try {
                             if (mdcSnapshot != null) {
@@ -179,7 +188,12 @@ public class AuditLogClient {
                                 MDC.clear();
                             }
                         }
-                    });
+                    };
+                    if (asyncExecutor != null) {
+                        CompletableFuture.runAsync(task, asyncExecutor);
+                    } else {
+                        CompletableFuture.runAsync(task);
+                    }
                 }
             });
             return;

@@ -283,18 +283,24 @@ public class InternalUserLookupController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is required");
         }
         String cleanEmail = request.email().trim().toLowerCase();
+        int atIndex = cleanEmail.indexOf('@');
+        if (atIndex <= 0 || atIndex == cleanEmail.length() - 1
+                || cleanEmail.chars().filter(ch -> ch == '@').count() != 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email Mentor không hợp lệ");
+        }
+        Instant now = Instant.now();
         User mentor = userRepository.findByEmailIgnoreCase(cleanEmail).orElse(null);
         if (mentor == null) {
             String displayName = (request.fullName() != null && !request.fullName().isBlank())
                     ? request.fullName().trim()
-                    : cleanEmail.substring(0, cleanEmail.indexOf('@'));
+                    : cleanEmail.substring(0, atIndex);
             mentor = new User(
                     null,
                     cleanEmail,
                     displayName,
                     UserRole.MENTOR,
-                    Instant.now(),
-                    Instant.now()
+                    now,
+                    now
             );
             mentor = userRepository.save(mentor);
         } else if (mentor.getRole() == null) {
@@ -309,13 +315,26 @@ public class InternalUserLookupController {
         }
 
         if (mentor.getStatus() == UserStatus.LOCKED) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản Mentor đang bị khóa");
+            if (mentor.getLockedReason() == null
+                    && mentor.getLockedUntil() != null
+                    && !mentor.getLockedUntil().isAfter(now)) {
+                mentor.setStatus(UserStatus.ACTIVE);
+                mentor.setFailedLoginCount(0);
+                mentor.setLockedUntil(null);
+                mentor.setUpdatedAt(now);
+                mentor = userRepository.save(mentor);
+            } else {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản Mentor đang bị khóa");
+            }
         }
         if (jwtTokenProvider == null) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "JwtTokenProvider unavailable");
         }
 
-        String accessToken = jwtTokenProvider.generateToken(mentor);
+        Instant issuedAt = tokenRevocationService != null
+                ? tokenRevocationService.nextValidIssuedAt(mentor.getId())
+                : now;
+        String accessToken = jwtTokenProvider.generateToken(mentor, issuedAt);
         return ResponseEntity.ok(ApiResponse.ok("OK", new MentorSessionResponse(
                 mentor.getId(),
                 mentor.getEmail(),
@@ -413,10 +432,20 @@ public class InternalUserLookupController {
     @Operation(summary = "Lấy đang hoạt động người dùng theo vai trò")
     @GetMapping("/active-users-by-roles")
     public ResponseEntity<ApiResponse<List<ActiveUserRecipient>>> getActiveUsersByRoles(
-            @RequestParam(value = "roles", required = false, defaultValue = "") String rolesParam) {
+            @RequestParam(value = "roles", required = false, defaultValue = "") String rolesParam,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
         Set<UserRole> roles = parseUserRoles(rolesParam);
-        List<ActiveUserRecipient> recipients = userRepository.findActiveUserIdAndRoleByRoles(roles)
-                .stream()
+        List<Object[]> rows;
+        if (page != null && size != null) {
+            int safePage = Math.max(0, page);
+            int safeSize = Math.min(1000, Math.max(1, size));
+            rows = userRepository.findActiveUserIdAndRoleByRoles(roles, PageRequest.of(safePage, safeSize))
+                    .getContent();
+        } else {
+            rows = userRepository.findActiveUserIdAndRoleByRoles(roles);
+        }
+        List<ActiveUserRecipient> recipients = rows.stream()
                 .filter(row -> row[0] instanceof UUID && row[1] instanceof UserRole)
                 .map(row -> new ActiveUserRecipient(((UUID) row[0]).toString(), ((UserRole) row[1]).name()))
                 .toList();

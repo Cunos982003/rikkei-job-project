@@ -38,7 +38,7 @@ abstract class RateLimitFilter extends OncePerRequestFilter {
     private static final long LOCAL_WINDOW_MS = 60_000L;
     private static final int LOCAL_MAX_ENTRIES = 10_000;
     private static final Pattern SENSITIVE_AUTH_PATH = Pattern.compile(
-            "^((/api/services/(auth|job))?(/api/v1)?/auth/(login|hr/login|sso|forgot-password|reset-password|change-password|first-time-password)/?|"
+            "^((/api/services/(auth|job))?(/api/v1)?/auth/(login|hr/login|refresh|sso|forgot-password|reset-password|change-password|first-time-password)/?|"
                     + "(/api/services/recruitment)?(/api/v1)?/evaluate/.+|"
                     + "(/api/services/recruitment)?(/api/v1)?/interviews/confirmation/?)$");
 

@@ -2,6 +2,7 @@ package com.example.notificationservice.controller;
 
 import com.example.notificationservice.common.GlobalExceptionHandler;
 import com.example.notificationservice.common.PageResponse;
+import com.example.notificationservice.security.JwtTokenProvider;
 import com.example.notificationservice.service.NotificationService;
 import com.example.notificationservice.service.NotificationSseService;
 import io.jsonwebtoken.Jwts;
@@ -11,16 +12,25 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
@@ -28,7 +38,9 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -40,6 +52,9 @@ class NotificationControllerSecurityTest {
 
     @Autowired
     private WebApplicationContext webApplicationContext;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
 
     @MockitoBean
     private NotificationService notificationService;
@@ -127,5 +142,101 @@ class NotificationControllerSecurityTest {
                 .andExpect(jsonPath("$.data.unreadCount").value(1));
 
         verify(notificationService).markReadByContext(realUserId.toString(), "/staff/jobs/abc", "");
+    }
+
+    @Test
+    void noti01_rejectsRefreshAndGrafanaTokensAndDoesNotDefaultRoleCandidate() throws Exception {
+        UUID userId = UUID.randomUUID();
+        byte[] secretBytes = DEFAULT_JWT_SECRET.getBytes(StandardCharsets.UTF_8);
+
+        String refreshToken = Jwts.builder()
+                .subject(userId.toString())
+                .claim("userId", userId.toString())
+                .claim("tokenUse", "refresh")
+                .claim("role", "ROLE_ADMIN")
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor(secretBytes))
+                .compact();
+
+        assertThat(jwtTokenProvider.validateToken(refreshToken)).isFalse();
+        mockMvc.perform(get("/api/v1/notifications")
+                        .header("Authorization", "Bearer " + refreshToken))
+                .andExpect(status().isUnauthorized());
+
+        String grafanaToken = Jwts.builder()
+                .subject(userId.toString())
+                .claim("type", "grafana-sso")
+                .claim("role", "ROLE_ADMIN")
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor(secretBytes))
+                .compact();
+        assertThat(jwtTokenProvider.validateToken(grafanaToken)).isFalse();
+
+        String noRoleToken = Jwts.builder()
+                .subject(userId.toString())
+                .claim("userId", userId.toString())
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(Keys.hmacShaKeyFor(secretBytes))
+                .compact();
+        assertThat(jwtTokenProvider.getAuthentication(noRoleToken).getAuthorities()).isEmpty();
+    }
+
+    @Test
+    void noti05_restrictsCorsOriginsActuatorAndProdH2Config() throws Exception {
+        mockMvc.perform(options("/api/v1/notifications")
+                        .header("Origin", "https://evil.example")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+
+        mockMvc.perform(options("/api/v1/notifications")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:5173"));
+
+        mockMvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/h2-console/")).andExpect(status().isUnauthorized());
+
+        List<PropertySource<?>> docs = new YamlPropertySourceLoader()
+                .load("application", new FileSystemResource("src/main/resources/application.yaml"));
+        PropertySource<?> prodDoc = docs.stream()
+                .filter(ps -> "prod".equals(ps.getProperty("spring.config.activate.on-profile")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(prodDoc.getProperty("spring.h2.console.enabled")).isEqualTo(Boolean.FALSE);
+        assertThat(prodDoc.getProperty("management.endpoint.health.show-details")).isEqualTo("never");
+        assertThat(String.valueOf(docs.get(0).getProperty("spring.flyway.validate-on-migrate"))).contains(":true");
+    }
+
+    @Test
+    void noti07_sseHeartbeatDispatchesAsynchronouslyWithoutBlockingCallingThread() throws Exception {
+        ExecutorService heartbeatPool = Executors.newSingleThreadExecutor();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            NotificationSseService sseService = new NotificationSseService(heartbeatPool) {
+                @Override
+                protected void dispatchHeartbeatToUser(String userId, java.util.concurrent.CopyOnWriteArrayList<SseEmitter> emitters) {
+                    started.countDown();
+                    try {
+                        release.await(2, TimeUnit.SECONDS);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            };
+            sseService.subscribe("slow-user");
+            long t0 = System.nanoTime();
+            sseService.sendHeartbeat();
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+            assertThat(elapsedMs).isLessThan(300L);
+            assertThat(started.await(1, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            release.countDown();
+            heartbeatPool.shutdownNow();
+        }
     }
 }

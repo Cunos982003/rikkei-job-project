@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.Executor;
 
 import com.example.authservice.service.AsyncContextSupport;
 import com.example.common.logging.TracingClientHttpRequestInterceptor;
@@ -17,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -49,6 +51,12 @@ public class AuditLogClient {
 
     private Counter publishedCounter;
     private Counter dlqCounter;
+    private Executor asyncExecutor;
+
+    @Autowired(required = false)
+    public void setAsyncExecutor(@Qualifier("authAsyncExecutor") Executor asyncExecutor) {
+        this.asyncExecutor = asyncExecutor;
+    }
 
     @Autowired
     public AuditLogClient(
@@ -120,7 +128,11 @@ public class AuditLogClient {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    CompletableFuture.runAsync(asyncDelivery);
+                    if (asyncExecutor != null) {
+                        CompletableFuture.runAsync(asyncDelivery, asyncExecutor);
+                    } else {
+                        CompletableFuture.runAsync(asyncDelivery);
+                    }
                 }
             });
             return;

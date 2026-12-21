@@ -65,9 +65,9 @@ public class EmailTemplateService {
             throw new IllegalArgumentException(String.join("; ", validation.errors()));
         }
 
-        // Sanitize HTML
-        String safeSubject = validationService.sanitizeHtml(request.subject());
-        String safeBody = validationService.sanitizeHtml(request.body());
+        // Sanitize Subject & HTML Body safely while preserving valid {{var}} placeholders
+        String safeSubject = validationService.sanitizeTemplateSubject(request.subject());
+        String safeBody = validationService.sanitizeTemplateBody(request.body());
 
         // Store old values for audit
         String oldSubject = template.getSubject();

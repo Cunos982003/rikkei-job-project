@@ -18,12 +18,14 @@ import com.example.authservice.security.TokenRevocationService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class SsoService {
@@ -39,6 +41,12 @@ public class SsoService {
     private LoginHistoryService loginHistoryService;
     private SsoTicketConsumptionService ssoTicketConsumptionService;
     private TokenRevocationService tokenRevocationService;
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
 
     @Autowired(required = false)
     public void setLoginHistoryService(LoginHistoryService loginHistoryService) {
@@ -68,7 +76,6 @@ public class SsoService {
         this.jwtTokenProvider = jwtTokenProvider;
     }
 
-    @Transactional
     public AuthResponse authenticateWithTicket(String ticket) {
         if (ticket == null || ticket.isBlank()) {
             throw new SsoException(ErrorCode.TICKET_INVALID, "Ticket is required and cannot be blank");
@@ -121,7 +128,18 @@ public class SsoService {
             }
         }
 
-        User user = findOrCreateUser(lmsResponse, role, now);
+        User user;
+        try {
+            user = executeInTx(() -> findOrCreateUser(lmsResponse, role, now));
+        } catch (LockedUserRejectedException locked) {
+            if (loginHistoryService != null) {
+                loginHistoryService.recordFailure(locked.userId, locked.email, "Tài khoản đã bị khoá", null);
+            }
+            throw new SsoException(
+                    ErrorCode.ACCOUNT_LOCKED,
+                    "Tài khoản đã bị khoá. Vui lòng liên hệ cán bộ để được mở khoá.");
+        }
+
         if (user.getId() != null) {
             org.slf4j.MDC.put("userId", user.getId().toString());
         }
@@ -145,11 +163,8 @@ public class SsoService {
 
         return userRepository.findByLmsUserId(lmsResponse.lmsUserId())
                 .map(existingUser -> {
-                    if (existingUser.getStatus() == UserStatus.LOCKED) {
-                        if (loginHistoryService != null) {
-                            loginHistoryService.recordFailure(existingUser.getId(), existingUser.getEmail(), "Tài khoản đã bị khoá", null);
-                        }
-                        throw new SsoException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản đã bị khoá. Vui lòng liên hệ cán bộ để được mở khoá.");
+                    if (isActiveLock(existingUser, now)) {
+                        throw new LockedUserRejectedException(existingUser.getId(), existingUser.getEmail());
                     }
                     existingUser.setEmail(normalizedEmail);
                     existingUser.setFullName(trimmedFullName);
@@ -165,11 +180,10 @@ public class SsoService {
                 })
                 .orElseGet(() -> userRepository.findByEmailIgnoreCase(normalizedEmail)
                         .map(existingEmailUser -> {
-                            if (existingEmailUser.getStatus() == UserStatus.LOCKED) {
-                                if (loginHistoryService != null) {
-                                    loginHistoryService.recordFailure(existingEmailUser.getId(), existingEmailUser.getEmail(), "Tài khoản đã bị khoá", null);
-                                }
-                                throw new SsoException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản đã bị khoá. Vui lòng liên hệ cán bộ để được mở khoá.");
+                            if (isActiveLock(existingEmailUser, now)) {
+                                throw new LockedUserRejectedException(
+                                        existingEmailUser.getId(),
+                                        existingEmailUser.getEmail());
                             }
                             if (existingEmailUser.getPasswordHash() != null
                                     && !existingEmailUser.getPasswordHash().isBlank()) {
@@ -202,6 +216,38 @@ public class SsoService {
                             newUser.setLockedUntil(null);
                             return userRepository.save(newUser);
                         }));
+    }
+
+    private static boolean isActiveLock(User user, Instant now) {
+        if (user.getStatus() != UserStatus.LOCKED) {
+            return false;
+        }
+        if (user.getLockedReason() == null
+                && user.getLockedUntil() != null
+                && !user.getLockedUntil().isAfter(now)) {
+            user.setStatus(UserStatus.ACTIVE);
+            user.setFailedLoginCount(0);
+            user.setLockedUntil(null);
+            return false;
+        }
+        return true;
+    }
+
+    private <T> T executeInTx(java.util.function.Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
+    private static final class LockedUserRejectedException extends RuntimeException {
+        private final UUID userId;
+        private final String email;
+
+        private LockedUserRejectedException(UUID userId, String email) {
+            this.userId = userId;
+            this.email = email;
+        }
     }
 
     private static boolean isProtectedLocalRole(UserRole currentRole) {

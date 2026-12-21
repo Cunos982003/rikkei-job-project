@@ -11,7 +11,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -33,12 +32,12 @@ public class LoginHistoryService {
         this.userRepository = userRepository;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public void recordSuccess(UUID userId, String email, HttpServletRequest request) {
         saveSafely(userId, email, STATUS_SUCCESS, null, request);
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public void recordFailure(String email, String failureReason, HttpServletRequest request) {
         String normalizedEmail = normalizeEmail(email);
         if (normalizedEmail.isEmpty()) {
@@ -55,7 +54,7 @@ public class LoginHistoryService {
         saveSafely(userId, normalizedEmail, STATUS_FAILED, failureReason, request);
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public void recordFailure(UUID userId, String email, String failureReason, HttpServletRequest request) {
         String normalizedEmail = normalizeEmail(email);
         if (normalizedEmail.isEmpty() && userId == null) {
