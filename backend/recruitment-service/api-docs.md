@@ -79,7 +79,7 @@
 | `PUT` | `/api/v1/staff/internship-batches/{id}` | JWT: ADMIN, STAFF | JSON body | Cập nhật has any vai trò |
 | `PATCH` | `/api/v1/staff/internship-batches/{id}/status` | JWT: ADMIN, STAFF | JSON body | Cập nhật has any vai trò |
 | `GET` | `/api/v1/staff/internship-demands` | JWT: ADMIN, STAFF | — | Lấy thông tin has any vai trò |
-| `GET` | `/api/v1/staff/internship-placements/history` | JWT: ADMIN, STAFF | — | Lấy thông tin has any vai trò |
+| `GET` | `/api/v1/staff/internship-placements/history` | JWT: ADMIN, STAFF | Query `page`, `size` | Lấy lịch sử ghép thực tập IOC (phân trang) |
 | `POST` | `/api/v1/staff/internship-placements` | JWT: ADMIN, STAFF | JSON body | Lấy thông tin has any vai trò |
 | `POST` | `/api/v1/staff/internship-placements/{id}/cancel` | JWT: ADMIN, STAFF | — | Tạo mới / gửi has any vai trò |
 | `POST` | `/api/v1/staff/internship-placements/{id}/complete` | JWT: ADMIN, STAFF | — | Tạo mới / gửi has any vai trò |

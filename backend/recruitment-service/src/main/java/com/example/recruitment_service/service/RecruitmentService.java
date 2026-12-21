@@ -16,9 +16,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import com.example.recruitment_service.dto.CreateInterviewRoundRequest;
@@ -93,6 +95,19 @@ public class RecruitmentService {
     private NotificationClient notificationClient;
     private RecruitmentEmailNotifier emailNotifier;
     private InterviewRoomSignalingHandler signalingHandler;
+    private TransactionTemplate txTemplate;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.txTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
+
+    private <T> T runInTx(java.util.function.Supplier<T> action) {
+        if (txTemplate != null) {
+            return txTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
 
     @Autowired(required = false)
     public void setSignalingHandler(InterviewRoomSignalingHandler signalingHandler) {
@@ -193,7 +208,6 @@ public class RecruitmentService {
         }
     }
 
-    @Transactional
     public RecruitmentSummary recruit(
             UUID jobId,
             ApplyRequest request,
@@ -236,38 +250,41 @@ public class RecruitmentService {
         byte[] pdf = request.cvId() != null
                 ? cvServiceClient.downloadPdf(request.cvId(), authorization)
                 : buildFallbackCvSnapshotPdf(candidate.email(), jobId, request.coverLetter());
-        Recruitment recruitment = new Recruitment();
-        recruitment.setJob_id(jobId);
-        recruitment.setCompany_id(job.companyId());
-        recruitment.setUser_id(candidate.id());
-        recruitment.setCandidate_email(candidate.email());
-        recruitment.setCv_id(request.cvId());
-        recruitment.setCover_letter(request.coverLetter());
-        recruitment.setStatus(RecruitmentStatus.SUBMITTED);
 
-        Recruitment saved;
-        try {
-            saved = recruitmentRepository.save(recruitment);
-        } catch (DataIntegrityViolationException exception) {
-            throw new ApiException(HttpStatus.CONFLICT, "You have already applied for this job");
-        }
-        try {
-            saved.setCv_snapshot_url(snapshotStorage.store(saved.getId(), pdf));
-            Recruitment persisted = recruitmentRepository.save(saved);
-            recordStatus(persisted, candidate.id(), RecruitmentStatus.SUBMITTED, "Recruitment submitted");
-            eventPublisher.publishEvent(new RecruitmentSubmittedEvent(
-                    persisted.getId(),
-                    jobId,
-                    job.companyId(),
-                    candidate.id(),
-                    candidate.email(),
-                    job.companyName(),
-                    job.hrEmails()));
-            return RecruitmentSummary.from(persisted);
-        } catch (RuntimeException exception) {
-            snapshotStorage.delete(saved.getId());
-            throw exception;
-        }
+        return runInTx(() -> {
+            Recruitment recruitment = new Recruitment();
+            recruitment.setJob_id(jobId);
+            recruitment.setCompany_id(job.companyId());
+            recruitment.setUser_id(candidate.id());
+            recruitment.setCandidate_email(candidate.email());
+            recruitment.setCv_id(request.cvId());
+            recruitment.setCover_letter(request.coverLetter());
+            recruitment.setStatus(RecruitmentStatus.SUBMITTED);
+
+            Recruitment saved;
+            try {
+                saved = recruitmentRepository.save(recruitment);
+            } catch (DataIntegrityViolationException exception) {
+                throw new ApiException(HttpStatus.CONFLICT, "You have already applied for this job");
+            }
+            try {
+                saved.setCv_snapshot_url(snapshotStorage.store(saved.getId(), pdf));
+                Recruitment persisted = recruitmentRepository.save(saved);
+                recordStatus(persisted, candidate.id(), RecruitmentStatus.SUBMITTED, "Recruitment submitted");
+                eventPublisher.publishEvent(new RecruitmentSubmittedEvent(
+                        persisted.getId(),
+                        jobId,
+                        job.companyId(),
+                        candidate.id(),
+                        candidate.email(),
+                        job.companyName(),
+                        job.hrEmails()));
+                return RecruitmentSummary.from(persisted);
+            } catch (RuntimeException exception) {
+                snapshotStorage.delete(saved.getId());
+                throw exception;
+            }
+        });
     }
 
     @Transactional(readOnly = true)
@@ -449,6 +466,38 @@ public class RecruitmentService {
         recruitment.setStatus(nextStatus);
         Recruitment saved = recruitmentRepository.save(recruitment);
         recordStatus(saved, actor.id(), previousStatus, note);
+        final String transitionNote = note;
+        if (previousStatus == RecruitmentStatus.OFFER && offerRepository != null) {
+            offerRepository.findByRecruitment_Id(saved.getId()).ifPresent(offer -> {
+                if (offer.getStatus() == com.example.recruitment_service.enums.OfferStatus.SENT) {
+                    if (nextStatus == RecruitmentStatus.HIRED) {
+                        offer.setStatus(com.example.recruitment_service.enums.OfferStatus.ACCEPTED);
+                        offer.setRespondedAt(Instant.now());
+                        offerRepository.save(offer);
+                        if (employmentRecordRepository != null
+                                && !employmentRecordRepository.existsByApplicationId(saved.getId())) {
+                            com.example.recruitment_service.entity.EmploymentRecord record =
+                                    new com.example.recruitment_service.entity.EmploymentRecord();
+                            record.setUserId(saved.getUser_id());
+                            record.setCompanyId(saved.getCompany_id() != null
+                                    ? saved.getCompany_id()
+                                    : new UUID(0L, 0L));
+                            record.setCompanyName(offer.getCompanyName());
+                            record.setJobId(saved.getJob_id());
+                            record.setApplicationId(saved.getId());
+                            record.setPosition(offer.getPosition());
+                            record.setStartDate(offer.getStartDate());
+                            employmentRecordRepository.save(record);
+                        }
+                    } else if (nextStatus == RecruitmentStatus.REJECTED) {
+                        offer.setStatus(com.example.recruitment_service.enums.OfferStatus.DECLINED);
+                        offer.setRespondedAt(Instant.now());
+                        offer.setDeclineReason(transitionNote);
+                        offerRepository.save(offer);
+                    }
+                }
+            });
+        }
         if (nextStatus == RecruitmentStatus.REJECTED) {
             cancelOpenInterviewsForRecruitment(saved.getId(), "Đơn ứng tuyển đã chuyển sang trạng thái không đạt");
         }
@@ -498,25 +547,51 @@ public class RecruitmentService {
     }
 
     private void cancelOpenInterviewsForRecruitment(UUID recruitmentId, String closeReason) {
-        if (interviewScheduleRepository == null || recruitmentId == null) {
+        if (recruitmentId == null) {
             return;
         }
-        List<InterviewSchedule> openSchedules = interviewScheduleRepository.findScheduledByRecruitmentId(recruitmentId);
-        if (openSchedules == null || openSchedules.isEmpty()) {
-            return;
-        }
-        List<InterviewSlot> slotsToUpdate = new ArrayList<>();
         List<UUID> cancelledScheduleIds = new ArrayList<>();
-        for (InterviewSchedule schedule : openSchedules) {
-            schedule.setStatus(InterviewScheduleStatus.CANCELLED);
-            cancelledScheduleIds.add(schedule.getId());
-            InterviewSlot slot = schedule.getSlot();
-            if (slot != null && slot.getStatus() == InterviewSlotStatus.PICKED) {
-                slot.setStatus(InterviewSlotStatus.EXPIRED);
-                slotsToUpdate.add(slot);
+        List<InterviewSlot> slotsToUpdate = new ArrayList<>();
+        if (interviewScheduleRepository != null) {
+            List<InterviewSchedule> openSchedules = interviewScheduleRepository.findScheduledByRecruitmentId(recruitmentId);
+            if (openSchedules != null && !openSchedules.isEmpty()) {
+                for (InterviewSchedule schedule : openSchedules) {
+                    schedule.setStatus(InterviewScheduleStatus.CANCELLED);
+                    cancelledScheduleIds.add(schedule.getId());
+                    InterviewSlot slot = schedule.getSlot();
+                    if (slot != null && slot.getStatus() == InterviewSlotStatus.PICKED) {
+                        slot.setStatus(InterviewSlotStatus.EXPIRED);
+                        slotsToUpdate.add(slot);
+                    }
+                }
+                interviewScheduleRepository.saveAll(openSchedules);
             }
         }
-        interviewScheduleRepository.saveAll(openSchedules);
+        if (interviewRoundRepository != null) {
+            List<InterviewRound> rounds = interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
+            if (rounds != null && !rounds.isEmpty()) {
+                List<InterviewRound> roundsToSave = new ArrayList<>();
+                List<UUID> roundIds = new ArrayList<>(rounds.size());
+                for (InterviewRound round : rounds) {
+                    roundIds.add(round.getId());
+                    if (round.isPendingInvitation()) {
+                        round.setPendingInvitation(false);
+                        roundsToSave.add(round);
+                    }
+                }
+                if (!roundsToSave.isEmpty()) {
+                    interviewRoundRepository.saveAll(roundsToSave);
+                }
+                if (interviewSlotRepository != null && !roundIds.isEmpty()) {
+                    for (InterviewSlot slot : interviewSlotRepository.findByRound_IdInOrderByStartAtAsc(roundIds)) {
+                        if (slot.getStatus() == InterviewSlotStatus.OPEN) {
+                            slot.setStatus(InterviewSlotStatus.CANCELLED);
+                            slotsToUpdate.add(slot);
+                        }
+                    }
+                }
+            }
+        }
         if (interviewSlotRepository != null && !slotsToUpdate.isEmpty()) {
             interviewSlotRepository.saveAll(slotsToUpdate);
         }
@@ -684,11 +759,17 @@ public class RecruitmentService {
                 + (StringUtils.hasText(round.getName()) ? " - " + round.getName().trim() : "");
         String deletedInterviewerEmail = round.getInterviewerEmail();
         boolean hadActiveScheduleOrSlots = false;
+        List<UUID> deletedScheduleIds = new ArrayList<>();
 
         if (interviewScheduleRepository != null) {
             var schedules = interviewScheduleRepository.findAllWithDetailsByRoundIds(List.of(roundId));
             if (!schedules.isEmpty()) {
                 hadActiveScheduleOrSlots = true;
+                for (InterviewSchedule s : schedules) {
+                    if (s.getStatus() == InterviewScheduleStatus.SCHEDULED) {
+                        deletedScheduleIds.add(s.getId());
+                    }
+                }
                 interviewScheduleRepository.deleteAll(schedules);
             }
         }
@@ -717,6 +798,15 @@ public class RecruitmentService {
         String candidateEmail = recruitment.getCandidate_email();
         boolean notifyCandidateCancel = hadActiveScheduleOrSlots || round.getScheduledAt() != null;
         runAfterCommit(() -> {
+            if (signalingHandler != null && !deletedScheduleIds.isEmpty()) {
+                for (UUID sid : deletedScheduleIds) {
+                    try {
+                        signalingHandler.closeRoom(sid, "Vòng phỏng vấn đã bị hủy");
+                    } catch (Exception ex) {
+                        log.warn("Không thể đóng phòng phỏng vấn {}: {}", sid, ex.getMessage());
+                    }
+                }
+            }
             if (notifyCandidateCancel && notificationClient != null && candidateUserId != null) {
                 try {
                     notificationClient.sendNotification(

@@ -56,11 +56,11 @@ public class RecruitmentController {
             @PathVariable UUID id,
             @Valid @RequestBody(required = false) ApplyRequest request,
             @AuthenticationPrincipal UserPrincipal candidate,
-            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
-            @RequestHeader(value = "X-User-Id", required = false) String userId,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
         ApplyRequest safeRequest = request != null ? request : new ApplyRequest(null, null);
-        RecruitmentSummary summary = recruitmentService.recruit(id, safeRequest, candidate, authorization, userId, userRole);
+        String trustedUserId = candidate != null && candidate.id() != null ? candidate.id().toString() : null;
+        String trustedUserRole = candidate != null ? candidate.role() : null;
+        RecruitmentSummary summary = recruitmentService.recruit(id, safeRequest, candidate, authorization, trustedUserId, trustedUserRole);
         return ResponseEntity.status(201).body(ApiResponse.created("Nộp đơn ứng tuyển thành công", summary));
     }
 
@@ -87,10 +87,10 @@ public class RecruitmentController {
     public ResponseEntity<ApiResponse<RecruitmentReviewDetails>> getForReview(
             @PathVariable UUID id,
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
-            @RequestHeader(value = "X-User-Id", required = false) String userId,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
-        RecruitmentReviewDetails details = recruitmentService.getReviewDetails(id, principal, authorization, userId, userRole);
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        String trustedUserId = principal != null && principal.id() != null ? principal.id().toString() : null;
+        String trustedUserRole = principal != null ? principal.role() : null;
+        RecruitmentReviewDetails details = recruitmentService.getReviewDetails(id, principal, authorization, trustedUserId, trustedUserRole);
         return ResponseEntity.ok(ApiResponse.success("Lấy chi tiết đánh giá ứng viên thành công", details));
     }
 
@@ -100,10 +100,10 @@ public class RecruitmentController {
             @PathVariable UUID id,
             @Valid @RequestBody TransitionRequest request,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
-            @RequestHeader(value = "X-User-Id", required = false) String userId,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
-        RecruitmentSummary summary = recruitmentService.transition(id, request, actor, authorization, userId, userRole);
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        String trustedUserId = actor != null && actor.id() != null ? actor.id().toString() : null;
+        String trustedUserRole = actor != null ? actor.role() : null;
+        RecruitmentSummary summary = recruitmentService.transition(id, request, actor, authorization, trustedUserId, trustedUserRole);
         return ResponseEntity.ok(ApiResponse.success("Chuyển trạng thái tuyển dụng thành công", summary));
     }
 
@@ -113,11 +113,11 @@ public class RecruitmentController {
             @PathVariable UUID id,
             @Valid @RequestBody CreateInterviewRoundRequest request,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
-            @RequestHeader(value = "X-User-Id", required = false) String userId,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        String trustedUserId = actor != null && actor.id() != null ? actor.id().toString() : null;
+        String trustedUserRole = actor != null ? actor.role() : null;
         InterviewRoundSummary round = InterviewRoundSummary.from(
-                recruitmentService.createRound(id, request, actor, authorization, userId, userRole));
+                recruitmentService.createRound(id, request, actor, authorization, trustedUserId, trustedUserRole));
         return ResponseEntity.status(201).body(ApiResponse.created("Tạo vòng phỏng vấn thành công", round));
     }
 
@@ -128,11 +128,11 @@ public class RecruitmentController {
             @PathVariable UUID roundId,
             @Valid @RequestBody UpdateInterviewRoundRequest request,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
-            @RequestHeader(value = "X-User-Id", required = false) String userId,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        String trustedUserId = actor != null && actor.id() != null ? actor.id().toString() : null;
+        String trustedUserRole = actor != null ? actor.role() : null;
         InterviewRoundSummary round = InterviewRoundSummary.from(
-                recruitmentService.updateRound(id, roundId, request, actor, authorization, userId, userRole));
+                recruitmentService.updateRound(id, roundId, request, actor, authorization, trustedUserId, trustedUserRole));
         return ResponseEntity.ok(ApiResponse.success("Cập nhật vòng phỏng vấn thành công", round));
     }
 
@@ -142,10 +142,10 @@ public class RecruitmentController {
             @PathVariable UUID id,
             @PathVariable UUID roundId,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
-            @RequestHeader(value = "X-User-Id", required = false) String userId,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
-        recruitmentService.deleteRound(id, roundId, actor, authorization, userId, userRole);
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        String trustedUserId = actor != null && actor.id() != null ? actor.id().toString() : null;
+        String trustedUserRole = actor != null ? actor.role() : null;
+        recruitmentService.deleteRound(id, roundId, actor, authorization, trustedUserId, trustedUserRole);
         return ResponseEntity.ok(ApiResponse.success("Xóa vòng phỏng vấn thành công", null));
     }
 
@@ -175,10 +175,10 @@ public class RecruitmentController {
     public ResponseEntity<byte[]> getCvSnapshot(
             @PathVariable UUID id,
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
-            @RequestHeader(value = "X-User-Id", required = false) String userId,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
-        byte[] pdf = recruitmentService.getCvSnapshot(id, principal, authorization, userId, userRole);
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        String trustedUserId = principal != null && principal.id() != null ? principal.id().toString() : null;
+        String trustedUserRole = principal != null ? principal.role() : null;
+        byte[] pdf = recruitmentService.getCvSnapshot(id, principal, authorization, trustedUserId, trustedUserRole);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"cv-" + id + ".pdf\"")

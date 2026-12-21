@@ -33,9 +33,12 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import com.example.recruitment_service.dto.CandidateInterviewResponse;
@@ -356,6 +359,7 @@ public class InterviewScheduleService {
             String authorization,
             String userId,
             String userRole) {
+        roundRepository.findByIdForUpdate(roundId).or(() -> roundRepository.findById(roundId));
         InterviewRound round = getOwnedRoundForHr(roundId, actor, authorization, userId, userRole);
         ensureRecruitmentInInterview(round.getRecruitment());
         validateSlotInputs(newInputs);
@@ -365,8 +369,10 @@ public class InterviewScheduleService {
 
         List<InterviewSchedule> activeSchedules =
                 scheduleRepository.findByRound_IdAndStatus(roundId, InterviewScheduleStatus.SCHEDULED);
+        List<UUID> cancelledScheduleIds = new ArrayList<>(activeSchedules.size());
         for (InterviewSchedule schedule : activeSchedules) {
             schedule.setStatus(InterviewScheduleStatus.CANCELLED);
+            cancelledScheduleIds.add(schedule.getId());
         }
         if (!activeSchedules.isEmpty()) {
             scheduleRepository.saveAll(activeSchedules);
@@ -393,20 +399,30 @@ public class InterviewScheduleService {
         roundRepository.save(round);
 
         List<InterviewSlot> createdSlots = saveOpenSlots(round, newInputs);
-        notifyCandidateSlotsProposed(
-                round,
-                createdSlots.size(),
-                hadExpiredSlots || round.getRecruitment().getInterviewExpiredCount() > 0,
-                true);
-        if (!activeSchedules.isEmpty() && emailNotifier != null && StringUtils.hasText(round.getInterviewerEmail())) {
-            String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
-            emailNotifier.sendInterviewerEmail(
-                    round.getInterviewerEmail(),
-                    "Lịch phỏng vấn đã được dời lại: " + roundLabel,
-                    "Nhà tuyển dụng đã hủy lịch phỏng vấn cũ của " + roundLabel
-                            + " và gửi " + createdSlots.size() + " khung giờ mới cho ứng viên chọn lại.",
-                    round.getId());
-        }
+        boolean reschedulingAfterExpiry = hadExpiredSlots || round.getRecruitment().getInterviewExpiredCount() > 0;
+        int createdSlotsCount = createdSlots.size();
+        String interviewerEmail = round.getInterviewerEmail();
+        String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
+        runAfterCommit(() -> {
+            if (signalingHandler != null && !cancelledScheduleIds.isEmpty()) {
+                for (UUID sid : cancelledScheduleIds) {
+                    try {
+                        signalingHandler.closeRoom(sid, "Lịch phỏng vấn đã được dời lại");
+                    } catch (Exception ex) {
+                        log.warn("Không thể đóng phòng phỏng vấn {}: {}", sid, ex.getMessage());
+                    }
+                }
+            }
+            notifyCandidateSlotsProposed(round, createdSlotsCount, reschedulingAfterExpiry, true);
+            if (!cancelledScheduleIds.isEmpty() && emailNotifier != null && StringUtils.hasText(interviewerEmail)) {
+                emailNotifier.sendInterviewerEmail(
+                        interviewerEmail,
+                        "Lịch phỏng vấn đã được dời lại: " + roundLabel,
+                        "Nhà tuyển dụng đã hủy lịch phỏng vấn cũ của " + roundLabel
+                                + " và gửi " + createdSlotsCount + " khung giờ mới cho ứng viên chọn lại.",
+                        round.getId());
+            }
+        });
         return new RescheduleResponse(
                 roundId,
                 activeSchedules.size(),
@@ -414,7 +430,7 @@ public class InterviewScheduleService {
                 createdSlots.stream().map(InterviewSlotResponse::from).toList());
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<CandidateInterviewResponse> listCandidateInterviews(UserPrincipal candidate) {
         if (!"CANDIDATE".equals(candidate.role())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only candidates can view their interviews");
@@ -423,7 +439,6 @@ public class InterviewScheduleService {
         if (rounds.isEmpty()) {
             return List.of();
         }
-        syncOverdueInvitationsForRounds(rounds);
         List<UUID> roundIds = rounds.stream().map(InterviewRound::getId).toList();
 
         Map<UUID, List<InterviewSlotResponse>> slotsByRound = new LinkedHashMap<>();
@@ -482,11 +497,18 @@ public class InterviewScheduleService {
             if (!"CANDIDATE".equals(candidate.role())) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Only candidates can pick an interview slot");
             }
-            InterviewRound round = roundRepository.findById(roundId)
+            InterviewRound round = roundRepository.findByIdForUpdate(roundId)
+                    .or(() -> roundRepository.findById(roundId))
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
             Recruitment recruitment = round.getRecruitment();
             if (!candidate.id().equals(recruitment.getUser_id())) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Interview round not found");
+            }
+            if (recruitment.getStatus() != RecruitmentStatus.INTERVIEW) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Chỉ có thể chọn khung giờ khi đơn ứng tuyển đang ở trạng thái INTERVIEW",
+                        "RECRUITMENT_NOT_IN_INTERVIEW");
             }
 
             InterviewSlot chosenSlot = slotRepository.findByIdAndRound_Id(slotId, roundId)
@@ -576,7 +598,15 @@ public class InterviewScheduleService {
             schedule.setSlot(chosenSlot);
             schedule.setMeetUrl(initialMeetUrl);
             schedule.setStatus(InterviewScheduleStatus.SCHEDULED);
-            InterviewSchedule savedSchedule = scheduleRepository.save(schedule);
+            InterviewSchedule savedSchedule;
+            try {
+                savedSchedule = scheduleRepository.save(schedule);
+            } catch (DataIntegrityViolationException ex) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "An interview schedule is already confirmed for this round or slot",
+                        "ROUND_ALREADY_SCHEDULED");
+            }
             String meetUrl = initialMeetUrl;
             if (internalMeet) {
                 try {
@@ -692,7 +722,7 @@ public class InterviewScheduleService {
                 .toList();
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<CompanyInterviewInvitationResponse> listCompanyInterviewInvitations(
             UserPrincipal actor,
             InterviewInvitationStatus statusFilter,
@@ -707,7 +737,6 @@ public class InterviewScheduleService {
         if (rounds.isEmpty()) {
             return List.of();
         }
-        syncOverdueInvitationsForRounds(rounds);
 
         List<UUID> roundIds = rounds.stream().map(InterviewRound::getId).toList();
         Map<UUID, List<InterviewSlot>> slotsByRound = new LinkedHashMap<>();
@@ -750,6 +779,20 @@ public class InterviewScheduleService {
                 CompanyInterviewInvitationResponse::sentAt,
                 Comparator.nullsLast(Comparator.reverseOrder())));
         return invitations;
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     private InterviewSchedule pickPreferredSchedule(InterviewSchedule existing, InterviewSchedule candidate) {

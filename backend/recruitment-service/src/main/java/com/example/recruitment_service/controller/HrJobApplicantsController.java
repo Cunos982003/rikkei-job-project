@@ -35,9 +35,9 @@ public class HrJobApplicantsController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "15") int size,
             @AuthenticationPrincipal UserPrincipal actor,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-            @RequestHeader(value = "X-User-Id", required = false) String userId,
-            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        String trustedUserId = actor != null && actor.id() != null ? actor.id().toString() : null;
+        String trustedUserRole = actor != null ? actor.role() : null;
         HrJobApplicantsPageResponse response = applicantsService.listJobApplicants(
                 jobId,
                 keyword,
@@ -47,8 +47,8 @@ public class HrJobApplicantsController {
                 size,
                 actor,
                 authorization,
-                userId,
-                userRole);
+                trustedUserId,
+                trustedUserRole);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên theo tin tuyển dụng thành công", response));
     }
 }
