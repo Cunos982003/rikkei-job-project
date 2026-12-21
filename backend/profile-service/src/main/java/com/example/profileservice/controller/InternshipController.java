@@ -58,12 +58,16 @@ public class InternshipController {
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getUserInternships(
             @Parameter(description = "UUID của ứng viên")
             @PathVariable UUID userId,
-            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId) {
+            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole) {
         if (requesterId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
         }
-        if (!visibility.canViewProfile(requesterId, userId)) {
+        boolean allowed = (requesterRole != null && !requesterRole.isBlank())
+                ? visibility.canViewProfile(requesterId, userId, requesterRole)
+                : visibility.canViewProfile(requesterId, userId);
+        if (!allowed) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ"));
         }
@@ -82,12 +86,16 @@ public class InternshipController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> getUserInternshipDetail(
             @PathVariable UUID userId,
             @PathVariable UUID id,
-            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId) {
+            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole) {
         if (requesterId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
         }
-        if (!visibility.canViewProfile(requesterId, userId)) {
+        boolean allowed = (requesterRole != null && !requesterRole.isBlank())
+                ? visibility.canViewProfile(requesterId, userId, requesterRole)
+                : visibility.canViewProfile(requesterId, userId);
+        if (!allowed) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ"));
         }

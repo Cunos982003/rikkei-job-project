@@ -78,7 +78,8 @@ class CandidateContactPrivacyTest {
                 .createdAt(OffsetDateTime.now())
                 .build();
 
-        when(profileRepository.findAll()).thenReturn(List.of(profile));
+        when(profileRepository.findByVisibilityInOrderByCreatedAtDesc(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(profile));
         when(profileRepository.findByUserId(candidateId)).thenReturn(Optional.of(profile));
         UserAssessmentSummary summary = new UserAssessmentSummary(
                 candidateId,

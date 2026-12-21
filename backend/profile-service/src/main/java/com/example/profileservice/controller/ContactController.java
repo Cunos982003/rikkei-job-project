@@ -162,6 +162,9 @@ public class ContactController {
     }
 
     private UUID getCompanyIdForHr(UUID hrId, UUID headerCompanyId) {
-        return headerCompanyId != null ? headerCompanyId : hrId;
+        if (headerCompanyId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Tài khoản HR chưa gắn doanh nghiệp");
+        }
+        return headerCompanyId;
     }
 }

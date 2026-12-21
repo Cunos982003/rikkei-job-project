@@ -39,7 +39,8 @@ public class LmsClient {
                                             "LMS request failed: " + statusCode + " - " + body,
                                             httpStatus));
                                 }))
-                .bodyToMono(LmsStudentDto.class);
+                .bodyToMono(LmsStudentDto.class)
+                .timeout(java.time.Duration.ofSeconds(5));
     }
 
     public static class LmsClientException extends RuntimeException {

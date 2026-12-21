@@ -121,7 +121,10 @@ public class PortfolioService {
         List<PortfolioProject> projects = projectRepository.findByUserIdOrderBySortOrderAsc(userId);
         List<UUID> userProjectIds = projects.stream().map(PortfolioProject::getId).collect(Collectors.toList());
 
-        if (!userProjectIds.containsAll(projectIds) || projectIds.size() != userProjectIds.size()) {
+        if (projectIds == null
+                || new java.util.HashSet<>(projectIds).size() != projectIds.size()
+                || !userProjectIds.containsAll(projectIds)
+                || projectIds.size() != userProjectIds.size()) {
             throw new IllegalArgumentException("Danh sách dự án không hợp lệ");
         }
 
