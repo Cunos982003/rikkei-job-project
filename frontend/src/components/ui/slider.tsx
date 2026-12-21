@@ -129,42 +129,56 @@ export const Slider = forwardRef<HTMLDivElement, SliderProps>(
         </div>
 
         {/* Thumbs */}
-        {values.map((val, index) => (
-          <div
-            key={`thumb-${index}`}
-            role="slider"
-            tabIndex={disabled ? -1 : 0}
-            aria-label={isRange ? (index === 0 ? "Độ phù hợp tối thiểu" : "Độ phù hợp tối đa") : "Giá trị"}
-            aria-valuenow={val}
-            aria-valuemin={min}
-            aria-valuemax={max}
-            aria-disabled={disabled}
-            onPointerDown={(e) => {
-              if (disabled) return;
-              e.stopPropagation();
-              setActiveThumb(index as 0 | 1);
-            }}
-            onKeyDown={(e) => {
-              if (disabled) return;
-              if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
-                e.preventDefault();
-                updateThumb(index as 0 | 1, clampAndSnap(val - step));
-              } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
-                e.preventDefault();
-                updateThumb(index as 0 | 1, clampAndSnap(val + step));
-              }
-            }}
-            className={cn(
-              "absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-white border-2 border-primary shadow-md transition-transform focus:outline-none focus:ring-2 focus:ring-primary/30",
-              activeThumb === index && "scale-115 ring-2 ring-primary/30",
-              !disabled && "hover:scale-110 cursor-grab active:cursor-grabbing"
-            )}
-            style={{
-              left: `calc(${percentages[index]}% - 8px)`,
-              zIndex: activeThumb === index ? 20 : index + 10,
-            }}
-          />
-        ))}
+        {values.map((val, index) => {
+          const pct = percentages[index];
+          const overlapPriority =
+            isRange && values[0] === values[1]
+              ? values[0] >= max
+                ? index === 0
+                  ? 25
+                  : 10
+                : index === 1
+                ? 25
+                : 10
+              : index + 10;
+
+          return (
+            <div
+              key={`thumb-${index}`}
+              role="slider"
+              tabIndex={disabled ? -1 : 0}
+              aria-label={isRange ? (index === 0 ? "Độ phù hợp tối thiểu" : "Độ phù hợp tối đa") : "Giá trị"}
+              aria-valuenow={val}
+              aria-valuemin={min}
+              aria-valuemax={max}
+              aria-disabled={disabled}
+              onPointerDown={(e) => {
+                if (disabled) return;
+                e.stopPropagation();
+                setActiveThumb(index as 0 | 1);
+              }}
+              onKeyDown={(e) => {
+                if (disabled) return;
+                if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+                  e.preventDefault();
+                  updateThumb(index as 0 | 1, clampAndSnap(val - step));
+                } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  updateThumb(index as 0 | 1, clampAndSnap(val + step));
+                }
+              }}
+              className={cn(
+                "absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-white border-2 border-primary shadow-md transition-transform focus:outline-none focus:ring-2 focus:ring-primary/30",
+                activeThumb === index && "scale-115 ring-2 ring-primary/30",
+                !disabled && "hover:scale-110 cursor-grab active:cursor-grabbing"
+              )}
+              style={{
+                left: `calc(${pct}% - ${(pct / 100) * 16}px)`,
+                zIndex: activeThumb === index ? 30 : overlapPriority,
+              }}
+            />
+          );
+        })}
       </div>
     );
   }

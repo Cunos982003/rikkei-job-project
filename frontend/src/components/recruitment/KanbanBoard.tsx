@@ -524,36 +524,92 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     }
   }, [cardToReject, onQuickActions]);
 
+  const matchPresets = [
+    { label: "Tất cả", min: 0, max: 100 },
+    { label: "≥ 50%", min: 50, max: 100 },
+    { label: "≥ 70%", min: 70, max: 100 },
+    { label: "≥ 85%", min: 85, max: 100 },
+  ] as const;
+
+  const minScore = filter.minMatchScore ?? 0;
+  const maxScore = filter.maxMatchScore ?? 100;
+
+  const handleMinScoreInput = (raw: string) => {
+    const parsed = raw === "" ? 0 : Number(raw);
+    if (Number.isNaN(parsed)) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(parsed)));
+    setFilter({
+      ...filter,
+      minMatchScore: clamped,
+      maxMatchScore: Math.max(clamped, maxScore),
+    });
+  };
+
+  const handleMaxScoreInput = (raw: string) => {
+    const parsed = raw === "" ? 100 : Number(raw);
+    if (Number.isNaN(parsed)) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(parsed)));
+    setFilter({
+      ...filter,
+      minMatchScore: Math.min(minScore, clamped),
+      maxMatchScore: clamped,
+    });
+  };
+
   return (
     <div className="flex flex-col h-full">
       {/* Filter Bar */}
       <div className="mb-3">
         {showFilters && (
-          <Card className="mb-2 border-slate-200 bg-white shadow-sm">
+          <Card className="mb-2 border-slate-200 bg-white shadow-sm overflow-visible relative z-20">
             <CardContent className="p-3 sm:p-4">
-              <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center w-full">
-                <div className="relative flex-1 min-w-0 sm:max-w-xs">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <div className="flex flex-wrap gap-3 items-center w-full">
+                <div className="w-full sm:w-64 lg:w-72 shrink-0">
                   <Input
                     ref={searchInputRef}
-                    placeholder="Tìm kiếm tên ứng viên... (/) để focus"
+                    leftIcon={<Search className="h-4 w-4 text-slate-400" />}
+                    placeholder="Tìm tên, email ứng viên (/)"
                     value={filter.search}
                     onChange={(e) => setFilter({ ...filter, search: e.target.value })}
-                    className="pl-10 h-9 border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20 text-sm"
+                    className="h-9 border-slate-200 bg-white focus:border-primary focus:ring-primary/20 text-sm"
                   />
                 </div>
 
-                <div className="flex items-center gap-3 w-full sm:flex-1 min-w-[220px] max-w-md bg-slate-50/80 border border-slate-200 rounded-lg px-3 py-1.5">
+                <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px] bg-slate-50/90 border border-slate-200 rounded-lg px-3 py-1.5">
                   <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
                     <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                    <span className="text-xs font-medium text-slate-600">Độ phù hợp</span>
+                    <span className="text-xs font-semibold text-slate-700">Độ phù hợp</span>
                   </div>
-                  <div className="flex-1 min-w-[100px]">
+
+                  <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Chọn nhanh độ phù hợp">
+                    {matchPresets.map((preset) => {
+                      const isActivePreset = minScore === preset.min && maxScore === preset.max;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            setFilter({ ...filter, minMatchScore: preset.min, maxMatchScore: preset.max })
+                          }
+                          className={cn(
+                            "px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap",
+                            isActivePreset
+                              ? "bg-primary text-white shadow-xs"
+                              : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300 hover:bg-slate-100"
+                          )}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="w-28 sm:w-36 shrink-0 px-1">
                     <Slider
                       min={0}
                       max={100}
                       step={5}
-                      value={[filter.minMatchScore ?? 0, filter.maxMatchScore ?? 100]}
+                      value={[minScore, maxScore]}
                       onValueChange={(values) => {
                         const vals = Array.isArray(values) ? values : [values, 100];
                         setFilter({ ...filter, minMatchScore: vals[0], maxMatchScore: vals[1] });
@@ -561,17 +617,43 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       className="w-full"
                     />
                   </div>
-                  <span className="text-xs font-semibold text-primary bg-white border border-slate-200 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0">
-                    {filter.minMatchScore ?? 0}% – {filter.maxMatchScore ?? 100}%
-                  </span>
+
+                  <div className="flex items-center gap-1 text-xs text-slate-600 shrink-0 bg-white border border-slate-200 rounded-md px-2 py-1">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={5}
+                      aria-label="Độ phù hợp từ (%)"
+                      value={minScore}
+                      onChange={(e) => handleMinScoreInput(e.target.value)}
+                      className="w-9 text-center font-semibold text-primary bg-transparent outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                    <span className="text-slate-400">–</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={5}
+                      aria-label="Độ phù hợp đến (%)"
+                      value={maxScore}
+                      onChange={(e) => handleMaxScoreInput(e.target.value)}
+                      className="w-9 text-center font-semibold text-primary bg-transparent outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                    <span className="text-slate-500 font-medium">%</span>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+                <div className="flex items-center gap-2 shrink-0 ml-auto">
                   <Select
                     value={sortBy}
                     onValueChange={(value) => setSortBy(value as "matchScore" | "appliedAt" | "none")}
+                    className="w-auto"
                   >
-                    <SelectTrigger className="h-9 w-[140px] sm:w-[160px] shrink-0">
+                    <SelectTrigger
+                      aria-label="Sắp xếp ứng viên"
+                      className="h-9 min-w-[140px] sm:min-w-[155px] bg-white border-slate-200"
+                    >
                       <SelectValue placeholder="Sắp xếp..." />
                     </SelectTrigger>
                     <SelectContent>
@@ -585,15 +667,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     variant="outline"
                     size="sm"
                     onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}
-                    className="h-9 px-3 shrink-0"
-                    title={sortOrder === "asc" ? "Sắp xếp giảm dần" : "Sắp xếp tăng dần"}
+                    className="h-9 px-3 shrink-0 bg-white"
+                    title={sortOrder === "asc" ? "Đang xếp tăng dần (nhấn để giảm dần)" : "Đang xếp giảm dần (nhấn để tăng dần)"}
                     aria-label={sortOrder === "asc" ? "Sắp xếp giảm dần" : "Sắp xếp tăng dần"}
                   >
                     {sortOrder === "asc" ? <ChevronUp className="h-4 w-4 text-slate-600" /> : <ChevronDown className="h-4 w-4 text-slate-600" />}
                   </Button>
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0 ml-auto">
                   {hasActiveFilters && (
                     <Button variant="outline" size="sm" onClick={clearFilters} className="h-9 px-3 bg-white text-red-700 hover:bg-red-50 border-red-300 shrink-0">
                       <X className="h-3.5 w-3.5 mr-1" />
