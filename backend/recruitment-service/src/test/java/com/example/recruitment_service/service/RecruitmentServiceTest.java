@@ -523,7 +523,7 @@ class RecruitmentServiceTest {
     }
 
     @Test
-    void returnsReviewDetailsWithZeroScoreWhenAiMatchScoreNotFound() {
+    void returnsReviewDetailsWithNullScoreWhenAiMatchScoreNotFound() {
         Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.HIRED);
         recruitment.setCompany_id(COMPANY_ID);
         recruitment.setCandidate_email(CANDIDATE_EMAIL);
@@ -539,7 +539,7 @@ class RecruitmentServiceTest {
 
         assertEquals(USER_ID, result.candidateId());
         assertEquals(CANDIDATE_EMAIL, result.candidateEmail());
-        assertEquals(0.0, result.score());
+        assertNull(result.score());
         verify(aiCareerServiceClient).getMatchScore(USER_ID, JOB_ID);
     }
 

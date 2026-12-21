@@ -74,7 +74,7 @@ class InternshipControllerTest {
                 new ObjectMapper());
         InternshipController controller = new InternshipController(syncService, visibility);
 
-        var response = controller.getUserInternshipDetail(userId, internshipId, userId, null);
+        var response = controller.getUserInternshipDetail(userId, internshipId, userId, null, null);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
         Map<String, Object> detail = response.getBody().data();
