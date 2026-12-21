@@ -14,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.Instant;
@@ -167,14 +169,14 @@ public class InternshipBatchService {
         batch.setCreatedBy(actorId);
         InternshipBatch saved = batchRepository.save(batch);
         if (recruitmentAuditClient != null) {
-            recruitmentAuditClient.recordEvent(
+            runAfterCommit(() -> recruitmentAuditClient.recordEvent(
                     "STAFF",
                     actorId,
                     "STAFF_CREATE_INTERNSHIP_BATCH",
                     "INTERNSHIP_BATCH",
                     saved.getId(),
                     Map.of("batchCode", saved.getBatchCode(), "name", saved.getName(),
-                            "summary", "Tạo đợt thực tập IOC: " + saved.getBatchCode()));
+                            "summary", "Tạo đợt thực tập IOC: " + saved.getBatchCode())));
         }
         return InternshipBatchDto.from(saved);
     }
@@ -200,7 +202,7 @@ public class InternshipBatchService {
         if (saved.getStatus() != previousStatus
                 && (saved.getStatus() == InternshipBatch.Status.IN_PROGRESS
                         || saved.getStatus() == InternshipBatch.Status.CLOSED)) {
-            notifyBatchStatusChanged(saved);
+            runAfterCommit(() -> notifyBatchStatusChanged(saved));
             if (saved.getStatus() == InternshipBatch.Status.CLOSED) {
                 releasePlacementsForClosedBatch(saved);
             }
@@ -221,12 +223,26 @@ public class InternshipBatchService {
         InternshipBatch saved = batchRepository.save(batch);
         if (next != previousStatus
                 && (next == InternshipBatch.Status.IN_PROGRESS || next == InternshipBatch.Status.CLOSED)) {
-            notifyBatchStatusChanged(saved);
+            runAfterCommit(() -> notifyBatchStatusChanged(saved));
             if (next == InternshipBatch.Status.CLOSED) {
                 releasePlacementsForClosedBatch(saved);
             }
         }
         return InternshipBatchDto.from(saved);
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     private void releasePlacementsForClosedBatch(InternshipBatch batch) {

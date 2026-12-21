@@ -18,7 +18,7 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 | 3 | `evidence_db` | `evidence-service` (`:8083`) | 5 | 4 | 1 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
 | 4 | `assessment_db` | `assessment-service` (`:8084`) | 10 | 21 | 19 | Danh mục kỹ năng (`JAVA_CORE` chuẩn hóa) & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu |
 | 5 | `job_db` | `job-service` (`:8085`) | 24 | 15 | 11 | Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), kỹ năng JD, điểm khớp, ứng viên ghi danh thực tập (`ACTIVE/COMPLETED/CLOSED/REMOVED`), đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời |
-| 6 | `recruitment_db` | `recruitment-service` (`:8086`) | 21 | 17 | 8 | Đơn ứng tuyển (@Version), lịch sử trạng thái, vòng/khung giờ/lịch/ghi hình phỏng vấn, Offer, đợt & phân công thực tập IOC, link đánh giá |
+| 6 | `recruitment_db` | `recruitment-service` (`:8086`) | 22 | 17 | 8 | Đơn ứng tuyển (@Version), lịch sử trạng thái, vòng/khung giờ/lịch/ghi hình phỏng vấn, Offer, đợt & phân công thực tập IOC, link đánh giá |
 | 7 | `notification_db` | `notification-service` (`:8087`) | 5 | 3 | 0 | Thông báo in-app (idempotency key), thông báo toàn hệ thống, mẫu email |
 | 8 | `audit_db` | `audit-service` (`:8088`) | 2 | 2 | 0 | Nhật ký thao tác bất biến (audit_logs) và lịch sử chỉnh sửa (edit_history) |
 | 9 | `learning_db` | `learning-service` (`:8089`) | 6 | 11 | 4 | Vị trí mục tiêu, phân tích Skill Gap, ánh xạ kỹ năng–khóa học LMS, ghi danh (skill_synced), lộ trình & bước học bổ sung |
@@ -920,7 +920,7 @@ erDiagram
 ### 3.6. `recruitment_db` (`recruitment-service` `:8086`)
 
 - **Phạm vi**: Đơn ứng tuyển (@Version), lịch sử trạng thái, vòng/khung giờ/lịch/ghi hình phỏng vấn, Offer, đợt & phân công thực tập IOC, link đánh giá.
-- **Thống kê**: `17` bảng · `8` khóa ngoại vật lý · `21` Flyway migrations.
+- **Thống kê**: `17` bảng · `8` khóa ngoại vật lý · `22` Flyway migrations.
 
 ```mermaid
 erDiagram

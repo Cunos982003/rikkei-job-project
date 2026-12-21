@@ -1,7 +1,11 @@
 package com.example.recruitment_service.repository;
 
 import com.example.recruitment_service.entity.InternshipPlacement;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
@@ -17,6 +21,19 @@ public interface InternshipPlacementRepository extends JpaRepository<InternshipP
     List<InternshipPlacement> findByJobIdInAndStatus(Collection<UUID> jobIds, InternshipPlacement.Status status);
 
     List<InternshipPlacement> findByStatusOrderByPlacedAtDesc(InternshipPlacement.Status status);
+
+    @Query("""
+            SELECT p FROM InternshipPlacement p
+            JOIN Recruitment r ON r.id = p.applicationId
+            WHERE r.company_id = :companyId
+              AND p.status = :status
+            ORDER BY p.placedAt DESC
+            """)
+    List<InternshipPlacement> findByCompanyIdAndStatusOrderByPlacedAtDesc(
+            @Param("companyId") UUID companyId,
+            @Param("status") InternshipPlacement.Status status);
+
+    Page<InternshipPlacement> findAllByOrderByPlacedAtDesc(Pageable pageable);
 
     List<InternshipPlacement> findByUserIdAndStatusOrderByPlacedAtDesc(UUID userId, InternshipPlacement.Status status);
 

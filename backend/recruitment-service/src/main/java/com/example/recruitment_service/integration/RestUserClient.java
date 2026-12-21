@@ -166,8 +166,7 @@ public class RestUserClient implements UserClient {
                 return response.data();
             }
             return null;
-        } catch (Exception ex) {
-            log.warn("Error fetching user {}: {}", userId, ex.getMessage());
+        } catch (org.springframework.web.client.HttpClientErrorException.NotFound ex) {
             return null;
         }
     }

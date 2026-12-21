@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
@@ -39,7 +40,9 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -77,6 +80,7 @@ public class InterviewRecordingService {
     private final boolean asyncFinalize;
     private NotificationClient notificationClient;
     private AuthHrClient authHrClient;
+    private TransactionTemplate txTemplate;
 
     @Autowired(required = false)
     public void setNotificationClient(NotificationClient notificationClient) {
@@ -86,6 +90,11 @@ public class InterviewRecordingService {
     @Autowired(required = false)
     public void setAuthHrClient(AuthHrClient authHrClient) {
         this.authHrClient = authHrClient;
+    }
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.txTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
     }
     private final ExecutorService mergeExecutor = io.opentelemetry.context.Context.taskWrapping(
             Executors.newFixedThreadPool(2, runnable -> {
@@ -147,8 +156,8 @@ public class InterviewRecordingService {
                 if (schedule.getRecordingStatus() != InterviewRecordingStatus.PROCESSING) {
                     continue;
                 }
-                ReentrantLock lock = scheduleLocks.computeIfAbsent(scheduleId, id -> new ReentrantLock());
-                if (lock.isLocked()) {
+                LockEntry entry = scheduleLocks.get(scheduleId);
+                if (entry != null && entry.lock.isLocked()) {
                     continue;
                 }
                 Path tmpDir = resolveScheduleTmpDir(scheduleId);
@@ -194,8 +203,8 @@ public class InterviewRecordingService {
                 if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
                     continue;
                 }
-                ReentrantLock lock = scheduleLocks.computeIfAbsent(scheduleId, id -> new ReentrantLock());
-                if (lock.isLocked()) {
+                LockEntry entry = scheduleLocks.get(scheduleId);
+                if (entry != null && entry.lock.isLocked()) {
                     continue;
                 }
                 Path tmpDir = resolveScheduleTmpDir(scheduleId);
@@ -330,7 +339,6 @@ public class InterviewRecordingService {
                 uploadedCount);
     }
 
-    @Transactional
     public InterviewRecordingResponse uploadSegment(
             UUID scheduleId,
             int segmentIndex,
@@ -371,55 +379,118 @@ public class InterviewRecordingService {
                 Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
             }
             int count = listSegmentFiles(tmpDir).size();
-            if (schedule.getRecordingStatus() != InterviewRecordingStatus.READY) {
-                schedule.setRecordingStatus(InterviewRecordingStatus.RECORDING);
-                schedule = scheduleRepository.save(schedule);
+            long segmentBytes = Files.size(target);
+            InterviewSchedule finalSchedule = schedule;
+            if (finalSchedule.getRecordingStatus() != InterviewRecordingStatus.READY) {
+                finalSchedule = runInTx(() -> {
+                    InterviewSchedule fresh = scheduleRepository.findById(scheduleId).orElse(schedule);
+                    if (fresh.getRecordingStatus() != InterviewRecordingStatus.READY
+                            && fresh.getRecordingStatus() != InterviewRecordingStatus.PROCESSING) {
+                        fresh.setRecordingStatus(InterviewRecordingStatus.RECORDING);
+                        return scheduleRepository.save(fresh);
+                    }
+                    return fresh;
+                });
             }
             return new InterviewRecordingResponse(
-                    schedule.getId(),
-                    schedule.getRecordingStatus(),
-                    schedule.getRecordingDurationSeconds(),
-                    Files.size(target),
-                    schedule.getRecordedAt(),
+                    finalSchedule.getId(),
+                    finalSchedule.getRecordingStatus(),
+                    finalSchedule.getRecordingDurationSeconds(),
+                    segmentBytes,
+                    finalSchedule.getRecordedAt(),
                     count);
         } catch (IOException ex) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu đoạn ghi hình");
         }
     }
 
-    private final ConcurrentHashMap<UUID, ReentrantLock> scheduleLocks = new ConcurrentHashMap<>();
+    private static final class LockEntry {
+        private final ReentrantLock lock = new ReentrantLock();
+        private final AtomicInteger refs = new AtomicInteger(0);
+    }
+
+    private final ConcurrentHashMap<UUID, LockEntry> scheduleLocks = new ConcurrentHashMap<>();
+
+    private LockEntry acquireScheduleLock(UUID scheduleId) {
+        while (true) {
+            LockEntry entry = scheduleLocks.compute(scheduleId, (id, existing) -> {
+                LockEntry target = existing != null ? existing : new LockEntry();
+                target.refs.incrementAndGet();
+                return target;
+            });
+            entry.lock.lock();
+            if (scheduleLocks.get(scheduleId) == entry) {
+                return entry;
+            }
+            entry.lock.unlock();
+            releaseScheduleLockRef(scheduleId, entry);
+        }
+    }
+
+    private void releaseScheduleLock(UUID scheduleId, LockEntry entry) {
+        try {
+            entry.lock.unlock();
+        } finally {
+            releaseScheduleLockRef(scheduleId, entry);
+        }
+    }
+
+    private void releaseScheduleLockRef(UUID scheduleId, LockEntry entry) {
+        scheduleLocks.computeIfPresent(scheduleId, (id, current) -> {
+            if (current == entry && current.refs.decrementAndGet() <= 0) {
+                return null;
+            }
+            return current;
+        });
+    }
+
+    private <T> T runInTx(java.util.function.Supplier<T> action) {
+        if (txTemplate != null) {
+            return txTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
 
     public InterviewRecordingResponse finalizeRecording(
             UUID scheduleId,
             Integer durationSeconds,
             UserPrincipal actor) {
-        InterviewSchedule schedule = requireCompanyHrSchedule(scheduleId, actor);
-        if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
-            return new InterviewRecordingResponse(
-                    schedule.getId(),
-                    InterviewRecordingStatus.PROCESSING,
-                    schedule.getRecordingDurationSeconds(),
-                    schedule.getRecordingSizeBytes(),
-                    schedule.getRecordedAt(),
-                    0);
-        }
-        Path tmpDir = resolveScheduleTmpDir(scheduleId);
+        LockEntry lockEntry = acquireScheduleLock(scheduleId);
         List<Path> segments;
+        Path tmpDir = resolveScheduleTmpDir(scheduleId);
+        InterviewSchedule schedule;
         try {
-            segments = listSegmentFiles(tmpDir);
-        } catch (IOException ex) {
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đọc danh sách đoạn ghi hình");
-        }
-        if (segments.isEmpty()) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    "Chưa có đoạn ghi hình nào được tải lên để tổng hợp",
-                    "NO_RECORDING_SEGMENTS");
-        }
+            schedule = requireCompanyHrSchedule(scheduleId, actor);
+            if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+                return new InterviewRecordingResponse(
+                        schedule.getId(),
+                        InterviewRecordingStatus.PROCESSING,
+                        schedule.getRecordingDurationSeconds(),
+                        schedule.getRecordingSizeBytes(),
+                        schedule.getRecordedAt(),
+                        0);
+            }
+            try {
+                segments = listSegmentFiles(tmpDir);
+            } catch (IOException ex) {
+                throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đọc danh sách đoạn ghi hình");
+            }
+            if (segments.isEmpty()) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Chưa có đoạn ghi hình nào được tải lên để tổng hợp",
+                        "NO_RECORDING_SEGMENTS");
+            }
 
-        schedule.setRecordingStatus(InterviewRecordingStatus.PROCESSING);
-        schedule.setRecordingActive(false);
-        schedule = scheduleRepository.save(schedule);
+            final InterviewSchedule targetSchedule = schedule;
+            schedule = runInTx(() -> {
+                targetSchedule.setRecordingStatus(InterviewRecordingStatus.PROCESSING);
+                targetSchedule.setRecordingActive(false);
+                return scheduleRepository.save(targetSchedule);
+            });
+        } finally {
+            releaseScheduleLock(scheduleId, lockEntry);
+        }
 
         if (asyncFinalize) {
             List<Path> snapshot = List.copyOf(segments);
@@ -447,13 +518,12 @@ public class InterviewRecordingService {
             Path tmpDir,
             List<Path> segments,
             Integer durationSeconds) {
-        ReentrantLock lock = scheduleLocks.computeIfAbsent(scheduleId, id -> new ReentrantLock());
-        lock.lock();
+        LockEntry lockEntry = acquireScheduleLock(scheduleId);
         InterviewSchedule schedule = scheduleRepository.findWithDetailsById(scheduleId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview schedule not found"));
+        Path existingFile = resolveExistingRecordingFile(schedule.getRecordingPath());
         try {
             Files.createDirectories(recordingRoot);
-            Path existingFile = resolveExistingRecordingFile(schedule.getRecordingPath());
             List<Path> inputsToMerge = new ArrayList<>();
             if (existingFile != null) {
                 inputsToMerge.add(existingFile);
@@ -533,17 +603,27 @@ public class InterviewRecordingService {
                     schedule.getRecordedAt(),
                     segments.size());
         } catch (ApiException ex) {
-            schedule.setRecordingStatus(InterviewRecordingStatus.FAILED);
+            InterviewRecordingStatus fallbackStatus = (existingFile != null && Files.exists(existingFile))
+                    ? InterviewRecordingStatus.READY
+                    : InterviewRecordingStatus.FAILED;
+            schedule.setRecordingStatus(fallbackStatus);
             scheduleRepository.save(schedule);
-            notifyHrRecordingOutcome(schedule, false);
+            if (fallbackStatus == InterviewRecordingStatus.FAILED) {
+                notifyHrRecordingOutcome(schedule, false);
+            }
             throw ex;
         } catch (Exception ex) {
-            schedule.setRecordingStatus(InterviewRecordingStatus.FAILED);
+            InterviewRecordingStatus fallbackStatus = (existingFile != null && Files.exists(existingFile))
+                    ? InterviewRecordingStatus.READY
+                    : InterviewRecordingStatus.FAILED;
+            schedule.setRecordingStatus(fallbackStatus);
             scheduleRepository.save(schedule);
-            notifyHrRecordingOutcome(schedule, false);
+            if (fallbackStatus == InterviewRecordingStatus.FAILED) {
+                notifyHrRecordingOutcome(schedule, false);
+            }
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tổng hợp video phỏng vấn");
         } finally {
-            lock.unlock();
+            releaseScheduleLock(scheduleId, lockEntry);
         }
     }
 

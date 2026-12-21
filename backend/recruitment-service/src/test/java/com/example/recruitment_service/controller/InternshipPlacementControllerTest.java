@@ -177,8 +177,8 @@ class InternshipPlacementControllerTest {
         recA.setUser_id(userA);
         recA.setCandidate_email("internA@rikkei.vn");
 
-        when(placementRepo.findByStatusOrderByPlacedAtDesc(InternshipPlacement.Status.PLACED))
-                .thenReturn(List.of(placementA, placementB));
+        when(placementRepo.findByCompanyIdAndStatusOrderByPlacedAtDesc(companyA, InternshipPlacement.Status.PLACED))
+                .thenReturn(List.of(placementA));
         when(recruitmentRepo.findByCompanyIdAndIdIn(eq(companyA), any()))
                 .thenReturn(List.of(recA));
         when(userClient.getUserNamesByIds(anySet()))
