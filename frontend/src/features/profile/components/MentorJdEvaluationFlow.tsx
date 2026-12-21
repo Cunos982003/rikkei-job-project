@@ -69,7 +69,11 @@ export function MentorJdEvaluationFlow({
   const queryClient = useQueryClient();
 
   const isExistingSubmitted = existingEvaluation?.status === "SUBMITTED";
+  const [jdSearch, setJdSearch] = useState("");
   const [candidateSearch, setCandidateSearch] = useState("");
+  const [selectedBatchFilter, setSelectedBatchFilter] = useState<string>(
+    existingEvaluation?.batchId || initialBatchId
+  );
   const [selectedUserId, setSelectedUserId] = useState<string>(
     existingEvaluation?.userId || initialUserId
   );
@@ -97,32 +101,51 @@ export function MentorJdEvaluationFlow({
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
   const [hydratedKey, setHydratedKey] = useState<string>("");
 
-  // STEP 1: Assigned candidates of current mentor
-  const { data: assignedCandidates = [], isLoading: candidatesLoading } = useQuery({
-    queryKey: ["mentor-assigned-candidates"],
-    queryFn: () => evaluationApi.getAssignedCandidates(),
+  // STEP 1: Assigned IOC batches & JDs of current mentor
+  const { data: assignedJdsData, isLoading: jdsLoading } = useQuery({
+    queryKey: ["mentor-assigned-jds", selectedBatchFilter || "ALL"],
+    queryFn: () => evaluationApi.getAssignedJds(selectedBatchFilter || undefined),
     enabled: !isExistingSubmitted,
+  });
+
+  const assignedBatches = assignedJdsData?.batches ?? [];
+  const filteredJds = useMemo(() => {
+    const jds = assignedJdsData?.jds ?? [];
+    const q = jdSearch.trim().toLowerCase();
+    if (!q) return jds;
+    return jds.filter(
+      (j) =>
+        j.jobTitle.toLowerCase().includes(q) ||
+        (j.position && j.position.toLowerCase().includes(q)) ||
+        j.companyName.toLowerCase().includes(q) ||
+        (j.iocBatchName && j.iocBatchName.toLowerCase().includes(q)) ||
+        (j.iocBatchId && j.iocBatchId.toLowerCase().includes(q))
+    );
+  }, [assignedJdsData?.jds, jdSearch]);
+
+  // STEP 2: Candidates enrolled / participating in the chosen JD (unlocked ONLY when selectedJobId is set)
+  const { data: jdCandidates = [], isLoading: candidatesLoading } = useQuery({
+    queryKey: ["mentor-jd-candidates", selectedJobId, selectedBatchFilter || selectedBatchId || ""],
+    queryFn: () =>
+      evaluationApi.getAssignedCandidatesForJd(
+        selectedJobId,
+        (selectedBatchFilter || selectedBatchId || undefined) as string | undefined
+      ),
+    enabled: Boolean(selectedJobId) && !isExistingSubmitted,
   });
 
   const filteredCandidates = useMemo(() => {
     const q = candidateSearch.trim().toLowerCase();
-    if (!q) return assignedCandidates;
-    return assignedCandidates.filter(
+    if (!q) return jdCandidates;
+    return jdCandidates.filter(
       (c) =>
         c.fullName.toLowerCase().includes(q) ||
         (c.email && c.email.toLowerCase().includes(q)) ||
         (c.classCode && c.classCode.toLowerCase().includes(q))
     );
-  }, [assignedCandidates, candidateSearch]);
+  }, [jdCandidates, candidateSearch]);
 
-  // STEP 2: Candidate's JDs (unlocked ONLY when selectedUserId is set)
-  const { data: candidateJds = [], isLoading: jdsLoading } = useQuery({
-    queryKey: ["mentor-candidate-jds", selectedUserId],
-    queryFn: () => evaluationApi.getCandidateJds(selectedUserId),
-    enabled: Boolean(selectedUserId) && !isExistingSubmitted,
-  });
-
-  // STEP 3: JD Skills & IOC context (unlocked ONLY when selectedUserId AND selectedJobId are set)
+  // STEP 3: JD Skills & IOC context (unlocked ONLY when selectedJobId AND selectedUserId are set)
   const { data: evalContext, isLoading: contextLoading } = useQuery({
     queryKey: ["mentor-jd-eval-context", selectedJobId, selectedUserId, selectedBatchId],
     queryFn: () => evaluationApi.getJdEvaluationContext(selectedJobId, selectedUserId, selectedBatchId || undefined),
@@ -317,6 +340,8 @@ export function MentorJdEvaluationFlow({
       setIsSubmitConfirmOpen(false);
       setIsDirty(false);
       toast.success("Đã gửi phiếu đánh giá kỹ năng JD và cập nhật năng lực xác thực cho ứng viên!");
+      queryClient.invalidateQueries({ queryKey: ["mentor-assigned-jds"] });
+      queryClient.invalidateQueries({ queryKey: ["mentor-jd-candidates", selectedJobId] });
       queryClient.invalidateQueries({ queryKey: ["mentor-assigned-candidates"] });
       queryClient.invalidateQueries({ queryKey: ["mentor-candidate-jds", selectedUserId] });
       queryClient.invalidateQueries({ queryKey: ["mentor-jd-eval-context"] });
@@ -334,14 +359,38 @@ export function MentorJdEvaluationFlow({
     },
   });
 
-  const handleSelectCandidate = (uid: string) => {
-    if (uid === selectedUserId) return;
-    if (isDirty && !window.confirm("Bạn đang có thay đổi chưa lưu. Chuyển ứng viên sẽ xóa các điểm chưa lưu hiện tại?")) {
+  const handleSelectBatchFilter = (batchId: string) => {
+    if (batchId === selectedBatchFilter) return;
+    if (selectedJobId && isDirty && !window.confirm("Bạn đang có thay đổi chưa lưu. Đổi đợt thực tập sẽ đặt lại lựa chọn JD và ứng viên?")) {
       return;
     }
-    setSelectedUserId(uid);
-    setSelectedJobId("");
-    setSelectedBatchId("");
+    setSelectedBatchFilter(batchId);
+    if (selectedJobId && batchId) {
+      const currentJd = (assignedJdsData?.jds ?? []).find((j) => j.jobId === selectedJobId);
+      if (currentJd && currentJd.iocBatchId && currentJd.iocBatchId !== batchId) {
+        setSelectedJobId("");
+        setSelectedBatchId(batchId);
+        setSelectedUserId("");
+        setActiveEvalId(null);
+        setAllowNewPeriod(false);
+        setSkillScores({});
+        setSkillComments({});
+        setOverallComment("");
+        setIsDirty(false);
+        setLastSavedText(null);
+        setHydratedKey("");
+      }
+    }
+  };
+
+  const handleSelectJob = (jobId: string, batchId?: string | null) => {
+    if (jobId === selectedJobId) return;
+    if (isDirty && !window.confirm("Bạn đang có thay đổi chưa lưu cho JD hiện tại. Bạn có chắc muốn chuyển sang JD khác?")) {
+      return;
+    }
+    setSelectedJobId(jobId);
+    setSelectedBatchId(batchId || selectedBatchFilter || "");
+    setSelectedUserId("");
     setActiveEvalId(null);
     setAllowNewPeriod(false);
     setSkillScores({});
@@ -352,15 +401,17 @@ export function MentorJdEvaluationFlow({
     setHydratedKey("");
   };
 
-  const handleSelectJob = (jobId: string, batchId?: string | null) => {
-    if (jobId === selectedJobId) return;
-    if (isDirty && !window.confirm("Bạn đang có thay đổi chưa lưu cho JD hiện tại. Bạn có chắc muốn chuyển sang JD khác?")) {
+  const handleSelectCandidate = (uid: string) => {
+    if (uid === selectedUserId) return;
+    if (isDirty && !window.confirm("Bạn đang có thay đổi chưa lưu. Chuyển ứng viên sẽ xóa các điểm chưa lưu hiện tại?")) {
       return;
     }
-    setSelectedJobId(jobId);
-    setSelectedBatchId(batchId || "");
+    setSelectedUserId(uid);
     setActiveEvalId(null);
     setAllowNewPeriod(false);
+    setSkillScores({});
+    setSkillComments({});
+    setOverallComment("");
     setIsDirty(false);
     setLastSavedText(null);
     setHydratedKey("");
@@ -386,8 +437,8 @@ export function MentorJdEvaluationFlow({
     return wTotal > 0 ? Math.round((wSum / wTotal) * 100) / 100 : null;
   }, [displayedSkills, skillScores]);
 
-  const step1Done = Boolean(selectedUserId);
-  const step2Done = Boolean(selectedUserId && selectedJobId);
+  const step1Done = Boolean(selectedJobId);
+  const step2Done = Boolean(selectedJobId && selectedUserId);
 
   return (
     <div className="space-y-6">
@@ -396,24 +447,26 @@ export function MentorJdEvaluationFlow({
         {[
           {
             step: 1,
-            title: "Bước 1: Chọn ứng viên (Bắt buộc)",
+            title: "Bước 1: Chọn đợt & JD (Bắt buộc)",
             subtitle: step1Done
-              ? evalContext?.candidate.fullName ||
-                assignedCandidates.find((c) => c.userId === selectedUserId)?.fullName ||
-                "Đã chọn ứng viên"
-              : "Chọn ứng viên trong danh sách bạn được assign",
+              ? evalContext?.job.title ||
+                (assignedJdsData?.jds ?? []).find((j) => j.jobId === selectedJobId)?.jobTitle ||
+                "Đã chọn JD"
+              : selectedBatchFilter
+                ? `Đã lọc đợt ${selectedBatchFilter} — vui lòng chọn JD`
+                : "Chọn đợt thực tập IOC và JD bạn phụ trách",
             active: !step1Done,
             done: step1Done,
           },
           {
             step: 2,
-            title: "Bước 2: Chọn JD tham gia (IOC)",
+            title: "Bước 2: Chọn ứng viên trong JD",
             subtitle: step2Done
-              ? evalContext?.job.title ||
-                candidateJds.find((j) => j.jobId === selectedJobId)?.jobTitle ||
-                "Đã chọn JD"
+              ? evalContext?.candidate.fullName ||
+                jdCandidates.find((c) => c.userId === selectedUserId)?.fullName ||
+                "Đã chọn ứng viên"
               : step1Done
-                ? "Chọn JD & đợt thực tập IOC của ứng viên"
+                ? "Chọn ứng viên đang tham gia JD đã chọn"
                 : "Hoàn thành Bước 1 để mở khóa",
             active: step1Done && !step2Done,
             done: step2Done,
@@ -459,36 +512,74 @@ export function MentorJdEvaluationFlow({
         ))}
       </div>
 
-      {/* BƯỚC 1: CHỌN ỨNG VIÊN */}
+      {/* BƯỚC 1: CHỌN ĐỢT THỰC TẬP IOC & CHỌN JD */}
       {!isExistingSubmitted && (
         <Card>
           <CardHeader className="pb-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <CardTitle className="text-base flex items-center gap-2">
-                <UserCircle className="w-5 h-5 text-primary" />
-                Bước 1: Chọn ứng viên cần đánh giá <span className="text-danger">*</span>
+                <Briefcase className="w-5 h-5 text-primary" />
+                Bước 1: Chọn đợt thực tập IOC &amp; JD đánh giá <span className="text-danger">*</span>
               </CardTitle>
               <div className="relative w-full sm:w-64">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  value={candidateSearch}
-                  onChange={(e) => setCandidateSearch(e.target.value)}
-                  placeholder="Tìm theo tên, email..."
+                  value={jdSearch}
+                  onChange={(e) => setJdSearch(e.target.value)}
+                  placeholder="Tìm theo tên JD, công ty, đợt..."
                   className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
                 />
               </div>
             </div>
+
+            {/* Batch selector pills */}
+            {assignedBatches.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                <span className="text-xs font-semibold text-slate-500 mr-1 flex items-center gap-1">
+                  <Layers className="w-3.5 h-3.5" /> Đợt IOC:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSelectBatchFilter("")}
+                  className={cn(
+                    "px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer",
+                    !selectedBatchFilter
+                      ? "bg-primary text-white border-primary"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  )}
+                >
+                  Tất cả đợt ({assignedBatches.reduce((sum, b) => sum + b.jdCount, 0) || (assignedJdsData?.jds ?? []).length})
+                </button>
+                {assignedBatches.map((batch) => (
+                  <button
+                    key={batch.batchId}
+                    type="button"
+                    onClick={() => handleSelectBatchFilter(batch.batchId)}
+                    className={cn(
+                      "px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer",
+                      selectedBatchFilter === batch.batchId
+                        ? "bg-primary text-white border-primary"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                    )}
+                  >
+                    {batch.batchName || batch.batchId} ({batch.jdCount} JD • {batch.candidateCount} HV)
+                  </button>
+                ))}
+              </div>
+            )}
           </CardHeader>
           <CardContent>
-            {candidatesLoading ? (
+            {jdsLoading ? (
               <div className="py-6 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" /> Đang tải danh sách ứng viên được phân công...
+                <Loader2 className="w-4 h-4 animate-spin" /> Đang tải danh sách đợt thực tập và JD được phân công...
               </div>
-            ) : filteredCandidates.length === 0 ? (
+            ) : filteredJds.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center space-y-2">
                 <p className="text-sm font-semibold text-slate-700">
-                  Chưa có ứng viên nào được phân công cho bạn
+                  {selectedBatchFilter
+                    ? `Chưa có JD nào trong đợt ${selectedBatchFilter} được phân công cho bạn`
+                    : "Chưa có JD nào được phân công cho bạn"}
                 </p>
                 <p className="text-xs text-slate-500">
                   Bạn có thể đề xuất mở đợt thực tập nội bộ (Private JD) tới HR để gắn danh sách ứng viên tham gia.
@@ -502,93 +593,8 @@ export function MentorJdEvaluationFlow({
                 </Button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-64 overflow-y-auto pr-1">
-                {filteredCandidates.map((cand) => {
-                  const selected = cand.userId === selectedUserId;
-                  return (
-                    <button
-                      key={cand.userId}
-                      type="button"
-                      onClick={() => handleSelectCandidate(cand.userId)}
-                      className={cn(
-                        "text-left rounded-xl border p-3.5 transition-all cursor-pointer",
-                        selected
-                          ? "border-primary bg-red-50/50 ring-2 ring-primary/20"
-                          : "border-slate-200 bg-white hover:border-primary/40 hover:bg-slate-50"
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-slate-900 truncate">{cand.fullName}</p>
-                          <p className="text-xs text-slate-500 truncate">{cand.email || cand.userId.slice(0, 8)}</p>
-                        </div>
-                        {selected && <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 mt-2.5 text-[11px]">
-                        <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-semibold">
-                          {cand.jdCount} JD
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                          {cand.iocBatchCount} đợt IOC
-                        </span>
-                        {cand.submittedEvalCount > 0 && (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold">
-                            Đã gửi: {cand.submittedEvalCount}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* BƯỚC 2: CHỌN JD ỨNG VIÊN THAM GIA */}
-      {!isExistingSubmitted && (
-        <Card className={cn(!step1Done && "opacity-60")}>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              {step1Done ? (
-                <Briefcase className="w-5 h-5 text-primary" />
-              ) : (
-                <Lock className="w-5 h-5 text-slate-400" />
-              )}
-              Bước 2: Chọn JD ứng viên đang tham gia (Tham chiếu IOC) <span className="text-danger">*</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {!step1Done ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
-                Vui lòng chọn <strong>Ứng viên ở Bước 1</strong> trước để xem danh sách JD và đợt thực tập IOC tương ứng.
-              </div>
-            ) : jdsLoading ? (
-              <div className="py-6 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" /> Đang tải danh sách JD của ứng viên...
-              </div>
-            ) : candidateJds.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/50 p-6 text-center space-y-2.5">
-                <AlertTriangle className="w-6 h-6 text-amber-600 mx-auto" />
-                <p className="text-sm font-semibold text-slate-800">
-                  Ứng viên này chưa được gắn với JD nào
-                </p>
-                <p className="text-xs text-slate-600 max-w-md mx-auto">
-                  Hãy gửi đề xuất thực tập nội bộ tới HR để tạo Private JD kèm kỹ năng đánh giá cho ứng viên này.
-                </p>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  leftIcon={<ExternalLink className="w-3.5 h-3.5" />}
-                  onClick={() => navigate(`/mentor/internal-proposals?candidateId=${selectedUserId}`)}
-                >
-                  Đề xuất tạo JD nội bộ với HR
-                </Button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {candidateJds.map((jd) => {
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1">
+                {filteredJds.map((jd) => {
                   const selected = jd.jobId === selectedJobId;
                   const isPrivate = jd.visibility === "PRIVATE";
                   return (
@@ -618,7 +624,7 @@ export function MentorJdEvaluationFlow({
                             </span>
                             {jd.iocBatchId && (
                               <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                {jd.iocBatchId}
+                                {jd.iocBatchName || jd.iocBatchId}
                               </span>
                             )}
                           </div>
@@ -632,21 +638,122 @@ export function MentorJdEvaluationFlow({
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
                         <span className="font-medium">
-                          {jd.jdSkillCount} kỹ năng JD • {jd.acceptedTasksCount} task IOC
+                          {jd.candidateCount} ứng viên • {jd.jdSkillCount} kỹ năng JD
                         </span>
                         <span
                           className={cn(
                             "px-2 py-0.5 rounded-md font-semibold text-[11px]",
-                            jd.latestEvaluationStatus === "SUBMITTED"
+                            jd.pendingEvalCount === 0 && jd.candidateCount > 0
                               ? "bg-emerald-100 text-emerald-800"
-                              : jd.latestEvaluationStatus === "DRAFT"
+                              : "bg-amber-100 text-amber-800"
+                          )}
+                        >
+                          {jd.submittedEvalCount}/{jd.candidateCount} đã gửi
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* BƯỚC 2: CHỌN ỨNG VIÊN TRONG JD ĐÃ CHỌN */}
+      {!isExistingSubmitted && (
+        <Card className={cn(!step1Done && "opacity-60")}>
+          <CardHeader className="pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                {step1Done ? (
+                  <UserCircle className="w-5 h-5 text-primary" />
+                ) : (
+                  <Lock className="w-5 h-5 text-slate-400" />
+                )}
+                Bước 2: Chọn ứng viên tham gia JD đã chọn <span className="text-danger">*</span>
+              </CardTitle>
+              {step1Done && (
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={candidateSearch}
+                    onChange={(e) => setCandidateSearch(e.target.value)}
+                    placeholder="Tìm ứng viên theo tên, email..."
+                    className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
+                  />
+                </div>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            {!step1Done ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                Vui lòng chọn <strong>Đợt thực tập &amp; JD ở Bước 1</strong> trước để xem danh sách ứng viên đang tham gia JD đó.
+              </div>
+            ) : candidatesLoading ? (
+              <div className="py-6 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> Đang tải danh sách ứng viên trong JD...
+              </div>
+            ) : filteredCandidates.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/50 p-6 text-center space-y-2.5">
+                <AlertTriangle className="w-6 h-6 text-amber-600 mx-auto" />
+                <p className="text-sm font-semibold text-slate-800">
+                  Chưa có ứng viên nào trong JD này thuộc phạm vi bạn phụ trách
+                </p>
+                <p className="text-xs text-slate-600 max-w-md mx-auto">
+                  Hãy kiểm tra bộ lọc Đợt IOC hoặc đề xuất bổ sung ứng viên vào JD nội bộ với HR.
+                </p>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  leftIcon={<ExternalLink className="w-3.5 h-3.5" />}
+                  onClick={() => navigate("/mentor/internal-proposals")}
+                >
+                  Quản lý đề xuất JD nội bộ
+                </Button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-64 overflow-y-auto pr-1">
+                {filteredCandidates.map((cand) => {
+                  const selected = cand.userId === selectedUserId;
+                  return (
+                    <button
+                      key={cand.userId}
+                      type="button"
+                      onClick={() => handleSelectCandidate(cand.userId)}
+                      className={cn(
+                        "text-left rounded-xl border p-3.5 transition-all cursor-pointer",
+                        selected
+                          ? "border-primary bg-red-50/50 ring-2 ring-primary/20"
+                          : "border-slate-200 bg-white hover:border-primary/40 hover:bg-slate-50"
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-900 truncate">{cand.fullName}</p>
+                          <p className="text-xs text-slate-500 truncate">{cand.email || cand.userId.slice(0, 8)}</p>
+                        </div>
+                        {selected && <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 mt-2.5 text-[11px]">
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+                          {cand.acceptedTasksCount} task IOC
+                        </span>
+                        <span
+                          className={cn(
+                            "px-2 py-0.5 rounded-md font-semibold",
+                            cand.latestEvaluationStatus === "SUBMITTED"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : cand.latestEvaluationStatus === "DRAFT"
                                 ? "bg-amber-100 text-amber-800"
                                 : "bg-slate-100 text-slate-600"
                           )}
                         >
-                          {jd.latestEvaluationStatus === "SUBMITTED"
-                            ? `Đã gửi (${jd.submittedCount})`
-                            : jd.latestEvaluationStatus === "DRAFT"
+                          {cand.latestEvaluationStatus === "SUBMITTED"
+                            ? `Đã gửi (${cand.submittedCount})`
+                            : cand.latestEvaluationStatus === "DRAFT"
                               ? "Có bản nháp"
                               : "Chưa đánh giá"}
                         </span>

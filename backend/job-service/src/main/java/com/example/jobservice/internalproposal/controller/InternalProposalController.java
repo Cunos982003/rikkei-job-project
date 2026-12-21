@@ -144,14 +144,26 @@ public class InternalProposalController {
                 .body(ApiResponse.created("Đã gửi đề xuất JD Nội bộ tới HR thành công", response));
     }
 
-    @GetMapping("/api/v1/staff/internal-proposals")
-    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
-    @Operation(summary = "Danh sách đề xuất JD Nội bộ do Staff đã gửi tới HR các doanh nghiệp")
-    public ResponseEntity<ApiResponse<List<ProposalResponse>>> listStaffProposals(
+    @GetMapping("/api/v1/internal-proposals/discussions")
+    @PreAuthorize("hasAnyRole('MENTOR', 'HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Danh sách luồng trao đổi JD Nội bộ theo tài khoản hiện tại (Zalo-style hub)")
+    public ResponseEntity<ApiResponse<List<ProposalResponse>>> listMyDiscussions(
+            @AuthenticationPrincipal UserPrincipal principal,
             @RequestParam(required = false) String status) {
         return ResponseEntity.ok(ApiResponse.success(
+                "Lấy danh sách luồng trao đổi JD Nội bộ thành công",
+                proposalService.listMyDiscussions(principal, status)));
+    }
+
+    @GetMapping("/api/v1/staff/internal-proposals")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    @Operation(summary = "Danh sách toàn bộ JD / đề xuất thực tập nội bộ để Staff quản lý và phê duyệt")
+    public ResponseEntity<ApiResponse<List<ProposalResponse>>> listStaffProposals(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false, defaultValue = "ALL") String source) {
+        return ResponseEntity.ok(ApiResponse.success(
                 "Lấy danh sách đề xuất JD Nội bộ của Staff thành công",
-                proposalService.listStaffProposals(status)));
+                proposalService.listStaffProposals(status, source)));
     }
 
     @GetMapping("/api/v1/internal-proposals/companies/{companyId}/hr-accounts")

@@ -481,7 +481,7 @@ export default function MentorEvaluationFormPage() {
                             {isExistingJdSkill ? 'Chi tiết phiếu đánh giá kỹ năng JD' : 'Đánh giá kỹ năng ứng viên theo JD (IOC)'}
                         </h1>
                         <p className="text-sm text-slate-500 mt-1">
-                            Chọn ứng viên được phân công &rarr; chọn JD &amp; đợt thực tập IOC tham gia &rarr; chấm trực tiếp từng kỹ năng yêu cầu của JD.
+                            Chọn đợt thực tập IOC &amp; JD &rarr; chọn ứng viên đang tham gia JD đó &rarr; chấm trực tiếp từng kỹ năng yêu cầu của JD.
                         </p>
                     </div>
                     {!isExistingId && (

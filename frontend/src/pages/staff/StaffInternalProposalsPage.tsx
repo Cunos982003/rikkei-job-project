@@ -55,15 +55,21 @@ const STAFF_PROPOSAL_STATUS_META: Record<ProposalStatus, { label: string; classN
 };
 
 function getStaffProposalBadge(p: ProposalResponse): { label: string; className: string } {
+  const isStaffCreated = p.createdByRole === "STAFF";
   if (p.status === "ACCEPTED" || p.createdJobStatus === "APPROVED") {
-    return STAFF_PROPOSAL_STATUS_META.ACCEPTED;
+    return isStaffCreated
+      ? STAFF_PROPOSAL_STATUS_META.ACCEPTED
+      : {
+          label: "Đã duyệt & Kích hoạt JD",
+          className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+        };
   }
   if (p.status === "REJECTED") {
     return STAFF_PROPOSAL_STATUS_META.REJECTED;
   }
   if (p.createdJobStatus === "PENDING") {
     return {
-      label: "HR đã chỉnh sửa • Chờ Staff duyệt",
+      label: isStaffCreated ? "HR đã chỉnh sửa • Chờ Staff duyệt" : "Chờ Staff phê duyệt & kích hoạt",
       className: "bg-amber-50 text-amber-800 border-amber-200",
     };
   }
@@ -79,7 +85,32 @@ function getStaffProposalBadge(p: ProposalResponse): { label: string; className:
       className: "bg-blue-50 text-blue-700 border-blue-200",
     };
   }
+  if (!isStaffCreated && p.status === "IN_DISCUSSION") {
+    return {
+      label: "Đang trao đổi (HR / Mentor)",
+      className: "bg-blue-50 text-blue-700 border-blue-200",
+    };
+  }
   return STAFF_PROPOSAL_STATUS_META[p.status] ?? STAFF_PROPOSAL_STATUS_META.PENDING;
+}
+
+function getOriginBadge(p: ProposalResponse): { label: string; className: string } {
+  if (p.createdByRole === "STAFF") {
+    return {
+      label: "Staff đề xuất tới HR",
+      className: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    };
+  }
+  if (p.createdByRole === "HR") {
+    return {
+      label: "HR tạo JD Nội bộ",
+      className: "bg-sky-50 text-sky-700 border-sky-200",
+    };
+  }
+  return {
+    label: "Mentor đề xuất IOC",
+    className: "bg-purple-50 text-purple-700 border-purple-200",
+  };
 }
 
 export function StaffInternalProposalsPage() {
@@ -87,12 +118,13 @@ export function StaffInternalProposalsPage() {
   const queryClient = useQueryClient();
 
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [sourceFilter, setSourceFilter] = useState<string>("ALL");
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const lastSeenMsgCountRef = useRef<number>(0);
 
   const { data: proposals = [], isLoading, isFetching, refetch } = useQuery({
-    queryKey: ["staff-internal-proposals", statusFilter],
-    queryFn: async () => (await internalProposalsApi.listStaffProposals(statusFilter)).data ?? [],
+    queryKey: ["staff-internal-proposals", statusFilter, sourceFilter],
+    queryFn: async () => (await internalProposalsApi.listStaffProposals(statusFilter, sourceFilter)).data ?? [],
     refetchInterval: 5_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
@@ -140,13 +172,13 @@ export function StaffInternalProposalsPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <ShieldCheck className="h-6 w-6 text-indigo-600" />
-            Đề Xuất JD Nội Bộ Của Staff Gửi Doanh Nghiệp
+            Quản Lý Đề Xuất &amp; JD Thực Tập Nội Bộ
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Quản lý các JD thực tập nội bộ do Cán bộ vận hành soạn và gửi trực tiếp tới tài khoản HR của từng công ty.
+            Đồng bộ toàn bộ JD thực tập nội bộ từ HR, Mentor và các đề xuất do Cán bộ vận hành gửi tới doanh nghiệp.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -154,6 +186,14 @@ export function StaffInternalProposalsPage() {
             leftIcon={<RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} />}
           >
             Làm mới
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<MessageSquare className="h-4 w-4" />}
+            onClick={() => navigate("/staff/internal-discussions")}
+          >
+            Kênh trao đổi realtime
           </Button>
           <Button
             variant="primary"
@@ -166,28 +206,54 @@ export function StaffInternalProposalsPage() {
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
-        {[
-          { value: "ALL", label: "Tất cả" },
-          { value: "PENDING", label: "Chờ HR xác nhận" },
-          { value: "IN_DISCUSSION", label: "Đang trao đổi" },
-          { value: "ACCEPTED", label: "HR đã chấp nhận" },
-          { value: "REJECTED", label: "HR từ chối" },
-        ].map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            onClick={() => setStatusFilter(tab.value)}
-            className={cn(
-              "px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
-              statusFilter === tab.value
-                ? "bg-primary text-white border-primary"
-                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-slate-500 mr-1">Nguồn JD:</span>
+          {[
+            { value: "ALL", label: "Tất cả nguồn" },
+            { value: "INBOUND", label: "Từ HR / Mentor gửi" },
+            { value: "STAFF", label: "Staff đề xuất" },
+          ].map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => setSourceFilter(tab.value)}
+              className={cn(
+                "px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer",
+                sourceFilter === tab.value
+                  ? "bg-indigo-600 text-white border-indigo-600"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-slate-500 mr-1">Trạng thái:</span>
+          {[
+            { value: "ALL", label: "Tất cả" },
+            { value: "PENDING", label: "Chờ xác nhận / duyệt" },
+            { value: "IN_DISCUSSION", label: "Đang trao đổi" },
+            { value: "ACCEPTED", label: "Đã chấp nhận & Kích hoạt" },
+            { value: "REJECTED", label: "Đã từ chối" },
+          ].map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => setStatusFilter(tab.value)}
+              className={cn(
+                "px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
+                statusFilter === tab.value
+                  ? "bg-primary text-white border-primary"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {isLoading ? (
@@ -223,12 +289,22 @@ export function StaffInternalProposalsPage() {
                   <div className="space-y-2 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-base font-bold text-slate-900">{p.title}</h3>
+                      {(() => {
+                        const originBadge = getOriginBadge(p);
+                        return (
+                          <span className={cn("px-2.5 py-0.5 rounded-full text-xs font-semibold border", originBadge.className)}>
+                            {originBadge.label}
+                          </span>
+                        );
+                      })()}
                       <span className={cn("px-2.5 py-0.5 rounded-full text-xs font-semibold border", badge.className)}>
                         {badge.label}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
-                        Đợt {p.iocBatchId}
-                      </span>
+                      {p.iocBatchId && (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          Đợt {p.iocBatchId}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
@@ -304,6 +380,14 @@ export function StaffInternalProposalsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
+                      onClick={() => navigate(`/staff/internal-discussions?proposalId=${p.id}`)}
+                    >
+                      Mở trong hub chat
+                    </Button>
                     <Button
                       variant="secondary"
                       size="sm"

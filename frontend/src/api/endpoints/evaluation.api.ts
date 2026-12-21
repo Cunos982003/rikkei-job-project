@@ -130,6 +130,48 @@ export interface AssignedCandidateItemDto {
     submittedEvalCount: number;
 }
 
+export interface MentorAssignedBatchOptionDto {
+    batchId: string;
+    batchName: string;
+    jdCount: number;
+    candidateCount: number;
+}
+
+export interface MentorAssignedJdOptionDto {
+    jobId: string;
+    jobTitle: string;
+    position?: string | null;
+    companyId?: string | null;
+    companyName: string;
+    visibility: 'PUBLIC' | 'PRIVATE' | string;
+    iocBatchId?: string | null;
+    iocBatchName?: string | null;
+    assignedToCurrentMentor: boolean;
+    jdSkillCount: number;
+    candidateCount: number;
+    pendingEvalCount: number;
+    submittedEvalCount: number;
+}
+
+export interface MentorAssignedJdsResponse {
+    batches: MentorAssignedBatchOptionDto[];
+    jds: MentorAssignedJdOptionDto[];
+}
+
+export interface JdAssignedCandidateItemDto {
+    userId: string;
+    fullName: string;
+    email?: string | null;
+    classCode?: string | null;
+    batchIds: string[];
+    acceptedTasksCount: number;
+    finalScore?: number | null;
+    latestEvaluationId?: string | null;
+    latestEvaluationStatus: 'PENDING' | 'DRAFT' | 'SUBMITTED' | string;
+    submittedCount: number;
+    latestAverageScore?: number | null;
+}
+
 export interface CandidateJobEvaluationOptionDto {
     jobId: string;
     jobTitle: string;
@@ -311,6 +353,20 @@ export const evaluationApi = {
             }
         });
         return res.data ?? { items: [], batches: [], remainingCount: 0, totalCount: 0 };
+    },
+
+    getAssignedJds: async (batchId?: string, keyword?: string) => {
+        const res = await api.get<MentorAssignedJdsResponse>('/mentor/assigned-jds', {
+            params: { batchId: batchId || undefined, keyword: keyword || undefined }
+        });
+        return res.data ?? { batches: [], jds: [] };
+    },
+
+    getAssignedCandidatesForJd: async (jobId: string, batchId?: string, keyword?: string) => {
+        const res = await api.get<JdAssignedCandidateItemDto[]>(`/mentor/assigned-jds/${jobId}/candidates`, {
+            params: { batchId: batchId || undefined, keyword: keyword || undefined }
+        });
+        return res.data ?? [];
     },
 
     getAssignedCandidates: async (keyword?: string, batchId?: string) => {

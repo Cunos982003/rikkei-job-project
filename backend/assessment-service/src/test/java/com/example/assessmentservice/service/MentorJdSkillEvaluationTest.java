@@ -2,8 +2,10 @@ package com.example.assessmentservice.service;
 
 import com.example.assessmentservice.client.JobInternalClient;
 import com.example.assessmentservice.client.ProfileServiceClient;
+import com.example.assessmentservice.client.ProfileServiceClient.MentorAssignedCandidateRow;
 import com.example.assessmentservice.client.RecruitmentInternalClient;
 import com.example.assessmentservice.dto.MentorEvaluationDto.*;
+import com.example.assessmentservice.dto.MentorJdEvaluationDtos;
 import com.example.assessmentservice.entity.Evaluation;
 import com.example.assessmentservice.entity.EvaluationJdSkillScore;
 import com.example.assessmentservice.entity.Skill;
@@ -20,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -262,5 +265,82 @@ class MentorJdSkillEvaluationTest {
         assertEquals(403, wrongRound.getStatusCode().value());
 
         assertTrue(jdEvaluationService.canMentorReadCandidateEvaluations(mentorId, "mentor1@rikkeijobs.test", candidateId));
+    }
+
+    @Test
+    void getAssignedJdsAndCandidatesForJd_supportsBatchFirstFlowAndEnforcesJdAccess() {
+        UUID mentorId = UUID.randomUUID();
+        UUID candA = UUID.randomUUID();
+        UUID candB = UUID.randomUUID();
+        UUID jdBatch1 = UUID.randomUUID();
+        UUID jdBatch2 = UUID.randomUUID();
+        UUID forbiddenJd = UUID.randomUUID();
+
+        when(profileServiceClient.getMentorAssignedCandidates(mentorId, "mentor1@rikkeijobs.test"))
+                .thenReturn(List.of(
+                        new MentorAssignedCandidateRow(candA, "Khổng Thị Hà", "candidate30@rikkeijobs.test", "BE-01",
+                                List.of("1212"), List.of(jdBatch1), 0, 0L),
+                        new MentorAssignedCandidateRow(candB, "La Minh Khang", "candidate31@rikkeijobs.test", "FE-01",
+                                List.of("IOC-2026-B2"), List.of(jdBatch2), 0, 0L)
+                ));
+        when(profileServiceClient.getMentorInternships("mentor1@rikkeijobs.test")).thenReturn(List.of());
+        when(jobInternalClient.getMentorEnrolledCandidates(mentorId, "mentor1@rikkeijobs.test")).thenReturn(List.of());
+        when(profileServiceClient.getCandidateInternships(candA)).thenReturn(List.of());
+        when(profileServiceClient.getCandidateInternships(candB)).thenReturn(List.of());
+        when(recruitmentInternalClient.getCandidatePlacements(candA)).thenReturn(List.of());
+        when(recruitmentInternalClient.getCandidatePlacements(candB)).thenReturn(List.of());
+
+        when(jobInternalClient.getCandidateJds(candA, Set.of(jdBatch1))).thenReturn(List.of(
+                new JobInternalClient.CandidateJobSummaryRow(
+                        jdBatch1, "Thực tập sinh Backend", "Backend Intern",
+                        UUID.randomUUID(), "Rikkeisoft", "PRIVATE", "APPROVED",
+                        mentorId, "mentor1@rikkeijobs.test", "Mentor 1",
+                        "1212", "Đợt 1212", 6, List.of()
+                )
+        ));
+        when(jobInternalClient.getCandidateJds(candB, Set.of(jdBatch2))).thenReturn(List.of(
+                new JobInternalClient.CandidateJobSummaryRow(
+                        jdBatch2, "Thực tập sinh Frontend", "Frontend Intern",
+                        UUID.randomUUID(), "Rikkeisoft", "PRIVATE", "APPROVED",
+                        mentorId, "mentor1@rikkeijobs.test", "Mentor 1",
+                        "IOC-2026-B2", "Đợt B2", 4, List.of()
+                )
+        ));
+        when(evaluationRepository.findDetailedByMentorId(mentorId)).thenReturn(List.of());
+
+        MentorJdEvaluationDtos.MentorAssignedJdsResponse allBatches = jdEvaluationService.getAssignedJds(
+                mentorId, "mentor1@rikkeijobs.test", "MENTOR", null, null);
+        assertEquals(2, allBatches.batches().size());
+        assertEquals(2, allBatches.jds().size());
+
+        MentorJdEvaluationDtos.MentorAssignedJdsResponse batch1Only = jdEvaluationService.getAssignedJds(
+                mentorId, "mentor1@rikkeijobs.test", "MENTOR", "1212", null);
+        assertEquals(1, batch1Only.jds().size());
+        assertEquals(jdBatch1, batch1Only.jds().get(0).jobId());
+        assertEquals(1, batch1Only.jds().get(0).candidateCount());
+
+        when(jobInternalClient.getJobSkillsDetail(jdBatch1)).thenReturn(Optional.of(
+                new JobInternalClient.JobSkillsDetailRow(
+                        jdBatch1, "Thực tập sinh Backend", "Backend Intern", UUID.randomUUID(), "Rikkeisoft",
+                        "PRIVATE", "APPROVED", mentorId, "mentor1@rikkeijobs.test", "Mentor 1",
+                        "1212", "Đợt 1212", List.of(candA), List.of()
+                )
+        ));
+        List<MentorJdEvaluationDtos.JdAssignedCandidateItemDto> jdCandidates =
+                jdEvaluationService.getAssignedCandidatesForJd(mentorId, "mentor1@rikkeijobs.test", "MENTOR", jdBatch1, "1212", null);
+        assertEquals(1, jdCandidates.size());
+        assertEquals(candA, jdCandidates.get(0).userId());
+
+        when(jobInternalClient.getJobSkillsDetail(forbiddenJd)).thenReturn(Optional.of(
+                new JobInternalClient.JobSkillsDetailRow(
+                        forbiddenJd, "Forbidden JD", "Intern", UUID.randomUUID(), "Other Co",
+                        "PRIVATE", "APPROVED", UUID.randomUUID(), "other@test.com", "Other Mentor",
+                        "IOC-X", "Đợt X", List.of(UUID.randomUUID()), List.of()
+                )
+        ));
+        ResponseStatusException forbiddenEx = assertThrows(ResponseStatusException.class, () ->
+                jdEvaluationService.getAssignedCandidatesForJd(
+                        mentorId, "mentor1@rikkeijobs.test", "MENTOR", forbiddenJd, null, null));
+        assertEquals(403, forbiddenEx.getStatusCode().value());
     }
 }
