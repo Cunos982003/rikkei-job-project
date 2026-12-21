@@ -8,7 +8,12 @@ import java.util.UUID;
 
 public interface SkillRepository extends JpaRepository<Skill, UUID> {
     List<Skill> findByGroup(String group);
+
     Optional<Skill> findByCode(String code);
+
     boolean existsByCode(String code);
+
+    boolean existsByCodeIgnoreCase(String code);
+
     List<Skill> findByActiveTrue();
 }

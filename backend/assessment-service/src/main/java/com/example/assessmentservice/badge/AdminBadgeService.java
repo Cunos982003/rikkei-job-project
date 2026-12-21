@@ -9,7 +9,9 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.ResultSet;
@@ -25,10 +27,16 @@ public class AdminBadgeService {
     private final JdbcTemplate jdbcTemplate;
     private final ProfileServiceClient profileServiceClient;
     private AssessmentNotificationClient notificationClient;
+    private TransactionTemplate transactionTemplate;
 
     @Autowired(required = false)
     public void setNotificationClient(AssessmentNotificationClient notificationClient) {
         this.notificationClient = notificationClient;
+    }
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
     }
 
     public record CandidateItem(
@@ -126,7 +134,6 @@ public class AdminBadgeService {
         );
     }
 
-    @Transactional
     public BadgeActionResult grantBadge(
             UUID userId,
             UUID badgeRuleId,
@@ -134,7 +141,20 @@ public class AdminBadgeService {
             UUID adminId
     ) {
         validateReason(reason);
+        // Perform remote profile lookup outside the DB transaction to avoid holding connections
         ensureCandidateExists(userId);
+
+        return transactionTemplate != null
+                ? transactionTemplate.execute(status -> persistManualBadgeGrant(userId, badgeRuleId, reason, adminId))
+                : persistManualBadgeGrant(userId, badgeRuleId, reason, adminId);
+    }
+
+    private BadgeActionResult persistManualBadgeGrant(
+            UUID userId,
+            UUID badgeRuleId,
+            String reason,
+            UUID adminId
+    ) {
         ensureBadgeRuleExists(badgeRuleId);
 
         Integer activeCount = jdbcTemplate.queryForObject("""

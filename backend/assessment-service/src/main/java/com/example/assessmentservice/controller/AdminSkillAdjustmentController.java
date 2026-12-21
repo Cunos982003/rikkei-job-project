@@ -118,7 +118,7 @@ public class AdminSkillAdjustmentController {
 
         CandidateCompositeScore composite = compositeScoreService.recomputeComposite(userId);
         if (jobMatchStaleClient != null) {
-            jobMatchStaleClient.markStaleForUser(userId);
+            runAfterCommit(() -> jobMatchStaleClient.markStaleForUser(userId));
         }
 
         if (notificationClient != null) {
@@ -183,7 +183,7 @@ public class AdminSkillAdjustmentController {
         );
 
         if (jobMatchStaleClient != null) {
-            jobMatchStaleClient.markStaleForUser(userId);
+            runAfterCommit(() -> jobMatchStaleClient.markStaleForUser(userId));
         }
 
         if (notificationClient != null) {
@@ -207,7 +207,7 @@ public class AdminSkillAdjustmentController {
     }
 
     private void notifySkillAdjustedAfterCommit(UUID userId, String title, String body, String kind, String idemKey) {
-        Runnable send = () -> notificationClient.sendNotification(
+        runAfterCommit(() -> notificationClient.sendNotification(
                 userId,
                 "CANDIDATE",
                 "PROFILE_REVIEWED",
@@ -215,17 +215,20 @@ public class AdminSkillAdjustmentController {
                 body,
                 "/profile/skills",
                 Map.of("kind", kind),
-                idemKey);
+                idemKey));
+    }
+
+    private void runAfterCommit(Runnable action) {
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
                         @Override
                         public void afterCommit() {
-                            send.run();
+                            action.run();
                         }
                     });
         } else {
-            send.run();
+            action.run();
         }
     }
 

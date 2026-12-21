@@ -21,6 +21,11 @@ public class ViolationReport {
     @Column(name = "id", nullable = false, columnDefinition = "uuid")
     private UUID id;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    @Builder.Default
+    private Long version = 0L;
+
     @Column(name = "target_type", nullable = false, length = 30)
     private String targetType;
 

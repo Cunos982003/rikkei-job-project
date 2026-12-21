@@ -26,7 +26,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -103,9 +107,24 @@ public class SkillProfileController {
 
     private List<SkillProfileResponse> buildResponse(UUID targetUserId) {
         List<SkillScore> scores = scoreRepo.findByUserId(targetUserId);
+        if (scores == null || scores.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> skillIds = scores.stream()
+                .map(SkillScore::getSkillId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, Skill> skillMap = skillRepo.findAllById(skillIds).stream()
+                .collect(Collectors.toMap(Skill::getId, Function.identity(), (a, b) -> a));
+        Map<UUID, List<SkillEvidence>> evidencesBySkill = evidenceRepo.findByUserId(targetUserId).stream()
+                .filter(e -> e.getSkill() != null && e.getSkill().getId() != null)
+                .collect(Collectors.groupingBy(e -> e.getSkill().getId()));
         return scores.stream().map(score -> {
-            Skill skill = skillRepo.findById(score.getSkillId()).orElseThrow();
-            List<SkillEvidence> evidences = evidenceRepo.findByUserIdAndSkillId(targetUserId, skill.getId());
+            Skill skill = skillMap.get(score.getSkillId());
+            if (skill == null) {
+                throw new java.util.NoSuchElementException("Không tìm thấy kỹ năng: " + score.getSkillId());
+            }
+            List<SkillEvidence> evidences = evidencesBySkill.getOrDefault(skill.getId(), List.of());
             return mapper.toDto(skill, score, evidences);
         }).collect(Collectors.toList());
     }

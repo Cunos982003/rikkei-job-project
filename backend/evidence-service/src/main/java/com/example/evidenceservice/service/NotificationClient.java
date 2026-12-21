@@ -1,7 +1,9 @@
 package com.example.evidenceservice.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -11,6 +13,11 @@ import org.springframework.web.client.RestClient;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Component
@@ -19,6 +26,7 @@ public class NotificationClient {
     private final RestClient restClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final String internalServiceToken;
+    private final ExecutorService asyncExecutor;
 
     public NotificationClient(
             @Value("${app.notification.base-url:${NOTIFICATION_SERVICE_URL:http://localhost:8087}}") String baseUrl,
@@ -33,6 +41,22 @@ public class NotificationClient {
                 .baseUrl(baseUrl)
                 .build();
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+        this.asyncExecutor = new ThreadPoolExecutor(
+                2,
+                4,
+                60L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(500),
+                r -> {
+                    Thread t = new Thread(r, "evidence-notify-async");
+                    t.setDaemon(true);
+                    return t;
+                });
+    }
+
+    @PreDestroy
+    void shutdownExecutor() {
+        asyncExecutor.shutdown();
     }
 
     public void sendInAppNotification(
@@ -77,9 +101,25 @@ public class NotificationClient {
                 payload.put("idempotencyKey", idempotencyKey.trim());
             }
 
-            postWithRetry(payload);
+            Map<String, String> mdcContext = MDC.getCopyOfContextMap();
+            try {
+                asyncExecutor.execute(() -> {
+                    if (mdcContext != null) {
+                        MDC.setContextMap(mdcContext);
+                    }
+                    try {
+                        postWithRetry(payload);
+                    } catch (Exception ex) {
+                        log.warn("Không thể gửi thông báo in-app tới userId={}, type={}: {}", userId, type, ex.getMessage());
+                    } finally {
+                        MDC.clear();
+                    }
+                });
+            } catch (RejectedExecutionException ex) {
+                log.warn("Hàng đợi gửi thông báo in-app đã đầy, bỏ qua userId={}, type={}", userId, type);
+            }
         } catch (Exception ex) {
-            log.warn("Không thể gửi thông báo in-app tới userId={}, type={}: {}", userId, type, ex.getMessage());
+            log.warn("Không thể chuẩn bị thông báo in-app tới userId={}, type={}: {}", userId, type, ex.getMessage());
         }
     }
 

@@ -2,6 +2,7 @@ package com.example.evidenceservice.service;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,7 +18,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * AUDIT-02: Publishes audit events from evidence-service with audit_event_published_total,
@@ -38,6 +44,8 @@ public class AuditEventClient {
     private final String serviceToken;
     private final int maxAttempts;
     private final long retryBackoffMs;
+    private final boolean asyncDispatch;
+    private final ExecutorService asyncExecutor;
     private final Deque<Map<String, Object>> deadLetterQueue = new ConcurrentLinkedDeque<>();
 
     private Counter publishedCounter;
@@ -48,14 +56,39 @@ public class AuditEventClient {
             @Value("${app.audit.base-url:http://localhost:8088}") String auditBaseUrl,
             @Value("${app.internal.service-token:${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}}") String serviceToken
     ) {
-        this(createRestClient(auditBaseUrl), serviceToken, DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_MS);
+        this(createRestClient(auditBaseUrl), serviceToken, DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_MS, true);
     }
 
     AuditEventClient(RestClient restClient, String serviceToken, int maxAttempts, long retryBackoffMs) {
+        this(restClient, serviceToken, maxAttempts, retryBackoffMs, false);
+    }
+
+    AuditEventClient(RestClient restClient, String serviceToken, int maxAttempts, long retryBackoffMs, boolean asyncDispatch) {
         this.restClient = restClient;
         this.serviceToken = serviceToken != null ? serviceToken.trim() : "";
         this.maxAttempts = Math.max(1, maxAttempts);
         this.retryBackoffMs = Math.max(0L, retryBackoffMs);
+        this.asyncDispatch = asyncDispatch;
+        this.asyncExecutor = asyncDispatch
+                ? new ThreadPoolExecutor(
+                        1,
+                        2,
+                        60L,
+                        TimeUnit.SECONDS,
+                        new ArrayBlockingQueue<>(200),
+                        r -> {
+                            Thread t = new Thread(r, "evidence-audit-async");
+                            t.setDaemon(true);
+                            return t;
+                        })
+                : null;
+    }
+
+    @PreDestroy
+    void shutdownExecutor() {
+        if (asyncExecutor != null) {
+            asyncExecutor.shutdown();
+        }
     }
 
     private static RestClient createRestClient(String auditBaseUrl) {
@@ -101,6 +134,29 @@ public class AuditEventClient {
             publishedCounter.increment();
         }
 
+        if (asyncDispatch && asyncExecutor != null) {
+            Map<String, String> mdcContext = MDC.getCopyOfContextMap();
+            try {
+                asyncExecutor.execute(() -> {
+                    if (mdcContext != null) {
+                        MDC.setContextMap(mdcContext);
+                    }
+                    try {
+                        sendWithRetry(body);
+                    } finally {
+                        MDC.clear();
+                    }
+                });
+            } catch (RejectedExecutionException ex) {
+                enqueueDeadLetter(body, ex);
+            }
+            return;
+        }
+
+        sendWithRetry(body);
+    }
+
+    private void sendWithRetry(Map<String, Object> body) {
         Exception lastError = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {

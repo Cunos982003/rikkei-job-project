@@ -11,4 +11,5 @@ public interface EvaluationCriteriaRepository extends JpaRepository<EvaluationCr
     Optional<EvaluationCriteria> findByTemplateIdAndSkillId(UUID templateId, UUID skillId);
     boolean existsByTemplateIdAndSkillId(UUID templateId, UUID skillId);
     long countBySkillId(UUID skillId);
+    long countByTemplateId(UUID templateId);
 }

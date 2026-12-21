@@ -16,6 +16,8 @@ import com.example.assessmentservice.repository.SkillScoreRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.util.Collections;
@@ -108,7 +110,7 @@ public class SkillRecomputeService {
         }
 
         if (jobMatchStaleClient != null && !evidencesBySkill.isEmpty()) {
-            jobMatchStaleClient.markStaleForUser(userId.value());
+            markStaleAfterCommit(userId.value());
         }
     }
 
@@ -118,7 +120,21 @@ public class SkillRecomputeService {
         }
         var composite = compositeScoreService.recomputeComposite(userId);
         if (jobMatchStaleClient != null && composite != null) {
-            jobMatchStaleClient.markStaleForUser(userId);
+            markStaleAfterCommit(userId);
+        }
+    }
+
+    private void markStaleAfterCommit(UUID userId) {
+        Runnable action = () -> jobMatchStaleClient.markStaleForUser(userId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
         }
     }
 

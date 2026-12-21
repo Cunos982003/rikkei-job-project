@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -121,7 +122,12 @@ public class InternalEvidenceController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Mentor chỉ được cập nhật bằng chứng có nguồn MENTOR");
         }
         UUID assignedMentorId = resolveMentorIdForEvidence(evidence);
-        if (assignedMentorId != null && !assignedMentorId.equals(request.mentorId())) {
+        if (assignedMentorId == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Không xác định được Mentor phụ trách bằng chứng này, vui lòng chuyển Quản trị viên xử lý");
+        }
+        if (!assignedMentorId.equals(request.mentorId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không phải Mentor đã chấm bằng chứng này");
         }
 
@@ -176,9 +182,22 @@ public class InternalEvidenceController {
         log.info("Nhận bằng chứng LMS nội bộ cho userId={}, courseId={}, skillCode={}, score={}",
                 request.getUserId(), request.getCourseId(), request.getSkillCode(), request.getScore());
 
-        if (request.getUserId() == null || request.getCourseId() == null || request.getScore() == null) {
+        if (request == null || request.getUserId() == null || request.getCourseId() == null || request.getScore() == null) {
             return ResponseEntity.badRequest().body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Thiếu tham số bắt buộc"));
         }
+        String cleanCourseId = request.getCourseId().trim();
+        if (cleanCourseId.isEmpty() || cleanCourseId.length() > 50) {
+            return ResponseEntity.badRequest()
+                    .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "courseId không hợp lệ (bắt buộc và tối đa 50 ký tự)"));
+        }
+        if (request.getScore() < 0 || request.getScore() > 100) {
+            return ResponseEntity.badRequest()
+                    .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Điểm phải nằm trong khoảng 0-100"));
+        }
+        String rawCourseName = request.getCourseName() != null && !request.getCourseName().isBlank()
+                ? request.getCourseName().trim()
+                : cleanCourseId;
+        String cleanCourseName = rawCourseName.length() > 200 ? rawCourseName.substring(0, 200) : rawCourseName;
 
         if (request.getSkillCode() != null && !request.getSkillCode().isBlank()) {
             String normalizedCode = canonicalizeSkillCode(request.getSkillCode());
@@ -192,23 +211,27 @@ public class InternalEvidenceController {
                                 "Không tìm thấy mã kỹ năng hợp lệ: " + normalizedCode));
             }
             Skill skill = skillOpt.get();
-            List<SkillMapping> existing = mappingRepo.findBySourceAndSourceCode("LMS", request.getCourseId());
+            List<SkillMapping> existing = mappingRepo.findBySourceAndSourceCode("LMS", cleanCourseId);
             boolean hasMapping = existing.stream().anyMatch(m -> m.getSkill().getId().equals(skill.getId()));
             if (!hasMapping) {
                 SkillMapping newMap = SkillMapping.builder()
                         .source("LMS")
-                        .sourceCode(request.getCourseId())
+                        .sourceCode(cleanCourseId)
                         .skill(skill)
                         .weight(new BigDecimal("1.00"))
                         .build();
-                mappingRepo.save(newMap);
+                try {
+                    mappingRepo.save(newMap);
+                } catch (DataIntegrityViolationException ex) {
+                    log.debug("SkillMapping LMS {} -> {} đã được tạo đồng thời, bỏ qua trùng lặp", cleanCourseId, skill.getCode());
+                }
             }
         }
 
         ExternalRecordDto record = new ExternalRecordDto(
                 "LMS",
-                request.getCourseId(),
-                request.getCourseName() != null ? request.getCourseName() : request.getCourseId(),
+                cleanCourseId,
+                cleanCourseName,
                 request.getScore(),
                 OffsetDateTime.now()
         );
@@ -218,7 +241,7 @@ public class InternalEvidenceController {
 
         Map<String, Object> data = Map.of(
                 "userId", request.getUserId().toString(),
-                "courseId", request.getCourseId()
+                "courseId", cleanCourseId
         );
         return ResponseEntity.ok(ApiResponse.success("Đã cập nhật bằng chứng LMS và tính toán lại điểm kỹ năng", data));
     }

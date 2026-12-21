@@ -83,7 +83,7 @@ export function MentorInternComplaintsPage() {
     refetch,
   } = useQuery({
     queryKey: ["mentor", "intern-complaints"],
-    queryFn: async () => (await internComplaintsApi.listMentorComplaints()).data ?? [],
+    queryFn: async () => (await internComplaintsApi.listMentorComplaints(undefined, 0, 100)).data?.items ?? [],
   });
 
   const { data: rawCandidates = [], isLoading: loadingCandidates } = useQuery({

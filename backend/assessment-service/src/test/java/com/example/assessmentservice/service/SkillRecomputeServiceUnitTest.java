@@ -115,4 +115,29 @@ class SkillRecomputeServiceUnitTest {
         assertThat(saved.getLevel()).isEqualTo(Level.NANG_CAO);
         assertThat(saved.getLevel().label()).isEqualTo("Nâng cao");
     }
+
+    @Test
+    void recomputeComposite_defersMarkStaleUntilAfterCommit() {
+        UUID userId = UUID.randomUUID();
+        CompositeScoreService compositeService = mock(CompositeScoreService.class);
+        com.example.assessmentservice.client.JobMatchStaleClient staleClient =
+                mock(com.example.assessmentservice.client.JobMatchStaleClient.class);
+        service.setCompositeScoreService(compositeService);
+        service.setJobMatchStaleClient(staleClient);
+        when(compositeService.recomputeComposite(userId))
+                .thenReturn(com.example.assessmentservice.entity.CandidateCompositeScore.builder().userId(userId).build());
+
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.recomputeComposite(userId);
+            verify(staleClient, never()).markStaleForUser(userId);
+
+            for (var sync : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+            }
+            verify(staleClient).markStaleForUser(userId);
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
 }

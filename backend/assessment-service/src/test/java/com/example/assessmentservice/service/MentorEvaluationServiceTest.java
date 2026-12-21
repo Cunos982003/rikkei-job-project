@@ -46,6 +46,8 @@ class MentorEvaluationServiceTest {
     private SkillRecomputeService skillRecomputeService;
     @Mock
     private AssessmentNotificationClient notificationClient;
+    @Mock
+    private MentorJdEvaluationService mentorJdEvaluationService;
 
     @InjectMocks
     private MentorEvaluationService service;
@@ -111,6 +113,7 @@ class MentorEvaluationServiceTest {
         template.setCriteria(List.of(criterionJava, criterionSql));
 
         ReflectionTestUtils.setField(service, "notificationClient", notificationClient);
+        service.setMentorJdEvaluationService(mentorJdEvaluationService);
     }
 
     @Test
@@ -132,6 +135,7 @@ class MentorEvaluationServiceTest {
                 .score((short) 85)
                 .build());
 
+        when(evaluationRepository.findByIdForUpdate(evalId)).thenReturn(Optional.of(evaluation));
         when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(evaluation));
         when(templateRepository.findWithCriteriaById(templateId)).thenReturn(Optional.of(template));
 
@@ -171,6 +175,7 @@ class MentorEvaluationServiceTest {
                 .comment("Viết JOIN tốt")
                 .build());
 
+        when(evaluationRepository.findByIdForUpdate(evalId)).thenReturn(Optional.of(evaluation));
         when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(evaluation));
         when(templateRepository.findWithCriteriaById(templateId)).thenReturn(Optional.of(template));
         when(evaluationRepository.save(any(Evaluation.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -207,6 +212,7 @@ class MentorEvaluationServiceTest {
                 .status(Evaluation.STATUS_SUBMITTED)
                 .build();
 
+        when(evaluationRepository.findByIdForUpdate(evalId)).thenReturn(Optional.of(evaluation));
         when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(evaluation));
 
         assertThrows(
@@ -226,7 +232,8 @@ class MentorEvaluationServiceTest {
                 .status(Evaluation.STATUS_DRAFT)
                 .build();
 
-        when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(evaluation));
+        when(evaluationRepository.findByIdForUpdate(evalId)).thenReturn(Optional.of(evaluation));
+        lenient().when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(evaluation));
 
         assertThrows(
                 ResourceNotFoundException.class,
@@ -325,12 +332,14 @@ class MentorEvaluationServiceTest {
                 true
         );
 
-        EvaluationDetailResponse created = service.createEvaluation(mentor1Id, req);
+        EvaluationDetailResponse created = service.createEvaluation(mentor1Id, "mentor1@test.com", "MENTOR", req);
 
         assertEquals(Evaluation.STATUS_DRAFT, created.status());
         assertEquals("Đánh giá giữa kỳ", created.periodLabel());
         assertEquals(85.0, created.averageScore());
         assertEquals("Kiến thức chuyên môn", created.scores().get(0).category());
+        verify(mentorJdEvaluationService).enforceMentorCanEvaluateTemplate(
+                mentor1Id, "mentor1@test.com", "MENTOR", candidateId, "INTERNSHIP", null);
         verify(evaluationRepository, never())
                 .findFirstByMentorIdAndUserIdAndContextAndBatchIdOrderByUpdatedAtDesc(any(), any(), any(), any());
     }
@@ -363,6 +372,7 @@ class MentorEvaluationServiceTest {
                 )))
                 .build();
 
+        when(evaluationRepository.findByIdForUpdate(evalId)).thenReturn(Optional.of(draft));
         when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(draft));
         when(templateRepository.findWithCriteriaById(nextTemplateId)).thenReturn(Optional.of(nextTemplate));
         when(evaluationRepository.saveAndFlush(any(Evaluation.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -401,6 +411,7 @@ class MentorEvaluationServiceTest {
                 )))
                 .build();
 
+        when(evaluationRepository.findByIdForUpdate(evalId)).thenReturn(Optional.of(draft));
         when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(draft));
         when(templateRepository.findWithCriteriaById(templateId)).thenReturn(Optional.of(template));
         when(evaluationRepository.save(any(Evaluation.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -420,5 +431,117 @@ class MentorEvaluationServiceTest {
                 eq(90.0),
                 eq("INTERNSHIP")
         );
+    }
+
+    @Test
+    void createEvaluationTemplate_failsClosedWhenUnassignedOrGuardMissing() {
+        CreateEvaluationRequest req = new CreateEvaluationRequest(
+                templateId, candidateId, "INTERNSHIP", "IOC-2026-B1", null, "Nhận xét", List.of(), "Đợt 1", false
+        );
+
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Không được phân công"))
+                .when(mentorJdEvaluationService)
+                .enforceMentorCanEvaluateTemplate(mentor2Id, "mentor2@test.com", "MENTOR", candidateId, "INTERNSHIP", null);
+
+        ResponseStatusException forbidden = assertThrows(ResponseStatusException.class, () ->
+                service.createEvaluation(mentor2Id, "mentor2@test.com", "MENTOR", req));
+        assertEquals(HttpStatus.FORBIDDEN, forbidden.getStatusCode());
+        verify(evaluationRepository, never()).save(any());
+
+        service.setMentorJdEvaluationService(null);
+        ResponseStatusException unavailable = assertThrows(ResponseStatusException.class, () ->
+                service.createEvaluation(mentor2Id, "mentor2@test.com", "MENTOR", req));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, unavailable.getStatusCode());
+    }
+
+    @Test
+    void submitEvaluation_rechecksMentorAssignmentWhenRoleIsMentor() {
+        UUID evalId = UUID.randomUUID();
+        Evaluation draft = Evaluation.builder()
+                .id(evalId)
+                .template(template)
+                .userId(candidateId)
+                .mentorId(mentor1Id)
+                .context("INTERNSHIP")
+                .status(Evaluation.STATUS_DRAFT)
+                .scores(new ArrayList<>())
+                .build();
+
+        when(evaluationRepository.findByIdForUpdate(evalId)).thenReturn(Optional.of(draft));
+        when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(draft));
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Đã thu hồi phân công"))
+                .when(mentorJdEvaluationService)
+                .enforceMentorCanEvaluateTemplate(mentor1Id, "mentor1@test.com", "MENTOR", candidateId, "INTERNSHIP", null);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
+                service.submitEvaluation(mentor1Id, "mentor1@test.com", "MENTOR", evalId));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        verify(skillEvidenceRepository, never()).save(any());
+    }
+
+    @Test
+    void getProfileEvaluations_blocksUnassignedMentorAndHidesOtherMentorsInterviewEval() {
+        when(mentorJdEvaluationService.canMentorReadCandidateEvaluations(mentor2Id, "m2@test.com", candidateId))
+                .thenReturn(false);
+        assertThrows(AccessDeniedException.class, () ->
+                service.getProfileEvaluations(candidateId, mentor2Id, "MENTOR", "m2@test.com"));
+
+        Evaluation ownInterview = Evaluation.builder()
+                .id(UUID.randomUUID())
+                .template(template)
+                .userId(candidateId)
+                .mentorId(mentor1Id)
+                .context(Evaluation.CONTEXT_INTERVIEW)
+                .status(Evaluation.STATUS_SUBMITTED)
+                .scores(List.of())
+                .build();
+        Evaluation otherInterview = Evaluation.builder()
+                .id(UUID.randomUUID())
+                .template(template)
+                .userId(candidateId)
+                .mentorId(mentor2Id)
+                .context(Evaluation.CONTEXT_INTERVIEW)
+                .status(Evaluation.STATUS_SUBMITTED)
+                .scores(List.of())
+                .build();
+        Evaluation otherInternship = Evaluation.builder()
+                .id(UUID.randomUUID())
+                .template(template)
+                .userId(candidateId)
+                .mentorId(mentor2Id)
+                .context(Evaluation.CONTEXT_INTERNSHIP)
+                .status(Evaluation.STATUS_SUBMITTED)
+                .scores(List.of())
+                .build();
+
+        when(mentorJdEvaluationService.canMentorReadCandidateEvaluations(mentor1Id, "m1@test.com", candidateId))
+                .thenReturn(true);
+        when(evaluationRepository.findDetailedByUserIdAndStatus(candidateId, Evaluation.STATUS_SUBMITTED))
+                .thenReturn(List.of(ownInterview, otherInterview, otherInternship));
+
+        List<EvaluationDetailResponse> visible = service.getProfileEvaluations(candidateId, mentor1Id, "MENTOR", "m1@test.com");
+        assertEquals(2, visible.size());
+        assertTrue(visible.stream().noneMatch(e -> e.id().equals(otherInterview.getId())));
+    }
+
+    @Test
+    void submitEvaluation_acquiresPessimisticLockAndRejectsAlreadySubmitted() {
+        UUID evalId = UUID.randomUUID();
+        Evaluation submitted = Evaluation.builder()
+                .id(evalId)
+                .template(template)
+                .userId(candidateId)
+                .mentorId(mentor1Id)
+                .context("INTERNSHIP")
+                .status(Evaluation.STATUS_SUBMITTED)
+                .scores(new ArrayList<>())
+                .build();
+
+        when(evaluationRepository.findByIdForUpdate(evalId)).thenReturn(Optional.of(submitted));
+        when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(submitted));
+
+        assertThrows(ConflictException.class, () -> service.submitEvaluation(mentor1Id, evalId));
+        verify(evaluationRepository).findByIdForUpdate(evalId);
+        verify(skillEvidenceRepository, never()).save(any());
     }
 }

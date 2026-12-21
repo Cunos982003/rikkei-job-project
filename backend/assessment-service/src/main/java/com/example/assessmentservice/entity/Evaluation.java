@@ -29,6 +29,11 @@ public class Evaluation {
     @Column(columnDefinition = "uuid")
     private UUID id;
 
+    @Version
+    @Builder.Default
+    @Column(name = "version", nullable = false)
+    private Long version = 0L;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "template_id", nullable = true)
     private EvaluationTemplate template;
@@ -90,10 +95,14 @@ public class Evaluation {
     @PrePersist
     protected void onCreate() {
         OffsetDateTime now = OffsetDateTime.now();
-        if (this.createdAt == null) this.createdAt = now;
-        if (this.updatedAt == null) this.updatedAt = now;
-        if (this.status == null) this.status = STATUS_DRAFT;
-        if (this.evaluationMode == null || this.evaluationMode.isBlank()) this.evaluationMode = MODE_TEMPLATE;
+        if (this.createdAt == null)
+            this.createdAt = now;
+        if (this.updatedAt == null)
+            this.updatedAt = now;
+        if (this.status == null)
+            this.status = STATUS_DRAFT;
+        if (this.evaluationMode == null || this.evaluationMode.isBlank())
+            this.evaluationMode = MODE_TEMPLATE;
     }
 
     @PreUpdate

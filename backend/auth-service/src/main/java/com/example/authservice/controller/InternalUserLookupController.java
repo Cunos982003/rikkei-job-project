@@ -177,6 +177,24 @@ public class InternalUserLookupController {
                 recentLocked)));
     }
 
+    @Operation(summary = "Tìm kiếm danh sách userId theo tên hoặc email (nội bộ)")
+    @GetMapping("/users/search-ids")
+    public ResponseEntity<ApiResponse<List<UUID>>> searchUserIds(
+            @RequestParam(required = false, defaultValue = "") String keyword) {
+        String q = keyword == null ? "" : keyword.trim();
+        if (q.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.ok("OK", List.of()));
+        }
+        List<UUID> ids = userRepository.searchUsers(null, null, q, PageRequest.of(0, 500))
+                .getContent()
+                .stream()
+                .map(User::getId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        return ResponseEntity.ok(ApiResponse.ok("OK", ids));
+    }
+
     @Operation(summary = "Lấy người dùng theo ID")
     @GetMapping("/users/{userId:[0-9a-fA-F-]{36}}")
     public ResponseEntity<ApiResponse<InternalUserSummary>> getUserById(@PathVariable UUID userId) {

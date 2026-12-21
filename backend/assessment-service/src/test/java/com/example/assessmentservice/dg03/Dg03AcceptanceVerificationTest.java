@@ -106,8 +106,8 @@ class Dg03AcceptanceVerificationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(wac)
                 .apply(springSecurity())
                 .build();
-        when(profileServiceClient.getInternshipSummary(any()))
-                .thenReturn(new InternshipSummary(List.of(), false));
+        when(profileServiceClient.tryGetInternshipSummary(any()))
+                .thenReturn(java.util.Optional.of(new InternshipSummary(List.of(), false)));
 
         scoreWeightRepo.deleteAll();
         scoreWeightRepo.flush();
@@ -188,6 +188,8 @@ class Dg03AcceptanceVerificationTest {
                 ),
                 adminId
         );
+        // ASSESS-02 defers bulk recompute to afterCommit async worker; trigger explicitly inside uncommitted @Transactional test
+        skillRecomputeService.recomputeComposite(candidateId);
 
         mockMvc.perform(get("/api/v1/profiles/{userId}/competency", candidateId)
                         .header("X-Internal-Service-Token", INTERNAL_TOKEN)

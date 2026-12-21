@@ -165,16 +165,26 @@ public class InternalAssessmentController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
         }
-        Map<UUID, Skill> skillMap = skillRepo.findAll().stream()
-                .collect(Collectors.toMap(Skill::getId, Function.identity(), (a, b) -> a));
         List<SkillScore> scores = scoreRepo.findByUserId(userId);
+        if (scores == null || scores.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.success("Lấy kỹ năng ứng viên thành công", List.of()));
+        }
+        Set<UUID> skillIds = scores.stream()
+                .map(SkillScore::getSkillId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, Skill> skillMap = skillRepo.findAllById(skillIds).stream()
+                .collect(Collectors.toMap(Skill::getId, Function.identity(), (a, b) -> a));
+        Map<UUID, List<SkillEvidence>> evidencesBySkill = evidenceRepo.findByUserId(userId).stream()
+                .filter(e -> e.getSkill() != null && e.getSkill().getId() != null)
+                .collect(Collectors.groupingBy(e -> e.getSkill().getId()));
         List<SkillProfileResponse> result = scores.stream()
                 .map(score -> {
                     Skill skill = skillMap.get(score.getSkillId());
                     if (skill == null) {
                         return null;
                     }
-                    List<SkillEvidence> evidences = evidenceRepo.findByUserIdAndSkillId(userId, skill.getId());
+                    List<SkillEvidence> evidences = evidencesBySkill.getOrDefault(skill.getId(), List.of());
                     return mapper.toDto(skill, score, evidences);
                 })
                 .filter(Objects::nonNull)

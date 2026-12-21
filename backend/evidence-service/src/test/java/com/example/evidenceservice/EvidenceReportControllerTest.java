@@ -112,6 +112,9 @@ class EvidenceReportControllerTest {
         UUID candidateId = UUID.randomUUID();
         UUID evidenceId = UUID.randomUUID();
         UUID adminId = UUID.randomUUID();
+        when(assessmentServiceClient.getEvidenceInfo(evidenceId)).thenReturn(Optional.of(
+                new AssessmentServiceClient.EvidenceOwnershipInfo(evidenceId, candidateId, "EXAM", null)
+        ));
 
         MvcResult createResult = mockMvc.perform(post("/reports")
                         .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
@@ -200,9 +203,15 @@ class EvidenceReportControllerTest {
         UUID candidateId = UUID.randomUUID();
         UUID evidenceId = UUID.randomUUID();
         UUID adminId = UUID.randomUUID();
+        when(assessmentServiceClient.getEvidenceInfo(evidenceId)).thenReturn(Optional.of(
+                new AssessmentServiceClient.EvidenceOwnershipInfo(evidenceId, candidateId, "EXAM", null)
+        ));
         UUID mentorId = UUID.randomUUID();
 
         when(authServiceClient.listAdminIds()).thenReturn(List.of(adminId));
+        when(assessmentServiceClient.getEvidenceInfo(evidenceId)).thenReturn(Optional.of(
+                new AssessmentServiceClient.EvidenceOwnershipInfo(evidenceId, candidateId, "MENTOR", mentorId)
+        ));
         when(authServiceClient.findById(mentorId)).thenReturn(Optional.of(
                 new AuthServiceClient.UserSummary(mentorId, "mentor@rikkei.edu.vn", "Mentor A", "MENTOR")
         ));
@@ -261,9 +270,15 @@ class EvidenceReportControllerTest {
         UUID candidateId = UUID.randomUUID();
         UUID evidenceId = UUID.randomUUID();
         UUID adminId = UUID.randomUUID();
+        when(assessmentServiceClient.getEvidenceInfo(evidenceId)).thenReturn(Optional.of(
+                new AssessmentServiceClient.EvidenceOwnershipInfo(evidenceId, candidateId, "EXAM", null)
+        ));
         UUID originalMentorId = UUID.randomUUID();
 
         when(authServiceClient.listAdminIds()).thenReturn(List.of(adminId));
+        when(assessmentServiceClient.getEvidenceInfo(evidenceId)).thenReturn(Optional.of(
+                new AssessmentServiceClient.EvidenceOwnershipInfo(evidenceId, candidateId, "MENTOR", originalMentorId)
+        ));
         when(assessmentServiceClient.getEvidenceMentor(evidenceId, adminId)).thenReturn(Optional.of(
                 new AssessmentServiceClient.EvidenceMentorInfo(evidenceId, "MENTOR", originalMentorId)
         ));
@@ -322,6 +337,9 @@ class EvidenceReportControllerTest {
     void internalErasure_requiresInternalToken_andDeletesUserEvidenceReports() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID evidenceId = UUID.randomUUID();
+        when(assessmentServiceClient.getEvidenceInfo(evidenceId)).thenReturn(Optional.of(
+                new AssessmentServiceClient.EvidenceOwnershipInfo(evidenceId, userId, "EXAM", null)
+        ));
 
         mockMvc.perform(post("/reports")
                         .header("Authorization", bearerToken(userId, "CANDIDATE"))
@@ -350,5 +368,113 @@ class EvidenceReportControllerTest {
                         .header("Authorization", bearerToken(userId, "CANDIDATE")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(0));
+    }
+
+    @Test
+    void createEvidenceReport_failsClosedWhenEvidenceMissingOrAssessmentUnavailable() throws Exception {
+        UUID candidateId = UUID.randomUUID();
+        UUID missingEvidenceId = UUID.randomUUID();
+        UUID unavailableEvidenceId = UUID.randomUUID();
+
+        when(assessmentServiceClient.getEvidenceInfo(missingEvidenceId)).thenReturn(Optional.empty());
+        mockMvc.perform(post("/reports")
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "evidenceId", missingEvidenceId.toString(),
+                                "reason", "Báo sai bằng chứng không tồn tại"
+                        ))))
+                .andExpect(status().isNotFound());
+
+        when(assessmentServiceClient.getEvidenceInfo(unavailableEvidenceId))
+                .thenThrow(new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                        "Không thể xác thực bằng chứng từ assessment-service"
+                ));
+        mockMvc.perform(post("/reports")
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "evidenceId", unavailableEvidenceId.toString(),
+                                "reason", "Báo sai khi assessment-service lỗi"
+                        ))))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void cancelComplaint_rejectsReasonExceeding1000Characters() throws Exception {
+        UUID staffId = UUID.randomUUID();
+        UUID complaintId = UUID.randomUUID();
+        String tooLongReason = "a".repeat(1001);
+
+        mockMvc.perform(post("/api/v1/intern-complaints/{id}/cancel", complaintId)
+                        .header("Authorization", bearerToken(staffId, "STAFF"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", tooLongReason))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void duplicateOpenReports_areRejectedAndVersionIncrementsOnResolve() throws Exception {
+        UUID candidateId = UUID.randomUUID();
+        UUID evidenceId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        when(assessmentServiceClient.getEvidenceInfo(evidenceId)).thenReturn(Optional.of(
+                new AssessmentServiceClient.EvidenceOwnershipInfo(evidenceId, candidateId, "EXAM", null)
+        ));
+
+        MvcResult createdEv = mockMvc.perform(post("/reports")
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "evidenceId", evidenceId.toString(),
+                                "reason", "Báo sai lần đầu"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.version").value(0))
+                .andReturn();
+        String evReportId = objectMapper.readTree(createdEv.getResponse().getContentAsString())
+                .path("data").path("id").asText();
+
+        mockMvc.perform(post("/reports")
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "evidenceId", evidenceId.toString(),
+                                "reason", "Báo sai trùng lặp"
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/reports/{id}/resolve", evReportId)
+                        .header("Authorization", bearerToken(adminId, "ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "Đã kiểm tra"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value(1));
+
+        // Duplicate open violation report from same reporter on same target is rejected
+        mockMvc.perform(post("/violations")
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "targetType", "JOB_POSTING",
+                                "targetId", jobId.toString(),
+                                "category", "SPAM",
+                                "reason", "Tin rác lần 1"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.version").value(0));
+
+        mockMvc.perform(post("/violations")
+                        .header("Authorization", bearerToken(candidateId, "CANDIDATE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "targetType", "JOB_POSTING",
+                                "targetId", jobId.toString(),
+                                "category", "SPAM",
+                                "reason", "Tin rác lần 2"
+                        ))))
+                .andExpect(status().isBadRequest());
     }
 }

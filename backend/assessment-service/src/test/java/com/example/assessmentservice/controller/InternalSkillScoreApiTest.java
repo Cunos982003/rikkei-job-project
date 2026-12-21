@@ -18,7 +18,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.hasSize;
@@ -91,7 +91,7 @@ class InternalSkillScoreApiTest {
                 .build();
 
         when(scoreRepo.findByUserId(userId)).thenReturn(List.of(score));
-        when(skillRepo.findById(skillId)).thenReturn(Optional.of(skill));
+        when(skillRepo.findAllById(Set.of(skillId))).thenReturn(List.of(skill));
 
         mockMvc.perform(get("/api/v1/profiles/internal/{userId}/skill-scores", userId)
                         .header("X-Internal-Service-Token", TEST_INTERNAL_TOKEN)

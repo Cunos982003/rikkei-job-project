@@ -9,6 +9,7 @@ import com.example.assessmentservice.repository.EvaluationCriteriaRepository;
 import com.example.assessmentservice.repository.EvaluationRepository;
 import com.example.assessmentservice.repository.EvaluationScoreRepository;
 import com.example.assessmentservice.repository.EvaluationTemplateRepository;
+import com.example.assessmentservice.repository.SelfAssessmentRepository;
 import com.example.assessmentservice.repository.SkillRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +45,9 @@ public class AdminEvaluationTemplateService {
 
     @Autowired(required = false)
     private EvaluationScoreRepository scoreRepository;
+
+    @Autowired(required = false)
+    private SelfAssessmentRepository selfAssessmentRepository;
 
     @Autowired(required = false)
     private AssessmentNotificationClient notificationClient;
@@ -114,7 +118,8 @@ public class AdminEvaluationTemplateService {
         String cleanDesc = normalizeOptional(description, 2000);
         String cleanBatchId = "INTERVIEW".equals(cleanContext) ? null : normalizeOptional(batchId, 100);
         String cleanBatchName = cleanBatchId == null ? null : normalizeOptional(batchName, 200);
-        boolean isActive = active == null || active;
+        // A newly created template has 0 criteria, so it must start inactive until criteria are added
+        boolean isActive = false;
 
         OffsetDateTime now = OffsetDateTime.now();
         EvaluationTemplate template = EvaluationTemplate.builder()
@@ -387,6 +392,11 @@ public class AdminEvaluationTemplateService {
                     HttpStatus.CONFLICT,
                     "Mẫu phiếu này đã được sử dụng trong phiếu đánh giá nên không thể xóa. Vui lòng tắt trạng thái hoạt động thay thế.");
         }
+        if (selfAssessmentRepository != null && selfAssessmentRepository.existsByTemplateId(id)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Mẫu phiếu này đã được sử dụng trong phiếu tự đánh giá nên không thể xóa. Vui lòng tắt trạng thái hoạt động thay thế.");
+        }
 
         changeLogService.logChange("TEMPLATE", id, "delete",
                 String.format("name=%s", template.getName()), null, actorId);
@@ -517,6 +527,14 @@ public class AdminEvaluationTemplateService {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Tiêu chí này đã được chấm điểm trong phiếu đánh giá nên không thể xóa");
+        }
+
+        EvaluationTemplate template = criteria.getTemplate();
+        if (template != null && Boolean.TRUE.equals(template.getActive())
+                && criteriaRepository.countByTemplateId(templateId) <= 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Không thể xóa tiêu chí cuối cùng của mẫu đánh giá đang hoạt động. Vui lòng tạm tắt mẫu trước khi xóa.");
         }
 
         changeLogService.logChange("TEMPLATE", templateId, "delete_criteria",

@@ -41,13 +41,13 @@ public class ProfileServiceClient {
             String fullName,
             String email,
             String classCode,
-            String visibility
-    ) {}
+            String visibility) {
+    }
 
     public record InternshipSummary(
             List<Double> normalizedFinalScores,
-            boolean hasAnyInternshipTask
-    ) {}
+            boolean hasAnyInternshipTask) {
+    }
 
     public record MentorInternshipRow(
             UUID internshipId,
@@ -62,16 +62,34 @@ public class ProfileServiceClient {
             LocalDate endDate,
             BigDecimal finalScore,
             long taskCount,
-            BigDecimal avgTaskScore
-    ) {}
+            BigDecimal avgTaskScore,
+            Long acceptedTaskCount) {
+        public MentorInternshipRow(
+                UUID internshipId,
+                UUID userId,
+                String fullName,
+                String email,
+                String batchId,
+                String batchName,
+                String groupName,
+                String topicName,
+                LocalDate startDate,
+                LocalDate endDate,
+                BigDecimal finalScore,
+                long taskCount,
+                BigDecimal avgTaskScore) {
+            this(internshipId, userId, fullName, email, batchId, batchName, groupName, topicName,
+                    startDate, endDate, finalScore, taskCount, avgTaskScore, null);
+        }
+    }
 
     public record InternshipTaskRow(
             UUID taskId,
             String title,
             BigDecimal acceptedScore,
             OffsetDateTime acceptedAt,
-            String batchName
-    ) {}
+            String batchName) {
+    }
 
     public record CandidateInternshipDetailRow(
             UUID internshipId,
@@ -89,8 +107,8 @@ public class ProfileServiceClient {
             LocalDate endDate,
             BigDecimal finalScore,
             long taskCount,
-            BigDecimal avgTaskScore
-    ) {}
+            BigDecimal avgTaskScore) {
+    }
 
     public record MentorAssignedCandidateRow(
             UUID userId,
@@ -100,8 +118,8 @@ public class ProfileServiceClient {
             List<String> batchIds,
             List<UUID> jobIds,
             int internshipCount,
-            long acceptedTaskCount
-    ) {}
+            long acceptedTaskCount) {
+    }
 
     public boolean canViewProfile(UUID requesterId, UUID targetUserId, String requesterRole) {
         if (requesterId == null || targetUserId == null) {
@@ -118,8 +136,9 @@ public class ProfileServiceClient {
         }
         try {
             ApiResponse<Boolean> res = withInternalToken(
-                    restClient.get().uri("/api/v1/profiles/internal/visibility/{userId}", targetUserId)
-            ).retrieve().body(new ParameterizedTypeReference<>() {});
+                    restClient.get().uri("/api/v1/profiles/internal/visibility/{userId}", targetUserId)).retrieve()
+                    .body(new ParameterizedTypeReference<>() {
+                    });
             return res != null && Boolean.TRUE.equals(res.data());
         } catch (Exception ex) {
             log.debug("Failed to check profile visibility for user {}: {}", targetUserId, ex.getMessage());
@@ -133,8 +152,9 @@ public class ProfileServiceClient {
         }
         try {
             ApiResponse<CandidateSummary> res = withInternalToken(
-                    restClient.get().uri("/api/v1/profiles/internal/candidates/{userId}", userId)
-            ).retrieve().body(new ParameterizedTypeReference<>() {});
+                    restClient.get().uri("/api/v1/profiles/internal/candidates/{userId}", userId)).retrieve()
+                    .body(new ParameterizedTypeReference<>() {
+                    });
             return Optional.ofNullable(res != null ? res.data() : null);
         } catch (Exception ex) {
             log.debug("Failed to fetch candidate summary for {}: {}", userId, ex.getMessage());
@@ -151,8 +171,9 @@ public class ProfileServiceClient {
                     restClient.post()
                             .uri("/api/v1/profiles/internal/candidates/batch")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .body(userIds)
-            ).retrieve().body(new ParameterizedTypeReference<>() {});
+                            .body(userIds))
+                    .retrieve().body(new ParameterizedTypeReference<>() {
+                    });
             if (res == null || res.data() == null) {
                 return Map.of();
             }
@@ -175,8 +196,9 @@ public class ProfileServiceClient {
                     restClient.get().uri(uriBuilder -> uriBuilder
                             .path("/api/v1/profiles/internal/candidates/search")
                             .queryParam("keyword", keyword == null ? "" : keyword.trim())
-                            .build())
-            ).retrieve().body(new ParameterizedTypeReference<>() {});
+                            .build()))
+                    .retrieve().body(new ParameterizedTypeReference<>() {
+                    });
             return res != null && res.data() != null ? res.data() : List.of();
         } catch (Exception ex) {
             log.debug("Failed to search candidates from profile-service: {}", ex.getMessage());
@@ -185,19 +207,26 @@ public class ProfileServiceClient {
     }
 
     public InternshipSummary getInternshipSummary(UUID userId) {
+        return tryGetInternshipSummary(userId).orElse(new InternshipSummary(List.of(), false));
+    }
+
+    public Optional<InternshipSummary> tryGetInternshipSummary(UUID userId) {
         if (userId == null) {
-            return new InternshipSummary(List.of(), false);
+            return Optional.empty();
         }
         try {
             ApiResponse<InternshipSummary> res = withInternalToken(
-                    restClient.get().uri("/api/v1/profiles/internal/internships/user/{userId}/summary", userId)
-            ).retrieve().body(new ParameterizedTypeReference<>() {});
-            return res != null && res.data() != null
-                    ? res.data()
-                    : new InternshipSummary(List.of(), false);
+                    restClient.get().uri("/api/v1/profiles/internal/internships/user/{userId}/summary", userId))
+                    .retrieve().body(new ParameterizedTypeReference<>() {
+                    });
+            if (res == null || res.data() == null) {
+                log.warn("profile-service returned empty internship summary payload for user {}", userId);
+                return Optional.empty();
+            }
+            return Optional.of(res.data());
         } catch (Exception ex) {
-            log.debug("Failed to fetch internship summary for {}: {}", userId, ex.getMessage());
-            return new InternshipSummary(List.of(), false);
+            log.warn("Failed to fetch internship summary for user {}: {}", userId, ex.getMessage());
+            return Optional.empty();
         }
     }
 
@@ -210,8 +239,9 @@ public class ProfileServiceClient {
                     restClient.get().uri(uriBuilder -> uriBuilder
                             .path("/api/v1/profiles/internal/internships/mentor")
                             .queryParam("email", mentorEmail.trim())
-                            .build())
-            ).retrieve().body(new ParameterizedTypeReference<>() {});
+                            .build()))
+                    .retrieve().body(new ParameterizedTypeReference<>() {
+                    });
             return res != null && res.data() != null ? res.data() : List.of();
         } catch (Exception ex) {
             log.warn("Failed to fetch mentor internships for {}: {}", mentorEmail, ex.getMessage());
@@ -223,7 +253,8 @@ public class ProfileServiceClient {
         return getCandidateInternshipTasks(candidateUserId, mentorEmail, null);
     }
 
-    public List<InternshipTaskRow> getCandidateInternshipTasks(UUID candidateUserId, String mentorEmail, String batchId) {
+    public List<InternshipTaskRow> getCandidateInternshipTasks(UUID candidateUserId, String mentorEmail,
+            String batchId) {
         if (candidateUserId == null) {
             return List.of();
         }
@@ -238,8 +269,8 @@ public class ProfileServiceClient {
                             builder.queryParam("batchId", batchId.trim());
                         }
                         return builder.build(candidateUserId);
-                    })
-            ).retrieve().body(new ParameterizedTypeReference<>() {});
+                    })).retrieve().body(new ParameterizedTypeReference<>() {
+                    });
             return res != null && res.data() != null ? res.data() : List.of();
         } catch (Exception ex) {
             log.debug("Failed to fetch internship tasks for {}: {}", candidateUserId, ex.getMessage());
@@ -248,11 +279,13 @@ public class ProfileServiceClient {
     }
 
     public List<CandidateInternshipDetailRow> getCandidateInternships(UUID candidateUserId) {
-        if (candidateUserId == null) return List.of();
+        if (candidateUserId == null)
+            return List.of();
         try {
             ApiResponse<List<CandidateInternshipDetailRow>> res = withInternalToken(
-                    restClient.get().uri("/api/v1/profiles/internal/internships/user/{userId}", candidateUserId)
-            ).retrieve().body(new ParameterizedTypeReference<>() {});
+                    restClient.get().uri("/api/v1/profiles/internal/internships/user/{userId}", candidateUserId))
+                    .retrieve().body(new ParameterizedTypeReference<>() {
+                    });
             return res != null && res.data() != null ? res.data() : List.of();
         } catch (Exception ex) {
             log.debug("Failed to fetch candidate internships for {}: {}", candidateUserId, ex.getMessage());
@@ -261,16 +294,19 @@ public class ProfileServiceClient {
     }
 
     public List<MentorAssignedCandidateRow> getMentorAssignedCandidates(UUID mentorId, String mentorEmail) {
-        if (mentorId == null && !StringUtils.hasText(mentorEmail)) return List.of();
+        if (mentorId == null && !StringUtils.hasText(mentorEmail))
+            return List.of();
         try {
             ApiResponse<List<MentorAssignedCandidateRow>> res = withInternalToken(
                     restClient.get().uri(uriBuilder -> {
                         var b = uriBuilder.path("/api/v1/profiles/internal/mentor/assigned-candidates");
-                        if (mentorId != null) b.queryParam("mentorId", mentorId.toString());
-                        if (StringUtils.hasText(mentorEmail)) b.queryParam("mentorEmail", mentorEmail.trim());
+                        if (mentorId != null)
+                            b.queryParam("mentorId", mentorId.toString());
+                        if (StringUtils.hasText(mentorEmail))
+                            b.queryParam("mentorEmail", mentorEmail.trim());
                         return b.build();
-                    })
-            ).retrieve().body(new ParameterizedTypeReference<>() {});
+                    })).retrieve().body(new ParameterizedTypeReference<>() {
+                    });
             return res != null && res.data() != null ? res.data() : List.of();
         } catch (Exception ex) {
             log.warn("Failed to fetch mentor assigned candidates from profile-service: {}", ex.getMessage());

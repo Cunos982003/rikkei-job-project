@@ -24,7 +24,12 @@ import com.example.assessmentservice.repository.SkillRepository;
 import com.example.assessmentservice.repository.SkillScoreRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -61,6 +66,11 @@ public class SelfAssessmentService {
     private final LearningTargetClient learningTargetClient;
     private final AssessmentMetrics assessmentMetrics;
     private final Clock clock;
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
+
+    private volatile Boolean isPostgresDb;
 
     @Autowired
     public SelfAssessmentService(
@@ -135,9 +145,10 @@ public class SelfAssessmentService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Khung tự đánh giá chưa có tiêu chí kỹ năng nào");
         }
 
+        acquireUserCooldownLock(userId);
         OffsetDateTime now = OffsetDateTime.now(clock);
         OffsetDateTime cooldownCutoff = now.minusDays(COOLDOWN_DAYS);
-        selfAssessmentRepository.findTopByUserIdOrderBySubmittedAtDesc(userId).ifPresent(latest -> {
+        selfAssessmentRepository.findLatestForUpdate(userId).ifPresent(latest -> {
             if (latest.getSubmittedAt() != null && latest.getSubmittedAt().isAfter(cooldownCutoff)) {
                 OffsetDateTime nextAllowedAt = latest.getSubmittedAt().plusDays(COOLDOWN_DAYS);
                 String formattedNext = nextAllowedAt.atZoneSameInstant(DISPLAY_ZONE).format(MESSAGE_TIME_FORMATTER);
@@ -441,6 +452,41 @@ public class SelfAssessmentService {
             }
         }
         return false;
+    }
+
+    private void acquireUserCooldownLock(UUID userId) {
+        if (jdbcTemplate == null || userId == null || !isPostgres()) {
+            return;
+        }
+        String lockKey = "self_assessment:" + userId;
+        jdbcTemplate.execute((Connection conn) -> {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+                ps.setString(1, lockKey);
+                ps.execute();
+            }
+            return null;
+        });
+    }
+
+    private boolean isPostgres() {
+        Boolean cached = isPostgresDb;
+        if (cached != null) {
+            return cached;
+        }
+        boolean pg = false;
+        if (jdbcTemplate != null) {
+            DataSource ds = jdbcTemplate.getDataSource();
+            if (ds != null) {
+                try (Connection conn = ds.getConnection()) {
+                    String product = conn.getMetaData().getDatabaseProductName();
+                    pg = product != null && product.toLowerCase(Locale.ROOT).contains("postgresql");
+                } catch (Exception ignored) {
+                    pg = false;
+                }
+            }
+        }
+        isPostgresDb = pg;
+        return pg;
     }
 
     private record ComparisonAccumulator(

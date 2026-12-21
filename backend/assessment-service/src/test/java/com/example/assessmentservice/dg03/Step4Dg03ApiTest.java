@@ -99,8 +99,8 @@ class Step4Dg03ApiTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(wac)
                 .apply(springSecurity())
                 .build();
-        when(profileServiceClient.getInternshipSummary(any()))
-                .thenReturn(new InternshipSummary(List.of(), false));
+        when(profileServiceClient.tryGetInternshipSummary(any()))
+                .thenReturn(java.util.Optional.of(new InternshipSummary(List.of(), false)));
 
         scoreWeightRepo.deleteAll();
         scoreWeightRepo.flush();

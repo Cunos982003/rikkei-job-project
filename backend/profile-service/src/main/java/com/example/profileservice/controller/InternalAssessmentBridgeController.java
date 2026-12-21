@@ -87,8 +87,28 @@ public class InternalAssessmentBridgeController {
             LocalDate endDate,
             BigDecimal finalScore,
             long taskCount,
-            BigDecimal avgTaskScore
-    ) {}
+            BigDecimal avgTaskScore,
+            long acceptedTaskCount
+    ) {
+        public MentorInternshipRow(
+                UUID internshipId,
+                UUID userId,
+                String fullName,
+                String email,
+                String batchId,
+                String batchName,
+                String groupName,
+                String topicName,
+                LocalDate startDate,
+                LocalDate endDate,
+                BigDecimal finalScore,
+                long taskCount,
+                BigDecimal avgTaskScore
+        ) {
+            this(internshipId, userId, fullName, email, batchId, batchName, groupName, topicName,
+                    startDate, endDate, finalScore, taskCount, avgTaskScore, 0L);
+        }
+    }
 
     public record InternshipTaskRow(
             UUID taskId,
@@ -279,6 +299,7 @@ public class InternalAssessmentBridgeController {
                        i.end_date,
                        i.final_score,
                        COUNT(t.id) AS task_count,
+                       COUNT(CASE WHEN t.accepted_score IS NOT NULL THEN 1 END) AS accepted_task_count,
                        AVG(t.accepted_score) AS avg_task_score
                 FROM internships i
                 LEFT JOIN candidate_profiles cp ON cp.user_id = i.user_id
@@ -306,7 +327,8 @@ public class InternalAssessmentBridgeController {
                             end != null ? end.toLocalDate() : null,
                             rs.getBigDecimal("final_score"),
                             rs.getLong("task_count"),
-                            rs.getBigDecimal("avg_task_score")
+                            rs.getBigDecimal("avg_task_score"),
+                            rs.getLong("accepted_task_count")
                     );
                 },
                 email.trim()
