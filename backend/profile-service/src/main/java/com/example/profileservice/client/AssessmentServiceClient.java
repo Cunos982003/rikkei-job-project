@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,18 @@ public class AssessmentServiceClient {
             int overallScore,
             String level,
             List<SkillScoreSummaryItem> skills
+    ) {}
+
+    public record BadgeSummaryItem(
+            UUID id,
+            String code,
+            String name,
+            String icon,
+            String ruleDescription,
+            boolean granted,
+            String grantedType,
+            OffsetDateTime grantedAt,
+            String grantReason
     ) {}
 
     public String getLatestMentorComment(UUID userId, String batchId) {
@@ -151,6 +164,21 @@ public class AssessmentServiceClient {
             return res != null && res.data() != null ? res.data() : List.of();
         } catch (Exception ex) {
             log.warn("Failed to fetch user skills from assessment-service for {}: {}", userId, ex.getMessage());
+            return List.of();
+        }
+    }
+
+    public List<BadgeSummaryItem> getUserBadges(UUID userId) {
+        if (userId == null) {
+            return List.of();
+        }
+        try {
+            ApiResponse<List<BadgeSummaryItem>> res = withInternalToken(
+                    restClient.get().uri("/api/v1/profiles/internal/{userId}/badges", userId)
+            ).retrieve().body(new ParameterizedTypeReference<>() {});
+            return res != null && res.data() != null ? res.data() : List.of();
+        } catch (Exception ex) {
+            log.warn("Failed to fetch user badges from assessment-service for {}: {}", userId, ex.getMessage());
             return List.of();
         }
     }

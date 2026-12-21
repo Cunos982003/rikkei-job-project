@@ -315,6 +315,13 @@ public class CVService {
                 .included(true)
                 .sortOrder(5)
                 .build()));
+        sections.add(sectionRepository.save(CVSection.builder()
+                .cv(cv)
+                .sectionType(SectionType.BADGES)
+                .itemIds(profileDataService.getAllBadgeIds(userId))
+                .included(true)
+                .sortOrder(6)
+                .build()));
         return sections;
     }
 
@@ -506,6 +513,7 @@ public class CVService {
             case PROJECTS -> profileDataService.getProjects(userId, uuidItemIds);
             case CERTIFICATES -> profileDataService.getCertificates(userId, uuidItemIds);
             case INTERNSHIP -> profileDataService.getInternships(userId, uuidItemIds);
+            case BADGES -> profileDataService.getBadges(userId, uuidItemIds);
         };
 
         CVDto.SectionPreviewData preview = new CVDto.SectionPreviewData();
@@ -1015,6 +1023,39 @@ public class CVService {
                                 }
                             }
                             rightCell.add(new Paragraph("").setMarginBottom(6f));
+                        }
+                    }
+                }
+                case BADGES -> {
+                    List<CVDto.BadgePreview> badges = profileDataService.getBadges(userId, itemIds);
+                    if (!badges.isEmpty()) {
+                        rightCell.add(createTopCvSectionHeader("Huy hiệu", COLOR_MAIN_PILL, COLOR_MAIN_PILL, boldFont, 10f, topGap, MAIN_CONTENT_WIDTH));
+                        isFirst = false;
+                        for (CVDto.BadgePreview badge : badges) {
+                            Table row = new Table(new UnitValue[]{
+                                    UnitValue.createPercentValue(24f),
+                                    UnitValue.createPercentValue(76f)
+                            }).useAllAvailableWidth().setMarginBottom(4f);
+
+                            String dateText = hasText(badge.getGrantedAt()) ? badge.getGrantedAt() : "";
+                            row.addCell(new Cell().setBorder(Border.NO_BORDER).setPadding(0)
+                                    .add(new Paragraph(dateText).setFont(boldFont).setFontSize(8.5f).setFontColor(COLOR_MAIN_TEXT)));
+
+                            Cell infoCell = new Cell().setBorder(Border.NO_BORDER).setPadding(0);
+                            infoCell.add(new Paragraph(badge.getName() != null ? badge.getName() : "")
+                                    .setFont(boldFont)
+                                    .setFontSize(9f)
+                                    .setFontColor(COLOR_MAIN_TEXT)
+                                    .setMarginBottom(1f));
+                            if (hasText(badge.getDescription())) {
+                                infoCell.add(new Paragraph(badge.getDescription())
+                                        .setFont(regularFont)
+                                        .setFontSize(8.5f)
+                                        .setFontColor(COLOR_MAIN_MUTED)
+                                        .setMultipliedLeading(1.3f));
+                            }
+                            row.addCell(infoCell);
+                            rightCell.add(row);
                         }
                     }
                 }

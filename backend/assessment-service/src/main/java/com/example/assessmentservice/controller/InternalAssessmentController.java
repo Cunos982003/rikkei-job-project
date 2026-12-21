@@ -2,7 +2,9 @@ package com.example.assessmentservice.controller;
 
 import com.example.assessmentservice.common.ApiResponse;
 import com.example.assessmentservice.common.domain.Level;
+import com.example.assessmentservice.dto.BadgeSummaryDto;
 import com.example.assessmentservice.dto.SkillProfileResponse;
+import com.example.assessmentservice.service.CompetencyQueryService;
 import com.example.assessmentservice.entity.CandidateCompositeScore;
 import com.example.assessmentservice.entity.Evaluation;
 import com.example.assessmentservice.entity.EvaluationTemplate;
@@ -52,6 +54,7 @@ public class InternalAssessmentController {
 
     private EvaluationRepository evaluationRepository;
     private EvaluationTemplateRepository evaluationTemplateRepository;
+    private CompetencyQueryService competencyQueryService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setEvaluationRepository(EvaluationRepository evaluationRepository) {
@@ -61,6 +64,11 @@ public class InternalAssessmentController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setEvaluationTemplateRepository(EvaluationTemplateRepository evaluationTemplateRepository) {
         this.evaluationTemplateRepository = evaluationTemplateRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCompetencyQueryService(CompetencyQueryService competencyQueryService) {
+        this.competencyQueryService = competencyQueryService;
     }
 
     @Value("${app.internal.service-token:}")
@@ -190,6 +198,21 @@ public class InternalAssessmentController {
                 .filter(Objects::nonNull)
                 .toList();
         return ResponseEntity.ok(ApiResponse.success("Lấy kỹ năng ứng viên thành công", result));
+    }
+
+    @Operation(summary = "Lấy huy hiệu ứng viên (nội bộ)")
+    @GetMapping("/{userId}/badges")
+    public ResponseEntity<ApiResponse<List<BadgeSummaryDto>>> getUserBadgesInternal(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @PathVariable UUID userId) {
+        if (!isAuthorized(serviceToken)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Không có quyền gọi API nội bộ"));
+        }
+        List<BadgeSummaryDto> badges = competencyQueryService != null
+                ? competencyQueryService.getBadges(userId)
+                : List.of();
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách huy hiệu thành công", badges));
     }
 
     @Operation(summary = "Lấy hàng loạt người dùng bài đánh giá (nội bộ)")

@@ -33,6 +33,7 @@ import {
   Save,
   User,
   Award,
+  Medal,
   Briefcase,
   FolderGit2,
   GraduationCap,
@@ -138,6 +139,14 @@ const SECTION_TYPES: {
     column: "right",
     icon: <FolderGit2 className="h-4 w-4" />,
     description: "Dự án tiêu biểu, vai trò, công nghệ",
+  },
+  {
+    type: "BADGES",
+    label: "Huy hiệu",
+    topCvLabel: "Huy hiệu",
+    column: "right",
+    icon: <Medal className="h-4 w-4" />,
+    description: "Huy hiệu đạt được và nội dung chứng nhận",
   },
 ];
 
@@ -673,6 +682,25 @@ export function CandidateCVPage() {
     staleTime: 5 * 60 * 1000,
   });
 
+  const { data: badgesData } = useQuery({
+    queryKey: candidateKeys.profile.badges(user?.id),
+    queryFn: async () => {
+      try {
+        return await profileApi.getMyBadges();
+      } catch {
+        return { success: true, statusCode: 200, message: "", data: [], timestamp: "" };
+      }
+    },
+    enabled: Boolean(user?.id && activeTab === "editor"),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+
+  const grantedBadges = useMemo(
+    () => (badgesData?.data ?? []).filter((b) => b.granted),
+    [badgesData?.data]
+  );
+
   // Fallback live header & sections when creating a new CV (before saving) or while preview loads
   const fallbackHeader = useMemo<ProfileHeader>(() => {
     const p = profileData?.data;
@@ -777,6 +805,29 @@ export function CandidateCVPage() {
         })),
       });
     }
+    if (grantedBadges.length > 0) {
+      sections.push({
+        sectionType: "BADGES",
+        included: true,
+        sortOrder: 6,
+        data: grantedBadges.map((b) => {
+          const ruleDesc = b.ruleDescription?.trim() || "";
+          const reason = b.grantReason?.trim() || "";
+          const description =
+            ruleDesc && reason && reason.toLowerCase() !== ruleDesc.toLowerCase()
+              ? `${ruleDesc} (${reason})`
+              : ruleDesc || reason || undefined;
+          return {
+            id: b.id,
+            code: b.code,
+            name: b.name,
+            icon: b.icon,
+            description,
+            grantedAt: formatDateVi(b.grantedAt),
+          };
+        }),
+      });
+    }
     return sections;
   }, [
     profileData?.data?.summary,
@@ -785,6 +836,7 @@ export function CandidateCVPage() {
     internshipsData?.data,
     certificatesData?.data,
     portfolioData?.data,
+    grantedBadges,
   ]);
 
   const distinctTargetPositions = useMemo(() => {
@@ -1390,6 +1442,8 @@ export function CandidateCVPage() {
         return internshipsData?.data ?? [];
       case "SKILLS":
         return skillsData?.data ?? [];
+      case "BADGES":
+        return grantedBadges;
       default:
         return [];
     }
@@ -1453,6 +1507,8 @@ export function CandidateCVPage() {
         return item.skillName;
       case "INTERNSHIP":
         return item.topicName || item.batchName || "Thực tập";
+      case "BADGES":
+        return item.name;
       default:
         return item.name || item.title || "Không tên";
     }
@@ -1470,6 +1526,11 @@ export function CandidateCVPage() {
         return `${item.level} • ${item.verifiedScore != null ? "Đã xác thực" : "Tự khai"}`;
       case "INTERNSHIP":
         return `${item.batchName || ""} ${item.groupName ? `| ${item.groupName}` : ""}`;
+      case "BADGES": {
+        const desc = item.ruleDescription?.trim() || item.grantReason?.trim() || "";
+        const date = formatDateVi(item.grantedAt);
+        return [date ? `Đạt: ${date}` : "", desc].filter(Boolean).join(" • ");
+      }
       default:
         return "";
     }
@@ -1720,14 +1781,14 @@ export function CandidateCVPage() {
                         <div className="flex items-center justify-between mb-2">
                           <span className="text-xs font-medium text-muted flex items-center gap-1">
                             <FileText className="h-3.5 w-3.5" />
-                            Bố cục ({cv.sections?.length || 0}/6 mục)
+                            Bố cục ({cv.sections?.length || 0}/{SECTION_TYPES.length} mục)
                           </span>
                           <Button
                             variant="outline"
                             size="sm"
                             leftIcon={<Plus className="h-3 w-3" />}
                             onClick={() => openSectionModal(undefined, cv)}
-                            disabled={cv.sections && cv.sections.length >= 6}
+                            disabled={cv.sections && cv.sections.length >= SECTION_TYPES.length}
                           >
                             Thêm mục
                           </Button>

@@ -213,6 +213,20 @@ public class CVDto {
     @NoArgsConstructor
     @AllArgsConstructor
     @Builder
+    public static class BadgePreview {
+        private UUID id;
+        private String code;
+        private String name;
+        private String icon;
+        private String description;
+        private String grantedAt;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
     public static class SkillPreview {
         private UUID skillId;
         private String skillName;
