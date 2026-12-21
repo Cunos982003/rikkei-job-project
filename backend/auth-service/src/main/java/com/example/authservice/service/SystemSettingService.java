@@ -110,7 +110,7 @@ public class SystemSettingService {
         setting.setUpdatedAt(Instant.now());
         SystemSetting saved = settingRepository.save(setting);
 
-        syncSettingToRedis(key, newValue, serialized);
+        AfterCommitSupport.runAfterCommit(() -> syncSettingToRedis(key, newValue, serialized));
 
         String action = MAINTENANCE_KEY.equals(key)
                 ? "MAINTENANCE_MODE_CHANGED"
@@ -137,19 +137,21 @@ public class SystemSettingService {
                     + (reason != null && !reason.isBlank() ? " Lý do: " + reason.trim() : "");
             try {
                 List<UUID> adminIds = userRepository.findUserIdsByRoles(java.util.Set.of(UserRole.ADMIN));
-                if (adminIds != null) {
-                    for (UUID adminId : adminIds) {
-                        if (adminId == null || adminId.equals(actorId)) continue;
-                        inAppNotificationClient.sendNotificationAsync(
-                                adminId,
-                                "ADMIN",
-                                "SYSTEM_ANNOUNCEMENT",
-                                title,
-                                body,
-                                "/admin/settings",
-                                Map.of("kind", "MAINTENANCE_MODE_CHANGED", "enabled", String.valueOf(enabled)),
-                                null);
-                    }
+                if (adminIds != null && !adminIds.isEmpty()) {
+                    AfterCommitSupport.runAfterCommit(() -> {
+                        for (UUID adminId : adminIds) {
+                            if (adminId == null || adminId.equals(actorId)) continue;
+                            inAppNotificationClient.sendNotificationAsync(
+                                    adminId,
+                                    "ADMIN",
+                                    "SYSTEM_ANNOUNCEMENT",
+                                    title,
+                                    body,
+                                    "/admin/settings",
+                                    Map.of("kind", "MAINTENANCE_MODE_CHANGED", "enabled", String.valueOf(enabled)),
+                                    null);
+                        }
+                    });
                 }
             } catch (Exception ex) {
                 log.warn("Không gửi được thông báo bật/tắt bảo trì tới Admin: {}", ex.getMessage());

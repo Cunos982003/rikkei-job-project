@@ -4,7 +4,7 @@
 > - **Phần I:** Rà soát chuyên sâu từng dòng mã nguồn của 11 microservice (`api-gateway`, `auth-service`, `profile-service`, `evidence-service`, `assessment-service`, `learning-service`, `job-service`, `recruitment-service`, `audit-service`, `notification-service`, `ai_career_service`).
 > - **Phần II:** Rà soát chuyên sâu theo chiều ngang trên **5 trục tương tác liên service** (Contract/Gateway, Tuyển dụng & Offer, Thực tập IOC & Khiếu nại 2 vòng, Đồng bộ LMS/Chấm điểm/Learning/AI, Vòng đời tài khoản/GDPR & Topology phụ thuộc vòng).  
 > **Tổng số hạng mục đã xác minh:** **171** (**22 Critical** · **67 High** · **60 Medium** · **22 Low**).  
-> **Tiến độ:** `90 / 171` hoàn tất *(đã xong **100% Phần II (`34 / 34`)** + `56` mục Phần I (`AI-01..23`, `AUTH-05`, `PROF-01..18`, `EVID-08`, `JOB-01..08`, `JOB-10..11`, `JOB-13..15`) + lỗi FE 403 `handleBack()`. Còn lại `81` mục nằm gọn trong từng service riêng lẻ — 4 người có thể làm hoàn toàn song song).*
+> **Tiến độ:** `115 / 171` hoàn tất *(đã xong **100% Phần II (`34 / 34`)** + `81` mục Phần I: `AI-01..23`, `GW-01..04`, `AUTH-01..14`, `NOTI-01..08`, `PROF-01..18`, `EVID-08`, `JOB-01..08`, `JOB-10..11`, `JOB-13..15`)*.
 
 ---
 
@@ -42,8 +42,8 @@
 | # | Service / Trục | Critical | High | Medium | Low | Tổng | Tiến độ |
 | :-: | :--- | :-: | :-: | :-: | :-: | :-: | :-: |
 | 1 | [`ai_career_service`](#sec-ai-career) | 1 | 7 | 11 | 4 | **23** | `23 / 23` |
-| 2 | [`api-gateway`](#sec-api-gateway) | 0 | 1 | 2 | 1 | **4** | `0 / 4` |
-| 3 | [`auth-service`](#sec-auth) | 1 | 5 | 4 | 4 | **14** | `1 / 14` |
+| 2 | [`api-gateway`](#sec-api-gateway) | 0 | 1 | 2 | 1 | **4** | `4 / 4` |
+| 3 | [`auth-service`](#sec-auth) | 1 | 5 | 4 | 4 | **14** | `14 / 14` |
 | 4 | [`profile-service`](#sec-profile) | 3 | 8 | 7 | 0 | **18** | `18 / 18` |
 | 5 | [`evidence-service`](#sec-evidence) | 1 | 3 | 3 | 2 | **9** | `1 / 9` |
 | 6 | [`assessment-service`](#sec-assessment) | 2 | 6 | 7 | 0 | **15** | `0 / 15` |
@@ -51,15 +51,15 @@
 | 8 | [`job-service`](#sec-job) | 2 | 6 | 4 | 3 | **15** | `13 / 15` |
 | 9 | [`recruitment-service`](#sec-recruitment) | 1 | 5 | 5 | 3 | **14** | `0 / 14` |
 | 10 | [`audit-service`](#sec-audit) | 0 | 2 | 2 | 1 | **5** | `0 / 5` |
-| 11 | [`notification-service`](#sec-notification) | 0 | 3 | 4 | 1 | **8** | `0 / 8` |
-| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `56 / 137` |
+| 11 | [`notification-service`](#sec-notification) | 0 | 3 | 4 | 1 | **8** | `8 / 8` |
+| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `81 / 137` |
 | 12 | [**Phần II — Trục 1: Contract & API Gateway**](#sec-axis-1) | 1 | 2 | 2 | 1 | **6** | `6 / 6` |
 | 13 | [**Phần II — Trục 2: Luồng Tuyển dụng & Offer**](#sec-axis-2) | 1 | 4 | 0 | 1 | **6** | `6 / 6` |
 | 14 | [**Phần II — Trục 3: Luồng IOC, JD Nội bộ & Khiếu nại 2 vòng**](#sec-axis-3) | 3 | 5 | 2 | 0 | **10** | `10 / 10` |
 | 15 | [**Phần II — Trục 4: Luồng LMS, Chấm điểm, Learning & AI**](#sec-axis-4) | 3 | 2 | 1 | 1 | **7** | `7 / 7` |
 | 16 | [**Phần II — Trục 5: Vòng đời Tài khoản, GDPR & Topology**](#sec-axis-5) | 2 | 2 | 1 | 0 | **5** | `5 / 5` |
 | | **Tổng Phần II (Liên service mới, đã lọc trùng)** | **10** | **15** | **6** | **3** | **34** | `34 / 34` |
-| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `90 / 171` |
+| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `115 / 171` |
 
 ---
 
@@ -103,14 +103,14 @@
 ## 2. `api-gateway` (4 mục: 0 Critical · 1 High · 2 Medium · 1 Low)
 
 ### High
-- [ ] **GW-01** `[HIGH]` **Thiếu Downstream HTTP Connect/Read Timeout**: `application.yaml:22-302`, `ApiGatewayApplication.java:10-18`. Cấu hình `spring.cloud.gateway.server.webmvc.http-client.connect-timeout` & `read-timeout` để 1 service bị treo không làm cạn kiệt Tomcat thread pool của cả gateway.
+- [x] **GW-01** `[HIGH]` **Thiếu Downstream HTTP Connect/Read Timeout**: `application.yaml:22-302`, `ApiGatewayApplication.java:10-18`. Cấu hình `spring.cloud.gateway.server.webmvc.http-client.connect-timeout` & `read-timeout` để 1 service bị treo không làm cạn kiệt Tomcat thread pool của cả gateway.
 
 ### Medium
-- [ ] **GW-02** `[MEDIUM]` **Trùng 2 Trace Filter ở `HIGHEST_PRECEDENCE` (`TraceCorrelationFilter` + `TraceContextFilter`)**: `TraceCorrelationFilter.java:29-142`, `TraceContextFilter.java:27-160`. Gây ghi đè `X-Correlation-Id`/`traceparent`, double-log, mất MDC và cho phép spoofing `X-User-Id`/`X-User-Role` vào log trước khi JWT được xác thực.
-- [ ] **GW-03** `[MEDIUM]` **`POST /api/v1/auth/refresh` bị lọt khỏi bucket Rate Limit nhạy cảm (20 req/phút)**: `RateLimitFilter.java:41-44, 239-248`. Bổ sung `/api/v1/auth/refresh` và `/auth/refresh` vào `SENSITIVE_AUTH_PATH`.
+- [x] **GW-02** `[MEDIUM]` **Trùng 2 Trace Filter ở `HIGHEST_PRECEDENCE` (`TraceCorrelationFilter` + `TraceContextFilter`)**: `TraceCorrelationFilter.java:29-142`, `TraceContextFilter.java:27-160`. Gây ghi đè `X-Correlation-Id`/`traceparent`, double-log, mất MDC và cho phép spoofing `X-User-Id`/`X-User-Role` vào log trước khi JWT được xác thực.
+- [x] **GW-03** `[MEDIUM]` **`POST /api/v1/auth/refresh` bị lọt khỏi bucket Rate Limit nhạy cảm (20 req/phút)**: `RateLimitFilter.java:41-44, 239-248`. Bổ sung `/api/v1/auth/refresh` và `/auth/refresh` vào `SENSITIVE_AUTH_PATH`.
 
 ### Low
-- [ ] **GW-04** `[LOW]` `MaintenanceModeFilter.java:35-62` cho phép mọi request `/api/v1/admin/**` bỏ qua cổng bảo trì 503 kể cả khi chưa đăng nhập hoặc không phải `ADMIN`.
+- [x] **GW-04** `[LOW]` `MaintenanceModeFilter.java:35-62` cho phép mọi request `/api/v1/admin/**` bỏ qua cổng bảo trì 503 kể cả khi chưa đăng nhập hoặc không phải `ADMIN`.
 
 ---
 
@@ -118,26 +118,26 @@
 ## 3. `auth-service` (14 mục: 1 Critical · 5 High · 4 Medium · 4 Low)
 
 ### Critical
-- [ ] **AUTH-01** `[CRITICAL]` **Refresh Token Rotation không thu hồi token cũ (Replay vô hạn 7 ngày)**: `AuthController.java:176-240`. Bắt buộc gọi `tokenRevocationService.revokeRefreshToken(jti, claims.getExpiration())` ngay khi cấp cặp token mới.
+- [x] **AUTH-01** `[CRITICAL]` **Refresh Token Rotation không thu hồi token cũ (Replay vô hạn 7 ngày)**: `AuthController.java:176-240`. Bắt buộc gọi `tokenRevocationService.revokeRefreshToken(jti, claims.getExpiration())` ngay khi cấp cặp token mới.
 
 ### High
-- [ ] **AUTH-02** `[HIGH]` **TTL key Redis `auth:revoked-before` chỉ 8h trong khi Refresh Token sống 7 ngày**: `TokenRevocationService.java:42-62`, `JwtTokenProvider.java:32`. Tăng TTL của `auth:revoked-before:<userId>` lên bằng tối thiểu `refreshExpirationSeconds` (7 ngày) để token đã thu hồi không "sống lại" sau 8 giờ.
-- [ ] **AUTH-03** `[HIGH]` **HTTP & SMTP đồng bộ bên trong `@Transactional` (cạn pool & giữ row lock)**: `SsoService.java:70-88` (`lmsClient.verifyTicket`), `HrAuthService.java:76-152, 233-253` (`PESSIMISTIC_WRITE` + Argon2 + `notificationTemplateClient` + SMTP `mailSender.send`). Tách các lời gọi mạng/SMTP ra ngoài transaction.
-- [ ] **AUTH-04** `[HIGH]` **`REQUIRES_NEW` lồng trong `@Transactional` ở `SsoService` (nguy cơ Deadlock HikariCP)**: `SsoService.java:70, 111, 146, 165`, `SsoTicketConsumptionService.java:32`, `LoginHistoryService.java:59`. Bỏ `@Transactional` bao ngoài ở `authenticateWithTicket` và gom DB write vào transaction ngắn sau khi verify ticket.
+- [x] **AUTH-02** `[HIGH]` **TTL key Redis `auth:revoked-before` chỉ 8h trong khi Refresh Token sống 7 ngày**: `TokenRevocationService.java:42-62`, `JwtTokenProvider.java:32`. Tăng TTL của `auth:revoked-before:<userId>` lên bằng tối thiểu `refreshExpirationSeconds` (7 ngày) để token đã thu hồi không "sống lại" sau 8 giờ.
+- [x] **AUTH-03** `[HIGH]` **HTTP & SMTP đồng bộ bên trong `@Transactional` (cạn pool & giữ row lock)**: `SsoService.java:70-88` (`lmsClient.verifyTicket`), `HrAuthService.java:76-152, 233-253` (`PESSIMISTIC_WRITE` + Argon2 + `notificationTemplateClient` + SMTP `mailSender.send`). Tách các lời gọi mạng/SMTP ra ngoài transaction.
+- [x] **AUTH-04** `[HIGH]` **`REQUIRES_NEW` lồng trong `@Transactional` ở `SsoService` (nguy cơ Deadlock HikariCP)**: `SsoService.java:70, 111, 146, 165`, `SsoTicketConsumptionService.java:32`, `LoginHistoryService.java:59`. Bỏ `@Transactional` bao ngoài ở `authenticateWithTicket` và gom DB write vào transaction ngắn sau khi verify ticket.
 - [x] **AUTH-05** `[HIGH]` **`GET /api/v1/auth/internal/settings/{key}` không thể gọi bằng Internal Token (luôn 401)**: *(Đã xong theo Contract 1)* `InternalUserLookupController.java:58-66`, `JwtAuthenticationFilter.java`, `SecurityConfig.java`. Đã bổ sung `/api/v1/auth/internal/settings/**` vào whitelist internal token.
-- [ ] **AUTH-06** `[HIGH]` **Side-effect (Redis revocation/settings, email, notification) chạy trước khi DB commit**: `HrAuthService.java:176-322`, `UserAccountAdminService.java:219-425`, `HrAccountAdminService.java:159-296`, `SystemSettingService.java:111-150`. Đẩy toàn bộ sang `TransactionSynchronization.afterCommit()`.
+- [x] **AUTH-06** `[HIGH]` **Side-effect (Redis revocation/settings, email, notification) chạy trước khi DB commit**: `HrAuthService.java:176-322`, `UserAccountAdminService.java:219-425`, `HrAccountAdminService.java:159-296`, `SystemSettingService.java:111-150`. Đẩy toàn bộ sang `TransactionSynchronization.afterCommit()`.
 
 ### Medium
-- [ ] **AUTH-07** `[MEDIUM]` `InternalUserLookupController.issueMentorSession` (`:207-249`): NPE/`StringIndexOutOfBoundsException` nếu email thiếu `@`, thiếu `nextValidIssuedAt`, không kiểm tra hết hạn `lockedUntil`.
-- [ ] **AUTH-08** `[MEDIUM]` `UserAccountAdminService.java:255-258, 381-384`: Kiểm tra "không được khóa/hạ quyền Admin cuối cùng" không atomic (2 request đồng thời có thể khóa cả 2 Admin cuối).
-- [ ] **AUTH-09** `[MEDIUM]` `AuthController.java:48, 52, 369-388`: Cookie `rikkei_refresh_token` hardcode `Path=/api/v1/auth`, làm hỏng refresh/logout khi gọi qua `/auth/*`.
-- [ ] **AUTH-10** `[MEDIUM]` Production hardening: `application.yaml:25-31, 69-70, 152-167` (`ddl-auto: update` không override sang `validate` ở `prod`, `show-details: always`), `SecurityConfig.java:135-138` mở `/actuator/**` & `/h2-console/**` ở mọi profile.
+- [x] **AUTH-07** `[MEDIUM]` `InternalUserLookupController.issueMentorSession` (`:207-249`): NPE/`StringIndexOutOfBoundsException` nếu email thiếu `@`, thiếu `nextValidIssuedAt`, không kiểm tra hết hạn `lockedUntil`.
+- [x] **AUTH-08** `[MEDIUM]` `UserAccountAdminService.java:255-258, 381-384`: Kiểm tra "không được khóa/hạ quyền Admin cuối cùng" không atomic (2 request đồng thời có thể khóa cả 2 Admin cuối).
+- [x] **AUTH-09** `[MEDIUM]` `AuthController.java:48, 52, 369-388`: Cookie `rikkei_refresh_token` hardcode `Path=/api/v1/auth`, làm hỏng refresh/logout khi gọi qua `/auth/*`.
+- [x] **AUTH-10** `[MEDIUM]` Production hardening: `application.yaml:25-31, 69-70, 152-167` (`ddl-auto: update` không override sang `validate` ở `prod`, `show-details: always`), `SecurityConfig.java:135-138` mở `/actuator/**` & `/h2-console/**` ở mọi profile.
 
 ### Low
-- [ ] **AUTH-11** `[LOW]` `SsoService.java:144-167` chặn vĩnh viễn user bị khóa tạm 15 phút dù `lockedUntil` đã hết hạn.
-- [ ] **AUTH-12** `[LOW]` `JwtTokenProvider.validateToken()` (`:139-149`) chưa từ chối token `type == "grafana-sso"`.
-- [ ] **AUTH-13** `[LOW]` `CompletableFuture.runAsync` kèm `Thread.sleep` chạy trên `ForkJoinPool.commonPool()` (`AuditLogClient`, `InAppNotificationClient`, `SmtpEmailService`, `HrAccountAdminService`, `UserAccountAdminService`).
-- [ ] **AUTH-14** `[LOW]` Thiếu lịch dọn định kỳ cho `used_sso_tickets`, `password_reset_tokens`, `login_history`.
+- [x] **AUTH-11** `[LOW]` `SsoService.java:144-167` chặn vĩnh viễn user bị khóa tạm 15 phút dù `lockedUntil` đã hết hạn.
+- [x] **AUTH-12** `[LOW]` `JwtTokenProvider.validateToken()` (`:139-149`) chưa từ chối token `type == "grafana-sso"`.
+- [x] **AUTH-13** `[LOW]` `CompletableFuture.runAsync` kèm `Thread.sleep` chạy trên `ForkJoinPool.commonPool()` (`AuditLogClient`, `InAppNotificationClient`, `SmtpEmailService`, `HrAccountAdminService`, `UserAccountAdminService`).
+- [x] **AUTH-14** `[LOW]` Thiếu lịch dọn định kỳ cho `used_sso_tickets`, `password_reset_tokens`, `login_history`.
 
 ---
 
@@ -316,18 +316,18 @@
 ## 11. `notification-service` (8 mục: 0 Critical · 3 High · 4 Medium · 1 Low)
 
 ### High
-- [ ] **NOTI-01** `[HIGH]` **Chấp nhận Refresh Token như Access Token với quyền tự gán `ROLE_CANDIDATE` (Auth Bypass)**: `JwtTokenProvider.java:42-88`, `SecurityConfig.java:88`. Từ chối `tokenUse == "refresh"` trong `validateToken()` và không tự gán `ROLE_CANDIDATE` khi thiếu claim role.
-- [ ] **NOTI-02** `[HIGH]` **HTML/Phishing Injection qua biến Email Template, Second-Order Substitution & lỗi lưu template làm hỏng `href="{{resetLink}}"`**: `TemplateValidationService.java:18-123`, `EmailTemplateService.java:67-68, 97`. Escape HTML cho mọi giá trị biến trước khi chèn vào body, thay thế 1 lượt bằng `Matcher.appendReplacement` (chống second-order + hỗ trợ `{{ var }}`), bảo toàn placeholder URL hợp lệ khi lưu template, bỏ HTML-encode trên `subject` và strip `\r`/`\n` chống CRLF injection.
-- [ ] **NOTI-03** `[HIGH]` **Unbounded broadcast fetch + Full-table scan idempotency mỗi chunk 500 + `ForkJoinPool.commonPool()` starvation + treo trạng thái `SENDING`**: `SystemAnnouncementService.java:45-212`, `AuthServiceClient.java:36-94`, `NotificationService.java:172-240`, `NotificationRepository.java:32-33`, `V3`. Phân trang fetch user theo role, thêm index/query kèm `user_id` cho idempotency, dùng bounded executor riêng và bổ sung recovery cho `SENDING`/`FAILED`.
+- [x] **NOTI-01** `[HIGH]` **Chấp nhận Refresh Token như Access Token với quyền tự gán `ROLE_CANDIDATE` (Auth Bypass)**: `JwtTokenProvider.java:42-88`, `SecurityConfig.java:88`. Từ chối `tokenUse == "refresh"` trong `validateToken()` và không tự gán `ROLE_CANDIDATE` khi thiếu claim role.
+- [x] **NOTI-02** `[HIGH]` **HTML/Phishing Injection qua biến Email Template, Second-Order Substitution & lỗi lưu template làm hỏng `href="{{resetLink}}"`**: `TemplateValidationService.java:18-123`, `EmailTemplateService.java:67-68, 97`. Escape HTML cho mọi giá trị biến trước khi chèn vào body, thay thế 1 lượt bằng `Matcher.appendReplacement` (chống second-order + hỗ trợ `{{ var }}`), bảo toàn placeholder URL hợp lệ khi lưu template, bỏ HTML-encode trên `subject` và strip `\r`/`\n` chống CRLF injection.
+- [x] **NOTI-03** `[HIGH]` **Unbounded broadcast fetch + Full-table scan idempotency mỗi chunk 500 + `ForkJoinPool.commonPool()` starvation + treo trạng thái `SENDING`**: `SystemAnnouncementService.java:45-212`, `AuthServiceClient.java:36-94`, `NotificationService.java:172-240`, `NotificationRepository.java:32-33`, `V3`. Phân trang fetch user theo role, thêm index/query kèm `user_id` cho idempotency, dùng bounded executor riêng và bổ sung recovery cho `SENDING`/`FAILED`.
 
 ### Medium
-- [ ] **NOTI-04** `[MEDIUM]` `SystemAnnouncementService.previewRecipients` (`:108-130`) giữ `@Transactional(readOnly=true)` khi gọi HTTP (và âm thầm trả `0` khi `auth-service` lỗi); `NotificationService.createNotification` (`:158`) gọi `auditLogClient` retry đồng bộ trên Tomcat thread.
-- [ ] **NOTI-05** `[MEDIUM]` CORS `*` + `allowCredentials=true` & mở `/actuator/**` với `show-details: always` ở `prod`: `SecurityConfig.java:43-86`, `application.yaml:43-94`.
-- [ ] **NOTI-06** `[MEDIUM]` `NotificationService.markReadByContext` (`:89-118`) tải toàn bộ thông báo chưa đọc lên RAM trên mỗi lần chuyển trang FE — chuyển sang query lọc theo context/URL hoặc giới hạn batch.
-- [ ] **NOTI-07** `[MEDIUM]` `NotificationSseService.sendHeartbeat` (`:86-97`) chạy tuần tự trên 1 thread scheduler — client chậm làm nghẽn toàn bộ SSE.
+- [x] **NOTI-04** `[MEDIUM]` `SystemAnnouncementService.previewRecipients` (`:108-130`) giữ `@Transactional(readOnly=true)` khi gọi HTTP (và âm thầm trả `0` khi `auth-service` lỗi); `NotificationService.createNotification` (`:158`) gọi `auditLogClient` retry đồng bộ trên Tomcat thread.
+- [x] **NOTI-05** `[MEDIUM]` CORS `*` + `allowCredentials=true` & mở `/actuator/**` với `show-details: always` ở `prod`: `SecurityConfig.java:43-86`, `application.yaml:43-94`.
+- [x] **NOTI-06** `[MEDIUM]` `NotificationService.markReadByContext` (`:89-118`) tải toàn bộ thông báo chưa đọc lên RAM trên mỗi lần chuyển trang FE — chuyển sang query lọc theo context/URL hoặc giới hạn batch.
+- [x] **NOTI-07** `[MEDIUM]` `NotificationSseService.sendHeartbeat` (`:86-97`) chạy tuần tự trên 1 thread scheduler — client chậm làm nghẽn toàn bộ SSE.
 
 ### Low
-- [ ] **NOTI-08** `[LOW]` Trùng index `notifications(user_id, created_at DESC)` giữa `V1:15` và `V2:48`; `spring.flyway.validate-on-migrate: false` (`application.yaml:24`).
+- [x] **NOTI-08** `[LOW]` Trùng index `notifications(user_id, created_at DESC)` giữa `V1:15` và `V2:48`; `spring.flyway.validate-on-migrate: false` (`application.yaml:24`).
 
 ---
 

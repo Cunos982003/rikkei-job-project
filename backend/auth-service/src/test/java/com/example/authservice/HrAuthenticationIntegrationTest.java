@@ -43,6 +43,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -702,6 +703,52 @@ class HrAuthenticationIntegrationTest {
                         .content("{\"newPassword\":\"AnotherPass123!\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code", is("CONFLICT")));
+    }
+
+    @Test
+    @DisplayName("20. AUTH-03/06: forgotPassword & resetPassword dispatch email outside active DB transactions")
+    void forgotAndResetPasswordRunEmailDispatchOutsideActiveTransaction() throws Exception {
+        User hrUser = new User(
+                null,
+                "hr20@rikkei.vn",
+                "HR Tx Boundary",
+                "ROLE_HR",
+                passwordEncoder.encode("CurrentPass123!"),
+                Instant.now(),
+                Instant.now());
+        User saved = userRepository.save(hrUser);
+
+        java.util.concurrent.atomic.AtomicBoolean txActiveInResetMail = new java.util.concurrent.atomic.AtomicBoolean(true);
+        java.util.concurrent.atomic.AtomicBoolean txActiveInSecurityMail = new java.util.concurrent.atomic.AtomicBoolean(true);
+
+        doAnswer(inv -> {
+            txActiveInResetMail.set(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return null;
+        }).when(emailService).sendPasswordResetEmail(eq("hr20@rikkei.vn"), anyString());
+
+        doAnswer(inv -> {
+            txActiveInSecurityMail.set(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return null;
+        }).when(emailService).sendSecurityNoticeEmail(eq("hr20@rikkei.vn"), anyString(), anyString());
+
+        mockMvc.perform(post("/api/v1/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ForgotPasswordRequest("hr20@rikkei.vn"))))
+                .andExpect(status().isOk());
+        assertThat(txActiveInResetMail.get()).isFalse();
+
+        String rawToken = "tx-boundary-reset-token-20";
+        passwordResetTokenRepository.save(new PasswordResetToken(
+                saved.getId(),
+                sha256(rawToken),
+                Instant.now().plus(15, ChronoUnit.MINUTES),
+                Instant.now()));
+
+        mockMvc.perform(post("/api/v1/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ResetPasswordRequest(rawToken, "NewPass456!"))))
+                .andExpect(status().isOk());
+        assertThat(txActiveInSecurityMail.get()).isFalse();
     }
 
     private String sha256(String input) {

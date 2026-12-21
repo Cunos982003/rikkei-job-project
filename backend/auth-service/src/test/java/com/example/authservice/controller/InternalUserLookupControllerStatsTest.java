@@ -4,19 +4,24 @@ import com.example.authservice.entity.User;
 import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
+import com.example.authservice.security.JwtTokenProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -78,6 +83,57 @@ class InternalUserLookupControllerStatsTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].userId").value(hrId.toString()))
                 .andExpect(jsonPath("$.data[0].role").value("HR"));
+
+        UUID hrPage2Id = UUID.randomUUID();
+        when(userRepo.findActiveUserIdAndRoleByRoles(any(), any(Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(
+                        List.<Object[]>of(new Object[] { hrPage2Id, UserRole.HR })));
+
+        mockMvc.perform(get("/api/v1/auth/internal/active-users-by-roles")
+                        .param("roles", "HR")
+                        .param("page", "1")
+                        .param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].userId").value(hrPage2Id.toString()))
+                .andExpect(jsonPath("$.data[0].role").value("HR"));
+    }
+
+    @Test
+    void issueMentorSession_rejectsMalformedEmailAndUnlocksExpiredTemporaryLock() throws Exception {
+        UserRepository userRepo = mock(UserRepository.class);
+        InternalUserLookupController controller = new InternalUserLookupController(userRepo);
+        JwtTokenProvider tokenProvider = new JwtTokenProvider(
+                "test-only-signing-key-not-for-production-32bytes", 3600L);
+        controller.setJwtTokenProvider(tokenProvider);
+
+        User lockedMentor = new User(
+                null,
+                "mentor-temp@rikkei.vn",
+                "Temp Locked Mentor",
+                UserRole.MENTOR,
+                Instant.now().minusSeconds(3600),
+                Instant.now().minusSeconds(1200));
+        lockedMentor.setId(UUID.randomUUID());
+        lockedMentor.setStatus(UserStatus.LOCKED);
+        lockedMentor.setLockedReason(null);
+        lockedMentor.setLockedUntil(Instant.now().minusSeconds(60));
+        when(userRepo.findByEmailIgnoreCase("mentor-temp@rikkei.vn")).thenReturn(Optional.of(lockedMentor));
+        when(userRepo.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+
+        mockMvc.perform(post("/api/v1/auth/internal/users/mentor-session")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"mentor-without-at\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/auth/internal/users/mentor-session")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"mentor-temp@rikkei.vn\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+        assertThat(lockedMentor.getStatus()).isEqualTo(UserStatus.ACTIVE);
+        assertThat(lockedMentor.getLockedUntil()).isNull();
     }
 }
 

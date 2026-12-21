@@ -47,24 +47,19 @@ public class AuthServiceClient {
     }
 
     public UserCountResponse getUserCountsByRoles(Set<String> roles) {
-        try {
-            String rolesParam = String.join(",", roles);
-            UserCountEnvelope envelope = restClient.get()
-                    .uri(uriBuilder -> uriBuilder
-                            .path("/api/v1/auth/internal/user-counts-by-roles")
-                            .queryParam("roles", rolesParam)
-                            .build())
-                    .header("X-Internal-Service-Token", internalServiceToken)
-                    .retrieve()
-                    .body(UserCountEnvelope.class);
-            if (envelope == null || envelope.data() == null) {
-                return null;
-            }
-            return envelope.data();
-        } catch (Exception ex) {
-            log.warn("Lỗi gọi auth-service getUserCountsByRoles: {}", ex.getMessage());
-            return null;
+        String rolesParam = String.join(",", roles);
+        UserCountEnvelope envelope = restClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/api/v1/auth/internal/user-counts-by-roles")
+                        .queryParam("roles", rolesParam)
+                        .build())
+                .header("X-Internal-Service-Token", internalServiceToken)
+                .retrieve()
+                .body(UserCountEnvelope.class);
+        if (envelope == null || envelope.data() == null) {
+            throw new IllegalStateException("Phản hồi rỗng từ auth-service khi thống kê người nhận");
         }
+        return envelope.data();
     }
 
     public List<String> getUserIdsByRoles(Set<String> roles) {
@@ -86,6 +81,23 @@ public class AuthServiceClient {
                 .uri(uriBuilder -> uriBuilder
                         .path("/api/v1/auth/internal/active-users-by-roles")
                         .queryParam("roles", rolesParam)
+                        .build())
+                .header("X-Internal-Service-Token", internalServiceToken)
+                .retrieve()
+                .body(ActiveUsersEnvelope.class);
+        return envelope != null && envelope.data() != null ? envelope.data() : List.of();
+    }
+
+    public List<ActiveUserRecipient> getActiveUsersByRolesPage(Set<String> roles, int page, int size) {
+        String rolesParam = String.join(",", roles);
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(1000, Math.max(1, size));
+        ActiveUsersEnvelope envelope = restClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/api/v1/auth/internal/active-users-by-roles")
+                        .queryParam("roles", rolesParam)
+                        .queryParam("page", safePage)
+                        .queryParam("size", safeSize)
                         .build())
                 .header("X-Internal-Service-Token", internalServiceToken)
                 .retrieve()

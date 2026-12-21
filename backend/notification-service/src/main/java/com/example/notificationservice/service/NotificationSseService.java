@@ -2,6 +2,8 @@ package com.example.notificationservice.service;
 
 import com.example.notificationservice.dto.NotificationDto;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -9,8 +11,10 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 
 @Slf4j
 @Service
@@ -20,6 +24,17 @@ public class NotificationSseService {
     static final int MAX_CONNECTIONS_PER_USER = 5;
 
     private final ConcurrentHashMap<String, CopyOnWriteArrayList<SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Boolean> inFlightHeartbeats = new ConcurrentHashMap<>();
+    private final Executor heartbeatExecutor;
+
+    public NotificationSseService() {
+        this(null);
+    }
+
+    @Autowired
+    public NotificationSseService(@Qualifier("sseHeartbeatExecutor") Executor heartbeatExecutor) {
+        this.heartbeatExecutor = heartbeatExecutor;
+    }
 
     public SseEmitter subscribe(String userId) {
         SseEmitter emitter = new SseEmitter(EMITTER_TIMEOUT_MS);
@@ -83,14 +98,35 @@ public class NotificationSseService {
     @Scheduled(fixedDelay = 25000)
     public void sendHeartbeat() {
         emittersByUser.forEach((userId, emitters) -> {
-            for (SseEmitter emitter : emitters) {
+            if (emitters == null || emitters.isEmpty()) {
+                return;
+            }
+            if (inFlightHeartbeats.putIfAbsent(userId, Boolean.TRUE) != null) {
+                return;
+            }
+            Runnable task = () -> {
                 try {
-                    emitter.send(SseEmitter.event().comment("keepalive"));
-                } catch (IOException | IllegalStateException ex) {
-                    removeEmitter(userId, emitter);
+                    dispatchHeartbeatToUser(userId, emitters);
+                } finally {
+                    inFlightHeartbeats.remove(userId);
                 }
+            };
+            if (heartbeatExecutor != null) {
+                CompletableFuture.runAsync(task, heartbeatExecutor);
+            } else {
+                task.run();
             }
         });
+    }
+
+    protected void dispatchHeartbeatToUser(String userId, CopyOnWriteArrayList<SseEmitter> emitters) {
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().comment("keepalive"));
+            } catch (IOException | IllegalStateException ex) {
+                removeEmitter(userId, emitter);
+            }
+        }
     }
 
     public int activeConnectionCount(String userId) {

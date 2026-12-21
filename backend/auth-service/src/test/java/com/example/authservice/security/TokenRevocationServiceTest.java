@@ -39,7 +39,7 @@ class TokenRevocationServiceTest {
     }
 
     @Test
-    @DisplayName("AUTH-03: markRevokedBeforeNow rejects prior/same-second tokens while replacement (revokedAt + 1) succeeds")
+    @DisplayName("AUTH-02/03: markRevokedBeforeNow rejects prior/same-second tokens with 7d TTL while replacement (revokedAt + 1) succeeds")
     void markRevokedBeforeNow_rejectsOldTokenAndAllowsReplacement() {
         UUID userId = UUID.randomUUID();
         long revokedAt = service.markRevokedBeforeNow(userId);
@@ -47,7 +47,7 @@ class TokenRevocationServiceTest {
         verify(valueOps).set(
                 eq("auth:revoked-before:" + userId),
                 eq(String.valueOf(revokedAt)),
-                eq(Duration.ofSeconds(28800L)));
+                eq(Duration.ofSeconds(604800L)));
 
         when(valueOps.multiGet(anyList())).thenReturn(Arrays.asList(null, String.valueOf(revokedAt)));
 
@@ -66,17 +66,30 @@ class TokenRevocationServiceTest {
     }
 
     @Test
-    @DisplayName("AUTH-03: markUserRevoked revokes session and clearUserRevoked removes Redis key")
+    @DisplayName("AUTH-02/03: markUserRevoked revokes session for 7d and clearUserRevoked removes Redis key")
     void markAndClearUserRevoked() {
         UUID userId = UUID.randomUUID();
         service.markUserRevoked(userId);
-        verify(valueOps).set(eq("auth:revoked-user:" + userId), eq("1"), any(Duration.class));
+        verify(valueOps).set(eq("auth:revoked-user:" + userId), eq("1"), eq(Duration.ofSeconds(604800L)));
 
         when(valueOps.multiGet(anyList())).thenReturn(Arrays.asList("1", null));
         assertThat(service.checkTokenRevocation(userId, new Date())).isNotNull();
 
         service.clearUserRevoked(userId);
         verify(redisTemplate).delete("auth:revoked-user:" + userId);
+    }
+
+    @Test
+    @DisplayName("AUTH-01: tryRevokeRefreshToken atomically consumes jti once and rejects replay")
+    void tryRevokeRefreshToken_allowsFirstUseAndRejectsReplay() {
+        String jti = UUID.randomUUID().toString();
+        Date expiresAt = Date.from(Instant.now().plusSeconds(3600));
+        when(valueOps.setIfAbsent(eq("auth:revoked-refresh:" + jti), eq("1"), any(Duration.class)))
+                .thenReturn(Boolean.TRUE, Boolean.FALSE);
+
+        assertThat(service.tryRevokeRefreshToken(jti, expiresAt)).isTrue();
+        assertThat(service.tryRevokeRefreshToken(jti, expiresAt)).isFalse();
+        assertThat(service.tryRevokeRefreshToken(" ", expiresAt)).isFalse();
     }
 
     @Test

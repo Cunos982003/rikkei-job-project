@@ -62,6 +62,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("SELECT u FROM User u WHERE u.email = :email")
     Optional<User> findByEmailForUpdate(@Param("email") String email);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.role = :role AND u.status = :status ORDER BY u.id")
+    List<User> findActiveUsersByRoleForUpdate(@Param("role") UserRole role, @Param("status") UserStatus status);
+
     @Query("SELECT u.id FROM User u WHERE u.role IN :roles AND u.status = com.example.authservice.entity.UserStatus.ACTIVE")
     List<UUID> findUserIdsByRoles(@Param("roles") java.util.Set<UserRole> roles);
 
@@ -70,4 +74,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     @Query("SELECT u.id, u.role FROM User u WHERE u.role IN :roles AND u.status = com.example.authservice.entity.UserStatus.ACTIVE")
     List<Object[]> findActiveUserIdAndRoleByRoles(@Param("roles") java.util.Set<UserRole> roles);
+
+    @Query("SELECT u.id, u.role FROM User u WHERE u.role IN :roles AND u.status = com.example.authservice.entity.UserStatus.ACTIVE ORDER BY u.id ASC")
+    Page<Object[]> findActiveUserIdAndRoleByRoles(@Param("roles") java.util.Set<UserRole> roles, Pageable pageable);
 }

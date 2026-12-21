@@ -10,6 +10,9 @@ import com.example.notificationservice.repository.SystemAnnouncementRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -65,6 +68,17 @@ class SystemAnnouncementServiceTest {
     }
 
     @Test
+    void previewRecipients_throws503WhenAuthServiceFailsInsteadOfReturningZero() {
+        when(authServiceClient.getUserCountsByRoles(Set.of("HR")))
+                .thenThrow(new RuntimeException("auth-service down"));
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> service.previewRecipients("HR"));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatusCode());
+    }
+
+    @Test
     void sendAnnouncement_preventsDuplicates_batchesNotifications_andLogsAudit() {
         UUID id = UUID.randomUUID();
         UUID adminId = UUID.randomUUID();
@@ -85,7 +99,7 @@ class SystemAnnouncementServiceTest {
         List<AuthServiceClient.ActiveUserRecipient> recipients = List.of(
                 new AuthServiceClient.ActiveUserRecipient("u-hr-1", "HR"),
                 new AuthServiceClient.ActiveUserRecipient("u-staff-1", "STAFF"));
-        when(authServiceClient.getActiveUsersByRoles(Set.of("HR", "STAFF"))).thenReturn(recipients);
+        when(authServiceClient.getActiveUsersByRolesPage(Set.of("HR", "STAFF"), 0, 500)).thenReturn(recipients);
         when(notificationService.createSystemAnnouncementBatch(eq(id), eq("Bảo trì hệ thống"), eq("Bảo trì lúc 23:00"), eq(recipients)))
                 .thenReturn(2);
 
@@ -98,5 +112,44 @@ class SystemAnnouncementServiceTest {
         // Duplicate send attempt -> blocked with IllegalStateException
         assertThrows(IllegalStateException.class, () -> service.sendAnnouncement(id, adminId));
         verify(notificationService, times(1)).createSystemAnnouncementBatch(any(), any(), any(), any());
+    }
+
+    @Test
+    void sendAnnouncement_streamsMultiplePagesWithoutUnboundedFetch_andSupportsRetryAndStuckRecovery() {
+        UUID id = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        SystemAnnouncement failedEntity = SystemAnnouncement.builder()
+                .id(id)
+                .title("Cập nhật hệ thống")
+                .content("Chi tiết cập nhật")
+                .targetRoles("CANDIDATE")
+                .createdBy(adminId)
+                .status(SystemAnnouncement.AnnouncementStatus.FAILED)
+                .recipientCount(0)
+                .build();
+
+        List<AuthServiceClient.ActiveUserRecipient> page0 = java.util.stream.IntStream.range(0, 500)
+                .mapToObj(i -> new AuthServiceClient.ActiveUserRecipient("u-" + i, "CANDIDATE"))
+                .toList();
+        List<AuthServiceClient.ActiveUserRecipient> page1 = List.of(
+                new AuthServiceClient.ActiveUserRecipient("u-500", "CANDIDATE"),
+                new AuthServiceClient.ActiveUserRecipient("u-501", "CANDIDATE"));
+
+        when(announcementRepository.findById(id)).thenReturn(Optional.of(failedEntity));
+        when(announcementRepository.markSendingIfRetryable(eq(id), any(), any())).thenReturn(1);
+        when(announcementRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(authServiceClient.getActiveUsersByRolesPage(Set.of("CANDIDATE"), 0, 500)).thenReturn(page0);
+        when(authServiceClient.getActiveUsersByRolesPage(Set.of("CANDIDATE"), 1, 500)).thenReturn(page1);
+        when(notificationService.createSystemAnnouncementBatch(eq(id), anyString(), anyString(), eq(page0))).thenReturn(500);
+        when(notificationService.createSystemAnnouncementBatch(eq(id), anyString(), anyString(), eq(page1))).thenReturn(2);
+
+        SystemAnnouncementDto retried = service.retryAnnouncement(id, adminId);
+        assertEquals("SENT", retried.status());
+        assertEquals(502, retried.recipientCount());
+        verify(authServiceClient).getActiveUsersByRolesPage(Set.of("CANDIDATE"), 0, 500);
+        verify(authServiceClient).getActiveUsersByRolesPage(Set.of("CANDIDATE"), 1, 500);
+
+        when(announcementRepository.markStuckSendingAsFailed(any(), any(), anyString())).thenReturn(3);
+        assertEquals(3, service.recoverStuckAnnouncements());
     }
 }

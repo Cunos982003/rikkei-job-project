@@ -6,11 +6,13 @@ import com.example.authservice.security.JwtTokenProvider;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.SecretKey;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,13 +23,24 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -59,6 +72,11 @@ class SecurityIntegrationTest {
     @Value("${app.jwt.secret:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}")
     private String jwtSecret;
 
+    @MockitoBean
+    private StringRedisTemplate redisTemplate;
+
+    private final Map<String, String> redisStore = new ConcurrentHashMap<>();
+
     @TestConfiguration
     static class TestEndpointConfig {
         @RestController
@@ -79,7 +97,28 @@ class SecurityIntegrationTest {
     }
 
     @BeforeEach
+    @SuppressWarnings("unchecked")
     void setup() {
+        redisStore.clear();
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get(anyString())).thenAnswer(inv -> redisStore.get(inv.<String>getArgument(0)));
+        when(valueOps.multiGet(anyList())).thenAnswer(inv -> {
+            List<String> keys = inv.getArgument(0);
+            return keys.stream().map(redisStore::get).toList();
+        });
+        when(valueOps.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenAnswer(inv -> {
+            String k = inv.getArgument(0);
+            String v = inv.getArgument(1);
+            return redisStore.putIfAbsent(k, v) == null;
+        });
+        org.mockito.Mockito.doAnswer(inv -> {
+            redisStore.put(inv.getArgument(0), inv.getArgument(1));
+            return null;
+        }).when(valueOps).set(anyString(), anyString(), any(Duration.class));
+        when(redisTemplate.hasKey(anyString())).thenAnswer(inv -> redisStore.containsKey(inv.<String>getArgument(0)));
+        when(redisTemplate.delete(anyString())).thenAnswer(inv -> redisStore.remove(inv.<String>getArgument(0)) != null);
+
         mockMvc = MockMvcBuilders
             .webAppContextSetup(context)
             .apply(SecurityMockMvcConfigurers.springSecurity())
@@ -261,6 +300,85 @@ class SecurityIntegrationTest {
                 .cookie(new Cookie("rikkei_refresh_token", refreshToken)))
             .andExpect(status().isOk())
             .andExpect(header().string(HttpHeaders.SET_COOKIE, org.hamcrest.Matchers.containsString("Max-Age=0")));
+    }
+
+    @Test
+    @DisplayName("AUTH-01: Refresh token rotation revokes prior refresh token and rejects replay")
+    void refreshTokenRotationRevokesUsedTokenAndRejectsReplay() throws Exception {
+        User saved = userRepository.save(new User(
+            null,
+            "rotate_hr@rikkei.vn",
+            "Rotate HR",
+            "ROLE_HR",
+            "$2a$10$hashedPasswordHere1234567890",
+            Instant.now(),
+            Instant.now()
+        ));
+
+        String refreshA = jwtTokenProvider.generateRefreshToken(saved.getId(), Instant.now().minusSeconds(5));
+
+        MvcResult firstResult = mockMvc.perform(post("/api/v1/auth/refresh")
+                .cookie(new Cookie("rikkei_refresh_token", refreshA)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+            .andReturn();
+
+        String setCookie = firstResult.getResponse().getHeader(HttpHeaders.SET_COOKIE);
+        assertThat(setCookie).contains("rikkei_refresh_token=").contains("Path=/;");
+        String refreshB = setCookie.substring(setCookie.indexOf("rikkei_refresh_token=") + "rikkei_refresh_token=".length(), setCookie.indexOf(';'));
+
+        // Replay refreshA must fail with 401 TOKEN_REVOKED
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                .cookie(new Cookie("rikkei_refresh_token", refreshA)))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code", is("TOKEN_REVOKED")));
+
+        // Using refreshB succeeds
+        mockMvc.perform(post("/auth/refresh")
+                .cookie(new Cookie("rikkei_refresh_token", refreshB)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("AUTH-09: Refresh cookie uses root path '/' so /auth/refresh and /auth/logout work seamlessly")
+    void authPrefixRefreshAndLogoutUseRootCookiePath() throws Exception {
+        User saved = userRepository.save(new User(
+            null,
+            "cookie_hr@rikkei.vn",
+            "Cookie HR",
+            "ROLE_HR",
+            "$2a$10$hashedPasswordHere1234567890",
+            Instant.now(),
+            Instant.now()
+        ));
+
+        String refreshToken = jwtTokenProvider.generateRefreshToken(saved.getId(), Instant.now().minusSeconds(2));
+        mockMvc.perform(post("/auth/refresh")
+                .cookie(new Cookie("rikkei_refresh_token", refreshToken)))
+            .andExpect(status().isOk())
+            .andExpect(header().string(HttpHeaders.SET_COOKIE, org.hamcrest.Matchers.containsString("Path=/;")));
+    }
+
+    @Test
+    @DisplayName("AUTH-12: grafana-sso token is rejected by JwtTokenProvider.validateToken and protected endpoints")
+    void grafanaSsoTokenCannotBeUsedAsAccessToken() throws Exception {
+        SecretKey key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+        String grafanaToken = Jwts.builder()
+            .subject(UUID.randomUUID().toString())
+            .claim("type", "grafana-sso")
+            .claim("role", "ROLE_ADMIN")
+            .issuedAt(Date.from(Instant.now()))
+            .expiration(Date.from(Instant.now().plusSeconds(600)))
+            .signWith(key)
+            .compact();
+
+        assertThat(jwtTokenProvider.validateToken(grafanaToken)).isFalse();
+
+        mockMvc.perform(get("/api/v1/auth/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + grafanaToken))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code", is("UNAUTHORIZED")));
     }
 }
 

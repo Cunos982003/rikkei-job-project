@@ -30,7 +30,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class HrAuthService {
@@ -48,6 +49,12 @@ public class HrAuthService {
     private final EmailService emailService;
     private TokenRevocationService tokenRevocationService;
     private InAppNotificationClient inAppNotificationClient;
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
 
     @Autowired(required = false)
     public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
@@ -72,92 +79,133 @@ public class HrAuthService {
         this.emailService = emailService;
     }
 
-    @Transactional(noRollbackFor = SsoException.class)
     public AuthResponse login(LoginRequest request) {
         String email = request.email() != null ? request.email().trim().toLowerCase(Locale.ROOT) : "";
-        User user = userRepository.findByEmailForUpdate(email)
+        User snapshot = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác"));
 
-        if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()) {
+        if (snapshot.getPasswordHash() == null || snapshot.getPasswordHash().isBlank()) {
             throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác");
         }
 
-        Instant now = Instant.now();
+        final String snapshotHash = snapshot.getPasswordHash();
+        final boolean snapshotMatches = passwordEncoder.matches(request.password(), snapshotHash);
+        final String preEncodedUpgrade = (snapshotMatches && passwordEncoder.upgradeEncoding(snapshotHash))
+                ? passwordEncoder.encode(request.password())
+                : null;
 
-        if (user.getStatus() == UserStatus.LOCKED && user.getLockedReason() != null) {
-            if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-                throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác");
+        record LoginOutcome(User user, SsoException error, User autoLockedUser) {}
+
+        LoginOutcome outcome = executeInTx(() -> {
+            User user = userRepository.findByEmailForUpdate(email)
+                    .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác"));
+
+            if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()) {
+                return new LoginOutcome(null,
+                        new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác"),
+                        null);
             }
-            log.warn("Login attempt for manually locked account (userId={})", user.getId());
-            throw new SsoException(
-                    ErrorCode.ACCOUNT_LOCKED,
-                    "Tài khoản đã bị khoá. Vui lòng liên hệ cán bộ để được mở khoá.");
-        }
 
-        if (user.getStatus() == UserStatus.LOCKED
-                || (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now))) {
-            if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now)) {
-                long remainingMinutes = Math.max(1, Duration.between(now, user.getLockedUntil()).toMinutes() + 1);
-                log.warn("Login attempt for locked account (userId={}), locked until {}", user.getId(), user.getLockedUntil());
-                throw new SsoException(
-                        ErrorCode.ACCOUNT_LOCKED,
-                        "Tài khoản đã bị tạm khóa do nhập sai mật khẩu 5 lần liên tiếp. Vui lòng thử lại sau "
-                                + remainingMinutes + " phút.");
+            Instant now = Instant.now();
+            boolean matches = snapshotHash.equals(user.getPasswordHash())
+                    ? snapshotMatches
+                    : passwordEncoder.matches(request.password(), user.getPasswordHash());
+
+            if (user.getStatus() == UserStatus.LOCKED && user.getLockedReason() != null) {
+                if (!matches) {
+                    return new LoginOutcome(null,
+                            new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác"),
+                            null);
+                }
+                log.warn("Login attempt for manually locked account (userId={})", user.getId());
+                return new LoginOutcome(null,
+                        new SsoException(
+                                ErrorCode.ACCOUNT_LOCKED,
+                                "Tài khoản đã bị khoá. Vui lòng liên hệ cán bộ để được mở khoá."),
+                        null);
             }
-            if (user.getLockedReason() == null) {
-                user.setStatus(UserStatus.ACTIVE);
-                user.setFailedLoginCount(0);
-                user.setLockedUntil(null);
+
+            if (user.getStatus() == UserStatus.LOCKED
+                    || (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now))) {
+                if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now)) {
+                    long remainingMinutes = Math.max(1, Duration.between(now, user.getLockedUntil()).toMinutes() + 1);
+                    log.warn("Login attempt for locked account (userId={}), locked until {}", user.getId(), user.getLockedUntil());
+                    return new LoginOutcome(null,
+                            new SsoException(
+                                    ErrorCode.ACCOUNT_LOCKED,
+                                    "Tài khoản đã bị tạm khóa do nhập sai mật khẩu 5 lần liên tiếp. Vui lòng thử lại sau "
+                                            + remainingMinutes + " phút."),
+                            null);
+                }
+                if (user.getLockedReason() == null) {
+                    user.setStatus(UserStatus.ACTIVE);
+                    user.setFailedLoginCount(0);
+                    user.setLockedUntil(null);
+                }
             }
-        }
 
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            int failedAttempts = user.getFailedLoginCount() + 1;
-            user.setFailedLoginCount(failedAttempts);
+            if (!matches) {
+                int failedAttempts = user.getFailedLoginCount() + 1;
+                user.setFailedLoginCount(failedAttempts);
 
-            if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
-                user.setStatus(UserStatus.LOCKED);
-                user.setLockedUntil(now.plus(Duration.ofMinutes(LOCKOUT_DURATION_MINUTES)));
-                user.setFailedLoginCount(MAX_FAILED_ATTEMPTS);
+                if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
+                    user.setStatus(UserStatus.LOCKED);
+                    user.setLockedUntil(now.plus(Duration.ofMinutes(LOCKOUT_DURATION_MINUTES)));
+                    user.setFailedLoginCount(MAX_FAILED_ATTEMPTS);
+                    User lockedUser = userRepository.saveAndFlush(user);
+                    log.warn("Account (userId={}) exceeded max failed attempts, locked for 15 minutes", user.getId());
+                    return new LoginOutcome(null,
+                            new SsoException(
+                                    ErrorCode.ACCOUNT_LOCKED,
+                                    "Tài khoản đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp."),
+                            lockedUser);
+                }
+
                 userRepository.saveAndFlush(user);
-                log.warn("Account (userId={}) exceeded max failed attempts, locked for 15 minutes", user.getId());
-                notifySecurityEvent(
-                        user,
-                        "Cảnh báo bảo mật: Tài khoản tạm khóa 15 phút",
-                        "Tài khoản " + user.getEmail() + " vừa bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp. "
-                                + "Nếu không phải bạn thực hiện, vui lòng đổi mật khẩu ngay sau khi mở khóa.",
-                        "ACCOUNT_AUTO_LOCKED");
-                throw new SsoException(
-                        ErrorCode.ACCOUNT_LOCKED,
-                        "Tài khoản đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.");
+                return new LoginOutcome(null,
+                        new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác"),
+                        null);
             }
 
-            userRepository.saveAndFlush(user);
-            throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác");
+            if (snapshotHash.equals(user.getPasswordHash()) && preEncodedUpgrade != null) {
+                user.setPasswordHash(preEncodedUpgrade);
+            } else if (passwordEncoder.upgradeEncoding(user.getPasswordHash())) {
+                user.setPasswordHash(passwordEncoder.encode(request.password()));
+            }
+
+            user.setStatus(UserStatus.ACTIVE);
+            user.setFailedLoginCount(0);
+            user.setLockedUntil(null);
+            user.setUpdatedAt(now);
+            User saved = userRepository.saveAndFlush(user);
+            return new LoginOutcome(saved, null, null);
+        });
+
+        if (outcome.autoLockedUser() != null) {
+            User lockedUser = outcome.autoLockedUser();
+            notifySecurityEvent(
+                    lockedUser,
+                    "Cảnh báo bảo mật: Tài khoản tạm khóa 15 phút",
+                    "Tài khoản " + lockedUser.getEmail() + " vừa bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp. "
+                            + "Nếu không phải bạn thực hiện, vui lòng đổi mật khẩu ngay sau khi mở khóa.",
+                    "ACCOUNT_AUTO_LOCKED");
+        }
+        if (outcome.error() != null) {
+            throw outcome.error();
         }
 
-        if (passwordEncoder.upgradeEncoding(user.getPasswordHash())) {
-            user.setPasswordHash(passwordEncoder.encode(request.password()));
-        }
-
-        user.setStatus(UserStatus.ACTIVE);
-        user.setFailedLoginCount(0);
-        user.setLockedUntil(null);
-        user.setUpdatedAt(now);
-        userRepository.saveAndFlush(user);
-
+        User saved = outcome.user();
         Instant issuedAt = tokenRevocationService != null
-                ? tokenRevocationService.nextValidIssuedAt(user.getId())
+                ? tokenRevocationService.nextValidIssuedAt(saved.getId())
                 : Instant.now();
-        String accessToken = jwtTokenProvider.generateToken(user, issuedAt);
+        String accessToken = jwtTokenProvider.generateToken(saved, issuedAt);
         return new AuthResponse(
                 accessToken,
                 "Bearer",
                 jwtTokenProvider.getExpirationSeconds(),
-                UserDto.from(user));
+                UserDto.from(saved));
     }
 
-    @Transactional
     public AuthResponse changePassword(String email, String currentPassword, String newPassword) {
         if (newPassword == null || newPassword.length() < 8 || !newPassword.matches(".*[A-Za-z].*")
                 || !newPassword.matches(".*[0-9].*")) {
@@ -165,17 +213,29 @@ public class HrAuthService {
                     "Mật khẩu phải có độ dài tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số");
         }
 
-        User user = userRepository.findByEmailIgnoreCase(email)
+        User snapshot = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác"));
 
-        if (user.getPasswordHash() == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+        if (snapshot.getPasswordHash() == null || !passwordEncoder.matches(currentPassword, snapshot.getPasswordHash())) {
             throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Mật khẩu hiện tại không chính xác");
         }
 
-        user.setPasswordHash(passwordEncoder.encode(newPassword));
-        user.setMustChangePassword(false);
-        user.setUpdatedAt(Instant.now());
-        User saved = userRepository.save(user);
+        final String snapshotHash = snapshot.getPasswordHash();
+        final String encodedPassword = passwordEncoder.encode(newPassword);
+
+        User saved = executeInTx(() -> {
+            User user = userRepository.findByEmailIgnoreCase(email)
+                    .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác"));
+            if (user.getPasswordHash() == null
+                    || (!snapshotHash.equals(user.getPasswordHash())
+                            && !passwordEncoder.matches(currentPassword, user.getPasswordHash()))) {
+                throw new SsoException(ErrorCode.INVALID_CREDENTIALS, "Mật khẩu hiện tại không chính xác");
+            }
+            user.setPasswordHash(encodedPassword);
+            user.setMustChangePassword(false);
+            user.setUpdatedAt(Instant.now());
+            return userRepository.save(user);
+        });
 
         Instant issuedAt = revokePreviousAndComputeNextIssuedAt(saved.getId());
         notifySecurityEvent(
@@ -192,7 +252,6 @@ public class HrAuthService {
                 UserDto.from(saved));
     }
 
-    @Transactional
     public AuthResponse firstTimePassword(UUID userId, String newPassword) {
         if (newPassword == null || newPassword.length() < 8 || !newPassword.matches(".*[A-Za-z].*")
                 || !newPassword.matches(".*[0-9].*")) {
@@ -200,17 +259,21 @@ public class HrAuthService {
                     "Mật khẩu phải có độ dài tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số");
         }
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Không tìm thấy tài khoản người dùng"));
+        final String encodedPassword = passwordEncoder.encode(newPassword);
 
-        if (!user.isMustChangePassword()) {
-            throw new SsoException(ErrorCode.CONFLICT, "Tài khoản đã thiết lập mật khẩu trước đó, vui lòng sử dụng chức năng đổi mật khẩu");
-        }
+        User saved = executeInTx(() -> {
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new SsoException(ErrorCode.INVALID_CREDENTIALS, "Không tìm thấy tài khoản người dùng"));
 
-        user.setPasswordHash(passwordEncoder.encode(newPassword));
-        user.setMustChangePassword(false);
-        user.setUpdatedAt(Instant.now());
-        User saved = userRepository.save(user);
+            if (!user.isMustChangePassword()) {
+                throw new SsoException(ErrorCode.CONFLICT, "Tài khoản đã thiết lập mật khẩu trước đó, vui lòng sử dụng chức năng đổi mật khẩu");
+            }
+
+            user.setPasswordHash(encodedPassword);
+            user.setMustChangePassword(false);
+            user.setUpdatedAt(Instant.now());
+            return userRepository.save(user);
+        });
 
         Instant issuedAt = revokePreviousAndComputeNextIssuedAt(saved.getId());
         notifySecurityEvent(
@@ -227,7 +290,6 @@ public class HrAuthService {
                 UserDto.from(saved));
     }
 
-    @Transactional
     public MessageResponse forgotPassword(ForgotPasswordRequest request) {
         String email = request.email() != null ? request.email().trim().toLowerCase(Locale.ROOT) : "";
 
@@ -238,37 +300,32 @@ public class HrAuthService {
                 Instant now = Instant.now();
                 Instant expiresAt = now.plus(Duration.ofMinutes(RESET_TOKEN_EXPIRATION_MINUTES));
 
-                PasswordResetToken resetToken = new PasswordResetToken(user.getId(), tokenHash, expiresAt, now);
-                passwordResetTokenRepository.save(resetToken);
+                PasswordResetToken savedToken = executeInTx(() ->
+                        passwordResetTokenRepository.save(new PasswordResetToken(user.getId(), tokenHash, expiresAt, now)));
 
-                emailService.sendPasswordResetEmail(user.getEmail(), rawToken);
-                log.info("Security audit: Password reset email dispatched. userId={}, traceId={}",
-                        user.getId(), org.slf4j.MDC.get("traceId"));
+                try {
+                    emailService.sendPasswordResetEmail(user.getEmail(), rawToken);
+                    log.info("Security audit: Password reset email dispatched. userId={}, traceId={}",
+                            user.getId(), org.slf4j.MDC.get("traceId"));
+                } catch (RuntimeException ex) {
+                    if (savedToken != null && savedToken.getId() != null) {
+                        executeInTx(() -> {
+                            passwordResetTokenRepository.deleteById(savedToken.getId());
+                            return null;
+                        });
+                    }
+                    throw ex;
+                }
             }
         });
 
         return new MessageResponse("Nếu email tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu đã được gửi.");
     }
 
-    @Transactional
     public MessageResponse resetPassword(ResetPasswordRequest request) {
         String rawToken = request.token() != null ? request.token().trim() : "";
         if (rawToken.isBlank()) {
             throw new SsoException(ErrorCode.RESET_TOKEN_INVALID, "Mã đặt lại mật khẩu không được để trống");
-        }
-
-        String tokenHash = hashToken(rawToken);
-        PasswordResetToken resetToken = passwordResetTokenRepository.findByTokenHashForUpdate(tokenHash)
-                .orElseThrow(() -> new SsoException(ErrorCode.RESET_TOKEN_INVALID,
-                        "Mã đặt lại mật khẩu không hợp lệ"));
-
-        if (resetToken.isUsed()) {
-            throw new SsoException(ErrorCode.RESET_TOKEN_ALREADY_USED, "Mã đặt lại mật khẩu đã được sử dụng");
-        }
-
-        if (resetToken.isExpired()) {
-            throw new SsoException(ErrorCode.RESET_TOKEN_EXPIRED,
-                    "Mã đặt lại mật khẩu đã hết hạn (chỉ có hiệu lực trong 30 phút)");
         }
 
         if (request.newPassword() == null || request.newPassword().length() < 8
@@ -277,44 +334,70 @@ public class HrAuthService {
                     "Mật khẩu phải có độ dài tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số");
         }
 
-        User user = userRepository.findById(resetToken.getUserId())
-                .orElseThrow(() -> new SsoException(ErrorCode.RESET_TOKEN_INVALID,
-                        "Không tìm thấy tài khoản tương ứng với mã đặt lại mật khẩu"));
+        final String tokenHash = hashToken(rawToken);
+        final String encodedPassword = passwordEncoder.encode(request.newPassword());
 
-        Instant now = Instant.now();
-        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
-        user.setMustChangePassword(false);
-        user.setUpdatedAt(now);
+        User savedUser = executeInTx(() -> {
+            PasswordResetToken resetToken = passwordResetTokenRepository.findByTokenHashForUpdate(tokenHash)
+                    .orElseThrow(() -> new SsoException(ErrorCode.RESET_TOKEN_INVALID,
+                            "Mã đặt lại mật khẩu không hợp lệ"));
 
-        boolean manuallyLocked = user.getLockedReason() != null || user.getLockedAt() != null;
-        if (!manuallyLocked) {
-            user.setStatus(UserStatus.ACTIVE);
-            user.setFailedLoginCount(0);
-            user.setLockedUntil(null);
-        }
-        userRepository.save(user);
+            if (resetToken.isUsed()) {
+                throw new SsoException(ErrorCode.RESET_TOKEN_ALREADY_USED, "Mã đặt lại mật khẩu đã được sử dụng");
+            }
 
-        resetToken.setUsedAt(now);
-        passwordResetTokenRepository.save(resetToken);
-        passwordResetTokenRepository.invalidateAllUnusedTokensForUser(user.getId(), now);
+            if (resetToken.isExpired()) {
+                throw new SsoException(ErrorCode.RESET_TOKEN_EXPIRED,
+                        "Mã đặt lại mật khẩu đã hết hạn (chỉ có hiệu lực trong 30 phút)");
+            }
+
+            User user = userRepository.findById(resetToken.getUserId())
+                    .orElseThrow(() -> new SsoException(ErrorCode.RESET_TOKEN_INVALID,
+                            "Không tìm thấy tài khoản tương ứng với mã đặt lại mật khẩu"));
+
+            Instant now = Instant.now();
+            user.setPasswordHash(encodedPassword);
+            user.setMustChangePassword(false);
+            user.setUpdatedAt(now);
+
+            boolean manuallyLocked = user.getLockedReason() != null || user.getLockedAt() != null;
+            if (!manuallyLocked) {
+                user.setStatus(UserStatus.ACTIVE);
+                user.setFailedLoginCount(0);
+                user.setLockedUntil(null);
+            }
+            User updated = userRepository.save(user);
+
+            resetToken.setUsedAt(now);
+            passwordResetTokenRepository.save(resetToken);
+            passwordResetTokenRepository.invalidateAllUnusedTokensForUser(updated.getId(), now);
+            return updated;
+        });
 
         if (tokenRevocationService != null) {
-            tokenRevocationService.markRevokedBeforeNow(user.getId());
+            tokenRevocationService.markRevokedBeforeNow(savedUser.getId());
         }
 
-        if (user.getId() != null) {
-            org.slf4j.MDC.put("userId", user.getId().toString());
+        if (savedUser.getId() != null) {
+            org.slf4j.MDC.put("userId", savedUser.getId().toString());
         }
         log.info("Security audit: Password reset completed successfully. userId={}, traceId={}",
-                user.getId(), org.slf4j.MDC.get("traceId"));
+                savedUser.getId(), org.slf4j.MDC.get("traceId"));
         notifySecurityEvent(
-                user,
+                savedUser,
                 "Đặt lại mật khẩu tài khoản Rikkei Jobs thành công",
-                "Mật khẩu cho tài khoản " + user.getEmail() + " vừa được đặt lại thành công. "
+                "Mật khẩu cho tài khoản " + savedUser.getEmail() + " vừa được đặt lại thành công. "
                         + "Tất cả phiên đăng nhập trước đó đã bị thu hồi.",
                 "PASSWORD_RESET_COMPLETED");
 
         return new MessageResponse("Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới.");
+    }
+
+    private <T> T executeInTx(java.util.function.Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
     }
 
     private void notifySecurityEvent(User user, String title, String body, String kind) {

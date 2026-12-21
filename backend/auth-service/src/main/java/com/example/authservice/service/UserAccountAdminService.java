@@ -8,12 +8,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -64,6 +65,12 @@ public class UserAccountAdminService {
     private TokenRevocationService tokenRevocationService;
     private InAppNotificationClient inAppNotificationClient;
     private ProfileVisibilityClient profileVisibilityClient;
+    private Executor asyncExecutor;
+
+    @Autowired(required = false)
+    public void setAsyncExecutor(@Qualifier("authAsyncExecutor") Executor asyncExecutor) {
+        this.asyncExecutor = asyncExecutor;
+    }
 
     @Autowired(required = false)
     public void setProfileVisibilityClient(ProfileVisibilityClient profileVisibilityClient) {
@@ -226,14 +233,14 @@ public class UserAccountAdminService {
 
         boolean emailDispatched = shouldDispatchEmail();
         if (emailDispatched) {
-            CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> sendAccountEmail(
+            AfterCommitSupport.runAsyncAfterCommit(asyncExecutor, () -> sendAccountEmail(
                     email,
                     saved.getFullName(),
                     saved.getRole().name(),
                     tempPassword,
-                    false)));
+                    false));
         } else {
-            recordSkippedAccountEmail(email);
+            AfterCommitSupport.runAfterCommit(() -> recordSkippedAccountEmail(email));
         }
 
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -242,7 +249,7 @@ public class UserAccountAdminService {
         auditLogClient.recordAdminAction(actorId, "USER_CREATED", "USER_ACCOUNT", saved.getId(), detail);
 
         if (inAppNotificationClient != null) {
-            inAppNotificationClient.sendNotificationAsync(
+            AfterCommitSupport.runAfterCommit(() -> inAppNotificationClient.sendNotificationAsync(
                     saved.getId(),
                     saved.getRole().name(),
                     "ACCOUNT_SECURITY",
@@ -251,7 +258,7 @@ public class UserAccountAdminService {
                             + " của bạn đã được khởi tạo. Vui lòng đổi mật khẩu trong lần đăng nhập đầu tiên.",
                     null,
                     Map.of("kind", "ACCOUNT_CREATED", "role", saved.getRole().name()),
-                    "user-created:" + saved.getId());
+                    "user-created:" + saved.getId()));
         }
 
         return toResponse(saved, tempPassword, emailDispatched);
@@ -265,7 +272,7 @@ public class UserAccountAdminService {
         User user = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
         if (user.getRole() == UserRole.ADMIN
-                && userRepository.countByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE) <= 1) {
+                && userRepository.findActiveUsersByRoleForUpdate(UserRole.ADMIN, UserStatus.ACTIVE).size() <= 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Không thể khóa tài khoản Admin cuối cùng");
         }
 
@@ -277,7 +284,7 @@ public class UserAccountAdminService {
         user.setUpdatedAt(Instant.now());
         User saved = userRepository.save(user);
 
-        markUserRevokedInRedis(saved.getId());
+        AfterCommitSupport.runAfterCommit(() -> markUserRevokedInRedis(saved.getId()));
         forceProfilePrivateAfterCommit(saved.getId(), "USER_LOCKED");
 
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -311,7 +318,7 @@ public class UserAccountAdminService {
         user.setUpdatedAt(Instant.now());
         User saved = userRepository.save(user);
 
-        clearUserRevokedInRedis(saved.getId());
+        AfterCommitSupport.runAfterCommit(() -> clearUserRevokedInRedis(saved.getId()));
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("before", Map.of("status", prevStatus.name()));
@@ -325,7 +332,7 @@ public class UserAccountAdminService {
                         + "Quản trị viên đã mở khóa tài khoản Rikkei Jobs (" + saved.getEmail() + ") của bạn. "
                         + "Bạn đã có thể đăng nhập và sử dụng hệ thống bình thường.");
         if (inAppNotificationClient != null) {
-            inAppNotificationClient.sendNotificationAsync(
+            AfterCommitSupport.runAfterCommit(() -> inAppNotificationClient.sendNotificationAsync(
                     saved.getId(),
                     saved.getRole().name(),
                     "ACCOUNT_SECURITY",
@@ -333,7 +340,7 @@ public class UserAccountAdminService {
                     "Quản trị viên đã mở khóa tài khoản của bạn. Bạn có thể tiếp tục sử dụng đầy đủ tính năng trên hệ thống.",
                     null,
                     Map.of("kind", "ACCOUNT_UNLOCKED"),
-                    null);
+                    null));
         }
 
         return toResponse(saved, null, false);
@@ -351,18 +358,18 @@ public class UserAccountAdminService {
         user.setUpdatedAt(Instant.now());
         User saved = userRepository.save(user);
 
-        markRevokedBeforeNowInRedis(saved.getId());
+        AfterCommitSupport.runAfterCommit(() -> markRevokedBeforeNowInRedis(saved.getId()));
 
         boolean emailDispatched = shouldDispatchEmail();
         if (emailDispatched) {
-            CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> sendAccountEmail(
+            AfterCommitSupport.runAsyncAfterCommit(asyncExecutor, () -> sendAccountEmail(
                     saved.getEmail(),
                     saved.getFullName(),
                     saved.getRole().name(),
                     tempPassword,
-                    true)));
+                    true));
         } else {
-            recordSkippedAccountEmail(saved.getEmail());
+            AfterCommitSupport.runAfterCommit(() -> recordSkippedAccountEmail(saved.getEmail()));
         }
 
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -371,7 +378,7 @@ public class UserAccountAdminService {
         auditLogClient.recordAdminAction(actorId, "USER_PASSWORD_RESET", "USER_ACCOUNT", saved.getId(), detail);
 
         if (inAppNotificationClient != null) {
-            inAppNotificationClient.sendNotificationAsync(
+            AfterCommitSupport.runAfterCommit(() -> inAppNotificationClient.sendNotificationAsync(
                     saved.getId(),
                     saved.getRole().name(),
                     "ACCOUNT_SECURITY",
@@ -379,7 +386,7 @@ public class UserAccountAdminService {
                     "Quản trị viên vừa cấp lại mật khẩu tạm thời cho tài khoản của bạn. Vui lòng đổi mật khẩu ở lần đăng nhập kế tiếp.",
                     null,
                     Map.of("kind", "ADMIN_PASSWORD_RESET"),
-                    null);
+                    null));
         }
 
         return toResponse(saved, tempPassword, emailDispatched);
@@ -393,7 +400,7 @@ public class UserAccountAdminService {
         User user = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
         if (user.getRole() == UserRole.ADMIN && newRole != UserRole.ADMIN
-                && userRepository.countByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE) <= 1) {
+                && userRepository.findActiveUsersByRoleForUpdate(UserRole.ADMIN, UserStatus.ACTIVE).size() <= 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Không thể hạ quyền tài khoản Admin cuối cùng");
         }
 
@@ -405,7 +412,7 @@ public class UserAccountAdminService {
         user.setUpdatedAt(Instant.now());
         User saved = userRepository.save(user);
 
-        markRevokedBeforeNowInRedis(saved.getId());
+        AfterCommitSupport.runAfterCommit(() -> markRevokedBeforeNowInRedis(saved.getId()));
         if (prevRole == UserRole.CANDIDATE && saved.getRole() != UserRole.CANDIDATE) {
             forceProfilePrivateAfterCommit(saved.getId(), "ROLE_CHANGED_TO_" + saved.getRole().name());
         }
@@ -427,7 +434,7 @@ public class UserAccountAdminService {
                 "[Rikkei Jobs] Vai trò tài khoản của bạn đã được cập nhật",
                 "Xin chào " + saved.getFullName() + ",\n\n" + roleMsg);
         if (inAppNotificationClient != null) {
-            inAppNotificationClient.sendNotificationAsync(
+            AfterCommitSupport.runAfterCommit(() -> inAppNotificationClient.sendNotificationAsync(
                     saved.getId(),
                     saved.getRole().name(),
                     "ACCOUNT_SECURITY",
@@ -435,7 +442,7 @@ public class UserAccountAdminService {
                     roleMsg,
                     null,
                     Map.of("kind", "USER_ROLE_CHANGED", "fromRole", prevRole.name(), "toRole", saved.getRole().name()),
-                    null);
+                    null));
         }
 
         return toResponse(saved, null, false);
@@ -444,10 +451,10 @@ public class UserAccountAdminService {
     private void dispatchLifecycleEmail(String toEmail, String subject, String body) {
         if (toEmail == null || toEmail.isBlank()) return;
         if (!shouldDispatchEmail()) {
-            recordSkippedAccountEmail(toEmail);
+            AfterCommitSupport.runAfterCommit(() -> recordSkippedAccountEmail(toEmail));
             return;
         }
-        CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> {
+        AfterCommitSupport.runAsyncAfterCommit(asyncExecutor, () -> {
             JavaMailSender sender = mailSenderProvider.getIfAvailable();
             if (sender == null) return;
             try {
@@ -469,7 +476,7 @@ public class UserAccountAdminService {
                         ex.getClass().getSimpleName(),
                         com.example.authservice.metrics.EmailMetrics.sanitizeMessage(ex.getMessage()));
             }
-        }));
+        });
     }
 
     private void markUserRevokedInRedis(UUID userId) {
@@ -483,7 +490,7 @@ public class UserAccountAdminService {
             redis.opsForValue().set(
                     REVOKED_USER_KEY_PREFIX + userId,
                     "1",
-                    Duration.ofSeconds(Math.max(60, jwtExpirationSeconds)));
+                    Duration.ofSeconds(Math.max(604_800L, jwtExpirationSeconds)));
         } catch (Exception ex) {
             log.warn("Could not write revoked user key to Redis for userId={}: {}", userId, ex.getMessage());
         }
@@ -514,7 +521,7 @@ public class UserAccountAdminService {
             redis.opsForValue().set(
                     REVOKED_BEFORE_KEY_PREFIX + userId,
                     String.valueOf(Instant.now().getEpochSecond()),
-                    Duration.ofSeconds(Math.max(60, jwtExpirationSeconds)));
+                    Duration.ofSeconds(Math.max(604_800L, jwtExpirationSeconds)));
         } catch (Exception ex) {
             log.warn("Could not write revoked-before key to Redis for userId={}: {}", userId, ex.getMessage());
         }

@@ -155,12 +155,23 @@ spring:
   config:
     activate:
       on-profile: prod
+  jpa:
+    hibernate:
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
+  flyway:
+    validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:true}
+  h2:
+    console:
+      enabled: false
 app:
   internal-service-token: ${INTERNAL_SERVICE_TOKEN}
   jwt:
     secret: ${JWT_SECRET}
     enforce-strong-secret: ${JWT_ENFORCE_STRONG_SECRET:false}
 management:
+  endpoint:
+    health:
+      show-details: never
   tracing:
     sampling:
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.1}

@@ -59,8 +59,7 @@ final class MaintenanceModeFilter extends OncePerRequestFilter {
                 || path.startsWith("/error")
                 || path.startsWith("/api/v1/auth/")
                 || path.startsWith("/auth/")
-                || path.startsWith("/api/services/auth/")
-                || path.startsWith("/api/v1/admin/");
+                || path.startsWith("/api/services/auth/");
     }
 
     private boolean isAdminAuthenticated() {
