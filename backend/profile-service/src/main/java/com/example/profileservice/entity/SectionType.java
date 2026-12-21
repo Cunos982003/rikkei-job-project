@@ -6,5 +6,6 @@ public enum SectionType {
     EDUCATION,
     PROJECTS,
     CERTIFICATES,
-    INTERNSHIP
+    INTERNSHIP,
+    BADGES
 }

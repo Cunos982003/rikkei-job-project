@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -28,6 +29,7 @@ public class ProfileDataService {
 
     // Date formatter for Vietnamese format
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     public CVDto.PersonalInfoPreview getPersonalInfo(UUID userId) {
         CandidateProfile profile = candidateProfileRepository.findByUserId(userId).orElse(null);
@@ -104,6 +106,13 @@ public class ProfileDataService {
                 .collect(Collectors.toList());
     }
 
+    public List<String> getAllBadgeIds(UUID userId) {
+        return assessmentServiceClient.getUserBadges(userId).stream()
+                .filter(b -> b.granted() && b.id() != null)
+                .map(b -> b.id().toString())
+                .collect(Collectors.toList());
+    }
+
     public List<String> getAllInternshipIds(UUID userId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT id FROM internships WHERE user_id = ? AND COALESCE(status, 'ACTIVE') <> 'REMOVED' ORDER BY start_date DESC NULLS LAST",
@@ -148,6 +157,17 @@ public class ProfileDataService {
         return allCertificates.stream()
                 .filter(c -> idSet.contains(c.getId()))
                 .map(this::toCertificatePreview)
+                .collect(Collectors.toList());
+    }
+
+    public List<CVDto.BadgePreview> getBadges(UUID userId, List<UUID> itemIds) {
+        if (itemIds == null || itemIds.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> idSet = new HashSet<>(itemIds);
+        return assessmentServiceClient.getUserBadges(userId).stream()
+                .filter(b -> b.granted() && b.id() != null && idSet.contains(b.id()))
+                .map(this::toBadgePreview)
                 .collect(Collectors.toList());
     }
 
@@ -243,6 +263,28 @@ public class ProfileDataService {
                 .issuer(c.getIssuer())
                 .issuedAt(c.getIssuedAt() != null ? c.getIssuedAt().format(DATE_FORMATTER) : null)
                 .expiresAt(c.getExpiresAt() != null ? c.getExpiresAt().format(DATE_FORMATTER) : null)
+                .build();
+    }
+
+    private CVDto.BadgePreview toBadgePreview(AssessmentServiceClient.BadgeSummaryItem b) {
+        String ruleDesc = b.ruleDescription() != null ? b.ruleDescription().trim() : "";
+        String reason = b.grantReason() != null ? b.grantReason().trim() : "";
+        String description;
+        if (!ruleDesc.isEmpty() && !reason.isEmpty() && !reason.equalsIgnoreCase(ruleDesc)) {
+            description = ruleDesc + " (" + reason + ")";
+        } else {
+            description = !ruleDesc.isEmpty() ? ruleDesc : reason;
+        }
+        String grantedAtFormatted = b.grantedAt() != null
+                ? b.grantedAt().atZoneSameInstant(VIETNAM_ZONE).format(DATE_FORMATTER)
+                : null;
+        return CVDto.BadgePreview.builder()
+                .id(b.id())
+                .code(b.code())
+                .name(b.name())
+                .icon(b.icon())
+                .description(description.isEmpty() ? null : description)
+                .grantedAt(grantedAtFormatted)
                 .build();
     }
 

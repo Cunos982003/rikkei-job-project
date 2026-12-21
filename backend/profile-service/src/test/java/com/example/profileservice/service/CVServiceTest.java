@@ -73,7 +73,7 @@ class CVServiceTest {
     }
 
     @Test
-    void createCV_initializesAll6TopCvSectionsFromProfile() {
+    void createCV_initializesAll7TopCvSectionsFromProfile() {
         when(cvRepository.countByUserId(userId)).thenReturn(0L);
         when(cvRepository.existsByPublicToken(anyString())).thenReturn(false);
         when(cvRepository.saveAndFlush(any(CV.class))).thenAnswer(inv -> {
@@ -86,6 +86,7 @@ class CVServiceTest {
         when(profileDataService.getAllInternshipIds(userId)).thenReturn(List.of());
         when(profileDataService.getAllCertificateIds(userId)).thenReturn(List.of());
         when(profileDataService.getAllProjectIds(userId)).thenReturn(List.of("proj-1"));
+        when(profileDataService.getAllBadgeIds(userId)).thenReturn(List.of("badge-1"));
         when(sectionRepository.save(any(CVSection.class))).thenAnswer(inv -> {
             CVSection s = inv.getArgument(0);
             s.setId(UUID.randomUUID());
@@ -100,7 +101,7 @@ class CVServiceTest {
 
         assertThat(created.getTitle()).isEqualTo("CV Java Developer");
         assertThat(created.isPublic()).isTrue();
-        assertThat(created.getSections()).hasSize(6);
+        assertThat(created.getSections()).hasSize(7);
         assertThat(created.getSections().stream().map(CVDto.CVSectionDto::getSectionType))
                 .containsExactly(
                         SectionType.SUMMARY,
@@ -108,7 +109,8 @@ class CVServiceTest {
                         SectionType.SKILLS,
                         SectionType.INTERNSHIP,
                         SectionType.CERTIFICATES,
-                        SectionType.PROJECTS
+                        SectionType.PROJECTS,
+                        SectionType.BADGES
                 );
     }
 
@@ -135,7 +137,11 @@ class CVServiceTest {
         CVSection eduSec = CVSection.builder()
                 .id(UUID.randomUUID()).cv(cv).sectionType(SectionType.EDUCATION).included(true).sortOrder(2).itemIds(List.of(eduId.toString()))
                 .build();
-        cv.setSections(List.of(summarySec, skillSec, eduSec));
+        UUID badgeId = UUID.randomUUID();
+        CVSection badgeSec = CVSection.builder()
+                .id(UUID.randomUUID()).cv(cv).sectionType(SectionType.BADGES).included(true).sortOrder(3).itemIds(List.of(badgeId.toString()))
+                .build();
+        cv.setSections(List.of(summarySec, skillSec, eduSec, badgeSec));
 
         when(cvRepository.findByIdAndUserId(cvId, userId)).thenReturn(Optional.of(cv));
         when(cvRepository.save(any(CV.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -162,6 +168,13 @@ class CVServiceTest {
                         .fromDate("09/2021").toDate("06/2025").gpa("3.60")
                         .build()
         ));
+        when(profileDataService.getBadges(userId, List.of(badgeId))).thenReturn(List.of(
+                CVDto.BadgePreview.builder()
+                        .id(badgeId).code("IOC_COMPLETED").name("Hoàn thành IOC")
+                        .description("Hoàn thành kỳ thực tập IOC với điểm tổng kết >= 7.0")
+                        .grantedAt("20/12/2026")
+                        .build()
+        ));
         when(minioFileUploadService.store(anyString(), any(), anyString()))
                 .thenThrow(new InvalidFileException("MinIO down"));
 
@@ -182,6 +195,9 @@ class CVServiceTest {
             assertThat(pageText).contains("Mục tiêu nghề nghiệp");
             assertThat(pageText).contains("Học vấn");
             assertThat(pageText).contains("Kỹ năng");
+            assertThat(pageText).contains("Huy hiệu");
+            assertThat(pageText).contains("Hoàn thành IOC");
+            assertThat(pageText).contains("Hoàn thành kỳ thực tập IOC với điểm tổng kết >= 7.0");
             assertThat(pageText).contains("Quét để xem CV PDF");
         }
     }

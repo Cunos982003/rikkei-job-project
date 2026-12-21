@@ -108,6 +108,7 @@
 | `GET` | `/api/v1/profiles/internal/{userId}/latest-mentor-comment` | `X-Internal-Service-Token` (Internal) | query: `batchId` | Lấy mới nhất Mentor nhận xét (nội bộ) |
 | `POST` | `/api/v1/profiles/internal/{userId}/recompute` | `X-Internal-Service-Token` (Internal) | JSON body | Tính lại người dùng kỹ năng (nội bộ) |
 | `GET` | `/api/v1/profiles/internal/{userId}/skills` | `X-Internal-Service-Token` (Internal) | — | Lấy người dùng kỹ năng nội bộ |
+| `GET` | `/api/v1/profiles/internal/{userId}/badges` | `X-Internal-Service-Token` (Internal) | — | Lấy huy hiệu ứng viên (nội bộ) |
 | `POST` | `/api/v1/profiles/internal/skills/batch` | `X-Internal-Service-Token` (Internal) | JSON body | Lấy hàng loạt người dùng bài đánh giá (nội bộ) |
 | `POST` | `/api/v1/profiles/internal/evaluations/ensure-for-link` | `X-Internal-Service-Token` (Internal) | JSON body | Tạo mới / gửi ensure phiếu đánh giá cho liên kết (nội bộ) |
 | `DELETE` | `/api/v1/profiles/internal/{userId}/erasure` | `X-Internal-Service-Token` (Internal) | — | Xóa toàn bộ dữ liệu năng lực, `score_adjustments` và `evaluations` của ứng viên theo GDPR (nội bộ, idempotent) |
