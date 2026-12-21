@@ -116,8 +116,10 @@ public class MatchService {
             if (principal == null || principal.getCompanyId() == null || !job.getCompanyId().equals(principal.getCompanyId())) {
                 throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
             }
-        } else if ("STAFF".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role)) {
-            // STAFF / ADMIN được xem mọi JD
+        } else if ("STAFF".equalsIgnoreCase(role)
+                || "ADMIN".equalsIgnoreCase(role)
+                || "INTERNAL_SERVICE".equalsIgnoreCase(role)) {
+            // STAFF / ADMIN / INTERNAL_SERVICE được xem mọi JD (kể cả PRIVATE / CLOSED để phục vụ review đơn ứng tuyển)
         } else if ("CANDIDATE".equalsIgnoreCase(role)) {
             // CANDIDATE chỉ xem được JD APPROVED, công ty không LOCKED; với PRIVATE phải là chính mình và đang ACTIVE ghi danh
             if (job.getStatus() != JobStatus.APPROVED || isCompanyLocked(job.getCompanyId())) {

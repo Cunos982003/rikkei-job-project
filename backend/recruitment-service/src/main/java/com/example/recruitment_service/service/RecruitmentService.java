@@ -311,7 +311,20 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view this recruitment");
         }
 
-        var matchScore = aiCareerServiceClient.getMatchScore(recruitment.getUser_id(), recruitment.getJob_id());
+        double resolvedMatchScore = 0.0;
+        try {
+            var matchScore = aiCareerServiceClient.getMatchScore(recruitment.getUser_id(), recruitment.getJob_id());
+            if (matchScore != null) {
+                resolvedMatchScore = matchScore.score();
+            }
+        } catch (ApiException ex) {
+            if (ex.getStatus() == HttpStatus.NOT_FOUND) {
+                log.warn("Match score not found for recruitment {} (userId={}, jobId={}); defaulting score to 0.0",
+                        recruitmentId, recruitment.getUser_id(), recruitment.getJob_id());
+            } else {
+                throw ex;
+            }
+        }
         List<InterviewRound> roundEntities = interviewRoundRepository
                 .findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
         List<InterviewRoundSummary> rounds = mapRoundSummaries(roundEntities);
@@ -334,7 +347,7 @@ public class RecruitmentService {
                 recruitment.getCandidate_email(),
                 recruitment.getCover_letter(),
                 recruitment.getCv_snapshot_url(),
-                matchScore.score(),
+                resolvedMatchScore,
                 rounds,
                 history,
                 offer,
@@ -750,8 +763,8 @@ public class RecruitmentService {
             if (principal.companyId() == null || !principal.companyId().equals(companyId)) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
-        } else {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Only the applicant or the job's HR can view this CV");
+        } else if (!"STAFF".equals(principal.role()) && !"ADMIN".equals(principal.role())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the applicant, the job's HR, STAFF or ADMIN can view this CV");
         }
         return snapshotStorage.read(recruitmentId);
     }

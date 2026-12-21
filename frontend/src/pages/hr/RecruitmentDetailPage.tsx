@@ -138,8 +138,15 @@ export function RecruitmentDetailPage() {
   }, []);
 
   const handleBack = () => {
-    if (location.state && (location.state as any).from) {
-      navigate((location.state as any).from);
+    const stateFrom = (location.state as { from?: string } | null)?.from;
+    if (stateFrom) {
+      navigate(stateFrom);
+    } else if (
+      location.pathname.startsWith("/staff/") ||
+      user?.role === "STAFF" ||
+      user?.role === "ADMIN"
+    ) {
+      navigate("/staff/recruitments");
     } else {
       const savedStatus = sessionStorage.getItem("hr_interview_status");
       const savedPage = sessionStorage.getItem("hr_interview_page");
@@ -548,19 +555,23 @@ export function RecruitmentDetailPage() {
             {/* CV Snapshot link */}
             <div className="pt-2 flex items-center justify-between border-t border-border-subtle">
               <span className="text-xs text-muted">CV đính kèm lúc nộp:</span>
-              <button
-                type="button"
-                onClick={() =>
-                  void recruitmentApi
-                    .openCvSnapshot(detail.recruitment.id)
-                    .catch(() => toast.error("Không thể mở snapshot CV"))
-                }
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                Xem snapshot CV (PDF)
-                <ExternalLink className="h-3 w-3" />
-              </button>
+              {detail.cvSnapshotUrl ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void recruitmentApi
+                      .openCvSnapshot(detail.recruitment.id)
+                      .catch(() => toast.error("Không thể mở snapshot CV"))
+                  }
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Xem snapshot CV (PDF)
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+              ) : (
+                <span className="text-xs text-muted italic">Không có CV đính kèm</span>
+              )}
             </div>
           </CardContent>
         </Card>
