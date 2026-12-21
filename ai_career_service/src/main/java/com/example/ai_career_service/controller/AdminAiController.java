@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping({"/admin", "/api/v1/admin"})
 @RequiredArgsConstructor
@@ -32,6 +33,7 @@ public class AdminAiController {
     private final AiConfigService aiConfigService;
     private final AdminAiService adminAiService;
 
+    @Operation(summary = "Lấy cấu hình")
     @GetMapping("/ai-config")
     public ResponseEntity<ApiResponse<AiConfigResponse>> getConfig(
             Principal principal,
@@ -42,6 +44,7 @@ public class AdminAiController {
         return ResponseEntity.ok(ApiResponse.success("Lấy cấu hình AI thành công", AiConfigResponse.from(config)));
     }
 
+    @Operation(summary = "Cập nhật cấu hình")
     @PutMapping("/ai-config")
     public ResponseEntity<ApiResponse<AiConfigResponse>> updateConfig(
             Principal principal,
@@ -56,10 +59,16 @@ public class AdminAiController {
                 request.maxTokens(),
                 request.dailyLimitPerUser(),
                 request.enabled(),
+                request.practiceQuestionSeconds(),
+                request.practiceDailyLimit(),
+                request.draftDailyLimit(),
+                request.draftMaxPerCv(),
+                request.logRetentionDays(),
                 adminId);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật cấu hình AI thành công", AiConfigResponse.from(updated)));
     }
 
+    @Operation(summary = "Lấy nhật ký")
     @GetMapping("/ai-logs")
     public ResponseEntity<ApiResponse<AiLogPageResponse>> getLogs(
             Principal principal,
@@ -77,6 +86,7 @@ public class AdminAiController {
         return ResponseEntity.ok(ApiResponse.success("Lấy nhật ký AI thành công", logs));
     }
 
+    @Operation(summary = "Lấy lượt sử dụng tổng hợp")
     @GetMapping("/ai-usage/summary")
     public ResponseEntity<ApiResponse<AiUsageSummaryResponse>> getUsageSummary(
             Principal principal,

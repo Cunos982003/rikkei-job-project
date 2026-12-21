@@ -56,7 +56,8 @@ class EvaluationLinkControllerTest {
         when(linkRepository.save(any(EvaluationLink.class))).thenAnswer(inv -> inv.getArgument(0));
 
         CreateEvaluationLinkRequest req = new CreateEvaluationLinkRequest("mentor@rikkei.edu.vn", "std-001", "IOC-2026-Q2");
-        EvaluationLinkResponse res = controller.createEvaluationLink("pm-service-key", req);
+        var response = controller.createEvaluationLink("pm-service-key", req);
+        EvaluationLinkResponse res = response.getBody().data();
 
         assertThat(res.url()).startsWith("http://localhost:5173/evaluate/");
         String rawToken = res.url().substring("http://localhost:5173/evaluate/".length());

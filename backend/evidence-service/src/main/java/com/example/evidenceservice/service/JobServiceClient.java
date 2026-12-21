@@ -92,12 +92,16 @@ public class JobServiceClient {
 
     public JobServiceClient(
             @Value("${app.job.base-url:${JOB_SERVICE_URL:http://localhost:8085}}") String jobBaseUrl,
-            @Value("${app.internal-service-token:${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}}") String serviceToken
+            @Value("${app.internal.service-token:${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}}") String serviceToken
     ) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
-        factory.setReadTimeout(8000);
-        this.restClient = RestClient.builder().requestFactory(factory).baseUrl(jobBaseUrl).build();
+        factory.setReadTimeout(20000);
+        this.restClient = RestClient.builder()
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(jobBaseUrl)
+                .build();
         this.serviceToken = serviceToken != null ? serviceToken.trim() : "";
     }
 
@@ -216,6 +220,30 @@ public class JobServiceClient {
             log.warn("Lỗi kết nối job-service khi thực thi khiếu nại (jobId={}, complaintId={}): {}",
                     jobId, payload.complaintId(), ex.getMessage());
             return ExecutionOutcome.retryable("Lỗi kết nối job-service: " + ex.getMessage());
+        }
+    }
+
+    public boolean compensateComplaintAction(UUID complaintId, UUID actorId, String reason) {
+        if (complaintId == null) {
+            return true;
+        }
+        try {
+            Map<String, Object> body = new LinkedHashMap<>();
+            if (actorId != null) {
+                body.put("actorId", actorId);
+            }
+            body.put("reason", reason != null ? reason : "Hoàn tác khiếu nại từ trạng thái lỗi thực thi");
+            var spec = restClient.post()
+                    .uri("/api/v1/jobs/internal/complaints/{complaintId}/compensate", complaintId)
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (!serviceToken.isBlank()) {
+                spec.header("X-Internal-Service-Token", serviceToken);
+            }
+            spec.body(body).retrieve().toBodilessEntity();
+            return true;
+        } catch (Exception ex) {
+            log.warn("Lỗi hoàn tác khiếu nại sang job-service (complaintId={}): {}", complaintId, ex.getMessage());
+            return false;
         }
     }
 

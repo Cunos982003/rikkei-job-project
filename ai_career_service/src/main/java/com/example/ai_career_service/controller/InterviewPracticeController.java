@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping({"/me/interview-practices", "/api/v1/me/interview-practices"})
 @RequiredArgsConstructor
@@ -33,6 +34,7 @@ public class InterviewPracticeController {
 
     private final InterviewPracticeService practiceService;
 
+    @Operation(summary = "Tạo mới luyện phỏng vấn AI")
     @PostMapping
     public ResponseEntity<ApiResponse<InterviewPracticeResponse>> createPractice(
             Principal principal,
@@ -45,6 +47,7 @@ public class InterviewPracticeController {
                 .body(ApiResponse.created("Khởi tạo buổi luyện phỏng vấn thành công", response));
     }
 
+    @Operation(summary = "Lấy luyện phỏng vấn AI hạn mức sử dụng")
     @GetMapping("/quota")
     public ResponseEntity<ApiResponse<AiQuotaResponse>> getPracticeQuota(
             Principal principal,
@@ -56,6 +59,7 @@ public class InterviewPracticeController {
                 practiceService.getPracticeQuota(userId)));
     }
 
+    @Operation(summary = "Lấy danh sách luyện phỏng vấn AI")
     @GetMapping
     public ResponseEntity<ApiResponse<List<InterviewPracticeResponse>>> listPractices(
             Principal principal,
@@ -66,6 +70,7 @@ public class InterviewPracticeController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách luyện phỏng vấn thành công", list));
     }
 
+    @Operation(summary = "Lấy luyện phỏng vấn AI")
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<InterviewPracticeResponse>> getPractice(
             Principal principal,
@@ -77,6 +82,7 @@ public class InterviewPracticeController {
         return ResponseEntity.ok(ApiResponse.success("Lấy thông tin buổi luyện tập thành công", practice));
     }
 
+    @Operation(summary = "Bắt đầu câu hỏi")
     @PostMapping("/{id}/questions/{qid}/start")
     public ResponseEntity<ApiResponse<PracticeQuestionResponse>> startQuestion(
             Principal principal,
@@ -89,6 +95,7 @@ public class InterviewPracticeController {
         return ResponseEntity.ok(ApiResponse.success("Bắt đầu tính giờ câu hỏi thành công", question));
     }
 
+    @Operation(summary = "Gửi answer")
     @PostMapping("/{id}/questions/{qid}/answer")
     public ResponseEntity<ApiResponse<PracticeQuestionResponse>> submitAnswer(
             Principal principal,
@@ -103,6 +110,7 @@ public class InterviewPracticeController {
         return ResponseEntity.ok(ApiResponse.success("Chấm điểm câu trả lời thành công", question));
     }
 
+    @Operation(summary = "Hoàn tất luyện phỏng vấn AI")
     @PostMapping("/{id}/finish")
     public ResponseEntity<ApiResponse<InterviewPracticeResponse>> finishPractice(
             Principal principal,
@@ -114,6 +122,7 @@ public class InterviewPracticeController {
         return ResponseEntity.ok(ApiResponse.success("Hoàn thành buổi luyện phỏng vấn", practice));
     }
 
+    @Operation(summary = "Xóa luyện phỏng vấn AI")
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<Void>> deletePractice(
             Principal principal,

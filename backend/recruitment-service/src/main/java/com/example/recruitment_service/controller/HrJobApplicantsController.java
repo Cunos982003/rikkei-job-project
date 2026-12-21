@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/hr/jobs")
 public class HrJobApplicantsController {
@@ -23,6 +24,7 @@ public class HrJobApplicantsController {
         this.applicantsService = applicantsService;
     }
 
+    @Operation(summary = "Lấy thông tin has any vai trò")
     @GetMapping("/{jobId}/applicants")
     @PreAuthorize("hasAnyRole('HR', 'STAFF', 'ADMIN')")
     public ResponseEntity<ApiResponse<HrJobApplicantsPageResponse>> listJobApplicants(

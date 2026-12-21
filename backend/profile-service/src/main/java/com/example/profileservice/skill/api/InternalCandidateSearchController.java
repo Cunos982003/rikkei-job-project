@@ -1,6 +1,7 @@
 package com.example.profileservice.skill.api;
 
 import com.example.profileservice.client.AssessmentServiceClient;
+import com.example.profileservice.client.AssessmentServiceClient.BatchAssessmentResult;
 import com.example.profileservice.client.AssessmentServiceClient.SkillScoreSummaryItem;
 import com.example.profileservice.client.AssessmentServiceClient.UserAssessmentSummary;
 import com.example.profileservice.common.ApiResponse;
@@ -18,6 +19,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/profiles/internal")
 @RequiredArgsConstructor
@@ -35,6 +37,7 @@ public class InternalCandidateSearchController {
                 || (authHeader != null && authHeader.startsWith("Bearer "));
     }
 
+    @Operation(summary = "Tìm kiếm ứng viên search (nội bộ)")
     @GetMapping("/public-candidates")
     public ResponseEntity<ApiResponse<Map<String, Object>>> search(
             @RequestParam(required = false) String skillCodes,
@@ -60,9 +63,15 @@ public class InternalCandidateSearchController {
         // Tải toàn bộ verified scores qua assessment-service batch API, loại bỏ N+1
         List<CandidateProfile> publicProfiles = profiles.findByVisibilityOrderByCreatedAtDesc(Visibility.PUBLIC);
         List<UUID> publicIds = publicProfiles.stream().map(CandidateProfile::getUserId).toList();
-        Map<UUID, UserAssessmentSummary> assessments = publicIds.isEmpty()
-                ? Collections.emptyMap()
-                : assessmentServiceClient.getBatchUserAssessments(publicIds);
+        BatchAssessmentResult batchResult = publicIds.isEmpty()
+                ? new BatchAssessmentResult(Collections.emptyMap(), false)
+                : assessmentServiceClient.getBatchUserAssessmentsWithStatus(publicIds);
+        if (batchResult.degraded() && !wanted.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ApiResponse.error(HttpStatus.SERVICE_UNAVAILABLE,
+                            "Dịch vụ đánh giá năng lực tạm thời không khả dụng, không thể lọc ứng viên theo kỹ năng"));
+        }
+        Map<UUID, UserAssessmentSummary> assessments = batchResult.summaries();
 
         List<CandidateProfile> filtered = wanted.isEmpty()
                 ? publicProfiles
@@ -84,9 +93,13 @@ public class InternalCandidateSearchController {
         data.put("page", safePage);
         data.put("size", safeSize);
         data.put("totalElements", total);
+        if (batchResult.degraded()) {
+            data.put("assessmentsDegraded", true);
+        }
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên PUBLIC thành công", data));
     }
 
+    @Operation(summary = "Xử lý hàng loạt theo người dùng danh sách ID (nội bộ)")
     @PostMapping("/batch-public-candidates")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> batchByUserIds(
             @RequestBody List<UUID> userIds,
@@ -109,8 +122,9 @@ public class InternalCandidateSearchController {
             return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên thành công", Collections.emptyList()));
         }
 
-        Map<UUID, UserAssessmentSummary> assessments = assessmentServiceClient.getBatchUserAssessments(
+        BatchAssessmentResult batchResult = assessmentServiceClient.getBatchUserAssessmentsWithStatus(
                 new ArrayList<>(profileMap.keySet()));
+        Map<UUID, UserAssessmentSummary> assessments = batchResult.summaries();
 
         List<Map<String, Object>> items = new ArrayList<>(limitedIds.size());
         for (UUID uid : limitedIds) {
@@ -119,9 +133,14 @@ public class InternalCandidateSearchController {
                 items.add(toPublicCandidateItem(p, assessments.get(uid)));
             }
         }
-        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên thành công", items));
+        var responseBuilder = ResponseEntity.ok();
+        if (batchResult.degraded()) {
+            responseBuilder.header("X-Assessments-Degraded", "true");
+        }
+        return responseBuilder.body(ApiResponse.success("Lấy danh sách ứng viên thành công", items));
     }
 
+    @Operation(summary = "Xử lý hàng loạt ứng viên names (nội bộ)")
     @PostMapping("/batch-candidate-names")
     public ResponseEntity<ApiResponse<Map<String, String>>> batchCandidateNames(
             @RequestBody List<UUID> userIds,

@@ -26,5 +26,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID> {
     boolean existsByUserIdAndLmsCourseId(UUID userId, String lmsCourseId);
 
     List<Enrollment> findByStatusIn(Collection<EnrollmentStatus> statuses);
+
+    List<Enrollment> findByStatusAndSkillSyncedFalse(EnrollmentStatus status);
 }
 

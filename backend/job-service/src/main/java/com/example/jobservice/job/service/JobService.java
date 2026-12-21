@@ -3,6 +3,7 @@ package com.example.jobservice.job.service;
 import com.example.jobservice.auth.client.AuthClient;
 import com.example.jobservice.auth.client.AuthHrAccount;
 import com.example.jobservice.common.PageResult;
+import com.example.jobservice.common.audit.JobAuditClient;
 import com.example.jobservice.common.exception.BadRequestException;
 import com.example.jobservice.common.exception.ConflictException;
 import com.example.jobservice.common.exception.ForbiddenException;
@@ -67,7 +68,13 @@ public class JobService {
     private InternalIocSyncClient internalIocSyncClient;
     private ComplaintExecutionService complaintExecutionService;
     private NotificationClient notificationClient;
+    private JobAuditClient jobAuditClient;
     private boolean privateRequireStaffApproval = true;
+
+    @Autowired(required = false)
+    public void setJobAuditClient(JobAuditClient jobAuditClient) {
+        this.jobAuditClient = jobAuditClient;
+    }
 
     @Autowired(required = false)
     public void setEnrolledCandidateRepository(JobEnrolledCandidateRepository enrolledCandidateRepository) {
@@ -275,6 +282,7 @@ public class JobService {
                 saved = jobRepository.save(saved);
                 recordStatusTransition(prev, JobStatus.PENDING, 1);
                 notifyReviewersPendingJob(saved, company.getName());
+                notifyMentorPrivateJobPending(saved, company.getName());
             } else {
                 ensureDirectProposalLinked(saved, principal, true);
                 saved = activatePrivateJob(saved, company, principal);
@@ -628,11 +636,16 @@ public class JobService {
             job.setRejectedReason(null);
             saved = jobRepository.save(job);
             recordStatusTransition(previousStatus, JobStatus.PENDING, 1);
+            UUID excludedReviewerId = null;
             if (staffOriginatedNeedsReapproval) {
                 internalProposalService.markStaffProposalPendingReapproval(
                         saved.getProposalId(), saved, company.getName(), principal);
+                excludedReviewerId = internalProposalService.getProposalCreatorId(saved.getProposalId());
             }
-            notifyReviewersPendingJob(saved, company.getName());
+            notifyReviewersPendingJob(saved, company.getName(), excludedReviewerId);
+            if (saved.getVisibility() == JobVisibility.PRIVATE && !staffOriginatedPrivate) {
+                notifyMentorPrivateJobPending(saved, company.getName());
+            }
         }
 
         List<JobSkillResponse> skillResponses = jobSkills.stream()
@@ -662,6 +675,10 @@ public class JobService {
     }
 
     private void notifyReviewersPendingJob(Job job, String companyName) {
+        notifyReviewersPendingJob(job, companyName, null);
+    }
+
+    private void notifyReviewersPendingJob(Job job, String companyName, UUID excludeUserId) {
         if (notificationClient == null || authClient == null || job == null) {
             return;
         }
@@ -675,7 +692,7 @@ public class JobService {
                     return;
                 }
                 for (UUID reviewerId : reviewerIds) {
-                    if (reviewerId == null) {
+                    if (reviewerId == null || reviewerId.equals(excludeUserId)) {
                         continue;
                     }
                     notificationClient.sendJobPendingNotification(
@@ -690,6 +707,96 @@ public class JobService {
         });
     }
 
+    private void notifyMentorPrivateJobPending(Job job, String companyName) {
+        if (notificationClient == null || job == null || job.getAssignedMentorId() == null) {
+            return;
+        }
+        UUID mentorId = job.getAssignedMentorId();
+        UUID jobId = job.getId();
+        String jobTitle = job.getTitle();
+        String batchId = job.getIocBatchId();
+        String safeCompanyName = StringUtils.hasText(companyName) ? companyName : "Doanh nghiệp";
+        runAfterCommitAsync(() -> {
+            try {
+                notificationClient.sendNotification(
+                        mentorId,
+                        "MENTOR",
+                        "INTERNAL_PROPOSAL",
+                        "HR vừa gửi duyệt JD Nội bộ gắn tên bạn",
+                        safeCompanyName + " đã khởi tạo và gửi Cán bộ vận hành (Staff) duyệt JD Nội bộ \"" + jobTitle
+                                + "\"" + (StringUtils.hasText(batchId) ? " (Đợt " + batchId + ")" : "")
+                                + ". Bạn có thể theo dõi và trao đổi trong luồng đề xuất.",
+                        "/mentor/internal-proposals",
+                        Map.of("kind", "PRIVATE_JD_PENDING_APPROVAL", "jobId", jobId.toString()),
+                        "private-jd-pending-mentor:" + jobId + ":" + mentorId
+                );
+            } catch (Exception ex) {
+                log.warn("Không gửi được thông báo JD Nội bộ chờ duyệt cho Mentor {} (jobId={}): {}", mentorId, jobId, ex.getMessage());
+            }
+        });
+    }
+
+    private void notifyCompanyHrsJobEvent(
+            Job job,
+            String type,
+            String title,
+            String body,
+            String kind,
+            String idempotencyPrefix) {
+        if (notificationClient == null || authClient == null || job == null || job.getCompanyId() == null) {
+            return;
+        }
+        UUID companyId = job.getCompanyId();
+        UUID jobId = job.getId();
+        UUID targetHrId = (job.getProposalId() != null && internalProposalService != null)
+                ? internalProposalService.getProposalTargetHrId(job.getProposalId())
+                : null;
+        String actionUrl = "/hr/jobs/" + jobId;
+        Map<String, Object> meta = Map.of("kind", kind, "jobId", jobId.toString());
+        runAfterCommitAsync(() -> {
+            try {
+                if (targetHrId != null) {
+                    notificationClient.sendNotification(
+                            targetHrId,
+                            "HR",
+                            type,
+                            title,
+                            body,
+                            actionUrl,
+                            meta,
+                            idempotencyPrefix != null ? idempotencyPrefix + ":" + targetHrId : null
+                    );
+                    return;
+                }
+                List<AuthHrAccount> hrs = authClient.listHrAccounts(companyId);
+                if (hrs == null || hrs.isEmpty()) {
+                    return;
+                }
+                for (AuthHrAccount hr : hrs) {
+                    if (hr == null || hr.id() == null) continue;
+                    boolean locked = hr.lockedAt() != null
+                            || (StringUtils.hasText(hr.status()) && ("LOCKED".equalsIgnoreCase(hr.status())
+                                    || "INACTIVE".equalsIgnoreCase(hr.status())
+                                    || "DELETED".equalsIgnoreCase(hr.status())
+                                    || "DISABLED".equalsIgnoreCase(hr.status())));
+                    if (locked) continue;
+                    notificationClient.sendNotification(
+                            hr.id(),
+                            "HR",
+                            type,
+                            title,
+                            body,
+                            actionUrl,
+                            meta,
+                            idempotencyPrefix != null ? idempotencyPrefix + ":" + hr.id() : null
+                    );
+                }
+            } catch (Exception ex) {
+                log.warn("Không thể gửi thông báo {} tới HR công ty {} (jobId={}): {}", kind, companyId, jobId, ex.getMessage());
+            }
+        });
+    }
+
     @Transactional
     public JobResponse forceCloseJobByViolation(UUID id, String reason) {
         Job job = jobRepository.findById(id)
@@ -700,6 +807,37 @@ public class JobService {
             job.setStatus(JobStatus.CLOSED);
             job = jobRepository.save(job);
             recordStatusTransition(previousStatus, JobStatus.CLOSED, 1);
+
+            String safeReason = StringUtils.hasText(reason) ? reason.trim() : "Vi phạm quy định nền tảng";
+            notifyCompanyHrsJobEvent(
+                    job,
+                    "JOB_REVIEWED",
+                    "Tin tuyển dụng đã bị đóng do vi phạm",
+                    "Tin tuyển dụng \"" + job.getTitle() + "\" đã bị Cán bộ vận hành/Quản trị viên đóng. Lý do: " + safeReason,
+                    "JOB_FORCE_CLOSED",
+                    "job-force-closed:" + job.getId()
+            );
+            if (job.getVisibility() == JobVisibility.PRIVATE && job.getAssignedMentorId() != null && notificationClient != null) {
+                UUID mentorId = job.getAssignedMentorId();
+                UUID jobId = job.getId();
+                String jobTitle = job.getTitle();
+                runAfterCommitAsync(() -> {
+                    try {
+                        notificationClient.sendNotification(
+                                mentorId,
+                                "MENTOR",
+                                "JOB_REVIEWED",
+                                "JD thực tập nội bộ đã bị đóng do vi phạm",
+                                "JD nội bộ \"" + jobTitle + "\" bạn phụ trách đã bị đóng. Lý do: " + safeReason,
+                                "/mentor/internal-proposals",
+                                Map.of("kind", "JOB_FORCE_CLOSED", "jobId", jobId.toString()),
+                                "job-force-closed-mentor:" + jobId + ":" + mentorId
+                        );
+                    } catch (Exception ex) {
+                        log.warn("Không gửi được thông báo đóng JD vi phạm tới Mentor {}: {}", mentorId, ex.getMessage());
+                    }
+                });
+            }
         }
 
         Company company = companyRepository.findById(job.getCompanyId())
@@ -735,9 +873,45 @@ public class JobService {
         job.setStatus(JobStatus.CLOSED);
         Job saved = jobRepository.save(job);
         recordStatusTransition(previousStatus, JobStatus.CLOSED, 1);
+        releaseEnrolledInternsForClosedPrivateJob(saved, principal != null ? principal.getId() : null, "HR đóng JD thực tập nội bộ");
 
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
+
+        if (saved.getVisibility() == JobVisibility.PRIVATE && saved.getAssignedMentorId() != null && notificationClient != null) {
+            UUID mentorId = saved.getAssignedMentorId();
+            UUID jobId = saved.getId();
+            String jobTitle = saved.getTitle();
+            String compName = company.getName();
+            runAfterCommitAsync(() -> {
+                try {
+                    notificationClient.sendNotification(
+                            mentorId,
+                            "MENTOR",
+                            "JOB_REVIEWED",
+                            "HR đã đóng JD thực tập nội bộ",
+                            compName + " vừa đóng JD nội bộ \"" + jobTitle + "\" mà bạn đang phụ trách.",
+                            "/mentor/internal-proposals",
+                            Map.of("kind", "JOB_CLOSED_BY_HR", "jobId", jobId.toString()),
+                            "job-closed-mentor:" + jobId + ":" + mentorId
+                    );
+                } catch (Exception ex) {
+                    log.warn("Không gửi được thông báo HR đóng JD nội bộ tới Mentor {}: {}", mentorId, ex.getMessage());
+                }
+            });
+        }
+
+        if (jobAuditClient != null) {
+            jobAuditClient.recordEvent(
+                    "PARTNER",
+                    principal != null ? principal.getId() : null,
+                    "HR_CLOSE_JD",
+                    "JOB",
+                    saved.getId(),
+                    Map.of("title", saved.getTitle(),
+                            "previousStatus", previousStatus.name(),
+                            "summary", "HR đóng JD: " + saved.getTitle()));
+        }
 
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
@@ -1085,6 +1259,44 @@ public class JobService {
         Company company = companyRepository.findById(saved.getCompanyId()).orElse(null);
         String companyName = company != null ? company.getName() : "Không xác định";
 
+        String rejectReason = saved.getRejectedReason();
+        String rejectTitle = saved.getVisibility() == JobVisibility.PRIVATE
+                ? "JD Nội bộ cần chỉnh sửa (bị trả lại)"
+                : "Tin tuyển dụng cần chỉnh sửa (bị trả lại)";
+        String rejectBody = "Cán bộ vận hành (" + staffName + ") đã từ chối tin \"" + saved.getTitle()
+                + "\". Lý do: " + rejectReason;
+        String rejectIdemSuffix = saved.getReviewedAt() != null ? String.valueOf(saved.getReviewedAt().toEpochSecond()) : "now";
+        notifyCompanyHrsJobEvent(
+                saved,
+                "JOB_REVIEWED",
+                rejectTitle,
+                rejectBody,
+                "JOB_REJECTED",
+                "job-rejected:" + saved.getId() + ":" + rejectIdemSuffix
+        );
+        if (saved.getVisibility() == JobVisibility.PRIVATE && saved.getAssignedMentorId() != null && notificationClient != null) {
+            UUID mentorId = saved.getAssignedMentorId();
+            UUID jobId = saved.getId();
+            String jobTitle = saved.getTitle();
+            runAfterCommitAsync(() -> {
+                try {
+                    notificationClient.sendNotification(
+                            mentorId,
+                            "MENTOR",
+                            "JOB_REVIEWED",
+                            "JD Nội bộ chưa được duyệt và cần chỉnh sửa",
+                            "Cán bộ vận hành (" + staffName + ") đã trả lại JD Nội bộ \"" + jobTitle
+                                    + "\". Lý do: " + rejectReason,
+                            "/mentor/internal-proposals",
+                            Map.of("kind", "JOB_REJECTED", "jobId", jobId.toString()),
+                            "job-rejected-mentor:" + jobId + ":" + rejectIdemSuffix + ":" + mentorId
+                    );
+                } catch (Exception ex) {
+                    log.warn("Không gửi được thông báo từ chối JD Nội bộ tới Mentor {}: {}", mentorId, ex.getMessage());
+                }
+            });
+        }
+
         if (saved.getVisibility() == JobVisibility.PRIVATE) {
             if (saved.getProposalId() == null) {
                 ensureDirectProposalLinked(saved, staff, true);
@@ -1103,6 +1315,35 @@ public class JobService {
                 syncEnrolledCandidatesToDownstream(saved, company, staff != null ? staff.getId() : null);
                 notifyPrivateJobActivated(saved, company);
             }
+        }
+
+        String approvalTitle = saved.getVisibility() == JobVisibility.PRIVATE
+                ? "JD Nội bộ đã được phê duyệt & kích hoạt"
+                : "Tin tuyển dụng đã được phê duyệt";
+        String approvalBody = saved.getVisibility() == JobVisibility.PRIVATE
+                ? "Cán bộ vận hành (" + staffName + ") đã phê duyệt JD Nội bộ \"" + saved.getTitle()
+                        + "\". Hệ thống đã ghi danh học viên vào đợt IOC."
+                : "Cán bộ vận hành (" + staffName + ") đã phê duyệt tin tuyển dụng \"" + saved.getTitle()
+                        + "\". Tin hiện đã hiển thị công khai tới ứng viên.";
+        notifyCompanyHrsJobEvent(
+                saved,
+                "JOB_REVIEWED",
+                approvalTitle,
+                approvalBody,
+                "JOB_APPROVED",
+                "job-approved:" + saved.getId() + ":" + (saved.getReviewedAt() != null ? saved.getReviewedAt().toEpochSecond() : "now")
+        );
+
+        if (jobAuditClient != null) {
+            jobAuditClient.recordEvent(
+                    "STAFF",
+                    staff != null ? staff.getId() : null,
+                    "STAFF_APPROVE_JD",
+                    "JOB",
+                    saved.getId(),
+                    Map.of("title", saved.getTitle(),
+                            "visibility", saved.getVisibility().name(),
+                            "summary", "Duyệt JD: " + saved.getTitle()));
         }
 
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
@@ -1159,6 +1400,56 @@ public class JobService {
 
         Company company = companyRepository.findById(saved.getCompanyId()).orElse(null);
         String companyName = company != null ? company.getName() : "Không xác định";
+
+        String rejectReason = saved.getRejectedReason();
+        String rejectTitle = saved.getVisibility() == JobVisibility.PRIVATE
+                ? "JD Nội bộ cần chỉnh sửa (bị trả lại)"
+                : "Tin tuyển dụng cần chỉnh sửa (bị trả lại)";
+        String rejectBody = "Cán bộ vận hành (" + staffName + ") đã từ chối tin \"" + saved.getTitle()
+                + "\". Lý do: " + rejectReason;
+        String rejectIdemSuffix = saved.getReviewedAt() != null ? String.valueOf(saved.getReviewedAt().toEpochSecond()) : "now";
+        notifyCompanyHrsJobEvent(
+                saved,
+                "JOB_REVIEWED",
+                rejectTitle,
+                rejectBody,
+                "JOB_REJECTED",
+                "job-rejected:" + saved.getId() + ":" + rejectIdemSuffix
+        );
+        if (saved.getVisibility() == JobVisibility.PRIVATE && saved.getAssignedMentorId() != null && notificationClient != null) {
+            UUID mentorId = saved.getAssignedMentorId();
+            UUID jobId = saved.getId();
+            String jobTitle = saved.getTitle();
+            runAfterCommitAsync(() -> {
+                try {
+                    notificationClient.sendNotification(
+                            mentorId,
+                            "MENTOR",
+                            "JOB_REVIEWED",
+                            "JD Nội bộ chưa được duyệt và cần chỉnh sửa",
+                            "Cán bộ vận hành (" + staffName + ") đã trả lại JD Nội bộ \"" + jobTitle
+                                    + "\". Lý do: " + rejectReason,
+                            "/mentor/internal-proposals",
+                            Map.of("kind", "JOB_REJECTED", "jobId", jobId.toString()),
+                            "job-rejected-mentor:" + jobId + ":" + rejectIdemSuffix + ":" + mentorId
+                    );
+                } catch (Exception ex) {
+                    log.warn("Không gửi được thông báo từ chối JD Nội bộ tới Mentor {}: {}", mentorId, ex.getMessage());
+                }
+            });
+        }
+
+        if (jobAuditClient != null) {
+            jobAuditClient.recordEvent(
+                    "STAFF",
+                    staff != null ? staff.getId() : null,
+                    "STAFF_REJECT_JD",
+                    "JOB",
+                    saved.getId(),
+                    Map.of("title", saved.getTitle(),
+                            "reason", rejectReason != null ? rejectReason : "",
+                            "summary", "Từ chối JD: " + saved.getTitle()));
+        }
 
         List<JobSkill> jobSkills = jobSkillRepository.findByJobId(saved.getId());
         List<JobSkillResponse> skillResponses = jobSkills.stream()
@@ -1286,9 +1577,26 @@ public class JobService {
             log.info("Không có tin tuyển dụng quá hạn cần đóng");
             return 0;
         }
+        List<Job> expiredJobs = jobRepository.findByIdIn(expiredIds);
         int count = jobRepository.closeExpiredJobs(today);
         recordStatusTransition(JobStatus.APPROVED, JobStatus.CLOSED, count);
         log.info("Đã tự động đóng {} tin tuyển dụng quá hạn", count);
+
+        if (expiredJobs != null) {
+            for (Job expiredJob : expiredJobs) {
+                if (expiredJob == null) continue;
+                releaseEnrolledInternsForClosedPrivateJob(expiredJob, null, "JD thực tập nội bộ tự động đóng do hết hạn");
+                notifyCompanyHrsJobEvent(
+                        expiredJob,
+                        "JOB_REVIEWED",
+                        "Tin tuyển dụng đã tự động đóng do hết hạn",
+                        "Tin tuyển dụng \"" + expiredJob.getTitle() + "\" đã quá hạn nộp hồ sơ ("
+                                + expiredJob.getDeadline() + ") và được hệ thống tự động đóng.",
+                        "JOB_EXPIRED_CLOSED",
+                        "job-expired:" + expiredJob.getId() + ":" + today
+                );
+            }
+        }
 
         if (matchScoreRepository != null) {
             for (UUID jobId : expiredIds) {
@@ -1300,6 +1608,35 @@ public class JobService {
             }
         }
         return count;
+    }
+
+    private void releaseEnrolledInternsForClosedPrivateJob(Job job, UUID actorId, String reason) {
+        if (job == null || job.getVisibility() != JobVisibility.PRIVATE || enrolledCandidateRepository == null) {
+            return;
+        }
+        List<JobEnrolledCandidate> activeEnrolled = enrolledCandidateRepository
+                .findByJobIdAndStatusOrderByEnrolledAtAsc(job.getId(), JobEnrolledCandidate.STATUS_ACTIVE);
+        if (activeEnrolled == null || activeEnrolled.isEmpty()) {
+            return;
+        }
+        List<UUID> userIds = new ArrayList<>(activeEnrolled.size());
+        OffsetDateTime now = OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        for (JobEnrolledCandidate row : activeEnrolled) {
+            row.setStatus("CLOSED");
+            row.setRemovedAt(now);
+            row.setRemovalReason(reason);
+            enrolledCandidateRepository.save(row);
+            if (row.getUserId() != null) {
+                userIds.add(row.getUserId());
+            }
+        }
+        if (internalIocSyncClient != null && !userIds.isEmpty()) {
+            UUID jobId = job.getId();
+            String batchId = job.getIocBatchId();
+            List<UUID> snapshotIds = List.copyOf(userIds);
+            runAfterCommitAsync(() -> internalIocSyncClient.releasePrivateJobInterns(
+                    jobId, batchId, snapshotIds, "CLOSED", actorId, reason));
+        }
     }
 
     private JobResponse buildJobResponse(Job job, UserPrincipal principal) {
@@ -1841,7 +2178,7 @@ public class JobService {
                             "Bạn đã được thêm vào đợt thực tập nội bộ IOC",
                             "Bạn đã được ghi danh vào JD nội bộ \"" + jobTitle + "\" tại " + companyName
                                     + " (Đợt " + batchId + ", Mentor: " + mentorDisplayName + ").",
-                            "/candidate/profile",
+                            "/profile/internships",
                             Map.of("kind", "PRIVATE_JD_ENROLLED", "jobId", jobId.toString(), "batchId", String.valueOf(batchId))
                     );
                 }

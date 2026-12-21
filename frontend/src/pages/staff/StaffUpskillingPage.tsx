@@ -50,7 +50,11 @@ export function StaffUpskillingPage() {
     queryKey: ["staff", "upskilling", "list", cleanParams],
     queryFn: async () => {
       const res = await learningApi.getStaffUpskillingList(cleanParams);
-      return Array.isArray(res.data) ? res.data : [];
+      const data = res.data;
+      if (Array.isArray(data)) {
+        return data;
+      }
+      return Array.isArray(data?.items) ? data.items : [];
     },
   });
 
@@ -106,18 +110,18 @@ export function StaffUpskillingPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div className="w-full space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-blue-600 text-white shadow-sm">
-            <GraduationCap className="w-6 h-6" />
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-blue-600 text-white shadow-sm">
+            <GraduationCap className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">
+            <h1 className="text-xl font-bold text-slate-900">
               Đào tạo bổ sung
             </h1>
-            <p className="text-sm text-slate-500">
+            <p className="text-xs text-slate-500">
               Theo dõi tiến độ học bổ sung của học viên theo lớp, khoá và các kỹ năng còn thiếu
             </p>
           </div>

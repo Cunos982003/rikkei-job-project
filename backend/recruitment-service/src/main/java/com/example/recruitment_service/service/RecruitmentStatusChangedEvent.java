@@ -10,13 +10,15 @@ public record RecruitmentStatusChangedEvent(
         UUID candidateUserId,
         String candidateEmail,
         RecruitmentStatus fromStatus,
-        RecruitmentStatus toStatus) {
+        RecruitmentStatus toStatus,
+        boolean skipCandidateInApp,
+        boolean skipCandidateEmail) {
     public RecruitmentStatusChangedEvent(
             UUID recruitmentId,
             String candidateEmail,
             RecruitmentStatus fromStatus,
             RecruitmentStatus toStatus) {
-        this(recruitmentId, null, null, candidateEmail, fromStatus, toStatus);
+        this(recruitmentId, null, null, candidateEmail, fromStatus, toStatus, false, false);
     }
 
     public RecruitmentStatusChangedEvent(
@@ -25,6 +27,16 @@ public record RecruitmentStatusChangedEvent(
             String candidateEmail,
             RecruitmentStatus fromStatus,
             RecruitmentStatus toStatus) {
-        this(recruitmentId, null, candidateUserId, candidateEmail, fromStatus, toStatus);
+        this(recruitmentId, null, candidateUserId, candidateEmail, fromStatus, toStatus, false, false);
+    }
+
+    public RecruitmentStatusChangedEvent(
+            UUID recruitmentId,
+            UUID companyId,
+            UUID candidateUserId,
+            String candidateEmail,
+            RecruitmentStatus fromStatus,
+            RecruitmentStatus toStatus) {
+        this(recruitmentId, companyId, candidateUserId, candidateEmail, fromStatus, toStatus, false, false);
     }
 }

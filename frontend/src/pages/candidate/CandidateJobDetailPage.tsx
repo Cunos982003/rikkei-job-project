@@ -227,7 +227,7 @@ export function CandidateJobDetailPage() {
   const safeCompanyWebsite = toSafeExternalUrl(job.companyWebsite);
 
   return (
-    <div className="max-w-7xl mx-auto py-4 sm:py-6 space-y-6 pb-16">
+    <div className="max-w-7xl mx-auto py-1 sm:py-2 space-y-4 pb-6">
       {/* 1. Breadcrumbs & Back Navigation */}
       <div className="flex items-center justify-between text-xs text-muted">
         <button
@@ -251,10 +251,10 @@ export function CandidateJobDetailPage() {
       </div>
 
       {/* 2. Top Banner Card (TopCV Hero Header) */}
-      <div className="bg-surface border border-border rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
-        <div className="flex flex-col md:flex-row items-start justify-between gap-6">
-          <div className="flex items-start gap-4 flex-1">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-primary to-indigo-700 text-white font-extrabold text-xl sm:text-2xl flex items-center justify-center shrink-0 shadow-sm">
+      <div className="bg-surface border border-border rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row items-start justify-between gap-4">
+          <div className="flex items-start gap-3.5 flex-1">
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-primary to-indigo-700 text-white font-extrabold text-lg sm:text-xl flex items-center justify-center shrink-0 shadow-sm">
               {initials}
             </div>
 
@@ -516,7 +516,7 @@ export function CandidateJobDetailPage() {
         </div>
 
         {/* Right Column: Widgets */}
-        <div className="space-y-6">
+        <div className="space-y-4 lg:sticky lg:top-4 self-start">
           {/* Widget 1: Độ khớp kỹ năng */}
           {isCandidate && (
             <MatchScorePanel jobId={job.id} mode="me" />

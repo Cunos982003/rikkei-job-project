@@ -33,6 +33,7 @@ import com.example.authservice.service.UserAccountAdminService;
 
 import jakarta.validation.Valid;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/admin/users")
 @PreAuthorize("hasRole('ADMIN')")
@@ -44,12 +45,14 @@ public class UserAccountAdminController {
         this.userAccountAdminService = userAccountAdminService;
     }
 
+    @Operation(summary = "Lấy tổng hợp")
     @GetMapping("/summary")
     public ResponseEntity<ApiResponse<AdminUserSummaryResponse>> getSummary() {
         AdminUserSummaryResponse summary = userAccountAdminService.getSummary();
         return ResponseEntity.ok(ApiResponse.ok("Lấy thống kê tài khoản thành công", summary));
     }
 
+    @Operation(summary = "Lấy danh sách người dùng")
     @GetMapping
     public ResponseEntity<ApiResponse<PageData<AdminUserResponse>>> listUsers(
             @RequestParam(required = false) UserRole role,
@@ -61,12 +64,14 @@ public class UserAccountAdminController {
         return ResponseEntity.ok(ApiResponse.ok("Lấy danh sách tài khoản thành công", PageData.from(result)));
     }
 
+    @Operation(summary = "Lấy login lịch sử")
     @GetMapping("/{id}/login-history")
     public ResponseEntity<ApiResponse<List<LoginHistoryItemResponse>>> getLoginHistory(@PathVariable UUID id) {
         List<LoginHistoryItemResponse> result = userAccountAdminService.getLoginHistory(id);
         return ResponseEntity.ok(ApiResponse.ok("Lấy lịch sử đăng nhập thành công", result));
     }
 
+    @Operation(summary = "Tạo mới nội bộ người dùng")
     @PostMapping
     public ResponseEntity<ApiResponse<AdminUserResponse>> createInternalUser(
             @Valid @RequestBody CreateInternalUserRequest request,
@@ -76,6 +81,7 @@ public class UserAccountAdminController {
                 .body(ApiResponse.created("Tạo tài khoản nội bộ thành công", result));
     }
 
+    @Operation(summary = "Khóa người dùng")
     @PatchMapping("/{id}/lock")
     public ResponseEntity<ApiResponse<AdminUserResponse>> lockUser(
             @PathVariable UUID id,
@@ -85,6 +91,7 @@ public class UserAccountAdminController {
         return ResponseEntity.ok(ApiResponse.ok("Khóa tài khoản thành công", result));
     }
 
+    @Operation(summary = "Mở khóa người dùng")
     @PatchMapping("/{id}/unlock")
     public ResponseEntity<ApiResponse<AdminUserResponse>> unlockUser(
             @PathVariable UUID id,
@@ -93,6 +100,7 @@ public class UserAccountAdminController {
         return ResponseEntity.ok(ApiResponse.ok("Mở khóa tài khoản thành công", result));
     }
 
+    @Operation(summary = "Đặt lại mật khẩu")
     @PostMapping("/{id}/reset-password")
     public ResponseEntity<ApiResponse<AdminUserResponse>> resetPassword(
             @PathVariable UUID id,
@@ -101,6 +109,7 @@ public class UserAccountAdminController {
         return ResponseEntity.ok(ApiResponse.ok("Cấp lại mật khẩu thành công", result));
     }
 
+    @Operation(summary = "Thay đổi vai trò")
     @PatchMapping("/{id}/role")
     public ResponseEntity<ApiResponse<AdminUserResponse>> changeRole(
             @PathVariable UUID id,

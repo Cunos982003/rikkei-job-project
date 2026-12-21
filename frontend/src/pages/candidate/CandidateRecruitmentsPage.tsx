@@ -537,15 +537,15 @@ export function CandidateRecruitmentsPage() {
       : applications.filter((a) => a.status === filterStatus);
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-4 pb-4">
       {/* Header */}
-      <div className="pb-4 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="pb-3 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-2">
           <span className="p-2 rounded-lg bg-primary-light text-primary">
-            <FileText className="h-6 w-6" />
+            <FileText className="h-5 w-5" />
           </span>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Đơn ứng tuyển của tôi</h1>
+            <h1 className="text-xl font-bold text-foreground">Đơn ứng tuyển của tôi</h1>
             <p className="text-xs text-muted mt-0.5">
               Theo dõi trạng thái và lịch sử tất cả đơn đã nộp
             </p>

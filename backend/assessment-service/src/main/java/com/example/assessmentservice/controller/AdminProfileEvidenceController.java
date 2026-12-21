@@ -1,5 +1,6 @@
 package com.example.assessmentservice.controller;
 
+import com.example.assessmentservice.client.AssessmentNotificationClient;
 import com.example.assessmentservice.common.ApiResponse;
 import com.example.assessmentservice.entity.SkillEvidence;
 import com.example.assessmentservice.repository.EvaluationRepository;
@@ -19,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/admin")
 @RequiredArgsConstructor
@@ -28,6 +30,7 @@ public class AdminProfileEvidenceController {
     private final AdminChangeLogService changeLogService;
     private SkillRecomputeService skillRecomputeService;
     private EvaluationRepository evaluationRepository;
+    private AssessmentNotificationClient notificationClient;
 
     @Autowired(required = false)
     public void setSkillRecomputeService(SkillRecomputeService skillRecomputeService) {
@@ -39,6 +42,11 @@ public class AdminProfileEvidenceController {
         this.evaluationRepository = evaluationRepository;
     }
 
+    @Autowired(required = false)
+    public void setNotificationClient(AssessmentNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
+
     public record EvidenceUpdateRequest(
             @NotBlank String reason,
             Short score,
@@ -46,6 +54,7 @@ public class AdminProfileEvidenceController {
             Boolean verified
     ) {}
 
+    @Operation(summary = "Cập nhật bằng chứng")
     @PutMapping("/evidences/{evidenceId}")
     @Transactional
     public ResponseEntity<ApiResponse<SkillEvidence>> updateEvidence(
@@ -93,11 +102,38 @@ public class AdminProfileEvidenceController {
             skillRecomputeService.recomputeSkills(saved.getUserId(), List.of());
         }
 
+        if (notificationClient != null && saved.getUserId() != null) {
+            UUID targetUserId = saved.getUserId();
+            String evidenceTitle = saved.getTitle() != null ? saved.getTitle() : "bằng chứng kỹ năng";
+            String trimmedReason = request.reason().trim();
+            Runnable send = () -> notificationClient.sendNotification(
+                    targetUserId,
+                    "CANDIDATE",
+                    "PROFILE_REVIEWED",
+                    "Quản trị viên đã cập nhật bằng chứng kỹ năng của bạn",
+                    "Bằng chứng \"" + evidenceTitle + "\" của bạn vừa được Quản trị viên điều chỉnh. Lý do: " + trimmedReason,
+                    "/profile/skills",
+                    java.util.Map.of("kind", "ADMIN_EVIDENCE_UPDATED", "evidenceId", evidenceId.toString()),
+                    null);
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                send.run();
+                            }
+                        });
+            } else {
+                send.run();
+            }
+        }
+
         return ResponseEntity.ok(ApiResponse.success("Cập nhật bằng chứng thành công", saved));
     }
 
     public record EvidenceMentorInfo(UUID evidenceId, String source, UUID mentorId) {}
 
+    @Operation(summary = "Lấy bằng chứng Mentor")
     @GetMapping("/evidences/{evidenceId}/mentor")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<EvidenceMentorInfo>> getEvidenceMentor(

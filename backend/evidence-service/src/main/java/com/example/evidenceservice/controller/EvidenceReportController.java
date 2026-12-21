@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequiredArgsConstructor
 public class EvidenceReportController {
@@ -27,6 +28,7 @@ public class EvidenceReportController {
     private final EvidenceReportService reportService;
     private final AuthServiceClient authServiceClient;
 
+    @Operation(summary = "Tạo mới bằng chứng báo cáo")
     @PostMapping("/reports")
     public ResponseEntity<ApiResponse<EvidenceReport>> createEvidenceReport(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -42,6 +44,7 @@ public class EvidenceReportController {
                 .body(ApiResponse.created("Gửi báo sai bằng chứng thành công", created));
     }
 
+    @Operation(summary = "Lấy danh sách bằng chứng báo cáo của tôi")
     @GetMapping("/reports/me")
     public ResponseEntity<ApiResponse<PageData<EvidenceReport>>> listMyEvidenceReports(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -57,6 +60,7 @@ public class EvidenceReportController {
                 reportService.listMyEvidenceReports(userId, page, size)));
     }
 
+    @Operation(summary = "Lấy danh sách bằng chứng báo cáo")
     @GetMapping("/reports")
     public ResponseEntity<ApiResponse<PageData<EvidenceReport>>> listEvidenceReports(
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
@@ -72,6 +76,7 @@ public class EvidenceReportController {
                 reportService.listEvidenceReports(status, userId, page, size)));
     }
 
+    @Operation(summary = "Xử lý bằng chứng báo cáo")
     @PostMapping("/reports/{id}/resolve")
     public ResponseEntity<ApiResponse<EvidenceReport>> resolveEvidenceReport(
             @PathVariable UUID id,
@@ -90,6 +95,7 @@ public class EvidenceReportController {
                 reportService.handleEvidenceReport(id, "RESOLVED", request, adminId)));
     }
 
+    @Operation(summary = "Từ chối bằng chứng báo cáo")
     @PostMapping("/reports/{id}/reject")
     public ResponseEntity<ApiResponse<EvidenceReport>> rejectEvidenceReport(
             @PathVariable UUID id,
@@ -108,6 +114,7 @@ public class EvidenceReportController {
                 reportService.handleEvidenceReport(id, "REJECTED", request, adminId)));
     }
 
+    @Operation(summary = "Lấy danh sách khả dụng Mentor")
     @GetMapping("/reports/mentors")
     public ResponseEntity<ApiResponse<List<AuthServiceClient.UserSummary>>> listAvailableMentors(
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
@@ -120,6 +127,7 @@ public class EvidenceReportController {
                 authServiceClient.listMentors(q)));
     }
 
+    @Operation(summary = "Tạo mới / gửi forward tới Mentor")
     @PostMapping("/reports/{id}/forward-mentor")
     public ResponseEntity<ApiResponse<EvidenceReport>> forwardToMentor(
             @PathVariable UUID id,
@@ -138,6 +146,7 @@ public class EvidenceReportController {
                 reportService.forwardEvidenceReportToMentor(id, request, adminId)));
     }
 
+    @Operation(summary = "Lấy danh sách Mentor bằng chứng báo cáo")
     @GetMapping("/reports/mentor")
     public ResponseEntity<ApiResponse<PageData<EvidenceReport>>> listMentorEvidenceReports(
             @RequestHeader(value = "X-User-Id", required = false) UUID mentorId,
@@ -157,6 +166,7 @@ public class EvidenceReportController {
                 reportService.listMentorEvidenceReports(mentorId, status, page, size)));
     }
 
+    @Operation(summary = "Tạo mới / gửi Mentor resolve bằng chứng báo cáo")
     @PostMapping("/reports/{id}/mentor-resolve")
     public ResponseEntity<ApiResponse<EvidenceReport>> mentorResolveEvidenceReport(
             @PathVariable UUID id,
@@ -175,6 +185,7 @@ public class EvidenceReportController {
                 reportService.handleMentorEvidenceReport(id, "RESOLVED", request, mentorId)));
     }
 
+    @Operation(summary = "Tạo mới / gửi Mentor từ chối bằng chứng báo cáo")
     @PostMapping("/reports/{id}/mentor-reject")
     public ResponseEntity<ApiResponse<EvidenceReport>> mentorRejectEvidenceReport(
             @PathVariable UUID id,
@@ -193,6 +204,7 @@ public class EvidenceReportController {
                 reportService.handleMentorEvidenceReport(id, "REJECTED", request, mentorId)));
     }
 
+    @Operation(summary = "Tạo mới vi phạm báo cáo")
     @PostMapping("/violations")
     public ResponseEntity<ApiResponse<ViolationReport>> createViolationReport(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
@@ -208,6 +220,7 @@ public class EvidenceReportController {
                 .body(ApiResponse.created("Gửi báo cáo vi phạm thành công", created));
     }
 
+    @Operation(summary = "Lấy danh sách vi phạm báo cáo")
     @GetMapping("/violations")
     public ResponseEntity<ApiResponse<PageData<ViolationReport>>> listViolationReports(
             @RequestHeader(value = "X-User-Role", required = false) String userRole,
@@ -223,6 +236,7 @@ public class EvidenceReportController {
                 reportService.listViolationReports(status, targetType, page, size)));
     }
 
+    @Operation(summary = "Xử lý vi phạm báo cáo")
     @PostMapping("/violations/{id}/resolve")
     public ResponseEntity<ApiResponse<ViolationReport>> resolveViolationReport(
             @PathVariable UUID id,
@@ -241,6 +255,7 @@ public class EvidenceReportController {
                 reportService.handleViolationReport(id, "RESOLVED", request.reason(), Boolean.TRUE.equals(request.closeTarget()), adminId)));
     }
 
+    @Operation(summary = "Tạo mới / gửi dismiss vi phạm báo cáo")
     @PostMapping("/violations/{id}/dismiss")
     public ResponseEntity<ApiResponse<ViolationReport>> dismissViolationReport(
             @PathVariable UUID id,

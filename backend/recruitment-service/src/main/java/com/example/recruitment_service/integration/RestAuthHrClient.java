@@ -31,7 +31,11 @@ public class RestAuthHrClient implements AuthHrClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(5000);
-        return RestClient.builder().requestFactory(factory).baseUrl(authServiceUrl).build();
+        return RestClient.builder()
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(authServiceUrl)
+                .build();
     }
 
     RestAuthHrClient(RestClient restClient) {

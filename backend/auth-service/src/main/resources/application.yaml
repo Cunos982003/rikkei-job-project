@@ -54,6 +54,8 @@ app:
     base-url: ${AUDIT_SERVICE_URL:http://localhost:8088}
   notification:
     base-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
+  profile:
+    base-url: ${PROFILE_SERVICE_URL:http://localhost:8082}
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:28800}
@@ -137,6 +139,8 @@ app:
     base-url: ${AUDIT_SERVICE_URL:http://localhost:8088}
   notification:
     base-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
+  profile:
+    base-url: ${PROFILE_SERVICE_URL:http://localhost:8082}
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
 
@@ -151,6 +155,11 @@ spring:
   config:
     activate:
       on-profile: prod
+app:
+  internal-service-token: ${INTERNAL_SERVICE_TOKEN}
+  jwt:
+    secret: ${JWT_SECRET}
+    enforce-strong-secret: ${JWT_ENFORCE_STRONG_SECRET:false}
 management:
   tracing:
     sampling:

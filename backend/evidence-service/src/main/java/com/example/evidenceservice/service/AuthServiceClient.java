@@ -26,12 +26,16 @@ public class AuthServiceClient {
 
     public AuthServiceClient(
             @Value("${app.auth.base-url:${AUTH_SERVICE_URL:http://localhost:8081}}") String authBaseUrl,
-            @Value("${app.internal-service-token:${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}}") String internalServiceToken
+            @Value("${app.internal.service-token:${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}}") String internalServiceToken
     ) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(5000);
-        this.restClient = RestClient.builder().requestFactory(factory).baseUrl(authBaseUrl).build();
+        this.restClient = RestClient.builder()
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(authBaseUrl)
+                .build();
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
 

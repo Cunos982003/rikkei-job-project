@@ -52,8 +52,11 @@ function loadData(fileName) {
   }
 }
 
-// Ghi dữ liệu mẫu vào mock/data/
+// Ghi dữ liệu mẫu vào mock/data/ (tắt ghi đĩa trong môi trường test để không làm bẩn fixture)
 function saveData(fileName, data) {
+  if (process.env.NODE_ENV === 'test' || process.env.MOCK_PERSIST === 'false') {
+    return;
+  }
   try {
     const filePath = path.join(__dirname, 'data', fileName);
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
@@ -86,6 +89,116 @@ const candidateTargets = {};
 
 // Lịch sử duyệt hồ sơ (HS-05), chỉ tồn tại trong bộ nhớ của tiến trình mock
 const profileReviews = [];
+// Kho vé SSO 1 lần dùng có thời hạn 60 giây (bộ nhớ tiến trình mock)
+const ssoTickets = new Map();
+const SSO_TICKET_TTL_MS = 60 * 1000;
+
+// Kho mock cho audit-service & evidence-service (đồng bộ mô hình 11 microservice)
+const mockAuditLogs = [
+  {
+    id: 'audit-0001',
+    eventId: 'evt-0001',
+    actorType: 'ADMIN',
+    actorId: '7f07e166-c18f-41c0-9e4c-083c62812272',
+    actorName: 'Quản trị viên Hệ thống',
+    actorEmail: 'admin1@rikkeijobs.test',
+    action: 'EMAIL_TEMPLATE_UPDATED',
+    targetType: 'EMAIL_TEMPLATE',
+    targetId: null,
+    sourceService: 'notification-service',
+    traceId: 'mock-trace-001',
+    detail: { summary: 'Cập nhật mẫu email WELCOME' },
+    createdAt: new Date(Date.now() - 3600 * 1000).toISOString()
+  }
+];
+const mockEvidenceDisputes = [];
+const mockViolationReports = [];
+const mockInternComplaints = [];
+
+function verifyAndConsumeSsoTicket(ticket) {
+  const cleanTicket = typeof ticket === 'string' ? ticket.trim() : '';
+  if (!cleanTicket) {
+    return { ok: false, status: 401, message: 'Vé SSO không hợp lệ hoặc đã hết hạn' };
+  }
+  const entry = ssoTickets.get(cleanTicket);
+  if (!entry || entry.used || Date.now() > entry.expiresAt) {
+    return { ok: false, status: 401, message: 'Vé SSO không hợp lệ hoặc đã hết hạn' };
+  }
+  const studentKey = String(entry.lmsUserId || '').toLowerCase();
+  const matchedStudent = lmsData.students ? lmsData.students[studentKey] : null;
+  if (!matchedStudent) {
+    return { ok: false, status: 401, message: 'Vé SSO không hợp lệ hoặc đã hết hạn' };
+  }
+  entry.used = true;
+  ssoTickets.set(cleanTicket, entry);
+  return { ok: true, status: 200, matchedStudent };
+}
+
+function resolveUserForAuthEndpoint(req) {
+  const authHeader = req.headers['authorization'] || '';
+  const userIdHeader = req.headers['x-user-id'] || '';
+  const roleHeader = (req.headers['x-user-role'] || '').toUpperCase();
+  let matchedUser = userIdHeader
+    ? users.find(u => u.id === userIdHeader || u.lmsUserId === userIdHeader)
+    : null;
+  if (!matchedUser) {
+    let targetRole = roleHeader;
+    if (!targetRole) {
+      if (authHeader.includes('hr')) targetRole = 'HR';
+      else if (authHeader.includes('mentor')) targetRole = 'MENTOR';
+      else if (authHeader.includes('staff')) targetRole = 'STAFF';
+      else if (authHeader.includes('admin')) targetRole = 'ADMIN';
+      else targetRole = 'CANDIDATE';
+    }
+    matchedUser = users.find(u => u.role === targetRole) || users[0];
+  }
+  return matchedUser;
+}
+
+function resolveOptionalActor(req) {
+  const userId = req.headers['x-user-id'];
+  const roleHeader = (req.headers['x-user-role'] || '').toUpperCase();
+  const authHeader = req.headers['authorization'] || '';
+  if (!userId && !roleHeader && !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+  let user = null;
+  if (userId) {
+    user = users.find(u => u.id === userId || u.lmsUserId === userId);
+    if (!user && UUID_TO_LMS[userId]) {
+      const lmsId = UUID_TO_LMS[userId];
+      user = users.find(u => u.lmsUserId === lmsId);
+    }
+  }
+  if (!user && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    const parts = token.split('.');
+    if (parts.length === 3) {
+      try {
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
+        if (payload.email) user = users.find(u => u.email === payload.email);
+        if (!user && payload.lmsUserId) user = users.find(u => u.lmsUserId === payload.lmsUserId);
+      } catch (e) {}
+    } else if (token.includes('hr')) {
+      user = users.find(u => u.role === 'HR');
+    } else if (token.includes('mentor')) {
+      user = users.find(u => u.role === 'MENTOR');
+    } else if (token.includes('staff')) {
+      user = users.find(u => u.role === 'STAFF');
+    } else if (token.includes('admin')) {
+      user = users.find(u => u.role === 'ADMIN');
+    } else if (token.includes('candidate')) {
+      user = users.find(u => u.role === 'CANDIDATE');
+    }
+  }
+  const effectiveRole = roleHeader || user?.role || '';
+  const effectiveId = user?.id || (userId ? normalizeCandidateId(userId) : null);
+  return {
+    id: effectiveId,
+    email: user?.email || '',
+    role: effectiveRole
+  };
+}
 
 // Bỏ trường password trước khi trả user ra ngoài (đăng nhập, /auth/me).
 function publicUser(user) {
@@ -260,7 +373,8 @@ async function requestHandler(req, res) {
   } catch {
     parsedUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
   }
-  const pathname = parsedUrl.pathname;
+  const rawPathname = parsedUrl.pathname;
+  const pathname = rawPathname.replace(/^\/api\/services\/[a-z-]+(?=\/)/, '');
   const method = req.method.toUpperCase();
   const query = Object.fromEntries(parsedUrl.searchParams.entries());
 
@@ -319,11 +433,19 @@ async function requestHandler(req, res) {
   // A. HỆ THỐNG ĐÀO TẠO (RIKKEI LMS)
   // -------------------------------------------------------------
 
-  // 1. POST /lms/sso/tickets (Giả lập bấm nút từ LMS tạo ticket)
+  // 1. POST /lms/sso/tickets (Giả lập bấm nút từ LMS tạo ticket 1 lần dùng, TTL 60s)
   if (method === 'POST' && pathname === '/lms/sso/tickets') {
     const body = await parseBody(req);
-    const lmsUserId = body.lmsUserId || 'std-001';
-    const ticket = `TICKET-${lmsUserId.toUpperCase()}-${Date.now()}`;
+    const lmsUserId = String(body.lmsUserId || 'std-001').trim().toLowerCase();
+    if (!lmsData.students || !lmsData.students[lmsUserId]) {
+      return sendError(res, 404, `Không tìm thấy học viên LMS ${lmsUserId}`);
+    }
+    const ticket = `TICKET-${lmsUserId.toUpperCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    ssoTickets.set(ticket, {
+      lmsUserId,
+      expiresAt: Date.now() + SSO_TICKET_TTL_MS,
+      used: false
+    });
     return sendJson(res, 200, {
       ticket,
       lmsUserId,
@@ -332,22 +454,14 @@ async function requestHandler(req, res) {
     });
   }
 
-  // 2. POST /lms/sso/verify (Backend xác thực ticket với LMS)
+  // 2. POST /lms/sso/verify (Backend xác thực ticket với LMS - single-use + TTL)
   if (method === 'POST' && pathname === '/lms/sso/verify') {
     const body = await parseBody(req);
-    const ticket = body.ticket || '';
-    
-    // Tìm sinh viên theo ticket dynamically
-    let matchedStudent = null;
-    const ticketMatch = ticket.match(/STD-(\d+)/i);
-    if (ticketMatch) {
-      const studentKey = `std-${ticketMatch[1].padStart(3, '0')}`.toLowerCase();
-      matchedStudent = lmsData.students[studentKey];
+    const check = verifyAndConsumeSsoTicket(body.ticket);
+    if (!check.ok) {
+      return sendError(res, check.status, check.message);
     }
-    if (!matchedStudent) {
-      return sendError(res, 401, 'Vé SSO không hợp lệ hoặc đã hết hạn');
-    }
-
+    const matchedStudent = check.matchedStudent;
     return sendJson(res, 200, {
       lmsUserId: matchedStudent.lmsUserId,
       email: matchedStudent.email,
@@ -574,15 +688,21 @@ async function requestHandler(req, res) {
     const targets = [];
     if (body.lmsUserId && body.mentorEmail) {
       targets.push({ lmsUserId: String(body.lmsUserId), mentorEmail: String(body.mentorEmail) });
+    } else if (Array.isArray(pmData.internships)) {
+      for (const item of pmData.internships) {
+        if (item.batchId === batchId && item.lmsUserId && item.mentorEmail) {
+          targets.push({ lmsUserId: String(item.lmsUserId), mentorEmail: String(item.mentorEmail) });
+        }
+      }
     } else if (pmData.internships && typeof pmData.internships === 'object') {
-      const entries = Array.isArray(pmData.internships)
-        ? pmData.internships.map(item => [item.lmsUserId, [item]])
-        : Object.entries(pmData.internships);
-      for (const [lmsUserId, list] of entries) {
-        const items = Array.isArray(list) ? list : [];
+      for (const [studentKey, items] of Object.entries(pmData.internships)) {
+        if (!Array.isArray(items)) continue;
         for (const item of items) {
-          if (item.batchId === batchId && (item.lmsUserId || lmsUserId) && item.mentorEmail) {
-            targets.push({ lmsUserId: String(item.lmsUserId || lmsUserId), mentorEmail: String(item.mentorEmail) });
+          if (item && item.batchId === batchId && item.mentorEmail) {
+            targets.push({
+              lmsUserId: String(item.lmsUserId || studentKey),
+              mentorEmail: String(item.mentorEmail)
+            });
           }
         }
       }
@@ -594,26 +714,36 @@ async function requestHandler(req, res) {
 
     const generated = [];
     for (const target of targets) {
-      const resp = await fetch(`${recruitmentBaseUrl}/integrations/pm/evaluation-links`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Service-Key': pmServiceKey
-        },
-        body: JSON.stringify({
-          mentorEmail: target.mentorEmail,
+      try {
+        const resp = await fetch(`${recruitmentBaseUrl}/integrations/pm/evaluation-links`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Service-Key': pmServiceKey
+          },
+          body: JSON.stringify({
+            mentorEmail: target.mentorEmail,
+            lmsUserId: target.lmsUserId,
+            batchId
+          })
+        });
+        const payload = await resp.json().catch(() => ({}));
+        generated.push({
           lmsUserId: target.lmsUserId,
-          batchId
-        })
-      });
-      const payload = await resp.json().catch(() => ({}));
-      generated.push({
-        lmsUserId: target.lmsUserId,
-        mentorEmail: target.mentorEmail,
-        status: resp.status,
-        url: payload.url || null,
-        error: resp.ok ? null : (payload.message || 'Không thể sinh link')
-      });
+          mentorEmail: target.mentorEmail,
+          status: resp.status,
+          url: (payload && payload.data && payload.data.url) || payload.url || null,
+          error: resp.ok ? null : (payload.message || 'Không thể sinh link')
+        });
+      } catch (err) {
+        generated.push({
+          lmsUserId: target.lmsUserId,
+          mentorEmail: target.mentorEmail,
+          status: 503,
+          url: null,
+          error: err.message || 'Không thể kết nối recruitment-service'
+        });
+      }
     }
     return sendJson(res, 200, { batchId, links: generated });
   }
@@ -663,21 +793,14 @@ async function requestHandler(req, res) {
     });
   }
 
-  // 1.02 POST /api/v1/auth/sso (Đăng nhập SSO bằng vé từ LMS)
+  // 1.02 POST /api/v1/auth/sso (Đăng nhập SSO bằng vé 1 lần dùng từ LMS)
   if (method === 'POST' && (pathname === '/api/v1/auth/sso' || pathname === '/auth/sso')) {
     const body = await parseBody(req);
-    const ticket = body.ticket || '';
-
-    // Map ticket to student (giả lập LMS verify dynamically)
-    let matchedStudent = null;
-    const ticketMatch = ticket.match(/STD-(\d+)/i);
-    if (ticketMatch) {
-      const studentKey = `std-${ticketMatch[1].padStart(3, '0')}`.toLowerCase();
-      matchedStudent = lmsData.students[studentKey];
+    const check = verifyAndConsumeSsoTicket(body.ticket);
+    if (!check.ok) {
+      return sendError(res, check.status, check.message);
     }
-    if (!matchedStudent) {
-      return sendError(res, 404, 'Vé SSO không hợp lệ hoặc đã hết hạn');
-    }
+    const matchedStudent = check.matchedStudent;
 
     // Tìm user trong hệ thống bằng email
     const user = users.find(u => u.email === matchedStudent.email);
@@ -707,16 +830,7 @@ async function requestHandler(req, res) {
 
   // 1.1 GET /api/v1/auth/me (Lấy thông tin tài khoản hiện tại)
   if (method === 'GET' && (pathname === '/api/v1/auth/me' || pathname === '/auth/me')) {
-    const authHeader = req.headers['authorization'] || '';
-    const userIdHeader = req.headers['x-user-id'] || '';
-    let matchedUser = userIdHeader ? users.find(u => u.id === userIdHeader || u.lmsUserId === userIdHeader) : null;
-    if (!matchedUser) {
-      matchedUser = users[0]; // Mặc định candidate1
-      if (authHeader.includes('hr')) matchedUser = users[3]; // hr1
-      else if (authHeader.includes('mentor')) matchedUser = users[5]; // mentor1
-      else if (authHeader.includes('staff')) matchedUser = users[6]; // staff1
-      else if (authHeader.includes('admin')) matchedUser = users[7]; // admin1
-    }
+    const matchedUser = resolveUserForAuthEndpoint(req);
     return sendJson(res, 200, publicUser(matchedUser));
   }
 
@@ -734,17 +848,7 @@ async function requestHandler(req, res) {
     if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
       return sendError(res, 400, 'Mật khẩu mới phải dài ít nhất 8 ký tự và bao gồm cả chữ và số');
     }
-    const roleHeader = (req.headers['x-user-role'] || '').toUpperCase();
-    const userIdHeader = req.headers['x-user-id'] || '';
-
-    let matchedUser = userIdHeader ? users.find(u => u.id === userIdHeader) : null;
-    if (!matchedUser) {
-      matchedUser = users[0];
-      if (roleHeader === 'HR' || authHeader.includes('hr')) matchedUser = users[3];
-      else if (roleHeader === 'MENTOR' || authHeader.includes('mentor')) matchedUser = users[5];
-      else if (roleHeader === 'STAFF' || authHeader.includes('staff')) matchedUser = users[6];
-      else if (roleHeader === 'ADMIN' || authHeader.includes('admin')) matchedUser = users[7];
-    }
+    const matchedUser = resolveUserForAuthEndpoint(req);
 
     if (matchedUser.password && currentPassword !== matchedUser.password && currentPassword !== 'Test@123') {
       return sendError(res, 401, 'Mật khẩu hiện tại không chính xác');
@@ -769,17 +873,7 @@ async function requestHandler(req, res) {
     if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
       return sendError(res, 400, 'Mật khẩu mới phải dài ít nhất 8 ký tự và bao gồm cả chữ và số');
     }
-    const roleHeader = (req.headers['x-user-role'] || '').toUpperCase();
-    const userIdHeader = req.headers['x-user-id'] || '';
-
-    let matchedUser = userIdHeader ? users.find(u => u.id === userIdHeader) : null;
-    if (!matchedUser) {
-      matchedUser = users[0];
-      if (roleHeader === 'HR' || authHeader.includes('hr')) matchedUser = users[3];
-      else if (roleHeader === 'MENTOR' || authHeader.includes('mentor')) matchedUser = users[5];
-      else if (roleHeader === 'STAFF' || authHeader.includes('staff')) matchedUser = users[6];
-      else if (roleHeader === 'ADMIN' || authHeader.includes('admin')) matchedUser = users[7];
-    }
+    const matchedUser = resolveUserForAuthEndpoint(req);
 
     matchedUser.password = newPassword;
     matchedUser.mustChangePassword = false;
@@ -824,10 +918,16 @@ async function requestHandler(req, res) {
   const profileEvaluationsMatch = pathname.match(/^\/(?:api\/v1\/)?profiles\/(me|[^\/]+)\/evaluations$/);
   if (method === 'GET' && profileEvaluationsMatch) {
     const targetId = profileEvaluationsMatch[1];
-    if (targetId === 'me') {
-      return sendJson(res, 200, { success: true, statusCode: 200, message: "OK", data: evaluationsData });
-    }
-    const matched = evaluationsData.filter(e => e.userId === targetId || e.candidateId === targetId);
+    const effectiveUserId = targetId === 'me'
+      ? normalizeCandidateId(resolveUserFromRequest(req)?.id)
+      : normalizeCandidateId(targetId);
+    const matched = evaluationsData.filter(e => {
+      const evalUserId = normalizeCandidateId(e.userId);
+      const evalCandId = normalizeCandidateId(e.candidateId);
+      return (effectiveUserId && (evalUserId === effectiveUserId || evalCandId === effectiveUserId))
+        || e.userId === targetId
+        || e.candidateId === targetId;
+    });
     return sendJson(res, 200, { success: true, statusCode: 200, message: "OK", data: matched });
   }
 
@@ -1451,6 +1551,28 @@ async function requestHandler(req, res) {
         statusCode: 404,
         message: `Không tìm thấy tin tuyển dụng với ID ${jobId}`
       });
+    }
+    if ((job.visibility || 'PUBLIC').toUpperCase() === 'PRIVATE') {
+      const actor = resolveOptionalActor(req);
+      const role = (actor?.role || '').toUpperCase();
+      const actorId = actor?.id ? normalizeCandidateId(actor.id) : null;
+      const actorEmail = (actor?.email || '').toLowerCase();
+      const isPrivileged = role === 'HR' || role === 'STAFF' || role === 'ADMIN';
+      const isAssignedMentor = role === 'MENTOR' && Boolean(
+        (actorId && job.assignedMentorId && job.assignedMentorId === actorId) ||
+        (actorEmail && job.assignedMentorEmail && job.assignedMentorEmail.toLowerCase() === actorEmail)
+      );
+      const isEnrolledCandidate = Boolean(actorId) && (
+        (Array.isArray(job.enrolledCandidateIds) && job.enrolledCandidateIds.map(normalizeCandidateId).includes(actorId)) ||
+        placementsData.some(p => p.jobId === job.id && (p.hiredCandidates || []).some(hc => normalizeCandidateId(hc.userId) === actorId))
+      );
+      if (!isPrivileged && !isAssignedMentor && !isEnrolledCandidate) {
+        return sendJson(res, 404, {
+          success: false,
+          statusCode: 404,
+          message: `Không tìm thấy tin tuyển dụng với ID ${jobId}`
+        });
+      }
     }
     return sendJson(res, 200, {
       success: true,
@@ -2420,6 +2542,8 @@ ${sheetRows}  </sheetData>
     profilePath.startsWith('/profiles/me/');
 
   const currentUser = isProfileRoute ? resolveUserFromRequest(req) : null;
+  const headerUserId = req.headers['x-user-id'] || '';
+  const currentUserId = headerUserId || (currentUser ? currentUser.id : null);
   const currentCandidate = currentUser
     ? (candidates.find(c => c.email === currentUser.email) || candidates[0])
     : candidates[0];
@@ -2428,13 +2552,9 @@ ${sheetRows}  </sheetData>
     return sendError(res, 404, 'Không tìm thấy hồ sơ ứng viên');
   }
 
-  // Gắn định danh người gọi và trạng thái mặc định để FE và luồng HS-05 dùng chung một id
-  const resolvedRequestUser = resolveUserFromRequest(req);
-  const currentUserId = req.headers['x-user-id']
-    || (resolvedRequestUser ? resolvedRequestUser.id : null)
-    || (currentCandidate ? currentCandidate.userId : 'user-001');
-  if (currentCandidate) {
-    currentCandidate.userId = currentUserId;
+  // Gắn định danh người gọi và trạng thái mặc định chỉ cho luồng /profiles/me/*
+  if (isProfileRoute && currentCandidate) {
+    currentCandidate.userId = currentUserId || 'user-001';
     if (!currentCandidate.visibility) currentCandidate.visibility = 'PRIVATE';
   }
 
@@ -3217,13 +3337,56 @@ ${sheetRows}  </sheetData>
 
   const mentorJdEvalCtxMatch = pathname.match(/^\/api\/v1\/mentor\/jds\/([^\/]+)\/evaluation-context$/);
   if (method === 'GET' && mentorJdEvalCtxMatch) {
+    const actor = resolveOptionalActor(req);
+    const actorRole = (actor?.role || '').toUpperCase();
+    if (!actor || !actorRole) {
+      return sendError(res, 401, 'Yêu cầu xác thực tài khoản Mentor/Staff/Admin');
+    }
+    if (actorRole !== 'MENTOR' && actorRole !== 'STAFF' && actorRole !== 'ADMIN') {
+      return sendError(res, 403, 'Chỉ Mentor, Staff hoặc Admin mới được xem ngữ cảnh đánh giá');
+    }
+    const rawUserId = String(query.userId || '').trim();
+    if (!rawUserId) {
+      return sendError(res, 400, 'Thiếu tham số userId của ứng viên');
+    }
     const jobId = decodeURIComponent(mentorJdEvalCtxMatch[1]);
-    const userId = normalizeCandidateId(query.userId || '');
+    const userId = normalizeCandidateId(rawUserId);
+    if (actorRole === 'MENTOR') {
+      const assignment = mentorAssignmentsData.find(
+        m => (actor.id && m.mentor === actor.id) ||
+          (actor.email && m.mentorEmail && m.mentorEmail.toLowerCase() === actor.email.toLowerCase())
+      );
+      const allowed = (assignment?.assign || []).map(normalizeCandidateId);
+      if (!assignment || !allowed.includes(userId)) {
+        return sendError(res, 403, 'Bạn không được phân công đánh giá ứng viên này');
+      }
+    }
     const job = jobsData.find(j => j.id === jobId);
     if (!job) return sendError(res, 404, 'Không tìm thấy JD');
+    if ((job.visibility || 'PUBLIC').toUpperCase() === 'PRIVATE' && actorRole === 'MENTOR') {
+      const isAssignedMentor =
+        (job.assignedMentorId && actor.id && job.assignedMentorId === actor.id) ||
+        (job.assignedMentorEmail && actor.email && job.assignedMentorEmail.toLowerCase() === actor.email.toLowerCase());
+      if (!isAssignedMentor) {
+        return sendError(res, 403, 'Bạn không phải Mentor phụ trách JD nội bộ này');
+      }
+    }
+    const isEnrolledInJob =
+      (Array.isArray(job.enrolledCandidateIds) && job.enrolledCandidateIds.map(normalizeCandidateId).includes(userId)) ||
+      placementsData.some(p => p.jobId === job.id && (p.hiredCandidates || []).some(hc => normalizeCandidateId(hc.userId) === userId));
+    if (!isEnrolledInJob) {
+      return sendError(res, 403, 'Ứng viên không thuộc danh sách tham gia JD này');
+    }
     const targetUser = users.find(u => u.id === userId);
+    const targetCand = candidates.find(c =>
+      normalizeCandidateId(c.userId) === userId ||
+      (targetUser?.email && c.email === targetUser.email)
+    );
     const pmInterns = (targetUser?.lmsUserId && pmData.internships?.[targetUser.lmsUserId]) || [];
     const intern = pmInterns.find(i => i.jobId === jobId || i.batchId === (query.batchId || job.iocBatchId)) || pmInterns[0] || null;
+    const submittedEvals = evaluationsData.filter(e =>
+      normalizeCandidateId(e.userId) === userId || normalizeCandidateId(e.candidateId) === userId
+    );
     return sendJson(res, 200, {
       success: true,
       statusCode: 200,
@@ -3251,24 +3414,282 @@ ${sheetRows}  </sheetData>
           finalScore: intern.finalScore,
           tasks: intern.tasks || []
         } : null,
-        jdSkills: (job.jobSkills || []).map(s => ({
-          jobSkillRef: s.skillId || s.skillCode,
-          skillId: s.skillId,
-          skillCode: s.skillCode || s.skillId,
-          skillName: s.skillName,
-          required: Boolean(s.required ?? s.isMandatory ?? true),
-          minScore: s.minScore ?? 60,
-          candidateCurrentScore: null,
-          candidateCurrentLevel: null
-        })),
+        jdSkills: (job.jobSkills || []).map(s => {
+          const matchedSkill = (targetCand?.skills || []).find(cs =>
+            (cs.skillCode && s.skillCode && cs.skillCode.toUpperCase() === s.skillCode.toUpperCase()) ||
+            (cs.name && s.skillName && cs.name.toLowerCase() === s.skillName.toLowerCase())
+          );
+          return {
+            jobSkillRef: s.skillId || s.skillCode,
+            skillId: s.skillId,
+            skillCode: s.skillCode || s.skillId,
+            skillName: s.skillName,
+            required: Boolean(s.required ?? s.isMandatory ?? true),
+            minScore: s.minScore ?? 60,
+            candidateCurrentScore: matchedSkill ? (matchedSkill.verifiedScore ?? matchedSkill.score ?? null) : null,
+            candidateCurrentLevel: matchedSkill ? (matchedSkill.level ?? null) : null
+          };
+        }),
         existingDraft: null,
-        submittedEvaluations: []
+        submittedEvaluations: submittedEvals
       }
     });
   }
 
   if (method === 'GET' && (pathname === '/api/v1/mentor/internal-proposals' || pathname === '/api/v1/hr/internal-proposals')) {
     return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: internalProposalsData });
+  }
+
+  // -------------------------------------------------------------
+  // F. SYNC ROUTES CHO AUDIT-SERVICE, EVIDENCE-SERVICE & ASSESSMENT-SERVICE
+  // -------------------------------------------------------------
+
+  // Audit logs ingest (audit-service: POST /internal/audit-logs & /events)
+  if (method === 'POST' && (pathname === '/internal/audit-logs' || pathname === '/events')) {
+    const body = await parseBody(req);
+    const entry = {
+      id: 'audit-' + Date.now(),
+      eventId: body.eventId || null,
+      actorType: body.actorType || 'SYSTEM',
+      actorId: body.actorId || null,
+      actorName: body.actorType || 'SYSTEM',
+      actorEmail: null,
+      action: body.action || 'EVENT',
+      targetType: body.targetType || 'SYSTEM',
+      targetId: body.targetId || null,
+      sourceService: body.sourceService || 'mock',
+      traceId: body.traceId || null,
+      detail: body.detail || {},
+      createdAt: body.occurredAt || new Date().toISOString()
+    };
+    mockAuditLogs.unshift(entry);
+    return sendJson(res, 201, { success: true, statusCode: 201, message: 'Ghi nhận sự kiện kiểm toán thành công', data: entry });
+  }
+
+  // Audit logs summary (ADMIN / STAFF)
+  if (method === 'GET' && (pathname === '/api/v1/admin/audit-logs/summary' || pathname === '/logs/summary')) {
+    const actor = resolveMockActor(req);
+    if (!['ADMIN', 'STAFF'].includes(String(actor.role || '').toUpperCase())) {
+      return sendError(res, 403, 'Chỉ ADMIN/STAFF được xem thống kê audit logs');
+    }
+    const adminAndStaff = mockAuditLogs.filter(x => x.actorType === 'ADMIN' || x.actorType === 'STAFF').length;
+    const systemCount = mockAuditLogs.filter(x => x.actorType === 'SYSTEM').length;
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'Lấy thống kê nhật ký kiểm toán thành công',
+      data: {
+        total: mockAuditLogs.length,
+        last24Hours: mockAuditLogs.length,
+        adminAndStaff,
+        system: systemCount
+      }
+    });
+  }
+
+  // Audit logs export (CSV)
+  if (method === 'GET' && (pathname === '/api/v1/admin/audit-logs/export' || pathname === '/logs/export')) {
+    const actor = resolveMockActor(req);
+    if (!['ADMIN', 'STAFF'].includes(String(actor.role || '').toUpperCase())) {
+      return sendError(res, 403, 'Chỉ ADMIN/STAFF được xuất audit logs');
+    }
+    const lines = ['id,createdAt,actorType,action,targetType,sourceService'].concat(
+      mockAuditLogs.map(x => `${x.id},${x.createdAt},${x.actorType},${x.action},${x.targetType},${x.sourceService || ''}`)
+    );
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
+    return res.end('\uFEFF' + lines.join('\n'));
+  }
+
+  // Audit logs search
+  if (method === 'GET' && (pathname === '/api/v1/admin/audit-logs' || pathname === '/logs')) {
+    const actor = resolveMockActor(req);
+    if (!['ADMIN', 'STAFF'].includes(String(actor.role || '').toUpperCase())) {
+      return sendError(res, 403, 'Chỉ ADMIN/STAFF được xem nhật ký kiểm toán');
+    }
+    let filtered = mockAuditLogs;
+    if (query.action) {
+      const qAction = String(query.action).toLowerCase();
+      filtered = filtered.filter(x => String(x.action || '').toLowerCase().includes(qAction));
+    }
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'Lấy nhật ký kiểm toán thành công',
+      data: { items: filtered, page: 0, size: 20, totalElements: filtered.length, totalPages: 1 }
+    });
+  }
+
+  // Evidence disputes (/api/v1/evidence-disputes/** -> /reports/**)
+  if (method === 'POST' && (pathname === '/api/v1/evidence-disputes' || pathname === '/reports')) {
+    const actor = resolveMockActor(req);
+    if (!actor.id) return sendError(res, 401, 'Yêu cầu xác thực tài khoản');
+    const body = await parseBody(req);
+    const created = {
+      id: 'rep-' + Date.now(),
+      evidenceId: body.evidenceId || '00000000-0000-4000-8000-000000000001',
+      userId: actor.id,
+      reporterId: actor.id,
+      targetType: body.targetType || 'SKILL_EVIDENCE',
+      targetLabel: body.targetLabel || 'Kỹ năng',
+      reason: body.reason || '',
+      status: 'OPEN',
+      createdAt: new Date().toISOString()
+    };
+    mockEvidenceDisputes.unshift(created);
+    return sendJson(res, 201, { success: true, statusCode: 201, message: 'Gửi báo sai bằng chứng thành công', data: created });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/evidence-disputes/me' || pathname === '/reports/me')) {
+    const actor = resolveMockActor(req);
+    if (!actor.id) return sendError(res, 401, 'Yêu cầu xác thực tài khoản');
+    const mine = mockEvidenceDisputes.filter(r => r.reporterId === actor.id || r.userId === actor.id);
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: { items: mine, page: 0, size: 20, totalElements: mine.length } });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/evidence-disputes/mentors' || pathname === '/reports/mentors')) {
+    const mentors = users.filter(u => u.role === 'MENTOR').map(publicUser);
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: mentors });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/evidence-disputes/mentor' || pathname === '/reports/mentor')) {
+    const actor = resolveMockActor(req);
+    const items = mockEvidenceDisputes.filter(r => r.assignedMentorId === actor.id || r.status === 'FORWARDED_TO_MENTOR');
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: { items, page: 0, size: 20, totalElements: items.length } });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/evidence-disputes' || pathname === '/reports')) {
+    const actor = resolveMockActor(req);
+    if (!['ADMIN', 'STAFF'].includes(String(actor.role || '').toUpperCase())) {
+      return sendError(res, 403, 'Chỉ ADMIN/STAFF được xem danh sách báo sai');
+    }
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'OK',
+      data: { items: mockEvidenceDisputes, page: 0, size: 20, totalElements: mockEvidenceDisputes.length }
+    });
+  }
+  const disputeActionMatch = pathname.match(/^\/(?:api\/v1\/evidence-disputes|reports)\/([^\/]+)\/(resolve|reject|forward-mentor|mentor-resolve|mentor-reject)$/);
+  if (method === 'POST' && disputeActionMatch) {
+    const rep = mockEvidenceDisputes.find(r => r.id === disputeActionMatch[1]);
+    if (!rep) return sendError(res, 404, 'Không tìm thấy báo cáo bằng chứng');
+    const body = await parseBody(req);
+    const action = disputeActionMatch[2];
+    if (action === 'forward-mentor') {
+      rep.status = 'FORWARDED_TO_MENTOR';
+      rep.assignedMentorId = body.mentorId || '6d92183c-1eff-4ce5-9896-de3d1b9b364c';
+    } else if (action.includes('resolve')) {
+      rep.status = 'RESOLVED';
+      rep.resolutionNote = body.reason || 'Đã xử lý';
+    } else {
+      rep.status = 'REJECTED';
+      rep.resolutionNote = body.reason || 'Từ chối';
+    }
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'Cập nhật báo sai thành công', data: rep });
+  }
+
+  // Violation overrides (/api/v1/admin/overrides/** -> /violations/**)
+  if (method === 'POST' && (pathname === '/api/v1/admin/overrides' || pathname === '/violations')) {
+    const actor = resolveMockActor(req);
+    if (!actor.id) return sendError(res, 401, 'Yêu cầu xác thực tài khoản');
+    const body = await parseBody(req);
+    const created = {
+      id: 'viol-' + Date.now(),
+      targetType: body.targetType || 'JOB_POSTING',
+      targetId: body.targetId || '00000000-0000-4000-8000-000000000001',
+      targetLabel: body.targetLabel || 'Báo cáo vi phạm',
+      reporterId: actor.id,
+      category: body.category || 'MISLEADING_INFO',
+      reason: body.reason || '',
+      status: 'OPEN',
+      createdAt: new Date().toISOString()
+    };
+    mockViolationReports.unshift(created);
+    return sendJson(res, 201, { success: true, statusCode: 201, message: 'Gửi báo cáo vi phạm thành công', data: created });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/admin/overrides' || pathname === '/violations')) {
+    const actor = resolveMockActor(req);
+    if (!['ADMIN', 'STAFF'].includes(String(actor.role || '').toUpperCase())) {
+      return sendError(res, 403, 'Chỉ ADMIN/STAFF được xem danh sách vi phạm');
+    }
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'OK',
+      data: { items: mockViolationReports, page: 0, size: 20, totalElements: mockViolationReports.length }
+    });
+  }
+  const violationActionMatch = pathname.match(/^\/(?:api\/v1\/admin\/overrides|violations)\/([^\/]+)\/(resolve|dismiss)$/);
+  if (method === 'POST' && violationActionMatch) {
+    const viol = mockViolationReports.find(v => v.id === violationActionMatch[1]);
+    if (!viol) return sendError(res, 404, 'Không tìm thấy báo cáo vi phạm');
+    const body = await parseBody(req);
+    viol.status = violationActionMatch[2] === 'resolve' ? 'RESOLVED' : 'DISMISSED';
+    viol.resolutionNote = body.reason || '';
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'Xử lý vi phạm thành công', data: viol });
+  }
+
+  // Intern complaints (evidence-service)
+  if (method === 'POST' && pathname === '/api/v1/hr/intern-complaints') {
+    const actor = resolveMockActor(req);
+    const body = await parseBody(req);
+    const created = {
+      id: 'ic-' + Date.now(),
+      jobId: body.jobId || null,
+      violatingUserId: body.violatingUserId || null,
+      hrUserId: actor.id,
+      violationType: body.violationType || 'POLICY_VIOLATION',
+      title: body.title || 'Khiếu nại thực tập',
+      description: body.description || '',
+      status: 'PENDING_STAFF_REVIEW',
+      createdAt: new Date().toISOString()
+    };
+    mockInternComplaints.unshift(created);
+    return sendJson(res, 201, { success: true, statusCode: 201, message: 'OK', data: created });
+  }
+  if (method === 'GET' && ['/api/v1/hr/intern-complaints', '/api/v1/staff/intern-complaints', '/api/v1/mentor/intern-complaints'].includes(pathname)) {
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: mockInternComplaints });
+  }
+
+  // Assessment-service sub-resources: badges, competency, skill-comparison
+  const profileBadgesMatch = pathname.match(/^\/(?:api\/v1\/)?profiles\/(me|[^\/]+)\/badges$/);
+  if (method === 'GET' && profileBadgesMatch) {
+    const requester = resolveMockActor(req);
+    const targetId = profileBadgesMatch[1] === 'me' ? requester.id : profileBadgesMatch[1];
+    const cand = candidates.find(c => c.userId === targetId) || candidates[0];
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: cand?.badges || [] });
+  }
+  const profileCompetencyMatch = pathname.match(/^\/(?:api\/v1\/)?profiles\/(me|[^\/]+)\/competency$/);
+  if (method === 'GET' && profileCompetencyMatch) {
+    const requester = resolveMockActor(req);
+    const targetId = profileCompetencyMatch[1] === 'me' ? requester.id : profileCompetencyMatch[1];
+    const cand = candidates.find(c => c.userId === targetId) || candidates[0];
+    const skills = cand?.skills || [];
+    const avg = skills.length
+      ? Math.round(skills.reduce((sum, s) => sum + Number(s.verifiedScore ?? s.score ?? 75), 0) / skills.length)
+      : 0;
+    return sendJson(res, 200, {
+      success: true,
+      statusCode: 200,
+      message: 'OK',
+      data: {
+        userId: cand?.userId || targetId,
+        overallScore: avg,
+        level: avg >= 85 ? 'Nâng cao' : avg >= 70 ? 'Vững' : 'Khá',
+        verifiedSkillCount: skills.length
+      }
+    });
+  }
+  if (method === 'GET' && (pathname === '/api/v1/me/skill-comparison' || pathname === '/me/skill-comparison')) {
+    const requester = resolveMockActor(req);
+    const cand = candidates.find(c => c.userId === requester.id) || candidates[0];
+    const comparison = (cand?.skills || []).map(s => ({
+      skillId: s.skillId,
+      skillCode: s.skillCode || s.code,
+      skillName: s.name || s.skillName,
+      verifiedScore: s.verifiedScore ?? s.score ?? null,
+      selfScore: s.selfScore ?? null
+    }));
+    return sendJson(res, 200, { success: true, statusCode: 200, message: 'OK', data: comparison });
   }
 
   // Health check endpoint

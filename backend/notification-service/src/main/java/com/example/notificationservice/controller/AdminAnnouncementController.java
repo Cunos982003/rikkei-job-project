@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping({"/api/v1/admin/announcements", "/admin/announcements"})
@@ -30,6 +31,7 @@ public class AdminAnnouncementController {
 
     private final SystemAnnouncementService announcementService;
 
+    @Operation(summary = "Tạo mới thông báo hệ thống")
     @PostMapping
     public ResponseEntity<ApiResponse<SystemAnnouncementDto>> createAnnouncement(
             @Valid @RequestBody CreateSystemAnnouncementRequest request,
@@ -41,6 +43,7 @@ public class AdminAnnouncementController {
                 .body(ApiResponse.created("Tạo thông báo hệ thống thành công", created));
     }
 
+    @Operation(summary = "Lấy tất cả thông báo hệ thống")
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<SystemAnnouncementDto>>> getAllAnnouncements(
             @RequestParam(defaultValue = "0") int page,
@@ -53,6 +56,7 @@ public class AdminAnnouncementController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thông báo thành công", PageResponse.from(result)));
     }
 
+    @Operation(summary = "Lấy thông báo hệ thống của tôi")
     @GetMapping("/my")
     public ResponseEntity<ApiResponse<PageResponse<SystemAnnouncementDto>>> getMyAnnouncements(
             @RequestParam(defaultValue = "0") int page,
@@ -67,6 +71,7 @@ public class AdminAnnouncementController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thông báo của tôi thành công", PageResponse.from(result)));
     }
 
+    @Operation(summary = "Xem trước recipients theo vai trò")
     @GetMapping("/preview-recipients")
     public ResponseEntity<ApiResponse<PreviewRecipientsResponse>> previewRecipientsByRoles(
             @RequestParam(value = "roles", required = false, defaultValue = "") String roles) {
@@ -74,6 +79,7 @@ public class AdminAnnouncementController {
         return ResponseEntity.ok(ApiResponse.success("Xem trước người nhận thành công", preview));
     }
 
+    @Operation(summary = "Lấy thông báo hệ thống theo ID")
     @GetMapping("/{id:[0-9a-fA-F-]{36}}")
     public ResponseEntity<ApiResponse<SystemAnnouncementDto>> getAnnouncementById(@PathVariable UUID id) {
         return announcementService.getAnnouncementById(id)
@@ -82,6 +88,7 @@ public class AdminAnnouncementController {
                         .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy thông báo: " + id)));
     }
 
+    @Operation(summary = "Xem trước recipients")
     @GetMapping("/{id:[0-9a-fA-F-]{36}}/preview-recipients")
     public ResponseEntity<ApiResponse<PreviewRecipientsResponse>> previewRecipients(
             @PathVariable UUID id) {
@@ -95,6 +102,7 @@ public class AdminAnnouncementController {
                         .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy thông báo: " + id)));
     }
 
+    @Operation(summary = "Gửi thông báo hệ thống")
     @PostMapping("/{id:[0-9a-fA-F-]{36}}/send")
     public ResponseEntity<ApiResponse<SystemAnnouncementDto>> sendAnnouncement(
             @PathVariable UUID id,

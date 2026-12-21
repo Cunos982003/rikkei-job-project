@@ -1,5 +1,7 @@
 package com.example.jobservice.invitation;
 
+import com.example.jobservice.auth.client.AuthClient;
+import com.example.jobservice.auth.client.AuthHrAccount;
 import com.example.jobservice.candidatesearch.client.PublicCandidateClient;
 import com.example.jobservice.common.exception.ConflictException;
 import com.example.jobservice.common.exception.ResourceNotFoundException;
@@ -17,19 +19,27 @@ import com.example.jobservice.job.domain.Job;
 import com.example.jobservice.job.domain.JobRepository;
 import com.example.jobservice.security.UserPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class InvitationService {
+    private static final Logger log = LoggerFactory.getLogger(InvitationService.class);
+
     private final JobOwnershipGuard ownershipGuard;
     private final JobRepository jobs;
     private final CompanyRepository companies;
@@ -37,6 +47,12 @@ public class InvitationService {
     private final PublicCandidateClient candidates;
     private final NotificationClient notifications;
     private final RecruitmentSyncClient recruitment;
+    private AuthClient authClient;
+
+    @Autowired(required = false)
+    public void setAuthClient(AuthClient authClient) {
+        this.authClient = authClient;
+    }
 
     public InvitationService(JobOwnershipGuard ownershipGuard, JobRepository jobs, CompanyRepository companies,
                              JobInvitationRepository invitations, PublicCandidateClient candidates,
@@ -122,9 +138,51 @@ public class InvitationService {
         invitation = invitations.save(invitation);
         Job job = jobs.findById(invitation.getJobId()).orElse(null);
         Company company = job != null ? companies.findById(job.getCompanyId()).orElse(null) : null;
+        notifyCompanyHrsInvitationDeclined(invitation, job, principal);
         return new InvitationResponse(invitation.getId(), invitation.getJobId(), invitation.getCandidateUserId(),
                 invitation.getStatus(), invitation.getMessage(), invitation.getCreatedAt(), invitation.getUpdatedAt(),
                 job != null ? job.getTitle() : null, company != null ? company.getName() : null);
+    }
+
+    private void notifyCompanyHrsInvitationDeclined(JobInvitation invitation, Job job, UserPrincipal candidate) {
+        if (notifications == null || authClient == null || job == null || job.getCompanyId() == null) {
+            return;
+        }
+        try {
+            List<AuthHrAccount> hrs = authClient.listHrAccounts(job.getCompanyId());
+            if (hrs == null || hrs.isEmpty()) return;
+            String candidateName = candidate != null && StringUtils.hasText(candidate.getFullName())
+                    ? candidate.getFullName().trim()
+                    : (candidate != null && StringUtils.hasText(candidate.getEmail()) ? candidate.getEmail().trim() : "Ứng viên");
+            String jobTitle = StringUtils.hasText(job.getTitle()) ? job.getTitle() : "vị trí tuyển dụng";
+            String actionUrl = "/hr/jobs/" + job.getId() + "/candidates";
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("kind", "JOB_INVITATION_DECLINED");
+            meta.put("invitationId", invitation.getId().toString());
+            meta.put("jobId", job.getId().toString());
+            meta.put("candidateUserId", invitation.getCandidateUserId().toString());
+            for (AuthHrAccount hr : hrs) {
+                if (hr == null || hr.id() == null) continue;
+                boolean locked = hr.lockedAt() != null
+                        || (StringUtils.hasText(hr.status()) && ("LOCKED".equalsIgnoreCase(hr.status())
+                                || "INACTIVE".equalsIgnoreCase(hr.status())
+                                || "DELETED".equalsIgnoreCase(hr.status())
+                                || "DISABLED".equalsIgnoreCase(hr.status())));
+                if (locked) continue;
+                notifications.sendNotification(
+                        hr.id(),
+                        "HR",
+                        "JOB_INVITATION",
+                        "Ứng viên đã từ chối lời mời ứng tuyển",
+                        candidateName + " đã từ chối lời mời ứng tuyển vị trí \"" + jobTitle + "\".",
+                        actionUrl,
+                        meta,
+                        "job-invitation-declined:" + invitation.getId() + ":" + hr.id()
+                );
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo ứng viên từ chối lời mời (invitationId={}): {}", invitation.getId(), ex.getMessage());
+        }
     }
 
     private InvitationResponse toResponse(JobInvitation invitation, Job job, Company company) {

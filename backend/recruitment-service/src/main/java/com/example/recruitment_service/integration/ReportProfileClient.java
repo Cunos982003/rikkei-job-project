@@ -37,6 +37,7 @@ public class ReportProfileClient {
         factory.setReadTimeout(5000);
         this.restClient = RestClient.builder()
                 .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .baseUrl(profileServiceUrl)
                 .build();
     }

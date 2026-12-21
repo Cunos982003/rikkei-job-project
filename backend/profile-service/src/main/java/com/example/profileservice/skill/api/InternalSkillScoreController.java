@@ -6,22 +6,18 @@ import com.example.profileservice.client.AssessmentServiceClient.UserAssessmentS
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.common.domain.Visibility;
 import com.example.profileservice.dto.CandidateSummaryDto;
-import com.example.profileservice.dto.SkillProfileResponse;
-import com.example.profileservice.dto.SkillScoreInternalResponse;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/profiles/internal")
@@ -31,6 +27,7 @@ public class InternalSkillScoreController {
     private final CandidateProfileRepository profileRepo;
     private final AssessmentServiceClient assessmentServiceClient;
 
+    @Operation(summary = "Lấy công khai người dùng danh sách ID (nội bộ)")
     @GetMapping("/public-user-ids")
     public ResponseEntity<ApiResponse<List<UUID>>> getPublicUserIds() {
         log.info("Lấy danh sách ID ứng viên công khai nội bộ");
@@ -38,6 +35,7 @@ public class InternalSkillScoreController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ID ứng viên công khai thành công", ids));
     }
 
+    @Operation(summary = "Lấy hàng loạt ứng viên summaries (nội bộ)")
     @PostMapping("/batch-summary")
     public ResponseEntity<ApiResponse<List<CandidateSummaryDto>>> getBatchCandidateSummaries(
             @RequestBody List<UUID> userIds) {
@@ -89,39 +87,6 @@ public class InternalSkillScoreController {
         }
 
         return ResponseEntity.ok(ApiResponse.success("Lấy tóm tắt ứng viên thành công", dtos));
-    }
-
-    @GetMapping("/{userId}/skill-scores")
-    public ResponseEntity<ApiResponse<List<SkillScoreInternalResponse>>> getCandidateSkillScores(
-            @PathVariable UUID userId,
-            @RequestHeader(value = "Authorization", required = false) String authHeader) {
-
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean isAuthenticated = (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal()))
-                || (authHeader != null && authHeader.startsWith("Bearer "));
-
-        if (!isAuthenticated) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu đăng nhập"));
-        }
-
-        log.info("Lấy điểm kỹ năng nội bộ cho userId={}", userId);
-        List<SkillProfileResponse> scores = assessmentServiceClient.getUserSkills(userId);
-        if (scores == null || scores.isEmpty()) {
-            return ResponseEntity.ok(ApiResponse.success("Lấy điểm kỹ năng thành công", Collections.emptyList()));
-        }
-
-        List<SkillScoreInternalResponse> data = scores.stream()
-                .map(score -> new SkillScoreInternalResponse(
-                        score.skillId() != null ? score.skillId().toString() : null,
-                        score.skillCode(),
-                        score.skillName(),
-                        score.verifiedScore() != null ? score.verifiedScore().intValue() : null,
-                        score.selfScore() != null ? score.selfScore().intValue() : null
-                ))
-                .toList();
-
-        return ResponseEntity.ok(ApiResponse.success("Lấy điểm kỹ năng thành công", data));
     }
 }
 

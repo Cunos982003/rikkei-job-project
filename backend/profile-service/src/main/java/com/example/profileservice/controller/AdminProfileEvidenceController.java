@@ -1,5 +1,6 @@
 package com.example.profileservice.controller;
 
+import com.example.profileservice.client.ProfileNotificationClient;
 import com.example.profileservice.common.ApiResponse;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.repository.CandidateProfileRepository;
@@ -15,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/admin")
@@ -23,11 +25,11 @@ public class AdminProfileEvidenceController {
 
     private final CandidateProfileRepository candidateProfileRepository;
 
-    @org.springframework.beans.factory.annotation.Value("${app.integrations.audit-service-url:${AUDIT_SERVICE_URL:http://localhost:8088}}")
-    private String auditServiceUrl = "http://localhost:8088";
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.ProfileAuditClient profileAuditClient;
 
-    @org.springframework.beans.factory.annotation.Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
-    private String internalServiceToken = "";
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ProfileNotificationClient notificationClient;
 
     // ========== PROFILE UPDATE ==========
 
@@ -43,6 +45,7 @@ public class AdminProfileEvidenceController {
             String summary
     ) {}
 
+    @Operation(summary = "Cập nhật hồ sơ năng lực")
     @PutMapping("/profiles/{userId}")
     @Transactional
     public ResponseEntity<ApiResponse<CandidateProfile>> updateProfile(
@@ -107,7 +110,20 @@ public class AdminProfileEvidenceController {
         String oldStr = oldValues.toString();
         String newStr = newValues.toString();
         String reason = request.reason();
-        Runnable emitAudit = () -> emitProfileUpdateAuditBestEffort(adminId, userId, reason, oldStr, newStr);
+        Runnable emitAudit = () -> {
+            emitProfileUpdateAuditBestEffort(adminId, userId, reason, oldStr, newStr);
+            if (notificationClient != null && userId != null) {
+                notificationClient.sendNotification(
+                        userId,
+                        "CANDIDATE",
+                        "PROFILE_REVIEWED",
+                        "Quản trị viên đã cập nhật thông tin hồ sơ của bạn",
+                        "Quản trị viên vừa điều chỉnh thông tin hồ sơ của bạn. Lý do: " + reason.trim(),
+                        "/candidate/profile",
+                        java.util.Map.of("kind", "ADMIN_PROFILE_UPDATED", "userId", userId.toString()),
+                        null);
+            }
+        };
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
@@ -124,38 +140,21 @@ public class AdminProfileEvidenceController {
     }
 
     private void emitProfileUpdateAuditBestEffort(UUID adminId, UUID userId, String reason, String beforeVal, String afterVal) {
-        if (auditServiceUrl == null || auditServiceUrl.isBlank()) {
+        if (profileAuditClient == null) {
             return;
         }
-        try {
-            var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
-            factory.setConnectTimeout(1500);
-            factory.setReadTimeout(2500);
-            org.springframework.web.client.RestClient client = org.springframework.web.client.RestClient.builder()
-                    .baseUrl(auditServiceUrl)
-                    .requestFactory(factory)
-                    .build();
-            String detailJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(java.util.Map.of(
-                    "reason", reason != null ? reason : "",
-                    "before", beforeVal != null ? beforeVal : "",
-                    "after", afterVal != null ? afterVal : ""
-            ));
-            java.util.Map<String, Object> payload = java.util.Map.of(
-                    "actorId", adminId.toString(),
-                    "actorRole", "ADMIN",
-                    "action", "ADMIN_UPDATE_PROFILE",
-                    "entityType", "CANDIDATE_PROFILE",
-                    "entityId", userId.toString(),
-                    "detailJson", detailJson
-            );
-            var spec = client.post().uri("/events").contentType(org.springframework.http.MediaType.APPLICATION_JSON);
-            if (internalServiceToken != null && !internalServiceToken.isBlank()) {
-                spec.header("X-Internal-Service-Token", internalServiceToken.trim());
-            }
-            spec.body(payload).retrieve().toBodilessEntity();
-        } catch (Exception ignored) {
-            // Best-effort audit logging
-        }
+        profileAuditClient.emitProfileEvent(
+                "ADMIN",
+                adminId,
+                "ADMIN_UPDATE_PROFILE",
+                "CANDIDATE_PROFILE",
+                userId,
+                java.util.Map.of(
+                        "reason", reason != null ? reason : "",
+                        "before", beforeVal != null ? beforeVal : "",
+                        "after", afterVal != null ? afterVal : ""
+                )
+        );
     }
 
     // ========== HELPERS ==========

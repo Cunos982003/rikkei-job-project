@@ -68,6 +68,14 @@ public interface RecruitmentRepository
             @Param("userId") UUID userId,
             @Param("withdrawn") RecruitmentStatus withdrawn);
 
+    @Query("select distinct r.user_id from Recruitment r "
+            + "where r.company_id = :companyId and r.user_id in :userIds "
+            + "and r.status not in :excludedStatuses")
+    List<UUID> findActiveApplicantUserIdsByCompany(
+            @Param("companyId") UUID companyId,
+            @Param("userIds") Collection<UUID> userIds,
+            @Param("excludedStatuses") Collection<RecruitmentStatus> excludedStatuses);
+
     default Page<Recruitment> findForStaff(
             UUID companyId,
             UUID jobId,

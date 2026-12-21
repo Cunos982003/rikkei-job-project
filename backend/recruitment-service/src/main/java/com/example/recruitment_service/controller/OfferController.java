@@ -32,6 +32,7 @@ import com.example.recruitment_service.service.RecruitmentService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @Validated
 @RequestMapping("/api/v1")
@@ -45,6 +46,7 @@ public class OfferController {
         this.recruitmentService = recruitmentService;
     }
 
+    @Operation(summary = "Gửi thư mời nhận việc (Offer)")
     @PostMapping({"/applications/{id}/offer", "/recruitments/{id}/offer"})
     public ResponseEntity<ApiResponse<OfferResponse>> sendOffer(
             @PathVariable UUID id,
@@ -57,6 +59,7 @@ public class OfferController {
         return ResponseEntity.status(201).body(ApiResponse.created("Gửi thư mời nhận việc (Offer) thành công", offer));
     }
 
+    @Operation(summary = "Xác nhận onboard")
     @PostMapping({"/applications/{id}/offer/confirm-onboard", "/recruitments/{id}/offer/confirm-onboard"})
     public ResponseEntity<ApiResponse<EmploymentRecordResponse>> confirmOnboard(
             @PathVariable UUID id,
@@ -68,6 +71,7 @@ public class OfferController {
         return ResponseEntity.ok(ApiResponse.success("Xác nhận ứng viên đã đi làm thành công", record));
     }
 
+    @Operation(summary = "Lấy danh sách cho HR")
     @GetMapping({"/hr/applications", "/applications"})
     public ResponseEntity<ApiResponse<PageResult<RecruitmentStaffSummary>>> listForHr(
             @AuthenticationPrincipal UserPrincipal hr,
@@ -78,6 +82,7 @@ public class OfferController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đơn ứng tuyển của doanh nghiệp thành công", PageResult.from(result)));
     }
 
+    @Operation(summary = "Lấy danh sách thư mời nhận việc (Offer) của tôi")
     @GetMapping("/me/offers")
     public ResponseEntity<ApiResponse<List<OfferResponse>>> listMyOffers(
             @AuthenticationPrincipal UserPrincipal candidate) {
@@ -85,6 +90,7 @@ public class OfferController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách offer của bạn thành công", offers));
     }
 
+    @Operation(summary = "Lấy thư mời nhận việc (Offer) của tôi")
     @GetMapping("/me/offers/{id}")
     public ResponseEntity<ApiResponse<OfferResponse>> getMyOffer(
             @PathVariable UUID id,
@@ -93,6 +99,7 @@ public class OfferController {
         return ResponseEntity.ok(ApiResponse.success("Lấy chi tiết offer thành công", offer));
     }
 
+    @Operation(summary = "Chấp nhận thư mời nhận việc (Offer)")
     @PostMapping("/me/offers/{id}/accept")
     public ResponseEntity<ApiResponse<OfferResponse>> acceptOffer(
             @PathVariable UUID id,
@@ -101,6 +108,7 @@ public class OfferController {
         return ResponseEntity.ok(ApiResponse.success("Chấp nhận thư mời nhận việc thành công", offer));
     }
 
+    @Operation(summary = "Từ chối thư mời nhận việc (Offer)")
     @PostMapping("/me/offers/{id}/decline")
     public ResponseEntity<ApiResponse<OfferResponse>> declineOffer(
             @PathVariable UUID id,
@@ -110,6 +118,7 @@ public class OfferController {
         return ResponseEntity.ok(ApiResponse.success("Từ chối thư mời nhận việc thành công", offer));
     }
 
+    @Operation(summary = "Lấy danh sách nhận việc bản ghi của tôi")
     @GetMapping("/me/employment-records")
     public ResponseEntity<ApiResponse<List<EmploymentRecordResponse>>> listMyEmploymentRecords(
             @AuthenticationPrincipal UserPrincipal candidate) {

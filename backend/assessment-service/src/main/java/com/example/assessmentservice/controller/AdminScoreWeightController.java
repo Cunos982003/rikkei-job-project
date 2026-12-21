@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/admin/score-weights")
 @RequiredArgsConstructor
@@ -32,6 +33,7 @@ public class AdminScoreWeightController {
             @Valid @NotNull List<WeightUpdateRequest> weights
     ) {}
 
+    @Operation(summary = "Lấy tất cả trọng số")
     @GetMapping
     public ResponseEntity<ApiResponse<List<ScoreWeight>>> getAllWeights(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
@@ -42,6 +44,7 @@ public class AdminScoreWeightController {
         return ResponseEntity.ok(ApiResponse.success("Lấy trọng số thành công", weights));
     }
 
+    @Operation(summary = "Cập nhật trọng số")
     @PutMapping
     public ResponseEntity<ApiResponse<List<ScoreWeight>>> updateWeights(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
@@ -56,6 +59,7 @@ public class AdminScoreWeightController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật trọng số thành công", updated));
     }
 
+    @Operation(summary = "Tạo mới / gửi initialize default trọng số")
     @PostMapping("/initialize")
     public ResponseEntity<ApiResponse<Void>> initializeDefaultWeights(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,

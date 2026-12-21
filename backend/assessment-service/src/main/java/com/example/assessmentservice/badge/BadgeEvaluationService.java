@@ -1,5 +1,6 @@
 package com.example.assessmentservice.badge;
 
+import com.example.assessmentservice.client.AssessmentNotificationClient;
 import com.example.assessmentservice.client.ProfileServiceClient;
 import com.example.assessmentservice.common.domain.SourceType;
 import com.example.assessmentservice.entity.BadgeRule;
@@ -53,6 +54,9 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
     @Autowired(required = false)
     private ProfileServiceClient profileServiceClient;
 
+    @Autowired(required = false)
+    private AssessmentNotificationClient notificationClient;
+
     @Override
     @Transactional
     public void evaluateForUser(UUID userId) {
@@ -93,8 +97,18 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
             }
         }
 
-        List<Double> normalizedInternshipScores = loadNormalizedInternshipScores(userId);
-        boolean hasInternshipTask = hasAnyInternshipTask(userId);
+        List<Double> normalizedInternshipScores;
+        boolean hasInternshipTask;
+        if (profileServiceClient != null) {
+            ProfileServiceClient.InternshipSummary summary = profileServiceClient.getInternshipSummary(userId);
+            normalizedInternshipScores = summary != null && summary.normalizedFinalScores() != null
+                    ? summary.normalizedFinalScores()
+                    : List.of();
+            hasInternshipTask = summary != null && summary.hasAnyInternshipTask();
+        } else {
+            normalizedInternshipScores = loadNormalizedInternshipScores(userId);
+            hasInternshipTask = hasAnyInternshipTask(userId);
+        }
 
         Map<UUID, ProfileBadge> activeByRuleId = new HashMap<>();
         Set<UUID> manuallyRevokedRuleIds = new HashSet<>();
@@ -127,13 +141,41 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
                             .grantedAt(now)
                             .grantReason("Đạt điều kiện tự động: " + ruleDisplayName(rule))
                             .build();
-                    profileBadgeRepo.saveAndFlush(granted);
+                    ProfileBadge saved = profileBadgeRepo.saveAndFlush(granted);
+                    notifyAutoBadgeChanged(userId, ruleDisplayName(rule), saved.getId(), true);
                 }
             } else if (activeBadge != null && GRANTED_AUTO.equalsIgnoreCase(activeBadge.getGrantedType())) {
                 activeBadge.setRevokedAt(now);
                 activeBadge.setRevokeReason("Không còn đáp ứng điều kiện tự động: " + ruleDisplayName(rule));
-                profileBadgeRepo.saveAndFlush(activeBadge);
+                ProfileBadge saved = profileBadgeRepo.saveAndFlush(activeBadge);
+                notifyAutoBadgeChanged(userId, ruleDisplayName(rule), saved.getId(), false);
             }
+        }
+    }
+
+    private void notifyAutoBadgeChanged(UUID userId, String badgeName, UUID profileBadgeId, boolean earned) {
+        if (notificationClient == null || userId == null) return;
+        Runnable send = () -> notificationClient.sendNotification(
+                userId,
+                "CANDIDATE",
+                "BADGE_UPDATED",
+                earned ? "Chúc mừng! Bạn vừa đạt huy hiệu mới" : "Cập nhật trạng thái huy hiệu tự động",
+                earned
+                        ? "Bạn vừa đạt đủ điều kiện và nhận được huy hiệu \"" + badgeName + "\" trên hồ sơ năng lực."
+                        : "Huy hiệu tự động \"" + badgeName + "\" tạm thu hồi do điểm kỹ năng hiện tại chưa đáp ứng ngưỡng quy định.",
+                "/candidate/profile",
+                Map.of("kind", earned ? "BADGE_AUTO_GRANTED" : "BADGE_AUTO_REVOKED", "badgeName", badgeName),
+                (earned ? "badge-auto-grant:" : "badge-auto-revoke:") + profileBadgeId);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            send.run();
+                        }
+                    });
+        } else {
+            send.run();
         }
     }
 

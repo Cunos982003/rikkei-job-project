@@ -287,15 +287,15 @@ export const CandidateJobsPage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="space-y-4 pb-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-            <Briefcase className="h-6 w-6 text-primary" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <Briefcase className="h-5 w-5 text-primary" />
             <span>Cơ Hội Việc Làm Dành Cho Bạn</span>
           </h1>
-          <p className="text-sm text-muted mt-1">
+          <p className="text-xs text-muted mt-0.5">
             Khám phá các vị trí tuyển dụng IT mới nhất và kiểm tra độ phù hợp với hồ sơ kỹ năng của bạn.
           </p>
         </div>

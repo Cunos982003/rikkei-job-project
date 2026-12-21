@@ -56,6 +56,7 @@ public class RestAuthClient implements AuthClient {
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
@@ -94,8 +95,16 @@ public class RestAuthClient implements AuthClient {
 
     private <T> T execute(RestClient.RequestHeadersSpec<?> spec, ParameterizedTypeReference<AuthEnvelope<T>> typeRef,
             boolean isCreateHr) {
+        return execute(spec, typeRef, isCreateHr, false);
+    }
+
+    private <T> T execute(RestClient.RequestHeadersSpec<?> spec, ParameterizedTypeReference<AuthEnvelope<T>> typeRef,
+            boolean isCreateHr, boolean allowInternalToken) {
         try {
-            AuthEnvelope<T> response = withAuth(spec)
+            RestClient.RequestHeadersSpec<?> authedSpec = allowInternalToken
+                    ? withInternalTokenOrAuth(spec)
+                    : withAuth(spec);
+            AuthEnvelope<T> response = authedSpec
                     .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (req, res) -> {
@@ -185,7 +194,7 @@ public class RestAuthClient implements AuthClient {
                         .contentType(MediaType.APPLICATION_JSON)
                         .body(requestBody),
                 typeRef,
-                false);
+                true);
     }
 
     @Override
@@ -196,7 +205,7 @@ public class RestAuthClient implements AuthClient {
                 restClient.post()
                         .uri("/api/v1/auth/internal/hr-accounts/{id}/unlock", userId),
                 typeRef,
-                false);
+                true);
     }
 
     @Override
@@ -221,7 +230,8 @@ public class RestAuthClient implements AuthClient {
                                 .queryParam("companyId", companyId)
                                 .build()),
                 typeRef,
-                false);
+                false,
+                true);
         return result != null ? result : Collections.emptyList();
     }
 
@@ -243,7 +253,8 @@ public class RestAuthClient implements AuthClient {
                                 .queryParam("companyIds", idsJoined)
                                 .build()),
                 typeRef,
-                false);
+                false,
+                true);
 
         Map<UUID, Long> result = new HashMap<>();
         if (rawMap != null) {

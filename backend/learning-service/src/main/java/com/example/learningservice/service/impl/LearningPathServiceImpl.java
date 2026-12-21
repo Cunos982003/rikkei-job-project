@@ -1,5 +1,6 @@
 package com.example.learningservice.service.impl;
 
+import com.example.learningservice.client.LearningNotificationClient;
 import com.example.learningservice.exception.BusinessException;
 import com.example.learningservice.model.dto.response.GapAnalysisResponse;
 import com.example.learningservice.model.dto.response.GapItemResponse;
@@ -50,6 +51,12 @@ public class LearningPathServiceImpl implements LearningPathService {
     private final EnrollmentRepository enrollmentRepository;
     private final CandidateTargetRepository candidateTargetRepository;
     private final GapAnalysisService gapAnalysisService;
+    private LearningNotificationClient notificationClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setNotificationClient(LearningNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
 
     @Override
     @Transactional
@@ -91,14 +98,9 @@ public class LearningPathServiceImpl implements LearningPathService {
             return Integer.compare(bGap, aGap);
         });
 
-        // 5. Lấy danh sách khóa học đã ghi danh của ứng viên để xác định trạng thái bước học
+        // 5. Lấy danh sách khóa học đã ghi danh của ứng viên để xác định trạng thái bước học (ánh xạ theo lmsCourseId cho khóa đa kỹ năng)
         List<Enrollment> enrollments = enrollmentRepository.findByUserId(userId);
-        Map<String, Enrollment> enrollmentMap = enrollments.stream()
-                .collect(Collectors.toMap(
-                        e -> e.getSkillId() + "_" + e.getLmsCourseId(),
-                        Function.identity(),
-                        (first, second) -> first
-                ));
+        Map<String, Enrollment> enrollmentByCourse = indexEnrollmentsByCourse(enrollments);
 
         // 6. Lưu trữ (ARCHIVED) các lộ trình ACTIVE cũ của ứng viên
         learningPathRepository.updateStatusByUserIdAndCurrentStatus(
@@ -145,8 +147,7 @@ public class LearningPathServiceImpl implements LearningPathService {
             for (SkillCourseMapping courseMapping : selectedCourses) {
                 chosenCourseIds.add(courseMapping.getLmsCourseId());
 
-                String key = skillId + "_" + courseMapping.getLmsCourseId();
-                Enrollment enr = enrollmentMap.get(key);
+                Enrollment enr = enrollmentByCourse.get(courseMapping.getLmsCourseId());
 
                 StepStatus stepStatus = StepStatus.TODO;
                 Instant doneAt = null;
@@ -190,18 +191,13 @@ public class LearningPathServiceImpl implements LearningPathService {
 
         LearningPath path = pathOpt.get();
 
-        // 1. Tự động đồng bộ trạng thái các bước với các bản ghi Enrollment mới nhất
+        // 1. Tự động đồng bộ trạng thái các bước với các bản ghi Enrollment mới nhất (hỗ trợ khóa học đa kỹ năng theo lmsCourseId)
         List<Enrollment> enrollments = enrollmentRepository.findByUserId(userId);
-        Map<String, Enrollment> enrollmentMap = enrollments.stream()
-                .collect(Collectors.toMap(
-                        e -> e.getSkillId() + "_" + e.getLmsCourseId(),
-                        Function.identity(),
-                        (first, second) -> first
-                ));
+        Map<String, Enrollment> enrollmentByCourse = indexEnrollmentsByCourse(enrollments);
 
         boolean updated = false;
         for (LearningPathStep step : path.getSteps()) {
-            Enrollment enr = enrollmentMap.get(step.getSkillId() + "_" + step.getLmsCourseId());
+            Enrollment enr = enrollmentByCourse.get(step.getLmsCourseId());
             if (enr != null) {
                 if (enr.getStatus() == EnrollmentStatus.COMPLETED && step.getStatus() != StepStatus.DONE) {
                     step.setStatus(StepStatus.DONE);
@@ -268,16 +264,25 @@ public class LearningPathServiceImpl implements LearningPathService {
 
         if (changed) {
             learningPathRepository.save(path);
+            if (notificationClient != null && path.getSteps() != null && !path.getSteps().isEmpty()) {
+                boolean allDone = path.getSteps().stream().allMatch(s -> s.getStatus() == StepStatus.DONE);
+                if (allDone) {
+                    notificationClient.sendNotification(
+                            userId,
+                            "CANDIDATE",
+                            "LEARNING_MILESTONE",
+                            "Chúc mừng! Bạn đã hoàn thành 100% lộ trình học tập",
+                            "Tất cả các bước trong lộ trình học tập mục tiêu của bạn đã hoàn thành. Hãy kiểm tra mức độ sẵn sàng nghề nghiệp mới nhất!",
+                            "/candidate/learning",
+                            Map.of("kind", "LEARNING_PATH_COMPLETED", "pathId", String.valueOf(path.getId())),
+                            "learning-path-done:" + path.getId());
+                }
+            }
         }
     }
 
     private LearningPathResponse toLearningPathResponse(LearningPath path, GapAnalysisResponse gapAnalysis, List<Enrollment> enrollments) {
-        Map<String, Enrollment> enrollmentMap = (enrollments != null ? enrollments : Collections.<Enrollment>emptyList()).stream()
-                .collect(Collectors.toMap(
-                        e -> e.getSkillId() + "_" + e.getLmsCourseId(),
-                        Function.identity(),
-                        (first, second) -> first
-                ));
+        Map<String, Enrollment> enrollmentByCourse = indexEnrollmentsByCourse(enrollments);
 
         // Bản đồ thông tin kỹ năng từ GapAnalysis (ưu tiên allSkills chứa đầy đủ cả kỹ năng đã đạt và còn thiếu)
         List<GapItemResponse> radarSkillsList = Collections.emptyList();
@@ -312,7 +317,7 @@ public class LearningPathServiceImpl implements LearningPathService {
             String key = step.getSkillId() + "_" + step.getLmsCourseId();
             SkillCourseMapping mapping = mappingMap.get(key);
             GapItemResponse gapItem = gapItemMap.get(step.getSkillId());
-            Enrollment enr = enrollmentMap.get(key);
+            Enrollment enr = enrollmentByCourse.get(step.getLmsCourseId());
 
             String courseName = mapping != null ? mapping.getCourseName() : step.getLmsCourseId();
             String lessonHint = mapping != null ? mapping.getLessonHint() : null;
@@ -376,6 +381,31 @@ public class LearningPathServiceImpl implements LearningPathService {
                 .steps(stepResponses)
                 .radarSkills(radarSkillsList)
                 .build();
+    }
+
+    private Map<String, Enrollment> indexEnrollmentsByCourse(List<Enrollment> enrollments) {
+        if (enrollments == null || enrollments.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return enrollments.stream()
+                .filter(e -> e != null && e.getLmsCourseId() != null)
+                .collect(Collectors.toMap(
+                        Enrollment::getLmsCourseId,
+                        Function.identity(),
+                        (first, second) -> enrollmentStatusRank(second) > enrollmentStatusRank(first) ? second : first
+                ));
+    }
+
+    private int enrollmentStatusRank(Enrollment enrollment) {
+        if (enrollment == null || enrollment.getStatus() == null) {
+            return 0;
+        }
+        return switch (enrollment.getStatus()) {
+            case COMPLETED -> 3;
+            case IN_PROGRESS -> 2;
+            case ENROLLED -> 1;
+            default -> 0;
+        };
     }
 }
 

@@ -38,6 +38,21 @@ public class AiConfig {
     @Column(name = "daily_limit_per_user", nullable = false)
     private int dailyLimitPerUser;
 
+    @Column(name = "practice_question_seconds", nullable = false)
+    private int practiceQuestionSeconds = 300;
+
+    @Column(name = "practice_daily_limit", nullable = false)
+    private int practiceDailyLimit = 5;
+
+    @Column(name = "draft_daily_limit", nullable = false)
+    private int draftDailyLimit = 30;
+
+    @Column(name = "draft_max_per_cv", nullable = false)
+    private int draftMaxPerCv = 5;
+
+    @Column(name = "log_retention_days", nullable = false)
+    private int logRetentionDays = 90;
+
     @Column(nullable = false)
     private boolean enabled;
 

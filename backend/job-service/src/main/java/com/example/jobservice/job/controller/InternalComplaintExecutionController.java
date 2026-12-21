@@ -27,7 +27,7 @@ public class InternalComplaintExecutionController {
 
     public InternalComplaintExecutionController(
             ComplaintExecutionService executionService,
-            @Value("${app.internal-service-token:${internal.service.token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}}") String internalServiceToken) {
+            @Value("${app.internal-service-token:${internal.service.token:${INTERNAL_SERVICE_TOKEN:}}}") String internalServiceToken) {
         this.executionService = executionService;
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
@@ -57,6 +57,34 @@ public class InternalComplaintExecutionController {
         }
         ExecuteComplaintActionResponse response = executionService.executeComplaintAction(jobId, request);
         return ResponseEntity.ok(ApiResponse.success("Đã thực thi phương án xử lý khiếu nại", response));
+    }
+
+    @PostMapping({"/api/v1/jobs/internal/complaints/{complaintId}/compensate", "/jobs/internal/complaints/{complaintId}/compensate"})
+    @Operation(summary = "Hoàn tác khiếu nại ở trạng thái lỗi thực thi (nội bộ)")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> compensateComplaintAction(
+            @PathVariable UUID complaintId,
+            @RequestBody(required = false) CompensateComplaintRequest request,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực dịch vụ nội bộ", null));
+        }
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã hoàn tác khiếu nại",
+                executionService.compensateComplaintAction(complaintId, request)));
+    }
+
+    @PostMapping({"/api/v1/jobs/internal/ioc-enrollments/release", "/jobs/internal/ioc-enrollments/release"})
+    @Operation(summary = "Giải phóng học viên thực tập IOC khi đóng JD hoặc hoàn thành đợt (nội bộ)")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> releaseIocEnrollments(
+            @RequestBody ReleaseIocEnrollmentsRequest request,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực dịch vụ nội bộ", null));
+        }
+        int released = executionService.releaseIocEnrollments(request);
+        return ResponseEntity.ok(ApiResponse.success("Đã giải phóng học viên thực tập IOC", java.util.Map.of("releasedCount", released)));
     }
 
     @GetMapping({"/api/v1/jobs/{jobId}/enrolled-interns", "/jobs/{jobId}/enrolled-interns"})

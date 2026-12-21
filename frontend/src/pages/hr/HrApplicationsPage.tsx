@@ -123,14 +123,14 @@ export function HrApplicationsPage() {
   }, [candidatesRes?.data?.items]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <CalendarCheck className="h-6 w-6 text-primary" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <CalendarCheck className="h-5 w-5 text-primary" />
             Quản lý Phỏng vấn &amp; Offer
           </h1>
-          <p className="text-sm text-muted mt-1">
+          <p className="text-xs text-muted mt-0.5">
             Theo dõi đơn ứng tuyển của doanh nghiệp, chấm vòng phỏng vấn, gửi Offer và xác nhận ứng viên đi làm.
           </p>
         </div>

@@ -17,6 +17,7 @@ import com.example.recruitment_service.dto.BoardDto;
 import com.example.recruitment_service.security.UserPrincipal;
 import com.example.recruitment_service.service.BoardService;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1")
 public class BoardController {
@@ -28,6 +29,7 @@ public class BoardController {
     }
 
     @PreAuthorize("hasAnyRole('HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Lấy bảng Kanban tuyển dụng")
     @GetMapping("/jobs/{id}/board")
     public ResponseEntity<ApiResponse<BoardDto.BoardResponseDto>> getBoard(
             @PathVariable UUID id,

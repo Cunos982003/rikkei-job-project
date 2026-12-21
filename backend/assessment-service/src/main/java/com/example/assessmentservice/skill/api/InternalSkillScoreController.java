@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/profiles/internal")
@@ -44,6 +45,7 @@ public class InternalSkillScoreController {
         this(scoreRepo, skillRepo, "");
     }
 
+    @Operation(summary = "Lấy ứng viên kỹ năng điểm số (nội bộ)")
     @GetMapping("/{userId}/skill-scores")
     public ResponseEntity<ApiResponse<List<SkillScoreInternalResponse>>> getCandidateSkillScores(
             @PathVariable UUID userId,

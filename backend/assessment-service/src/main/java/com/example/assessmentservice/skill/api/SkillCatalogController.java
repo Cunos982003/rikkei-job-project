@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+import io.swagger.v3.oas.annotations.Operation;
 /**
  * Controller cung cấp danh mục kỹ năng chuẩn của hệ thống.
  */
@@ -23,6 +24,7 @@ public class SkillCatalogController {
 
     private final SkillCatalogService skillCatalogService;
 
+    @Operation(summary = "Lấy kỹ năng")
     @GetMapping
     public ResponseEntity<ApiResponse<List<SkillCatalogResponse>>> getSkills(
             @RequestHeader(value = "X-User-Id", required = false) String userId,

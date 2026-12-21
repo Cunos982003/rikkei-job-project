@@ -13,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/admin/badges")
 @RequiredArgsConstructor
@@ -30,6 +31,7 @@ public class AdminBadgeController {
             @NotBlank String reason
     ) {}
 
+    @Operation(summary = "Tìm kiếm ứng viên")
     @GetMapping("/candidates")
     public ResponseEntity<ApiResponse<List<AdminBadgeService.CandidateItem>>> searchCandidates(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
@@ -46,6 +48,7 @@ public class AdminBadgeController {
         );
     }
 
+    @Operation(summary = "Lấy huy hiệu quy tắc")
     @GetMapping("/rules")
     public ResponseEntity<ApiResponse<List<AdminBadgeService.BadgeRuleItem>>> getBadgeRules(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
@@ -61,6 +64,7 @@ public class AdminBadgeController {
         );
     }
 
+    @Operation(summary = "Lấy lịch sử")
     @GetMapping("/candidates/{userId}/history")
     public ResponseEntity<ApiResponse<List<AdminBadgeService.BadgeHistoryItem>>> getHistory(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
@@ -77,6 +81,7 @@ public class AdminBadgeController {
         );
     }
 
+    @Operation(summary = "Cấp huy hiệu")
     @PostMapping("/grant")
     public ResponseEntity<ApiResponse<AdminBadgeService.BadgeActionResult>> grantBadge(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
@@ -98,6 +103,7 @@ public class AdminBadgeController {
         );
     }
 
+    @Operation(summary = "Thu hồi huy hiệu")
     @PostMapping("/{profileBadgeId}/revoke")
     public ResponseEntity<ApiResponse<AdminBadgeService.BadgeActionResult>> revokeBadge(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,

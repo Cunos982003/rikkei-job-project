@@ -46,7 +46,7 @@ public class AuditEventClient {
     @Autowired
     public AuditEventClient(
             @Value("${app.audit.base-url:http://localhost:8088}") String auditBaseUrl,
-            @Value("${app.internal.service-token:rikkei-internal-dev-token}") String serviceToken
+            @Value("${app.internal.service-token:${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}}") String serviceToken
     ) {
         this(createRestClient(auditBaseUrl), serviceToken, DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_MS);
     }
@@ -62,7 +62,11 @@ public class AuditEventClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(3000);
-        return RestClient.builder().requestFactory(factory).baseUrl(auditBaseUrl).build();
+        return RestClient.builder()
+                .requestFactory(factory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
+                .baseUrl(auditBaseUrl)
+                .build();
     }
 
     @Autowired(required = false)

@@ -1,250 +1,87 @@
-# Tài Liệu Đặc Tả API - Auth Service (Quản Lý Xác Thực & Tài Khoản)
+# API Documentation — `auth-service`
 
-> **Dự án**: Rikkei Jobs  
-> **Service**: `auth-service`  
-> **Cổng nội bộ**: `http://localhost:8081`  
-> **Cổng qua API Gateway**: `http://localhost:8080` (Route prefix: `/api/v1/auth/**` hoặc `/auth/**`)  
-> **Đối chiếu quy chuẩn phản hồi**: [docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)
+| Thông tin | Chi tiết |
+|---|---|
+| **Service** | `auth-service` (Java 17 / Spring Boot `4.1.2` / Gradle) |
+| **Cổng nội bộ** | `:8081` (`http://auth-service:8081` trong Docker network) |
+| **Cơ sở dữ liệu** | `auth_db` |
+| **Số Controller / Endpoint** | `5` controller · `39` endpoint |
+| **Trách nhiệm chính** | SSO ticket (60s), đăng nhập HR/nội bộ, quản lý tài khoản, phát hành JWT HS256, tra cứu lmsUserId nội bộ |
 
----
-
-## 1. Tổng Quan Về Quyền Hạn & Headers
-
-### 1.1. Headers Xác Thực
-- **Public Endpoints**: Không yêu cầu token (`/api/v1/auth/sso`, `/api/v1/auth/login`, `/api/v1/auth/forgot-password`, `/api/v1/auth/reset-password`).
-- **Protected Endpoints**: Yêu cầu header `Authorization: Bearer <JWT_ACCESS_TOKEN>`.
-- **Internal Service Endpoints**: Yêu cầu header `X-Internal-Service-Token: <INTERNAL_SECRET_KEY>` để xác thực liên-service (Job Service gọi Auth Service tạo tài khoản HR).
-
-### 1.2. Danh Sách Mã Lỗi Phổ Biến
-- `200 OK`: Thao tác thành công.
-- `201 Created`: Tạo tài khoản / bản ghi thành công.
-- `400 Bad Request`: Dữ liệu đầu vào không hợp lệ hoặc mật khẩu xác nhận không khớp.
-- `401 Unauthorized`: Sai thông tin đăng nhập, token hết hạn hoặc không hợp lệ.
-- `403 Forbidden`: Tài khoản bị khóa, chưa kích hoạt hoặc không có quyền truy cập.
-- `404 Not Found`: Không tìm thấy tài khoản tương ứng với email/token.
-- `409 Conflict`: Email hoặc mã HR đã tồn tại trong hệ thống.
+> **Chuẩn phản hồi & bảo mật:** Toàn bộ API tuân thủ envelope `ApiResponse<T>` ([docs/quy-chuan-api-response.md](../../docs/quy-chuan-api-response.md)). Các endpoint người dùng xác thực qua `Authorization: Bearer <JWT>` (đi qua `api-gateway :8080`); các endpoint `/internal/**` bắt buộc header `X-Internal-Service-Token` (fail-closed → `403`). Xem thêm kiến trúc tổng thể tại [docs/specs/service-specifications.md](../../docs/specs/service-specifications.md).
 
 ---
 
-## 2. Bảng Tổng Hợp Danh Sách API
+## Danh sách Endpoint theo Controller
 
-| STT | Method | Đường dẫn (Qua Gateway) | Đường dẫn (Nội bộ :8081) | Yêu cầu Xác thực | Mô tả |
-| :-: | :----: | :---------------------- | :----------------------- | :--------------- | :---- |
-| 1 | `POST` | `/api/v1/auth/sso` | `/api/v1/auth/sso` | Public | Đăng nhập một chạm SSO qua vé (ticket) từ LMS |
-| 2 | `POST` | `/api/v1/auth/login` | `/api/v1/auth/login` | Public | Đăng nhập tài khoản bằng Email & Mật khẩu |
-| 3 | `POST` | `/api/v1/auth/forgot-password` | `/api/v1/auth/forgot-password` | Public | Yêu cầu gửi email đặt lại mật khẩu |
-| 4 | `POST` | `/api/v1/auth/reset-password` | `/api/v1/auth/reset-password` | Public | Đặt lại mật khẩu mới qua mã reset token |
-| 5 | `POST` | `/api/v1/auth/first-time-password`| `/api/v1/auth/first-time-password`| Bearer Token | Đổi mật khẩu lần đầu bắt buộc cho tài khoản mới |
-| 6 | `POST` | `/api/v1/auth/change-password` | `/api/v1/auth/change-password` | Bearer Token | Đổi mật khẩu chủ động (nhập mật khẩu cũ) |
-| 7 | `GET` | `/api/v1/auth/me` | `/api/v1/auth/me` | Bearer Token | Lấy thông tin tài khoản và vai trò đang đăng nhập |
-| 8 | `POST` | `/api/v1/auth/internal/hr-accounts` | `/api/v1/auth/internal/hr-accounts` | Internal Token | Tạo tài khoản HR từ Job Service (Nội bộ) |
-| 9 | `PUT` | `/api/v1/auth/internal/hr-accounts/{id}/status` | `/api/v1/auth/internal/hr-accounts/{id}/status` | Internal Token | Khóa / Mở khóa tài khoản HR (Nội bộ) |
-| 10 | `POST`| `/api/v1/auth/internal/hr-accounts/{id}/resend-activation` | `/api/v1/auth/internal/hr-accounts/{id}/resend-activation` | Internal Token | Gửi lại email kích hoạt tài khoản HR (Nội bộ) |
+### 1. `AuthController`
 
----
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `POST` | `/api/v1/auth/sso` / `/auth/sso` | Public | JSON body | Tạo mới / gửi SSO login |
+| `POST` | `/api/v1/auth/login` / `/api/v1/auth/hr/login` | Public | JSON body | Tạo mới / gửi HR login |
+| `POST` | `/api/v1/auth/forgot-password` / `/auth/forgot-password` | Public | JSON body | Yêu cầu đặt lại mật khẩu |
+| `POST` | `/api/v1/auth/change-password` / `/auth/change-password` | JWT Bearer | JSON body | Thay đổi mật khẩu |
+| `POST` | `/api/v1/auth/first-time-password` / `/auth/first-time-password` | JWT Bearer | JSON body | Tạo mới / gửi first time mật khẩu |
+| `POST` | `/api/v1/auth/refresh` / `/auth/refresh` | Public | — | Làm mới phiên |
+| `POST` | `/api/v1/auth/logout` / `/auth/logout` | JWT Bearer | — | Đăng xuất xác thực |
+| `POST` | `/api/v1/auth/reset-password` / `/auth/reset-password` | Public | JSON body | Đặt lại mật khẩu |
+| `GET` | `/api/v1/auth/me` / `/auth/me` | JWT Bearer | — | Lấy hiện tại người dùng |
 
-## 3. Chi Tiết Từng API
+### 2. `HrAccountAdminController`
 
-### 3.1. Đăng Nhập SSO LMS (`POST /api/v1/auth/sso`)
-- **Mục đích**: Ứng viên / Giảng viên từ hệ thống LMS chuyển sang Rikkei Jobs không cần gõ mật khẩu.
-- **Request Body**:
-  ```json
-  {
-    "ticket": "sso-ticket-uuid-hoac-jwt"
-  }
-  ```
-- **Response hiện tại**: *(Raw DTO `AuthResponse` - Vi phạm Envelope)*
-  ```json
-  {
-    "accessToken": "eyJhbGciOiJIUzI1NiIsIn...",
-    "refreshToken": "eyJhbGciOiJIUzI1NiIsIn...",
-    "tokenType": "Bearer",
-    "user": {
-      "id": "11111111-1111-1111-1111-111111111101",
-      "email": "candidate1@rikkeisoft.com",
-      "fullName": "Nguyễn Văn An",
-      "role": "CANDIDATE",
-      "mustChangePassword": false,
-      "status": "ACTIVE"
-    }
-  }
-  ```
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `POST` | `/api/v1/auth/internal/hr-accounts` | `X-Internal-Service-Token` (Internal) | JSON body | Tạo mới HR tài khoản |
+| `POST` | `/api/v1/auth/internal/hr-accounts/{id}/lock` | `X-Internal-Service-Token` (Internal) | JSON body | Khóa HR tài khoản |
+| `POST` | `/api/v1/auth/internal/hr-accounts/{id}/unlock` | `X-Internal-Service-Token` (Internal) | — | Mở khóa HR tài khoản |
+| `DELETE` | `/api/v1/auth/internal/hr-accounts/{id}` | `X-Internal-Service-Token` (Internal) | — | Xóa HR tài khoản |
+| `GET` | `/api/v1/auth/internal/hr-accounts` | `X-Internal-Service-Token` (Internal) | query: `companyId` | Xóa HR tài khoản |
+| `GET` | `/api/v1/auth/internal/hr-accounts/count` | `X-Internal-Service-Token` (Internal) | query: `companyIds` | Lấy thông tin has any vai trò |
 
-### 3.2. Đăng Nhập Tiêu Chuẩn (`POST /api/v1/auth/login`)
-- **Mục đích**: Đăng nhập bằng tài khoản và mật khẩu thông thường.
-- **Request Body**:
-  ```json
-  {
-    "email": "candidate1@rikkeisoft.com",
-    "password": "Password@123"
-  }
-  ```
-- **Response hiện tại**: *(Raw DTO `AuthResponse` - Vi phạm Envelope)*
-  ```json
-  {
-    "accessToken": "eyJhbGciOiJIUzI1NiIsIn...",
-    "refreshToken": "eyJhbGciOiJIUzI1NiIsIn...",
-    "tokenType": "Bearer",
-    "user": {
-      "id": "11111111-1111-1111-1111-111111111101",
-      "email": "candidate1@rikkeisoft.com",
-      "fullName": "Nguyễn Văn An",
-      "role": "CANDIDATE",
-      "mustChangePassword": false,
-      "status": "ACTIVE"
-    }
-  }
-  ```
+### 3. `InternalUserLookupController`
 
-### 3.3. Quên Mật Khẩu (`POST /api/v1/auth/forgot-password`)
-- **Request Body**:
-  ```json
-  {
-    "email": "candidate1@rikkeisoft.com"
-  }
-  ```
-- **Response hiện tại**: *(Raw DTO `MessageResponse` - Vi phạm Envelope)*
-  ```json
-  {
-    "message": "Nếu email tồn tại trong hệ thống, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu"
-  }
-  ```
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/auth/internal/settings/{key}` | `X-Internal-Service-Token` (Internal) | — | Lấy cấu hình hệ thống theo khóa (nội bộ) |
+| `GET` | `/api/v1/auth/internal/users/stats` | `X-Internal-Service-Token` (Internal) | — | Lấy người dùng thống kê |
+| `GET` | `/api/v1/auth/internal/users/{userId:[0-9a-fA-F-]{36}}` | `X-Internal-Service-Token` (Internal) | — | Lấy người dùng theo ID |
+| `GET` | `/api/v1/auth/internal/users/by-email` | `X-Internal-Service-Token` (Internal) | query: `email` | Lấy người dùng theo email |
+| `GET` | `/api/v1/auth/internal/users/mentors` | `X-Internal-Service-Token` (Internal) | query: `q` | Lấy danh sách Mentor |
+| `GET` | `/api/v1/auth/internal/users/admins` | `X-Internal-Service-Token` (Internal) | — | Lấy danh sách đang hoạt động Quản trị viên danh sách ID |
+| `GET` | `/api/v1/auth/internal/users/reviewers` | `X-Internal-Service-Token` (Internal) | — | Lấy danh sách đang hoạt động Quản trị viên danh sách ID |
+| `GET` | `/api/v1/auth/internal/users/by-lms-id` | `X-Internal-Service-Token` (Internal) | query: `lmsUserId` | Lấy danh sách đang hoạt động reviewer danh sách ID |
+| `POST` | `/api/v1/auth/internal/users/mentor-session` | `X-Internal-Service-Token` (Internal) | JSON body | Cấp Mentor phiên |
+| `GET` | `/api/v1/auth/internal/user-counts-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Lấy người dùng counts theo vai trò |
+| `GET` | `/api/v1/auth/internal/user-ids-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Lấy người dùng danh sách ID theo vai trò |
+| `POST` | `/api/v1/auth/internal/users/{id}/lock` | `X-Internal-Service-Token` (Internal) | JSON body | Khóa người dùng nội bộ |
+| `GET` | `/api/v1/auth/internal/active-users-by-roles` | `X-Internal-Service-Token` (Internal) | query: `rolesParam` | Lấy đang hoạt động người dùng theo vai trò |
+| `DELETE` | `/api/v1/auth/internal/{userId}/erasure` | `X-Internal-Service-Token` (Internal) | — | Xóa và ẩn danh tài khoản, thu hồi JWT/Redis theo GDPR (nội bộ, idempotent) |
 
-### 3.4. Đổi Mật Khẩu Lần Đầu Bắt Buộc (`POST /api/v1/auth/first-time-password`)
-- **Header**: `Authorization: Bearer <JWT_ACCESS_TOKEN>`
-- **Request Body**:
-  ```json
-  {
-    "newPassword": "NewSecurePassword@123",
-    "confirmPassword": "NewSecurePassword@123"
-  }
-  ```
-- **Response hiện tại**: *(Raw DTO `MessageResponse` - Vi phạm Envelope)*
-  ```json
-  {
-    "message": "Mật khẩu đã được cập nhật thành công"
-  }
-  ```
+### 4. `SystemSettingAdminController`
 
-### 3.5. Đổi Mật Khẩu Chủ Động (`POST /api/v1/auth/change-password`)
-- **Header**: `Authorization: Bearer <JWT_ACCESS_TOKEN>`
-- **Request Body**:
-  ```json
-  {
-    "currentPassword": "OldPassword@123",
-    "newPassword": "NewSecurePassword@123",
-    "confirmPassword": "NewSecurePassword@123"
-  }
-  ```
-- **Response hiện tại**: *(Raw DTO `MessageResponse` - Vi phạm Envelope)*
-  ```json
-  {
-    "message": "Mật khẩu đã được cập nhật thành công"
-  }
-  ```
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/admin/settings` | JWT: ADMIN | — | Lấy danh sách cấu hình hệ thống |
+| `PUT` | `/api/v1/admin/settings/{key}` | JWT: ADMIN | JSON body | Lấy danh sách cấu hình hệ thống |
 
-### 3.6. Đặt Lại Mật Khẩu Qua Token (`POST /api/v1/auth/reset-password`)
-- **Request Body**:
-  ```json
-  {
-    "token": "reset-token-xyz",
-    "newPassword": "NewSecurePassword@123",
-    "confirmPassword": "NewSecurePassword@123"
-  }
-  ```
-- **Response hiện tại**: *(Raw DTO `MessageResponse` - Vi phạm Envelope)*
-  ```json
-  {
-    "message": "Mật khẩu đã được đặt lại thành công"
-  }
-  ```
+### 5. `UserAccountAdminController`
 
-### 3.7. Lấy Thông Tin Người Dùng Hiện Tại (`GET /api/v1/auth/me`)
-- **Header**: `Authorization: Bearer <JWT_ACCESS_TOKEN>`
-- **Response hiện tại**: *(Raw DTO `UserDto` - Vi phạm Envelope)*
-  ```json
-  {
-    "id": "11111111-1111-1111-1111-111111111101",
-    "email": "candidate1@rikkeisoft.com",
-    "fullName": "Nguyễn Văn An",
-    "role": "CANDIDATE",
-    "mustChangePassword": false,
-    "status": "ACTIVE"
-  }
-  ```
-
-### 3.8. Tạo Tài Khoản HR Nội Bộ (`POST /api/v1/auth/internal/hr-accounts`)
-- **Header**: `X-Internal-Service-Token: <SECRET>`
-- **Request Body**:
-  ```json
-  {
-    "email": "hr.lead@fpt.com",
-    "companyId": "33333333-3333-3333-3333-333333333301",
-    "hrCode": "HR001",
-    "staffRole": "RECRUITER",
-    "temporaryPassword": "TempPassword@123"
-  }
-  ```
-- **Response hiện tại**: *(Có bọc `ApiResponse<HrAccountResponse>`)*
-  ```json
-  {
-    "success": true,
-    "statusCode": 200,
-    "message": "Tạo tài khoản HR thành công",
-    "data": {
-      "id": "a0000000-0000-0000-0000-000000000001",
-      "email": "hr.lead@fpt.com",
-      "companyId": "33333333-3333-3333-3333-333333333301",
-      "hrCode": "HR001",
-      "status": "ACTIVE",
-      "createdAt": "2026-11-20T08:00:00Z"
-    },
-    "timestamp": "2026-11-20T08:00:00.1234567"
-  }
-  ```
-
-### 3.9. Cập Nhật Trạng Thái HR Nội Bộ (`PUT /api/v1/auth/internal/hr-accounts/{hrAccountId}/status`)
-- **Header**: `X-Internal-Service-Token: <SECRET>`
-- **Request Body**:
-  ```json
-  {
-    "status": "LOCKED"
-  }
-  ```
-- **Response hiện tại**: *(Có bọc `ApiResponse<HrAccountResponse>`)*
-  ```json
-  {
-    "success": true,
-    "statusCode": 200,
-    "message": "Cập nhật trạng thái tài khoản HR thành công",
-    "data": {
-      "id": "a0000000-0000-0000-0000-000000000001",
-      "status": "LOCKED"
-    },
-    "timestamp": "2026-11-20T08:00:00.1234567"
-  }
-  ```
-
-### 3.10. Gửi Lại Email Kích Hoạt HR Nội Bộ (`POST /api/v1/auth/internal/hr-accounts/{hrAccountId}/resend-activation`)
-- **Header**: `X-Internal-Service-Token: <SECRET>`
-- **Response hiện tại**: *(Có bọc `ApiResponse<Void>`)*
-  ```json
-  {
-    "success": true,
-    "statusCode": 200,
-    "message": "Đã gửi lại email kích hoạt tài khoản HR",
-    "data": null,
-    "timestamp": "2026-11-20T08:00:00.1234567"
-  }
-  ```
+| Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
+|:---:|---|---|---|---|
+| `GET` | `/api/v1/admin/users/summary` | JWT: ADMIN | — | Lấy tổng hợp |
+| `GET` | `/api/v1/admin/users` | JWT: ADMIN | query: `role`, `status`, `q`, `page`, `size` | Lấy tổng hợp |
+| `GET` | `/api/v1/admin/users/{id}/login-history` | JWT: ADMIN | — | Lấy login lịch sử |
+| `POST` | `/api/v1/admin/users` | JWT: ADMIN | JSON body | Lấy login lịch sử |
+| `PATCH` | `/api/v1/admin/users/{id}/lock` | JWT: ADMIN | JSON body | Khóa người dùng |
+| `PATCH` | `/api/v1/admin/users/{id}/unlock` | JWT: ADMIN | — | Mở khóa người dùng |
+| `POST` | `/api/v1/admin/users/{id}/reset-password` | JWT: ADMIN | — | Đặt lại mật khẩu |
+| `PATCH` | `/api/v1/admin/users/{id}/role` | JWT: ADMIN | JSON body | Thay đổi vai trò |
 
 ---
 
-## 4. Đánh Giá Đối Chiếu Quy Chuẩn Response (`quy-chuan-api-response.md`)
+## Health & Observability
 
-| Tiêu Chí Đánh Giá | Hiện Trạng Của `auth-service` | Mức Độ Tuân Thủ | Ghi Chú |
-| :---------------- | :---------------------------- | :-------------: | :------ |
-| **Cấu trúc Envelope 5 trường** | Toàn bộ 100% endpoints trong `AuthController.java` và `HrAccountAdminController.java` đã được bọc `ApiResponse<T>` chuẩn 5 trường (`success`, `statusCode`, `message`, `data`, `timestamp`). | ✅ **Đạt 100%** | Đã được chuẩn hóa thành công trong PR #91. |
-| **Xử lý Exception & Error Response**| `GlobalExceptionHandler.java` bắt toàn bộ các lỗi (`SsoException`, `BadCredentialsException`, `LockedException`, `MethodArgumentNotValidException`, etc.) trả về `ApiResponse.error(...)` chuẩn 5 trường. | ✅ **Đạt 100%** | Đã bỏ cấu trúc `ErrorResponse` cũ, đồng bộ hoàn toàn với hệ thống. |
-| **Ngôn ngữ thông báo (`message`)** | 100% các câu thông báo thành công và thông báo lỗi đều bằng Tiếng Việt thân thiện, rõ nghĩa. | ✅ **Đạt 100%** | Sẵn sàng hiển thị trực tiếp lên UI Toast/Snackbar. |
-
+- `GET /actuator/health` — Kiểm tra tình trạng container (`healthcheck` Docker).
+- `GET /actuator/prometheus` — Xuất metric JVM/HTTP cho Prometheus.
+- Swagger UI (môi trường dev): `http://localhost:8081/swagger-ui/index.html` *(tắt ở production)*.

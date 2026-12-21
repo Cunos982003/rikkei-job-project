@@ -20,6 +20,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/admin/change-logs")
 @RequiredArgsConstructor
@@ -27,6 +28,7 @@ public class AdminChangeLogController {
 
     private final AdminChangeLogService adminChangeLogService;
 
+    @Operation(summary = "Lấy thay đổi nhật ký")
     @GetMapping
     public ResponseEntity<ApiResponse<PageData<ChangeLog>>> getChangeLogs(
             @RequestHeader(value = "X-User-Id", required = false) UUID adminId,

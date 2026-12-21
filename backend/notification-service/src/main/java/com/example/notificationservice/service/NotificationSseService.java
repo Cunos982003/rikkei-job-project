@@ -98,6 +98,22 @@ public class NotificationSseService {
         return emitters == null ? 0 : emitters.size();
     }
 
+    public void closeUserConnections(String userId) {
+        if (userId == null) {
+            return;
+        }
+        CopyOnWriteArrayList<SseEmitter> emitters = emittersByUser.remove(userId);
+        if (emitters == null) {
+            return;
+        }
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.complete();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     private void removeEmitter(String userId, SseEmitter emitter) {
         emittersByUser.computeIfPresent(userId, (ignored, list) -> {
             list.remove(emitter);

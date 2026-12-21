@@ -16,6 +16,7 @@ import java.security.MessageDigest;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/jobs/internal")
 public class InternalMentorJobController {
@@ -76,7 +77,7 @@ public class InternalMentorJobController {
             JobSkillRepository jobSkillRepository,
             JobEnrolledCandidateRepository enrolledRepository,
             CompanyRepository companyRepository,
-            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:${internal.service.token:local-internal-token}}}") String internalServiceToken) {
+            @Value("${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:${internal.service.token:}}}") String internalServiceToken) {
         this.jobRepository = jobRepository;
         this.jobSkillRepository = jobSkillRepository;
         this.enrolledRepository = enrolledRepository;
@@ -84,6 +85,7 @@ public class InternalMentorJobController {
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
 
+    @Operation(summary = "Lấy Mentor đã ghi danh ứng viên (nội bộ)")
     @GetMapping("/mentor/{mentorId}/enrolled-candidates")
     public ResponseEntity<ApiResponse<List<MentorEnrolledCandidateRow>>> getMentorEnrolledCandidates(
             @PathVariable UUID mentorId,
@@ -119,6 +121,7 @@ public class InternalMentorJobController {
         return ResponseEntity.ok(ApiResponse.success("OK", rows));
     }
 
+    @Operation(summary = "Lấy ứng viên jds (nội bộ)")
     @GetMapping("/candidates/{userId}/jds")
     public ResponseEntity<ApiResponse<List<CandidateJobSummaryRow>>> getCandidateJds(
             @PathVariable UUID userId,
@@ -167,6 +170,7 @@ public class InternalMentorJobController {
         return ResponseEntity.ok(ApiResponse.success("OK", result));
     }
 
+    @Operation(summary = "Lấy tin tuyển dụng (JD) kỹ năng chi tiết (nội bộ)")
     @GetMapping("/{jobId}/skills-detail")
     public ResponseEntity<ApiResponse<JobSkillsDetailRow>> getJobSkillsDetail(
             @PathVariable UUID jobId,

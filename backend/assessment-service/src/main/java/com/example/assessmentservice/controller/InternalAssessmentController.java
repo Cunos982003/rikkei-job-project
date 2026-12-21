@@ -34,6 +34,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/profiles/internal")
 @RequiredArgsConstructor
@@ -81,6 +82,7 @@ public class InternalAssessmentController {
             List<SkillScoreSummaryItem> skills
     ) {}
 
+    @Operation(summary = "Lấy pm source codes (nội bộ)")
     @GetMapping("/pm-source-codes")
     public ResponseEntity<ApiResponse<List<String>>> getPmSourceCodes(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken) {
@@ -96,6 +98,7 @@ public class InternalAssessmentController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách PM source codes thành công", codes));
     }
 
+    @Operation(summary = "Tạo hoặc cập nhật tự đánh giá kỹ năng từ json (nội bộ)")
     @PutMapping("/{userId}/self-skills-json")
     public ResponseEntity<ApiResponse<Void>> upsertSelfSkillsFromJson(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
@@ -109,6 +112,7 @@ public class InternalAssessmentController {
         return ResponseEntity.ok(ApiResponse.success("Đã cập nhật kỹ năng tự khai", null));
     }
 
+    @Operation(summary = "Lấy mới nhất Mentor nhận xét (nội bộ)")
     @GetMapping("/{userId}/latest-mentor-comment")
     public ResponseEntity<ApiResponse<String>> getLatestMentorComment(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
@@ -138,6 +142,7 @@ public class InternalAssessmentController {
         return ResponseEntity.ok(ApiResponse.success("OK", comment));
     }
 
+    @Operation(summary = "Tính lại người dùng kỹ năng (nội bộ)")
     @PostMapping("/{userId}/recompute")
     public ResponseEntity<ApiResponse<Void>> recomputeUserSkills(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
@@ -151,6 +156,7 @@ public class InternalAssessmentController {
         return ResponseEntity.ok(ApiResponse.success("Đã tính toán lại điểm kỹ năng", null));
     }
 
+    @Operation(summary = "Lấy người dùng kỹ năng nội bộ")
     @GetMapping("/{userId}/skills")
     public ResponseEntity<ApiResponse<List<SkillProfileResponse>>> getUserSkillsInternal(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
@@ -176,6 +182,7 @@ public class InternalAssessmentController {
         return ResponseEntity.ok(ApiResponse.success("Lấy kỹ năng ứng viên thành công", result));
     }
 
+    @Operation(summary = "Lấy hàng loạt người dùng bài đánh giá (nội bộ)")
     @PostMapping("/skills/batch")
     public ResponseEntity<ApiResponse<Map<UUID, UserAssessmentSummary>>> getBatchUserAssessments(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
@@ -252,6 +259,7 @@ public class InternalAssessmentController {
             String periodLabel
     ) {}
 
+    @Operation(summary = "Tạo mới / gửi ensure phiếu đánh giá cho liên kết (nội bộ)")
     @PostMapping("/evaluations/ensure-for-link")
     public ResponseEntity<ApiResponse<EnsureEvaluationLinkResponse>> ensureEvaluationForLink(
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
@@ -309,6 +317,7 @@ public class InternalAssessmentController {
         )));
     }
 
+    @Operation(summary = "Xóa erase người dùng bài đánh giá dữ liệu (nội bộ)")
     @DeleteMapping("/{userId}/erasure")
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<ApiResponse<Void>> eraseUserAssessmentData(
@@ -321,8 +330,13 @@ public class InternalAssessmentController {
         jdbcTemplate.update("DELETE FROM skill_evidences WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM skill_scores WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM candidate_composite_scores WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM self_assessment_scores WHERE assessment_id IN (SELECT id FROM self_assessments WHERE user_id = ?)", userId);
         jdbcTemplate.update("DELETE FROM self_assessments WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM profile_badges WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM score_adjustments WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM evaluation_scores WHERE evaluation_id IN (SELECT id FROM evaluations WHERE user_id = ?)", userId);
+        jdbcTemplate.update("DELETE FROM evaluation_jd_skill_scores WHERE evaluation_id IN (SELECT id FROM evaluations WHERE user_id = ?)", userId);
+        jdbcTemplate.update("DELETE FROM evaluations WHERE user_id = ?", userId);
         return ResponseEntity.ok(ApiResponse.success("Đã xóa dữ liệu năng lực của ứng viên", null));
     }
 

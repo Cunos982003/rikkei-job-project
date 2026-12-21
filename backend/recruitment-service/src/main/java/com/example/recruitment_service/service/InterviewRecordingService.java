@@ -49,6 +49,8 @@ import com.example.recruitment_service.entity.InterviewRecording;
 import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.enums.InterviewRecordingStatus;
 import com.example.recruitment_service.exception.ApiException;
+import com.example.recruitment_service.integration.AuthHrClient;
+import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.repository.InterviewRecordingRepository;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.example.recruitment_service.security.InterviewRoomTokenService;
@@ -73,6 +75,18 @@ public class InterviewRecordingService {
     private final String ffmpegPath;
     private final Clock clock;
     private final boolean asyncFinalize;
+    private NotificationClient notificationClient;
+    private AuthHrClient authHrClient;
+
+    @Autowired(required = false)
+    public void setNotificationClient(NotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
+
+    @Autowired(required = false)
+    public void setAuthHrClient(AuthHrClient authHrClient) {
+        this.authHrClient = authHrClient;
+    }
     private final ExecutorService mergeExecutor = io.opentelemetry.context.Context.taskWrapping(
             Executors.newFixedThreadPool(2, runnable -> {
                 Thread t = new Thread(runnable, "interview-recording-merge");
@@ -130,7 +144,7 @@ public class InterviewRecordingService {
             List<InterviewSchedule> stuck = scheduleRepository.findByRecordingStatus(InterviewRecordingStatus.PROCESSING);
             for (InterviewSchedule schedule : stuck) {
                 UUID scheduleId = schedule.getId();
-                if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+                if (schedule.getRecordingStatus() != InterviewRecordingStatus.PROCESSING) {
                     continue;
                 }
                 ReentrantLock lock = scheduleLocks.computeIfAbsent(scheduleId, id -> new ReentrantLock());
@@ -329,6 +343,12 @@ public class InterviewRecordingService {
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Recording segment file is required");
         }
+        if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Bản ghi phỏng vấn đang được xử lý ghép video, không thể tải thêm đoạn mới",
+                    "RECORDING_PROCESSING");
+        }
 
         Path tmpDir = resolveScheduleTmpDir(scheduleId);
         try {
@@ -503,6 +523,8 @@ public class InterviewRecordingService {
                 // Keep tmpDir if new segments arrived concurrently
             }
 
+            notifyHrRecordingOutcome(schedule, true);
+
             return new InterviewRecordingResponse(
                     schedule.getId(),
                     schedule.getRecordingStatus(),
@@ -513,13 +535,57 @@ public class InterviewRecordingService {
         } catch (ApiException ex) {
             schedule.setRecordingStatus(InterviewRecordingStatus.FAILED);
             scheduleRepository.save(schedule);
+            notifyHrRecordingOutcome(schedule, false);
             throw ex;
         } catch (Exception ex) {
             schedule.setRecordingStatus(InterviewRecordingStatus.FAILED);
             scheduleRepository.save(schedule);
+            notifyHrRecordingOutcome(schedule, false);
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tổng hợp video phỏng vấn");
         } finally {
             lock.unlock();
+        }
+    }
+
+    private void notifyHrRecordingOutcome(InterviewSchedule schedule, boolean success) {
+        if (notificationClient == null || schedule == null || schedule.getRound() == null
+                || schedule.getRound().getRecruitment() == null) {
+            return;
+        }
+        try {
+            var round = schedule.getRound();
+            var recruitment = round.getRecruitment();
+            List<UUID> hrIds = round.getInvitedByUserId() != null
+                    ? List.of(round.getInvitedByUserId())
+                    : (authHrClient != null && recruitment.getCompany_id() != null
+                            ? authHrClient.findActiveHrUserIdsByCompany(recruitment.getCompany_id())
+                            : List.of());
+            if (hrIds == null || hrIds.isEmpty()) return;
+            String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
+            String title = success
+                    ? "Video ghi hình phỏng vấn đã sẵn sàng"
+                    : "Tổng hợp video ghi hình phỏng vấn thất bại";
+            String body = success
+                    ? "Bản ghi hình cho " + roundLabel + " đã được xử lý xong. Bạn có thể xem lại hoặc tải xuống ngay."
+                    : "Không thể tổng hợp video ghi hình cho " + roundLabel + ". Vui lòng kiểm tra lại tại Lịch phỏng vấn.";
+            Map<String, String> meta = Map.of(
+                    "kind", success ? "INTERVIEW_RECORDING_READY" : "INTERVIEW_RECORDING_FAILED",
+                    "scheduleId", schedule.getId().toString(),
+                    "roundId", round.getId().toString());
+            for (UUID hrId : hrIds) {
+                if (hrId == null) continue;
+                notificationClient.sendNotification(
+                        hrId,
+                        "HR",
+                        "INTERVIEW_SCHEDULED",
+                        title,
+                        body,
+                        "/hr/interviews",
+                        meta,
+                        "recording-" + (success ? "ready" : "failed") + ":" + schedule.getId() + ":" + hrId);
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo trạng thái video ghi hình (scheduleId={}): {}", schedule.getId(), ex.getMessage());
         }
     }
 

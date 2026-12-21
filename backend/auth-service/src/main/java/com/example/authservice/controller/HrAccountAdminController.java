@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/auth/internal/hr-accounts")
 @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
@@ -26,6 +27,7 @@ public class HrAccountAdminController {
         this.hrAccountAdminService = hrAccountAdminService;
     }
 
+    @Operation(summary = "Tạo mới HR tài khoản")
     @PostMapping
     public ResponseEntity<ApiResponse<HrAccountAdminResponse>> createHrAccount(
         @Valid @RequestBody CreateHrAccountAdminRequest request,
@@ -36,7 +38,9 @@ public class HrAccountAdminController {
             .body(ApiResponse.created("Tạo tài khoản HR thành công", response));
     }
 
+    @Operation(summary = "Khóa HR tài khoản")
     @PostMapping("/{id}/lock")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
     public ResponseEntity<ApiResponse<HrAccountAdminResponse>> lockHrAccount(
         @PathVariable UUID id,
         @Valid @RequestBody LockHrAccountAdminRequest request,
@@ -46,7 +50,9 @@ public class HrAccountAdminController {
         return ResponseEntity.ok(ApiResponse.ok("Khóa tài khoản HR thành công", response));
     }
 
+    @Operation(summary = "Mở khóa HR tài khoản")
     @PostMapping("/{id}/unlock")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
     public ResponseEntity<ApiResponse<HrAccountAdminResponse>> unlockHrAccount(
         @PathVariable UUID id,
         Authentication authentication
@@ -55,6 +61,7 @@ public class HrAccountAdminController {
         return ResponseEntity.ok(ApiResponse.ok("Mở khóa tài khoản HR thành công", response));
     }
 
+    @Operation(summary = "Xóa HR tài khoản")
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteHrAccount(
         @PathVariable UUID id,
@@ -64,6 +71,7 @@ public class HrAccountAdminController {
         return ResponseEntity.ok(ApiResponse.ok("Xóa tài khoản HR thành công", null));
     }
 
+    @Operation(summary = "Lấy thông tin has any vai trò")
     @GetMapping
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
     public ResponseEntity<ApiResponse<List<HrAccountAdminResponse>>> listHrAccounts(
@@ -73,6 +81,7 @@ public class HrAccountAdminController {
         return ResponseEntity.ok(ApiResponse.ok("Danh sách tài khoản HR", response));
     }
 
+    @Operation(summary = "Lấy thông tin has any vai trò")
     @GetMapping("/count")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
     public ResponseEntity<ApiResponse<Map<String, Long>>> countHrAccounts(

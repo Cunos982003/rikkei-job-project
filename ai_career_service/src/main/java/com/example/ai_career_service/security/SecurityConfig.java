@@ -16,6 +16,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -85,7 +87,7 @@ public class SecurityConfig {
                                 "/actuator/health/**",
                                 "/actuator/info",
                                 "/actuator/prometheus").permitAll()
-                        .requestMatchers("/internal/**", "/api/v1/recruitments/*/jobs/*/match-score")
+                        .requestMatchers("/internal/**", "/api/v1/ai/internal/**", "/api/v1/recruitments/*/jobs/*/match-score")
                         .hasRole("INTERNAL_SERVICE")
                         .requestMatchers("/admin/**", "/api/v1/admin/**")
                         .hasRole("ADMIN")
@@ -100,5 +102,13 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
+    }
+
+    @Bean
+    public UserDetailsService userDetailsService() {
+        return username -> {
+            throw new UsernameNotFoundException(
+                    "User details service not implemented in ai-career-service. Use auth-service for authentication.");
+        };
     }
 }

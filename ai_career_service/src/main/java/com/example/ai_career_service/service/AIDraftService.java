@@ -61,6 +61,19 @@ public class AIDraftService {
     private final ObjectMapper objectMapper;
     private final AiGatewayService aiGatewayService;
     private final int maxDraftsPerCv;
+    private AiConfigService aiConfigService;
+
+    @Autowired(required = false)
+    public void setAiConfigService(AiConfigService aiConfigService) {
+        this.aiConfigService = aiConfigService;
+    }
+
+    private int effectiveMaxDraftsPerCv() {
+        if (aiConfigService != null) {
+            return Math.max(1, aiConfigService.getCurrentConfig().getDraftMaxPerCv());
+        }
+        return maxDraftsPerCv;
+    }
 
     @Autowired
     public AIDraftService(
@@ -125,8 +138,9 @@ public class AIDraftService {
         AIDraft saved = repository.save(draft);
 
         List<AIDraft> history = repository.findAllByCvIdAndUserIdOrderByCreatedAtDesc(cvId, userId);
-        if (history != null && history.size() > maxDraftsPerCv) {
-            repository.deleteAll(history.subList(maxDraftsPerCv, history.size()));
+        int limit = effectiveMaxDraftsPerCv();
+        if (history != null && history.size() > limit) {
+            repository.deleteAll(history.subList(limit, history.size()));
         }
 
         return mapper.toResponse(saved);
@@ -149,7 +163,7 @@ public class AIDraftService {
 
     public List<AIDraftResponse> getHistory(UUID userId, UUID cvId) {
         return repository.findAllByCvIdAndUserIdOrderByCreatedAtDesc(cvId, userId).stream()
-                .limit(maxDraftsPerCv)
+                .limit(effectiveMaxDraftsPerCv())
                 .map(mapper::toResponse)
                 .toList();
     }

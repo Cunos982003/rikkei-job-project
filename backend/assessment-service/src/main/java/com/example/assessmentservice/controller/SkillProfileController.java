@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import io.swagger.v3.oas.annotations.Operation;
 @Validated
 @RestController
 @RequestMapping("/api/v1/profiles")
@@ -56,6 +57,7 @@ public class SkillProfileController {
         this.profileServiceClient = profileServiceClient;
     }
 
+    @Operation(summary = "Lấy kỹ năng của tôi")
     @GetMapping("/me/skills")
     public ResponseEntity<ApiResponse<List<SkillProfileResponse>>> getMySkills(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
@@ -67,6 +69,7 @@ public class SkillProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy kỹ năng thành công", buildResponse(effectiveUserId)));
     }
 
+    @Operation(summary = "Lấy người dùng kỹ năng")
     @GetMapping("/{userId}/skills")
     public ResponseEntity<ApiResponse<List<SkillProfileResponse>>> getUserSkills(
             @PathVariable UUID userId,
@@ -84,6 +87,7 @@ public class SkillProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy kỹ năng thành công", buildResponse(userId)));
     }
 
+    @Operation(summary = "Tạo hoặc cập nhật tự đánh giá kỹ năng")
     @PutMapping("/me/self-skills")
     public ResponseEntity<ApiResponse<Void>> upsertSelfSkills(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,

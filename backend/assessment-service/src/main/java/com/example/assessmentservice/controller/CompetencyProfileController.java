@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/profiles")
 @RequiredArgsConstructor
@@ -30,6 +31,7 @@ public class CompetencyProfileController {
     private final MentorEvaluationService mentorEvaluationService;
     private final ProfileServiceClient profileServiceClient;
 
+    @Operation(summary = "Lấy huy hiệu của tôi")
     @GetMapping("/me/badges")
     public ResponseEntity<ApiResponse<List<BadgeSummaryDto>>> getMyBadges(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
@@ -43,6 +45,7 @@ public class CompetencyProfileController {
                 competencyQueryService.getBadges(effectiveUserId)));
     }
 
+    @Operation(summary = "Lấy người dùng huy hiệu")
     @GetMapping("/{userId}/badges")
     public ResponseEntity<ApiResponse<List<BadgeSummaryDto>>> getUserBadges(
             @PathVariable UUID userId,
@@ -62,6 +65,7 @@ public class CompetencyProfileController {
                 competencyQueryService.getBadges(userId)));
     }
 
+    @Operation(summary = "Lấy năng lực tổng hợp của tôi")
     @GetMapping("/me/competency")
     public ResponseEntity<ApiResponse<CompetencyProfileResponse>> getMyCompetency(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
@@ -75,6 +79,7 @@ public class CompetencyProfileController {
                 competencyQueryService.getCompetency(effectiveUserId)));
     }
 
+    @Operation(summary = "Lấy người dùng năng lực tổng hợp")
     @GetMapping("/{userId}/competency")
     public ResponseEntity<ApiResponse<CompetencyProfileResponse>> getUserCompetency(
             @PathVariable UUID userId,
@@ -94,6 +99,7 @@ public class CompetencyProfileController {
                 competencyQueryService.getCompetency(userId)));
     }
 
+    @Operation(summary = "Lấy ứng viên phiếu đánh giá")
     @GetMapping("/{userId}/evaluations")
     public ResponseEntity<ApiResponse<List<MentorEvaluationDto.EvaluationDetailResponse>>> getCandidateEvaluations(
             @PathVariable UUID userId,
@@ -106,6 +112,7 @@ public class CompetencyProfileController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đánh giá thành công", evaluations));
     }
 
+    @Operation(summary = "Lấy phiếu đánh giá của tôi")
     @GetMapping("/me/evaluations")
     public ResponseEntity<ApiResponse<List<MentorEvaluationDto.EvaluationDetailResponse>>> getMyEvaluations(
             @RequestHeader(value = "X-User-Id", required = false) UUID userIdHeader,

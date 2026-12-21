@@ -71,7 +71,15 @@ public class TemplateValidationService {
             List<String> allowedVariables
     ) {
         try {
-            // Validate variables first
+            // Validate variables in both subject and body
+            ValidationResult subjectValidation = validateVariables(subject != null ? subject : "", allowedVariables);
+            if (!subjectValidation.valid()) {
+                return PreviewEmailTemplateResponse.builder()
+                        .subject(subject)
+                        .body(body)
+                        .error(String.join("; ", subjectValidation.errors()))
+                        .build();
+            }
             ValidationResult validation = validateVariables(body, allowedVariables);
             if (!validation.valid()) {
                 return PreviewEmailTemplateResponse.builder()

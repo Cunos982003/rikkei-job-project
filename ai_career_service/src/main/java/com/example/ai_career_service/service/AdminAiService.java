@@ -44,6 +44,12 @@ public class AdminAiService {
     private final ZoneId zoneId;
     private final Clock clock;
     private final int logRetentionDays;
+    private AiConfigService aiConfigService;
+
+    @Autowired(required = false)
+    public void setAiConfigService(AiConfigService aiConfigService) {
+        this.aiConfigService = aiConfigService;
+    }
 
     @Autowired
     public AdminAiService(
@@ -67,10 +73,13 @@ public class AdminAiService {
     @Scheduled(cron = "${app.ai.log-cleanup-cron:0 0 3 * * *}", zone = "${app.ai.timezone:Asia/Ho_Chi_Minh}")
     @Transactional
     public long cleanupExpiredLogs() {
-        Instant cutoff = Instant.now(clock).minus(logRetentionDays, ChronoUnit.DAYS);
+        int retention = aiConfigService != null
+                ? Math.max(7, aiConfigService.getCurrentConfig().getLogRetentionDays())
+                : logRetentionDays;
+        Instant cutoff = Instant.now(clock).minus(retention, ChronoUnit.DAYS);
         long deleted = aiLogRepository.deleteByCreatedAtBefore(cutoff);
         if (deleted > 0) {
-            log.info("Cleaned up {} ai_logs older than {} days (before {})", deleted, logRetentionDays, cutoff);
+            log.info("Cleaned up {} ai_logs older than {} days (before {})", deleted, retention, cutoff);
         }
         return deleted;
     }

@@ -7,5 +7,5 @@ export * from "./common/Modal";
 export * from "./feedback/Skeleton";
 export * from "./feedback/EmptyState";
 export * from "./feedback/ListErrorState";
-export * from "./layout/Navbar";
+export * from "./layout/AppHeader";
 export * from "./layout/Footer";

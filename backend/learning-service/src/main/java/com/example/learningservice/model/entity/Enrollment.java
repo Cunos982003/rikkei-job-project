@@ -59,5 +59,9 @@ public class Enrollment {
 
     @Column(name = "completed_at")
     private Instant completedAt;
+
+    @Column(name = "skill_synced", nullable = false)
+    @Builder.Default
+    private boolean skillSynced = false;
 }
 

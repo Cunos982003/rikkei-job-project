@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping({"/me/job-recommendations", "/api/v1/me/job-recommendations"})
 @RequiredArgsConstructor
@@ -35,6 +36,7 @@ public class AICareerController {
         return getRecommendations(principal, headerUserId, headerRole, limit, true);
     }
 
+    @Operation(summary = "Lấy gợi ý việc làm AI")
     @GetMapping
     public ResponseEntity<ApiResponse<List<JobRecommendationResponse>>> getRecommendations(
             Principal principal,

@@ -10,6 +10,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Component
@@ -17,7 +21,7 @@ public class AuthClient {
 
     private final WebClient webClient;
 
-    public AuthClient(@Value("${app.auth.base-url}") String authBaseUrl) {
+    public AuthClient(@Value("${app.auth.base-url:${AUTH_SERVICE_URL:http://auth-service:8081}}") String authBaseUrl) {
         this.webClient = WebClient.builder()
                 .baseUrl(authBaseUrl)
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, "application/json")
@@ -42,6 +46,63 @@ public class AuthClient {
                     }
                     return Mono.error(new AuthClientException("Failed to fetch user: " + userId, e));
                 });
+    }
+
+    public List<UUID> listReviewerUserIds(String internalServiceToken) {
+        String trimmedToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+        try {
+            ApiResponse<List<UUID>> res = webClient.get()
+                    .uri("/api/v1/auth/internal/users/reviewers")
+                    .header("X-Internal-Service-Token", trimmedToken)
+                    .retrieve()
+                    .bodyToMono(new ParameterizedTypeReference<ApiResponse<List<UUID>>>() {})
+                    .timeout(Duration.ofSeconds(3))
+                    .block();
+            return res != null && res.data() != null ? res.data() : List.of();
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    public List<UUID> listActiveHrUserIdsByCompany(UUID companyId, String internalServiceToken) {
+        if (companyId == null) return List.of();
+        String trimmedToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+        try {
+            ApiResponse<List<Map<String, Object>>> res = webClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/api/v1/auth/internal/hr-accounts")
+                            .queryParam("companyId", companyId)
+                            .build())
+                    .header("X-Internal-Service-Token", trimmedToken)
+                    .retrieve()
+                    .bodyToMono(new ParameterizedTypeReference<ApiResponse<List<Map<String, Object>>>>() {})
+                    .timeout(Duration.ofSeconds(3))
+                    .block();
+            if (res == null || res.data() == null) return List.of();
+            return res.data().stream()
+                    .filter(Objects::nonNull)
+                    .filter(row -> row.get("lockedAt") == null)
+                    .filter(row -> {
+                        Object st = row.get("status");
+                        if (st == null) return true;
+                        String s = st.toString().trim();
+                        return !"LOCKED".equalsIgnoreCase(s) && !"DELETED".equalsIgnoreCase(s) && !"INACTIVE".equalsIgnoreCase(s);
+                    })
+                    .map(row -> {
+                        Object id = row.get("id");
+                        if (id == null) return null;
+                        try {
+                            return UUID.fromString(id.toString());
+                        } catch (IllegalArgumentException ex) {
+                            return null;
+                        }
+                    })
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+        } catch (Exception ignored) {
+            return List.of();
+        }
     }
 
     public static class AuthClientException extends RuntimeException {

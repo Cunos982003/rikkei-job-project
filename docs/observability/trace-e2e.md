@@ -107,8 +107,8 @@
 
 ---
 
-## 6. Danh sách điểm chưa sửa và lý do
+## 6. Trạng thái đồng bộ toàn hệ thống (Cập nhật 18/12/2026 — OBS-01)
 
-1. **Các client ngoài luồng A/B**: `RestAuthClient`, `RestPublicCandidateClient`, `RestNotificationClient` (`job-service`), `RestRecruitmentSyncClient`, `RestSkillCatalogClient`, `RestAuthHrClient`, `RestUserClient` — chưa nằm trên luồng A/B đã đo nên giữ nguyên theo phạm vi tối thiểu.
-2. **Các bản copy `TracingClientHttpRequestInterceptor` ở service khác**: `auth-service`, `assessment-service`, `audit-service`, `evidence-service`, `learning-service`, `notification-service` — giữ nguyên theo phạm vi tối thiểu.
-3. **`HrAccountAdminService` (`auth-service`) & `CareerService` (`ai-career-service`)**: chưa nằm trên luồng A/B chính nên giữ nguyên không sửa ngoài phạm vi.
+1. **Đã hoàn tất đồng bộ `TracingClientHttpRequestInterceptor` (`Span.current().getSpanContext()`) trên toàn bộ 11/11 service**: `api-gateway`, `auth-service`, `profile-service`, `evidence-service`, `assessment-service`, `job-service`, `recruitment-service`, `notification-service`, `audit-service`, `learning-service`, và `ai_career_service` (kèm unit test active OTel Span trong `DistributedTracingTest`).
+2. **Đã gắn `TracingClientHttpRequestInterceptor` cho toàn bộ 30 điểm `RestClient`/`RestTemplate` còn thiếu** trên 7 service (`auth-service`, `evidence-service`, `job-service`, `learning-service`, `notification-service`, `profile-service`, `recruitment-service`), đạt độ phủ 100% các HTTP client nội bộ dùng `RestClient`/`RestTemplate`.
+3. **Ngoại lệ giữ nguyên có chủ đích**: Các cuộc gọi `WebClient` reactive riêng trong `profile-service` (`AuthClient`, `ExternalMockClient`, `LmsClient`) và JDK `HttpClient` gọi LLM ngoài (`AbstractHttpAIProvider`).

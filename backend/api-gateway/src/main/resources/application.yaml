@@ -358,6 +358,9 @@ spring:
   config:
     activate:
       on-profile: prod
+app:
+  jwt:
+    secret: ${JWT_SECRET}
 management:
   tracing:
     sampling:

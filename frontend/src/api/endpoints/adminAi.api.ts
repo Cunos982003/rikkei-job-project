@@ -13,6 +13,11 @@ export interface AiConfigDto {
   maxTokens: number;
   dailyLimitPerUser: number;
   enabled: boolean;
+  practiceQuestionSeconds?: number;
+  practiceDailyLimit?: number;
+  draftDailyLimit?: number;
+  draftMaxPerCv?: number;
+  logRetentionDays?: number;
   updatedBy?: string | null;
   updatedAt: string;
 }
@@ -24,6 +29,11 @@ export interface UpdateAiConfigPayload {
   maxTokens: number;
   dailyLimitPerUser: number;
   enabled: boolean;
+  practiceQuestionSeconds: number;
+  practiceDailyLimit: number;
+  draftDailyLimit: number;
+  draftMaxPerCv: number;
+  logRetentionDays: number;
 }
 
 export interface AiLogDto {

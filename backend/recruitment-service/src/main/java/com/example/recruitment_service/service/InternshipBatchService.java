@@ -1,9 +1,15 @@
 package com.example.recruitment_service.service;
 
 import com.example.recruitment_service.entity.InternshipBatch;
+import com.example.recruitment_service.entity.InternshipPlacement;
 import com.example.recruitment_service.exception.ApiException;
+import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.integration.PmBatchClient;
+import com.example.recruitment_service.integration.RecruitmentAuditClient;
 import com.example.recruitment_service.repository.InternshipBatchRepository;
+import com.example.recruitment_service.repository.InternshipPlacementRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -12,19 +18,47 @@ import org.springframework.util.StringUtils;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 @Service
 public class InternshipBatchService {
 
+    private static final Logger log = LoggerFactory.getLogger(InternshipBatchService.class);
     private static final Pattern BATCH_CODE_PATTERN = Pattern.compile("^[A-Z0-9_-]{3,64}$");
     private static final int MAX_DURATION_WEEKS = 104;
 
     private final InternshipBatchRepository batchRepository;
     private final PmBatchClient pmBatchClient;
+    private InternshipPlacementRepository placementRepository;
+    private InternshipPlacementService placementService;
+    private NotificationClient notificationClient;
+    private RecruitmentAuditClient recruitmentAuditClient;
+
+    @Autowired(required = false)
+    public void setPlacementRepository(InternshipPlacementRepository placementRepository) {
+        this.placementRepository = placementRepository;
+    }
+
+    @Autowired(required = false)
+    public void setPlacementService(InternshipPlacementService placementService) {
+        this.placementService = placementService;
+    }
+
+    @Autowired(required = false)
+    public void setNotificationClient(NotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
+
+    @Autowired(required = false)
+    public void setRecruitmentAuditClient(RecruitmentAuditClient recruitmentAuditClient) {
+        this.recruitmentAuditClient = recruitmentAuditClient;
+    }
 
     @Autowired
     public InternshipBatchService(
@@ -131,7 +165,18 @@ public class InternshipBatchService {
         batch.setStatus(status);
         batch.setDescription(StringUtils.hasText(request.description()) ? request.description().trim() : null);
         batch.setCreatedBy(actorId);
-        return InternshipBatchDto.from(batchRepository.save(batch));
+        InternshipBatch saved = batchRepository.save(batch);
+        if (recruitmentAuditClient != null) {
+            recruitmentAuditClient.recordEvent(
+                    "STAFF",
+                    actorId,
+                    "STAFF_CREATE_INTERNSHIP_BATCH",
+                    "INTERNSHIP_BATCH",
+                    saved.getId(),
+                    Map.of("batchCode", saved.getBatchCode(), "name", saved.getName(),
+                            "summary", "Tạo đợt thực tập IOC: " + saved.getBatchCode()));
+        }
+        return InternshipBatchDto.from(saved);
     }
 
     @Transactional
@@ -143,6 +188,7 @@ public class InternshipBatchService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy đợt thực tập IOC"));
         String name = normalizeRequiredText(request.name(), "Vui lòng nhập tên đợt thực tập");
         validateDateRange(request.startDate(), request.endDate());
+        InternshipBatch.Status previousStatus = batch.getStatus();
         batch.setName(name);
         batch.setStartDate(request.startDate());
         batch.setEndDate(request.endDate());
@@ -150,7 +196,16 @@ public class InternshipBatchService {
             batch.setStatus(parseStatus(request.status(), batch.getStatus()));
         }
         batch.setDescription(StringUtils.hasText(request.description()) ? request.description().trim() : null);
-        return InternshipBatchDto.from(batchRepository.save(batch));
+        InternshipBatch saved = batchRepository.save(batch);
+        if (saved.getStatus() != previousStatus
+                && (saved.getStatus() == InternshipBatch.Status.IN_PROGRESS
+                        || saved.getStatus() == InternshipBatch.Status.CLOSED)) {
+            notifyBatchStatusChanged(saved);
+            if (saved.getStatus() == InternshipBatch.Status.CLOSED) {
+                releasePlacementsForClosedBatch(saved);
+            }
+        }
+        return InternshipBatchDto.from(saved);
     }
 
     @Transactional
@@ -161,8 +216,96 @@ public class InternshipBatchService {
         if (next == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Trạng thái đợt thực tập không hợp lệ (OPEN, IN_PROGRESS, CLOSED)");
         }
+        InternshipBatch.Status previousStatus = batch.getStatus();
         batch.setStatus(next);
-        return InternshipBatchDto.from(batchRepository.save(batch));
+        InternshipBatch saved = batchRepository.save(batch);
+        if (next != previousStatus
+                && (next == InternshipBatch.Status.IN_PROGRESS || next == InternshipBatch.Status.CLOSED)) {
+            notifyBatchStatusChanged(saved);
+            if (next == InternshipBatch.Status.CLOSED) {
+                releasePlacementsForClosedBatch(saved);
+            }
+        }
+        return InternshipBatchDto.from(saved);
+    }
+
+    private void releasePlacementsForClosedBatch(InternshipBatch batch) {
+        if (batch == null || placementRepository == null) {
+            return;
+        }
+        List<InternshipPlacement> placed = placementRepository.findByBatchIdAndStatus(
+                batch.getBatchCode(), InternshipPlacement.Status.PLACED);
+        if (placed == null || placed.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        List<UUID> releasedUserIds = new java.util.ArrayList<>(placed.size());
+        for (InternshipPlacement p : placed) {
+            p.setStatus(InternshipPlacement.Status.COMPLETED);
+            p.setCompletedAt(now);
+            placementRepository.save(p);
+            if (p.getUserId() != null) {
+                releasedUserIds.add(p.getUserId());
+            }
+        }
+        if (placementService != null && !releasedUserIds.isEmpty()) {
+            placementService.notifyJobAndProfileReleaseAfterCommit(
+                    null,
+                    batch.getBatchCode(),
+                    releasedUserIds,
+                    "CLOSED",
+                    null,
+                    "Đợt thực tập IOC " + batch.getBatchCode() + " đã đóng");
+        }
+    }
+
+    private void notifyBatchStatusChanged(InternshipBatch batch) {
+        if (notificationClient == null || placementRepository == null || batch == null) return;
+        try {
+            List<InternshipPlacement> placed = placementRepository.findByBatchIdAndStatus(
+                    batch.getBatchCode(), InternshipPlacement.Status.PLACED);
+            if (placed == null || placed.isEmpty()) return;
+            boolean isClosed = batch.getStatus() == InternshipBatch.Status.CLOSED;
+            String title = isClosed
+                    ? "Đợt thực tập IOC đã kết thúc (" + batch.getBatchCode() + ")"
+                    : "Đợt thực tập IOC đã bắt đầu (" + batch.getBatchCode() + ")";
+            String body = isClosed
+                    ? "Đợt thực tập \"" + batch.getName() + "\" (" + batch.getBatchCode()
+                            + ") đã được đóng. Vui lòng kiểm tra điểm tổng kết và nhận xét đánh giá."
+                    : "Đợt thực tập \"" + batch.getName() + "\" (" + batch.getBatchCode()
+                            + ") đã chuyển sang trạng thái Đang diễn ra.";
+            Map<String, String> meta = Map.of(
+                    "kind", "IOC_BATCH_STATUS_" + batch.getStatus().name(),
+                    "batchId", batch.getBatchCode());
+            Set<UUID> notifiedCandidates = new LinkedHashSet<>();
+            Set<UUID> notifiedMentors = new LinkedHashSet<>();
+            for (InternshipPlacement p : placed) {
+                if (p.getUserId() != null && notifiedCandidates.add(p.getUserId())) {
+                    notificationClient.sendNotification(
+                            p.getUserId(),
+                            "CANDIDATE",
+                            "INTERNSHIP_PLACEMENT",
+                            title,
+                            body,
+                            "/profile/internships",
+                            meta,
+                            "batch-status:" + batch.getBatchCode() + ":" + batch.getStatus().name() + ":cand:" + p.getUserId());
+                }
+                if (p.getMentorId() != null && notifiedMentors.add(p.getMentorId())) {
+                    notificationClient.sendNotification(
+                            p.getMentorId(),
+                            "MENTOR",
+                            "INTERNSHIP_PLACEMENT",
+                            title,
+                            body,
+                            "/mentor/interns",
+                            meta,
+                            "batch-status:" + batch.getBatchCode() + ":" + batch.getStatus().name() + ":mentor:" + p.getMentorId());
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo đổi trạng thái đợt IOC {}: {}", batch.getBatchCode(), ex.getMessage());
+        }
     }
 
     private List<InternshipBatchDto> fallbackBatches() {

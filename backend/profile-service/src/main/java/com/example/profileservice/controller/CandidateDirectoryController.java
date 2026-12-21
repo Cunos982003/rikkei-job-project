@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
@@ -41,6 +42,7 @@ public class CandidateDirectoryController {
     private final AssessmentServiceClient assessmentServiceClient;
     private final ContactAccessService contactAccessService;
 
+    @Operation(summary = "Lấy danh sách kỹ năng")
     @GetMapping("/candidate-directory/skills")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listSkills() {
         List<Map<String, Object>> result = assessmentServiceClient.getSkillCatalog().stream()
@@ -57,6 +59,7 @@ public class CandidateDirectoryController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách kỹ năng thành công", result));
     }
 
+    @Operation(summary = "Lấy danh sách ứng viên")
     @GetMapping("/candidates")
     public ResponseEntity<ApiResponse<PageData<Map<String, Object>>>> listCandidates(
             @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
@@ -68,10 +71,23 @@ public class CandidateDirectoryController {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 200);
 
-        List<CandidateProfile> allProfiles = profileRepository.findAll().stream()
+        List<CandidateProfile> visibleProfiles = profileRepository.findAll().stream()
                 .filter(p -> p.getVisibility() == Visibility.PUBLIC
                         || p.getVisibility() == Visibility.RECRUITER)
-                .filter(p -> matchesKeyword(p, keyword, canSeeContactForProfile(requesterId, role, companyId, p)))
+                .toList();
+
+        boolean isPrivileged = isStaffOrAdmin(role);
+        java.util.Set<UUID> batchVisibleContacts = (!isPrivileged && companyId != null && !visibleProfiles.isEmpty())
+                ? contactAccessService.resolveVisibleContactUserIds(
+                        companyId,
+                        visibleProfiles.stream().map(CandidateProfile::getUserId).toList())
+                : java.util.Set.of();
+
+        List<CandidateProfile> allProfiles = visibleProfiles.stream()
+                .filter(p -> matchesKeyword(p, keyword,
+                        isPrivileged
+                                || (requesterId != null && requesterId.equals(p.getUserId()))
+                                || batchVisibleContacts.contains(p.getUserId())))
                 .sorted(Comparator.comparing(
                         CandidateProfile::getCreatedAt,
                         Comparator.nullsLast(Comparator.reverseOrder())))
@@ -86,7 +102,9 @@ public class CandidateDirectoryController {
 
         List<Map<String, Object>> items = new ArrayList<>();
         for (CandidateProfile profile : pageProfiles) {
-            boolean canSee = canSeeContactForProfile(requesterId, role, companyId, profile);
+            boolean canSee = isPrivileged
+                    || (requesterId != null && requesterId.equals(profile.getUserId()))
+                    || batchVisibleContacts.contains(profile.getUserId());
             items.add(toCandidatePayload(profile, assessments.get(profile.getUserId()), canSee));
         }
 
@@ -94,6 +112,7 @@ public class CandidateDirectoryController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách ứng viên thành công", PageData.from(pageResult)));
     }
 
+    @Operation(summary = "Lấy ứng viên theo ID")
     @GetMapping("/candidates/{userId}")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getCandidateById(
             @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,

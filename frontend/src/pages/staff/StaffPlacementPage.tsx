@@ -214,16 +214,16 @@ export default function StaffPlacementPage() {
   );
 
   return (
-    <div className="container mx-auto py-8 px-4 max-w-6xl space-y-6">
+    <div className="w-full space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-5">
-        <div className="flex items-center gap-3">
-          <div className="bg-primary/10 p-2.5 rounded-xl text-primary border border-primary/20">
-            <UserPlus className="w-6 h-6" />
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="bg-primary/10 p-2 rounded-xl text-primary border border-primary/20">
+            <UserPlus className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Ghép đợt thực tập IOC</h1>
-            <p className="text-muted text-sm mt-0.5">
+            <h1 className="text-xl font-bold text-foreground">Ghép đợt thực tập IOC</h1>
+            <p className="text-muted text-xs mt-0.5">
               Phân bổ ứng viên đã trúng tuyển vào các đợt thực tập phù hợp theo yêu cầu của doanh nghiệp.
             </p>
           </div>

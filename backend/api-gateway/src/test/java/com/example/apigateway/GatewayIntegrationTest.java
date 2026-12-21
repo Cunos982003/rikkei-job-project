@@ -38,7 +38,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "app.jwt.secret=test-only-signing-key-not-for-production",
-                "app.gateway.rate-limit-fail-open=false"
+                "app.gateway.rate-limit-fail-open=false",
+                "app.gateway.allowed-origins=http://localhost:5173"
         })
 class GatewayIntegrationTest {
     private static final String SECRET = "test-only-signing-key-not-for-production";
@@ -398,6 +399,60 @@ class GatewayIntegrationTest {
             assertThat(response.statusCode()).as(path).isEqualTo(200);
             assertThat(response.headers().firstValue("X-Test-Upstream")).as(path).contains("assessment");
         }
+    }
+
+    @Test
+    void routesMigratedProfileSubresourcesToAssessmentServiceInsteadOfProfileService() throws Exception {
+        String candidateToken = tokenWithRole("user-123", "CANDIDATE", Instant.now().plusSeconds(60));
+        for (String path : List.of(
+                "/api/v1/profiles/me/skills",
+                "/api/v1/profiles/user-123/skills",
+                "/api/v1/profiles/me/self-skills",
+                "/api/v1/profiles/me/badges",
+                "/api/v1/profiles/user-123/badges",
+                "/api/v1/profiles/me/competency",
+                "/api/v1/profiles/user-123/competency",
+                "/api/v1/profiles/me/evaluations",
+                "/api/v1/profiles/user-123/evaluations")) {
+            HttpResponse<String> response = send("GET", path, candidateToken);
+            assertThat(response.statusCode()).as(path).isEqualTo(200);
+            assertThat(response.headers().firstValue("X-Test-Upstream")).as(path).contains("assessment");
+        }
+
+        String adminToken = tokenWithRole("admin-1", "ADMIN", Instant.now().plusSeconds(60));
+        HttpResponse<String> adminSkillResp = send("POST", "/api/v1/admin/users/user-123/skills/java", adminToken);
+        assertThat(adminSkillResp.statusCode()).isEqualTo(200);
+        assertThat(adminSkillResp.headers().firstValue("X-Test-Upstream")).contains("assessment");
+
+        HttpResponse<String> baseProfileResp = send("GET", "/api/v1/profiles/me", candidateToken);
+        assertThat(baseProfileResp.statusCode()).isEqualTo(200);
+        assertThat(baseProfileResp.headers().firstValue("X-Test-Upstream")).contains("profile");
+    }
+
+    @Test
+    void routesAuditAndEvidenceEndpointsWithExpectedRewrites() throws Exception {
+        String adminToken = tokenWithRole("admin-1", "ADMIN", Instant.now().plusSeconds(60));
+        HttpResponse<String> auditResp = send("GET", "/api/v1/admin/audit-logs?page=0", adminToken);
+        assertThat(auditResp.statusCode()).isEqualTo(200);
+        assertThat(auditResp.headers().firstValue("X-Test-Upstream")).contains("audit");
+        assertThat(auditResp.body()).startsWith("/logs?page=0|");
+
+        String candidateToken = tokenWithRole("user-123", "CANDIDATE", Instant.now().plusSeconds(60));
+        HttpResponse<String> disputeResp = send("GET", "/api/v1/evidence-disputes/123", candidateToken);
+        assertThat(disputeResp.statusCode()).isEqualTo(200);
+        assertThat(disputeResp.headers().firstValue("X-Test-Upstream")).contains("evidence");
+        assertThat(disputeResp.body()).startsWith("/reports/123|");
+
+        HttpResponse<String> overrideResp = send("POST", "/api/v1/admin/overrides/456", adminToken);
+        assertThat(overrideResp.statusCode()).isEqualTo(200);
+        assertThat(overrideResp.headers().firstValue("X-Test-Upstream")).contains("evidence");
+        assertThat(overrideResp.body()).startsWith("/violations/456|");
+
+        String staffToken = tokenWithRole("staff-1", "STAFF", Instant.now().plusSeconds(60));
+        HttpResponse<String> complaintsResp = send("GET", "/api/v1/staff/intern-complaints", staffToken);
+        assertThat(complaintsResp.statusCode()).isEqualTo(200);
+        assertThat(complaintsResp.headers().firstValue("X-Test-Upstream")).contains("evidence");
+        assertThat(complaintsResp.body()).startsWith("/api/v1/staff/intern-complaints|");
     }
 
     @Test

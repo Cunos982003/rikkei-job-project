@@ -100,7 +100,7 @@ class InternshipMutualExclusionTest {
         UUID fulltimeJobId = UUID.randomUUID();
         UserPrincipal candidate = new UserPrincipal(userId, "cand@test.com", null, "CANDIDATE");
 
-        when(jobServiceClient.getJob(eq(internJobId), any(), any()))
+        when(jobServiceClient.getJob(eq(internJobId), any(), any(), any()))
                 .thenReturn(new JobDetails("APPROVED", Instant.now().plus(7, ChronoUnit.DAYS), UUID.randomUUID(), List.of(), "Rikkei", "Backend Intern", "INTERNSHIP"));
         when(eligibilityService.getActiveInternship(userId))
                 .thenReturn(Optional.of(new ActiveInternshipInfo(userId, true, "PLACEMENT", UUID.randomUUID(), "Java IOC", UUID.randomUUID(), "IOC-2026-B1", "PLACED")));
@@ -114,7 +114,7 @@ class InternshipMutualExclusionTest {
                     assertThat(api.getCode()).isEqualTo("ACTIVE_INTERNSHIP_EXISTS");
                 });
 
-        when(jobServiceClient.getJob(eq(fulltimeJobId), any(), any()))
+        when(jobServiceClient.getJob(eq(fulltimeJobId), any(), any(), any()))
                 .thenReturn(new JobDetails("APPROVED", Instant.now().plus(7, ChronoUnit.DAYS), UUID.randomUUID(), List.of(), "Rikkei", "Java Dev", "FULLTIME"));
         when(recruitmentRepository.save(any(Recruitment.class))).thenAnswer(inv -> {
             Recruitment r = inv.getArgument(0);
@@ -154,13 +154,12 @@ class InternshipMutualExclusionTest {
                 jobId, UUID.randomUUID(), "IOC-2026-B1", UUID.randomUUID(), "mentor@test.com", UUID.randomUUID(),
                 List.of(new InternalEnrollCandidateItem(userId, "cand@test.com", "Candidate")));
 
-        assertThatThrownBy(() -> placementService.bulkEnrollInternalIoc(bulkReq))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> {
-                    ApiException api = (ApiException) ex;
-                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(api.getCode()).isEqualTo("ACTIVE_INTERNSHIP_EXISTS");
-                });
+        var bulkRes = placementService.bulkEnrollInternalIoc(bulkReq);
+        assertThat(bulkRes.enrolledCount()).isZero();
+        assertThat(bulkRes.acceptedUserIds()).isEmpty();
+        assertThat(bulkRes.rejected()).hasSize(1);
+        assertThat(bulkRes.rejected().get(0).userId()).isEqualTo(userId);
+        assertThat(bulkRes.rejected().get(0).code()).isEqualTo("ACTIVE_INTERNSHIP_EXISTS");
     }
 
     @Test

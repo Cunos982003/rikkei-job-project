@@ -25,6 +25,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
 
+import io.swagger.v3.oas.annotations.Operation;
 /**
  * Internal bridge endpoints in profile-service consumed by assessment-service.
  */
@@ -39,10 +40,16 @@ public class InternalAssessmentBridgeController {
     private final JdbcTemplate jdbcTemplate;
     private final String internalServiceToken;
     private InternshipSyncService internshipSyncService;
+    private com.example.profileservice.client.JobMatchStaleClient jobMatchStaleClient;
 
     @Autowired(required = false)
     public void setInternshipSyncService(InternshipSyncService internshipSyncService) {
         this.internshipSyncService = internshipSyncService;
+    }
+
+    @Autowired(required = false)
+    public void setJobMatchStaleClient(com.example.profileservice.client.JobMatchStaleClient jobMatchStaleClient) {
+        this.jobMatchStaleClient = jobMatchStaleClient;
     }
 
     public InternalAssessmentBridgeController(
@@ -121,6 +128,7 @@ public class InternalAssessmentBridgeController {
             long acceptedTaskCount
     ) {}
 
+    @Operation(summary = "Kiểm tra trạng thái công khai (nội bộ)")
     @GetMapping("/visibility/{userId}")
     public ResponseEntity<ApiResponse<Boolean>> checkVisibility(
             @PathVariable UUID userId,
@@ -134,6 +142,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", visible));
     }
 
+    @Operation(summary = "Lấy ứng viên tổng hợp (nội bộ)")
     @GetMapping("/candidates/{userId}")
     public ResponseEntity<ApiResponse<CandidateSummary>> getCandidateSummary(
             @PathVariable UUID userId,
@@ -147,6 +156,7 @@ public class InternalAssessmentBridgeController {
                         .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Candidate not found")));
     }
 
+    @Operation(summary = "Lấy ứng viên summaries (nội bộ)")
     @PostMapping("/candidates/batch")
     public ResponseEntity<ApiResponse<List<CandidateSummary>>> getCandidateSummaries(
             @RequestBody(required = false) List<UUID> userIds,
@@ -164,6 +174,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", result));
     }
 
+    @Operation(summary = "Tìm kiếm ứng viên (nội bộ)")
     @GetMapping("/candidates/search")
     public ResponseEntity<ApiResponse<List<CandidateSummary>>> searchCandidates(
             @RequestParam(required = false, defaultValue = "") String keyword,
@@ -208,6 +219,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", new ArrayList<>(deduped.values())));
     }
 
+    @Operation(summary = "Lấy thực tập IOC tổng hợp (nội bộ)")
     @GetMapping("/internships/user/{userId}/summary")
     public ResponseEntity<ApiResponse<InternshipSummary>> getInternshipSummary(
             @PathVariable UUID userId,
@@ -242,6 +254,7 @@ public class InternalAssessmentBridgeController {
         ));
     }
 
+    @Operation(summary = "Lấy Mentor thực tập IOC (nội bộ)")
     @GetMapping("/internships/mentor")
     public ResponseEntity<ApiResponse<List<MentorInternshipRow>>> getMentorInternships(
             @RequestParam String email,
@@ -299,6 +312,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", rows));
     }
 
+    @Operation(summary = "Lấy ứng viên thực tập IOC nhiệm vụ (nội bộ)")
     @GetMapping("/internships/user/{userId}/tasks")
     public ResponseEntity<ApiResponse<List<InternshipTaskRow>>> getCandidateInternshipTasks(
             @PathVariable UUID userId,
@@ -347,6 +361,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", rows));
     }
 
+    @Operation(summary = "Ghi danh nội bộ tin tuyển dụng (JD) thực tập IOC")
     @PostMapping("/internships/enroll")
     public ResponseEntity<ApiResponse<Map<String, Object>>> enrollPrivateJobInternships(
             @RequestBody InternshipSyncService.EnrollPrivateJobInternshipsCommand command,
@@ -358,6 +373,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("Đồng bộ thực tập IOC thành công", Map.of("syncedCount", synced)));
     }
 
+    @Operation(summary = "Hủy ghi danh nội bộ tin tuyển dụng (JD) thực tập IOC")
     @PostMapping("/internships/unenroll")
     public ResponseEntity<ApiResponse<Map<String, Object>>> unenrollPrivateJobInternship(
             @RequestBody InternshipSyncService.UnenrollPrivateJobInternshipCommand command,
@@ -369,6 +385,50 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("Đã cập nhật gỡ thực tập IOC", Map.of("removed", removed)));
     }
 
+    @Operation(summary = "Cập nhật trạng thái thực tập IOC theo vòng đời (nội bộ)")
+    @PostMapping("/internships/status")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updateInternshipStatus(
+            @RequestBody InternshipSyncService.UpdateInternshipStatusCommand command,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        int updated = internshipSyncService != null ? internshipSyncService.updateInternshipStatus(command) : 0;
+        return ResponseEntity.ok(ApiResponse.success("Đã cập nhật trạng thái thực tập IOC", Map.of("updatedCount", updated)));
+    }
+
+    @Operation(summary = "Chuyển hồ sơ ứng viên sang PRIVATE khi bị khóa hoặc đổi vai trò ở auth-service (nội bộ)")
+    @PostMapping("/{userId}/force-private")
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<ApiResponse<Map<String, Object>>> forceProfilePrivate(
+            @PathVariable UUID userId,
+            @RequestBody(required = false) Map<String, Object> body,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return unauthorized();
+        }
+        int updated = jdbcTemplate.update(
+                "UPDATE candidate_profiles SET visibility = 'PRIVATE', consent_withdrawn_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP "
+                        + "WHERE user_id = ? AND visibility <> 'PRIVATE'",
+                userId);
+        if (updated > 0 && jobMatchStaleClient != null) {
+            Runnable markStale = () -> jobMatchStaleClient.markStaleForUser(userId);
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                markStale.run();
+                            }
+                        });
+            } else {
+                markStale.run();
+            }
+        }
+        return ResponseEntity.ok(ApiResponse.success("Đã chuyển hồ sơ về trạng thái PRIVATE", Map.of("updated", updated > 0)));
+    }
+
+    @Operation(summary = "Lấy ứng viên thực tập IOC (nội bộ)")
     @GetMapping("/internships/user/{userId}")
     public ResponseEntity<ApiResponse<List<CandidateInternshipDetailRow>>> getCandidateInternships(
             @PathVariable UUID userId,
@@ -429,6 +489,7 @@ public class InternalAssessmentBridgeController {
         return ResponseEntity.ok(ApiResponse.success("OK", rows));
     }
 
+    @Operation(summary = "Lấy Mentor được phân công ứng viên (nội bộ)")
     @GetMapping("/mentor/assigned-candidates")
     public ResponseEntity<ApiResponse<List<MentorAssignedCandidateRow>>> getMentorAssignedCandidates(
             @RequestParam(required = false) UUID mentorId,

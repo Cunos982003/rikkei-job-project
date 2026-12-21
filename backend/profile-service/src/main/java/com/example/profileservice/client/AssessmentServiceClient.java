@@ -149,22 +149,39 @@ public class AssessmentServiceClient {
         }
     }
 
+    public record BatchAssessmentResult(Map<UUID, UserAssessmentSummary> summaries, boolean degraded) {}
+
     public Map<UUID, UserAssessmentSummary> getBatchUserAssessments(Collection<UUID> userIds) {
+        return getBatchUserAssessmentsWithStatus(userIds).summaries();
+    }
+
+    private static final int ASSESSMENT_BATCH_LIMIT = 200;
+
+    public BatchAssessmentResult getBatchUserAssessmentsWithStatus(Collection<UUID> userIds) {
         if (userIds == null || userIds.isEmpty()) {
-            return Map.of();
+            return new BatchAssessmentResult(Map.of(), false);
         }
-        try {
-            ApiResponse<Map<UUID, UserAssessmentSummary>> res = withInternalToken(
-                    restClient.post()
-                            .uri("/api/v1/profiles/internal/skills/batch")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .body(userIds)
-            ).retrieve().body(new ParameterizedTypeReference<>() {});
-            return res != null && res.data() != null ? res.data() : Map.of();
-        } catch (Exception ex) {
-            log.warn("Failed to batch fetch user assessments from assessment-service: {}", ex.getMessage());
-            return Map.of();
+        List<UUID> distinctIds = userIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        Map<UUID, UserAssessmentSummary> merged = new java.util.LinkedHashMap<>();
+        boolean degraded = false;
+        for (int start = 0; start < distinctIds.size(); start += ASSESSMENT_BATCH_LIMIT) {
+            List<UUID> chunk = distinctIds.subList(start, Math.min(start + ASSESSMENT_BATCH_LIMIT, distinctIds.size()));
+            try {
+                ApiResponse<Map<UUID, UserAssessmentSummary>> res = withInternalToken(
+                        restClient.post()
+                                .uri("/api/v1/profiles/internal/skills/batch")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .body(chunk)
+                ).retrieve().body(new ParameterizedTypeReference<>() {});
+                if (res != null && res.data() != null) {
+                    merged.putAll(res.data());
+                }
+            } catch (Exception ex) {
+                log.error("Failed to batch fetch user assessments from assessment-service (degraded fallback): {}", ex.getMessage());
+                degraded = true;
+            }
         }
+        return new BatchAssessmentResult(merged, degraded);
     }
 
     public void eraseUserAssessmentData(UUID userId) {

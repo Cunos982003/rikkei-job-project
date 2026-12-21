@@ -23,7 +23,9 @@ public class WebConfig {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(5000);
-        return new RestTemplate(factory);
+        RestTemplate restTemplate = new RestTemplate(factory);
+        restTemplate.getInterceptors().add(new com.example.common.logging.TracingClientHttpRequestInterceptor());
+        return restTemplate;
     }
 
     @Bean

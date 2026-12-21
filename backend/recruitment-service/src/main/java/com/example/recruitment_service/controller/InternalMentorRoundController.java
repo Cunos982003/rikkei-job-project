@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/recruitment/internal")
 public class InternalMentorRoundController {
@@ -48,16 +49,18 @@ public class InternalMentorRoundController {
             String candidateEmail
     ) {}
 
+    @Operation(summary = "Lấy Mentor phỏng vấn vòng phỏng vấn (nội bộ)")
     @GetMapping("/mentor-rounds")
     public ResponseEntity<List<MentorInterviewRoundDto>> getMentorInterviewRounds(
             @RequestParam String email,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String providedToken) {
-        if (StringUtils.hasText(internalServiceToken)) {
-            byte[] expected = internalServiceToken.getBytes(StandardCharsets.UTF_8);
-            byte[] actual = (providedToken == null ? "" : providedToken.trim()).getBytes(StandardCharsets.UTF_8);
-            if (!MessageDigest.isEqual(expected, actual)) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal service token");
-            }
+        if (!StringUtils.hasText(internalServiceToken)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Internal service token is not configured");
+        }
+        byte[] expected = internalServiceToken.getBytes(StandardCharsets.UTF_8);
+        byte[] actual = (providedToken == null ? "" : providedToken.trim()).getBytes(StandardCharsets.UTF_8);
+        if (!MessageDigest.isEqual(expected, actual)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal service token");
         }
         if (!StringUtils.hasText(email)) {
             return ResponseEntity.ok(List.of());

@@ -280,15 +280,15 @@ export function StaffInternComplaintsPage() {
     step2Decision === "APPROVE_AND_EXECUTE" || step2RejectionReason.trim().length >= 3;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="w-full space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2.5">
-            <ShieldCheck className="h-6 w-6 text-primary" />
+          <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-primary" />
             Quản lý & Phê duyệt Khiếu nại Học viên IOC
           </h1>
-          <p className="text-sm text-muted mt-1">
+          <p className="text-xs text-muted mt-0.5">
             Vòng 1: Thẩm định đơn từ HR & chuyển Mentor phụ trách • Vòng 2: Phê duyệt phương án của Mentor để thực thi (tự động gửi thông báo tới HR & Mentor) hoặc trả lại Mentor kèm lý do & đề xuất.
           </p>
         </div>

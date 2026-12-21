@@ -42,11 +42,14 @@ import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.entity.RecruitmentStatusHistory;
 import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
+import com.example.recruitment_service.enums.InterviewSlotStatus;
 import com.example.recruitment_service.enums.RecruitmentStatus;
+import com.example.recruitment_service.websocket.InterviewRoomSignalingHandler;
 import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AiCareerServiceClient;
 import com.example.recruitment_service.integration.CvServiceClient;
 import com.example.recruitment_service.integration.JobServiceClient;
+import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.metrics.InterviewMetricsService;
 import com.example.recruitment_service.repository.EmploymentRecordRepository;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
@@ -87,6 +90,14 @@ public class RecruitmentService {
     private final Counter transitionCounter;
     private final Counter invalidTransitionCounter;
     private CandidateInternshipEligibilityService eligibilityService;
+    private NotificationClient notificationClient;
+    private RecruitmentEmailNotifier emailNotifier;
+    private InterviewRoomSignalingHandler signalingHandler;
+
+    @Autowired(required = false)
+    public void setSignalingHandler(InterviewRoomSignalingHandler signalingHandler) {
+        this.signalingHandler = signalingHandler;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setEligibilityService(CandidateInternshipEligibilityService eligibilityService) {
@@ -96,6 +107,16 @@ public class RecruitmentService {
     @Autowired(required = false)
     public void setInterviewMetricsService(InterviewMetricsService interviewMetricsService) {
         this.interviewMetricsService = interviewMetricsService;
+    }
+
+    @Autowired(required = false)
+    public void setNotificationClient(NotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
+
+    @Autowired(required = false)
+    public void setEmailNotifier(RecruitmentEmailNotifier emailNotifier) {
+        this.emailNotifier = emailNotifier;
     }
 
     public RecruitmentService(
@@ -183,9 +204,15 @@ public class RecruitmentService {
         if (!StringUtils.hasText(candidate.email())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Candidate email is required");
         }
-        var job = jobServiceClient.getJob(jobId, userId, userRole);
+        var job = jobServiceClient.getJob(jobId, userId, userRole, authorization);
         if (!"APPROVED".equalsIgnoreCase(job.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "The job must be approved before recruiting");
+        }
+        if ("PRIVATE".equalsIgnoreCase(job.visibility())) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "Tin tuyển dụng nội bộ (Private JD) không hỗ trợ ứng tuyển trực tiếp công khai",
+                    "PRIVATE_JOB_DIRECT_APPLY_FORBIDDEN");
         }
         if (job.expiresAt() != null && !job.expiresAt().isAfter(Instant.now())) {
             throw new ApiException(HttpStatus.CONFLICT, "The job recruitment deadline has passed");
@@ -363,6 +390,7 @@ public class RecruitmentService {
 
         Recruitment saved = transitionStatus(
                 recruitment, candidate.id(), RecruitmentStatus.WITHDRAWN, reason.trim());
+        cancelOpenInterviewsForRecruitment(saved.getId(), "Ứng viên đã rút đơn ứng tuyển");
         return RecruitmentSummary.from(saved);
     }
 
@@ -395,10 +423,25 @@ public class RecruitmentService {
         }
 
         RecruitmentStatus previousStatus = recruitment.getStatus();
+        String note = request.note() == null ? null : request.note().trim();
+        if (nextStatus == RecruitmentStatus.REJECTED) {
+            if (!StringUtils.hasText(note)) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Vui lòng nhập lý do từ chối ứng viên",
+                        "REJECTION_REASON_REQUIRED");
+            }
+            String rejectedRoundLabel = resolveRejectedRoundLabel(recruitment, previousStatus, request.rejectedRound());
+            if (StringUtils.hasText(rejectedRoundLabel) && !note.startsWith("[Vòng:")) {
+                note = "[Vòng: " + rejectedRoundLabel + "] " + note;
+            }
+        }
         recruitment.setStatus(nextStatus);
         Recruitment saved = recruitmentRepository.save(recruitment);
-        String note = request.note() == null ? null : request.note().trim();
         recordStatus(saved, actor.id(), previousStatus, note);
+        if (nextStatus == RecruitmentStatus.REJECTED) {
+            cancelOpenInterviewsForRecruitment(saved.getId(), "Đơn ứng tuyển đã chuyển sang trạng thái không đạt");
+        }
         eventPublisher.publishEvent(new RecruitmentStatusChangedEvent(
                 saved.getId(),
                 saved.getCompany_id(),
@@ -424,6 +467,60 @@ public class RecruitmentService {
         });
 
         return RecruitmentSummary.from(saved);
+    }
+
+    private String resolveRejectedRoundLabel(
+            Recruitment recruitment,
+            RecruitmentStatus previousStatus,
+            String explicitRejectedRound) {
+        if (StringUtils.hasText(explicitRejectedRound)) {
+            return explicitRejectedRound.trim();
+        }
+        if (previousStatus == RecruitmentStatus.INTERVIEW && interviewRoundRepository != null) {
+            List<InterviewRound> rounds = interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(recruitment.getId());
+            if (rounds != null && !rounds.isEmpty()) {
+                InterviewRound latest = rounds.get(rounds.size() - 1);
+                String name = StringUtils.hasText(latest.getName()) ? (" - " + latest.getName().trim()) : "";
+                return "Vòng " + latest.getRoundNo() + name;
+            }
+        }
+        return previousStatus != null ? previousStatus.name() : "UNKNOWN";
+    }
+
+    private void cancelOpenInterviewsForRecruitment(UUID recruitmentId, String closeReason) {
+        if (interviewScheduleRepository == null || recruitmentId == null) {
+            return;
+        }
+        List<InterviewSchedule> openSchedules = interviewScheduleRepository.findScheduledByRecruitmentId(recruitmentId);
+        if (openSchedules == null || openSchedules.isEmpty()) {
+            return;
+        }
+        List<InterviewSlot> slotsToUpdate = new ArrayList<>();
+        List<UUID> cancelledScheduleIds = new ArrayList<>();
+        for (InterviewSchedule schedule : openSchedules) {
+            schedule.setStatus(InterviewScheduleStatus.CANCELLED);
+            cancelledScheduleIds.add(schedule.getId());
+            InterviewSlot slot = schedule.getSlot();
+            if (slot != null && slot.getStatus() == InterviewSlotStatus.PICKED) {
+                slot.setStatus(InterviewSlotStatus.EXPIRED);
+                slotsToUpdate.add(slot);
+            }
+        }
+        interviewScheduleRepository.saveAll(openSchedules);
+        if (interviewSlotRepository != null && !slotsToUpdate.isEmpty()) {
+            interviewSlotRepository.saveAll(slotsToUpdate);
+        }
+        if (signalingHandler != null && !cancelledScheduleIds.isEmpty()) {
+            runAfterCommit(() -> {
+                for (UUID sid : cancelledScheduleIds) {
+                    try {
+                        signalingHandler.closeRoom(sid, closeReason);
+                    } catch (Exception ex) {
+                        log.warn("Không thể đóng phòng phỏng vấn {}: {}", sid, ex.getMessage());
+                    }
+                }
+            });
+        }
     }
 
     private void runAfterCommit(Runnable action) {
@@ -480,6 +577,19 @@ public class RecruitmentService {
         InterviewRound savedRound = interviewRoundRepository.save(round);
         if (interviewMetricsService != null) {
             interviewMetricsService.recordRoundCreated();
+        }
+        if (emailNotifier != null && StringUtils.hasText(savedRound.getInterviewerEmail())) {
+            String interviewerEmail = savedRound.getInterviewerEmail().trim();
+            String roundLabel = "Vòng " + savedRound.getRoundNo() + " - " + savedRound.getName();
+            String candidateEmail = recruitment.getCandidate_email();
+            UUID savedRoundId = savedRound.getId();
+            runAfterCommit(() -> emailNotifier.sendInterviewerEmail(
+                    interviewerEmail,
+                    "Bạn được phân công phỏng vấn: " + roundLabel,
+                    "Nhà tuyển dụng vừa phân công bạn làm người phỏng vấn cho " + roundLabel
+                            + (StringUtils.hasText(candidateEmail) ? " (Ứng viên: " + candidateEmail + ")" : "")
+                            + ".\nVui lòng theo dõi lịch phỏng vấn trên Rikkei Jobs.",
+                    savedRoundId));
         }
         return savedRound;
     }
@@ -560,9 +670,15 @@ public class RecruitmentService {
                         && recruitmentId.equals(existing.getRecruitment().getId()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
 
+        String deletedRoundLabel = "Vòng " + (round.getRoundNo() != null ? round.getRoundNo() : "")
+                + (StringUtils.hasText(round.getName()) ? " - " + round.getName().trim() : "");
+        String deletedInterviewerEmail = round.getInterviewerEmail();
+        boolean hadActiveScheduleOrSlots = false;
+
         if (interviewScheduleRepository != null) {
             var schedules = interviewScheduleRepository.findAllWithDetailsByRoundIds(List.of(roundId));
             if (!schedules.isEmpty()) {
+                hadActiveScheduleOrSlots = true;
                 interviewScheduleRepository.deleteAll(schedules);
             }
         }
@@ -570,6 +686,7 @@ public class RecruitmentService {
         if (interviewSlotRepository != null) {
             var slots = interviewSlotRepository.findByRound_IdOrderByStartAtAsc(roundId);
             if (!slots.isEmpty()) {
+                hadActiveScheduleOrSlots = true;
                 interviewSlotRepository.deleteAll(slots);
             }
         }
@@ -585,6 +702,34 @@ public class RecruitmentService {
                 interviewRoundRepository.save(r);
             }
         }
+
+        UUID candidateUserId = recruitment.getUser_id();
+        String candidateEmail = recruitment.getCandidate_email();
+        boolean notifyCandidateCancel = hadActiveScheduleOrSlots || round.getScheduledAt() != null;
+        runAfterCommit(() -> {
+            if (notifyCandidateCancel && notificationClient != null && candidateUserId != null) {
+                try {
+                    notificationClient.sendNotification(
+                            candidateUserId,
+                            "CANDIDATE",
+                            "INTERVIEW_SCHEDULED",
+                            "Vòng phỏng vấn đã bị hủy",
+                            "Nhà tuyển dụng đã hủy " + deletedRoundLabel
+                                    + " cùng các khung giờ/lịch phỏng vấn liên quan.",
+                            "/candidate/interviews",
+                            Map.of(
+                                    "kind", "INTERVIEW_ROUND_DELETED",
+                                    "recruitmentId", recruitmentId.toString(),
+                                    "roundId", roundId.toString()),
+                            "round-deleted:" + roundId);
+                } catch (Exception ex) {
+                    log.warn("Không gửi được thông báo hủy vòng phỏng vấn {}: {}", roundId, ex.getMessage());
+                }
+            }
+            if (notifyCandidateCancel && emailNotifier != null) {
+                emailNotifier.sendRoundCancelledEmails(candidateEmail, deletedInterviewerEmail, deletedRoundLabel, roundId);
+            }
+        });
     }
 
     @Transactional(readOnly = true)

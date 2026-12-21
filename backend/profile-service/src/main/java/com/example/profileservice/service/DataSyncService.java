@@ -1,7 +1,9 @@
 package com.example.profileservice.service;
 
 import com.example.profileservice.client.AssessmentServiceClient;
+import com.example.profileservice.client.AuthClient;
 import com.example.profileservice.client.ExternalMockClient;
+import com.example.profileservice.client.ProfileNotificationClient;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.ExternalRecord;
 import com.example.profileservice.entity.ManualOverride;
@@ -40,6 +42,11 @@ public class DataSyncService {
     private final ObjectMapper objectMapper;
     private InternshipSyncService internshipSyncService;
     private org.springframework.beans.factory.ObjectProvider<DataSyncService> selfProvider;
+    private ProfileNotificationClient notificationClient;
+    private AuthClient authClient;
+
+    @org.springframework.beans.factory.annotation.Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
+    private String internalServiceToken = "";
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setSelfProvider(org.springframework.beans.factory.ObjectProvider<DataSyncService> selfProvider) {
@@ -49,6 +56,16 @@ public class DataSyncService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setInternshipSyncService(InternshipSyncService internshipSyncService) {
         this.internshipSyncService = internshipSyncService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setNotificationClient(ProfileNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAuthClient(AuthClient authClient) {
+        this.authClient = authClient;
     }
 
     /**
@@ -107,6 +124,9 @@ public class DataSyncService {
             }
 
             log.info("Sync finished successfully for candidate {}: total {} records", userId, total);
+            if (total > 0 && !"ON_OPEN".equalsIgnoreCase(trigger)) {
+                notifyCandidateSynced(userId, lmsCount, examCount, pmCount, trigger);
+            }
             return run;
         } catch (Exception e) {
             log.error("Sync failed for candidate {}: {}", userId, e.getMessage(), e);
@@ -177,7 +197,9 @@ public class DataSyncService {
             run.setFinishedAt(now);
             run.setCompletedAt(now);
             run.setError(e.getMessage());
-            return syncRunRepo.save(run);
+            SyncRun failed = syncRunRepo.save(run);
+            notifyReviewersNightlySyncFailed(trigger, e.getMessage());
+            return failed;
         }
     }
 
@@ -248,8 +270,79 @@ public class DataSyncService {
 
         // Tự động tính toán lại điểm cho ứng viên này (HS-01)
         recomputeForUser(record.getUserId());
+        notifyCandidateManualOverride(record.getUserId(), record.getSource(), field, value, reason);
 
         return override;
+    }
+
+    private void notifyCandidateSynced(UUID userId, int lmsCount, int examCount, int pmCount, String trigger) {
+        if (notificationClient == null || userId == null) return;
+        try {
+            int total = lmsCount + examCount + pmCount;
+            String idemKey = "NIGHTLY".equalsIgnoreCase(trigger)
+                    ? "lms-sync-nightly:" + userId + ":" + java.time.LocalDate.now()
+                    : null;
+            notificationClient.sendNotification(
+                    userId,
+                    "CANDIDATE",
+                    "LMS_SYNC",
+                    "Dữ liệu học tập & thực tập đã được đồng bộ",
+                    "Hệ thống vừa đồng bộ " + total + " bản ghi mới (LMS: " + lmsCount
+                            + ", Thi: " + examCount + ", Thực tập IOC: " + pmCount
+                            + ") và cập nhật điểm kỹ năng trên hồ sơ của bạn.",
+                    "/candidate/profile",
+                    Map.of(
+                            "kind", "LMS_SYNC_COMPLETED",
+                            "trigger", trigger != null ? trigger : "MANUAL",
+                            "total", String.valueOf(total)),
+                    idemKey);
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo LMS_SYNC cho userId={}: {}", userId, ex.getMessage());
+        }
+    }
+
+    private void notifyCandidateManualOverride(UUID userId, String source, String field, String value, String reason) {
+        if (notificationClient == null || userId == null) return;
+        try {
+            String reasonSuffix = (reason != null && !reason.isBlank()) ? " Lý do: " + reason.trim() : "";
+            notificationClient.sendNotification(
+                    userId,
+                    "CANDIDATE",
+                    "LMS_SYNC",
+                    "Cán bộ đã điều chỉnh dữ liệu đồng bộ của bạn",
+                    "Cán bộ vận hành vừa cập nhật dữ liệu " + (source != null ? source : "học tập")
+                            + " (" + field + " = " + value + ") và tính lại điểm kỹ năng." + reasonSuffix,
+                    "/candidate/profile",
+                    Map.of("kind", "EXTERNAL_RECORD_OVERRIDDEN", "source", source != null ? source : ""),
+                    null);
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo override dữ liệu cho userId={}: {}", userId, ex.getMessage());
+        }
+    }
+
+    private void notifyReviewersNightlySyncFailed(String trigger, String errorMessage) {
+        if (notificationClient == null || authClient == null) return;
+        try {
+            List<UUID> reviewers = authClient.listReviewerUserIds(internalServiceToken);
+            if (reviewers == null || reviewers.isEmpty()) return;
+            String safeErr = (errorMessage != null && !errorMessage.isBlank()) ? errorMessage : "Lỗi không xác định";
+            String today = java.time.LocalDate.now().toString();
+            for (UUID reviewerId : reviewers) {
+                if (reviewerId == null) continue;
+                notificationClient.sendNotification(
+                        reviewerId,
+                        "STAFF",
+                        "LMS_SYNC",
+                        "Đồng bộ dữ liệu định kỳ gặp lỗi",
+                        "Tiến trình đồng bộ dữ liệu (" + (trigger != null ? trigger : "NIGHTLY")
+                                + ") gặp sự cố: " + safeErr + ". Vui lòng kiểm tra màn hình Đồng bộ dữ liệu.",
+                        "/staff/sync",
+                        Map.of("kind", "NIGHTLY_SYNC_FAILED"),
+                        "nightly-sync-failed:" + today + ":" + reviewerId);
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo lỗi Nightly Sync tới Staff/Admin: {}", ex.getMessage());
+        }
     }
 
     private void recomputeForUser(UUID userId) {

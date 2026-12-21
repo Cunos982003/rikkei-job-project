@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class InvitationController {
     private final InvitationService service;
@@ -26,6 +27,7 @@ public class InvitationController {
         this.service = service;
     }
 
+    @Operation(summary = "Tạo mới / gửi has vai trò")
     @PostMapping("/api/v1/jobs/{jobId}/invitations/{userId}")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<InvitationResponse>> invite(@PathVariable UUID jobId,
@@ -36,6 +38,7 @@ public class InvitationController {
                 service.invite(jobId, userId, request, principal)));
     }
 
+    @Operation(summary = "Lấy thông tin has vai trò")
     @GetMapping("/api/v1/jobs/{jobId}/invitations")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<List<InvitationResponse>>> invitations(@PathVariable UUID jobId,

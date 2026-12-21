@@ -28,6 +28,7 @@ import { jobsApi, type JobPostingItem } from "../../api/endpoints/jobs.api";
 import { Button } from "../../components/common/Button";
 import { Modal } from "../../components/common/Modal";
 import { MarkdownRenderer } from "../../components/common/MarkdownRenderer";
+import { InterviewCountdownBar } from "../../features/interview-practice/components/InterviewCountdownBar";
 
 const SAMPLE_QUESTIONS = [
   "Mình nên học gì để làm Java Backend?",
@@ -768,29 +769,20 @@ export const CareerAssistantPage: React.FC = () => {
 
         {/* Interview Question Countdown Bar */}
         {activeInterviewQuestion && interviewRemainingSeconds !== null && (
-          <div
-            className={`mx-4 mt-2.5 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
-              interviewRemainingSeconds <= 30
-                ? "border-rose-300 bg-rose-50 text-rose-700"
-                : interviewRemainingSeconds <= 60
-                ? "border-amber-300 bg-amber-50 text-amber-800"
-                : "border-border bg-slate-50 text-foreground"
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              <Clock className="h-3.5 w-3.5 shrink-0" />
-              <span>
+          <InterviewCountdownBar
+            className="mx-4 mt-2.5"
+            remainingSeconds={interviewRemainingSeconds}
+            startedAt={activeInterviewQuestion.startedAt}
+            deadlineAt={activeInterviewQuestion.deadlineAt}
+            label={
+              <>
                 Câu {activeInterviewQuestion.qOrder}/{(activePractice?.questions || []).length} ({activeInterviewQuestion.type}) ·{" "}
                 {interviewRemainingSeconds === 0
                   ? "Hết giờ! Đang khóa và gửi bài..."
                   : "Thời gian trả lời còn lại:"}
-              </span>
-            </div>
-            <span className="font-mono text-sm font-bold tabular-nums">
-              {String(Math.floor(interviewRemainingSeconds / 60)).padStart(2, "0")}:
-              {String(interviewRemainingSeconds % 60).padStart(2, "0")}
-            </span>
-          </div>
+              </>
+            }
+          />
         )}
 
         {/* Messages Area */}
@@ -935,7 +927,7 @@ export const CareerAssistantPage: React.FC = () => {
                   ? "Buổi phỏng vấn đã kết thúc. Chọn JD ở bên trái để bắt đầu buổi phỏng vấn mới."
                   : isInterviewMode
                   ? interviewRemainingSeconds === 0
-                    ? "Đã hết thời gian 180 giây cho câu hỏi này..."
+                    ? "Đã hết thời gian trả lời cho câu hỏi này..."
                     : "Nhập câu trả lời phỏng vấn của bạn (Enter để gửi, Shift+Enter xuống dòng)..."
                   : "Hỏi trợ lý về nghề nghiệp, kỹ năng, học tập hoặc tuyển dụng..."
               }

@@ -1,5 +1,6 @@
 package com.example.learningservice.service.impl;
 
+import com.example.learningservice.model.dto.response.PageData;
 import com.example.learningservice.model.dto.response.staff.CandidateInfoDto;
 import com.example.learningservice.model.dto.response.staff.EnrollmentProgressDto;
 import com.example.learningservice.model.dto.response.staff.MissingSkillDto;
@@ -80,15 +81,30 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
 
         int total = allFiltered.size();
         int safePage = Math.max(0, page);
-        int fromIndex = Math.min(safePage * size, total);
-        int toIndex = Math.min(fromIndex + size, total);
+        long offset = (long) safePage * size;
+        int fromIndex = (int) Math.min(offset, total);
+        int toIndex = (int) Math.min((long) fromIndex + size, total);
 
-        return allFiltered.subList(fromIndex, toIndex);
+        return new ArrayList<>(allFiltered.subList(fromIndex, toIndex));
     }
 
     @Override
     public long countUpskillingList(String courseName, String classCode, String status, String skillId) {
         return getFilteredCandidates(courseName, classCode, status, skillId).size();
+    }
+
+    @Override
+    public PageData<UpskillingCandidateDto> getUpskillingPage(String courseName, String classCode, String status, String skillId, Integer page, Integer size) {
+        int safePage = page != null ? Math.max(0, page) : 0;
+        int safeSize = size != null ? Math.min(Math.max(size, 1), 100) : 10;
+
+        List<UpskillingCandidateDto> allFiltered = getFilteredCandidates(courseName, classCode, status, skillId);
+        int total = allFiltered.size();
+        long offset = (long) safePage * safeSize;
+        int fromIndex = (int) Math.min(offset, total);
+        int toIndex = (int) Math.min((long) fromIndex + safeSize, total);
+        List<UpskillingCandidateDto> slice = new ArrayList<>(allFiltered.subList(fromIndex, toIndex));
+        return PageData.of(slice, safePage, safeSize, total);
     }
 
     private List<UpskillingCandidateDto> getFilteredCandidates(String courseName, String classCode, String status, String skillId) {

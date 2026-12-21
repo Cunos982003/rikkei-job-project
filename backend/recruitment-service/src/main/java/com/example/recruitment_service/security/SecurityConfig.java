@@ -8,6 +8,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
@@ -37,6 +39,7 @@ public class SecurityConfig {
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/interviews/*/recording").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/recruitment/applications/check").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/recruitment/applications/check-batch").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/recruitment/internal/**").permitAll()
                         .requestMatchers("/api/v1/recruitments/internal/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/interviews/confirmation").permitAll()
@@ -148,5 +151,13 @@ public class SecurityConfig {
                         .anyRequest().denyAll())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
+    }
+
+    @Bean
+    public UserDetailsService userDetailsService() {
+        return username -> {
+            throw new UsernameNotFoundException(
+                    "User details service not implemented in recruitment-service. Use auth-service for authentication.");
+        };
     }
 }

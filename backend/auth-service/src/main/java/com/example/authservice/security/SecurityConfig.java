@@ -154,12 +154,16 @@ public class SecurityConfig {
                         "/api/v1/auth/internal/user-counts-by-roles",
                         "/api/v1/auth/internal/user-ids-by-roles",
                         "/api/v1/auth/internal/active-users-by-roles",
+                        "/api/v1/auth/internal/settings/**",
                         "/api/v1/auth/internal/users/**").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
                 .requestMatchers(HttpMethod.POST,
                         "/api/v1/auth/internal/users/mentor-session",
-                        "/api/v1/auth/internal/users/*/lock").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
+                        "/api/v1/auth/internal/users/*/lock",
+                        "/api/v1/auth/internal/hr-accounts/*/lock",
+                        "/api/v1/auth/internal/hr-accounts/*/unlock").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
+                .requestMatchers(HttpMethod.DELETE,
+                        "/api/v1/auth/internal/*/erasure").hasAnyRole("STAFF", "ADMIN", "INTERNAL_SERVICE")
                 .requestMatchers("/api/v1/auth/internal/hr-accounts/**").hasAnyRole("STAFF", "ADMIN")
-                .requestMatchers("/actuator/**").permitAll()
                 .anyRequest().authenticated()
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class CandidateSearchController {
     private final CandidateSearchService service;
@@ -26,6 +27,7 @@ public class CandidateSearchController {
         this.service = service;
     }
 
+    @Operation(summary = "Lấy thông tin has vai trò")
     @GetMapping("/api/v1/jobs/{jobId}/candidates")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<ApiResponse<PageResult<CandidateSearchItem>>> candidates(

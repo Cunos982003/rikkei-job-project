@@ -13,8 +13,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
@@ -22,6 +20,7 @@ import java.security.MessageDigest;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/recruitments/internal")
 public class InternalIocEnrollmentController {
@@ -33,7 +32,7 @@ public class InternalIocEnrollmentController {
 
     public InternalIocEnrollmentController(
             InternshipPlacementService placementService,
-            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:local-internal-token}}") String internalServiceToken) {
+            @Value("${app.integrations.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.placementService = placementService;
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
@@ -48,6 +47,7 @@ public class InternalIocEnrollmentController {
         this.eligibilityService = eligibilityService;
     }
 
+    @Operation(summary = "Xử lý hàng loạt enroll IOC (nội bộ)")
     @PostMapping("/ioc-enroll")
     public ResponseEntity<ApiResponse<?>> bulkEnrollIoc(
             @RequestBody InternalIocEnrollRequest request,
@@ -60,6 +60,7 @@ public class InternalIocEnrollmentController {
         return ResponseEntity.ok(ApiResponse.success("Ghi danh thực tập nội bộ IOC thành công", response));
     }
 
+    @Operation(summary = "Hủy ghi danh IOC (nội bộ)")
     @PostMapping("/ioc-unenroll")
     public ResponseEntity<ApiResponse<?>> unenrollIoc(
             @RequestBody InternalIocUnenrollRequest request,
@@ -72,6 +73,20 @@ public class InternalIocEnrollmentController {
         return ResponseEntity.ok(ApiResponse.success("Đã gỡ thực tập sinh khỏi đợt thực tập IOC", response));
     }
 
+    @Operation(summary = "Giải phóng phân công thực tập IOC theo vòng đời (nội bộ)")
+    @PostMapping("/ioc-placements/release")
+    public ResponseEntity<ApiResponse<?>> releaseIocPlacements(
+            @RequestBody InternshipPlacementService.ReleasePlacementsRequest request,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        int released = placementService.releasePlacements(request);
+        return ResponseEntity.ok(ApiResponse.success("Đã giải phóng phân công thực tập IOC", java.util.Map.of("releasedCount", released)));
+    }
+
+    @Operation(summary = "Lấy ứng viên phân công thực tập IOC (nội bộ)")
     @GetMapping("/candidates/{userId}/placements")
     public ResponseEntity<ApiResponse<?>> getCandidatePlacements(
             @PathVariable UUID userId,
@@ -83,6 +98,7 @@ public class InternalIocEnrollmentController {
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCandidateActivePlacements(userId)));
     }
 
+    @Operation(summary = "Lấy IOC đợt thực tập IOC (nội bộ)")
     @GetMapping("/ioc-batches")
     public ResponseEntity<ApiResponse<?>> getIocBatches(
             @RequestParam(defaultValue = "false") boolean includeClosed,
@@ -97,6 +113,7 @@ public class InternalIocEnrollmentController {
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getAvailableBatches()));
     }
 
+    @Operation(summary = "Lấy ứng viên đang hoạt động thực tập IOC (nội bộ)")
     @GetMapping("/candidates/{userId}/active-internship")
     public ResponseEntity<ApiResponse<?>> getCandidateActiveInternship(
             @PathVariable UUID userId,
@@ -113,6 +130,7 @@ public class InternalIocEnrollmentController {
 
     public record ActiveInternshipBatchCheckRequest(List<UUID> userIds) {}
 
+    @Operation(summary = "Kiểm tra ứng viên đang hoạt động thực tập IOC (nội bộ)")
     @PostMapping("/candidates/active-internships/check")
     public ResponseEntity<ApiResponse<?>> checkCandidatesActiveInternships(
             @RequestBody ActiveInternshipBatchCheckRequest request,
@@ -129,10 +147,6 @@ public class InternalIocEnrollmentController {
     }
 
     private boolean isAuthorized(String requestToken) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
-            return true;
-        }
         return !internalServiceToken.isBlank()
                 && requestToken != null
                 && MessageDigest.isEqual(

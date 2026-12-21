@@ -1,5 +1,6 @@
 package com.example.ai_career_service.service;
 
+import com.example.ai_career_service.client.AiNotificationClient;
 import com.example.ai_career_service.dto.chat.AiQuotaResponse;
 import com.example.ai_career_service.enums.AiFeature;
 import com.example.ai_career_service.enums.AiLogStatus;
@@ -16,8 +17,11 @@ import com.example.ai_career_service.provider.AiExecutionOptions;
 import com.example.ai_career_service.repository.AiLogRepository;
 import com.example.ai_career_service.utils.AiPiiMasker;
 import com.example.ai_career_service.utils.PromptInjectionGuard;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +45,7 @@ public class AiGatewayService {
     private final TransactionTemplate requiresNewTx;
     private CandidateContextService candidateContextService;
     private AiMetrics aiMetrics;
+    private AiNotificationClient notificationClient;
 
     @Autowired(required = false)
     public void setCandidateContextService(CandidateContextService candidateContextService) {
@@ -50,6 +55,11 @@ public class AiGatewayService {
     @Autowired(required = false)
     public void setAiMetrics(AiMetrics aiMetrics) {
         this.aiMetrics = aiMetrics;
+    }
+
+    @Autowired(required = false)
+    public void setNotificationClient(AiNotificationClient notificationClient) {
+        this.notificationClient = notificationClient;
     }
 
     @Autowired
@@ -146,6 +156,27 @@ public class AiGatewayService {
                     0,
                     latencyMs,
                     AiLogStatus.BLOCKED);
+            if (notificationClient != null) {
+                long hourBucket = Instant.now().getEpochSecond() / 3600L;
+                Map<String, String> meta = new LinkedHashMap<>();
+                meta.put("kind", "AI_PROMPT_INJECTION_BLOCKED");
+                meta.put("feature", feature != null ? feature.name() : "UNKNOWN");
+                if (userId != null) {
+                    meta.put("actorUserId", userId.toString());
+                }
+                String userLabel = userId != null ? userId.toString() : "ẩn danh";
+                notificationClient.notifyAdminsAsync(
+                        null,
+                        "AI_ALERT",
+                        "Phát hiện nghi vấn Prompt Injection bị chặn",
+                        "Hệ thống AI vừa chặn một yêu cầu nghi vấn Prompt Injection ở tính năng "
+                                + (feature != null ? feature.name() : "AI")
+                                + " (tài khoản: " + userLabel + "). Vui lòng kiểm tra nhật ký AI.",
+                        "/admin/ai-logs",
+                        meta,
+                        "ai-blocked:" + (userId != null ? userId : "anon") + ":"
+                                + (feature != null ? feature.name() : "UNKNOWN") + ":" + hourBucket);
+            }
             throw new PromptInjectionException();
         }
 
@@ -154,7 +185,7 @@ public class AiGatewayService {
             try {
                 if (feature == AiFeature.CV) {
                     quota = aiUsageService.consumeDraftQuota(userId);
-                } else if (feature == AiFeature.CHAT || feature == AiFeature.RECOMMEND) {
+                } else if (feature == AiFeature.CHAT) {
                     quota = aiUsageService.consumeQuota(userId, config.getDailyLimitPerUser());
                 }
             } catch (QuotaExceededException ex) {

@@ -17,6 +17,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -48,7 +50,7 @@ public class AuditLogClient {
     @Autowired
     public AuditLogClient(
             @Value("${app.audit.base-url:http://localhost:8088}") String auditBaseUrl,
-            @Value("${app.internal-service-token:}") String internalServiceToken) {
+            @Value("${app.internal.service-token:${app.internal-service-token:${INTERNAL_SERVICE_TOKEN:}}}") String internalServiceToken) {
         this(createRestClient(auditBaseUrl), internalServiceToken, DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_MS);
     }
 
@@ -66,6 +68,7 @@ public class AuditLogClient {
         return RestClient.builder()
                 .baseUrl(auditBaseUrl)
                 .requestFactory(requestFactory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
     }
 
@@ -154,7 +157,37 @@ public class AuditLogClient {
     }
 
     private void publishAuditPayload(Map<String, Object> payload) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            Map<String, String> mdcSnapshot = MDC.getCopyOfContextMap();
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    java.util.concurrent.CompletableFuture.runAsync(() -> {
+                        Map<String, String> previous = MDC.getCopyOfContextMap();
+                        try {
+                            if (mdcSnapshot != null) {
+                                MDC.setContextMap(mdcSnapshot);
+                            } else {
+                                MDC.clear();
+                            }
+                            sendWithRetry(payload);
+                        } finally {
+                            if (previous != null) {
+                                MDC.setContextMap(previous);
+                            } else {
+                                MDC.clear();
+                            }
+                        }
+                    });
+                }
+            });
+            return;
+        }
+        sendWithRetry(payload);
+    }
 
+    private void sendWithRetry(Map<String, Object> payload) {
         if (publishedCounter != null) {
             publishedCounter.increment();
         }
@@ -195,10 +228,11 @@ public class AuditLogClient {
             dlqCounter.increment();
         }
         log.error(
-                "[AUDIT_DLQ] Không thể ghi audit log SYSTEM_ANNOUNCEMENT_SENT sau {} lần thử: eventId={} sourceService={} targetId={} traceId={} error={}",
+                "[AUDIT_DLQ] Không thể ghi audit log action={} sau {} lần thử: eventId={} sourceService={} targetId={} traceId={} error={}",
+                payload.get("action"),
                 maxAttempts,
                 payload.get("eventId"),
-                SOURCE_SERVICE,
+                payload.getOrDefault("sourceService", SOURCE_SERVICE),
                 payload.get("targetId"),
                 payload.getOrDefault("traceId", "-"),
                 error != null ? error.getMessage() : "unknown");
@@ -236,27 +270,6 @@ public class AuditLogClient {
         payload.put("occurredAt", occurredAt.toString());
         payload.put("detail", detail);
 
-        if (publishedCounter != null) publishedCounter.increment();
-
-        Exception lastError = null;
-        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-            try {
-                RestClient.RequestBodySpec spec = restClient.post()
-                        .uri("/internal/audit-logs")
-                        .contentType(MediaType.APPLICATION_JSON);
-                if (!internalServiceToken.isBlank()) {
-                    spec = spec.header(INTERNAL_TOKEN_HEADER, internalServiceToken);
-                }
-                spec.body(payload).retrieve().toBodilessEntity();
-                return;
-            } catch (Exception ex) {
-                lastError = ex;
-                if (attempt < maxAttempts && retryBackoffMs > 0) {
-                    try { Thread.sleep(retryBackoffMs * attempt); }
-                    catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
-                }
-            }
-        }
-        enqueueDeadLetter(payload, lastError);
+        publishAuditPayload(payload);
     }
 }

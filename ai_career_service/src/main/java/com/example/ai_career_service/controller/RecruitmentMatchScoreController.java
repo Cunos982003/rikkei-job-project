@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class RecruitmentMatchScoreController {
 
@@ -30,6 +31,7 @@ public class RecruitmentMatchScoreController {
         this.internalServiceToken = internalServiceToken;
     }
 
+    @Operation(summary = "Lấy điểm khớp điểm số")
     @GetMapping("/api/v1/recruitments/{userId}/jobs/{jobId}/match-score")
     public ResponseEntity<ApiResponse<RecruitmentMatchScoreResponse>> getMatchScore(
             @PathVariable("userId") UUID userId,
@@ -41,6 +43,7 @@ public class RecruitmentMatchScoreController {
         return ResponseEntity.ok(ApiResponse.success("Lấy điểm phù hợp thành công", scoreResponse));
     }
 
+    @Operation(summary = "Lấy nội bộ điểm khớp điểm số")
     @GetMapping("/internal/v1/recruitments/{userId}/jobs/{jobId}/match-score")
     public ResponseEntity<RecruitmentMatchScoreResponse> getInternalMatchScore(
             @PathVariable("userId") UUID userId,

@@ -80,6 +80,7 @@ spring:
     activate:
       on-profile: prod
 app:
+  internal-service-token: ${INTERNAL_SERVICE_TOKEN}
   jwt:
     secret: ${JWT_SECRET}
 management:

@@ -258,8 +258,8 @@ export const learningApi = {
    */
   getStaffUpskillingList(
     params?: StaffUpskillingFilterParams
-  ): Promise<ApiResponse<UpskillingCandidateItem[]>> {
-    return api.get<UpskillingCandidateItem[]>("/staff/upskilling", {
+  ): Promise<ApiResponse<UpskillingPageData | UpskillingCandidateItem[]>> {
+    return api.get<UpskillingPageData | UpskillingCandidateItem[]>("/staff/upskilling", {
       params,
     });
   },
@@ -340,6 +340,14 @@ export interface UpskillingSummaryData {
   inProgressCount: number;
   completedCount: number;
   topMissingSkills: TopMissingSkillItem[];
+}
+
+export interface UpskillingPageData {
+  items: UpskillingCandidateItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
 }
 
 export interface StaffUpskillingFilterParams {

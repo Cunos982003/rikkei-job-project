@@ -23,6 +23,7 @@ import java.time.ZoneOffset;
 import java.util.EnumMap;
 import java.util.Map;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 public class InternalJobAdminStatsController {
 
@@ -39,6 +40,7 @@ public class InternalJobAdminStatsController {
         this.internalServiceToken = internalServiceToken == null ? "" : internalServiceToken.trim();
     }
 
+    @Operation(summary = "Lấy Quản trị viên thống kê (nội bộ)")
     @GetMapping("/api/v1/jobs/internal/admin-stats")
     public ResponseEntity<ApiResponse<InternalJobAdminStatsResponse>> getAdminStats(
             @RequestParam(defaultValue = "48") int stalePendingHours,

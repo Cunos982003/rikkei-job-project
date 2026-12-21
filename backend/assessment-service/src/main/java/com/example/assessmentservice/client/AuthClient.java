@@ -10,6 +10,7 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.util.List;
 import java.util.UUID;
 
 @Slf4j
@@ -55,5 +56,31 @@ public class AuthClient {
                 .retrieve()
                 .body(new ParameterizedTypeReference<>() {});
         return response != null ? response.data() : null;
+    }
+
+    public List<UUID> listActiveMentorIds(String internalServiceToken) {
+        try {
+            String trimmedToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+            RestClient.RequestHeadersSpec<?> request = restClient.get()
+                    .uri("/api/v1/auth/internal/users/mentors")
+                    .accept(MediaType.APPLICATION_JSON);
+            if (!trimmedToken.isEmpty()) {
+                request = request.header("X-Internal-Service-Token", trimmedToken);
+            }
+            ApiResponse<List<AuthUserDto>> response = request
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            if (response == null || response.data() == null) {
+                return List.of();
+            }
+            return response.data().stream()
+                    .map(AuthUserDto::id)
+                    .filter(id -> id != null)
+                    .distinct()
+                    .toList();
+        } catch (Exception ex) {
+            log.warn("Không thể tải danh sách Mentor từ auth-service: {}", ex.getMessage());
+            return List.of();
+        }
     }
 }

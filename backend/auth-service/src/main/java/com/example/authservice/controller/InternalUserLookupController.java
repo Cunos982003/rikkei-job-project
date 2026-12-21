@@ -13,7 +13,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,13 +27,17 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.authservice.dto.ApiResponse;
+import com.example.authservice.dto.SystemSettingDto;
 import com.example.authservice.entity.User;
 import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.repository.UserRepository;
 import com.example.authservice.security.JwtTokenProvider;
+import com.example.authservice.security.TokenRevocationService;
+import com.example.authservice.service.SystemSettingService;
 import com.example.authservice.service.UserAccountAdminService;
 
+import io.swagger.v3.oas.annotations.Operation;
 @RestController
 @RequestMapping("/api/v1/auth/internal")
 @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
@@ -39,9 +46,78 @@ public class InternalUserLookupController {
     private final UserRepository userRepository;
     private JwtTokenProvider jwtTokenProvider;
     private UserAccountAdminService userAccountAdminService;
+    private SystemSettingService systemSettingService;
+    private TokenRevocationService tokenRevocationService;
+    private JdbcTemplate jdbcTemplate;
 
     public InternalUserLookupController(UserRepository userRepository) {
         this.userRepository = userRepository;
+    }
+
+    @Autowired(required = false)
+    public void setSystemSettingService(SystemSettingService systemSettingService) {
+        this.systemSettingService = systemSettingService;
+    }
+
+    @Autowired(required = false)
+    public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
+        this.tokenRevocationService = tokenRevocationService;
+    }
+
+    @Autowired(required = false)
+    public void setJdbcTemplate(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Operation(summary = "Xóa và ẩn danh tài khoản theo GDPR (nội bộ)")
+    @DeleteMapping("/{userId}/erasure")
+    @Transactional
+    public ResponseEntity<ApiResponse<Void>> eraseUserAuthData(@PathVariable UUID userId) {
+        userRepository.findById(userId).ifPresent(user -> {
+            user.setEmail("deleted-" + userId + "@erased.local");
+            user.setFullName("Người dùng đã xóa");
+            user.setPasswordHash(null);
+            user.setLmsUserId(null);
+            user.setCompanyId(null);
+            user.setStatus(UserStatus.LOCKED);
+            user.setLockedReason("GDPR_ERASURE");
+            user.setLockedAt(Instant.now());
+            user.setLockedUntil(null);
+            userRepository.save(user);
+        });
+        if (jdbcTemplate != null) {
+            jdbcTemplate.update("DELETE FROM password_reset_tokens WHERE user_id = ?", userId);
+            jdbcTemplate.update("DELETE FROM login_histories WHERE user_id = ?", userId);
+        }
+        if (tokenRevocationService != null) {
+            Runnable revokeTokens = () -> {
+                tokenRevocationService.markUserRevoked(userId);
+                tokenRevocationService.markRevokedBeforeNow(userId);
+            };
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                revokeTokens.run();
+                            }
+                        });
+            } else {
+                revokeTokens.run();
+            }
+        }
+        return ResponseEntity.ok(ApiResponse.ok("Đã ẩn danh tài khoản và thu hồi phiên đăng nhập", null));
+    }
+
+    @Operation(summary = "Lấy cấu hình hệ thống theo khóa (nội bộ)")
+    @GetMapping("/settings/{key}")
+    public ResponseEntity<ApiResponse<SystemSettingDto>> getSystemSettingInternal(@PathVariable String key) {
+        if (systemSettingService == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ cấu hình chưa sẵn sàng");
+        }
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy cấu hình hệ thống thành công",
+                systemSettingService.getSettingByKey(key)));
     }
 
     @Autowired(required = false)
@@ -54,6 +130,7 @@ public class InternalUserLookupController {
         this.userAccountAdminService = userAccountAdminService;
     }
 
+    @Operation(summary = "Lấy người dùng thống kê")
     @GetMapping("/users/stats")
     public ResponseEntity<ApiResponse<InternalUserStatsResponse>> getUserStats() {
         Map<String, Long> byRole = new LinkedHashMap<>();
@@ -100,6 +177,7 @@ public class InternalUserLookupController {
                 recentLocked)));
     }
 
+    @Operation(summary = "Lấy người dùng theo ID")
     @GetMapping("/users/{userId:[0-9a-fA-F-]{36}}")
     public ResponseEntity<ApiResponse<InternalUserSummary>> getUserById(@PathVariable UUID userId) {
         User user = userRepository.findById(userId)
@@ -108,9 +186,11 @@ public class InternalUserLookupController {
                 user.getId(),
                 user.getEmail(),
                 user.getFullName(),
-                user.getRole() != null ? user.getRole().name() : null)));
+                user.getRole() != null ? user.getRole().name() : null,
+                user.getLmsUserId())));
     }
 
+    @Operation(summary = "Lấy người dùng theo email")
     @GetMapping("/users/by-email")
     public ResponseEntity<ApiResponse<InternalUserSummary>> getUserByEmail(@RequestParam String email) {
         if (email == null || email.isBlank()) {
@@ -122,9 +202,11 @@ public class InternalUserLookupController {
                 user.getId(),
                 user.getEmail(),
                 user.getFullName(),
-                user.getRole() != null ? user.getRole().name() : null)));
+                user.getRole() != null ? user.getRole().name() : null,
+                user.getLmsUserId())));
     }
 
+    @Operation(summary = "Lấy danh sách Mentor")
     @GetMapping("/users/mentors")
     public ResponseEntity<ApiResponse<List<InternalUserSummary>>> listMentors(
             @RequestParam(required = false) String q) {
@@ -137,23 +219,27 @@ public class InternalUserLookupController {
                         u.getId(),
                         u.getEmail(),
                         u.getFullName(),
-                        u.getRole() != null ? u.getRole().name() : null))
+                        u.getRole() != null ? u.getRole().name() : null,
+                        u.getLmsUserId()))
                 .toList();
         return ResponseEntity.ok(ApiResponse.ok("OK", mentors));
     }
 
+    @Operation(summary = "Lấy danh sách đang hoạt động Quản trị viên danh sách ID")
     @GetMapping("/users/admins")
     public ResponseEntity<ApiResponse<List<UUID>>> listActiveAdminIds() {
         List<UUID> adminIds = userRepository.findUserIdsByRoles(Set.of(UserRole.ADMIN));
         return ResponseEntity.ok(ApiResponse.ok("OK", adminIds));
     }
 
+    @Operation(summary = "Lấy danh sách đang hoạt động reviewer danh sách ID")
     @GetMapping("/users/reviewers")
     public ResponseEntity<ApiResponse<List<UUID>>> listActiveReviewerIds() {
         List<UUID> reviewerIds = userRepository.findUserIdsByRoles(Set.of(UserRole.ADMIN, UserRole.STAFF));
         return ResponseEntity.ok(ApiResponse.ok("OK", reviewerIds));
     }
 
+    @Operation(summary = "Lấy người dùng theo LMS ID")
     @GetMapping("/users/by-lms-id")
     public ResponseEntity<ApiResponse<InternalUserSummary>> getUserByLmsId(@RequestParam String lmsUserId) {
         if (lmsUserId == null || lmsUserId.isBlank()) {
@@ -175,7 +261,8 @@ public class InternalUserLookupController {
                 user.getId(),
                 user.getEmail(),
                 user.getFullName(),
-                user.getRole() != null ? user.getRole().name() : null)));
+                user.getRole() != null ? user.getRole().name() : null,
+                user.getLmsUserId())));
     }
 
     public record MentorSessionRequest(String email, String fullName) {}
@@ -188,6 +275,7 @@ public class InternalUserLookupController {
             String accessToken
     ) {}
 
+    @Operation(summary = "Cấp Mentor phiên")
     @PostMapping("/users/mentor-session")
     public ResponseEntity<ApiResponse<MentorSessionResponse>> issueMentorSession(
             @RequestBody MentorSessionRequest request) {
@@ -237,7 +325,10 @@ public class InternalUserLookupController {
         )));
     }
 
-    public record InternalUserSummary(UUID id, String email, String fullName, String role) {
+    public record InternalUserSummary(UUID id, String email, String fullName, String role, String lmsUserId) {
+        public InternalUserSummary(UUID id, String email, String fullName, String role) {
+            this(id, email, fullName, role, null);
+        }
     }
 
     public record InternalUserStatsResponse(
@@ -258,6 +349,7 @@ public class InternalUserLookupController {
             Instant lockedUntil) {
     }
 
+    @Operation(summary = "Lấy người dùng counts theo vai trò")
     @GetMapping("/user-counts-by-roles")
     public ResponseEntity<ApiResponse<UserCountResponse>> getUserCountsByRoles(
             @RequestParam(value = "roles", required = false, defaultValue = "") String rolesParam) {
@@ -277,6 +369,7 @@ public class InternalUserLookupController {
         return ResponseEntity.ok(ApiResponse.ok("OK", new UserCountResponse(total, byRole)));
     }
 
+    @Operation(summary = "Lấy người dùng danh sách ID theo vai trò")
     @GetMapping("/user-ids-by-roles")
     public ResponseEntity<ApiResponse<List<String>>> getUserIdsByRoles(
             @RequestParam(value = "roles", required = false, defaultValue = "") String rolesParam) {
@@ -286,6 +379,7 @@ public class InternalUserLookupController {
         return ResponseEntity.ok(ApiResponse.ok("OK", userIdStrings));
     }
 
+    @Operation(summary = "Khóa người dùng nội bộ")
     @PostMapping("/users/{id}/lock")
     public ResponseEntity<ApiResponse<Map<String, Object>>> lockUserInternal(
             @PathVariable UUID id,
@@ -316,6 +410,7 @@ public class InternalUserLookupController {
         return ResponseEntity.ok(ApiResponse.ok("Đã khóa tài khoản vi phạm", Map.of("userId", id.toString(), "status", UserStatus.LOCKED.name())));
     }
 
+    @Operation(summary = "Lấy đang hoạt động người dùng theo vai trò")
     @GetMapping("/active-users-by-roles")
     public ResponseEntity<ApiResponse<List<ActiveUserRecipient>>> getActiveUsersByRoles(
             @RequestParam(value = "roles", required = false, defaultValue = "") String rolesParam) {

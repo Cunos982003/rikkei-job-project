@@ -10,6 +10,8 @@ import {
   BellRing,
   ExternalLink,
   RefreshCw,
+  Loader2,
+  AlertTriangle,
 } from "lucide-react";
 import { Button } from "../../components/common/Button";
 import apiClient from "../../api/client";
@@ -82,33 +84,71 @@ const MONITORING_TABS: MonitoringTab[] = [
 // Same-origin subpath /grafana để đi qua Nginx auth_request + cookie JWT SSO
 const GRAFANA_BASE_URL = "/grafana";
 const SESSION_RENEW_INTERVAL_MS = 4 * 60 * 60 * 1000;
+const SLOW_LOAD_TIMEOUT_MS = 15_000;
+const POST_LOAD_SETTLE_MS = 350;
 
 export const AdminMonitoringPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [tempoSubPath, setTempoSubPath] = useState<string>(DEFAULT_TEMPO_PATH);
   const [iframeLoading, setIframeLoading] = useState(true);
+  const [loadProgress, setLoadProgress] = useState(12);
+  const [slowLoad, setSlowLoad] = useState(false);
   const [firingAlertCount, setFiringAlertCount] = useState(0);
   const [sessionState, setSessionState] = useState<"loading" | "ready" | "error">("loading");
 
+  const clearSettleTimer = useCallback(() => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearSettleTimer, [clearSettleTimer]);
+
+  const startIframeLoading = useCallback(() => {
+    clearSettleTimer();
+    setIframeLoading(true);
+    setSlowLoad(false);
+    setLoadProgress(35);
+  }, [clearSettleTimer]);
+
+  const handleIframeLoad = useCallback(() => {
+    setLoadProgress(100);
+    setSlowLoad(false);
+    clearSettleTimer();
+    settleTimerRef.current = window.setTimeout(() => {
+      setIframeLoading(false);
+      settleTimerRef.current = null;
+    }, POST_LOAD_SETTLE_MS);
+  }, [clearSettleTimer]);
+
   const retryGrafanaSession = useCallback(async () => {
+    clearSettleTimer();
     setSessionState("loading");
     setIframeLoading(true);
+    setSlowLoad(false);
+    setLoadProgress(12);
     try {
       await apiClient.post("/monitoring/session");
       setSessionState("ready");
+      setLoadProgress(35);
     } catch {
       setSessionState("error");
     }
-  }, []);
+  }, [clearSettleTimer]);
 
   useEffect(() => {
     let active = true;
     apiClient
       .post("/monitoring/session")
       .then(() => {
-        if (active) setSessionState("ready");
+        if (active) {
+          setSessionState("ready");
+          setLoadProgress((prev) => Math.max(prev, 35));
+        }
       })
       .catch(() => {
         if (active) setSessionState("error");
@@ -117,6 +157,32 @@ export const AdminMonitoringPage: React.FC = () => {
       active = false;
     };
   }, []);
+
+  // Thanh tiến trình mượt theo 2 pha (SSO -> Grafana iframe) + phát hiện tải chậm sau 15s
+  const isShowingLoader =
+    sessionState === "loading" || (sessionState === "ready" && iframeLoading);
+
+  useEffect(() => {
+    if (!isShowingLoader) return;
+
+    const targetCap = sessionState === "loading" ? 32 : 90;
+    const progressTimer = window.setInterval(() => {
+      setLoadProgress((prev) => {
+        if (prev >= targetCap) return prev;
+        const step = Math.max(1, Math.ceil((targetCap - prev) * 0.18));
+        return Math.min(targetCap, prev + step);
+      });
+    }, 350);
+
+    const slowTimer = window.setTimeout(() => {
+      setSlowLoad(true);
+    }, SLOW_LOAD_TIMEOUT_MS);
+
+    return () => {
+      window.clearInterval(progressTimer);
+      window.clearTimeout(slowTimer);
+    };
+  }, [isShowingLoader, sessionState, reloadNonce]);
 
   // Gia hạn cookie Grafana SSO định kỳ khi treo màn hình lâu hoặc quay lại tab
   useEffect(() => {
@@ -188,7 +254,7 @@ export const AdminMonitoringPage: React.FC = () => {
               suffix === "&" ? prefix : "",
             );
             setTempoSubPath(cleaned || DEFAULT_TEMPO_PATH);
-            setIframeLoading(true);
+            startIframeLoading();
             setSearchParams({ tab: "explore" });
             setReloadNonce((n) => n + 1);
           }
@@ -198,19 +264,19 @@ export const AdminMonitoringPage: React.FC = () => {
       }
     }, 250);
     return () => window.clearInterval(timer);
-  }, [activeTab.key, sessionState, setSearchParams]);
+  }, [activeTab.key, sessionState, setSearchParams, startIframeLoading]);
 
   const handleSelectTab = (key: MonitoringTabKey) => {
     if (key === "explore" && activeTab.key === "explore") {
       setTempoSubPath(DEFAULT_TEMPO_PATH);
     }
-    setIframeLoading(true);
+    startIframeLoading();
     setSearchParams({ tab: key });
     setReloadNonce((n) => n + 1);
   };
 
   const handleReloadFrame = () => {
-    setIframeLoading(true);
+    startIframeLoading();
     setReloadNonce((n) => n + 1);
   };
 
@@ -298,11 +364,6 @@ export const AdminMonitoringPage: React.FC = () => {
 
       {/* Iframe nhúng Grafana */}
       <div className="relative overflow-hidden rounded-xl border border-border bg-background shadow-xs">
-        {sessionState === "loading" && (
-          <div className="flex h-[calc(100vh-15rem)] min-h-[640px] items-center justify-center text-sm text-muted">
-            Đang xác thực phiên Grafana SSO...
-          </div>
-        )}
         {sessionState === "error" && (
           <div className="flex h-[calc(100vh-15rem)] min-h-[640px] flex-col items-center justify-center gap-3 text-sm text-muted">
             <p>Không thể khởi tạo phiên đăng nhập Grafana tự động.</p>
@@ -311,23 +372,123 @@ export const AdminMonitoringPage: React.FC = () => {
             </Button>
           </div>
         )}
-        {sessionState === "ready" && (
-          <>
-            {iframeLoading && (
-              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-background/70 backdrop-blur-[1px] text-sm text-muted">
-                Đang tải {activeTab.label}...
+        {sessionState !== "error" && (
+          <div className="relative h-[calc(100vh-15rem)] min-h-[640px] w-full">
+            {isShowingLoader && (
+              <div className="absolute inset-0 z-10 flex flex-col justify-between bg-background/95 p-6 backdrop-blur-[2px]">
+                {/* Nền Dashboard Skeleton */}
+                <div className="space-y-4 opacity-50 pointer-events-none select-none" aria-hidden="true">
+                  <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <div
+                        key={idx}
+                        className="h-24 rounded-xl border border-border bg-surface p-4 space-y-2.5 animate-pulse"
+                      >
+                        <div className="h-3 w-24 rounded bg-slate-200/80" />
+                        <div className="h-7 w-16 rounded bg-slate-200/90" />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <div className="h-56 rounded-xl border border-border bg-surface p-4 space-y-3 animate-pulse">
+                      <div className="h-3.5 w-36 rounded bg-slate-200/80" />
+                      <div className="h-40 rounded-lg bg-slate-100" />
+                    </div>
+                    <div className="h-56 rounded-xl border border-border bg-surface p-4 space-y-3 animate-pulse">
+                      <div className="h-3.5 w-40 rounded bg-slate-200/80" />
+                      <div className="h-40 rounded-lg bg-slate-100" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Hộp trạng thái + Progress bar 2 pha ở giữa */}
+                <div className="pointer-events-auto absolute inset-0 flex items-center justify-center p-4">
+                  <div className="w-full max-w-md rounded-2xl border border-border bg-surface/95 p-5 shadow-md space-y-3.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+                        <span className="truncate text-sm font-semibold text-foreground">
+                          {sessionState === "loading"
+                            ? "Đang xác thực phiên Grafana SSO..."
+                            : `Đang tải ${activeTab.label}...`}
+                        </span>
+                      </div>
+                      <span className="font-mono text-xs font-bold tabular-nums text-primary shrink-0">
+                        {loadProgress}%
+                      </span>
+                    </div>
+
+                    <div
+                      role="progressbar"
+                      aria-label="Tiến trình tải bảng giám sát Grafana"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={loadProgress}
+                      className="h-2 w-full overflow-hidden rounded-full bg-slate-200/80"
+                    >
+                      <div
+                        className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
+                        style={{ width: `${loadProgress}%` }}
+                      />
+                    </div>
+
+                    <p className="text-xs text-muted">
+                      {sessionState === "loading"
+                        ? "Bước 1/2: Khởi tạo phiên đăng nhập an toàn với Grafana..."
+                        : "Bước 2/2: Đang kết nối Prometheus, Loki & Tempo để dựng biểu đồ..."}
+                    </p>
+
+                    {slowLoad && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 space-y-2">
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+                          <span>
+                            Grafana phản hồi chậm hơn bình thường (có thể dịch vụ đang khởi động lại). Bạn có thể thử tải lại khung hoặc mở trực tiếp ở tab mới.
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                            onClick={
+                              sessionState === "loading"
+                                ? () => void retryGrafanaSession()
+                                : handleReloadFrame
+                            }
+                          >
+                            Tải lại khung
+                          </Button>
+                          {sessionState === "ready" && (
+                            <a
+                              href={externalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100/60 transition-colors"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              Mở tab mới
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
-            <iframe
-              ref={iframeRef}
-              key={`${activeTab.key}-${reloadNonce}`}
-              src={embedUrl}
-              title={activeTab.label}
-              onLoad={() => setIframeLoading(false)}
-              className="h-[calc(100vh-15rem)] min-h-[640px] w-full border-0"
-              allowFullScreen
-            />
-          </>
+            {sessionState === "ready" && (
+              <iframe
+                ref={iframeRef}
+                key={`${activeTab.key}-${reloadNonce}`}
+                src={embedUrl}
+                title={activeTab.label}
+                onLoad={handleIframeLoad}
+                className="h-full w-full border-0"
+                allowFullScreen
+              />
+            )}
+          </div>
         )}
       </div>
     </div>

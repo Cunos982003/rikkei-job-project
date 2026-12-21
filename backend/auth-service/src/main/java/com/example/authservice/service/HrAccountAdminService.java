@@ -1,6 +1,7 @@
 package com.example.authservice.service;
 
 import com.example.authservice.client.AuditLogClient;
+import com.example.authservice.client.InAppNotificationClient;
 import com.example.authservice.dto.CreateHrAccountAdminRequest;
 import com.example.authservice.dto.HrAccountAdminResponse;
 import com.example.authservice.entity.User;
@@ -51,6 +52,7 @@ public class HrAccountAdminService {
     private com.example.authservice.metrics.EmailMetrics emailMetrics;
     private AuditLogClient auditLogClient;
     private TokenRevocationService tokenRevocationService;
+    private InAppNotificationClient inAppNotificationClient;
 
     @Autowired(required = false)
     public void setEmailMetrics(com.example.authservice.metrics.EmailMetrics emailMetrics) {
@@ -65,6 +67,11 @@ public class HrAccountAdminService {
     @Autowired(required = false)
     public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
         this.tokenRevocationService = tokenRevocationService;
+    }
+
+    @Autowired(required = false)
+    public void setInAppNotificationClient(InAppNotificationClient inAppNotificationClient) {
+        this.inAppNotificationClient = inAppNotificationClient;
     }
 
     public HrAccountAdminService(
@@ -168,6 +175,18 @@ public class HrAccountAdminService {
                         "email", saved.getEmail(),
                         "companyId", saved.getCompanyId() != null ? saved.getCompanyId().toString() : "")));
 
+        if (inAppNotificationClient != null) {
+            inAppNotificationClient.sendNotificationAsync(
+                    saved.getId(),
+                    "HR",
+                    "ACCOUNT_SECURITY",
+                    "Chào mừng tài khoản HR đến với Rikkei Jobs",
+                    "Tài khoản HR doanh nghiệp của bạn đã sẵn sàng. Vui lòng hoàn thiện hồ sơ doanh nghiệp và đổi mật khẩu ở lần đăng nhập đầu tiên.",
+                    "/hr/company",
+                    Map.of("kind", "HR_ACCOUNT_CREATED"),
+                    "hr-created:" + saved.getId());
+        }
+
         return toResponse(saved, temporaryPassword, emailDispatched);
     }
 
@@ -200,6 +219,18 @@ public class HrAccountAdminService {
         detail.put("after", Map.of("status", saved.getStatus().name()));
         recordAudit(actorId, "HR_ACCOUNT_LOCKED", saved.getId(), detail);
 
+        boolean companyLock = reason != null && reason.startsWith("[COMPANY_LOCK]");
+        String cleanReason = companyLock ? reason.substring("[COMPANY_LOCK]".length()).trim() : (reason != null ? reason.trim() : "");
+        dispatchHrLifecycleEmail(
+                saved.getEmail(),
+                companyLock ? "[Rikkei Jobs] Doanh nghiệp của bạn tạm thời bị khóa" : "[Rikkei Jobs] Tài khoản HR của bạn đã bị khóa",
+                "Xin chào " + saved.getFullName() + ",\n\n"
+                        + (companyLock
+                                ? "Tài khoản doanh nghiệp mà bạn phụ trách đã bị Cán bộ vận hành tạm khóa, dẫn đến tài khoản HR của bạn tạm ngưng hoạt động.\n"
+                                : "Tài khoản HR (" + saved.getEmail() + ") của bạn đã bị Cán bộ vận hành tạm khóa.\n")
+                        + (!cleanReason.isBlank() ? "Lý do: " + cleanReason + "\n\n" : "\n")
+                        + "Vui lòng liên hệ Cán bộ vận hành Rikkei Jobs để biết thêm chi tiết.");
+
         return toResponse(saved, null, false);
     }
 
@@ -214,11 +245,19 @@ public class HrAccountAdminService {
                 .filter(this::isHrUser)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
         String email = user.getEmail();
+        String fullName = user.getFullName();
         userRepository.delete(user);
         markUserRevokedInRedis(id);
 
         recordAudit(actorId, "HR_ACCOUNT_DELETED", id, Map.of(
                 "metadata", Map.of("email", email != null ? email : "")));
+
+        dispatchHrLifecycleEmail(
+                email,
+                "[Rikkei Jobs] Tài khoản HR của bạn đã bị xóa",
+                "Xin chào " + (fullName != null ? fullName : email) + ",\n\n"
+                        + "Tài khoản HR (" + email + ") của bạn trên hệ thống Rikkei Jobs đã được Cán bộ vận hành gỡ bỏ.\n"
+                        + "Nếu bạn cần hỗ trợ, vui lòng liên hệ Cán bộ vận hành.");
     }
 
     @Transactional
@@ -247,7 +286,56 @@ public class HrAccountAdminService {
                 "before", Map.of("status", prevStatus != null ? prevStatus.name() : "LOCKED"),
                 "after", Map.of("status", saved.getStatus().name())));
 
+        dispatchHrLifecycleEmail(
+                saved.getEmail(),
+                "[Rikkei Jobs] Tài khoản HR của bạn đã được mở khóa",
+                "Xin chào " + saved.getFullName() + ",\n\n"
+                        + "Tài khoản HR (" + saved.getEmail() + ") của bạn đã được Cán bộ vận hành mở khóa. "
+                        + "Bạn đã có thể đăng nhập và tiếp tục tuyển dụng trên Rikkei Jobs.");
+        if (inAppNotificationClient != null) {
+            inAppNotificationClient.sendNotificationAsync(
+                    saved.getId(),
+                    "HR",
+                    "ACCOUNT_SECURITY",
+                    "Tài khoản HR của bạn đã được mở khóa",
+                    "Cán bộ vận hành đã mở khóa tài khoản HR của bạn. Bạn có thể tiếp tục quản lý tin tuyển dụng ngay.",
+                    "/hr/company",
+                    Map.of("kind", "HR_ACCOUNT_UNLOCKED"),
+                    null);
+        }
+
         return toResponse(saved, null, false);
+    }
+
+    private void dispatchHrLifecycleEmail(String toEmail, String subject, String body) {
+        if (toEmail == null || toEmail.isBlank()) return;
+        if (!shouldDispatchEmail()) {
+            recordSkippedHrEmail(toEmail);
+            return;
+        }
+        java.util.concurrent.CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> {
+            JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+            if (mailSender == null) return;
+            try {
+                SimpleMailMessage message = new SimpleMailMessage();
+                message.setFrom(fromEmail);
+                message.setTo(toEmail);
+                message.setSubject(subject);
+                message.setText(body);
+                if (emailMetrics != null) {
+                    emailMetrics.execute(
+                            com.example.authservice.metrics.EmailMetrics.EmailTemplate.HR_ACCOUNT_CREATED,
+                            () -> mailSender.send(message));
+                } else {
+                    mailSender.send(message);
+                }
+            } catch (Exception ex) {
+                log.warn("Không gửi được email thông báo tài khoản HR tới {}: [{}] {}",
+                        com.example.authservice.metrics.EmailMetrics.maskEmail(toEmail),
+                        ex.getClass().getSimpleName(),
+                        com.example.authservice.metrics.EmailMetrics.sanitizeMessage(ex.getMessage()));
+            }
+        }));
     }
 
     private void recordAudit(UUID actorId, String action, UUID targetId, Map<String, Object> detail) {

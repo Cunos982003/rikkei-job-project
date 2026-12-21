@@ -27,6 +27,10 @@ $requiredServices = @(
     'recruitment-service',
     'learning-service',
     'ai-career-service',
+    'audit-service',
+    'assessment-service',
+    'evidence-service',
+    'notification-service',
     'frontend'
 )
 $serviceNames = @($config.services.PSObject.Properties.Name)
@@ -46,7 +50,8 @@ if ($recruitmentEnvironment.AI_CAREER_SERVICE_URL -ne 'http://ai-career-service:
 
 $forbiddenServices = @(
     'wiremock',
-    'mock-api'
+    'mock-api',
+    'mailpit'
 )
 foreach ($serviceName in $forbiddenServices) {
     if ($serviceName -in $serviceNames) {
@@ -68,14 +73,11 @@ $publishedPorts = @(
         }
     }
 )
-$frontendPort = $publishedPorts | Where-Object { $_.Service -eq 'frontend' } | Select-Object -First 1
-if ($null -eq $frontendPort -or $frontendPort.Target -ne 8080 -or $frontendPort.HostIp -ne '127.0.0.1') {
-    throw 'Frontend must publish container port 8080 on the loopback interface.'
+if ($publishedPorts.Count -ne 1 -or $publishedPorts[0].Service -ne 'frontend') {
+    throw 'Only the frontend may publish a host port.'
 }
-foreach ($port in $publishedPorts) {
-    if ($port.HostIp -ne '127.0.0.1') {
-        throw "Published port for $($port.Service) must bind to 127.0.0.1 (found $($port.HostIp))."
-    }
+if ($publishedPorts[0].Target -ne 8080 -or $publishedPorts[0].HostIp -ne '127.0.0.1') {
+    throw 'Frontend must publish container port 8080 on the loopback interface.'
 }
 
 $requiredVolumes = @('pgdata', 'profile-uploads', 'job-uploads', 'recruitment-uploads')
@@ -124,7 +126,7 @@ if ($nginxConfig -notmatch 'location \^~ /lms/\s*\{\s*return 404;\s*\}' -or
     throw 'Production Nginx must block mock LMS ticket routes without forwarding the service key.'
 }
 
-$requiredVariables = @('LMS_BASE_URL', 'AI_PROVIDER_API_KEY', 'INTERNAL_SERVICE_TOKEN')
+$requiredVariables = @('LMS_BASE_URL', 'INTERNAL_SERVICE_TOKEN')
 foreach ($requiredVariable in $requiredVariables) {
     $temporaryEnvFile = Join-Path $root ".env.prod.validation-$([Guid]::NewGuid().ToString('N'))"
     try {

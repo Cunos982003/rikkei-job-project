@@ -49,23 +49,28 @@ public class ProfileServiceClient {
     }
 
     ProfileServiceClient(RestClient restClient, String profileServiceUrl, ObjectMapper objectMapper) {
+        this(restClient, profileServiceUrl, objectMapper, "");
+    }
+
+    ProfileServiceClient(RestClient restClient, String profileServiceUrl, ObjectMapper objectMapper, String internalServiceToken) {
         this.restClient = restClient;
         this.profileServiceUrl = profileServiceUrl;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
-        this.internalServiceToken = "";
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
 
     public List<ProfileSkillResponse> getCandidateSkills(UUID userId, String authorizationHeader) {
-        log.debug("Gọi dịch vụ hồ sơ tại {}/api/v1/profiles/me/skills cho userId: {}", profileServiceUrl, userId);
+        log.debug("Gọi dịch vụ đánh giá tại {}/api/v1/profiles/internal/{}/skills cho userId: {}",
+                profileServiceUrl, userId, userId);
         try {
-            String rawJson = restClient.get()
-                    .uri("/api/v1/profiles/me/skills")
-                    .header("X-User-Id", userId.toString())
-                    .headers(headers -> {
-                        if (authorizationHeader != null && !authorizationHeader.isBlank()) {
-                            headers.set(HttpHeaders.AUTHORIZATION, authorizationHeader);
-                        }
-                    })
+            RestClient.RequestHeadersSpec<?> spec = restClient.get()
+                    .uri("/api/v1/profiles/internal/{userId}/skills", userId);
+            if (!internalServiceToken.isBlank()) {
+                spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+            } else if (authorizationHeader != null && !authorizationHeader.isBlank()) {
+                spec = spec.header(HttpHeaders.AUTHORIZATION, authorizationHeader);
+            }
+            String rawJson = spec
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (req, resp) -> {
                         log.warn("Dịch vụ hồ sơ trả về trạng thái lỗi {} cho userId: {}", resp.getStatusCode(), userId);

@@ -32,16 +32,25 @@ public class ProfileCommandService {
     private com.example.profileservice.client.AssessmentServiceClient assessmentServiceClient;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.EvidenceServiceClient evidenceServiceClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private MinioFileUploadService minioFileUploadService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.ProfileAuditClient profileAuditClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.ProfileNotificationClient notificationClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.profileservice.client.GdprErasureClient gdprErasureClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
     @org.springframework.beans.factory.annotation.Value("${app.upload.dir:uploads}")
     private String uploadDir = "uploads";
-
-    @org.springframework.beans.factory.annotation.Value("${app.integrations.audit-service-url:${AUDIT_SERVICE_URL:http://localhost:8088}}")
-    private String auditServiceUrl = "http://localhost:8088";
-
-    @org.springframework.beans.factory.annotation.Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
-    private String internalServiceToken = "";
 
     @Transactional
     public CandidateProfile getOrCreateProfile(UUID userId) {
@@ -105,52 +114,87 @@ public class ProfileCommandService {
         return updateProfile(userId.value(), update);
     }
 
-    @Transactional
     public void eraseProfile(UUID userId) {
-        java.util.List<String> fileUrls = new java.util.ArrayList<>();
-        profileRepo.findByUserId(userId).ifPresent(p -> {
-            if (p.getAvatarUrl() != null && !p.getAvatarUrl().isBlank()) {
-                fileUrls.add(p.getAvatarUrl());
-            }
-        });
-        if (jdbcTemplate != null) {
-            try {
-                fileUrls.addAll(jdbcTemplate.queryForList("SELECT pdf_url FROM cvs WHERE user_id = ? AND pdf_url IS NOT NULL", String.class, userId));
-                fileUrls.addAll(jdbcTemplate.queryForList(
-                        "SELECT m.url FROM portfolio_media m JOIN portfolio_projects p ON p.id = m.project_id WHERE p.user_id = ? AND m.url IS NOT NULL",
-                        String.class, userId));
-                fileUrls.addAll(jdbcTemplate.queryForList("SELECT file_url FROM certificates WHERE user_id = ? AND file_url IS NOT NULL", String.class, userId));
-            } catch (Exception ignored) {}
-
-            jdbcTemplate.update("DELETE FROM cv_sections WHERE cv_id IN (SELECT id FROM cvs WHERE user_id = ?)", userId);
-            jdbcTemplate.update("DELETE FROM cvs WHERE user_id = ?", userId);
-            jdbcTemplate.update("DELETE FROM portfolio_media WHERE project_id IN (SELECT id FROM portfolio_projects WHERE user_id = ?)", userId);
-            jdbcTemplate.update("DELETE FROM portfolio_projects WHERE user_id = ?", userId);
-            jdbcTemplate.update("DELETE FROM certificates WHERE user_id = ?", userId);
-            jdbcTemplate.update("DELETE FROM educations WHERE user_id = ?", userId);
+        // 1. Revoke auth session first (outside DB transaction) so concurrent requests cannot recreate the profile
+        java.util.List<String> failedServices = new java.util.ArrayList<>();
+        if (gdprErasureClient != null && !gdprErasureClient.eraseAuthAccount(userId)) {
+            failedServices.add("auth-service");
         }
-        profileRepo.findByUserId(userId).ifPresent(profileRepo::delete);
 
-        Runnable afterCommitSideEffects = () -> {
-            deleteStoredFilesBestEffort(fileUrls);
+        // 2. Collect file URLs and erase all profile-db tables in a short DB transaction
+        java.util.List<String> fileUrls = new java.util.ArrayList<>();
+        Runnable dbErasure = () -> {
+            profileRepo.findByUserId(userId).ifPresent(p -> {
+                if (p.getAvatarUrl() != null && !p.getAvatarUrl().isBlank()) {
+                    fileUrls.add(p.getAvatarUrl());
+                }
+            });
+            if (jdbcTemplate != null) {
+                collectFileUrlsQuietly(fileUrls, "SELECT pdf_url FROM cvs WHERE user_id = ? AND pdf_url IS NOT NULL", userId);
+                collectFileUrlsQuietly(fileUrls,
+                        "SELECT m.url FROM portfolio_media m JOIN portfolio_projects p ON p.id = m.project_id WHERE p.user_id = ? AND m.url IS NOT NULL",
+                        userId);
+                collectFileUrlsQuietly(fileUrls, "SELECT file_url FROM certificates WHERE user_id = ? AND file_url IS NOT NULL", userId);
+
+                safeJdbcUpdate("DELETE FROM cv_sections WHERE cv_id IN (SELECT id FROM cvs WHERE user_id = ?)", userId);
+                safeJdbcUpdate("DELETE FROM cvs WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM portfolio_media WHERE project_id IN (SELECT id FROM portfolio_projects WHERE user_id = ?)", userId);
+                safeJdbcUpdate("DELETE FROM portfolio_projects WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM certificates WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM educations WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM internship_tasks WHERE internship_id IN (SELECT id FROM internships WHERE user_id = ?)", userId);
+                safeJdbcUpdate("DELETE FROM internships WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM manual_overrides WHERE record_id IN (SELECT id FROM external_records WHERE user_id = ?)", userId);
+                safeJdbcUpdate("DELETE FROM external_records WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM contact_requests WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM contact_access_logs WHERE user_id = ? OR hr_id = ?", userId, userId);
+                safeJdbcUpdate("DELETE FROM mentor_candidate_assignments WHERE candidate_user_id = ? OR mentor_id = ?", userId, userId);
+                safeJdbcUpdate("DELETE FROM profile_reviews WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM profile_edits WHERE user_id = ?", userId);
+                safeJdbcUpdate("DELETE FROM files WHERE user_id = ?", userId);
+            }
+            profileRepo.findByUserId(userId).ifPresent(profileRepo::delete);
+        };
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> dbErasure.run());
+        } else {
+            dbErasure.run();
+        }
+
+        // 3. Post-commit side effects outside DB transaction (no notification sent to the erased user)
+        deleteStoredFilesBestEffort(fileUrls);
+        if (gdprErasureClient != null) {
+            failedServices.addAll(gdprErasureClient.eraseAllDownstream(userId));
+        } else {
             if (assessmentServiceClient != null) {
                 assessmentServiceClient.eraseUserAssessmentData(userId);
             }
-            if (jobMatchStaleClient != null) {
-                jobMatchStaleClient.markStaleForUser(userId);
+            if (evidenceServiceClient != null) {
+                evidenceServiceClient.eraseUserEvidenceData(userId);
             }
-            emitErasureAuditBestEffort(userId);
-        };
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            afterCommitSideEffects.run();
-                        }
-                    });
-        } else {
-            afterCommitSideEffects.run();
+        }
+        if (jobMatchStaleClient != null) {
+            jobMatchStaleClient.markStaleForUser(userId);
+        }
+        emitErasureAuditBestEffort(userId);
+        if (!failedServices.isEmpty()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_GATEWAY,
+                    "Xóa dữ liệu cục bộ đã xong nhưng đồng bộ GDPR thất bại tại: " + String.join(", ", failedServices));
+        }
+    }
+
+    private void collectFileUrlsQuietly(java.util.List<String> target, String sql, UUID userId) {
+        try {
+            target.addAll(jdbcTemplate.queryForList(sql, String.class, userId));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void safeJdbcUpdate(String sql, Object... args) {
+        try {
+            jdbcTemplate.update(sql, args);
+        } catch (Exception ignored) {
         }
     }
 
@@ -189,32 +233,16 @@ public class ProfileCommandService {
     }
 
     private void emitErasureAuditBestEffort(UUID userId) {
-        if (auditServiceUrl == null || auditServiceUrl.isBlank()) {
+        if (profileAuditClient == null) {
             return;
         }
-        try {
-            var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
-            factory.setConnectTimeout(1500);
-            factory.setReadTimeout(2500);
-            org.springframework.web.client.RestClient client = org.springframework.web.client.RestClient.builder()
-                    .baseUrl(auditServiceUrl)
-                    .requestFactory(factory)
-                    .build();
-            java.util.Map<String, Object> payload = java.util.Map.of(
-                    "actorId", userId.toString(),
-                    "actorRole", "CANDIDATE",
-                    "action", "PROFILE_ERASURE",
-                    "entityType", "CANDIDATE_PROFILE",
-                    "entityId", userId.toString(),
-                    "detailJson", "{\"reason\":\"User requested right to erasure\"}"
-            );
-            var spec = client.post().uri("/events").contentType(org.springframework.http.MediaType.APPLICATION_JSON);
-            if (internalServiceToken != null && !internalServiceToken.isBlank()) {
-                spec.header("X-Internal-Service-Token", internalServiceToken.trim());
-            }
-            spec.body(payload).retrieve().toBodilessEntity();
-        } catch (Exception ignored) {
-            // Best-effort audit logging
-        }
+        profileAuditClient.emitProfileEvent(
+                "USER",
+                userId,
+                "PROFILE_ERASURE",
+                "CANDIDATE_PROFILE",
+                userId,
+                java.util.Map.of("reason", "User requested right to erasure")
+        );
     }
 }

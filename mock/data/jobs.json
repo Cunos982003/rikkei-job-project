@@ -314,9 +314,7 @@
     "iocBatchName": "Đợt thực tập IOC Mùa Thu 2026",
     "durationWeeks": 12,
     "enrolledCandidateIds": [
-      "797c5663-386b-4e96-9112-6d3e414b4449",
-      "6257a31f-e618-4ec1-ad25-67574b41a04e",
-      "c633fa6f-51e7-4257-a13b-9bc051acab55"
+      "797c5663-386b-4e96-9112-6d3e414b4449"
     ],
     "requiredSkills": ["React", "TypeScript", "JavaScript", "Tailwind CSS"],
     "jobSkills": [
@@ -330,5 +328,43 @@
     "benefits": "• Đánh giá năng lực thực chiến theo kỹ năng JD bởi Mentor phụ trách.",
     "status": "APPROVED",
     "createdAt": "2026-09-12T08:00:00Z"
+  },
+  {
+    "id": "d0000000-0000-4000-8000-000000000093",
+    "title": "Thực tập sinh Frontend Analytics Dashboard — Nội bộ IOC B1",
+    "position": "Frontend Dashboard Intern",
+    "companyId": "22222222-2222-4222-8222-222222222222",
+    "companyName": "Rikkei Digital Solutions",
+    "location": "Hà Nội",
+    "salaryMin": 5500000,
+    "salaryMax": 8500000,
+    "jobType": "INTERNSHIP",
+    "workMode": "HYBRID",
+    "experienceLevel": "INTERN",
+    "expiresAt": "2026-12-31T23:59:59Z",
+    "visibility": "PRIVATE",
+    "assignedMentorId": "3670bafc-9fef-40b2-a8b2-9cbab0804253",
+    "assignedMentorEmail": "mentor2@rikkeijobs.test",
+    "assignedMentorName": "Vũ Hoàng Nam",
+    "preferredBatch": "IOC-2026-B1",
+    "iocBatchId": "IOC-2026-B1",
+    "iocBatchName": "Đợt thực tập IOC Mùa Thu 2026",
+    "durationWeeks": 12,
+    "enrolledCandidateIds": [
+      "6257a31f-e618-4ec1-ad25-67574b41a04e",
+      "c633fa6f-51e7-4257-a13b-9bc051acab55"
+    ],
+    "requiredSkills": ["React", "TypeScript", "JavaScript", "Tailwind CSS"],
+    "jobSkills": [
+      { "skillId": "REACT", "skillCode": "REACT", "skillName": "React", "minScore": 70, "isMandatory": true, "required": true },
+      { "skillId": "TYPESCRIPT", "skillCode": "TYPESCRIPT", "skillName": "TypeScript", "minScore": 65, "isMandatory": true, "required": true },
+      { "skillId": "JAVASCRIPT", "skillCode": "JAVASCRIPT", "skillName": "JavaScript", "minScore": 70, "isMandatory": true, "required": true },
+      { "skillId": "TAILWIND_CSS", "skillCode": "TAILWIND_CSS", "skillName": "Tailwind CSS", "minScore": 60, "isMandatory": false, "required": false }
+    ],
+    "description": "JD thực tập nội bộ IOC xây dựng dashboard phân tích vận hành doanh nghiệp do Mentor Vũ Hoàng Nam hướng dẫn.",
+    "requirements": "• Nắm vững React, TypeScript và xây dựng design system.",
+    "benefits": "• Đánh giá năng lực thực chiến theo kỹ năng JD bởi Mentor phụ trách.",
+    "status": "APPROVED",
+    "createdAt": "2026-09-12T09:00:00Z"
   }
 ]
