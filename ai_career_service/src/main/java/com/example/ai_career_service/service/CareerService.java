@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -112,7 +113,7 @@ public class CareerService {
             ScoredJob scoredJob = jobs.get(index);
             RecommendationSnapshot.EligibleJob job = scoredJob.job();
             RecommendationPrompt prompt = RecommendationExplanation.createPrompt(snapshot, job);
-            boolean aiExplanation = jobs.size() <= AI_EXPLANATION_LIMIT;
+            boolean aiExplanation = index < AI_EXPLANATION_LIMIT;
             String inputHash = inputHash(snapshot, job, aiExplanation);
             var existingOpt = repository.findByUserIdAndJobId(userId, job.jobId());
             boolean cacheValid = existingOpt
@@ -128,7 +129,7 @@ public class CareerService {
 
             String fallback = RecommendationExplanation.fallback(prompt);
             long timeoutSeconds = Math.max(1L, recommendationTimeoutSeconds);
-            CompletableFuture<String> explanation = aiExplanation
+            CompletableFuture<ExplanationOutcome> explanation = aiExplanation
                     ? CompletableFuture.supplyAsync(
                                     () -> aiGatewayService != null
                                             ? aiGatewayService.execute(
@@ -148,7 +149,7 @@ public class CareerService {
                                         ? error.getCause()
                                         : error;
                                 if (cause instanceof AiDisabledException) {
-                                    return AiDisabledException.DEFAULT_MESSAGE;
+                                    return new ExplanationOutcome(AiDisabledException.DEFAULT_MESSAGE, false);
                                 }
                                 if (error != null || text == null || text.isBlank()) {
                                     if (aiMetrics != null) {
@@ -161,30 +162,34 @@ public class CareerService {
                                             "AI explanation unavailable for job {}; using data-based fallback",
                                             job.jobId(),
                                             error);
-                                    return fallback;
+                                    return new ExplanationOutcome(fallback, false);
                                 }
-                                return text;
+                                return new ExplanationOutcome(text, true);
                             })
-                    : CompletableFuture.completedFuture(fallback);
+                    : CompletableFuture.completedFuture(new ExplanationOutcome(fallback, true));
 
             pending.add(new PendingRecommendation(
                     index, job, scoredJob.match(), inputHash, existingOpt.orElse(null), explanation, now));
         }
         for (PendingRecommendation item : pending) {
+            ExplanationOutcome outcome = item.explanation().join();
+            double authoritativeScore = dataSource
+                    .fetchAuthoritativeMatchScore(userId, item.job().jobId())
+                    .orElse(item.match().score());
             JobRecommendation recommendation = item.cached() != null
                     ? item.cached()
                     : repository.findByUserIdAndJobId(userId, item.job().jobId())
                             .orElseGet(JobRecommendation::new);
-            double authoritativeScore = dataSource
-                    .fetchAuthoritativeMatchScore(userId, item.job().jobId())
-                    .orElse(item.match().score());
             recommendation.setUserId(userId);
             recommendation.setJobId(item.job().jobId());
             recommendation.setScore(authoritativeScore);
-            recommendation.setExplanation(RecommendationExplanation.limitWords(item.explanation().join()));
+            recommendation.setExplanation(RecommendationExplanation.limitWords(outcome.text()));
             recommendation.setCreatedAt(item.createdAt());
             recommendation.setInputHash(item.inputHash());
-            results[item.index()] = toResponse(repository.save(recommendation), item.match(), item.job());
+            JobRecommendation saved = outcome.cacheable()
+                    ? saveRecommendationSafely(recommendation, userId, item.job().jobId())
+                    : recommendation;
+            results[item.index()] = toResponse(saved, item.match(), item.job());
         }
         return java.util.Arrays.stream(results)
                 .sorted(java.util.Comparator.comparingDouble(JobRecommendationResponse::score).reversed())
@@ -246,13 +251,32 @@ public class CareerService {
     private record ScoredJob(RecommendationSnapshot.EligibleJob job, JobMatchScorer.MatchResult match) {
     }
 
+    private JobRecommendation saveRecommendationSafely(JobRecommendation candidate, UUID userId, UUID jobId) {
+        try {
+            return repository.save(candidate);
+        } catch (DataIntegrityViolationException race) {
+            return repository.findByUserIdAndJobId(userId, jobId)
+                    .map(existing -> {
+                        existing.setScore(candidate.getScore());
+                        existing.setExplanation(candidate.getExplanation());
+                        existing.setCreatedAt(candidate.getCreatedAt());
+                        existing.setInputHash(candidate.getInputHash());
+                        return repository.save(existing);
+                    })
+                    .orElse(candidate);
+        }
+    }
+
+    private record ExplanationOutcome(String text, boolean cacheable) {
+    }
+
     private record PendingRecommendation(
             int index,
             RecommendationSnapshot.EligibleJob job,
             JobMatchScorer.MatchResult match,
             String inputHash,
             JobRecommendation cached,
-            CompletableFuture<String> explanation,
+            CompletableFuture<ExplanationOutcome> explanation,
             Instant createdAt) {
     }
 

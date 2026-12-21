@@ -61,7 +61,7 @@ public final class AiPiiMasker {
     private static final Pattern GENDER_PATTERN = Pattern.compile(
             "(?iu)(giới\\s*tính|gioi\\s*tinh|\\bgender\\b)(\\s*[:=]?\\s*)(nam|nữ|nu|male|female|khác|khac)\\b");
     private static final Pattern STREET_ADDRESS_PATTERN = Pattern.compile(
-            "(?iu)(số\\s*nhà|so\\s*nha|đường|duong|ngõ|ngo|hẻm|hem|phường|phuong|xã|xa|quận|quan|huyện|huyen)\\s+[^,\\n;]+");
+            "(?u)(?<![\\p{L}\\d])(?:(?i:số\\s*nhà|so\\s*nha|ngõ|ngo|hẻm|hem|phường|phuong|quận|huyện|huyen)|(?i:xã|xa)(?!\\s+(?i:hội|hoi))|(?i:đường|duong)(?=\\s+(?:\\d|\\p{Lu}))|(?i:quan)(?=\\s+(?:\\d|\\p{Lu})))\\s+[^,\\n;]+");
 
     // Group 2 - Financial info (masked ONLY when accompanied by context keywords)
     private static final Pattern CARD_WITH_CONTEXT_PATTERN = Pattern.compile(
@@ -122,11 +122,40 @@ public final class AiPiiMasker {
             Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
             while (fields.hasNext()) {
                 Map.Entry<String, JsonNode> entry = fields.next();
-                copy.set(entry.getKey(), maskJson(entry.getValue(), objectMapper));
+                String key = entry.getKey();
+                JsonNode val = entry.getValue();
+                if (val != null && val.isValueNode() && !val.isNull()) {
+                    String sensitiveTag = sensitiveJsonKeyTag(key);
+                    if (sensitiveTag != null && !val.asText().isBlank()) {
+                        copy.put(key, sensitiveTag);
+                        continue;
+                    }
+                }
+                copy.set(key, maskJson(val, objectMapper));
             }
             return copy;
         }
         return node.deepCopy();
+    }
+
+    private static String sensitiveJsonKeyTag(String key) {
+        if (key == null) {
+            return null;
+        }
+        String normalized = key.replaceAll("[_-]", "").toLowerCase(java.util.Locale.ROOT);
+        return switch (normalized) {
+            case "dob", "dateofbirth", "birthday", "ngaysinh" -> "[DOB]";
+            case "gender", "sex", "gioitinh" -> "[GENDER]";
+            case "studentid", "lmsuserid", "mssv", "mahocvien", "masinhvien" -> "[STUDENT_ID]";
+            case "bankaccount", "accountnumber", "accountno", "stk", "sotaikhoan" -> "[BANK_ACCOUNT]";
+            case "email" -> "[EMAIL]";
+            case "phone", "phonenumber", "sdt", "sodienthoai" -> "[PHONE]";
+            case "cccd", "cmnd", "nationalid" -> "[ID]";
+            case "passport", "hochieu" -> "[PASSPORT]";
+            case "taxid", "mst", "masothue" -> "[TAX_ID]";
+            case "password", "passwd", "pwd" -> "[PASSWORD]";
+            default -> null;
+        };
     }
 
     /**

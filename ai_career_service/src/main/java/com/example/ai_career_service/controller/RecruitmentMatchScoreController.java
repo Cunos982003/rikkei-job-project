@@ -28,7 +28,7 @@ public class RecruitmentMatchScoreController {
             CareerService careerService,
             @Value("${internal.service.token:}") String internalServiceToken) {
         this.careerService = careerService;
-        this.internalServiceToken = internalServiceToken;
+        this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
     }
 
     @Operation(summary = "Lấy điểm khớp điểm số")
@@ -56,12 +56,11 @@ public class RecruitmentMatchScoreController {
     }
 
     private void validateInternalToken(String requestToken) {
-        if (internalServiceToken == null
-                || internalServiceToken.isBlank()
+        if (internalServiceToken.isBlank()
                 || requestToken == null
                 || !MessageDigest.isEqual(
                         internalServiceToken.getBytes(StandardCharsets.UTF_8),
-                        requestToken.getBytes(StandardCharsets.UTF_8))) {
+                        requestToken.trim().getBytes(StandardCharsets.UTF_8))) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid internal service token");
         }
     }

@@ -271,12 +271,21 @@ private List<RecommendationSnapshot.VerifiedSkill> fetchVerifiedSkills(UUID user
         if (raw.isBlank()) {
             return false;
         }
-        LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        LocalDate today = LocalDate.now(zone);
         try {
-            if (raw.length() >= 10) {
-                return LocalDate.parse(raw.substring(0, 10)).isBefore(today);
+            if (raw.length() == 10) {
+                return LocalDate.parse(raw).isBefore(today);
             }
-            return Instant.parse(raw).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate().isBefore(today);
+            try {
+                return java.time.OffsetDateTime.parse(raw).atZoneSameInstant(zone).toLocalDate().isBefore(today);
+            } catch (Exception ignored) {
+                try {
+                    return Instant.parse(raw).atZone(zone).toLocalDate().isBefore(today);
+                } catch (Exception ignoredAgain) {
+                    return raw.length() > 10 && LocalDate.parse(raw.substring(0, 10)).isBefore(today);
+                }
+            }
         } catch (Exception ignored) {
             return false;
         }

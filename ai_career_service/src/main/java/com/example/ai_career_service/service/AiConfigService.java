@@ -13,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class AiConfigService {
@@ -76,7 +78,6 @@ public class AiConfigService {
                 defaultDailyLimit, 300, 5, 30, 5, 90);
     }
 
-    @Transactional(readOnly = true)
     public AiConfig getCurrentConfig() {
         CachedAiConfig cached = this.cachedConfig;
         long now = System.nanoTime();
@@ -156,8 +157,20 @@ public class AiConfigService {
         config.setUpdatedAt(Instant.now());
 
         AiConfig saved = repository.save(config);
-        this.cachedConfig = new CachedAiConfig(saved, System.nanoTime() + CACHE_TTL_NANOS);
-        notifyAdminsOnCriticalConfigChange(prevEnabled, prevDailyLimit, saved, updatedBy);
+        Runnable afterCommitTask = () -> {
+            this.cachedConfig = new CachedAiConfig(saved, System.nanoTime() + CACHE_TTL_NANOS);
+            notifyAdminsOnCriticalConfigChange(prevEnabled, prevDailyLimit, saved, updatedBy);
+        };
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    afterCommitTask.run();
+                }
+            });
+        } else {
+            afterCommitTask.run();
+        }
         return saved;
     }
 

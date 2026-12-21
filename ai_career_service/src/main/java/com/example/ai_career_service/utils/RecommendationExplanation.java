@@ -46,10 +46,13 @@ public final class RecommendationExplanation {
     public static String limitWords(String explanation) {
         String normalized = explanation == null ? "" : explanation.trim().replaceAll("\\s+", " ");
         String[] words = normalized.isEmpty() ? new String[0] : normalized.split(" ");
-        if (words.length <= 60) {
-            return normalized;
+        String limited = words.length <= 60
+                ? normalized
+                : String.join(" ", java.util.Arrays.copyOf(words, 60));
+        if (limited.length() <= 1000) {
+            return limited;
         }
-        return String.join(" ", java.util.Arrays.copyOf(words, 60));
+        return limited.substring(0, 997) + "...";
     }
 
     private static String names(List<SkillComparison> skills) {
