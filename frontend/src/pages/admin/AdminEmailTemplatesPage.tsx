@@ -51,6 +51,34 @@ const TEMPLATE_ICONS: Record<string, React.ReactNode> = {
   PASSWORD_RESET: <Mail className="h-4 w-4" />,
 };
 
+const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
+  candidateName: "Nguyễn Văn A",
+  userName: "Nguyễn Văn A",
+  jobTitle: "Java Backend Developer",
+  companyName: "Rikkeisoft",
+  interviewTime: "09:30 ngày 25/12/2026",
+  interviewLocation: "https://meet.rikkeijobs.vn/room/demo",
+  salary: "18.000.000 VNĐ",
+  startDate: "02/01/2027",
+  responseDeadline: "28/12/2026",
+  resetLink: "https://rikkeijobs.vn/reset-password?token=demo-token",
+  expiryHours: "24",
+  appName: "Rikkei Jobs",
+};
+
+function buildDefaultPreviewVariables(variables: string[]): Record<string, string> {
+  return variables.reduce<Record<string, string>>((acc, variable) => {
+    if (SAMPLE_PREVIEW_VALUES[variable]) {
+      acc[variable] = SAMPLE_PREVIEW_VALUES[variable];
+    } else if (/link|url/i.test(variable)) {
+      acc[variable] = `https://rikkeijobs.vn/preview/${encodeURIComponent(variable)}`;
+    } else {
+      acc[variable] = `Mẫu ${variable}`;
+    }
+    return acc;
+  }, {});
+}
+
 function formatDate(iso?: string | null): string {
   if (!iso) return "—";
   try {
@@ -100,7 +128,6 @@ export const AdminEmailTemplatesPage: React.FC = () => {
   const [editForm, setEditForm] = useState<UpdateEmailTemplateRequest>({ subject: "", body: "" });
   const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
   const [previewData, setPreviewData] = useState<PreviewEmailTemplateResponse | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
   const [previewVariables, setPreviewVariables] = useState<Record<string, string>>({});
 
   // Fetch all templates
@@ -119,6 +146,7 @@ export const AdminEmailTemplatesPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["admin-email-templates"] });
       setSelectedTemplate(updated);
       setEditForm({ subject: updated.subject, body: updated.body });
+      setPreviewData(null);
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message || "Không thể cập nhật template");
@@ -133,6 +161,7 @@ export const AdminEmailTemplatesPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["admin-email-templates"] });
       setSelectedTemplate(reset);
       setEditForm({ subject: reset.subject, body: reset.body });
+      setPreviewData(null);
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message || "Không thể khôi phục template");
@@ -155,9 +184,8 @@ export const AdminEmailTemplatesPage: React.FC = () => {
   const handleSelectTemplate = (template: EmailTemplate) => {
     setSelectedTemplate(template);
     setEditForm({ subject: template.subject, body: template.body });
-    setPreviewVariables(
-      template.variables.reduce((acc, v) => ({ ...acc, [v]: `{{${v}}}` }), {})
-    );
+    setPreviewVariables(buildDefaultPreviewVariables(template.variables));
+    setPreviewData(null);
     setActiveTab("editor");
   };
 
@@ -179,12 +207,10 @@ export const AdminEmailTemplatesPage: React.FC = () => {
 
   const handlePreview = () => {
     if (!selectedTemplate) return;
-    setPreviewLoading(true);
     previewMutation.mutate({
       code: selectedTemplate.code,
       request: { variables: previewVariables },
     });
-    setPreviewLoading(false);
   };
 
   const handleVariableChange = (variable: string, value: string) => {
@@ -414,11 +440,11 @@ export const AdminEmailTemplatesPage: React.FC = () => {
                     <div className="space-y-4">
                       <div>
                         <label className="block text-sm font-medium mb-1">Subject (rendered)</label>
-                        <div className="p-3 bg-slate-50 rounded-lg border font-medium">{previewData.subject}</div>
+                        <div className="p-3 bg-surface text-foreground rounded-lg border border-border font-medium">{previewData.subject}</div>
                       </div>
                       <div>
                         <label className="block text-sm font-medium mb-1">Body (rendered)</label>
-                        <div className="p-2 bg-slate-50 rounded-lg border min-h-[240px]">
+                        <div className="p-2 bg-surface rounded-lg border border-border min-h-[240px]">
                           <SafeEmailPreviewFrame html={previewData.body} className="min-h-[240px]" />
                         </div>
                       </div>
@@ -448,22 +474,18 @@ export const AdminEmailTemplatesPage: React.FC = () => {
                     </div>
                     <Button
                       variant="outline"
-                      leftIcon={<Eye className="h-4 w-4 mr-2" />}
+                      leftIcon={
+                        previewMutation.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )
+                      }
                       onClick={handlePreview}
-                      disabled={previewLoading}
+                      disabled={previewMutation.isPending}
                       className="mt-4"
                     >
-                      {previewLoading ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                          Đang render...
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="h-4 w-4 mr-2" />
-                          Xem trước
-                        </>
-                      )}
+                      {previewMutation.isPending ? "Đang render..." : "Xem trước"}
                     </Button>
                   </div>
                 </TabsContent>
@@ -497,11 +519,11 @@ export const AdminEmailTemplatesPage: React.FC = () => {
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">Subject</label>
-                  <div className="p-3 bg-slate-50 rounded-lg border font-medium">{previewData.subject}</div>
+                  <div className="p-3 bg-surface text-foreground rounded-lg border border-border font-medium">{previewData.subject}</div>
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">Body</label>
-                  <div className="p-2 bg-slate-50 rounded-lg border min-h-[320px]">
+                  <div className="p-2 bg-surface rounded-lg border border-border min-h-[320px]">
                     <SafeEmailPreviewFrame html={previewData.body} className="min-h-[340px]" />
                   </div>
                 </div>
