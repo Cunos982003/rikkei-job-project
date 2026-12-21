@@ -52,6 +52,12 @@ public class OfferService {
     private AuthHrClient authHrClient;
     private OfferMetricsService offerMetricsService;
     private RecruitmentEmailNotifier emailNotifier;
+    private CandidateInternshipEligibilityService eligibilityService;
+
+    @Autowired(required = false)
+    public void setEligibilityService(CandidateInternshipEligibilityService eligibilityService) {
+        this.eligibilityService = eligibilityService;
+    }
 
     @Autowired(required = false)
     public void setNotificationClient(NotificationClient notificationClient) {
@@ -252,6 +258,28 @@ public class OfferService {
                     HttpStatus.CONFLICT,
                     "Đơn ứng tuyển không ở trạng thái OFFER",
                     "INVALID_APPLICATION_STATUS");
+        }
+        if (eligibilityService != null && recruitment.getJob_id() != null) {
+            try {
+                JobServiceClient.JobDetails job = jobServiceClient.getJobInternal(recruitment.getJob_id());
+                if (job != null && "INTERNSHIP".equalsIgnoreCase(job.type())) {
+                    eligibilityService.getActiveInternship(candidate.id()).ifPresent(active -> {
+                        if (!recruitment.getId().equals(active.applicationId())) {
+                            String label = StringUtils.hasText(active.jobTitle())
+                                    ? active.jobTitle()
+                                    : (StringUtils.hasText(active.batchId()) ? "đợt " + active.batchId() : "hiện tại");
+                            throw new ApiException(
+                                    HttpStatus.CONFLICT,
+                                    "Bạn đang có vị trí thực tập đang hoạt động (" + label + "), không thể nhận thêm offer thực tập khác",
+                                    "ACTIVE_INTERNSHIP_EXISTS");
+                        }
+                    });
+                }
+            } catch (ApiException ex) {
+                if ("ACTIVE_INTERNSHIP_EXISTS".equals(ex.getCode())) {
+                    throw ex;
+                }
+            }
         }
 
         OfferStatus previousOfferStatus = offer.getStatus();

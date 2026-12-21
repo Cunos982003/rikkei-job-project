@@ -311,19 +311,16 @@ public class RecruitmentService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view this recruitment");
         }
 
-        double resolvedMatchScore = 0.0;
+        Double matchScoreValue = null;
         try {
             var matchScore = aiCareerServiceClient.getMatchScore(recruitment.getUser_id(), recruitment.getJob_id());
-            if (matchScore != null) {
-                resolvedMatchScore = matchScore.score();
+            if (matchScore != null && Double.isFinite(matchScore.score())) {
+                matchScoreValue = matchScore.score();
             }
-        } catch (ApiException ex) {
-            if (ex.getStatus() == HttpStatus.NOT_FOUND) {
-                log.warn("Match score not found for recruitment {} (userId={}, jobId={}); defaulting score to 0.0",
-                        recruitmentId, recruitment.getUser_id(), recruitment.getJob_id());
-            } else {
-                throw ex;
-            }
+        } catch (Exception ex) {
+            // Degrade gracefully when JD is closed/private/expired or AI service is temporarily unavailable (X2-01)
+            log.warn("Could not fetch match score for recruitment {} (user={}, job={}): {}",
+                    recruitmentId, recruitment.getUser_id(), recruitment.getJob_id(), ex.getMessage());
         }
         List<InterviewRound> roundEntities = interviewRoundRepository
                 .findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
@@ -347,7 +344,7 @@ public class RecruitmentService {
                 recruitment.getCandidate_email(),
                 recruitment.getCover_letter(),
                 recruitment.getCv_snapshot_url(),
-                resolvedMatchScore,
+                matchScoreValue,
                 rounds,
                 history,
                 offer,
@@ -794,7 +791,7 @@ public class RecruitmentService {
 
     private UUID resolveCompanyId(Recruitment recruitment, String userId, String userRole) {
         try {
-            var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
+            var job = jobServiceClient.getJobInternal(recruitment.getJob_id());
             if (job != null && job.companyId() != null) {
                 return job.companyId();
             }

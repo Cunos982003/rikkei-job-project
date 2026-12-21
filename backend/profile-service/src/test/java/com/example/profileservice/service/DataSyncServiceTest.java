@@ -92,6 +92,7 @@ class DataSyncServiceTest {
 
         when(externalRecordRepo.findBySourceAndSourceKey(eq("LMS"), anyString())).thenReturn(Optional.empty());
         when(externalRecordRepo.save(any(ExternalRecord.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(assessmentServiceClient.recomputeSkillsWithStatus(eq(userId), anyList())).thenReturn(true);
 
         SyncRun result = dataSyncService.syncUser(userId, "MANUAL");
 
@@ -103,7 +104,7 @@ class DataSyncServiceTest {
         assertTrue(result.getCounts().contains("\"total\":1"));
 
         // Verify AssessmentServiceClient was called
-        verify(assessmentServiceClient, times(1)).recomputeSkills(eq(userId), anyList());
+        verify(assessmentServiceClient, times(1)).recomputeSkillsWithStatus(eq(userId), anyList());
     }
 
     @Test
@@ -170,6 +171,7 @@ class DataSyncServiceTest {
                 .build();
         when(manualOverrideRepo.findByRecordId(recordId)).thenReturn(List.of(override));
         when(externalRecordRepo.save(any(ExternalRecord.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(assessmentServiceClient.recomputeSkillsWithStatus(eq(userId), anyList())).thenReturn(true);
 
         SyncRun result = dataSyncService.syncUser(userId, "MANUAL");
 

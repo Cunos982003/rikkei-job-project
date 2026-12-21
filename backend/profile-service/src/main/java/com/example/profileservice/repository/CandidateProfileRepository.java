@@ -19,6 +19,7 @@ public interface CandidateProfileRepository extends JpaRepository<CandidateProfi
     Optional<CandidateProfile> findByUserId(UUID userId);
     List<CandidateProfile> findByVisibility(Visibility visibility);
     List<CandidateProfile> findByVisibilityOrderByCreatedAtDesc(Visibility visibility);
+    List<CandidateProfile> findByVisibilityInOrderByCreatedAtDesc(java.util.Collection<Visibility> visibilities);
     Page<CandidateProfile> findByVisibility(Visibility visibility, Pageable pageable);
 
     @Query("SELECT p.userId FROM CandidateProfile p WHERE p.visibility = :visibility")

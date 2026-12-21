@@ -149,13 +149,16 @@ public class StaffSyncController {
         } else if (userId != null) {
             records = externalRecordRepo.findByUserId(userId);
         } else {
-            records = externalRecordRepo.findAll();
+            records = externalRecordRepo.findAll(org.springframework.data.domain.PageRequest.of(0, 500)).getContent();
         }
 
-        List<UUID> recordIds = records.stream().map(ExternalRecord::getId).filter(Objects::nonNull).toList();
-        Map<UUID, List<ManualOverride>> overridesByRecord = recordIds.isEmpty() ? Map.of() :
-                manualOverrideRepo.findByRecordIdIn(recordIds).stream()
-                        .collect(Collectors.groupingBy(ManualOverride::getRecordId));
+        List<UUID> recordIds = records.stream().map(ExternalRecord::getId).filter(Objects::nonNull).distinct().toList();
+        Map<UUID, List<ManualOverride>> overridesByRecord = new java.util.HashMap<>();
+        for (int i = 0; i < recordIds.size(); i += 500) {
+            List<UUID> chunk = recordIds.subList(i, Math.min(i + 500, recordIds.size()));
+            manualOverrideRepo.findByRecordIdIn(chunk).forEach(o ->
+                    overridesByRecord.computeIfAbsent(o.getRecordId(), k -> new java.util.ArrayList<>()).add(o));
+        }
 
         List<ExternalRecordDetailDto> dtoList = records.stream().map(r -> {
             List<ManualOverride> overrides = overridesByRecord.getOrDefault(r.getId(), List.of());

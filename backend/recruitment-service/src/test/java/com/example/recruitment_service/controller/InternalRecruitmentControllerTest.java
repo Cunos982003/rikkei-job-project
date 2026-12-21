@@ -41,10 +41,17 @@ class InternalRecruitmentControllerTest {
         assertEquals(HttpStatus.FORBIDDEN, wrongEx.getStatusCode());
         verifyNoInteractions(repo);
 
-        when(repo.existsActiveByCompanyAndUser(companyId, userId, RecruitmentStatus.WITHDRAWN)).thenReturn(true);
+        when(repo.findActiveApplicantUserIdsByCompany(
+                companyId,
+                java.util.List.of(userId),
+                java.util.List.of(RecruitmentStatus.WITHDRAWN, RecruitmentStatus.REJECTED)))
+                .thenReturn(java.util.List.of(userId));
         var ok = controller.hasActiveApplication(companyId, userId, "internal-secret");
         assertEquals(HttpStatus.OK, ok.getStatusCode());
         assertEquals(Boolean.TRUE, ok.getBody());
-        verify(repo).existsActiveByCompanyAndUser(companyId, userId, RecruitmentStatus.WITHDRAWN);
+        verify(repo).findActiveApplicantUserIdsByCompany(
+                companyId,
+                java.util.List.of(userId),
+                java.util.List.of(RecruitmentStatus.WITHDRAWN, RecruitmentStatus.REJECTED));
     }
 }

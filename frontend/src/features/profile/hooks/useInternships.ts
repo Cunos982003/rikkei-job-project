@@ -17,9 +17,10 @@ export function useInternships(
         queryKey: candidateKeys.profile.internships(targetUserId),
 
         queryFn: async (): Promise<Internship[]> => {
-            const response = targetUserId
-                ? await profileApi.getUserInternships(targetUserId, silentError)
-                : await profileApi.getMyInternships();
+            if (!targetUserId) {
+                return [];
+            }
+            const response = await profileApi.getUserInternships(targetUserId, silentError);
 
             if (!response.success) {
                 throw new Error(
@@ -30,7 +31,7 @@ export function useInternships(
             return response.data ?? [];
         },
 
-        enabled,
+        enabled: enabled && Boolean(targetUserId),
         staleTime: 60_000,
         retry: 1,
     });

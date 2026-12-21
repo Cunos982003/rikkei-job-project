@@ -39,7 +39,6 @@ public class InternalCvDraftController {
 
     @Operation(summary = "Lấy CV bản nháp bản chụp CV (nội bộ)")
     @GetMapping("/{cvId}/snapshot")
-    @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<Map<String, Object>>> getCvDraftSnapshot(
             @PathVariable UUID cvId,
             @RequestParam UUID userId,
@@ -146,14 +145,16 @@ public class InternalCvDraftController {
             profile.setSummary(request.getContent());
             candidateProfileRepository.save(profile);
 
-            cvSectionRepository.findByCvIdAndSectionType(cvId, SectionType.SUMMARY)
-                    .orElseGet(() -> cvSectionRepository.save(CVSection.builder()
+            CVSection summarySection = cvSectionRepository.findByCvIdAndSectionType(cvId, SectionType.SUMMARY)
+                    .orElseGet(() -> CVSection.builder()
                             .cv(cv)
                             .sectionType(SectionType.SUMMARY)
                             .itemIds(List.of())
                             .included(true)
                             .sortOrder(0)
-                            .build()));
+                            .build());
+            summarySection.setIncluded(true);
+            cvSectionRepository.save(summarySection);
         } else if ("PROJECT".equals(section)) {
             if (request.getProjectId() == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "projectId là bắt buộc khi áp dụng bản nháp dự án");
@@ -180,6 +181,7 @@ public class InternalCvDraftController {
                 itemIds.add(projectIdStr);
                 projectSection.setItemIds(itemIds);
             }
+            projectSection.setIncluded(true);
             cvSectionRepository.save(projectSection);
         } else {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Section không hợp lệ: " + request.getSection());
@@ -201,6 +203,7 @@ public class InternalCvDraftController {
                 SELECT i.id, i.batch_name, i.topic_name, i.group_name, i.start_date, i.end_date, i.final_score
                 FROM internships i
                 WHERE i.user_id = ?
+                  AND COALESCE(i.status, 'ACTIVE') <> 'REMOVED'
                 ORDER BY i.start_date DESC NULLS LAST
                 """;
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, userId);

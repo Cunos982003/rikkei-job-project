@@ -342,18 +342,27 @@ public class CompanyService {
         company.setStatus(CompanyStatus.LOCKED);
         Company saved = companyRepository.save(company);
 
-        // Lock all ACTIVE HR accounts
+        // Lock all ACTIVE HR accounts (with compensation on partial failure to avoid split-brain - JOB-05)
+        List<UUID> newlyLockedHrIds = new ArrayList<>();
         try {
             List<AuthHrAccount> hrAccounts = authClient.listHrAccounts(companyId);
             if (hrAccounts != null) {
                 for (AuthHrAccount hr : hrAccounts) {
                     if ("ACTIVE".equalsIgnoreCase(hr.status())) {
                         authClient.lockHrAccount(hr.id(), "[COMPANY_LOCK] " + reason.trim());
+                        newlyLockedHrIds.add(hr.id());
                     }
                 }
             }
         } catch (Exception e) {
             log.error("Failed to lock HR accounts for company {}: {}", companyId, e.getMessage(), e);
+            for (UUID hrId : newlyLockedHrIds) {
+                try {
+                    authClient.unlockHrAccount(hrId);
+                } catch (Exception compEx) {
+                    log.warn("Compensation unlock failed for HR {}: {}", hrId, compEx.getMessage());
+                }
+            }
             throw new BadGatewayException("Dịch vụ xác thực tạm thời không khả dụng");
         }
 
@@ -389,7 +398,8 @@ public class CompanyService {
         company.setStatus(CompanyStatus.ACTIVE);
         Company saved = companyRepository.save(company);
 
-        // Unlock only HR accounts locked with [COMPANY_LOCK] prefix
+        // Unlock only HR accounts locked with [COMPANY_LOCK] prefix (with compensation on partial failure)
+        List<AuthHrAccount> newlyUnlockedHrs = new ArrayList<>();
         try {
             List<AuthHrAccount> hrAccounts = authClient.listHrAccounts(companyId);
             if (hrAccounts != null) {
@@ -398,11 +408,19 @@ public class CompanyService {
                             && hr.lockedReason() != null
                             && hr.lockedReason().startsWith("[COMPANY_LOCK]")) {
                         authClient.unlockHrAccount(hr.id());
+                        newlyUnlockedHrs.add(hr);
                     }
                 }
             }
         } catch (Exception e) {
             log.error("Failed to unlock HR accounts for company {}: {}", companyId, e.getMessage(), e);
+            for (AuthHrAccount hr : newlyUnlockedHrs) {
+                try {
+                    authClient.lockHrAccount(hr.id(), hr.lockedReason());
+                } catch (Exception compEx) {
+                    log.warn("Compensation re-lock failed for HR {}: {}", hr.id(), compEx.getMessage());
+                }
+            }
             throw new BadGatewayException("Dịch vụ xác thực tạm thời không khả dụng");
         }
 
@@ -643,6 +661,7 @@ public class CompanyService {
                     + "."
                     + extension;
 
+            String previousLogoUrl = company.getLogoUrl();
             Files.write(targetDir.resolve(filename), content);
 
             String logoUrl = "/uploads/logos/" + filename;
@@ -650,6 +669,15 @@ public class CompanyService {
             company.setLogoUrl(logoUrl);
 
             companyRepository.save(company);
+
+            if (previousLogoUrl != null && previousLogoUrl.startsWith("/uploads/logos/")) {
+                String oldName = previousLogoUrl.substring("/uploads/logos/".length());
+                if (!oldName.isBlank() && !oldName.contains("..") && !oldName.equals(filename)) {
+                    try {
+                        Files.deleteIfExists(targetDir.resolve(oldName).normalize());
+                    } catch (IOException ignored) {}
+                }
+            }
 
             return new LogoUploadResponse(
                     logoUrl,

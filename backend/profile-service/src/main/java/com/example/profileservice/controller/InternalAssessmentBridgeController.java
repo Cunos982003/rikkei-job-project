@@ -243,7 +243,8 @@ public class InternalAssessmentBridgeController {
                 SELECT COUNT(*)
                 FROM internship_tasks t
                 JOIN internships i ON i.id = t.internship_id
-                WHERE i.user_id = ? AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
+                WHERE i.user_id = ?
+                  AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE' AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
                 """,
                 Integer.class,
                 userId
@@ -283,6 +284,7 @@ public class InternalAssessmentBridgeController {
                 LEFT JOIN candidate_profiles cp ON cp.user_id = i.user_id
                 LEFT JOIN internship_tasks t ON t.internship_id = i.id
                 WHERE LOWER(TRIM(i.mentor_email)) = LOWER(TRIM(?))
+                  AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
                 GROUP BY i.id, i.user_id, cp.full_name, cp.email,
                          i.batch_id, i.batch_name, i.group_name, i.topic_name,
                          i.start_date, i.end_date, i.final_score
@@ -331,6 +333,7 @@ public class InternalAssessmentBridgeController {
                 FROM internship_tasks t
                 JOIN internships i ON i.id = t.internship_id
                 WHERE i.user_id = ?
+                  AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
                 """);
         List<Object> params = new ArrayList<>();
         params.add(userId);

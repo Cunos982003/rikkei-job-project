@@ -46,7 +46,7 @@ public class SecurityConfig {
                                                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
 
                                 .authorizeHttpRequests(auth -> auth
-                                                .requestMatchers("/actuator/**").permitAll()
+                                                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                                                 .requestMatchers("/api/v1/auth/**", "/v3/api-docs/**", "/swagger-ui/**",
                                                                 "/swagger-ui.html", "/uploads/**", "/h2-console/**", "/error")
                                                 .permitAll()
@@ -62,13 +62,17 @@ public class SecurityConfig {
                                                                 "/api/v1/jobs/internal/ioc-enrollments/release",
                                                                 "/jobs/internal/ioc-enrollments/release",
                                                                 "/api/v1/jobs/internal/companies/*/lock",
-                                                                "/jobs/internal/companies/*/lock")
+                                                                "/jobs/internal/companies/*/lock",
+                                                                "/api/v1/jobs/internal/companies/names",
+                                                                "/jobs/internal/companies/names")
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.DELETE,
                                                                 "/api/v1/jobs/internal/*/erasure",
                                                                 "/jobs/internal/*/erasure")
                                                 .permitAll()
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                                                "/api/v1/jobs/internal/*",
+                                                                "/jobs/internal/*",
                                                                 "/api/v1/jobs/internal/*/match/*",
                                                                 "/jobs/internal/*/match/*",
                                                                 "/api/v1/jobs/internal/admin-stats",

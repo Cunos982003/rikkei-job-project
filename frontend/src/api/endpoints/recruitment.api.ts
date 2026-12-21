@@ -82,7 +82,7 @@ export interface RecruitmentReviewDetails {
   candidateEmail: string;
   coverLetter: string | null;
   cvSnapshotUrl: string | null;
-  score: number;
+  score: number | null;
   rounds: InterviewRoundSummary[];
   history: RecruitmentHistoryItem[];
   offer?: OfferItem | null;

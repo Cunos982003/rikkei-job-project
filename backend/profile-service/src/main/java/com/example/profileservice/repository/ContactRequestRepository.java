@@ -12,7 +12,7 @@ import java.util.UUID;
 @Repository
 public interface ContactRequestRepository extends JpaRepository<ContactRequest, UUID> {
 
-    Optional<ContactRequest> findByCompanyIdAndUserIdAndJobId(UUID companyId, UUID userId, UUID jobId);
+    Optional<ContactRequest> findTopByCompanyIdAndUserIdAndJobIdOrderByCreatedAtDesc(UUID companyId, UUID userId, UUID jobId);
 
     List<ContactRequest> findByCompanyId(UUID companyId);
 

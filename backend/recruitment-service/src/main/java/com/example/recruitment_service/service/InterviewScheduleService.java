@@ -852,7 +852,7 @@ public class InterviewScheduleService {
         if (recruitment.getCompany_id() != null) {
             return recruitment.getCompany_id();
         }
-        var job = jobServiceClient.getJob(recruitment.getJob_id(), actor.id().toString(), actor.role());
+        var job = jobServiceClient.getJobInternal(recruitment.getJob_id());
         return job != null ? job.companyId() : null;
     }
 
@@ -866,7 +866,7 @@ public class InterviewScheduleService {
             }
             return;
         }
-        var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
+        var job = jobServiceClient.getJobInternal(recruitment.getJob_id());
         if (!actor.companyId().equals(job.companyId())) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Interview round not found");
         }
@@ -1034,13 +1034,11 @@ public class InterviewScheduleService {
             emails.add(round.getInterviewerEmail().trim());
         }
         try {
-            if (StringUtils.hasText(authorization)) {
-                var job = jobServiceClient.getJob(recruitment.getJob_id(), userId, userRole);
-                if (job.hrEmails() != null) {
-                    for (String email : job.hrEmails()) {
-                        if (StringUtils.hasText(email)) {
-                            emails.add(email.trim());
-                        }
+            var job = jobServiceClient.getJobInternal(recruitment.getJob_id());
+            if (job != null && job.hrEmails() != null) {
+                for (String email : job.hrEmails()) {
+                    if (StringUtils.hasText(email)) {
+                        emails.add(email.trim());
                     }
                 }
             }

@@ -44,6 +44,7 @@ public class DataSyncService {
     private org.springframework.beans.factory.ObjectProvider<DataSyncService> selfProvider;
     private ProfileNotificationClient notificationClient;
     private AuthClient authClient;
+    private final java.util.Set<UUID> inFlightUserSyncs = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @org.springframework.beans.factory.annotation.Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}")
     private String internalServiceToken = "";
@@ -71,7 +72,6 @@ public class DataSyncService {
     /**
      * Đồng bộ dữ liệu cho một ứng viên cụ thể
      */
-    @Transactional
     public SyncRun syncUser(UUID userId, String trigger) {
         log.info("Starting sync for candidate userId={} with trigger={}", userId, trigger);
         SyncRun run = SyncRun.builder()
@@ -106,22 +106,31 @@ public class DataSyncService {
                     "total", total
             );
 
-            run.setStatus("SUCCESS");
+            // Tự động tính toán lại điểm kỹ năng (HS-01) và ghi nhận PARTIAL nếu recompute lỗi (X4-05)
+            boolean recomputeOk = true;
+            if (!dtosToRecompute.isEmpty()) {
+                try {
+                    recomputeOk = assessmentServiceClient.recomputeSkillsWithStatus(userId, dtosToRecompute);
+                    if (recomputeOk) {
+                        log.info("Successfully recomputed skills for candidate {}", userId);
+                    } else {
+                        log.warn("Skill recompute returned failure for candidate {}; marking SyncRun PARTIAL", userId);
+                    }
+                } catch (Exception ex) {
+                    recomputeOk = false;
+                    log.error("Failed to recompute skills for candidate {}: {}", userId, ex.getMessage(), ex);
+                }
+            }
+
+            run.setStatus(recomputeOk ? "SUCCESS" : "PARTIAL");
+            if (!recomputeOk) {
+                run.setError("Đồng bộ dữ liệu hoàn tất nhưng chưa cập nhật lại điểm kỹ năng ở assessment-service");
+            }
             OffsetDateTime now = OffsetDateTime.now();
             run.setFinishedAt(now);
             run.setCompletedAt(now);
             run.setCounts(objectMapper.writeValueAsString(countsMap));
             run = syncRunRepo.save(run);
-
-            // Tự động tính toán lại điểm kỹ năng (HS-01)
-            if (!dtosToRecompute.isEmpty()) {
-                try {
-                    assessmentServiceClient.recomputeSkills(userId, dtosToRecompute);
-                    log.info("Successfully recomputed skills for candidate {}", userId);
-                } catch (Exception ex) {
-                    log.error("Failed to recompute skills for candidate {}: {}", userId, ex.getMessage(), ex);
-                }
-            }
 
             log.info("Sync finished successfully for candidate {}: total {} records", userId, total);
             if (total > 0 && !"ON_OPEN".equalsIgnoreCase(trigger)) {
@@ -142,7 +151,6 @@ public class DataSyncService {
     /**
      * Đồng bộ cho toàn bộ ứng viên (Dùng cho Nightly Job)
      */
-    @Transactional
     public SyncRun syncAllCandidates(String trigger) {
         log.info("Starting nightly sync for ALL candidates with trigger={}", trigger);
         SyncRun run = SyncRun.builder()
@@ -207,7 +215,9 @@ public class DataSyncService {
      * Kiểm tra và kích hoạt đồng bộ nền khi ứng viên mở hồ sơ nếu đã quá 1 giờ
      */
     public void triggerBackgroundSyncIfStale(UUID userId) {
-        if (userId == null) return;
+        if (userId == null || !inFlightUserSyncs.add(userId)) {
+            return;
+        }
         CompletableFuture.runAsync(() -> {
             try {
                 Optional<OffsetDateTime> lastSynced = externalRecordRepo.findMaxSyncedAtByUserId(userId);
@@ -225,6 +235,8 @@ public class DataSyncService {
                 }
             } catch (Exception e) {
                 log.warn("Background on-open sync error for userId={}: {}", userId, e.getMessage());
+            } finally {
+                inFlightUserSyncs.remove(userId);
             }
         });
     }
