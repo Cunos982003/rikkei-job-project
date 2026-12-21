@@ -35,6 +35,7 @@ import java.util.stream.Collectors;
 @Service
 public class CandidateSearchService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CandidateSearchService.class);
     private static final int MAX_PAGE_SIZE = 50;
     private static final int INTERNAL_FETCH_LIMIT = 1500;
     private static final int BATCH_CHUNK_SIZE = 200;
@@ -74,7 +75,6 @@ public class CandidateSearchService {
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
     }
 
-    @Transactional
     public PageResult<CandidateSearchItem> search(
             UUID jobId,
             UserPrincipal principal,
@@ -85,7 +85,6 @@ public class CandidateSearchService {
         return search(jobId, principal, minScore, skillCodes, null, page, size);
     }
 
-    @Transactional
     public PageResult<CandidateSearchItem> search(
             UUID jobId,
             UserPrincipal principal,
@@ -184,7 +183,13 @@ public class CandidateSearchService {
         }
 
         if (matchScoreRepository != null && !toSave.isEmpty()) {
-            matchScoreRepository.saveAll(toSave);
+            if (!toSave.isEmpty()) {
+                try {
+                    matchScoreRepository.saveAll(toSave);
+                } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+                    log.debug("Concurrent match_scores insert ignored for jobId={}", jobId);
+                }
+            }
         }
 
         matchedList.sort(Comparator.comparing(ScoredCandidate::score).reversed());
@@ -284,7 +289,13 @@ public class CandidateSearchService {
                     }
                 }
             }
-            matchScoreRepository.saveAll(toSave);
+            if (!toSave.isEmpty()) {
+                try {
+                    matchScoreRepository.saveAll(toSave);
+                } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+                    log.debug("Concurrent match_scores insert ignored for jobId={}", jobId);
+                }
+            }
         }
 
         // Truy vấn trực tiếp qua chỉ mục B-Tree (job_id, score DESC) chỉ đọc đúng 1 trang (<= 50 dòng)

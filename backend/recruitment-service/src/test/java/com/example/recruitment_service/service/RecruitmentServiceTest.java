@@ -522,6 +522,40 @@ class RecruitmentServiceTest {
         verify(aiCareerServiceClient).getMatchScore(USER_ID, JOB_ID);
     }
 
+    @Test
+    void returnsReviewDetailsWithZeroScoreWhenAiMatchScoreNotFound() {
+        Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.HIRED);
+        recruitment.setCompany_id(COMPANY_ID);
+        recruitment.setCandidate_email(CANDIDATE_EMAIL);
+        UserPrincipal staff = new UserPrincipal(UUID.randomUUID(), "STAFF", null, "staff1@rikkeijobs.test");
+        when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
+        when(aiCareerServiceClient.getMatchScore(USER_ID, JOB_ID))
+                .thenThrow(new ApiException(HttpStatus.NOT_FOUND, "Match score not found", "NOT_FOUND"));
+        when(interviewRoundRepository.findByRecruitment_IdOrderByRoundNoAsc(RECRUITMENT_ID))
+                .thenReturn(List.of());
+        when(historyRepository.findHistory(RECRUITMENT_ID)).thenReturn(List.of());
+
+        var result = recruitmentService.getReviewDetails(RECRUITMENT_ID, staff, "Bearer token", staff.id().toString(), "STAFF");
+
+        assertEquals(USER_ID, result.candidateId());
+        assertEquals(CANDIDATE_EMAIL, result.candidateEmail());
+        assertEquals(0.0, result.score());
+        verify(aiCareerServiceClient).getMatchScore(USER_ID, JOB_ID);
+    }
+
+    @Test
+    void allowsStaffAndAdminToReadCvSnapshot() {
+        Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.HIRED);
+        byte[] submittedPdf = new byte[] {'%', 'P', 'D', 'F', '-', 2};
+        UserPrincipal staff = new UserPrincipal(UUID.randomUUID(), "STAFF", null, "staff1@rikkeijobs.test");
+        UserPrincipal admin = new UserPrincipal(UUID.randomUUID(), "ADMIN", null, "admin1@rikkeijobs.test");
+        when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
+        when(snapshotStorage.read(RECRUITMENT_ID)).thenReturn(submittedPdf);
+
+        assertArrayEquals(submittedPdf, recruitmentService.getCvSnapshot(RECRUITMENT_ID, staff, "", staff.id().toString(), "STAFF"));
+        assertArrayEquals(submittedPdf, recruitmentService.getCvSnapshot(RECRUITMENT_ID, admin, "", admin.id().toString(), "ADMIN"));
+    }
+
     private JobServiceClient.JobDetails jobDetails() {
         return new JobServiceClient.JobDetails("APPROVED", Instant.now().plusSeconds(3600), COMPANY_ID, List.of());
     }

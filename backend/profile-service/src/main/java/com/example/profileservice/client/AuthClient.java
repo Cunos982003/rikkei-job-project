@@ -39,6 +39,7 @@ public class AuthClient {
                 .onStatus(HttpStatusCode::is5xxServerError, response ->
                         Mono.error(new AuthClientException("Auth service error", response.statusCode())))
                 .bodyToMono(new ParameterizedTypeReference<ApiResponse<AuthUserDto>>() {})
+                .timeout(Duration.ofSeconds(5))
                 .mapNotNull(ApiResponse::data)
                 .onErrorResume(e -> {
                     if (e instanceof AuthClientException) {

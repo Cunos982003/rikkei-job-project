@@ -232,7 +232,7 @@ public class InternshipSyncService {
             return Optional.empty();
         }
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT i.* FROM internships i WHERE i.id = ? AND i.user_id = ?",
+                "SELECT i.* FROM internships i WHERE i.id = ? AND i.user_id = ? AND COALESCE(i.status, 'ACTIVE') <> 'REMOVED'",
                 internshipId, userId);
         if (rows.isEmpty()) {
             return Optional.empty();
@@ -287,7 +287,13 @@ public class InternshipSyncService {
             return Optional.empty();
         }
         List<UUID> userIds = jdbc.queryForList(
-                "SELECT user_id FROM cvs WHERE public_token = ? AND is_public = true LIMIT 1",
+                """
+                SELECT c.user_id
+                FROM cvs c
+                JOIN candidate_profiles p ON p.user_id = c.user_id
+                WHERE c.public_token = ? AND c.is_public = true AND p.visibility = 'PUBLIC'
+                LIMIT 1
+                """,
                 UUID.class, publicToken.trim());
         if (userIds.isEmpty()) {
             return Optional.empty();

@@ -56,6 +56,12 @@ public class InternshipController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thực tập thành công", result));
     }
 
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getUserInternships(
+            UUID userId,
+            UUID requesterId) {
+        return getUserInternships(userId, requesterId, null, null);
+    }
+
     @GetMapping("/{userId}/internships")
     @Operation(
             summary = "Lấy danh sách thực tập IOC theo userId ứng viên",
@@ -67,15 +73,10 @@ public class InternshipController {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy hồ sơ hoặc không có quyền xem")
     })
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getUserInternships(
-            UUID userId,
-            UUID requesterId) {
-        return getUserInternships(userId, requesterId, null);
-    }
-
-    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getUserInternships(
             @Parameter(description = "UUID của ứng viên")
             @PathVariable UUID userId,
             @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String internalToken) {
         boolean internalCall = isValidInternalToken(internalToken);
         if (!internalCall) {
@@ -83,7 +84,10 @@ public class InternshipController {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
             }
-            if (!visibility.canViewProfile(requesterId, userId)) {
+            boolean allowed = (requesterRole != null && !requesterRole.isBlank())
+                    ? visibility.canViewProfile(requesterId, userId, requesterRole)
+                    : visibility.canViewProfile(requesterId, userId);
+            if (!allowed) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ"));
             }
@@ -95,29 +99,33 @@ public class InternshipController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thực tập thành công", result));
     }
 
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getUserInternshipDetail(
+            UUID userId,
+            UUID id,
+            UUID requesterId) {
+        return getUserInternshipDetail(userId, id, requesterId, null, null);
+    }
+
     @GetMapping("/{userId}/internships/{id}")
     @Operation(
             summary = "Lấy chi tiết 1 đợt thực tập IOC theo internshipId",
             description = "Trả về các task đã nghiệm thu, điểm trung bình, biểu đồ số task theo tuần, điểm cuối kỳ và nhận xét mentor (DG-01)"
     )
     public ResponseEntity<ApiResponse<Map<String, Object>>> getUserInternshipDetail(
-            UUID userId,
-            UUID id,
-            UUID requesterId) {
-        return getUserInternshipDetail(userId, id, requesterId, null);
-    }
-
-    public ResponseEntity<ApiResponse<Map<String, Object>>> getUserInternshipDetail(
             @PathVariable UUID userId,
             @PathVariable UUID id,
             @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String internalToken) {
         if (!isValidInternalToken(internalToken)) {
             if (requesterId == null) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
             }
-            if (!visibility.canViewProfile(requesterId, userId)) {
+            boolean allowed = (requesterRole != null && !requesterRole.isBlank())
+                    ? visibility.canViewProfile(requesterId, userId, requesterRole)
+                    : visibility.canViewProfile(requesterId, userId);
+            if (!allowed) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(ApiResponse.error(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ"));
             }

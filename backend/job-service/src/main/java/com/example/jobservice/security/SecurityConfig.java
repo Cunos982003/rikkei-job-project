@@ -46,7 +46,7 @@ public class SecurityConfig {
                                                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
 
                                 .authorizeHttpRequests(auth -> auth
-                                                .requestMatchers("/actuator/**").permitAll()
+                                                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                                                 .requestMatchers("/api/v1/auth/**", "/v3/api-docs/**", "/swagger-ui/**",
                                                                 "/swagger-ui.html", "/uploads/**", "/h2-console/**", "/error")
                                                 .permitAll()

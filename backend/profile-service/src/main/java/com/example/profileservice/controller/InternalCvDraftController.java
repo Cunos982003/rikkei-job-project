@@ -39,7 +39,6 @@ public class InternalCvDraftController {
 
     @Operation(summary = "Lấy CV bản nháp bản chụp CV (nội bộ)")
     @GetMapping("/{cvId}/snapshot")
-    @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<Map<String, Object>>> getCvDraftSnapshot(
             @PathVariable UUID cvId,
             @RequestParam UUID userId,
@@ -204,6 +203,7 @@ public class InternalCvDraftController {
                 SELECT i.id, i.batch_name, i.topic_name, i.group_name, i.start_date, i.end_date, i.final_score
                 FROM internships i
                 WHERE i.user_id = ?
+                  AND COALESCE(i.status, 'ACTIVE') <> 'REMOVED'
                 ORDER BY i.start_date DESC NULLS LAST
                 """;
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, userId);

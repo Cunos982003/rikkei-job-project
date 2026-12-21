@@ -70,10 +70,11 @@ public class InvitationService {
     public InvitationResponse invite(UUID jobId, UUID userId, InvitationRequest request, UserPrincipal principal) {
         Job job = ownershipGuard.approvedHrJob(jobId, principal);
         if (job.getVisibility() == com.example.jobservice.job.domain.JobVisibility.PRIVATE) {
-            throw new ConflictException("Không thể gửi lời mời ứng tuyển cho JD nội bộ (PRIVATE)");
+            throw new com.example.jobservice.common.exception.BadRequestException(
+                    "Không thể gửi lời mời ứng tuyển công khai cho JD nội bộ (Private)");
         }
         if (job.getDeadline() != null && job.getDeadline().isBefore(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))) {
-            throw new ConflictException("Tin tuyển dụng đã quá hạn nộp hồ sơ");
+            throw new ConflictException("Tin tuyển dụng đã quá hạn nộp hồ sơ, không thể gửi lời mời");
         }
         if (invitations.existsByJobIdAndCandidateUserId(jobId, userId)) {
             throw new ConflictException("Ứng viên đã được mời ứng tuyển cho vị trí này");
@@ -89,7 +90,20 @@ public class InvitationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy công ty"));
         JobInvitation invitation = invitations.save(new JobInvitation(jobId, job.getCompanyId(), userId,
                 request != null ? request.message() : null));
-        notifications.sendJobInvitation(userId, invitation.getId(), jobId, company.getName(), job.getTitle());
+        UUID invId = invitation.getId();
+        String compName = company.getName();
+        String jobTitle = job.getTitle();
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            notifications.sendJobInvitation(userId, invId, jobId, compName, jobTitle);
+                        }
+                    });
+        } else {
+            notifications.sendJobInvitation(userId, invId, jobId, compName, jobTitle);
+        }
         return toResponse(invitation, job, company);
     }
 

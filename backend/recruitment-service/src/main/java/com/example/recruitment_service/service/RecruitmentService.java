@@ -319,9 +319,8 @@ public class RecruitmentService {
             }
         } catch (Exception ex) {
             // Degrade gracefully when JD is closed/private/expired or AI service is temporarily unavailable (X2-01)
-            org.slf4j.LoggerFactory.getLogger(RecruitmentService.class)
-                    .warn("Could not fetch match score for recruitment {} (user={}, job={}): {}",
-                            recruitmentId, recruitment.getUser_id(), recruitment.getJob_id(), ex.getMessage());
+            log.warn("Could not fetch match score for recruitment {} (user={}, job={}): {}",
+                    recruitmentId, recruitment.getUser_id(), recruitment.getJob_id(), ex.getMessage());
         }
         List<InterviewRound> roundEntities = interviewRoundRepository
                 .findByRecruitment_IdOrderByRoundNoAsc(recruitmentId);
@@ -761,8 +760,8 @@ public class RecruitmentService {
             if (principal.companyId() == null || !principal.companyId().equals(companyId)) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
-        } else {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Only the applicant or the job's HR can view this CV");
+        } else if (!"STAFF".equals(principal.role()) && !"ADMIN".equals(principal.role())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the applicant, the job's HR, STAFF or ADMIN can view this CV");
         }
         return snapshotStorage.read(recruitmentId);
     }
