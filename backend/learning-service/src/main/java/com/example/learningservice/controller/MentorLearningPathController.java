@@ -1,6 +1,7 @@
 package com.example.learningservice.controller;
 
 import com.example.learningservice.client.JobServiceClient;
+import com.example.learningservice.client.ProfileServiceClient;
 import com.example.learningservice.exception.ForbiddenException;
 import com.example.learningservice.model.dto.response.ApiResponse;
 import com.example.learningservice.model.dto.response.LearningPathResponse;
@@ -30,6 +31,12 @@ public class MentorLearningPathController {
     private final LearningPathService learningPathService;
     private final UserContextHelper userContextHelper;
     private final JobServiceClient jobServiceClient;
+    private ProfileServiceClient profileServiceClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setProfileServiceClient(ProfileServiceClient profileServiceClient) {
+        this.profileServiceClient = profileServiceClient;
+    }
 
     @GetMapping("/candidates/{candidateId}/learning-path")
     @Operation(summary = "Xem lộ trình học tập bổ sung của thực tập sinh được phân công")
@@ -43,9 +50,13 @@ public class MentorLearningPathController {
                 headerUserId, headerUserRole, authHeader);
 
         if ("MENTOR".equalsIgnoreCase(actor.role())) {
-            boolean assigned = jobServiceClient.isMentorAssignedToCandidate(
+            boolean assignedInJob = jobServiceClient.isMentorAssignedToCandidate(
                     actor.userId(), actor.email(), candidateId);
-            if (!assigned) {
+            boolean assignedInProfile = !assignedInJob
+                    && profileServiceClient != null
+                    && profileServiceClient.isMentorAssignedToCandidate(
+                            actor.userId(), actor.email(), candidateId);
+            if (!assignedInJob && !assignedInProfile) {
                 throw new ForbiddenException("Bạn chỉ được xem lộ trình học tập của thực tập sinh thuộc phạm vi phụ trách.");
             }
         }

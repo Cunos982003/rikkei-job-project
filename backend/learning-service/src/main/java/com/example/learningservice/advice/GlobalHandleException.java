@@ -6,6 +6,7 @@ import com.example.learningservice.exception.ResourceNotFoundException;
 import com.example.learningservice.exception.UnauthorizedException;
 import com.example.learningservice.model.dto.response.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -87,6 +88,14 @@ public class GlobalHandleException {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND)
                                 .body(ApiResponse.error(HttpStatus.NOT_FOUND,
                                                 "Không tìm thấy tài nguyên với đường dẫn: " + ex.getResourcePath()));
+        }
+
+        @ExceptionHandler(DataIntegrityViolationException.class)
+        public ResponseEntity<ApiResponse<Void>> handleDataIntegrity(DataIntegrityViolationException ex) {
+                log.warn("Xung đột ràng buộc dữ liệu trong learning-service: {}", ex.getMessage());
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                                .body(ApiResponse.error(HttpStatus.CONFLICT,
+                                                "Dữ liệu đã tồn tại hoặc đang được xử lý đồng thời, vui lòng thử lại"));
         }
 
         @ExceptionHandler(IllegalArgumentException.class)

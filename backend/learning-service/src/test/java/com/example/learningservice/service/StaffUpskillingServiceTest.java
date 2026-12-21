@@ -153,11 +153,11 @@ class StaffUpskillingServiceTest {
     @Test
     @DisplayName("Thống kê summary tính đúng Top 5 kỹ năng thiếu khớp seed (AC-2)")
     void getUpskillingSummary_returnsAccurateTopMissingSkills() {
-        when(candidateProfileRepository.findAll()).thenReturn(List.of(profile1, profile2));
-
-        Enrollment e1 = Enrollment.builder().userId(user1).status(EnrollmentStatus.IN_PROGRESS).build();
-        Enrollment e2 = Enrollment.builder().userId(user2).status(EnrollmentStatus.COMPLETED).build();
-        when(enrollmentRepository.findAll()).thenReturn(List.of(e1, e2));
+        when(candidateProfileRepository.count()).thenReturn(2L);
+        when(enrollmentRepository.findUserIdAndStatusSummary()).thenReturn(List.of(
+                new Object[]{user1, EnrollmentStatus.IN_PROGRESS},
+                new Object[]{user2, EnrollmentStatus.COMPLETED}
+        ));
 
         List<Object[]> mockTop = List.of(
                 new Object[]{"TYPESCRIPT", "TypeScript", 10L},

@@ -1,7 +1,9 @@
 package com.example.learningservice.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
@@ -15,6 +17,11 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Component
@@ -23,6 +30,17 @@ public class LearningNotificationClient {
     private final RestClient restClient;
     private final String internalServiceToken;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ExecutorService asyncExecutor = new ThreadPoolExecutor(
+            1,
+            2,
+            60L,
+            TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(200),
+            r -> {
+                Thread t = new Thread(r, "learning-notification-async");
+                t.setDaemon(true);
+                return t;
+            });
 
     @Autowired
     public LearningNotificationClient(
@@ -38,6 +56,11 @@ public class LearningNotificationClient {
                 .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
         this.internalServiceToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+    }
+
+    @PreDestroy
+    void shutdownExecutor() {
+        asyncExecutor.shutdown();
     }
 
     public void sendNotification(
@@ -69,6 +92,35 @@ public class LearningNotificationClient {
                 payload.put("idempotencyKey", idempotencyKey.trim());
             }
 
+            Map<String, String> mdcSnapshot = MDC.getCopyOfContextMap();
+            try {
+                asyncExecutor.execute(() -> {
+                    Map<String, String> previous = MDC.getCopyOfContextMap();
+                    try {
+                        if (mdcSnapshot != null) {
+                            MDC.setContextMap(mdcSnapshot);
+                        } else {
+                            MDC.clear();
+                        }
+                        postWithRetry(payload, userId, type);
+                    } finally {
+                        if (previous != null) {
+                            MDC.setContextMap(previous);
+                        } else {
+                            MDC.clear();
+                        }
+                    }
+                });
+            } catch (RejectedExecutionException ex) {
+                log.warn("Hàng đợi gửi thông báo học tập đã đầy, bỏ qua userId={}, type={}", userId, type);
+            }
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo học tập cho userId={}, type={}: {}", userId, type, ex.getMessage());
+        }
+    }
+
+    private void postWithRetry(Map<String, Object> payload, UUID userId, String type) {
+        try {
             long[] backoffMs = {150L, 350L};
             for (int attempt = 1; attempt <= 3; attempt++) {
                 try {

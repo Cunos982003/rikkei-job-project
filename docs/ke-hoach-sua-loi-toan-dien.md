@@ -4,7 +4,7 @@
 > - **Phần I:** Rà soát chuyên sâu từng dòng mã nguồn của 11 microservice (`api-gateway`, `auth-service`, `profile-service`, `evidence-service`, `assessment-service`, `learning-service`, `job-service`, `recruitment-service`, `audit-service`, `notification-service`, `ai_career_service`).
 > - **Phần II:** Rà soát chuyên sâu theo chiều ngang trên **5 trục tương tác liên service** (Contract/Gateway, Tuyển dụng & Offer, Thực tập IOC & Khiếu nại 2 vòng, Đồng bộ LMS/Chấm điểm/Learning/AI, Vòng đời tài khoản/GDPR & Topology phụ thuộc vòng).  
 > **Tổng số hạng mục đã xác minh:** **171** (**22 Critical** · **67 High** · **60 Medium** · **22 Low**).  
-> **Tiến độ:** `159 / 171` hoàn tất *(đã xong **100% Phần II (`34 / 34`)** + `125` mục Phần I (`AI-01..23`, `GW-01..04`, `AUTH-01..14`, `PROF-01..18`, `EVID-01..09`, `ASSESS-01..15`, `JOB-01..15`, `REC-01..14`, `AUD-01..05`, `NOTI-01..08`) + lỗi FE 403 `handleBack()` & `AdminOverridesPage`. Còn lại `12` mục `learning-service`)*.
+> **Tiến độ:** `171 / 171` hoàn tất *(đã xong **100% Phần I (`137 / 137`) + 100% Phần II (`34 / 34`)** trên toàn bộ 11 microservices + sửa UX `handleBack()` & `AdminOverridesPage`)*.
 
 ---
 
@@ -47,19 +47,19 @@
 | 4 | [`profile-service`](#sec-profile) | 3 | 8 | 7 | 0 | **18** | `18 / 18` |
 | 5 | [`evidence-service`](#sec-evidence) | 1 | 3 | 3 | 2 | **9** | `9 / 9` |
 | 6 | [`assessment-service`](#sec-assessment) | 2 | 6 | 7 | 0 | **15** | `15 / 15` |
-| 7 | [`learning-service`](#sec-learning) | 1 | 6 | 5 | 0 | **12** | `0 / 12` |
+| 7 | [`learning-service`](#sec-learning) | 1 | 6 | 5 | 0 | **12** | `12 / 12` |
 | 8 | [`job-service`](#sec-job) | 2 | 6 | 4 | 3 | **15** | `15 / 15` |
 | 9 | [`recruitment-service`](#sec-recruitment) | 1 | 5 | 5 | 3 | **14** | `14 / 14` |
 | 10 | [`audit-service`](#sec-audit) | 0 | 2 | 2 | 1 | **5** | `5 / 5` |
 | 11 | [`notification-service`](#sec-notification) | 0 | 3 | 4 | 1 | **8** | `8 / 8` |
-| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `125 / 137` |
+| | **Tổng Phần I (Đơn lẻ từng service)** | **12** | **52** | **54** | **19** | **137** | `137 / 137` |
 | 12 | [**Phần II — Trục 1: Contract & API Gateway**](#sec-axis-1) | 1 | 2 | 2 | 1 | **6** | `6 / 6` |
 | 13 | [**Phần II — Trục 2: Luồng Tuyển dụng & Offer**](#sec-axis-2) | 1 | 4 | 0 | 1 | **6** | `6 / 6` |
 | 14 | [**Phần II — Trục 3: Luồng IOC, JD Nội bộ & Khiếu nại 2 vòng**](#sec-axis-3) | 3 | 5 | 2 | 0 | **10** | `10 / 10` |
 | 15 | [**Phần II — Trục 4: Luồng LMS, Chấm điểm, Learning & AI**](#sec-axis-4) | 3 | 2 | 1 | 1 | **7** | `7 / 7` |
 | 16 | [**Phần II — Trục 5: Vòng đời Tài khoản, GDPR & Topology**](#sec-axis-5) | 2 | 2 | 1 | 0 | **5** | `5 / 5` |
 | | **Tổng Phần II (Liên service mới, đã lọc trùng)** | **10** | **15** | **6** | **3** | **34** | `34 / 34` |
-| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `159 / 171` |
+| | **TỔNG TOÀN DỰ ÁN** | **22** | **67** | **60** | **22** | **171** | `171 / 171` |
 
 ---
 
@@ -222,22 +222,22 @@
 ## 7. `learning-service` (12 mục: 1 Critical · 6 High · 5 Medium · 0 Low)
 
 ### Critical
-- [ ] **LEARN-01** `[CRITICAL]` **Nested `REQUIRES_NEW` (`analyzeGap`) bên trong `@Transactional` + HTTP đồng bộ (`LearningNotificationClient` retry `Thread.sleep`) → HikariCP Deadlock & Side-effect trước commit**: `LearningPathServiceImpl.java:58-211`, `CourseSuggestionServiceImpl.java:71-411`, `GapAnalysisServiceImpl.java:50-60`, `LearningNotificationClient.java:42-99`. Tách HTTP/LMS/notification khỏi transaction và bỏ lồng `REQUIRES_NEW`.
+- [x] **LEARN-01** `[CRITICAL]` **Nested `REQUIRES_NEW` (`analyzeGap`) bên trong `@Transactional` + HTTP đồng bộ (`LearningNotificationClient` retry `Thread.sleep`) → HikariCP Deadlock & Side-effect trước commit**: Gỡ `REQUIRES_NEW` ở `GapAnalysisServiceImpl`; chuyển toàn bộ HTTP/LMS sang ngoài `TransactionTemplate` ở `LearningPathServiceImpl`, `CourseSuggestionServiceImpl`, `GapAnalysisServiceImpl`; đẩy `LearningNotificationClient` sang bounded async executor.
 
 ### High
-- [ ] **LEARN-02** `[HIGH]` **Race condition ở `generateLearningPath` tạo 2 row `ACTIVE` làm hỏng vĩnh viễn `GET /learning-path` (HTTP 500)**: `LearningPathServiceImpl.java:97-182`, `V4__init_dt03_learning_paths.sql`. Thêm partial unique index `(user_id) WHERE status = 'ACTIVE'` + khóa/xử lý idempotent.
-- [ ] **LEARN-03** `[HIGH]` **TOCTOU race ở `enrollCourse` → ghi danh đúp sang LMS & trả HTTP 500**: `CourseSuggestionServiceImpl.java:228-252`, `GlobalHandleException.java:22-105`. Thêm handler `DataIntegrityViolationException` → `409 Conflict` và khóa theo `(userId, lmsCourseId)`.
-- [ ] **LEARN-04** `[HIGH]` **Race condition `refreshEnrollments` giữa user bấm thủ công và `DailyEnrollmentSyncJob`**: `CourseSuggestionServiceImpl.java:296-411`, `DailyEnrollmentSyncJob.java:29-63`. Dùng khóa bi quan (`FOR UPDATE`) hoặc conditional status update để chống bắn đúp `syncLmsSkillEvidence` & notification.
-- [ ] **LEARN-05** `[HIGH]` **Unbounded `findAll()` + phân trang in-memory ở `StaffUpskillingServiceImpl`**: `StaffUpskillingServiceImpl.java:118-145, 297-305`. Chuyển sang phân trang DB & aggregate query.
-- [ ] **LEARN-06** `[HIGH]` **Dữ liệu `gap_results` cũ không xóa khi đổi target / phân tích JD làm sai lệch báo cáo Staff & Top Missing Skills**: `GapAnalysisServiceImpl.java:138`, `StaffUpskillingServiceImpl.java:136-339`, `GapResultRepository.java:22`. Lọc theo `targetId` hiện tại và dùng `COUNT(DISTINCT g.userId)`.
-- [ ] **LEARN-07** `[HIGH]` **Tính sai Readiness (0% hoặc 100% `COMPLETED` cho người chưa từng phân tích gap) & đếm thiếu `ENROLLED` ở `StaffUpskillingServiceImpl`**: `StaffUpskillingServiceImpl.java:237-321`.
+- [x] **LEARN-02** `[HIGH]` **Race condition ở `generateLearningPath` tạo 2 row `ACTIVE` làm hỏng vĩnh viễn `GET /learning-path`**: Đã thêm `V7__learning_hardening.sql` (deduplicate và tạo partial unique index `uq_learning_paths_user_active`) + `flush()` & bắt `DataIntegrityViolationException` → `409 Conflict`.
+- [x] **LEARN-03** `[HIGH]` **TOCTOU race ở `enrollCourse` → ghi danh đúp sang LMS & trả HTTP 500**: Bổ sung handler `DataIntegrityViolationException` → `409 Conflict` ở `GlobalHandleException` và bọc `save` + `flush` trong `TransactionTemplate`.
+- [x] **LEARN-04** `[HIGH]` **Race condition `refreshEnrollments` giữa user bấm thủ công và `DailyEnrollmentSyncJob`**: Khóa bi quan `findByUserIdForUpdate` trong pha DB và đánh dấu `skillSynced` atomic (`markSkillSyncedIfPending`) sau khi đồng bộ LMS xong ngoài transaction.
+- [x] **LEARN-05** `[HIGH]` **Unbounded `findAll()` + phân trang in-memory ở `StaffUpskillingServiceImpl`**: Đẩy phân trang DB qua `CandidateProfileRepository.findFilteredPage` và dùng `count()` + projection `findUserIdAndStatusSummary()` cho summary.
+- [x] **LEARN-06** `[HIGH]` **Dữ liệu `gap_results` cũ không xóa khi đổi target / phân tích JD**: Xóa `gap_results` cũ khi đổi target (`CandidateTargetServiceImpl` + `deleteByUserIdAndTargetIdNot`), không lưu `gap_results` khi preview JD ad-hoc, lọc theo `targetId` hiện tại ở `StaffUpskillingServiceImpl` và dùng `COUNT(DISTINCT g.userId)` ở `GapResultRepository.findTopMissingSkills()`.
+- [x] **LEARN-07** `[HIGH]` **Tính sai Readiness và thiếu `ENROLLED` ở `StaffUpskillingServiceImpl`**: Trả `NOT_STARTED` / `readiness = 0.0` cho người chưa chọn mục tiêu & chưa có ghi danh; tính cả `ENROLLED` vào `inProgressCount`.
 
 ### Medium
-- [ ] **LEARN-08** `[MEDIUM]` `MentorLearningPathController.java:42-48`, `JobServiceClient.java:103-138`: Mentor thực tập IOC bị 403 khi xem lộ trình học vì chỉ kiểm tra danh sách Private JD từ `job-service` mà bỏ qua phân công IOC ở `profile-service`.
-- [ ] **LEARN-09** `[MEDIUM]` `CourseSuggestionServiceImpl.java:354-366`: Không bao giờ đồng bộ trạng thái `FAILED` hay `ENROLLED -> IN_PROGRESS` từ LMS.
-- [ ] **LEARN-10** `[MEDIUM]` NPE tiềm ẩn ở `StaffUpskillingServiceImpl.java:233` (sort `fullName` null) và `CourseSuggestionServiceImpl.java:319` (`toMap` key null).
-- [ ] **LEARN-11** `[MEDIUM]` N+1 lazy-loading `entity.getSkills()` ở `TargetPositionServiceImpl.getAllPositions` (`:24-28`).
-- [ ] **LEARN-12** `[MEDIUM]` `UserContextHelper.java:42, 85, 121` chỉ đọc claim `"role"` số ít, bỏ qua mảng `"roles"`.
+- [x] **LEARN-08** `[MEDIUM]` `MentorLearningPathController` kiểm tra thêm phân công IOC từ `profile-service` (`ProfileServiceClient.isMentorAssignedToCandidate`).
+- [x] **LEARN-09** `[MEDIUM]` `CourseSuggestionServiceImpl.refreshEnrollments` đồng bộ đủ trạng thái `FAILED` và `ENROLLED -> IN_PROGRESS`.
+- [x] **LEARN-10** `[MEDIUM]` Khắc phục NPE khi `fullName` null ở `StaffUpskillingServiceImpl` và khi `courseId`/`lmsCourseId` null ở `CourseSuggestionServiceImpl`.
+- [x] **LEARN-11** `[MEDIUM]` `TargetPositionRepository.findAll()` đã gắn `@EntityGraph(attributePaths = {"skills"})` tránh N+1.
+- [x] **LEARN-12** `[MEDIUM]` `UserContextHelper` hỗ trợ đọc mảng claim `"roles"` và từ chối token `refresh`/`grafana-sso`.
 
 ---
 

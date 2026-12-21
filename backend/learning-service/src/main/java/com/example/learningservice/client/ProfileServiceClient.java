@@ -26,6 +26,7 @@ import java.util.UUID;
 public class ProfileServiceClient {
 
     private final RestClient restClient;
+    private RestClient profileDirectRestClient;
     private final String profileServiceUrl;
     private final ObjectMapper objectMapper;
     private final String internalServiceToken;
@@ -35,6 +36,7 @@ public class ProfileServiceClient {
             RestClient.Builder restClientBuilder,
             @Autowired(required = false) ObjectMapper objectMapper,
             @Value("${app.integrations.assessment-service-url:${ASSESSMENT_SERVICE_URL:http://localhost:8084}}") String profileServiceUrl,
+            @Value("${app.integrations.profile-service-url:${PROFILE_SERVICE_URL:http://localhost:8082}}") String directProfileServiceUrl,
             @Value("${app.internal.service-token:${INTERNAL_SERVICE_TOKEN:}}") String internalServiceToken) {
         this.profileServiceUrl = profileServiceUrl;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
@@ -45,6 +47,14 @@ public class ProfileServiceClient {
         this.restClient = restClientBuilder
                 .baseUrl(profileServiceUrl)
                 .requestFactory(requestFactory)
+                .build();
+        String normalizedDirectUrl = (directProfileServiceUrl != null && !directProfileServiceUrl.isBlank())
+                ? directProfileServiceUrl.trim().replaceAll("/+$", "")
+                : "http://localhost:8082";
+        this.profileDirectRestClient = RestClient.builder()
+                .baseUrl(normalizedDirectUrl)
+                .requestFactory(requestFactory)
+                .requestInterceptor(new com.example.common.logging.TracingClientHttpRequestInterceptor())
                 .build();
     }
 
@@ -115,6 +125,44 @@ public class ProfileServiceClient {
                     "Không thể kết nối đến dịch vụ hồ sơ năng lực. Vui lòng thử lại sau.",
                     HttpStatus.SERVICE_UNAVAILABLE
             );
+        }
+    }
+
+    public boolean isMentorAssignedToCandidate(UUID mentorId, String mentorEmail, UUID candidateUserId) {
+        if (mentorId == null || candidateUserId == null || internalServiceToken.isBlank() || profileDirectRestClient == null) {
+            return false;
+        }
+        try {
+            String raw = profileDirectRestClient.get()
+                    .uri(uriBuilder -> {
+                        var b = uriBuilder.path("/api/v1/profiles/internal/mentor/assigned-candidates")
+                                .queryParam("mentorId", mentorId);
+                        if (mentorEmail != null && !mentorEmail.isBlank()) {
+                            b.queryParam("mentorEmail", mentorEmail.trim());
+                        }
+                        return b.build();
+                    })
+                    .header("X-Internal-Service-Token", internalServiceToken)
+                    .retrieve()
+                    .body(String.class);
+            if (raw == null || raw.isBlank()) {
+                return false;
+            }
+            JsonNode root = objectMapper.readTree(raw);
+            JsonNode data = root.has("data") && !root.get("data").isNull() ? root.get("data") : root;
+            if (data != null && data.isArray()) {
+                String expectedId = candidateUserId.toString();
+                for (JsonNode row : data) {
+                    if (row.hasNonNull("userId") && expectedId.equalsIgnoreCase(row.get("userId").asText())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } catch (Exception ex) {
+            log.warn("Không thể kiểm tra phân công IOC mentorId={} với candidateUserId={} từ profile-service: {}",
+                    mentorId, candidateUserId, ex.getMessage());
+            return false;
         }
     }
 

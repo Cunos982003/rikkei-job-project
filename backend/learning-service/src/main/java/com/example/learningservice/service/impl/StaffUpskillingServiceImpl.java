@@ -22,6 +22,9 @@ import com.example.learningservice.repository.TargetPositionRepository;
 import com.example.learningservice.service.StaffUpskillingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -98,6 +101,21 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
         int safePage = page != null ? Math.max(0, page) : 0;
         int safeSize = size != null ? Math.min(Math.max(size, 1), 100) : 10;
 
+        boolean hasStatusFilter = StringUtils.hasText(status) && !"ALL".equalsIgnoreCase(status.trim());
+        boolean hasSkillFilter = StringUtils.hasText(skillId);
+        if (!hasStatusFilter && !hasSkillFilter) {
+            String cleanClass = StringUtils.hasText(classCode) ? classCode.trim() : null;
+            String cleanCourse = StringUtils.hasText(courseName) ? courseName.trim() : null;
+            Page<CandidateProfile> dbPage = candidateProfileRepository.findFilteredPage(
+                    cleanClass,
+                    cleanCourse,
+                    PageRequest.of(safePage, safeSize, Sort.by(Sort.Order.asc("fullName").nullsLast())));
+            if (dbPage != null) {
+                List<UpskillingCandidateDto> items = buildCandidateDtos(dbPage.getContent(), null, null);
+                return PageData.of(items, dbPage.getNumber(), dbPage.getSize(), dbPage.getTotalElements());
+            }
+        }
+
         List<UpskillingCandidateDto> allFiltered = getFilteredCandidates(courseName, classCode, status, skillId);
         int total = allFiltered.size();
         long offset = (long) safePage * safeSize;
@@ -122,7 +140,15 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
             profiles = candidateProfileRepository.findAll();
         }
 
-        if (profiles.isEmpty()) {
+        List<UpskillingCandidateDto> result = buildCandidateDtos(profiles, status, skillId);
+        result.sort(Comparator.comparing(
+                dto -> dto.getCandidate() != null ? dto.getCandidate().getFullName() : null,
+                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+        return result;
+    }
+
+    private List<UpskillingCandidateDto> buildCandidateDtos(List<CandidateProfile> profiles, String status, String skillId) {
+        if (profiles == null || profiles.isEmpty()) {
             return List.of();
         }
 
@@ -151,9 +177,14 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
 
         for (CandidateProfile profile : profiles) {
             UUID uid = profile.getUserId();
+            CandidateTarget target = targetByUser.get(uid);
+            String currentTargetId = resolveTargetId(target);
 
-            // 1. Missing skills
-            List<GapResult> userGaps = gapsByUser.getOrDefault(uid, List.of());
+            // 1. Missing skills (lọc theo targetId hiện tại để tránh sót gap_results cũ)
+            List<GapResult> rawUserGaps = gapsByUser.getOrDefault(uid, List.of());
+            List<GapResult> userGaps = currentTargetId != null
+                    ? rawUserGaps.stream().filter(g -> currentTargetId.equals(g.getTargetId())).toList()
+                    : rawUserGaps;
             List<MissingSkillDto> missingSkills = userGaps.stream()
                     .filter(g -> g.getGap() != null && g.getGap() > 0)
                     .map(g -> MissingSkillDto.builder()
@@ -188,10 +219,11 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
                     .toList();
 
             // 3. Trạng thái học tập của ứng viên
-            String candidateStatus = determineCandidateStatus(userEnrollments, missingSkills);
+            boolean hasTarget = target != null;
+            String candidateStatus = determineCandidateStatus(userEnrollments, missingSkills, hasTarget);
 
             // Lọc theo status nếu có
-            if (StringUtils.hasText(status)) {
+            if (StringUtils.hasText(status) && !"ALL".equalsIgnoreCase(status.trim())) {
                 String filterStatus = status.trim().toUpperCase();
                 boolean matchesStatus = candidateStatus.equalsIgnoreCase(filterStatus) ||
                         userEnrollments.stream().anyMatch(e -> e.getStatus() != null && e.getStatus().name().equalsIgnoreCase(filterStatus));
@@ -202,7 +234,6 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
 
             // 4. Target title
             String targetTitle = "Chưa thiết lập";
-            CandidateTarget target = targetByUser.get(uid);
             if (target != null) {
                 if (target.getPositionId() != null && positionNameById.containsKey(target.getPositionId())) {
                     targetTitle = positionNameById.get(target.getPositionId());
@@ -214,7 +245,7 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
             }
 
             // 5. Tỷ lệ sẵn sàng readiness (%)
-            Double readiness = calculateReadiness(userGaps, userEnrollments);
+            Double readiness = calculateReadiness(userGaps, userEnrollments, hasTarget);
 
             // 6. Build DTO
             UpskillingCandidateDto dto = UpskillingCandidateDto.builder()
@@ -236,11 +267,20 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
             result.add(dto);
         }
 
-        result.sort(Comparator.comparing(dto -> dto.getCandidate().getFullName()));
         return result;
     }
 
-    private String determineCandidateStatus(List<Enrollment> enrollments, List<MissingSkillDto> missingSkills) {
+    private static String resolveTargetId(CandidateTarget target) {
+        if (target == null) {
+            return null;
+        }
+        if (target.getPositionId() != null) {
+            return target.getPositionId().toString();
+        }
+        return StringUtils.hasText(target.getJobId()) ? target.getJobId().trim() : null;
+    }
+
+    private String determineCandidateStatus(List<Enrollment> enrollments, List<MissingSkillDto> missingSkills, boolean hasTarget) {
         if (enrollments != null && !enrollments.isEmpty()) {
             boolean allCompleted = enrollments.stream().allMatch(e -> "COMPLETED".equals(e.getStatus() != null ? e.getStatus().name() : ""));
             if (allCompleted) {
@@ -261,15 +301,26 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
             return "IN_PROGRESS";
         }
 
-        if (missingSkills == null || missingSkills.isEmpty()) {
+        if (hasTarget && (missingSkills == null || missingSkills.isEmpty())) {
             return "COMPLETED";
         }
         return "NOT_STARTED";
     }
 
-    private Double calculateReadiness(List<GapResult> gaps, List<Enrollment> enrollments) {
-        double baseScore;
+    private Double calculateReadiness(List<GapResult> gaps, List<Enrollment> enrollments, boolean hasTarget) {
         int totalSkills = gaps.size();
+        if (totalSkills == 0 && !hasTarget) {
+            if (enrollments != null && !enrollments.isEmpty()) {
+                double avgProgress = enrollments.stream()
+                        .mapToDouble(e -> e.getProgress() != null ? e.getProgress().doubleValue() : 0.0)
+                        .average()
+                        .orElse(0.0);
+                return Math.min(100.0, Math.max(0.0, Math.round(avgProgress * 10.0) / 10.0));
+            }
+            return 0.0;
+        }
+
+        double baseScore;
         if (totalSkills > 0) {
             double totalRatio = 0.0;
             for (GapResult g : gaps) {
@@ -300,34 +351,39 @@ public class StaffUpskillingServiceImpl implements StaffUpskillingService {
 
     @Override
     public UpskillingSummaryResponse getUpskillingSummary() {
-        List<CandidateProfile> allProfiles = candidateProfileRepository.findAll();
-        List<Enrollment> allEnrollments = enrollmentRepository.findAll();
+        long profileCount = candidateProfileRepository.count();
+        List<Object[]> statusRows = enrollmentRepository.findUserIdAndStatusSummary();
 
-        Map<UUID, List<Enrollment>> enrollmentsByUser = allEnrollments.stream()
-                .collect(Collectors.groupingBy(Enrollment::getUserId));
+        Map<UUID, List<String>> statusesByUser = new HashMap<>();
+        if (statusRows != null) {
+            for (Object[] row : statusRows) {
+                if (row != null && row.length >= 2 && row[0] instanceof UUID uid && row[1] != null) {
+                    statusesByUser.computeIfAbsent(uid, ignored -> new ArrayList<>()).add(row[1].toString());
+                }
+            }
+        }
 
         long inProgressCount = 0;
         long completedCount = 0;
 
-        for (CandidateProfile profile : allProfiles) {
-            List<Enrollment> userEnrolls = enrollmentsByUser.getOrDefault(profile.getUserId(), List.of());
-            if (userEnrolls.isEmpty()) {
+        for (List<String> userStatuses : statusesByUser.values()) {
+            if (userStatuses.isEmpty()) {
                 continue;
             }
-
-            boolean allDone = userEnrolls.stream().allMatch(e -> "COMPLETED".equals(e.getStatus() != null ? e.getStatus().name() : ""));
+            boolean allDone = userStatuses.stream().allMatch("COMPLETED"::equals);
             if (allDone) {
                 completedCount++;
             } else {
-                boolean hasInProgress = userEnrolls.stream().anyMatch(e -> "IN_PROGRESS".equals(e.getStatus() != null ? e.getStatus().name() : ""));
-                if (hasInProgress) {
+                boolean activeLearning = userStatuses.stream()
+                        .anyMatch(s -> "IN_PROGRESS".equals(s) || "ENROLLED".equals(s));
+                if (activeLearning) {
                     inProgressCount++;
                 }
             }
         }
 
         List<Object[]> rawTopSkills = gapResultRepository.findTopMissingSkills();
-        long totalProfiles = allProfiles.isEmpty() ? 1 : allProfiles.size();
+        long totalProfiles = profileCount <= 0 ? 1 : profileCount;
 
         List<TopMissingSkillDto> topMissingSkills = rawTopSkills.stream()
                 .limit(5)
