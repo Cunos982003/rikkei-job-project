@@ -19,7 +19,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import io.swagger.v3.oas.annotations.Operation;
 @Slf4j
@@ -62,9 +67,16 @@ public class InternalSkillScoreController {
             return ResponseEntity.ok(ApiResponse.success("Lấy điểm kỹ năng thành công", Collections.emptyList()));
         }
 
+        Set<UUID> skillIds = scores.stream()
+                .map(SkillScore::getSkillId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, Skill> skillMap = skillRepo.findAllById(skillIds).stream()
+                .collect(Collectors.toMap(Skill::getId, Function.identity(), (a, b) -> a));
+
         List<SkillScoreInternalResponse> data = scores.stream()
                 .map(score -> {
-                    Skill skill = skillRepo.findById(score.getSkillId()).orElse(null);
+                    Skill skill = skillMap.get(score.getSkillId());
                     return new SkillScoreInternalResponse(
                             score.getSkillId() != null ? score.getSkillId().toString() : (skill != null ? skill.getId().toString() : null),
                             skill != null ? skill.getCode() : null,

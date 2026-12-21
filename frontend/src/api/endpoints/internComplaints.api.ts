@@ -1,5 +1,5 @@
 import { api } from "../client";
-import type { ApiResponse } from "../types/api";
+import type { ApiResponse, PaginatedData } from "../types/api";
 
 export type ViolationType = "POLICY_VIOLATION" | "SERIOUS_VIOLATION" | "ETHICS_VIOLATION";
 
@@ -193,11 +193,18 @@ export const internComplaintsApi = {
     return api.post<InternComplaintResponse>("/hr/intern-complaints", body);
   },
 
-  listHrComplaints(params?: { status?: string; jobId?: string }): Promise<ApiResponse<InternComplaintResponse[]>> {
-    return api.get<InternComplaintResponse[]>("/hr/intern-complaints", {
+  listHrComplaints(params?: {
+    status?: string;
+    jobId?: string;
+    page?: number;
+    size?: number;
+  }): Promise<ApiResponse<PaginatedData<InternComplaintResponse>>> {
+    return api.get<PaginatedData<InternComplaintResponse>>("/hr/intern-complaints", {
       params: {
         status: params?.status && params.status !== "ALL" ? params.status : undefined,
         jobId: params?.jobId || undefined,
+        page: params?.page,
+        size: params?.size,
       },
     });
   },
@@ -206,12 +213,16 @@ export const internComplaintsApi = {
     status?: string;
     companyId?: string;
     jobId?: string;
-  }): Promise<ApiResponse<InternComplaintResponse[]>> {
-    return api.get<InternComplaintResponse[]>("/staff/intern-complaints", {
+    page?: number;
+    size?: number;
+  }): Promise<ApiResponse<PaginatedData<InternComplaintResponse>>> {
+    return api.get<PaginatedData<InternComplaintResponse>>("/staff/intern-complaints", {
       params: {
         status: params?.status && params.status !== "ALL" ? params.status : undefined,
         companyId: params?.companyId || undefined,
         jobId: params?.jobId || undefined,
+        page: params?.page,
+        size: params?.size,
       },
     });
   },
@@ -228,9 +239,17 @@ export const internComplaintsApi = {
     return api.post<InternComplaintResponse>(`/staff/intern-complaints/${id}/retry-execution`);
   },
 
-  listMentorComplaints(status?: string): Promise<ApiResponse<InternComplaintResponse[]>> {
-    return api.get<InternComplaintResponse[]>("/mentor/intern-complaints", {
-      params: { status: status && status !== "ALL" ? status : undefined },
+  listMentorComplaints(
+    status?: string,
+    page?: number,
+    size?: number
+  ): Promise<ApiResponse<PaginatedData<InternComplaintResponse>>> {
+    return api.get<PaginatedData<InternComplaintResponse>>("/mentor/intern-complaints", {
+      params: {
+        status: status && status !== "ALL" ? status : undefined,
+        page,
+        size,
+      },
     });
   },
 

@@ -107,7 +107,7 @@ export function StaffInternComplaintsPage() {
     refetch,
   } = useQuery({
     queryKey: ["staff", "intern-complaints"],
-    queryFn: async () => (await internComplaintsApi.listStaffComplaints()).data ?? [],
+    queryFn: async () => (await internComplaintsApi.listStaffComplaints({ size: 100 })).data?.items ?? [],
   });
 
   const counts = useMemo(() => {

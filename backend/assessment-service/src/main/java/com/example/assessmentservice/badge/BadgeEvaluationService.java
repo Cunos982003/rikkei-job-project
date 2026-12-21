@@ -20,7 +20,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +60,8 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
 
     @Autowired(required = false)
     private AssessmentNotificationClient notificationClient;
+
+    private volatile Boolean isPostgresDb;
 
     @Override
     @Transactional
@@ -99,12 +105,22 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
 
         List<Double> normalizedInternshipScores;
         boolean hasInternshipTask;
+        boolean internshipSummaryAvailable = true;
         if (profileServiceClient != null) {
-            ProfileServiceClient.InternshipSummary summary = profileServiceClient.getInternshipSummary(userId);
-            normalizedInternshipScores = summary != null && summary.normalizedFinalScores() != null
-                    ? summary.normalizedFinalScores()
-                    : List.of();
-            hasInternshipTask = summary != null && summary.hasAnyInternshipTask();
+            Optional<ProfileServiceClient.InternshipSummary> summaryOpt =
+                    profileServiceClient.tryGetInternshipSummary(userId);
+            if (summaryOpt.isPresent()) {
+                ProfileServiceClient.InternshipSummary summary = summaryOpt.get();
+                normalizedInternshipScores = summary.normalizedFinalScores() != null
+                        ? summary.normalizedFinalScores()
+                        : List.of();
+                hasInternshipTask = summary.hasAnyInternshipTask();
+            } else {
+                internshipSummaryAvailable = false;
+                normalizedInternshipScores = List.of();
+                hasInternshipTask = false;
+                log.warn("Skipping internship-dependent badge evaluation for user {} because profile-service summary is unavailable", userId);
+            }
         } else {
             normalizedInternshipScores = loadNormalizedInternshipScores(userId);
             hasInternshipTask = hasAnyInternshipTask(userId);
@@ -122,6 +138,9 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
 
         OffsetDateTime now = OffsetDateTime.now();
         for (BadgeRule rule : rules) {
+            if (!internshipSummaryAvailable && ruleDependsOnInternship(rule)) {
+                continue;
+            }
             boolean eligible = evaluateRule(
                     rule,
                     verifiedScoresBySkill,
@@ -134,15 +153,11 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
             ProfileBadge activeBadge = activeByRuleId.get(rule.getId());
             if (eligible) {
                 if (activeBadge == null && !manuallyRevokedRuleIds.contains(rule.getId())) {
-                    ProfileBadge granted = ProfileBadge.builder()
-                            .userId(userId)
-                            .badgeRuleId(rule.getId())
-                            .grantedType(GRANTED_AUTO)
-                            .grantedAt(now)
-                            .grantReason("Đạt điều kiện tự động: " + ruleDisplayName(rule))
-                            .build();
-                    ProfileBadge saved = profileBadgeRepo.saveAndFlush(granted);
-                    notifyAutoBadgeChanged(userId, ruleDisplayName(rule), saved.getId(), true);
+                    String grantReason = "Đạt điều kiện tự động: " + ruleDisplayName(rule);
+                    UUID grantedId = insertAutoBadgeIdempotent(userId, rule.getId(), now, grantReason);
+                    if (grantedId != null) {
+                        notifyAutoBadgeChanged(userId, ruleDisplayName(rule), grantedId, true);
+                    }
                 }
             } else if (activeBadge != null && GRANTED_AUTO.equalsIgnoreCase(activeBadge.getGrantedType())) {
                 activeBadge.setRevokedAt(now);
@@ -151,6 +166,86 @@ public class BadgeEvaluationService implements CompositeScoreService.BadgeEvalua
                 notifyAutoBadgeChanged(userId, ruleDisplayName(rule), saved.getId(), false);
             }
         }
+    }
+
+    private UUID insertAutoBadgeIdempotent(UUID userId, UUID badgeRuleId, OffsetDateTime now, String grantReason) {
+        if (isPostgres()) {
+            UUID badgeId = UUID.randomUUID();
+            int inserted = jdbcTemplate.update(
+                    """
+                    INSERT INTO profile_badges (id, user_id, badge_rule_id, granted_type, granted_at, grant_reason)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (user_id, badge_rule_id) WHERE revoked_at IS NULL DO NOTHING
+                    """,
+                    badgeId,
+                    userId,
+                    badgeRuleId,
+                    GRANTED_AUTO,
+                    now,
+                    grantReason
+            );
+            if (inserted == 0) {
+                log.debug("Skipped duplicate AUTO badge grant for user {} and rule {}", userId, badgeRuleId);
+                return null;
+            }
+            return badgeId;
+        }
+        try {
+            ProfileBadge granted = ProfileBadge.builder()
+                    .userId(userId)
+                    .badgeRuleId(badgeRuleId)
+                    .grantedType(GRANTED_AUTO)
+                    .grantedAt(now)
+                    .grantReason(grantReason)
+                    .build();
+            ProfileBadge saved = profileBadgeRepo.saveAndFlush(granted);
+            return saved != null ? saved.getId() : null;
+        } catch (DataIntegrityViolationException ex) {
+            log.debug("Skipped duplicate AUTO badge grant for user {} and rule {}", userId, badgeRuleId);
+            return null;
+        }
+    }
+
+    private boolean isPostgres() {
+        Boolean cached = isPostgresDb;
+        if (cached != null) {
+            return cached;
+        }
+        boolean pg = false;
+        if (jdbcTemplate != null) {
+            DataSource ds = jdbcTemplate.getDataSource();
+            if (ds != null) {
+                try (Connection conn = ds.getConnection()) {
+                    String product = conn.getMetaData().getDatabaseProductName();
+                    pg = product != null && product.toLowerCase(Locale.ROOT).contains("postgresql");
+                } catch (Exception ex) {
+                    log.debug("Unable to detect database product name: {}", ex.getMessage());
+                }
+            }
+        }
+        isPostgresDb = pg;
+        return pg;
+    }
+
+    private boolean ruleDependsOnInternship(BadgeRule rule) {
+        String ruleJson = rule.getRuleJson();
+        if (ruleJson != null && !ruleJson.isBlank()) {
+            try {
+                JsonNode root = objectMapper.readTree(ruleJson);
+                String type = root.path("type").asText("");
+                if (TYPE_IOC_COMPLETION.equalsIgnoreCase(type)) {
+                    return true;
+                }
+                if (TYPE_SKILL_THRESHOLD.equalsIgnoreCase(type)) {
+                    return root.hasNonNull("needInternshipTask")
+                            ? root.get("needInternshipTask").asBoolean(rule.isNeedInternshipTask())
+                            : rule.isNeedInternshipTask();
+                }
+            } catch (Exception ex) {
+                log.debug("Failed to parse ruleJson for dependency check on {}: {}", rule.getCode(), ex.getMessage());
+            }
+        }
+        return rule.isNeedInternshipTask();
     }
 
     private void notifyAutoBadgeChanged(UUID userId, String badgeName, UUID profileBadgeId, boolean earned) {

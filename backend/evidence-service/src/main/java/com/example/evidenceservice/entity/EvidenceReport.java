@@ -21,6 +21,11 @@ public class EvidenceReport {
     @Column(name = "id", nullable = false, columnDefinition = "uuid")
     private UUID id;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    @Builder.Default
+    private Long version = 0L;
+
     @Column(name = "evidence_id", nullable = false, columnDefinition = "uuid")
     private UUID evidenceId;
 

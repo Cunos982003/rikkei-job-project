@@ -106,7 +106,7 @@ export function HrInternComplaintsPage() {
     refetch,
   } = useQuery({
     queryKey: ["hr", "intern-complaints"],
-    queryFn: async () => (await internComplaintsApi.listHrComplaints()).data ?? [],
+    queryFn: async () => (await internComplaintsApi.listHrComplaints({ size: 100 })).data?.items ?? [],
   });
 
   const { data: privateApprovedJobs = [], isLoading: loadingJobs } = useQuery({

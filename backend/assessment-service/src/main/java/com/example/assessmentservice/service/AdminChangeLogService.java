@@ -13,10 +13,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.util.HashMap;
@@ -49,7 +50,7 @@ public class AdminChangeLogService {
 
     @Transactional
     public ChangeLog logChange(String entity, UUID entityId, String field,
-                               String oldValue, String newValue, UUID adminId) {
+            String oldValue, String newValue, UUID adminId) {
         String reason = buildReadableReason(entity, field, oldValue, newValue);
 
         ChangeLog log = ChangeLog.builder()
@@ -92,7 +93,7 @@ public class AdminChangeLogService {
 
     @Transactional
     public ChangeLog logChangeWithReason(String entity, UUID entityId, String field,
-                                         String oldValue, String newValue, String reason, UUID adminId) {
+            String oldValue, String newValue, String reason, UUID adminId) {
         ChangeLog log = ChangeLog.builder()
                 .entity(entity)
                 .entityId(entityId)
@@ -108,29 +109,43 @@ public class AdminChangeLogService {
     }
 
     public Page<ChangeLog> getChangeLogs(String entity, UUID entityId, UUID adminId,
-                                         String adminNameFilter,
-                                         OffsetDateTime from, OffsetDateTime to, Pageable pageable) {
+            String adminNameFilter,
+            OffsetDateTime from, OffsetDateTime to, Pageable pageable) {
         return getChangeLogs(entity, entityId, adminId, adminNameFilter, from, to, null, pageable);
     }
 
     public Page<ChangeLog> getChangeLogs(String entity, UUID entityId, UUID adminId,
-                                         String adminNameFilter,
-                                         OffsetDateTime from, OffsetDateTime to,
-                                         String authorizationHeader, Pageable pageable) {
-        Page<ChangeLog> page = changeLogRepository.findWithFilters(entity, entityId, adminId, from, to, pageable);
-
-        enrichChangeLogs(page.getContent(), authorizationHeader);
-
+            String adminNameFilter,
+            OffsetDateTime from, OffsetDateTime to,
+            String authorizationHeader, Pageable pageable) {
+        Page<ChangeLog> page;
         if (adminNameFilter != null && !adminNameFilter.trim().isEmpty()) {
-            String filterLower = adminNameFilter.trim().toLowerCase(Locale.ROOT);
-            List<ChangeLog> filtered = page.getContent().stream()
-                    .filter(entry ->
-                            (entry.getAdminName() != null && entry.getAdminName().toLowerCase(Locale.ROOT).contains(filterLower))
-                                    || (entry.getAdminEmail() != null && entry.getAdminEmail().toLowerCase(Locale.ROOT).contains(filterLower)))
-                    .collect(Collectors.toList());
-            return new PageImpl<>(filtered, pageable, filtered.size());
+            String trimmedFilter = adminNameFilter.trim();
+            List<UUID> matchedAdminIds;
+            try {
+                matchedAdminIds = authClient.searchUserIds(trimmedFilter, internalServiceToken, authorizationHeader);
+            } catch (Exception ex) {
+                log.warn("Failed to search admin users for change log filter: {}", ex.getMessage());
+                throw new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Không thể lọc nhật ký theo tên quản trị viên lúc này do auth-service tạm thời không khả dụng");
+            }
+            if (matchedAdminIds == null || matchedAdminIds.isEmpty()) {
+                return Page.empty(pageable);
+            }
+            if (adminId != null) {
+                if (!matchedAdminIds.contains(adminId)) {
+                    return Page.empty(pageable);
+                }
+                matchedAdminIds = List.of(adminId);
+            }
+            page = changeLogRepository.findWithFiltersAndAdminIds(entity, entityId, matchedAdminIds, from, to,
+                    pageable);
+        } else {
+            page = changeLogRepository.findWithFilters(entity, entityId, adminId, from, to, pageable);
         }
 
+        enrichChangeLogs(page.getContent(), authorizationHeader);
         return page;
     }
 

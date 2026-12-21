@@ -175,6 +175,8 @@ public class MentorEvaluationService {
             return createJdSkillEvaluation(mentorId, mentorEmailHint, requesterRole, request, context);
         }
 
+        enforceTemplateAssignmentFailClosed(mentorId, mentorEmailHint, requesterRole, request.userId(), context, request.interviewRoundId());
+
         if (request.templateId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "templateId không được để trống");
         }
@@ -249,9 +251,15 @@ public class MentorEvaluationService {
                 ? jobInternalClient.getJobSkillsDetail(request.jobId()).orElse(null)
                 : null;
 
-        if (mentorJdEvaluationService != null) {
+        String normRole = normalizeRole(requesterRole);
+        if (!"ADMIN".equals(normRole) && !"STAFF".equals(normRole)) {
+            if (mentorJdEvaluationService == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Không thể xác thực quyền phân công Mentor lúc này");
+            }
             mentorJdEvaluationService.enforceMentorCanEvaluateCandidateJob(
-                    mentorId, mentorEmailHint, requesterRole, request.userId(), request.jobId(), jobDetail);
+                    mentorId, mentorEmailHint, normRole, request.userId(), request.jobId(), jobDetail);
         }
 
         String resolvedBatchId = StringUtils.hasText(request.batchId())
@@ -313,6 +321,10 @@ public class MentorEvaluationService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
 
+        evaluationRepository.findByIdForUpdate(evaluationId)
+                .filter(e -> mentorId.equals(e.getMentorId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu đánh giá"));
+
         Evaluation evaluation = evaluationRepository.findDetailedById(evaluationId)
                 .filter(e -> mentorId.equals(e.getMentorId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu đánh giá"));
@@ -373,17 +385,34 @@ public class MentorEvaluationService {
 
     @Transactional
     public EvaluationDetailResponse submitEvaluation(UUID mentorId, UUID evaluationId) {
-        if (assessmentMetrics != null) {
-            return assessmentMetrics.record(AssessmentMetrics.OperationType.MENTOR_EVALUATION,
-                    () -> doSubmitEvaluation(mentorId, evaluationId));
-        }
-        return doSubmitEvaluation(mentorId, evaluationId);
+        return submitEvaluation(mentorId, null, null, evaluationId);
     }
 
-    private EvaluationDetailResponse doSubmitEvaluation(UUID mentorId, UUID evaluationId) {
+    @Transactional
+    public EvaluationDetailResponse submitEvaluation(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            UUID evaluationId) {
+        if (assessmentMetrics != null) {
+            return assessmentMetrics.record(AssessmentMetrics.OperationType.MENTOR_EVALUATION,
+                    () -> doSubmitEvaluation(mentorId, mentorEmailHint, requesterRole, evaluationId));
+        }
+        return doSubmitEvaluation(mentorId, mentorEmailHint, requesterRole, evaluationId);
+    }
+
+    private EvaluationDetailResponse doSubmitEvaluation(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            UUID evaluationId) {
         if (mentorId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
+
+        evaluationRepository.findByIdForUpdate(evaluationId)
+                .filter(e -> mentorId.equals(e.getMentorId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu đánh giá"));
 
         Evaluation evaluation = evaluationRepository.findDetailedById(evaluationId)
                 .filter(e -> mentorId.equals(e.getMentorId()))
@@ -391,6 +420,18 @@ public class MentorEvaluationService {
 
         if (Evaluation.STATUS_SUBMITTED.equals(evaluation.getStatus())) {
             throw new ConflictException("Phiếu đánh giá đã được gửi trước đó");
+        }
+
+        String normRole = normalizeRole(requesterRole);
+        if ("MENTOR".equals(normRole)) {
+            if (Evaluation.MODE_JD_SKILL.equalsIgnoreCase(evaluation.getEvaluationMode())) {
+                enforceJdSkillAssignmentFailClosed(
+                        mentorId, mentorEmailHint, normRole, evaluation.getUserId(), evaluation.getJobId());
+            } else {
+                enforceTemplateAssignmentFailClosed(
+                        mentorId, mentorEmailHint, normRole, evaluation.getUserId(),
+                        evaluation.getContext(), evaluation.getInterviewRoundId());
+            }
         }
 
         if (Evaluation.MODE_JD_SKILL.equalsIgnoreCase(evaluation.getEvaluationMode())) {
@@ -527,13 +568,29 @@ public class MentorEvaluationService {
             UUID targetUserId,
             UUID requesterId,
             String requesterRole) {
+        return getProfileEvaluations(targetUserId, requesterId, requesterRole, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<EvaluationDetailResponse> getProfileEvaluations(
+            UUID targetUserId,
+            UUID requesterId,
+            String requesterRole,
+            String requesterEmailHint) {
         if (requesterId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
-        verifyEvaluationReadAccess(targetUserId, requesterId, requesterRole);
+        verifyEvaluationReadAccess(targetUserId, requesterId, requesterRole, requesterEmailHint);
 
         List<Evaluation> submittedEvaluations = evaluationRepository.findDetailedByUserIdAndStatus(
                 targetUserId, Evaluation.STATUS_SUBMITTED);
+        String normalizedRole = normalizeRole(requesterRole);
+        if ("MENTOR".equals(normalizedRole) && !targetUserId.equals(requesterId)) {
+            submittedEvaluations = submittedEvaluations.stream()
+                    .filter(ev -> requesterId.equals(ev.getMentorId())
+                            || !Evaluation.CONTEXT_INTERVIEW.equalsIgnoreCase(ev.getContext()))
+                    .toList();
+        }
         if (submittedEvaluations.isEmpty()) {
             return List.of();
         }
@@ -562,13 +619,66 @@ public class MentorEvaluationService {
         return Optional.empty();
     }
 
-    private void verifyEvaluationReadAccess(UUID targetUserId, UUID requesterId, String requesterRole) {
+    private void enforceTemplateAssignmentFailClosed(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            UUID candidateUserId,
+            String context,
+            UUID interviewRoundId) {
+        String normRole = normalizeRole(requesterRole);
+        if ("ADMIN".equals(normRole) || "STAFF".equals(normRole)) {
+            return;
+        }
+        if (mentorJdEvaluationService == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Không thể xác thực quyền phân công Mentor lúc này");
+        }
+        mentorJdEvaluationService.enforceMentorCanEvaluateTemplate(
+                mentorId, mentorEmailHint, normRole, candidateUserId, context, interviewRoundId);
+    }
+
+    private void enforceJdSkillAssignmentFailClosed(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            UUID candidateUserId,
+            UUID jobId) {
+        String normRole = normalizeRole(requesterRole);
+        if ("ADMIN".equals(normRole) || "STAFF".equals(normRole)) {
+            return;
+        }
+        if (mentorJdEvaluationService == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Không thể xác thực quyền phân công Mentor lúc này");
+        }
+        mentorJdEvaluationService.enforceMentorCanEvaluateCandidateJob(
+                mentorId, mentorEmailHint, normRole, candidateUserId, jobId, null);
+    }
+
+    private void verifyEvaluationReadAccess(
+            UUID targetUserId,
+            UUID requesterId,
+            String requesterRole,
+            String requesterEmailHint) {
         if (targetUserId.equals(requesterId)) {
             return;
         }
         String normalizedRole = normalizeRole(requesterRole);
-        if ("ADMIN".equals(normalizedRole) || "STAFF".equals(normalizedRole) || "MENTOR".equals(normalizedRole)) {
+        if ("ADMIN".equals(normalizedRole) || "STAFF".equals(normalizedRole)) {
             return;
+        }
+        if ("MENTOR".equals(normalizedRole)) {
+            if (mentorJdEvaluationService == null) {
+                throw new AccessDeniedException("Không thể xác thực quyền phân công Mentor lúc này");
+            }
+            if (mentorJdEvaluationService.canMentorReadCandidateEvaluations(
+                    requesterId, requesterEmailHint, targetUserId)) {
+                return;
+            }
+            throw new AccessDeniedException("Bạn không được phân công xem đánh giá của ứng viên này");
         }
         if ("HR".equals(normalizedRole)) {
             CandidateSummary profile = profileServiceClient.getCandidateSummary(targetUserId)

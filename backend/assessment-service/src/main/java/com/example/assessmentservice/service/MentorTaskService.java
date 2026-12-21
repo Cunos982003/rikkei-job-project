@@ -302,7 +302,7 @@ public class MentorTaskService {
                 candidateUserId
         );
 
-        List<InternshipTaskRow> allTasks = profileServiceClient.getCandidateInternshipTasks(candidateUserId, null);
+        List<InternshipTaskRow> allTasks = profileServiceClient.getCandidateInternshipTasks(candidateUserId, null, batchId);
 
         List<AcceptedInternshipTaskDto> acceptedTasks = allTasks.stream()
                 .filter(t -> t.acceptedScore() != null)
@@ -337,7 +337,9 @@ public class MentorTaskService {
                 r.fullName(),
                 r.email(),
                 (int) r.taskCount(),
-                r.avgTaskScore() != null ? (int) r.taskCount() : 0,
+                r.acceptedTaskCount() != null
+                        ? (int) Math.min(r.taskCount(), Math.max(0L, r.acceptedTaskCount()))
+                        : 0,
                 r.finalScore(),
                 r.startDate() != null ? r.startDate().toString() : null
         )).toList();

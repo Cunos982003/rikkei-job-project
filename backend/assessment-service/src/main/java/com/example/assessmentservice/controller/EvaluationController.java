@@ -122,10 +122,11 @@ public class EvaluationController {
     public ResponseEntity<ApiResponse<EvaluationDetailResponse>> submitEvaluation(
             @RequestHeader(value = "X-User-Id", required = false) Object userIdHeader,
             @RequestHeader(value = "X-User-Role", required = false) String roleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String emailHeader,
             @PathVariable UUID id) {
         UUID mentorId = resolveUserId(userIdHeader);
-        requireMentorOrStaff(mentorId, roleHeader);
-        EvaluationDetailResponse submitted = mentorEvaluationService.submitEvaluation(mentorId, id);
+        String role = requireMentorOrStaff(mentorId, roleHeader);
+        EvaluationDetailResponse submitted = mentorEvaluationService.submitEvaluation(mentorId, emailHeader, role, id);
         return ResponseEntity.ok(ApiResponse.success("Gửi phiếu đánh giá thành công", submitted));
     }
 

@@ -58,6 +58,33 @@ public class AuthClient {
         return response != null ? response.data() : null;
     }
 
+    public List<UUID> searchUserIds(String keyword, String internalServiceToken, String authorizationHeader) {
+        String trimmedKeyword = keyword != null ? keyword.trim() : "";
+        if (trimmedKeyword.isEmpty()) {
+            return List.of();
+        }
+        String trimmedToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+        String trimmedAuth = authorizationHeader != null ? authorizationHeader.trim() : "";
+        RestClient.RequestHeadersSpec<?> request = restClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/api/v1/auth/internal/users/search-ids")
+                        .queryParam("keyword", trimmedKeyword)
+                        .build())
+                .accept(MediaType.APPLICATION_JSON);
+        if (!trimmedToken.isEmpty()) {
+            request = request.header("X-Internal-Service-Token", trimmedToken);
+        }
+        if (!trimmedAuth.isEmpty()) {
+            request = request.header("Authorization", trimmedAuth);
+        }
+        ApiResponse<List<UUID>> response = request
+                .retrieve()
+                .body(new ParameterizedTypeReference<>() {});
+        return (response != null && response.data() != null)
+                ? response.data().stream().filter(id -> id != null).distinct().toList()
+                : List.of();
+    }
+
     public List<UUID> listActiveMentorIds(String internalServiceToken) {
         try {
             String trimmedToken = internalServiceToken != null ? internalServiceToken.trim() : "";

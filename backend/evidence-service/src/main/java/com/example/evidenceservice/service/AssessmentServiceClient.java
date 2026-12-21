@@ -4,11 +4,13 @@ import com.example.evidenceservice.common.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -128,9 +130,14 @@ public class AssessmentServiceClient {
             ApiResponse<EvidenceOwnershipInfo> res = spec.retrieve()
                     .body(new ParameterizedTypeReference<>() {});
             return Optional.ofNullable(res != null ? res.data() : null);
-        } catch (Exception ex) {
-            log.debug("Không thể lấy thông tin sở hữu bằng chứng {} từ assessment-service: {}", evidenceId, ex.getMessage());
+        } catch (HttpClientErrorException.NotFound ex) {
             return Optional.empty();
+        } catch (Exception ex) {
+            log.warn("Không thể xác thực thông tin sở hữu bằng chứng {} từ assessment-service: {}", evidenceId, ex.getMessage());
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Không thể xác thực bằng chứng từ assessment-service, vui lòng thử lại sau"
+            );
         }
     }
 

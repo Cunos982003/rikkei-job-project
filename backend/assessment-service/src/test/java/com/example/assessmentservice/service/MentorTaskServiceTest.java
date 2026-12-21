@@ -166,7 +166,7 @@ class MentorTaskServiceTest {
         MentorInternshipRow internshipRow = new MentorInternshipRow(
                 UUID.randomUUID(), candidate1Id, "Lê Hoàng Cường", "candidate3@rikkeijobs.test",
                 "IOC-2026-B1", "Đợt IOC Mùa Thu", "Nhóm 3", "Rikkei Jobs MVP",
-                null, LocalDate.of(2026, 11, 30), new BigDecimal("91.00"), 3, BigDecimal.valueOf(90));
+                null, LocalDate.of(2026, 11, 30), new BigDecimal("91.00"), 3, BigDecimal.valueOf(90), 3L);
         when(evaluationRepository.findDetailedByMentorId(mentor1Id)).thenReturn(List.of());
         when(profileServiceClient.getMentorInternships("mentor1@rikkeijobs.test"))
                 .thenReturn(List.of(internshipRow));
@@ -216,5 +216,36 @@ class MentorTaskServiceTest {
         assertEquals(new BigDecimal("8.40"), students.get(0).finalScore());
         assertTrue(students.get(0).overdue());
         verifyNoInteractions(authClient);
+    }
+
+    @Test
+    void getCandidateSummary_forwardsBatchIdToProfileService() {
+        when(profileServiceClient.getCandidateSummary(candidate1Id)).thenReturn(java.util.Optional.empty());
+        when(jdbcTemplate.query(anyString(), any(org.springframework.jdbc.core.RowMapper.class), eq(candidate1Id)))
+                .thenReturn(List.of());
+        when(profileServiceClient.getCandidateInternshipTasks(candidate1Id, null, "IOC-2026-B1"))
+                .thenReturn(List.of());
+
+        mentorTaskService.getCandidateSummary(candidate1Id, "IOC-2026-B1");
+
+        verify(profileServiceClient).getCandidateInternshipTasks(candidate1Id, null, "IOC-2026-B1");
+    }
+
+    @Test
+    void getMentorStudentsUsesRealAcceptedTaskCountInsteadOfAssuming100Percent() {
+        MentorInternshipRow row = new MentorInternshipRow(
+                UUID.randomUUID(), candidate1Id, "Lê Hoàng Cường", "candidate3@rikkeijobs.test",
+                "IOC-2026-B1", "Đợt IOC Mùa Thu", "Nhóm 3", "Rikkei Jobs MVP",
+                null, LocalDate.of(2026, 11, 30), new BigDecimal("80.00"), 10, BigDecimal.valueOf(80), 1L);
+        when(evaluationRepository.findDetailedByMentorId(mentor1Id)).thenReturn(List.of());
+        when(profileServiceClient.getMentorInternships("mentor1@rikkeijobs.test"))
+                .thenReturn(List.of(row));
+
+        List<MentorStudentItemDto> students = mentorTaskService.getMentorStudents(mentor1Id, "mentor1@rikkeijobs.test");
+
+        assertEquals(1, students.size());
+        assertEquals(10, students.get(0).totalTasks());
+        assertEquals(1, students.get(0).acceptedTasks());
+        assertEquals(10, students.get(0).progressPercent());
     }
 }

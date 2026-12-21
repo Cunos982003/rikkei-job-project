@@ -60,16 +60,23 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     public ResponseEntity<ApiResponse<Void>> handleOptimisticLock(ObjectOptimisticLockingFailureException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(ApiResponse.error(HttpStatus.CONFLICT, "Đơn khiếu nại vừa được cập nhật bởi thao tác khác, vui lòng tải lại và thử lại"));
+                .body(ApiResponse.error(HttpStatus.CONFLICT, "Bản ghi vừa được cập nhật bởi thao tác khác, vui lòng tải lại và thử lại"));
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrity(DataIntegrityViolationException ex) {
         String raw = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
         String lower = raw != null ? raw.toLowerCase(Locale.ROOT) : "";
-        String message = (lower.contains("intern_complaints") || lower.contains("active_per_candidate_job"))
-                ? "Xung đột dữ liệu: học viên này hiện đã có đơn khiếu nại đang mở cho JD này"
-                : "Dữ liệu bị trùng hoặc vi phạm ràng buộc hệ thống";
+        String message;
+        if (lower.contains("intern_complaints") || lower.contains("active_per_candidate_job")) {
+            message = "Xung đột dữ liệu: học viên này hiện đã có đơn khiếu nại đang mở cho JD này";
+        } else if (lower.contains("uq_evidence_reports_active_per_user")) {
+            message = "Bạn đã gửi báo sai đang chờ xử lý cho bằng chứng này";
+        } else if (lower.contains("uq_violation_reports_active_per_reporter")) {
+            message = "Bạn đã gửi báo cáo vi phạm đang chờ xử lý cho mục này";
+        } else {
+            message = "Dữ liệu bị trùng hoặc vi phạm ràng buộc hệ thống";
+        }
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiResponse.error(HttpStatus.CONFLICT, message));
     }
 

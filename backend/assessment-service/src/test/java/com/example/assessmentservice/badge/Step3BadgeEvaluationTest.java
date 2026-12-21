@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,8 +66,8 @@ class Step3BadgeEvaluationTest {
 
     @BeforeEach
     void setUpWeights() {
-        when(profileServiceClient.getInternshipSummary(any()))
-                .thenReturn(new InternshipSummary(List.of(), false));
+        when(profileServiceClient.tryGetInternshipSummary(any()))
+                .thenReturn(Optional.of(new InternshipSummary(List.of(), false)));
 
         scoreWeightRepo.deleteAll();
         scoreWeightRepo.flush();
@@ -168,23 +169,23 @@ class Step3BadgeEvaluationTest {
                 .ruleJson("{\"type\":\"IOC_COMPLETION\",\"minFinalScore\":7.0}")
                 .build());
 
-        when(profileServiceClient.getInternshipSummary(userId))
-                .thenReturn(new InternshipSummary(List.of(6.50), false));
+        when(profileServiceClient.tryGetInternshipSummary(userId))
+                .thenReturn(Optional.of(new InternshipSummary(List.of(6.50), false)));
         compositeScoreService.recomputeComposite(userId);
         assertThat(profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)).isEmpty();
 
-        when(profileServiceClient.getInternshipSummary(userId))
-                .thenReturn(new InternshipSummary(List.of(7.80), false));
+        when(profileServiceClient.tryGetInternshipSummary(userId))
+                .thenReturn(Optional.of(new InternshipSummary(List.of(7.80), false)));
         compositeScoreService.recomputeComposite(userId);
         assertThat(profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)).hasSize(1);
 
-        when(profileServiceClient.getInternshipSummary(userId))
-                .thenReturn(new InternshipSummary(List.of(6.90), false));
+        when(profileServiceClient.tryGetInternshipSummary(userId))
+                .thenReturn(Optional.of(new InternshipSummary(List.of(6.90), false)));
         compositeScoreService.recomputeComposite(userId);
         assertThat(profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)).isEmpty();
 
-        when(profileServiceClient.getInternshipSummary(userId))
-                .thenReturn(new InternshipSummary(List.of(8.10), false));
+        when(profileServiceClient.tryGetInternshipSummary(userId))
+                .thenReturn(Optional.of(new InternshipSummary(List.of(8.10), false)));
         compositeScoreService.recomputeComposite(userId);
         assertThat(profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)).hasSize(1);
     }
@@ -271,13 +272,13 @@ class Step3BadgeEvaluationTest {
                 .ruleJson(null)
                 .build());
 
-        when(profileServiceClient.getInternshipSummary(userId))
-                .thenReturn(new InternshipSummary(List.of(), false));
+        when(profileServiceClient.tryGetInternshipSummary(userId))
+                .thenReturn(Optional.of(new InternshipSummary(List.of(), false)));
         compositeScoreService.recomputeComposite(userId);
         assertThat(profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)).isEmpty();
 
-        when(profileServiceClient.getInternshipSummary(userId))
-                .thenReturn(new InternshipSummary(List.of(6.0), true));
+        when(profileServiceClient.tryGetInternshipSummary(userId))
+                .thenReturn(Optional.of(new InternshipSummary(List.of(6.0), true)));
         compositeScoreService.recomputeComposite(userId);
         assertThat(profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)).hasSize(1);
     }
@@ -296,8 +297,8 @@ class Step3BadgeEvaluationTest {
                 .ruleJson("{\"type\":\"IOC_COMPLETION\",\"minFinalScore\":7.0}")
                 .build());
 
-        when(profileServiceClient.getInternshipSummary(userId))
-                .thenReturn(new InternshipSummary(List.of(8.5), true));
+        when(profileServiceClient.tryGetInternshipSummary(userId))
+                .thenReturn(Optional.of(new InternshipSummary(List.of(8.5), true)));
         compositeScoreService.recomputeComposite(userId);
 
         List<ProfileBadge> granted = profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId);
@@ -312,5 +313,58 @@ class Step3BadgeEvaluationTest {
         compositeScoreService.recomputeComposite(userId);
         assertThat(profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)).isEmpty();
         assertThat(profileBadgeRepo.findByUserIdOrderByGrantedAtDesc(userId)).hasSize(1);
+    }
+
+    @Test
+    void iocCompletionBadge_isNotRevokedWhenProfileServiceIsUnavailable() {
+        UUID userId = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.now();
+
+        Skill java = skillRepo.saveAndFlush(Skill.builder()
+                .code("JAVA")
+                .name("Java Core")
+                .group("Backend")
+                .active(true)
+                .build());
+
+        BadgeRule iocRule = badgeRuleRepo.saveAndFlush(BadgeRule.builder()
+                .code("BR-IOC-OUTAGE")
+                .name("Hoàn thành IOC")
+                .needInternshipTask(false)
+                .ruleJson("{\"type\":\"IOC_COMPLETION\",\"minFinalScore\":7.0}")
+                .build());
+
+        BadgeRule nonIocRule = badgeRuleRepo.saveAndFlush(BadgeRule.builder()
+                .code("BR-JAVA-BASIC")
+                .name("Java Cơ bản")
+                .skillId(java.getId())
+                .minScore(BigDecimal.valueOf(70))
+                .needInternshipTask(false)
+                .ruleJson("{\"type\":\"SKILL_THRESHOLD\",\"skillCodes\":[\"JAVA\"],\"minScore\":70,\"minSources\":1,\"needInternshipTask\":false}")
+                .build());
+
+        evidenceRepo.saveAndFlush(SkillEvidence.builder()
+                .userId(userId)
+                .skill(java)
+                .source("LMS")
+                .sourceRef("LMS-JAVA-OUTAGE")
+                .title("Java Course")
+                .score((short) 80)
+                .recordedAt(now)
+                .verified(true)
+                .build());
+
+        when(profileServiceClient.tryGetInternshipSummary(userId))
+                .thenReturn(Optional.of(new InternshipSummary(List.of(8.2), true)));
+        compositeScoreService.recomputeComposite(userId);
+        assertThat(profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId)).hasSize(2);
+
+        // Simulate transient profile-service outage -> IOC badge must stay active
+        when(profileServiceClient.tryGetInternshipSummary(userId))
+                .thenReturn(Optional.empty());
+        compositeScoreService.recomputeComposite(userId);
+        List<ProfileBadge> activeDuringOutage = profileBadgeRepo.findByUserIdAndRevokedAtIsNull(userId);
+        assertThat(activeDuringOutage).extracting(ProfileBadge::getBadgeRuleId)
+                .containsExactlyInAnyOrder(iocRule.getId(), nonIocRule.getId());
     }
 }

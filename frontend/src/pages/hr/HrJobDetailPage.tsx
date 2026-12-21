@@ -109,7 +109,7 @@ export function HrJobDetailPage() {
 
   const { data: jobComplaints = [] } = useQuery({
     queryKey: ["hr", "intern-complaints", "by-job", id],
-    queryFn: async () => (await internComplaintsApi.listHrComplaints({ jobId: id! })).data ?? [],
+    queryFn: async () => (await internComplaintsApi.listHrComplaints({ jobId: id!, size: 100 })).data?.items ?? [],
     enabled: Boolean(id) && isLockedPrivateApproved,
   });
 

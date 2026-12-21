@@ -147,4 +147,50 @@ class AdminChangeLogServiceTest {
         assertThat(result.getContent().get(0).getAdminName()).isNull();
         assertThat(result.getContent().get(0).getEntityName()).isEqualTo("Thực tập IOC");
     }
+
+    @Test
+    void getChangeLogsFiltersByAdminNameInDatabasePagination() {
+        UUID matchedAdminId = UUID.randomUUID();
+        ChangeLog logEntry = ChangeLog.builder()
+                .id(UUID.randomUUID())
+                .entity("WEIGHT")
+                .entityId(UUID.randomUUID())
+                .field("LMS")
+                .oldValue("25")
+                .newValue("30")
+                .reason("Điều chỉnh")
+                .adminId(matchedAdminId)
+                .createdAt(OffsetDateTime.now())
+                .build();
+        PageRequest pageable = PageRequest.of(0, 1);
+
+        when(authClient.searchUserIds(eq("nguyen"), any(), eq("Bearer admin-jwt")))
+                .thenReturn(List.of(matchedAdminId));
+        when(changeLogRepository.findWithFiltersAndAdminIds(
+                any(), any(), eq(List.of(matchedAdminId)), any(), any(), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(logEntry), pageable, 7));
+
+        Page<ChangeLog> result = changeLogService.getChangeLogs(
+                null, null, null, "  nguyen  ", null, null, "Bearer admin-jwt", pageable);
+
+        assertThat(result.getContent()).hasSize(1);
+        assertThat(result.getTotalElements()).isEqualTo(7L);
+        assertThat(result.getTotalPages()).isEqualTo(7);
+
+        when(authClient.searchUserIds(eq("khongtontai"), any(), eq("Bearer admin-jwt")))
+                .thenReturn(List.of());
+        Page<ChangeLog> empty = changeLogService.getChangeLogs(
+                null, null, null, "khongtontai", null, null, "Bearer admin-jwt", pageable);
+        assertThat(empty.getContent()).isEmpty();
+        assertThat(empty.getTotalElements()).isEqualTo(0L);
+
+        when(authClient.searchUserIds(eq("outage"), any(), eq("Bearer admin-jwt")))
+                .thenThrow(new RuntimeException("auth down"));
+        org.springframework.web.server.ResponseStatusException ex =
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        org.springframework.web.server.ResponseStatusException.class,
+                        () -> changeLogService.getChangeLogs(
+                                null, null, null, "outage", null, null, "Bearer admin-jwt", pageable));
+        assertThat(ex.getStatusCode().value()).isEqualTo(503);
+    }
 }

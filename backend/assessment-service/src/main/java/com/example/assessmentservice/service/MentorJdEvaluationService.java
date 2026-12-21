@@ -435,6 +435,56 @@ public class MentorJdEvaluationService {
         }
     }
 
+    public void enforceMentorCanEvaluateTemplate(
+            UUID mentorId,
+            String mentorEmailHint,
+            String requesterRole,
+            UUID candidateUserId,
+            String context,
+            UUID interviewRoundId) {
+        String normRole = requesterRole != null ? requesterRole.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "") : "";
+        if ("STAFF".equals(normRole) || "ADMIN".equals(normRole)) {
+            return;
+        }
+        if (mentorId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        if (candidateUserId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu thông tin ứng viên cần đánh giá");
+        }
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
+        if (Evaluation.CONTEXT_INTERVIEW.equalsIgnoreCase(context)) {
+            List<RecruitmentInternalClient.MentorInterviewRoundItem> rounds =
+                    recruitmentInternalClient.getMentorInterviewRounds(mentorEmail);
+            boolean matched = rounds.stream().anyMatch(r ->
+                    candidateUserId.equals(r.candidateUserId())
+                            && (interviewRoundId == null || interviewRoundId.equals(r.interviewRoundId())));
+            if (!matched) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Bạn không được phân công phỏng vấn ứng viên hoặc vòng phỏng vấn này");
+            }
+            return;
+        }
+        Map<UUID, AssignedCandidateAccumulator> assigned = collectAssignedCandidates(mentorId, mentorEmail);
+        if (!assigned.containsKey(candidateUserId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không được phân công đánh giá ứng viên này");
+        }
+    }
+
+    public boolean canMentorReadCandidateEvaluations(UUID mentorId, String mentorEmailHint, UUID candidateUserId) {
+        if (mentorId == null || candidateUserId == null) {
+            return false;
+        }
+        String mentorEmail = resolveMentorEmail(mentorId, mentorEmailHint);
+        Map<UUID, AssignedCandidateAccumulator> assigned = collectAssignedCandidates(mentorId, mentorEmail);
+        if (assigned.containsKey(candidateUserId)) {
+            return true;
+        }
+        return recruitmentInternalClient.getMentorInterviewRounds(mentorEmail).stream()
+                .anyMatch(r -> candidateUserId.equals(r.candidateUserId()));
+    }
+
     public void enforceMentorCanEvaluateCandidateJob(
             UUID mentorId,
             String mentorEmailHint,

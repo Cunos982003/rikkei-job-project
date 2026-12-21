@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.UUID;
 
 import io.swagger.v3.oas.annotations.Operation;
+
 @RestController
 @RequestMapping("/api/v1/profiles")
 @RequiredArgsConstructor
@@ -104,11 +105,16 @@ public class CompetencyProfileController {
     public ResponseEntity<ApiResponse<List<MentorEvaluationDto.EvaluationDetailResponse>>> getCandidateEvaluations(
             @PathVariable UUID userId,
             @RequestHeader(value = "X-User-Id", required = false) UUID requesterIdHeader,
-            @RequestHeader(value = "X-User-Role", required = false) String requesterRoleHeader) {
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRoleHeader,
+            @RequestHeader(value = "X-User-Email", required = false) String requesterEmailHeader) {
         UUID requesterId = resolveUserId(requesterIdHeader);
+        if (requesterId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
+        }
         String requesterRole = resolveUserRole(requesterRoleHeader);
-        List<MentorEvaluationDto.EvaluationDetailResponse> evaluations =
-                mentorEvaluationService.getProfileEvaluations(userId, requesterId, requesterRole);
+        List<MentorEvaluationDto.EvaluationDetailResponse> evaluations = mentorEvaluationService
+                .getProfileEvaluations(userId, requesterId, requesterRole, requesterEmailHeader);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đánh giá thành công", evaluations));
     }
 
@@ -123,8 +129,8 @@ public class CompetencyProfileController {
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
         }
         String role = resolveUserRole(roleHeader);
-        List<MentorEvaluationDto.EvaluationDetailResponse> evaluations =
-                mentorEvaluationService.getProfileEvaluations(effectiveUserId, effectiveUserId, role);
+        List<MentorEvaluationDto.EvaluationDetailResponse> evaluations = mentorEvaluationService
+                .getProfileEvaluations(effectiveUserId, effectiveUserId, role);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đánh giá thành công", evaluations));
     }
 
@@ -136,7 +142,8 @@ public class CompetencyProfileController {
         if (auth != null && auth.getName() != null) {
             try {
                 return UUID.fromString(auth.getName());
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
         return null;
     }

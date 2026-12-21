@@ -7,6 +7,7 @@ import com.example.assessmentservice.repository.EvaluationCriteriaRepository;
 import com.example.assessmentservice.repository.EvaluationRepository;
 import com.example.assessmentservice.repository.EvaluationScoreRepository;
 import com.example.assessmentservice.repository.EvaluationTemplateRepository;
+import com.example.assessmentservice.repository.SelfAssessmentRepository;
 import com.example.assessmentservice.repository.SkillRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,8 @@ class AdminEvaluationTemplateServiceTest {
     private EvaluationRepository evaluationRepository;
     @Mock
     private EvaluationScoreRepository scoreRepository;
+    @Mock
+    private SelfAssessmentRepository selfAssessmentRepository;
 
     @InjectMocks
     private AdminEvaluationTemplateService service;
@@ -70,6 +73,7 @@ class AdminEvaluationTemplateServiceTest {
 
         ReflectionTestUtils.setField(service, "evaluationRepository", evaluationRepository);
         ReflectionTestUtils.setField(service, "scoreRepository", scoreRepository);
+        ReflectionTestUtils.setField(service, "selfAssessmentRepository", selfAssessmentRepository);
     }
 
     @Test
@@ -231,6 +235,54 @@ class AdminEvaluationTemplateServiceTest {
                 () -> service.deleteCriteria(templateId, criteriaId, adminId)
         );
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        verify(criteriaRepository, never()).delete(any());
+    }
+
+    @Test
+    void createTemplate_startsInactiveBecauseNewTemplateHasNoCriteria() {
+        when(templateRepository.save(any(EvaluationTemplate.class))).thenAnswer(inv -> {
+            EvaluationTemplate t = inv.getArgument(0);
+            t.setId(templateId);
+            return t;
+        });
+
+        EvaluationTemplate saved = service.createTemplate(
+                "Mẫu mới", "Mô tả", "Backend", "INTERNSHIP", true, adminId
+        );
+        assertEquals(Boolean.FALSE, saved.getActive());
+    }
+
+    @Test
+    void deleteTemplate_returns409WhenUsedInSelfAssessments() {
+        EvaluationTemplate usedTpl = EvaluationTemplate.builder()
+                .id(templateId).name("Self").context("INTERNSHIP").active(false).createdBy(adminId).criteria(new ArrayList<>()).build();
+        when(templateRepository.findWithCriteriaById(templateId)).thenReturn(Optional.of(usedTpl));
+        when(evaluationRepository.existsByTemplateId(templateId)).thenReturn(false);
+        when(selfAssessmentRepository.existsByTemplateId(templateId)).thenReturn(true);
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> service.deleteTemplate(templateId, adminId, true)
+        );
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        verify(templateRepository, never()).delete(any());
+    }
+
+    @Test
+    void deleteCriteria_rejectsRemovingLastCriterionOfActiveTemplate() {
+        UUID criteriaId = UUID.randomUUID();
+        EvaluationTemplate activeTpl = EvaluationTemplate.builder().id(templateId).name("Active").active(true).build();
+        EvaluationCriteria c = EvaluationCriteria.builder()
+                .id(criteriaId).template(activeTpl).skill(skill).weight(BigDecimal.valueOf(100)).minScore((short) 0).required(true).build();
+        when(criteriaRepository.findById(criteriaId)).thenReturn(Optional.of(c));
+        when(scoreRepository.existsByCriterionId(criteriaId)).thenReturn(false);
+        when(criteriaRepository.countByTemplateId(templateId)).thenReturn(1L);
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> service.deleteCriteria(templateId, criteriaId, adminId)
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         verify(criteriaRepository, never()).delete(any());
     }
 }

@@ -128,6 +128,8 @@ class Step2CompositeScoreTest {
                 new AdminScoreWeightService.WeightUpdateRequest("INTERNSHIP", BigDecimal.valueOf(10)),
                 new AdminScoreWeightService.WeightUpdateRequest("MENTOR", BigDecimal.valueOf(10))
         ), adminId);
+        // ASSESS-02 defers bulk recompute to afterCommit async worker; trigger explicitly inside uncommitted @Transactional test
+        skillRecomputeService.recomputeComposite(userId);
 
         SkillScore afterWeightChange = scoreRepo.findByUserIdAndSkillId(userId, javaSkill.getId()).orElseThrow();
         assertThat(afterWeightChange.getVerifiedScore()).isEqualTo((short) 88);

@@ -202,6 +202,7 @@ class MentorJdSkillEvaluationTest {
                 .score((short) 88)
                 .build();
 
+        when(evaluationRepository.findByIdForUpdate(evalId)).thenReturn(Optional.of(eval));
         when(evaluationRepository.findDetailedById(evalId)).thenReturn(Optional.of(eval));
         when(jobInternalClient.getJobSkillsDetail(jobId)).thenReturn(Optional.of(jdDetail));
 
@@ -237,5 +238,29 @@ class MentorJdSkillEvaluationTest {
         assertEquals(85.0, result.averageScore());
         verify(skillEvidenceRepository, times(2)).save(any(SkillEvidence.class));
         verify(skillRecomputeService, times(1)).recomputeSkills(userId, List.of());
+    }
+
+    @Test
+    void enforceMentorCanEvaluateTemplate_validatesInterviewRoundAssignment() {
+        UUID mentorId = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+        UUID assignedRoundId = UUID.randomUUID();
+        UUID otherRoundId = UUID.randomUUID();
+
+        when(recruitmentInternalClient.getMentorInterviewRounds("mentor1@rikkeijobs.test"))
+                .thenReturn(List.of(new RecruitmentInternalClient.MentorInterviewRoundItem(
+                        assignedRoundId, 1, "Tech Round", "mentor1@rikkeijobs.test",
+                        null, null, UUID.randomUUID(), UUID.randomUUID(), candidateId, "cand@test.com"
+                )));
+
+        assertDoesNotThrow(() -> jdEvaluationService.enforceMentorCanEvaluateTemplate(
+                mentorId, "mentor1@rikkeijobs.test", "MENTOR", candidateId, "INTERVIEW", assignedRoundId));
+
+        ResponseStatusException wrongRound = assertThrows(ResponseStatusException.class, () ->
+                jdEvaluationService.enforceMentorCanEvaluateTemplate(
+                        mentorId, "mentor1@rikkeijobs.test", "MENTOR", candidateId, "INTERVIEW", otherRoundId));
+        assertEquals(403, wrongRound.getStatusCode().value());
+
+        assertTrue(jdEvaluationService.canMentorReadCandidateEvaluations(mentorId, "mentor1@rikkeijobs.test", candidateId));
     }
 }
