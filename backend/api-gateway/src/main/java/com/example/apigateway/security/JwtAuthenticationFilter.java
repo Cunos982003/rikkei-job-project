@@ -93,6 +93,8 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String revocationError = checkRedisRevocation(userId, claims.getIssuedAt());
                 if (revocationError != null) {
                     SecurityContextHolder.clearContext();
+                    request.removeAttribute(TraceCorrelationFilter.VERIFIED_USER_ID_ATTR);
+                    request.removeAttribute(TraceCorrelationFilter.VERIFIED_USER_ROLE_ATTR);
                     GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
                     GatewayError.write(response, HttpServletResponse.SC_UNAUTHORIZED, revocationError);
                     return;
@@ -100,6 +102,8 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 if (isMustChangePasswordClaim(claims) && !isAllowedDuringPasswordChange(request)) {
                     SecurityContextHolder.clearContext();
+                    request.removeAttribute(TraceCorrelationFilter.VERIFIED_USER_ID_ATTR);
+                    request.removeAttribute(TraceCorrelationFilter.VERIFIED_USER_ROLE_ATTR);
                     GatewayMetricsConfig.recordAuthFailure(meterRegistry, "403");
                     GatewayError.write(
                             response,
@@ -125,8 +129,14 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                 GatewayPrincipal principal = new GatewayPrincipal(userId, role, companyId, email);
                 SecurityContextHolder.getContext().setAuthentication(
                         new UsernamePasswordAuthenticationToken(principal, null, authorities));
+                request.setAttribute(TraceCorrelationFilter.VERIFIED_USER_ID_ATTR, userId);
+                if (role != null && !role.isBlank()) {
+                    request.setAttribute(TraceCorrelationFilter.VERIFIED_USER_ROLE_ATTR, role);
+                }
             } catch (JwtException | IllegalArgumentException ex) {
                 SecurityContextHolder.clearContext();
+                request.removeAttribute(TraceCorrelationFilter.VERIFIED_USER_ID_ATTR);
+                request.removeAttribute(TraceCorrelationFilter.VERIFIED_USER_ROLE_ATTR);
                 GatewayMetricsConfig.recordAuthFailure(meterRegistry, "401");
                 GatewayError.write(response, HttpServletResponse.SC_UNAUTHORIZED, "Token không hợp lệ");
                 return;

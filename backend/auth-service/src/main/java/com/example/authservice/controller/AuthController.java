@@ -48,7 +48,7 @@ import io.swagger.v3.oas.annotations.Operation;
 public class AuthController {
 
     public static final String REFRESH_COOKIE_NAME = "rikkei_refresh_token";
-    private static final String REFRESH_COOKIE_PATH = "/api/v1/auth";
+    private static final String REFRESH_COOKIE_PATH = "/";
 
     private final SsoService ssoService;
     private final HrAuthService hrAuthService;
@@ -190,6 +190,10 @@ public class AuthController {
         }
 
         String jti = claims.getId();
+        if (jti == null || jti.isBlank()) {
+            return unauthorizedRefresh(servletRequest, servletResponse,
+                    "REFRESH_TOKEN_INVALID", "Phiên đăng nhập không hợp lệ");
+        }
         if (tokenRevocationService != null && tokenRevocationService.isRefreshTokenRevoked(jti)) {
             return unauthorizedRefresh(servletRequest, servletResponse,
                     "TOKEN_REVOKED", "Phiên đăng nhập đã bị thu hồi, vui lòng đăng nhập lại");
@@ -220,6 +224,12 @@ public class AuthController {
                 && (user.getLockedUntil() == null || user.getLockedUntil().isAfter(now)))) {
             return unauthorizedRefresh(servletRequest, servletResponse,
                     "ACCOUNT_UNAVAILABLE", "Tài khoản không khả dụng hoặc đã bị khóa");
+        }
+
+        if (tokenRevocationService != null
+                && !tokenRevocationService.tryRevokeRefreshToken(jti, claims.getExpiration())) {
+            return unauthorizedRefresh(servletRequest, servletResponse,
+                    "TOKEN_REVOKED", "Phiên đăng nhập đã bị thu hồi, vui lòng đăng nhập lại");
         }
 
         Instant issuedAt = tokenRevocationService != null
@@ -381,14 +391,17 @@ public class AuthController {
         if (response == null) {
             return;
         }
-        ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
-                .httpOnly(true)
-                .secure(isSecureRequest(request))
-                .sameSite("Lax")
-                .path(REFRESH_COOKIE_PATH)
-                .maxAge(0)
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        boolean secure = isSecureRequest(request);
+        for (String path : new String[] { REFRESH_COOKIE_PATH, "/api/v1/auth", "/auth" }) {
+            ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
+                    .httpOnly(true)
+                    .secure(secure)
+                    .sameSite("Lax")
+                    .path(path)
+                    .maxAge(0)
+                    .build();
+            response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        }
     }
 
     private static boolean isSecureRequest(HttpServletRequest request) {

@@ -21,7 +21,7 @@ spring:
     show-sql: false
   flyway:
     enabled: true
-    validate-on-migrate: false
+    validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:true}
     baseline-on-migrate: true
     baseline-version: 0
     locations: classpath:db/migration
@@ -30,6 +30,8 @@ spring:
     date-format: yyyy-MM-dd'T'HH:mm:ss.SSSXXX
 
 app:
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
   audit:
     base-url: ${AUDIT_SERVICE_URL:http://localhost:8088}
   auth-service:
@@ -79,11 +81,17 @@ spring:
   config:
     activate:
       on-profile: prod
+  h2:
+    console:
+      enabled: false
 app:
   internal-service-token: ${INTERNAL_SERVICE_TOKEN}
   jwt:
     secret: ${JWT_SECRET}
 management:
+  endpoint:
+    health:
+      show-details: never
   tracing:
     sampling:
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.1}

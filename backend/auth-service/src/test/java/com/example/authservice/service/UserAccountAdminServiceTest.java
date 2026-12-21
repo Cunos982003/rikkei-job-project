@@ -221,6 +221,61 @@ class UserAccountAdminServiceTest {
         assertEquals("10.0.0.1", items.get(0).ipAddress());
     }
 
+    @Test
+    void lockUser_defersRedisSideEffectUntilAfterCommit() {
+        UUID actorId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+        User target = new User();
+        target.setId(targetId);
+        target.setEmail("defer-lock@rikkei.vn");
+        target.setFullName("Defer Lock");
+        target.setRole(UserRole.HR);
+        target.setStatus(UserStatus.ACTIVE);
+        when(userRepository.findById(targetId)).thenReturn(Optional.of(target));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.lockUser(targetId, "Violation", actorId);
+            verify(valueOps, never()).set(eq("auth:revoked-user:" + targetId), anyString(), any(java.time.Duration.class));
+
+            org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(org.springframework.transaction.support.TransactionSynchronization::afterCommit);
+            verify(valueOps).set(eq("auth:revoked-user:" + targetId), eq("1"), any(java.time.Duration.class));
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void lockAndChangeRole_locksActiveAdminsForUpdateWhenProtectingLastAdmin() {
+        UUID actorId = UUID.randomUUID();
+        UUID lastAdminId = UUID.randomUUID();
+        User admin = new User();
+        admin.setId(lastAdminId);
+        admin.setEmail("last-admin@rikkei.vn");
+        admin.setFullName("Last Admin");
+        admin.setRole(UserRole.ADMIN);
+        admin.setStatus(UserStatus.ACTIVE);
+
+        when(userRepository.findById(lastAdminId)).thenReturn(Optional.of(admin));
+        when(userRepository.findActiveUsersByRoleForUpdate(UserRole.ADMIN, UserStatus.ACTIVE))
+                .thenReturn(List.of(admin));
+
+        ResponseStatusException lockEx = assertThrows(
+                ResponseStatusException.class,
+                () -> service.lockUser(lastAdminId, "Attempt lock", actorId));
+        assertEquals(HttpStatus.BAD_REQUEST, lockEx.getStatusCode());
+
+        ResponseStatusException roleEx = assertThrows(
+                ResponseStatusException.class,
+                () -> service.changeRole(lastAdminId, UserRole.STAFF, "Attempt demote", actorId));
+        assertEquals(HttpStatus.BAD_REQUEST, roleEx.getStatusCode());
+
+        verify(userRepository, times(2)).findActiveUsersByRoleForUpdate(UserRole.ADMIN, UserStatus.ACTIVE);
+        verify(userRepository, never()).countByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE);
+    }
+
     private UUID actorIdOrNull(UUID id) {
         return id;
     }

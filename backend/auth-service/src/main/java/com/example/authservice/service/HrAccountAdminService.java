@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
@@ -26,6 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.Executor;
 
 @Service
 public class HrAccountAdminService {
@@ -53,6 +55,12 @@ public class HrAccountAdminService {
     private AuditLogClient auditLogClient;
     private TokenRevocationService tokenRevocationService;
     private InAppNotificationClient inAppNotificationClient;
+    private Executor asyncExecutor;
+
+    @Autowired(required = false)
+    public void setAsyncExecutor(@Qualifier("authAsyncExecutor") Executor asyncExecutor) {
+        this.asyncExecutor = asyncExecutor;
+    }
 
     @Autowired(required = false)
     public void setEmailMetrics(com.example.authservice.metrics.EmailMetrics emailMetrics) {
@@ -162,11 +170,10 @@ public class HrAccountAdminService {
 
         boolean emailDispatched = shouldDispatchEmail();
         if (emailDispatched) {
-            java.util.concurrent.CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> {
-                sendTemporaryPasswordEmail(email, req.fullName().trim(), temporaryPassword);
-            }));
+            AfterCommitSupport.runAsyncAfterCommit(asyncExecutor, () ->
+                    sendTemporaryPasswordEmail(email, req.fullName().trim(), temporaryPassword));
         } else {
-            recordSkippedHrEmail(email);
+            AfterCommitSupport.runAfterCommit(() -> recordSkippedHrEmail(email));
         }
 
         recordAudit(actorId, "HR_ACCOUNT_CREATED", saved.getId(), Map.of(
@@ -176,7 +183,7 @@ public class HrAccountAdminService {
                         "companyId", saved.getCompanyId() != null ? saved.getCompanyId().toString() : "")));
 
         if (inAppNotificationClient != null) {
-            inAppNotificationClient.sendNotificationAsync(
+            AfterCommitSupport.runAfterCommit(() -> inAppNotificationClient.sendNotificationAsync(
                     saved.getId(),
                     "HR",
                     "ACCOUNT_SECURITY",
@@ -184,7 +191,7 @@ public class HrAccountAdminService {
                     "Tài khoản HR doanh nghiệp của bạn đã sẵn sàng. Vui lòng hoàn thiện hồ sơ doanh nghiệp và đổi mật khẩu ở lần đăng nhập đầu tiên.",
                     "/hr/company",
                     Map.of("kind", "HR_ACCOUNT_CREATED"),
-                    "hr-created:" + saved.getId());
+                    "hr-created:" + saved.getId()));
         }
 
         return toResponse(saved, temporaryPassword, emailDispatched);
@@ -209,7 +216,7 @@ public class HrAccountAdminService {
         user.setUpdatedAt(Instant.now());
 
         User saved = userRepository.save(user);
-        markUserRevokedInRedis(saved.getId());
+        AfterCommitSupport.runAfterCommit(() -> markUserRevokedInRedis(saved.getId()));
 
         Map<String, Object> detail = new LinkedHashMap<>();
         if (reason != null && !reason.isBlank()) {
@@ -247,7 +254,7 @@ public class HrAccountAdminService {
         String email = user.getEmail();
         String fullName = user.getFullName();
         userRepository.delete(user);
-        markUserRevokedInRedis(id);
+        AfterCommitSupport.runAfterCommit(() -> markUserRevokedInRedis(id));
 
         recordAudit(actorId, "HR_ACCOUNT_DELETED", id, Map.of(
                 "metadata", Map.of("email", email != null ? email : "")));
@@ -280,7 +287,7 @@ public class HrAccountAdminService {
         user.setUpdatedAt(Instant.now());
 
         User saved = userRepository.save(user);
-        clearUserRevokedInRedis(saved.getId());
+        AfterCommitSupport.runAfterCommit(() -> clearUserRevokedInRedis(saved.getId()));
 
         recordAudit(actorId, "HR_ACCOUNT_UNLOCKED", saved.getId(), Map.of(
                 "before", Map.of("status", prevStatus != null ? prevStatus.name() : "LOCKED"),
@@ -293,7 +300,7 @@ public class HrAccountAdminService {
                         + "Tài khoản HR (" + saved.getEmail() + ") của bạn đã được Cán bộ vận hành mở khóa. "
                         + "Bạn đã có thể đăng nhập và tiếp tục tuyển dụng trên Rikkei Jobs.");
         if (inAppNotificationClient != null) {
-            inAppNotificationClient.sendNotificationAsync(
+            AfterCommitSupport.runAfterCommit(() -> inAppNotificationClient.sendNotificationAsync(
                     saved.getId(),
                     "HR",
                     "ACCOUNT_SECURITY",
@@ -301,7 +308,7 @@ public class HrAccountAdminService {
                     "Cán bộ vận hành đã mở khóa tài khoản HR của bạn. Bạn có thể tiếp tục quản lý tin tuyển dụng ngay.",
                     "/hr/company",
                     Map.of("kind", "HR_ACCOUNT_UNLOCKED"),
-                    null);
+                    null));
         }
 
         return toResponse(saved, null, false);
@@ -310,10 +317,10 @@ public class HrAccountAdminService {
     private void dispatchHrLifecycleEmail(String toEmail, String subject, String body) {
         if (toEmail == null || toEmail.isBlank()) return;
         if (!shouldDispatchEmail()) {
-            recordSkippedHrEmail(toEmail);
+            AfterCommitSupport.runAfterCommit(() -> recordSkippedHrEmail(toEmail));
             return;
         }
-        java.util.concurrent.CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> {
+        AfterCommitSupport.runAsyncAfterCommit(asyncExecutor, () -> {
             JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
             if (mailSender == null) return;
             try {
@@ -335,7 +342,7 @@ public class HrAccountAdminService {
                         ex.getClass().getSimpleName(),
                         com.example.authservice.metrics.EmailMetrics.sanitizeMessage(ex.getMessage()));
             }
-        }));
+        });
     }
 
     private void recordAudit(UUID actorId, String action, UUID targetId, Map<String, Object> detail) {
@@ -371,7 +378,7 @@ public class HrAccountAdminService {
             redis.opsForValue().set(
                     REVOKED_USER_KEY_PREFIX + userId,
                     "1",
-                    java.time.Duration.ofSeconds(Math.max(60, jwtExpirationSeconds)));
+                    java.time.Duration.ofSeconds(Math.max(604_800L, jwtExpirationSeconds)));
         } catch (Exception ex) {
             log.warn("Could not write revoked HR user key to Redis for userId={}: {}", userId, ex.getMessage());
         }

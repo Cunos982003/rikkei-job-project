@@ -8,7 +8,9 @@ import com.example.notificationservice.client.AuditLogClient;
 import com.example.notificationservice.enums.NotificationType;
 import com.example.notificationservice.repository.NotificationRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -23,14 +25,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 @Slf4j
 @Service
 public class NotificationService {
 
+    private static final int CONTEXT_READ_PAGE_SIZE = 200;
+    private static final int CONTEXT_READ_MAX_PAGES = 5;
+
     private final NotificationRepository notificationRepository;
     private final NotificationSseService notificationSseService;
     private final AuditLogClient auditLogClient;
+    private Executor notificationAsyncExecutor;
+
+    @Autowired(required = false)
+    public void setNotificationAsyncExecutor(
+            @Qualifier("notificationAsyncExecutor") Executor notificationAsyncExecutor) {
+        this.notificationAsyncExecutor = notificationAsyncExecutor;
+    }
 
     public NotificationService(NotificationRepository notificationRepository) {
         this(notificationRepository, null, null);
@@ -87,27 +101,33 @@ public class NotificationService {
 
     @Transactional
     public Map<String, Object> markReadByContext(String userId, String path, String search) {
-        if (!NotificationContextMatcher.isTrackablePath(path)) {
-            long unreadCount = notificationRepository.countByUserIdAndReadAtIsNull(userId);
-            return Map.of("updatedCount", 0, "unreadCount", unreadCount);
+        long totalUnread = notificationRepository.countByUserIdAndReadAtIsNull(userId);
+        if (totalUnread == 0 || !NotificationContextMatcher.isTrackablePath(path)) {
+            return Map.of("updatedCount", 0, "unreadCount", totalUnread);
         }
 
-        List<Notification> unread = notificationRepository.findByUserIdAndReadAtIsNull(userId);
-        if (unread.isEmpty()) {
-            return Map.of("updatedCount", 0, "unreadCount", 0L);
+        List<UUID> matchedIds = new ArrayList<>();
+        for (int pageIndex = 0; pageIndex < CONTEXT_READ_MAX_PAGES; pageIndex++) {
+            Page<Notification> pageResult = notificationRepository
+                    .findByUserIdAndReadAtIsNullAndActionUrlIsNotNullOrderByCreatedAtDesc(
+                            userId,
+                            PageRequest.of(pageIndex, CONTEXT_READ_PAGE_SIZE));
+            for (Notification item : pageResult.getContent()) {
+                if (NotificationContextMatcher.matches(item, path, search)) {
+                    matchedIds.add(item.getId());
+                }
+            }
+            if (!pageResult.hasNext()) {
+                break;
+            }
         }
-
-        List<UUID> matchedIds = unread.stream()
-                .filter(item -> NotificationContextMatcher.matches(item, path, search))
-                .map(Notification::getId)
-                .toList();
 
         if (matchedIds.isEmpty()) {
-            return Map.of("updatedCount", 0, "unreadCount", (long) unread.size());
+            return Map.of("updatedCount", 0, "unreadCount", totalUnread);
         }
 
         int updated = notificationRepository.markAsReadByIds(userId, matchedIds, OffsetDateTime.now());
-        long remaining = Math.max(0L, (long) unread.size() - updated);
+        long remaining = Math.max(0L, totalUnread - updated);
         if (updated > 0) {
             log.info("Tự động đánh dấu đã đọc {} thông báo theo ngữ cảnh route '{}' cho user {}", updated, path, userId);
         }
@@ -157,11 +177,34 @@ public class NotificationService {
 
         log.info("Đã tạo thông báo mới [type={}, user={}]", request.type(), request.userId());
         if (auditLogClient != null && request.type() == NotificationType.SYSTEM_ANNOUNCEMENT) {
-            auditLogClient.recordSystemAnnouncementSent(
-                    notification.getId(),
-                    notification.getUserId(),
-                    notification.getTitle(),
-                    notification.getRecipientRole());
+            final UUID notificationId = notification.getId();
+            final String recipientUserId = notification.getUserId();
+            final String notificationTitle = notification.getTitle();
+            final String recipientRole = notification.getRecipientRole();
+            final Map<String, String> mdcSnapshot = MDC.getCopyOfContextMap();
+            Runnable auditTask = () -> {
+                Map<String, String> previous = MDC.getCopyOfContextMap();
+                try {
+                    if (mdcSnapshot != null) {
+                        MDC.setContextMap(mdcSnapshot);
+                    } else {
+                        MDC.clear();
+                    }
+                    auditLogClient.recordSystemAnnouncementSent(
+                            notificationId, recipientUserId, notificationTitle, recipientRole);
+                } finally {
+                    if (previous != null) {
+                        MDC.setContextMap(previous);
+                    } else {
+                        MDC.clear();
+                    }
+                }
+            };
+            if (notificationAsyncExecutor != null) {
+                CompletableFuture.runAsync(auditTask, notificationAsyncExecutor);
+            } else {
+                auditTask.run();
+            }
         }
         NotificationDto dto = NotificationDto.from(notification);
         if (notificationSseService != null) {
@@ -185,10 +228,17 @@ public class NotificationService {
         for (int start = 0; start < recipients.size(); start += chunkSize) {
             List<com.example.notificationservice.client.AuthServiceClient.ActiveUserRecipient> chunk =
                     recipients.subList(start, Math.min(start + chunkSize, recipients.size()));
+            List<String> chunkUserIds = chunk.stream()
+                    .map(com.example.notificationservice.client.AuthServiceClient.ActiveUserRecipient::userId)
+                    .filter(uid -> uid != null && !uid.isBlank())
+                    .distinct()
+                    .toList();
             List<String> chunkKeys = chunk.stream()
                     .map(r -> keyPrefix + r.userId())
                     .toList();
-            Set<String> existingKeys = new HashSet<>(notificationRepository.findExistingIdempotencyKeys(chunkKeys));
+            Set<String> existingKeys = chunkUserIds.isEmpty()
+                    ? Set.of()
+                    : new HashSet<>(notificationRepository.findExistingIdempotencyKeysForUsers(chunkUserIds, chunkKeys));
 
             List<Notification> toInsert = new ArrayList<>();
             for (var recipient : chunk) {

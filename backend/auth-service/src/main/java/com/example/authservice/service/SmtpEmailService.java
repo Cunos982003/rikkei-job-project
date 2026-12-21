@@ -7,10 +7,13 @@ import com.example.authservice.exception.SsoException;
 import com.example.authservice.metrics.EmailMetrics;
 import com.example.authservice.repository.UserRepository;
 import jakarta.mail.internet.MimeMessage;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -30,6 +33,12 @@ public class SmtpEmailService implements EmailService {
     private EmailMetrics emailMetrics;
     private NotificationTemplateClient notificationTemplateClient;
     private UserRepository userRepository;
+    private Executor asyncExecutor;
+
+    @Autowired(required = false)
+    public void setAsyncExecutor(@Qualifier("authAsyncExecutor") Executor asyncExecutor) {
+        this.asyncExecutor = asyncExecutor;
+    }
 
     @Autowired(required = false)
     public void setEmailMetrics(EmailMetrics emailMetrics) {
@@ -195,7 +204,7 @@ public class SmtpEmailService implements EmailService {
             }
             return;
         }
-        java.util.concurrent.CompletableFuture.runAsync(AsyncContextSupport.wrap(() -> {
+        Runnable task = AsyncContextSupport.wrap(() -> {
             try {
                 SimpleMailMessage msg = new SimpleMailMessage();
                 msg.setFrom(fromEmail);
@@ -213,6 +222,11 @@ public class SmtpEmailService implements EmailService {
                         ex.getClass().getSimpleName(),
                         EmailMetrics.sanitizeMessage(ex.getMessage()));
             }
-        }));
+        });
+        if (asyncExecutor != null) {
+            CompletableFuture.runAsync(task, asyncExecutor);
+        } else {
+            CompletableFuture.runAsync(task);
+        }
     }
 }

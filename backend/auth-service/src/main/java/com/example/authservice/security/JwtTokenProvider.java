@@ -138,7 +138,13 @@ public class JwtTokenProvider {
     public boolean validateToken(String token) {
         try {
             Claims claims = getClaims(token);
+            if (claims.getExpiration() == null) {
+                return false;
+            }
             if (TOKEN_USE_REFRESH.equals(claims.get(CLAIM_TOKEN_USE, String.class))) {
+                return false;
+            }
+            if ("grafana-sso".equals(claims.get("type", String.class))) {
                 return false;
             }
             return true;
