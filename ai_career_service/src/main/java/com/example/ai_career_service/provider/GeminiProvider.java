@@ -7,6 +7,7 @@ import java.net.http.HttpRequest;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 
 public class GeminiProvider extends AbstractHttpAIProvider {
 
@@ -50,7 +51,7 @@ public class GeminiProvider extends AbstractHttpAIProvider {
         if (model == null || model.isBlank() || !endpoint().contains("/models/")) {
             return endpoint();
         }
-        return endpoint().replaceAll("/models/[^:]+:", "/models/" + model.trim() + ":");
+        return endpoint().replaceAll("/models/[^:]+:", "/models/" + Matcher.quoteReplacement(model.trim()) + ":");
     }
 
     @Override

@@ -100,7 +100,7 @@ public class MockProvider implements AIProvider {
         String missingLine = "";
         for (String line : lines) {
             String trimmed = line.trim();
-            if (trimmed.toLowerCase().startsWith("kỹ năng đạt")) {
+            if (trimmed.toLowerCase().startsWith("kỹ năng khớp") || trimmed.toLowerCase().startsWith("kỹ năng đạt")) {
                 matchedLine = trimmed;
             } else if (trimmed.toLowerCase().startsWith("kỹ năng còn thiếu")) {
                 missingLine = trimmed;

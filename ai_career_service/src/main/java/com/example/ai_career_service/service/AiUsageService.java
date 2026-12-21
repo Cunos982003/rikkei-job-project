@@ -13,6 +13,7 @@ import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -142,42 +143,152 @@ public class AiUsageService {
         }
     }
 
+    public void refundQuota(UUID userId) {
+        if (userId == null) {
+            return;
+        }
+        synchronized (lockFor(userId)) {
+            if (requiresNewTx != null) {
+                requiresNewTx.executeWithoutResult(status -> doRefundQuota(userId));
+            } else {
+                doRefundQuota(userId);
+            }
+        }
+    }
+
+    public void refundDraftQuota(UUID userId) {
+        if (userId == null || aiDraftUsageRepository == null) {
+            return;
+        }
+        synchronized (lockFor(userId)) {
+            if (requiresNewTx != null) {
+                requiresNewTx.executeWithoutResult(status -> doRefundDraftQuota(userId));
+            } else {
+                doRefundDraftQuota(userId);
+            }
+        }
+    }
+
     private AiQuotaResponse doConsumeQuota(UUID userId, Integer limitOverride) {
         int effectiveLimit = resolveDailyLimit(limitOverride);
         LocalDate today = LocalDate.now(clock);
-        AiUsage usage = aiUsageRepository.findByIdUserIdAndIdDate(userId, today)
-                .orElseGet(() -> new AiUsage(userId, today, 0));
 
-        if (usage.getCount() >= effectiveLimit) {
-            AiQuotaResponse quota = toResponse(usage.getCount(), effectiveLimit, today);
+        int updated = aiUsageRepository.incrementIfBelowLimit(userId, today, effectiveLimit);
+        if (updated > 0) {
+            int used = aiUsageRepository.findByIdUserIdAndIdDate(userId, today)
+                    .map(AiUsage::getCount)
+                    .orElse(1);
+            return toResponse(used, effectiveLimit, today);
+        }
+
+        AiUsage existing = aiUsageRepository.findByIdUserIdAndIdDate(userId, today).orElse(null);
+        if (existing != null) {
+            if (existing.getCount() >= effectiveLimit) {
+                AiQuotaResponse quota = toResponse(existing.getCount(), effectiveLimit, today);
+                throw new QuotaExceededException(
+                        "Bạn đã sử dụng hết " + effectiveLimit + " lượt hỏi AI hôm nay. Vui lòng quay lại sau khi đặt lại lúc "
+                                + quota.resetAt() + ".",
+                        quota);
+            }
+            existing.setCount(existing.getCount() + 1);
+            aiUsageRepository.save(existing);
+            return toResponse(existing.getCount(), effectiveLimit, today);
+        }
+
+        try {
+            AiUsage created = aiUsageRepository.save(new AiUsage(userId, today, 1));
+            return toResponse(created.getCount(), effectiveLimit, today);
+        } catch (DataIntegrityViolationException race) {
+            int retried = aiUsageRepository.incrementIfBelowLimit(userId, today, effectiveLimit);
+            if (retried > 0) {
+                int used = aiUsageRepository.findByIdUserIdAndIdDate(userId, today)
+                        .map(AiUsage::getCount)
+                        .orElse(1);
+                return toResponse(used, effectiveLimit, today);
+            }
+            int current = aiUsageRepository.findByIdUserIdAndIdDate(userId, today)
+                    .map(AiUsage::getCount)
+                    .orElse(effectiveLimit);
+            AiQuotaResponse quota = toResponse(current, effectiveLimit, today);
             throw new QuotaExceededException(
                     "Bạn đã sử dụng hết " + effectiveLimit + " lượt hỏi AI hôm nay. Vui lòng quay lại sau khi đặt lại lúc "
                             + quota.resetAt() + ".",
                     quota);
         }
-
-        usage.setCount(usage.getCount() + 1);
-        aiUsageRepository.save(usage);
-        return toResponse(usage.getCount(), effectiveLimit, today);
     }
 
     private AiQuotaResponse doConsumeDraftQuota(UUID userId) {
         int effectiveDraftLimit = resolveDraftDailyLimit();
         LocalDate today = LocalDate.now(clock);
-        AiDraftUsage usage = aiDraftUsageRepository.findByIdUserIdAndIdDate(userId, today)
-                .orElseGet(() -> new AiDraftUsage(userId, today, 0));
 
-        if (usage.getCount() >= effectiveDraftLimit) {
-            AiQuotaResponse quota = toResponse(usage.getCount(), effectiveDraftLimit, today);
+        int updated = aiDraftUsageRepository.incrementIfBelowLimit(userId, today, effectiveDraftLimit);
+        if (updated > 0) {
+            int used = aiDraftUsageRepository.findByIdUserIdAndIdDate(userId, today)
+                    .map(AiDraftUsage::getCount)
+                    .orElse(1);
+            return toResponse(used, effectiveDraftLimit, today);
+        }
+
+        AiDraftUsage existing = aiDraftUsageRepository.findByIdUserIdAndIdDate(userId, today).orElse(null);
+        if (existing != null) {
+            if (existing.getCount() >= effectiveDraftLimit) {
+                AiQuotaResponse quota = toResponse(existing.getCount(), effectiveDraftLimit, today);
+                throw new QuotaExceededException(
+                        "Bạn đã sử dụng hết " + effectiveDraftLimit + " lượt viết CV bằng AI hôm nay. Vui lòng quay lại sau khi đặt lại lúc "
+                                + quota.resetAt() + ".",
+                        quota);
+            }
+            existing.setCount(existing.getCount() + 1);
+            aiDraftUsageRepository.save(existing);
+            return toResponse(existing.getCount(), effectiveDraftLimit, today);
+        }
+
+        try {
+            AiDraftUsage created = aiDraftUsageRepository.save(new AiDraftUsage(userId, today, 1));
+            return toResponse(created.getCount(), effectiveDraftLimit, today);
+        } catch (DataIntegrityViolationException race) {
+            int retried = aiDraftUsageRepository.incrementIfBelowLimit(userId, today, effectiveDraftLimit);
+            if (retried > 0) {
+                int used = aiDraftUsageRepository.findByIdUserIdAndIdDate(userId, today)
+                        .map(AiDraftUsage::getCount)
+                        .orElse(1);
+                return toResponse(used, effectiveDraftLimit, today);
+            }
+            int current = aiDraftUsageRepository.findByIdUserIdAndIdDate(userId, today)
+                    .map(AiDraftUsage::getCount)
+                    .orElse(effectiveDraftLimit);
+            AiQuotaResponse quota = toResponse(current, effectiveDraftLimit, today);
             throw new QuotaExceededException(
                     "Bạn đã sử dụng hết " + effectiveDraftLimit + " lượt viết CV bằng AI hôm nay. Vui lòng quay lại sau khi đặt lại lúc "
                             + quota.resetAt() + ".",
                     quota);
         }
+    }
 
-        usage.setCount(usage.getCount() + 1);
-        aiDraftUsageRepository.save(usage);
-        return toResponse(usage.getCount(), effectiveDraftLimit, today);
+    private void doRefundQuota(UUID userId) {
+        LocalDate today = LocalDate.now(clock);
+        int updated = aiUsageRepository.decrementIfPositive(userId, today);
+        if (updated == 0) {
+            aiUsageRepository.findByIdUserIdAndIdDate(userId, today)
+                    .filter(u -> u.getCount() > 0)
+                    .ifPresent(u -> {
+                        u.setCount(u.getCount() - 1);
+                        aiUsageRepository.save(u);
+                    });
+        }
+    }
+
+    private void doRefundDraftQuota(UUID userId) {
+        LocalDate today = LocalDate.now(clock);
+        int updated = aiDraftUsageRepository.decrementIfPositive(userId, today);
+        if (updated == 0) {
+            aiDraftUsageRepository.findByIdUserIdAndIdDate(userId, today)
+                    .filter(u -> u.getCount() > 0)
+                    .ifPresent(u -> {
+                        u.setCount(u.getCount() - 1);
+                        aiDraftUsageRepository.save(u);
+                    });
+        }
     }
 
     private int resolveDraftDailyLimit() {

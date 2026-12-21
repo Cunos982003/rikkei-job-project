@@ -63,7 +63,10 @@ abstract class AbstractHttpAIProvider implements AIProvider {
             throw new IllegalStateException("The selected AI provider API key is not configured");
         }
         try {
-            HttpRequest request = createRequest(systemPrompt != null ? systemPrompt : "", userPrompt, options);
+            HttpRequest request = createRequest(
+                    systemPrompt != null ? systemPrompt : "",
+                    userPrompt != null ? userPrompt : "",
+                    options);
             HttpResponse<String> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -96,7 +99,7 @@ abstract class AbstractHttpAIProvider implements AIProvider {
             int maxOutputTokens) throws IOException;
 
     protected HttpRequest createChatRequest(String systemPrompt, String userPrompt) throws IOException {
-        return createRequest(systemPrompt != null ? systemPrompt : "", userPrompt, 1024);
+        return createRequest(systemPrompt != null ? systemPrompt : "", userPrompt != null ? userPrompt : "", 1024);
     }
 
     protected abstract String extractText(JsonNode response);
