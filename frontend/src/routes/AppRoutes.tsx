@@ -69,6 +69,7 @@ const MentorInternalProposalsPage = lazy(() => import("../pages/mentor/MentorInt
 const HrInternalProposalsPage = lazy(() => import("../pages/hr/HrInternalProposalsPage").then(m => ({ default: m.HrInternalProposalsPage })));
 const StaffInternalProposalsPage = lazy(() => import("../pages/staff/StaffInternalProposalsPage").then(m => ({ default: m.StaffInternalProposalsPage })));
 const StaffProposePrivateJdPage = lazy(() => import("../pages/staff/StaffProposePrivateJdPage").then(m => ({ default: m.StaffProposePrivateJdPage })));
+const InternalDiscussionsPage = lazy(() => import("../pages/common/InternalDiscussionsPage").then(m => ({ default: m.InternalDiscussionsPage })));
 const HrInternComplaintsPage = lazy(() => import("../pages/hr/HrInternComplaintsPage").then(m => ({ default: m.HrInternComplaintsPage })));
 const StaffInternComplaintsPage = lazy(() => import("../pages/staff/StaffInternComplaintsPage").then(m => ({ default: m.StaffInternComplaintsPage })));
 const MentorInternComplaintsPage = lazy(() => import("../pages/mentor/MentorInternComplaintsPage").then(m => ({ default: m.MentorInternComplaintsPage })));
@@ -401,6 +402,10 @@ export function AppRoutes() {
                                 element={<HrInternalProposalsPage />}
                             />
                             <Route
+                                path="/hr/internal-discussions"
+                                element={<InternalDiscussionsPage />}
+                            />
+                            <Route
                                 path="/hr/intern-complaints"
                                 element={<HrInternComplaintsPage />}
                             />
@@ -444,6 +449,10 @@ export function AppRoutes() {
                             <Route
                                 path="/mentor/internal-proposals"
                                 element={<MentorInternalProposalsPage />}
+                            />
+                            <Route
+                                path="/mentor/internal-discussions"
+                                element={<InternalDiscussionsPage />}
                             />
 
                             <Route
@@ -552,6 +561,10 @@ export function AppRoutes() {
                             <Route
                                 path="/staff/internal-proposals/new"
                                 element={<StaffProposePrivateJdPage />}
+                            />
+                            <Route
+                                path="/staff/internal-discussions"
+                                element={<InternalDiscussionsPage />}
                             />
 
                             <Route

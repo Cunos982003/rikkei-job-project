@@ -31,6 +31,7 @@ import {
   FileEdit,
   Users,
   Mail,
+  MessageSquare,
   Send,
   History,
   BarChart3,
@@ -348,6 +349,13 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             badge: "Private JD",
           },
           {
+            title: "Trao đổi JD Nội bộ",
+            description: "Kênh nhắn tin realtime (Zalo) theo từng JD đang trao đổi với Staff & Mentor",
+            path: "/hr/internal-discussions",
+            icon: MessageSquare,
+            badge: "Realtime",
+          },
+          {
             title: "Khiếu nại học viên IOC",
             description: "Gửi báo cáo vi phạm học viên qua Staff & Mentor và theo dõi kết quả xử lý",
             path: "/hr/intern-complaints",
@@ -446,10 +454,17 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
           },
           {
             title: "Đề xuất JD Nội bộ",
-            description: "Soạn và gửi đề xuất JD thực tập nội bộ tới Công ty & HR phụ trách",
+            description: "Quản lý toàn bộ JD thực tập nội bộ từ HR, Mentor và đề xuất gửi tới doanh nghiệp",
             path: "/staff/internal-proposals",
             icon: Send,
             badge: "Mới",
+          },
+          {
+            title: "Trao đổi JD Nội bộ",
+            description: "Kênh nhắn tin realtime (Zalo) cho các JD đang trao đổi với HR & Mentor",
+            path: "/staff/internal-discussions",
+            icon: MessageSquare,
+            badge: "Realtime",
           },
           {
             title: "Khiếu nại học viên IOC",
@@ -681,6 +696,13 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
             path: "/mentor/internal-proposals",
             icon: Send,
             badge: "Mới",
+          },
+          {
+            title: "Trao đổi JD Nội bộ",
+            description: "Kênh nhắn tin realtime (Zalo) theo từng JD nội bộ với HR & Staff",
+            path: "/mentor/internal-discussions",
+            icon: MessageSquare,
+            badge: "Realtime",
           },
           {
             title: "Khiếu nại học viên từ HR",

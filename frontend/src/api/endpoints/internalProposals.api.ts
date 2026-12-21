@@ -199,9 +199,18 @@ export const internalProposalsApi = {
     return api.post<ProposalResponse>(`/hr/internal-proposals/${id}/reject`, { reason });
   },
 
-  listStaffProposals(status?: string): Promise<ApiResponse<ProposalResponse[]>> {
-    return api.get<ProposalResponse[]>("/staff/internal-proposals", {
+  listMyDiscussions(status?: string): Promise<ApiResponse<ProposalResponse[]>> {
+    return api.get<ProposalResponse[]>("/internal-proposals/discussions", {
       params: { status: status && status !== "ALL" ? status : undefined },
+    });
+  },
+
+  listStaffProposals(status?: string, source?: string): Promise<ApiResponse<ProposalResponse[]>> {
+    return api.get<ProposalResponse[]>("/staff/internal-proposals", {
+      params: {
+        status: status && status !== "ALL" ? status : undefined,
+        source: source && source !== "ALL" ? source : undefined,
+      },
     });
   },
 

@@ -22,5 +22,9 @@ public interface InternalInternshipProposalRepository extends JpaRepository<Inte
 
     List<InternalInternshipProposal> findByCreatedByRoleAndStatusOrderByCreatedAtDesc(String createdByRole, ProposalStatus status);
 
+    List<InternalInternshipProposal> findAllByOrderByCreatedAtDesc();
+
+    List<InternalInternshipProposal> findByStatusOrderByCreatedAtDesc(ProposalStatus status);
+
     Optional<InternalInternshipProposal> findFirstByCreatedJobIdOrderByCreatedAtDesc(UUID createdJobId);
 }
