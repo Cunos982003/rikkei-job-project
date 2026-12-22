@@ -28,7 +28,7 @@ public class GeminiProvider extends AbstractHttpAIProvider {
             String systemPrompt,
             String userPrompt,
             AiExecutionOptions options) throws IOException {
-        int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 1024;
+        int maxTokens = options != null && options.maxTokens() > 0 ? options.maxTokens() : 2048;
         double temperature = options != null ? options.temperature() : 0.7;
 
         Map<String, Object> body = new HashMap<>();
@@ -56,7 +56,43 @@ public class GeminiProvider extends AbstractHttpAIProvider {
 
     @Override
     protected String extractText(JsonNode response) {
-        return requiredText(response, "/candidates/0/content/parts/0/text");
+        String finishReason = response.at("/candidates/0/finishReason").asText("");
+        if ("SAFETY".equalsIgnoreCase(finishReason)
+                || "RECITATION".equalsIgnoreCase(finishReason)
+                || "BLOCKLIST".equalsIgnoreCase(finishReason)
+                || "PROHIBITED_CONTENT".equalsIgnoreCase(finishReason)
+                || "SPII".equalsIgnoreCase(finishReason)) {
+            throw new IllegalStateException("AI provider blocked response (" + finishReason + ")");
+        }
+
+        StringBuilder content = new StringBuilder();
+        JsonNode parts = response.at("/candidates/0/content/parts");
+        if (parts.isArray()) {
+            for (JsonNode part : parts) {
+                if (part.path("thought").asBoolean(false)) {
+                    continue;
+                }
+                JsonNode textNode = part.get("text");
+                if (textNode != null && textNode.isTextual() && !textNode.asText().isEmpty()) {
+                    content.append(textNode.asText());
+                }
+            }
+        }
+
+        String extracted = content.toString();
+        if (extracted.isBlank()) {
+            String blockReason = response.at("/promptFeedback/blockReason").asText("");
+            if (!blockReason.isBlank()) {
+                throw new IllegalStateException("AI provider blocked prompt (" + blockReason + ")");
+            }
+            throw new IllegalStateException("AI provider returned an empty explanation");
+        }
+
+        return appendTruncationNoticeIfNeeded(
+                extracted,
+                "MAX_TOKENS".equalsIgnoreCase(finishReason),
+                "Gemini",
+                finishReason);
     }
 
     @Override

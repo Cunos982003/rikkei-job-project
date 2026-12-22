@@ -14,7 +14,7 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 | # | Database | Service sở hữu | Migrations | Số bảng | Số FK | Nhóm nghiệp vụ chính |
 |---:|---|---|---:|---:|---:|---|
 | 1 | `auth_db` | `auth-service` (`:8081`) | 9 | 5 | 1 | Tài khoản, SSO ticket chống dùng lại, đặt lại mật khẩu, lịch sử đăng nhập, cấu hình hệ thống |
-| 2 | `profile_db` | `profile-service` (`:8082`) | 23 | 20 | 6 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, đồng bộ nguồn ngoài |
+| 2 | `profile_db` | `profile-service` (`:8082`) | 24 | 20 | 6 | Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, đồng bộ nguồn ngoài |
 | 3 | `evidence_db` | `evidence-service` (`:8083`) | 7 | 4 | 1 | Báo sai bằng chứng, báo cáo vi phạm, khiếu nại thực tập sinh & lịch sử xử lý |
 | 4 | `assessment_db` | `assessment-service` (`:8084`) | 11 | 21 | 19 | Danh mục kỹ năng (`JAVA_CORE` chuẩn hóa) & đề đánh giá, bằng chứng & điểm kỹ năng có trọng số, phiếu đánh giá Mentor (kèm kỹ năng JD), tự đánh giá, huy hiệu |
 | 5 | `job_db` | `job-service` (`:8085`) | 25 | 15 | 11 | Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), kỹ năng JD, điểm khớp, ứng viên ghi danh thực tập (`ACTIVE/COMPLETED/CLOSED/REMOVED`), đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời |
@@ -22,7 +22,7 @@ Tài liệu này mô tả đầy đủ **ERD (mức khái niệm)** và **DBD (m
 | 7 | `notification_db` | `notification-service` (`:8087`) | 5 | 3 | 0 | Thông báo in-app (idempotency key), thông báo toàn hệ thống, mẫu email |
 | 8 | `audit_db` | `audit-service` (`:8088`) | 3 | 2 | 0 | Nhật ký thao tác bất biến (audit_logs) và lịch sử chỉnh sửa (edit_history) |
 | 9 | `learning_db` | `learning-service` (`:8089`) | 7 | 11 | 4 | Vị trí mục tiêu, phân tích Skill Gap, ánh xạ kỹ năng–khóa học LMS, ghi danh (skill_synced), lộ trình & bước học bổ sung |
-| 10 | `ai_db` | `ai_career_service` (`:8090`) | 8 | 10 | 3 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI |
+| 10 | `ai_db` | `ai_career_service` (`:8090`) | 9 | 10 | 3 | Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI |
 
 ---
 
@@ -135,7 +135,7 @@ erDiagram
 ### 3.2. `profile_db` (`profile-service` `:8082`)
 
 - **Phạm vi**: Hồ sơ ứng viên, CV & các mục CV, portfolio & media, học vấn, chứng chỉ, tệp, consent, mở khóa liên hệ, đồng bộ nguồn ngoài.
-- **Thống kê**: `20` bảng · `6` khóa ngoại vật lý · `23` Flyway migrations.
+- **Thống kê**: `20` bảng · `6` khóa ngoại vật lý · `24` Flyway migrations *(gồm `V26__hs04_cv_badges_section.sql` bổ sung `BADGES` vào `cv_sections_section_type_check`)*.
 
 ```mermaid
 erDiagram
@@ -1314,7 +1314,7 @@ erDiagram
 ### 3.10. `ai_db` (`ai_career_service` `:8090`)
 
 - **Phạm vi**: Gợi ý việc làm AI, luyện phỏng vấn giả định, hội thoại chat, nháp CV, giới hạn quota theo ngày, cấu hình & log AI.
-- **Thống kê**: `10` bảng · `3` khóa ngoại vật lý · `8` Flyway migrations.
+- **Thống kê**: `10` bảng · `3` khóa ngoại vật lý · `9` Flyway migrations.
 
 ```mermaid
 erDiagram

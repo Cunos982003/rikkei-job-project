@@ -759,7 +759,8 @@ export type SectionType =
   | 'EDUCATION'
   | 'PROJECTS'
   | 'CERTIFICATES'
-  | 'INTERNSHIP';
+  | 'INTERNSHIP'
+  | 'BADGES';
 
 export interface CVSectionDto {
   id: string;
@@ -874,6 +875,15 @@ export interface CertificatePreview {
   expiresAt?: string;
 }
 
+export interface BadgePreview {
+  id: string;
+  code?: string;
+  name: string;
+  icon?: string;
+  description?: string;
+  grantedAt?: string;
+}
+
 export interface SkillPreview {
   skillId: string;
   skillName: string;
@@ -908,7 +918,7 @@ export interface SectionPreviewData {
   sectionType: SectionType;
   included: boolean;
   sortOrder: number;
-  data: PersonalInfoPreview | EducationPreview[] | ProjectPreview[] | CertificatePreview[] | SkillPreview[] | InternshipPreview[] | SummaryPreview;
+  data: PersonalInfoPreview | EducationPreview[] | ProjectPreview[] | CertificatePreview[] | SkillPreview[] | InternshipPreview[] | BadgePreview[] | SummaryPreview;
 }
 
 export interface CVPreviewResponse {

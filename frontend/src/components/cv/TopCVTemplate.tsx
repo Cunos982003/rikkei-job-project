@@ -11,6 +11,7 @@ import type {
   CertificatePreview,
   SkillPreview,
   InternshipPreview,
+  BadgePreview,
   SummaryPreview,
 } from "../../api/endpoints/profile.api";
 
@@ -358,6 +359,50 @@ export function TopCVTemplate({
                           </div>
                         </div>
                       ))}
+                    </div>
+                  </section>
+                );
+              }
+
+              if (section.sectionType === "BADGES") {
+                const badges = (section.data as BadgePreview[]) || [];
+                return (
+                  <section
+                    key="BADGES"
+                    className={sectionWrapperClass()}
+                    onClick={() => onSectionClick?.("BADGES")}
+                  >
+                    <div className="flex items-center gap-3 mb-2.5">
+                      <span className="inline-block px-4 py-1 rounded-full bg-[#55403E] text-white text-[13px] font-bold shrink-0">
+                        Huy hiệu
+                      </span>
+                      <div className="flex-1 h-[1.5px] bg-[#55403E]/70" />
+                    </div>
+                    <div className="space-y-2.5">
+                      {badges.map((badge, idx) => {
+                        const icon =
+                          badge.icon && badge.icon !== "award" && badge.icon !== "check-circle"
+                            ? badge.icon
+                            : "🏅";
+                        return (
+                          <div key={badge.id || idx} className="flex items-baseline gap-4 text-[12px]">
+                            <span className="w-24 shrink-0 font-bold text-[#222222] text-[11.5px]">
+                              {badge.grantedAt || ""}
+                            </span>
+                            <div className="flex-1 min-w-0">
+                              <p className="font-bold text-[#222222]">
+                                <span className="mr-1.5">{icon}</span>
+                                {badge.name}
+                              </p>
+                              {badge.description && (
+                                <p className="text-[#4A4A4A] text-[11.5px] leading-relaxed mt-0.5">
+                                  {badge.description}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </section>
                 );

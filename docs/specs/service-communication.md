@@ -2,6 +2,8 @@
 
 Tài liệu này quy định cơ chế giao tiếp giữa 11 microservice trong **Rikkei Jobs**, bao gồm giao thức, xác thực nội bộ, timeout, lan truyền trace, ranh giới transaction và chiến lược chịu lỗi.
 
+> Xem thêm tài liệu tổng hợp đầy đủ từng endpoint & sơ đồ tuần tự dữ liệu cho mọi luồng nghiệp vụ tại: [INTER_SERVICE_DATA_FLOW.md](../INTER_SERVICE_DATA_FLOW.md).
+
 ---
 
 ## 1. Giao thức giao tiếp đang sử dụng
@@ -10,7 +12,7 @@ Tài liệu này quy định cơ chế giao tiếp giữa 11 microservice trong 
 |---|---|---|
 | **Client → Gateway** | HTTP/1.1 REST (JSON `ApiResponse<T>`) & WebSocket | Toàn bộ API từ Frontend SPA đi qua Nginx → `api-gateway` (`:8080`) |
 | **Service ↔ Service (nội bộ)** | HTTP/1.1 REST đồng bộ qua Spring `RestClient` | Tra cứu dữ liệu, đồng bộ trạng thái, ghi audit, gửi thông báo |
-| **Thời gian thực (Real-time)** | WebSocket + WebRTC (`coturn` STUN/TURN) | Đẩy thông báo in-app (`notification-service`), signaling phòng phỏng vấn trực tuyến (`recruitment-service`) |
+| **Thời gian thực (Real-time)** | **SSE** (`SseEmitter`) & **WebSocket + WebRTC** (`coturn` STUN/TURN) | Đẩy thông báo in-app (`notification-service` `/api/v1/notifications/stream`), AI chat streaming (`ai-career-service`), signaling phòng phỏng vấn (`recruitment-service` `/ws/interviews`) |
 | **Tích hợp ngoài** | HTTP/1.1 REST + SMTP | LMS / Khảo thí / PM (`X-Service-Key`), LLM Providers (OpenAI/Gemini/Claude), SMTP Email |
 
 > **Lưu ý kiến trúc:** Hệ thống **không dùng Apache Kafka** ở bản triển khai hiện tại. Mọi tích hợp liên service chạy qua REST nội bộ có timeout ngắn, idempotency key và cơ chế retry/afterCommit để giữ hạ tầng gọn nhẹ trên VPS.
@@ -31,21 +33,25 @@ flowchart LR
 
     JOB -->|"Public profiles"| PROF
     JOB -->|"Verified skills"| ASSESS
-    JOB -->|"IOC enroll/unenroll"| REC
+    JOB -->|"IOC enroll/unenroll & applied check"| REC
     JOB -->|"Notifications"| NOTI
 
-    LEARN["learning :8089"] -->|"Resolve lmsUserId"| AUTH
+    LEARN -->|"Resolve lmsUserId"| AUTH
     LEARN -->|"Read skills & sync LMS evidence"| ASSESS
     LEARN -->|"Read JD & check mentor scope"| JOB
     LEARN -->|"Notifications"| NOTI
 
-    EVID["evidence :8083"] -->|"Evidence/score check"| ASSESS
-    EVID -->|"Disciplinary restriction"| JOB
+    EVID -->|"Evidence/score check"| ASSESS
+    EVID -->|"Disciplinary restriction & complaint saga"| JOB
+    EVID -->|"Lock user / lookup"| AUTH
+    EVID -->|"Notifications"| NOTI
     EVID -->|"Audit log"| AUDIT
 
     AI["ai-career :8090"] -->|"CV & profile (forward JWT)"| PROF
     AI -->|"Verified skills"| ASSESS
-    AI -->|"Jobs list"| JOB
+    AI -->|"Jobs list & match"| JOB
+    AI -->|"Admin alerts"| NOTI
+    REC -->|"AI match score & stats"| AI
 ```
 
 ---

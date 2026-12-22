@@ -17,6 +17,7 @@ export const candidateKeys = {
     visibilityHistory: (userId?: string) => [...candidateKeys.profile.all(), "visibilityHistory", userId ?? "me"] as const,
     evaluations: (userId?: string) => [...candidateKeys.profile.all(), "evaluations", userId ?? "me"] as const,
     internships: (userId?: string) => [...candidateKeys.profile.all(), "internships", userId ?? "me"] as const,
+    badges: (userId?: string) => [...candidateKeys.profile.all(), "badges", userId ?? "me"] as const,
     // HS-04 CV
     cvs: {
       all: () => [...candidateKeys.profile.all(), "cvs"] as const,
