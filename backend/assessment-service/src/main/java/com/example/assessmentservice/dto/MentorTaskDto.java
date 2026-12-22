@@ -32,7 +32,8 @@ public class MentorTaskDto {
             String status,
             String periodLabel,
             Double averageScore,
-            boolean overdue
+            boolean overdue,
+            String internshipStatus
     ) {
         public MentorEvaluationTaskItem(
                 String taskKey,
@@ -51,7 +52,30 @@ public class MentorTaskDto {
         ) {
             this(taskKey, evaluationId, templateId, userId, candidateName, candidateEmail,
                     context, batchId, batchOrRoundName, topicOrPosition, interviewRoundId,
-                    deadline, status, null, null, false);
+                    deadline, status, null, null, false, null);
+        }
+
+        public MentorEvaluationTaskItem(
+                String taskKey,
+                UUID evaluationId,
+                UUID templateId,
+                UUID userId,
+                String candidateName,
+                String candidateEmail,
+                String context,
+                String batchId,
+                String batchOrRoundName,
+                String topicOrPosition,
+                UUID interviewRoundId,
+                String deadline,
+                String status,
+                String periodLabel,
+                Double averageScore,
+                boolean overdue
+        ) {
+            this(taskKey, evaluationId, templateId, userId, candidateName, candidateEmail,
+                    context, batchId, batchOrRoundName, topicOrPosition, interviewRoundId,
+                    deadline, status, periodLabel, averageScore, overdue, null);
         }
     }
 

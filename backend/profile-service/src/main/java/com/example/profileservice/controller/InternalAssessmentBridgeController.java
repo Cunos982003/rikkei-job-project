@@ -88,7 +88,8 @@ public class InternalAssessmentBridgeController {
             BigDecimal finalScore,
             long taskCount,
             BigDecimal avgTaskScore,
-            long acceptedTaskCount
+            long acceptedTaskCount,
+            String status
     ) {
         public MentorInternshipRow(
                 UUID internshipId,
@@ -106,7 +107,27 @@ public class InternalAssessmentBridgeController {
                 BigDecimal avgTaskScore
         ) {
             this(internshipId, userId, fullName, email, batchId, batchName, groupName, topicName,
-                    startDate, endDate, finalScore, taskCount, avgTaskScore, 0L);
+                    startDate, endDate, finalScore, taskCount, avgTaskScore, 0L, "ACTIVE");
+        }
+
+        public MentorInternshipRow(
+                UUID internshipId,
+                UUID userId,
+                String fullName,
+                String email,
+                String batchId,
+                String batchName,
+                String groupName,
+                String topicName,
+                LocalDate startDate,
+                LocalDate endDate,
+                BigDecimal finalScore,
+                long taskCount,
+                BigDecimal avgTaskScore,
+                long acceptedTaskCount
+        ) {
+            this(internshipId, userId, fullName, email, batchId, batchName, groupName, topicName,
+                    startDate, endDate, finalScore, taskCount, avgTaskScore, acceptedTaskCount, "ACTIVE");
         }
     }
 
@@ -275,10 +296,17 @@ public class InternalAssessmentBridgeController {
         ));
     }
 
+    public ResponseEntity<ApiResponse<List<MentorInternshipRow>>> getMentorInternships(
+            String email,
+            String requestToken) {
+        return getMentorInternships(email, false, requestToken);
+    }
+
     @Operation(summary = "Lấy Mentor thực tập IOC (nội bộ)")
     @GetMapping("/internships/mentor")
     public ResponseEntity<ApiResponse<List<MentorInternshipRow>>> getMentorInternships(
             @RequestParam String email,
+            @RequestParam(defaultValue = "false") boolean includeEnded,
             @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
         if (!isAuthorized(requestToken)) {
             return unauthorized();
@@ -286,7 +314,10 @@ public class InternalAssessmentBridgeController {
         if (!StringUtils.hasText(email)) {
             return ResponseEntity.ok(ApiResponse.success("OK", List.of()));
         }
-        List<MentorInternshipRow> rows = jdbcTemplate.query("""
+        String statusPredicate = includeEnded
+                ? "COALESCE(i.status, 'ACTIVE') <> 'REMOVED'"
+                : "COALESCE(i.status, 'ACTIVE') = 'ACTIVE'";
+        String sql = """
                 SELECT i.id AS internship_id,
                        i.user_id,
                        cp.full_name,
@@ -298,6 +329,7 @@ public class InternalAssessmentBridgeController {
                        i.start_date,
                        i.end_date,
                        i.final_score,
+                       COALESCE(i.status, 'ACTIVE') AS internship_status,
                        COUNT(t.id) AS task_count,
                        COUNT(CASE WHEN t.accepted_score IS NOT NULL THEN 1 END) AS accepted_task_count,
                        AVG(t.accepted_score) AS avg_task_score
@@ -305,12 +337,14 @@ public class InternalAssessmentBridgeController {
                 LEFT JOIN candidate_profiles cp ON cp.user_id = i.user_id
                 LEFT JOIN internship_tasks t ON t.internship_id = i.id
                 WHERE LOWER(TRIM(i.mentor_email)) = LOWER(TRIM(?))
-                  AND COALESCE(i.status, 'ACTIVE') = 'ACTIVE'
+                  AND %s
                 GROUP BY i.id, i.user_id, cp.full_name, cp.email,
                          i.batch_id, i.batch_name, i.group_name, i.topic_name,
-                         i.start_date, i.end_date, i.final_score
+                         i.start_date, i.end_date, i.final_score, i.status
                 ORDER BY i.end_date DESC NULLS LAST, cp.full_name ASC
-                """,
+                """.formatted(statusPredicate);
+        List<MentorInternshipRow> rows = jdbcTemplate.query(
+                sql,
                 (rs, rowNum) -> {
                     Date start = rs.getDate("start_date");
                     Date end = rs.getDate("end_date");
@@ -328,7 +362,8 @@ public class InternalAssessmentBridgeController {
                             rs.getBigDecimal("final_score"),
                             rs.getLong("task_count"),
                             rs.getBigDecimal("avg_task_score"),
-                            rs.getLong("accepted_task_count")
+                            rs.getLong("accepted_task_count"),
+                            rs.getString("internship_status")
                     );
                 },
                 email.trim()

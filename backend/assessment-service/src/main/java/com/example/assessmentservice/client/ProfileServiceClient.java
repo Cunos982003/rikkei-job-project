@@ -63,7 +63,8 @@ public class ProfileServiceClient {
             BigDecimal finalScore,
             long taskCount,
             BigDecimal avgTaskScore,
-            Long acceptedTaskCount) {
+            Long acceptedTaskCount,
+            String status) {
         public MentorInternshipRow(
                 UUID internshipId,
                 UUID userId,
@@ -79,7 +80,26 @@ public class ProfileServiceClient {
                 long taskCount,
                 BigDecimal avgTaskScore) {
             this(internshipId, userId, fullName, email, batchId, batchName, groupName, topicName,
-                    startDate, endDate, finalScore, taskCount, avgTaskScore, null);
+                    startDate, endDate, finalScore, taskCount, avgTaskScore, null, "ACTIVE");
+        }
+
+        public MentorInternshipRow(
+                UUID internshipId,
+                UUID userId,
+                String fullName,
+                String email,
+                String batchId,
+                String batchName,
+                String groupName,
+                String topicName,
+                LocalDate startDate,
+                LocalDate endDate,
+                BigDecimal finalScore,
+                long taskCount,
+                BigDecimal avgTaskScore,
+                Long acceptedTaskCount) {
+            this(internshipId, userId, fullName, email, batchId, batchName, groupName, topicName,
+                    startDate, endDate, finalScore, taskCount, avgTaskScore, acceptedTaskCount, "ACTIVE");
         }
     }
 
@@ -231,15 +251,24 @@ public class ProfileServiceClient {
     }
 
     public List<MentorInternshipRow> getMentorInternships(String mentorEmail) {
+        return getMentorInternships(mentorEmail, false);
+    }
+
+    public List<MentorInternshipRow> getMentorInternships(String mentorEmail, boolean includeEnded) {
         if (!StringUtils.hasText(mentorEmail)) {
             return List.of();
         }
         try {
             ApiResponse<List<MentorInternshipRow>> res = withInternalToken(
-                    restClient.get().uri(uriBuilder -> uriBuilder
-                            .path("/api/v1/profiles/internal/internships/mentor")
-                            .queryParam("email", mentorEmail.trim())
-                            .build()))
+                    restClient.get().uri(uriBuilder -> {
+                        var builder = uriBuilder
+                                .path("/api/v1/profiles/internal/internships/mentor")
+                                .queryParam("email", mentorEmail.trim());
+                        if (includeEnded) {
+                            builder.queryParam("includeEnded", true);
+                        }
+                        return builder.build();
+                    }))
                     .retrieve().body(new ParameterizedTypeReference<>() {
                     });
             return res != null && res.data() != null ? res.data() : List.of();
