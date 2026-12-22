@@ -28,6 +28,7 @@ import {
   internalProposalsApi,
   isBilateralProposal,
 } from "../../api/endpoints/internalProposals.api";
+import { ProposalDetailsSummary } from "../../components/ioc/ProposalDetailsSummary";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Card, CardHeader, CardTitle, CardContent } from "../../components/common/Card";
@@ -153,6 +154,7 @@ export function HrJobFormPage() {
   } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isApprovedConfirmOpen, setIsApprovedConfirmOpen] = useState(false);
+  const [hrReviewComment, setHrReviewComment] = useState("");
 
   // Form setup
   const {
@@ -661,6 +663,7 @@ export function HrJobFormPage() {
           requirements: values.requirements?.trim() || undefined,
           benefits: values.benefits?.trim() || undefined,
           skills: skillItems,
+          comment: hrReviewComment.trim() || undefined,
         });
         queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
         queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", proposalDetail.id] });
@@ -994,38 +997,28 @@ export function HrJobFormPage() {
               </div>
 
               {proposalDetail && (
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs text-indigo-900 flex items-center justify-between gap-2">
-                  <span>
-                    {isBilateralProposalMode ? (
-                      <>
-                        Đang soạn / cập nhật nội dung JD cho đề xuất 2 chiều{" "}
-                        {proposalDetail.iocBatchId ? (
-                          <>
-                            • Đợt <strong>{proposalDetail.iocBatchId}</strong>
-                          </>
-                        ) : (
-                          "(Chờ Staff chọn Đợt IOC)"
-                        )}
-                        {proposalDetail.mentorName || proposalDetail.mentorEmail ? (
-                          <>
-                            {" "}
-                            • Mentor{" "}
-                            <strong>{proposalDetail.mentorName || proposalDetail.mentorEmail}</strong>
-                          </>
-                        ) : null}
-                        {proposalDetail.candidates?.length
-                          ? ` (${proposalDetail.candidates.length} ứng viên)`
-                          : ""}
-                        .
-                      </>
-                    ) : (
-                      <>
-                        Đang tạo JD nội bộ từ đề xuất của Mentor{" "}
-                        <strong>{proposalDetail.mentorName || proposalDetail.mentorEmail}</strong> • Đợt{" "}
-                        <strong>{proposalDetail.iocBatchId}</strong> ({proposalDetail.candidates.length} ứng viên).
-                      </>
-                    )}
-                  </span>
+                <div className="space-y-3">
+                  <ProposalDetailsSummary
+                    proposal={proposalDetail}
+                    showCompanyAndHr={false}
+                    showInternship={true}
+                    showJd={false}
+                    highlightReadOnlyInternship={true}
+                  />
+                  {isBilateralProposalMode && (
+                    <div className="space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/40 p-3.5">
+                      <label className="block text-xs font-semibold text-sky-950">
+                        Ghi chú phản hồi gửi lại Staff cùng đề xuất JD (tùy chọn)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={hrReviewComment}
+                        onChange={(e) => setHrReviewComment(e.target.value)}
+                        placeholder="VD: Bên HR đã bổ sung mô tả công việc và điều chỉnh mức trợ cấp, nhờ Staff xem lại giúp..."
+                        className="w-full rounded-lg border border-sky-200 bg-white px-3 py-2 text-sm outline-none focus:border-sky-500"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 

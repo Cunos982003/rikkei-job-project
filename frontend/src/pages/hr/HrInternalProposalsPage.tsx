@@ -30,6 +30,7 @@ import {
   type ProposalStatus,
 } from "../../api/endpoints/internalProposals.api";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
+import { ProposalDetailsSummary } from "../../components/ioc/ProposalDetailsSummary";
 import { useAuthStore } from "../../store/useAuthStore";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
@@ -593,7 +594,7 @@ export function HrInternalProposalsPage() {
                                 navigate(`/hr/jobs/new?proposalId=${p.id}&visibility=PRIVATE&type=INTERNSHIP`)
                               }
                             >
-                              Chỉnh sửa JD (gửi lại Staff)
+                              Sửa đề xuất JD
                             </Button>
                             {setupComplete && (
                               <Button
@@ -745,56 +746,14 @@ export function HrInternalProposalsPage() {
         size="lg"
       >
         {selectedProposal && (
-          <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs">
-              {selectedProposal.createdByRole === "STAFF" ? (
-                <div>
-                  <span className="text-slate-500">Cán bộ vận hành (Staff) đề xuất:</span>
-                  <p className="font-semibold text-sky-800 mt-0.5">
-                    {selectedProposal.createdByName || "Cán bộ vận hành"}
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <span className="text-slate-500">Mentor đề xuất:</span>
-                  <p className="font-semibold text-slate-900 mt-0.5">
-                    {selectedProposal.mentorName || selectedProposal.mentorEmail}
-                  </p>
-                </div>
-              )}
-              <div>
-                <span className="text-slate-500">Đợt thực tập IOC:</span>
-                <p className="font-semibold text-indigo-700 mt-0.5">
-                  {selectedProposal.iocBatchId} {selectedProposal.iocBatchName ? `• ${selectedProposal.iocBatchName}` : ""}
-                  {selectedProposal.durationWeeks ? ` (${selectedProposal.durationWeeks} tuần)` : ""}
-                </p>
-              </div>
-              {selectedProposal.createdByRole === "STAFF" && (
-                <>
-                  <div>
-                    <span className="text-slate-500">Mentor phụ trách:</span>
-                    <p className="font-semibold text-slate-900 mt-0.5">
-                      {selectedProposal.mentorName || selectedProposal.mentorEmail}
-                    </p>
-                  </div>
-                  {(selectedProposal.targetHrName || selectedProposal.targetHrEmail) && (
-                      <div>
-                        <span className="text-slate-500">HR tiếp nhận:</span>
-                        <p className="font-semibold text-slate-900 mt-0.5">
-                          {selectedProposal.targetHrName || selectedProposal.targetHrEmail}
-                          {selectedProposal.targetHrEmail ? ` (${selectedProposal.targetHrEmail})` : ""}
-                        </p>
-                      </div>
-                    )}
-                    <div className="sm:col-span-2">
-                      <span className="text-slate-500">Mức lương / Trợ cấp đề xuất:</span>
-                      <p className="font-semibold text-emerald-700 mt-0.5">
-                        {formatSalaryVND(selectedProposal.salaryMin, selectedProposal.salaryMax)}
-                      </p>
-                    </div>
-                  </>
-                )}
-            </div>
+          <div className="space-y-4 max-h-[78vh] overflow-y-auto pr-1">
+            <ProposalDetailsSummary
+              proposal={selectedProposal}
+              showCompanyAndHr={false}
+              showInternship={true}
+              showJd={true}
+              highlightReadOnlyInternship={isBilateralProposal(selectedProposal)}
+            />
 
             <ProposalChatPanel
               messages={selectedProposal.messages}
@@ -829,14 +788,15 @@ export function HrInternalProposalsPage() {
                       variant={isProposalJdComplete(selectedProposal.jdDraft) ? "outline" : "primary"}
                       size="sm"
                       leftIcon={<Pencil className="h-3.5 w-3.5" />}
-                      onClick={() =>
+                      onClick={() => {
+                        setSelectedProposalId(null);
                         navigate(
                           `/hr/jobs/new?proposalId=${selectedProposal.id}&visibility=PRIVATE&type=INTERNSHIP`
-                        )
-                      }
+                        );
+                      }}
                     >
                       {isProposalJdComplete(selectedProposal.jdDraft)
-                        ? "Chỉnh sửa JD (gửi lại Staff)"
+                        ? "Sửa đề xuất JD"
                         : "Kiểm tra & Tạo JD"}
                     </Button>
                     {isProposalJdComplete(selectedProposal.jdDraft) &&

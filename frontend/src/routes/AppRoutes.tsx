@@ -563,6 +563,10 @@ export function AppRoutes() {
                                 element={<StaffProposePrivateJdPage />}
                             />
                             <Route
+                                path="/staff/internal-proposals/:id/edit"
+                                element={<StaffProposePrivateJdPage />}
+                            />
+                            <Route
                                 path="/staff/internal-discussions"
                                 element={<InternalDiscussionsPage />}
                             />
