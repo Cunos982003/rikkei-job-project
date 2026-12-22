@@ -152,10 +152,17 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
     };
 
     void connectSse();
+    void notificationApi.pingPresence().catch(() => {});
+    const presenceInterval = window.setInterval(() => {
+      if (!cancelled) {
+        void notificationApi.pingPresence().catch(() => {});
+      }
+    }, 30_000);
 
     return () => {
       cancelled = true;
       setSseConnected(false);
+      window.clearInterval(presenceInterval);
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);
       }

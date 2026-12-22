@@ -25,6 +25,7 @@ import {
   type ProposalStatus,
 } from "../../api/endpoints/internalProposals.api";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
+import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
@@ -116,6 +117,8 @@ function getOriginBadge(p: ProposalResponse): { label: string; className: string
 export function StaffInternalProposalsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const currentUser = useAuthStore((s) => s.user);
+  const chatRole = normalizeRole(currentUser?.role) === "ADMIN" ? "ADMIN" : "STAFF";
 
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [sourceFilter, setSourceFilter] = useState<string>("ALL");
@@ -456,7 +459,9 @@ export function StaffInternalProposalsPage() {
 
             <ProposalChatPanel
               messages={selectedProposal.messages}
-              currentRole="STAFF"
+              participants={selectedProposal.participants}
+              currentRole={chatRole}
+              currentUserId={currentUser?.id}
               title="Trao đổi Staff ↔ HR & Mentor"
               canSend={selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED"}
               isSending={replyMutation.isPending}

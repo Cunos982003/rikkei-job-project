@@ -9,8 +9,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -21,9 +25,11 @@ import java.util.concurrent.Executor;
 public class NotificationSseService {
 
     private static final long EMITTER_TIMEOUT_MS = 30 * 60 * 1000L;
+    private static final long PRESENCE_TTL_MS = 45 * 1000L;
     static final int MAX_CONNECTIONS_PER_USER = 5;
 
     private final ConcurrentHashMap<String, CopyOnWriteArrayList<SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Instant> lastSeenByUser = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Boolean> inFlightHeartbeats = new ConcurrentHashMap<>();
     private final Executor heartbeatExecutor;
 
@@ -69,6 +75,7 @@ public class NotificationSseService {
             emitter.send(SseEmitter.event()
                     .name("connected")
                     .data(Map.of("status", "ok")));
+            touchPresence(userId);
         } catch (IOException | IllegalStateException ex) {
             removeEmitter(userId, emitter);
         }
@@ -120,13 +127,66 @@ public class NotificationSseService {
     }
 
     protected void dispatchHeartbeatToUser(String userId, CopyOnWriteArrayList<SseEmitter> emitters) {
+        boolean anyAlive = false;
         for (SseEmitter emitter : emitters) {
             try {
                 emitter.send(SseEmitter.event().comment("keepalive"));
+                anyAlive = true;
             } catch (IOException | IllegalStateException ex) {
                 removeEmitter(userId, emitter);
             }
         }
+        if (anyAlive) {
+            touchPresence(userId);
+        }
+    }
+
+    public void touchPresence(String userId) {
+        if (userId != null && !userId.isBlank()) {
+            lastSeenByUser.put(userId.trim(), Instant.now());
+        }
+    }
+
+    public void markOffline(String userId) {
+        if (userId == null || userId.isBlank()) {
+            return;
+        }
+        String normalized = userId.trim();
+        lastSeenByUser.remove(normalized);
+        closeUserConnections(normalized);
+    }
+
+    public boolean isUserOnline(String userId) {
+        if (userId == null || userId.isBlank()) {
+            return false;
+        }
+        String normalized = userId.trim();
+        List<SseEmitter> emitters = emittersByUser.get(normalized);
+        if (emitters != null && !emitters.isEmpty()) {
+            return true;
+        }
+        Instant seen = lastSeenByUser.get(normalized);
+        if (seen == null) {
+            return false;
+        }
+        if (seen.isAfter(Instant.now().minusMillis(PRESENCE_TTL_MS))) {
+            return true;
+        }
+        lastSeenByUser.remove(normalized, seen);
+        return false;
+    }
+
+    public Set<String> filterOnlineUsers(Collection<String> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> online = new LinkedHashSet<>();
+        for (String uid : userIds) {
+            if (isUserOnline(uid)) {
+                online.add(uid.trim());
+            }
+        }
+        return online;
     }
 
     public int activeConnectionCount(String userId) {

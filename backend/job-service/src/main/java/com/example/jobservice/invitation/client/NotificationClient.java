@@ -1,10 +1,17 @@
 package com.example.jobservice.invitation.client;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public interface NotificationClient {
     void sendJobInvitation(UUID candidateId, UUID invitationId, UUID jobId, String companyName, String jobTitle);
+
+    default Set<UUID> getOnlineUserIds(Collection<UUID> userIds) {
+        return Collections.emptySet();
+    }
 
     default void sendSystemNotification(
             UUID userId,

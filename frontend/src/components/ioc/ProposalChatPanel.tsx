@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, Check, MessageCircle, Send } from "lucide-react";
-import type { ProposalMessageDto } from "../../api/endpoints/internalProposals.api";
+import type {
+  ProposalMessageDto,
+  ProposalParticipantDto,
+} from "../../api/endpoints/internalProposals.api";
 import { cn } from "../../utils/cn";
 
 export interface ProposalChatPanelProps {
   messages: ProposalMessageDto[];
+  participants?: ProposalParticipantDto[];
   currentRole: "HR" | "MENTOR" | "STAFF" | "ADMIN";
+  currentUserId?: string | null;
   title?: string;
   canSend: boolean;
   isSending: boolean;
@@ -115,13 +120,27 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 }
 
+function isOwnProposalMessage(
+  msg: ProposalMessageDto | null | undefined,
+  currentRole: "HR" | "MENTOR" | "STAFF" | "ADMIN",
+  currentUserId?: string | null
+): boolean {
+  if (!msg) return false;
+  if (currentUserId && msg.senderId) {
+    return msg.senderId === currentUserId;
+  }
+  const normalizedSenderRole = (msg.senderRole || "").toUpperCase();
+  return normalizedSenderRole === currentRole;
+}
+
 export function ProposalChatPanel({
   messages,
+  participants = [],
   currentRole,
+  currentUserId,
   title = "Trao đổi Mentor ↔ HR",
   canSend,
   isSending,
-  isLiveSyncing = false,
   placeholder,
   onSend,
 }: ProposalChatPanelProps) {
@@ -148,22 +167,36 @@ export function ProposalChatPanel({
     scrollToBottom(false);
   }, []);
 
+  const onlineIdSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of participants) {
+      if (p.online && p.userId) set.add(p.userId);
+    }
+    return set;
+  }, [participants]);
+
+  const otherParticipants = useMemo(() => {
+    return participants.filter((p) => !currentUserId || p.userId !== currentUserId);
+  }, [participants, currentUserId]);
+
+  const onlineOthers = useMemo(
+    () => otherParticipants.filter((p) => p.online),
+    [otherParticipants]
+  );
+
   useEffect(() => {
     const prevCount = prevCountRef.current;
     prevCountRef.current = messages.length;
     if (messages.length <= prevCount) return;
 
     const latest = messages[messages.length - 1];
-    const latestRole = (latest?.senderRole || "").toUpperCase();
-    const isOwn =
-      latestRole === currentRole ||
-      (currentRole === "STAFF" && latestRole === "ADMIN");
+    const isOwn = isOwnProposalMessage(latest, currentRole, currentUserId);
     if (isOwn || isNearBottomRef.current) {
       scrollToBottom(true);
     } else {
       setHasUnreadBelow(true);
     }
-  }, [messages, currentRole]);
+  }, [messages, currentRole, currentUserId]);
 
   // Auto-resize composer textarea like Zalo
   useEffect(() => {
@@ -240,28 +273,86 @@ export function ProposalChatPanel({
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
       {/* Zalo-style Chat Header */}
-      <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-600">
-            <MessageCircle className="h-4 w-4" />
+      <div className="border-b border-slate-200 bg-white px-4 py-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-600">
+              <MessageCircle className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-slate-900">{title}</p>
+              <p className="text-[11px] text-slate-500">
+                {messages.length > 0 ? `${messages.length} tin nhắn trao đổi` : "Bắt đầu cuộc trò chuyện"}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-slate-900">{title}</p>
-            <p className="text-[11px] text-slate-500">
-              {messages.length > 0 ? `${messages.length} tin nhắn trao đổi` : "Bắt đầu cuộc trò chuyện"}
-            </p>
-          </div>
-        </div>
 
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
           <span
             className={cn(
-              "h-2 w-2 rounded-full bg-emerald-500",
-              isLiveSyncing && "animate-pulse"
+              "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium",
+              onlineOthers.length > 0
+                ? "bg-emerald-50 border-emerald-200/80 text-emerald-700"
+                : "bg-slate-50 border-slate-200 text-slate-500"
             )}
-          />
-          Đang hoạt động
-        </span>
+          >
+            <span
+              className={cn(
+                "h-2 w-2 rounded-full",
+                onlineOthers.length > 0
+                  ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.9)] animate-pulse"
+                  : "bg-slate-300"
+              )}
+            />
+            {onlineOthers.length > 0
+              ? `${onlineOthers.length} thành viên đang online`
+              : "Chưa có thành viên khác online"}
+          </span>
+        </div>
+
+        {otherParticipants.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {otherParticipants.map((p) => {
+              const pMeta = getRoleMeta(p.role);
+              return (
+                <span
+                  key={p.userId}
+                  title={
+                    p.online
+                      ? `${p.name || pMeta.fullLabel} (${pMeta.shortLabel}) đang online`
+                      : `${p.name || pMeta.fullLabel} (${pMeta.shortLabel}) đang offline`
+                  }
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                    p.online
+                      ? "bg-emerald-50/70 border-emerald-200 text-slate-800"
+                      : "bg-slate-50 border-slate-200/80 text-slate-500"
+                  )}
+                >
+                  <span className="truncate max-w-[160px]">{p.name || pMeta.fullLabel}</span>
+                  <span
+                    className={cn(
+                      "rounded px-1 py-0 text-[9px] font-semibold uppercase",
+                      pMeta.badgeClass
+                    )}
+                  >
+                    {pMeta.shortLabel}
+                  </span>
+                  {p.online ? (
+                    <span
+                      aria-label="Đang online"
+                      className="h-2 w-2 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.95)] ring-2 ring-emerald-200"
+                    />
+                  ) : (
+                    <span
+                      aria-label="Offline"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-slate-300"
+                    />
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Zalo-style Message Canvas */}
@@ -284,9 +375,8 @@ export function ProposalChatPanel({
           ) : (
             decoratedMessages.map(({ msg: m, showDateDivider, isFirstInGroup, isLastInGroup }, index) => {
               const normalizedSenderRole = (m.senderRole || "").toUpperCase();
-              const isOwn =
-                normalizedSenderRole === currentRole ||
-                (currentRole === "STAFF" && normalizedSenderRole === "ADMIN");
+              const isOwn = isOwnProposalMessage(m, currentRole, currentUserId);
+              const isSenderOnline = Boolean(m.senderId && onlineIdSet.has(m.senderId));
               const roleMeta = getRoleMeta(normalizedSenderRole);
               const isStaffIncoming =
                 !isOwn && (normalizedSenderRole === "STAFF" || normalizedSenderRole === "ADMIN");
@@ -339,6 +429,12 @@ export function ProposalChatPanel({
                           <span className="text-[11px] font-semibold text-slate-700">
                             {m.senderName || roleMeta.fullLabel}
                           </span>
+                          {isSenderOnline && (
+                            <span
+                              title="Đang online"
+                              className="h-2 w-2 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_7px_rgba(16,185,129,0.95)] ring-2 ring-emerald-200/80"
+                            />
+                          )}
                           <span
                             className={cn(
                               "rounded-full border px-1.5 py-0 text-[10px] font-semibold leading-4",
