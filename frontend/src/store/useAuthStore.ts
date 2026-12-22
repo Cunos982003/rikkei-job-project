@@ -67,6 +67,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       // Xóa sạch session, token và cache query cũ trước khi thiết lập session mới
       clearAuthSession();
       queryClient.clear();
+      markSessionHistoryBaseline();
       const res = await authApi.login({ email, password });
       const data = res.data;
       const token = data.accessToken;
@@ -96,6 +97,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       // Xóa sạch session, token và cache query cũ trước khi thiết lập session mới
       clearAuthSession();
       queryClient.clear();
+      markSessionHistoryBaseline();
       const res = await authApi.ssoLogin({ ticket });
       const data = res.data;
       const token = data.accessToken;
