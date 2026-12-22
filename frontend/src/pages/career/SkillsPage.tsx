@@ -14,6 +14,10 @@ const SkillComparisonChart = lazy(() => import('../../features/career/charts').t
 
 type ChartFilter = 'ALL' | 'VERIFIED' | 'GAP'
 
+function normalizeSkillName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s*([/+-])\s*/g, '$1').replace(/\s+/g, ' ')
+}
+
 export function SkillsPage() {
   const { recommendations, topJobs = [], isSuccess } = useCareerData()
   const userId = useAuthStore((s) => s.user?.id)
@@ -40,11 +44,10 @@ export function SkillsPage() {
   }, [availableJobs, jobSearch])
 
   const activeJobs = useMemo(() => {
-    if (selectedJobIds.length === 0) return recommendations
+    if (selectedJobIds.length === 0) return []
     const selectedSet = new Set(selectedJobIds)
-    const matched = availableJobs.filter((job) => selectedSet.has(job.jobId))
-    return matched.length > 0 ? matched : recommendations
-  }, [selectedJobIds, availableJobs, recommendations])
+    return availableJobs.filter((job) => selectedSet.has(job.jobId))
+  }, [selectedJobIds, availableJobs])
 
   const toggleJobSelection = (jobId: string) => {
     setSelectedJobIds((prev) =>
@@ -66,13 +69,29 @@ export function SkillsPage() {
     retry: false,
   })
 
+  const profileVerifiedByNorm = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const sk of mySkillsRes?.data ?? []) {
+      if (sk.verifiedScore == null) continue
+      const displayName = sk.skillName?.trim() || sk.skillCode?.trim()
+      if (!displayName) continue
+      const norm = normalizeSkillName(displayName)
+      const prev = map.get(norm)
+      if (prev == null || sk.verifiedScore > prev) {
+        map.set(norm, sk.verifiedScore)
+      }
+    }
+    return map
+  }, [mySkillsRes?.data])
+
   const allGaps = getSkillGaps(activeJobs)
   const skillRows = useMemo(() => {
+    if (activeJobs.length === 0) return []
     const groups = new Map<string, { skillName: string; verifiedIndex: number | null; requiredIndex: number; gap: number; required: boolean; jobs: Set<string> }>()
     const keyByNormName = new Map<string, string>()
 
     for (const gap of allGaps) {
-      const norm = gap.skillName.trim().toLowerCase()
+      const norm = normalizeSkillName(gap.skillName)
       const existingKey = keyByNormName.get(norm) ?? gap.skillName
       const current = groups.get(existingKey)
       if (!current) {
@@ -87,7 +106,6 @@ export function SkillsPage() {
         })
       } else {
         current.requiredIndex = Math.max(current.requiredIndex, gap.requiredIndex)
-        current.gap = Math.max(current.gap, gap.gap)
         current.required = current.required || gap.required
         current.jobs.add(gap.jobId)
         if (gap.verifiedIndex !== null && (current.verifiedIndex === null || gap.verifiedIndex > current.verifiedIndex)) {
@@ -96,39 +114,16 @@ export function SkillsPage() {
       }
     }
 
-    for (const sk of mySkillsRes?.data ?? []) {
-      if (sk.verifiedScore == null) continue
-      const displayName = sk.skillName?.trim() || sk.skillCode?.trim()
-      if (!displayName) continue
-      const norm = displayName.toLowerCase()
-      const existingKey = keyByNormName.get(norm)
-      if (existingKey) {
-        const current = groups.get(existingKey)!
-        if (current.verifiedIndex === null || sk.verifiedScore > current.verifiedIndex) {
-          current.verifiedIndex = sk.verifiedScore
-        }
-        current.gap = Math.max(0, current.requiredIndex - current.verifiedIndex)
-      } else {
-        keyByNormName.set(norm, displayName)
-        groups.set(displayName, {
-          skillName: displayName,
-          verifiedIndex: sk.verifiedScore,
-          requiredIndex: 0,
-          gap: 0,
-          required: false,
-          jobs: new Set<string>(),
-        })
+    for (const [norm, existingKey] of keyByNormName.entries()) {
+      const current = groups.get(existingKey)!
+      const profileScore = profileVerifiedByNorm.get(norm)
+      if (profileScore != null && (current.verifiedIndex === null || profileScore > current.verifiedIndex)) {
+        current.verifiedIndex = profileScore
       }
+      current.gap = Math.max(0, current.requiredIndex - (current.verifiedIndex ?? 0))
     }
 
     return Array.from(groups.values()).sort((first, second) => {
-      if (selectedJobIds.length > 0) {
-        const firstInSelectedJob = first.requiredIndex > 0 ? 1 : 0
-        const secondInSelectedJob = second.requiredIndex > 0 ? 1 : 0
-        if (firstInSelectedJob !== secondInSelectedJob) {
-          return secondInSelectedJob - firstInSelectedJob
-        }
-      }
       const firstVerified = first.verifiedIndex !== null ? 1 : 0
       const secondVerified = second.verifiedIndex !== null ? 1 : 0
       if (firstVerified !== secondVerified) {
@@ -139,7 +134,7 @@ export function SkillsPage() {
       }
       return second.gap - first.gap
     })
-  }, [allGaps, mySkillsRes?.data, selectedJobIds.length])
+  }, [activeJobs.length, allGaps, profileVerifiedByNorm])
 
   const visibleRows = requiredOnly ? skillRows.filter((skill) => skill.required) : skillRows
   const chartRows = useMemo(() => {
@@ -158,16 +153,17 @@ export function SkillsPage() {
     hasVerified: skill.verifiedIndex !== null,
     chartLabel: skill.skillName.length > 18 ? `${skill.skillName.slice(0, 16)}…` : skill.skillName,
   }))
-  const verifiedCount = skillRows.filter((skill) => skill.verifiedIndex !== null).length
+  const matchedVerifiedCount = skillRows.filter((skill) => skill.verifiedIndex !== null).length
+  const verifiedCount = activeJobs.length > 0 ? matchedVerifiedCount : profileVerifiedByNorm.size
   const withGaps = skillRows.filter((skill) => skill.gap > 0).length
-  const hasContent = recommendations.length > 0 || verifiedCount > 0
+  const hasContent = availableJobs.length > 0 || profileVerifiedByNorm.size > 0
 
   return (
     <>
       <PageIntro
         eyebrow="Phát triển năng lực"
         title="Bản đồ kỹ năng của bạn"
-        description="So sánh chỉ số kỹ năng đã xác thực với yêu cầu từ những công việc được đề xuất."
+        description="Chọn công việc cần đối chiếu để so sánh chỉ số kỹ năng đã xác thực với tiêu chí yêu cầu."
         action={
           <Button
             onClick={() => setRequiredOnly((only) => !only)}
@@ -183,12 +179,24 @@ export function SkillsPage() {
       {hasContent && (
         <>
           <div className="mb-5 grid gap-4 sm:grid-cols-3">
-            <MetricCard label="Kỹ năng đã xác thực" value={String(verifiedCount)} caption={`Trên tổng ${skillRows.length} kỹ năng được phân tích`} icon={ChartNoAxesColumnIncreasing} tone="violet" />
-            <MetricCard label="Khoảng trống kỹ năng" value={String(withGaps)} caption="Chỉ số hiện tại thấp hơn yêu cầu" icon={ArrowDownRight} tone="amber" />
+            <MetricCard
+              label="Kỹ năng đã xác thực"
+              value={String(verifiedCount)}
+              caption={activeJobs.length > 0 ? `Trên tổng ${skillRows.length} tiêu chí cần đối chiếu` : 'Trong hồ sơ năng lực của bạn'}
+              icon={ChartNoAxesColumnIncreasing}
+              tone="violet"
+            />
+            <MetricCard
+              label="Khoảng trống kỹ năng"
+              value={activeJobs.length > 0 ? String(withGaps) : '—'}
+              caption={activeJobs.length > 0 ? 'Tiêu chí thấp hơn mức yêu cầu' : 'Chọn công việc để phân tích khoảng thiếu'}
+              icon={ArrowDownRight}
+              tone="amber"
+            />
             <MetricCard
               label="Vị trí được so sánh"
               value={String(activeJobs.length)}
-              caption={selectedJobIds.length > 0 ? `Đã chọn ${selectedJobIds.length} công việc` : 'Dựa trên đề xuất hiện tại'}
+              caption={activeJobs.length > 0 ? `Đã chọn ${activeJobs.length} công việc` : 'Chưa chọn công việc nào'}
               icon={BriefcaseBusiness}
               tone="blue"
             />
@@ -199,10 +207,10 @@ export function SkillsPage() {
                 <div>
                   <CardTitle className="text-base">Chọn công việc để so sánh</CardTitle>
                   <CardDescription className="mt-0.5">
-                    Chọn một hoặc nhiều công việc bên dưới để đối chiếu yêu cầu kỹ năng với hồ sơ của bạn
+                    Chọn một hoặc nhiều công việc bên dưới để lấy tiêu chí yêu cầu và đối chiếu với kỹ năng của bạn
                   </CardDescription>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {availableJobs.length > 5 && (
                     <div className="relative">
                       <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -218,15 +226,24 @@ export function SkillsPage() {
                   )}
                   <button
                     type="button"
-                    onClick={() => setSelectedJobIds([])}
+                    onClick={() => setSelectedJobIds(availableJobs.map((j) => j.jobId))}
                     className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-                      selectedJobIds.length === 0
+                      availableJobs.length > 0 && selectedJobIds.length === availableJobs.length
                         ? 'bg-primary text-white border-primary'
                         : 'bg-surface text-muted border-border hover:text-foreground'
                     }`}
                   >
-                    Tất cả ({recommendations.length})
+                    Chọn tất cả ({availableJobs.length})
                   </button>
+                  {selectedJobIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedJobIds([])}
+                      className="px-3 py-1 rounded-full text-xs font-medium border border-border bg-surface text-muted hover:text-foreground transition-colors cursor-pointer"
+                    >
+                      Bỏ chọn
+                    </button>
+                  )}
                 </div>
               </CardHeader>
               <CardContent>
@@ -268,12 +285,20 @@ export function SkillsPage() {
               </CardContent>
             </Card>
           )}
-          {skillRows.length === 0 ? (
+          {activeJobs.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center">
+                <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-primary-50 text-primary"><BriefcaseBusiness size={21} /></div>
+                <p className="mt-4 text-sm font-semibold text-slate-800">Chưa chọn công việc để so sánh</p>
+                <p className="mt-1 text-xs text-slate-500">Chọn một hoặc nhiều công việc ở danh sách phía trên để lấy tiêu chí yêu cầu và đối chiếu với kỹ năng của bạn.</p>
+              </CardContent>
+            </Card>
+          ) : skillRows.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center">
                 <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-primary-50 text-primary"><CircleCheck size={21} /></div>
-                <p className="mt-4 text-sm font-semibold text-slate-800">Chưa có dữ liệu kỹ năng để so sánh</p>
-                <p className="mt-1 text-xs text-slate-500">Kỹ năng sẽ xuất hiện khi API trả về thông tin yêu cầu của vị trí.</p>
+                <p className="mt-4 text-sm font-semibold text-slate-800">Công việc đã chọn chưa có dữ liệu tiêu chí kỹ năng</p>
+                <p className="mt-1 text-xs text-slate-500">Kỹ năng sẽ xuất hiện khi công việc có danh sách yêu cầu năng lực.</p>
               </CardContent>
             </Card>
           ) : (
@@ -282,12 +307,12 @@ export function SkillsPage() {
                 <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <CardTitle>Chỉ số hiện tại và mức yêu cầu</CardTitle>
-                    <CardDescription className="mt-1">Ưu tiên hiển thị các kỹ năng đã xác thực của bạn cùng các kỹ năng cần bổ sung</CardDescription>
+                    <CardDescription className="mt-1">Đối chiếu các tiêu chí của công việc đã chọn với kỹ năng đã xác thực của bạn</CardDescription>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {([
                       ['ALL', 'Tất cả'],
-                      ['VERIFIED', `Đã xác thực (${verifiedCount})`],
+                      ['VERIFIED', `Đã xác thực (${matchedVerifiedCount})`],
                       ['GAP', `Cần bổ sung (${withGaps})`],
                     ] as const).map(([key, label]) => (
                       <button
@@ -319,7 +344,7 @@ export function SkillsPage() {
               <Card className="mt-5 overflow-hidden">
                 <CardHeader className="border-b border-slate-100">
                   <CardTitle>Chi tiết khoảng trống</CardTitle>
-                  <CardDescription>Kỹ năng đã xác thực và mức yêu cầu cao nhất từ các vị trí đề xuất.</CardDescription>
+                  <CardDescription>Tiêu chí kỹ năng và mức yêu cầu cao nhất từ các công việc đã chọn.</CardDescription>
                 </CardHeader>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[620px] text-left text-xs">
@@ -333,8 +358,15 @@ export function SkillsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {visibleRows.map((skill) => (
-                        <tr key={skill.skillName} className="hover:bg-slate-50/70">
+                      {visibleRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
+                            Không có tiêu chí nào phù hợp bộ lọc hiện tại.
+                          </td>
+                        </tr>
+                      ) : (
+                        visibleRows.map((skill) => (
+                          <tr key={skill.skillName} className="hover:bg-slate-50/70">
                           <td className="px-6 py-4 font-medium text-slate-800">{skill.skillName}</td>
                           <td className="px-4 py-4 text-slate-600">{skill.verifiedIndex === null ? <span className="text-slate-400">Chưa có dữ liệu</span> : <span className="font-semibold text-emerald-600">{skill.verifiedIndex}/100</span>}</td>
                           <td className="px-4 py-4 text-slate-600">{skill.requiredIndex > 0 ? `${skill.requiredIndex}/100` : <span className="text-slate-400">—</span>}</td>
@@ -355,7 +387,8 @@ export function SkillsPage() {
                             )}
                           </td>
                         </tr>
-                      ))}
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
