@@ -58,6 +58,7 @@ class InternalIocEnrollmentControllerTest {
         assertThat(controller.bulkEnrollIoc(enrollReq, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(controller.unenrollIoc(unenrollReq, "wrong").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(controller.getCandidatePlacements(userId, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(controller.getCandidatePlacementStatuses(userId, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(controller.getIocBatches(false, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(controller.getCandidateActiveInternship(userId, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(controller.checkCandidatesActiveInternships(null, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
@@ -65,10 +66,13 @@ class InternalIocEnrollmentControllerTest {
 
         when(placementService.bulkEnrollInternalIoc(enrollReq)).thenReturn(new InternalIocEnrollResponse(0, List.of(), List.of()));
         when(placementService.unenrollInternalIoc(unenrollReq)).thenReturn(new InternalIocUnenrollResponse(false, false));
+        when(placementService.getCandidatePlacementStatuses(userId)).thenReturn(List.of());
 
         assertThat(controller.bulkEnrollIoc(enrollReq, "valid-internal-secret").getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(controller.unenrollIoc(unenrollReq, "valid-internal-secret").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(controller.getCandidatePlacementStatuses(userId, "valid-internal-secret").getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(placementService).bulkEnrollInternalIoc(enrollReq);
         verify(placementService).unenrollInternalIoc(unenrollReq);
+        verify(placementService).getCandidatePlacementStatuses(userId);
     }
 }

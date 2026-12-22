@@ -47,6 +47,7 @@
 | `POST` | `/api/v1/recruitments/internal/ioc-unenroll` | `X-Internal-Service-Token` (Internal) | JSON body | Hủy ghi danh IOC (nội bộ) |
 | `POST` | `/api/v1/recruitments/internal/ioc-placements/release` | `X-Internal-Service-Token` (Internal) | JSON body | Giải phóng phân công thực tập IOC theo vòng đời (`COMPLETED`/`CLOSED`/`REMOVED`) (nội bộ, idempotent) |
 | `GET` | `/api/v1/recruitments/internal/candidates/{userId}/placements` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên phân công thực tập IOC (nội bộ) |
+| `GET` | `/api/v1/recruitments/internal/candidates/{userId}/placement-statuses` | `X-Internal-Service-Token` (Internal) | — | Lấy toàn bộ trạng thái phân công thực tập IOC của ứng viên để đồng bộ vòng đời (`PLACED`/`COMPLETED`/`CANCELLED`) (nội bộ) |
 | `GET` | `/api/v1/recruitments/internal/ioc-batches` | `X-Internal-Service-Token` (Internal) | query: `includeClosed` | Lấy IOC đợt thực tập IOC (nội bộ) |
 | `GET` | `/api/v1/recruitments/internal/candidates/{userId}/active-internship` | `X-Internal-Service-Token` (Internal) | — | Lấy ứng viên đang hoạt động thực tập IOC (nội bộ) |
 | `POST` | `/api/v1/recruitments/internal/candidates/active-internships/check` | `X-Internal-Service-Token` (Internal) | JSON body | Kiểm tra ứng viên đang hoạt động thực tập IOC (nội bộ) |

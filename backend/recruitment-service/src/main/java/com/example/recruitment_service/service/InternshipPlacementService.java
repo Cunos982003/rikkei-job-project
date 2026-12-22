@@ -1453,4 +1453,24 @@ public class InternshipPlacementService {
                         p.getPlacedAt()))
                 .toList();
     }
+
+    public record CandidatePlacementStatusSummary(
+            UUID id,
+            UUID jobId,
+            String batchId,
+            String status
+    ) {}
+
+    @Transactional(readOnly = true)
+    public List<CandidatePlacementStatusSummary> getCandidatePlacementStatuses(UUID userId) {
+        if (userId == null) return List.of();
+        return placementRepository.findByUserIdOrderByPlacedAtDesc(userId)
+                .stream()
+                .map(p -> new CandidatePlacementStatusSummary(
+                        p.getId(),
+                        p.getJobId(),
+                        p.getBatchId(),
+                        p.getStatus() != null ? p.getStatus().name() : null))
+                .toList();
+    }
 }
