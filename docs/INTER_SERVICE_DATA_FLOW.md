@@ -421,38 +421,61 @@ sequenceDiagram
 
 ---
 
-### 4.5. Luồng JD Thực tập Nội bộ Private IOC (`Staff / HR / Mentor → Candidate`)
+### 4.5. Luồng JD Thực tập Nội bộ Private IOC (Handshake 2 chiều `HR ↔ Staff` → Candidate)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant HR_STAFF as Staff / HR
+    participant HR as HR Doanh nghiệp
+    participant STAFF as Staff Vận hành
     participant JOB as job-service (:8085)
+    participant AUTH as auth-service (:8081)
     participant REC as recruitment-service (:8086)
     participant PROF as profile-service (:8082)
     participant NOTI as notification-service (:8087)
     participant AUDIT as audit-service (:8088)
 
-    HR_STAFF->>JOB: Tạo/Thảo luận Proposal & Danh sách ứng viên -> Duyệt / Kích hoạt JD PRIVATE
+    Note over HR,STAFF: Pha 1 — Thương thảo 2 chiều trên Proposal (V28, chưa tạo bảng jobs)
+    alt HR khởi tạo JD trước
+        HR->>JOB: POST /api/v1/hr/internal-proposals/private-jd (jdDraft + skills)
+        JOB->>AUTH: GET /api/v1/auth/internal/users/reviewers
+        JOB--)NOTI: afterCommit gửi HR_PRIVATE_JD_PROPOSED -> Staff (awaitingParty = STAFF)
+    else Staff gửi Đợt IOC, Mentor, Ứng viên (tùy chọn kèm jdDraft)
+        STAFF->>JOB: GET .../eligibility & GET .../companies/{id}/hr-accounts
+        JOB->>REC: POST /api/v1/recruitments/internal/candidates/active-internships/check
+        STAFF->>JOB: POST /api/v1/staff/internal-proposals/private-jd
+        JOB--)NOTI: afterCommit gửi STAFF_PRIVATE_JD_PROPOSED -> targetHrId (awaitingParty = HR)
+    end
+
+    loop Trao đổi & chỉnh sửa luân phiên (nếu có thay đổi dữ liệu)
+        STAFF->>JOB: PUT /api/v1/internal-proposals/{id}/staff-review -> awaitingParty = HR
+        JOB--)NOTI: afterCommit gửi STAFF_REVIEW_AWAITING_HR -> targetHrId
+        HR->>JOB: PUT /api/v1/internal-proposals/{id}/hr-review -> awaitingParty = STAFF
+        JOB--)NOTI: afterCommit gửi HR_REVIEW_AWAITING_STAFF -> Staff
+    end
+
+    Note over HR,AUDIT: Pha 2 — Bên giữ lượt chốt cuối -> Tạo & Kích hoạt Job + Đồng bộ 2 pha IOC
+    HR->>JOB: POST /api/v1/internal-proposals/{id}/confirm (hoặc Staff gọi khi awaitingParty = STAFF)
     JOB->>REC: POST /api/v1/recruitments/internal/ioc-enroll
     REC-->>JOB: { acceptedUserIds, rejected }
     JOB->>PROF: POST /api/v1/profiles/internal/internships/enroll (chỉ với acceptedUserIds)
     PROF-->>JOB: SYNCED / PARTIAL_FAILED
-    JOB--)NOTI: [afterCommit] Gửi PRIVATE_JD_ENROLLED -> Candidate (/profile/internships) & Mentor
-    JOB--)AUDIT: [afterCommit] POST /internal/audit-logs
+    JOB--)NOTI: afterCommit gửi PROPOSAL_CONFIRMED_JOB_CREATED & PRIVATE_JD_ENROLLED -> Candidate, Mentor & bên còn lại
+    JOB--)AUDIT: afterCommit POST /internal/audit-logs
 
-    Note over JOB,PROF: Khi đóng Private JD / đóng Batch IOC / hoàn thành placement:
-    Note over JOB,PROF: Giải phóng 1 chiều qua 3 endpoint idempotent: /jobs/internal/ioc-enrollments/release, /recruitments/internal/ioc-placements/release, /profiles/internal/internships/status
+    Note over JOB,PROF: Pha 3 — Đóng Private JD / Batch IOC / completePlacement: giải phóng 1 chiều
+    Note over JOB,PROF: POST /jobs/internal/ioc-enrollments/release, /recruitments/internal/ioc-placements/release, /profiles/internal/internships/status
 ```
 
-- **Khởi tạo & Thảo luận Proposal (`InternalProposalService`)**:
-  - Staff hoặc HR khởi tạo JD `PRIVATE` gắn với đợt thực tập IOC (`iocBatchId`), Mentor phụ trách và danh sách ứng viên (`job_enrolled_candidates`); các bên trao đổi qua luồng `internal-proposals` kèm thông báo tới Mentor/HR/Staff.
-- **Phê duyệt & Đồng bộ 2 pha (`InternalIocSyncClient`)**:
-  - Chỉ khi JD `PRIVATE` được kích hoạt/duyệt (`APPROVED`), `job-service` mới gọi `POST /api/v1/recruitments/internal/ioc-enroll` để `recruitment-service` kiểm tra xung đột thực tập (`active-internships/check`) và trả `{ acceptedUserIds, rejected }`, sau đó chỉ đồng bộ danh sách hợp lệ (`acceptedUserIds`) sang `profile-service` (`POST /api/v1/profiles/internal/internships/enroll`).
-- **Hiển thị & Thông báo tới Candidate**:
-  - Sau kích hoạt `APPROVED`, `notifyPrivateJobActivated` gửi thông báo in-app `PRIVATE_JD_ENROLLED` trỏ tới `/profile/internships`, đồng thời mở quyền xem JD `PRIVATE` (`isJobVisibleToCandidate`) cho đúng danh sách `ACTIVE`.
-- **Giải phóng thực tập sinh (1 chiều, idempotent)**:
-  - Khi đóng Private JD, đóng Batch IOC hoặc hoàn tất placement (`completePlacement`), 3 endpoint `POST /api/v1/jobs/internal/ioc-enrollments/release`, `POST /api/v1/recruitments/internal/ioc-placements/release` và `POST /api/v1/profiles/internal/internships/status` đồng bộ giải phóng trạng thái thực tập sinh sau commit.
+- **Thương thảo 2 chiều (`InternalProposalService`, Migration `V28`)**:
+  - Public JD (`INTERNSHIP`) không gắn đợt thực tập IOC; riêng Private JD tách rạch ròi vai trò: **HR** chỉ soạn nội dung JD + kỹ năng (`jdDraft`), **Staff** chỉ chọn Đợt IOC (`iocBatchId`), Mentor phụ trách (`mentorId`), Mẫu đánh giá (`evaluationTemplateId`) và Danh sách ứng viên (`job_enrolled_candidates`).
+  - Mọi lượt khởi tạo hoặc chỉnh sửa (`POST .../private-jd`, `PUT .../staff-review`, `PUT .../hr-review`) chỉ lưu trạng thái trên `internal_internship_proposals` (tăng `revisionCount`, đảo `awaitingParty`) và phát thông báo bất đồng bộ sau commit (`afterCommit` qua `auth-service` + `notification-service`), **không** tạo `Job` sớm trước khi hai bên thống nhất.
+  - **Tùy chọn mở rộng (chốt 1 lượt)**: Khi Staff khởi tạo kèm đầy đủ `jdDraft` + `skills` (`awaitingParty = "HR"`) và HR không chỉnh sửa thêm, HR có thể gọi thẳng `POST /api/v1/internal-proposals/{id}/confirm` ngay ở lượt đầu.
+- **Chốt cuối & Đồng bộ 2 pha (`confirmProposal` → `InternalIocSyncClient`)**:
+  - Chỉ bên đang giữ `awaitingParty` khi đồng ý hoàn toàn mới gọi `POST /api/v1/internal-proposals/{id}/confirm` để `createActivatedPrivateJobFromProposal` tạo `Job` (`PRIVATE`, `APPROVED`), rồi đồng bộ 2 pha sang `recruitment-service` (`POST /api/v1/recruitments/internal/ioc-enroll`, lọc xung đột thực tập trả `{ acceptedUserIds, rejected }`) và `profile-service` (`POST /api/v1/profiles/internal/internships/enroll` chỉ với `acceptedUserIds`).
+- **Tương thích ngược & Giải phóng thực tập sinh**:
+  - Các đề xuất cũ từ Mentor (`createdByRole = MENTOR`), JD Private cũ đã có `createdJobId` (`POST /api/v1/hr/internal-proposals/{id}/accept`, `POST /api/v1/staff/jobs/{id}/approve`) và các JD `PUBLIC`/`PRIVATE` đang vận hành tiếp tục hoạt động bình thường.
+  - Khi đóng Private JD, đóng Batch IOC hoặc hoàn tất placement (`completePlacement`), 3 endpoint `POST /api/v1/jobs/internal/ioc-enrollments/release`, `POST /api/v1/recruitments/internal/ioc-placements/release` và `POST /api/v1/profiles/internal/internships/status` đồng bộ giải phóng trạng thái thực tập sinh 1 chiều sau commit.
 
 ---
 
