@@ -828,14 +828,14 @@ Table job_db.job_enrolled_candidates {
 
 Table job_db.internal_internship_proposals {
   id uuid [pk]
-  mentor_id uuid [not null]
-  mentor_email varchar(200) [not null]
+  mentor_id uuid
+  mentor_email varchar(200)
   mentor_name varchar(200)
   company_id uuid [not null]
   target_hr_id uuid
   title varchar(255) [not null]
   position varchar(255) [not null]
-  ioc_batch_id varchar(100) [not null]
+  ioc_batch_id varchar(100)
   ioc_batch_name varchar(200)
   group_name varchar(200)
   topic_name varchar(300)
@@ -856,6 +856,12 @@ Table job_db.internal_internship_proposals {
   target_hr_email varchar(200)
   target_hr_name varchar(200)
   hr_modified boolean [not null]
+  awaiting_party varchar(20)
+  last_updated_by_role varchar(20)
+  revision_count int [not null]
+  jd_draft_json text
+  evaluation_template_id uuid
+  evaluation_template_name varchar(200)
   version bigint [not null]
 }
 

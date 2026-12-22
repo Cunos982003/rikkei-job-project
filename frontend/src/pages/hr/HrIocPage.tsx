@@ -163,7 +163,7 @@ export default function HrIocPage() {
                 Quy trình tiếp nhận sinh viên thực tập IOC
               </h2>
               <p className="text-xs text-muted">
-                1. Đăng tin nhu cầu thực tập (chọn loại Thực tập &amp; đợt dự kiến) → 2. Tuyển chọn ứng viên &amp; nhận việc → 3. Cán bộ vận hành ghép vào đợt IOC và theo dõi tiến độ tại mục Thực tập sinh của tôi.
+                1. Đăng tin nhu cầu thực tập (chọn loại Thực tập) → 2. Tuyển chọn ứng viên &amp; nhận việc → 3. Cán bộ vận hành ghép vào đợt IOC và theo dõi tiến độ tại mục Thực tập sinh của tôi.
               </p>
             </div>
             <Button

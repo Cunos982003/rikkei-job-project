@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -18,10 +18,14 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { hrJobsApi } from "../../api/endpoints/hrJobs.api";
-import { staffJobsApi } from "../../api/endpoints/staffJobs.api";
-import { internalProposalsApi } from "../../api/endpoints/internalProposals.api";
+import { staffJobsApi, type ApproveJobPayload } from "../../api/endpoints/staffJobs.api";
+import { internalProposalsApi, type CandidateLookupDto } from "../../api/endpoints/internalProposals.api";
 import { JobDetailView } from "../../components/job/JobDetailView";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
+import {
+  InternalInternshipSetupCard,
+  type InternalInternshipSetupErrors,
+} from "../../components/ioc/InternalInternshipSetupCard";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
@@ -39,6 +43,15 @@ export function StaffJobDetailPage() {
   const [isRejectOpen, setIsRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [internTab, setInternTab] = useState<"ACTIVE" | "REMOVED">("ACTIVE");
+  const [batchDraft, setBatchDraft] = useState<{
+    id: string;
+    name: string;
+    durationWeeks?: number;
+  } | undefined>(undefined);
+  const [mentorIdDraft, setMentorIdDraft] = useState<string | undefined>(undefined);
+  const [templateDraft, setTemplateDraft] = useState<{ id: string; name: string } | undefined>(undefined);
+  const [enrolledDraft, setEnrolledDraft] = useState<CandidateLookupDto[] | undefined>(undefined);
+  const [setupErrors, setSetupErrors] = useState<InternalInternshipSetupErrors>({});
 
   const { data: response, isLoading, isError, refetch } = useQuery({
     queryKey: ["staff", "jobs", "detail", id],
@@ -85,7 +98,7 @@ export function StaffJobDetailPage() {
   });
 
   const approveMutation = useMutation({
-    mutationFn: () => staffJobsApi.approveJob(id!),
+    mutationFn: (payload?: ApproveJobPayload) => staffJobsApi.approveJob(id!, payload),
     onSuccess: () => {
       toast.success(
         response?.visibility === "PRIVATE"
@@ -117,6 +130,30 @@ export function StaffJobDetailPage() {
       }
     },
   });
+
+  const effectiveBatchId = batchDraft !== undefined ? batchDraft.id : (response?.iocBatchId ?? "");
+  const effectiveBatchName =
+    batchDraft !== undefined ? batchDraft.name : (response?.iocBatchName ?? response?.iocBatchId ?? "");
+  const effectiveDurationWeeks =
+    batchDraft !== undefined ? batchDraft.durationWeeks : (response?.durationWeeks ?? undefined);
+  const effectiveMentorId =
+    mentorIdDraft !== undefined ? mentorIdDraft : (response?.assignedMentorId ?? "");
+  const effectiveTemplateId =
+    templateDraft !== undefined ? templateDraft.id : (response?.evaluationTemplateId ?? "");
+  const effectiveTemplateName =
+    templateDraft !== undefined ? templateDraft.name : (response?.evaluationTemplateName ?? "");
+  const initialEnrolledCandidates = useMemo<CandidateLookupDto[]>(
+    () =>
+      (response?.enrolledCandidates ?? []).map((c) => ({
+        userId: c.userId,
+        fullName: c.candidateName || c.candidateEmail || c.userId,
+        email: c.candidateEmail || "",
+        classCode: null,
+      })),
+    [response?.enrolledCandidates]
+  );
+  const effectiveEnrolledCandidates =
+    enrolledDraft !== undefined ? enrolledDraft : initialEnrolledCandidates;
 
   if (isLoading) {
     return (
@@ -157,6 +194,47 @@ export function StaffJobDetailPage() {
     }
   };
 
+  const handleApprove = () => {
+    if (!isPrivateJob) {
+      approveMutation.mutate(undefined);
+      return;
+    }
+
+    const nextErrors: InternalInternshipSetupErrors = {};
+    if (!effectiveBatchId.trim()) {
+      nextErrors.batch = "Vui lòng chọn Đợt thực tập IOC";
+    }
+    if (!effectiveMentorId) {
+      nextErrors.mentor = "Vui lòng chọn Giảng viên / Mentor phụ trách";
+    }
+    if (effectiveEnrolledCandidates.length === 0) {
+      nextErrors.candidates = "Vui lòng chọn ít nhất 1 ứng viên tham gia JD & Đợt thực tập";
+    }
+    setSetupErrors(nextErrors);
+
+    if (nextErrors.batch || nextErrors.mentor || nextErrors.candidates) {
+      const firstErr = nextErrors.batch || nextErrors.mentor || nextErrors.candidates!;
+      const elId = nextErrors.batch
+        ? "staff-approve-jd-batch"
+        : nextErrors.mentor
+          ? "staff-approve-jd-mentor"
+          : "staff-approve-jd-candidates";
+      document.getElementById(elId)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      toast.error(firstErr);
+      return;
+    }
+
+    approveMutation.mutate({
+      iocBatchId: effectiveBatchId.trim(),
+      iocBatchName: effectiveBatchName.trim() || effectiveBatchId.trim(),
+      durationWeeks: effectiveDurationWeeks,
+      assignedMentorId: effectiveMentorId,
+      evaluationTemplateId: effectiveTemplateId || undefined,
+      evaluationTemplateName: effectiveTemplateName || undefined,
+      enrolledCandidateIds: effectiveEnrolledCandidates.map((c) => c.userId),
+    });
+  };
+
   const allInterns = enrolledDetail?.interns ?? [];
   const activeInterns = allInterns.filter((i) => i.status === "ACTIVE");
   const removedInterns = allInterns.filter((i) => i.status !== "ACTIVE");
@@ -169,9 +247,46 @@ export function StaffJobDetailPage() {
 
   const messageCount = discussionProposal?.messages?.length ?? 0;
 
+  const isPendingPrivateSetup = isPrivateJob && response.status === "PENDING";
+
   const privateExtraContent = isPrivateJob ? (
     <div className="space-y-6">
-      {/* Chi tiết học viên tham gia JD nội bộ */}
+      {isPendingPrivateSetup ? (
+        <InternalInternshipSetupCard
+          queryPrefix="staff-approve"
+          idPrefix="staff-approve-jd"
+          excludeJobId={id}
+          selectedBatchId={effectiveBatchId}
+          onBatchChange={({ id: bId, name: bName, durationWeeks: wks }) => {
+            setBatchDraft({ id: bId, name: bName, durationWeeks: wks });
+            setTemplateDraft({ id: "", name: "" });
+            if (bId.trim()) {
+              setSetupErrors((curr) => (curr.batch ? { ...curr, batch: undefined } : curr));
+            }
+          }}
+          assignedMentorId={effectiveMentorId}
+          onMentorChange={(mId) => {
+            setMentorIdDraft(mId);
+            if (mId) {
+              setSetupErrors((curr) => (curr.mentor ? { ...curr, mentor: undefined } : curr));
+            }
+          }}
+          selectedTemplateId={effectiveTemplateId}
+          onTemplateSelect={(tpl) => {
+            setTemplateDraft(tpl ? { id: tpl.id, name: tpl.name } : { id: "", name: "" });
+          }}
+          enrolledCandidates={effectiveEnrolledCandidates}
+          onEnrolledCandidatesChange={(updater) => {
+            const next = updater(effectiveEnrolledCandidates);
+            setEnrolledDraft(next);
+            if (next.length > 0) {
+              setSetupErrors((curr) => (curr.candidates ? { ...curr, candidates: undefined } : curr));
+            }
+          }}
+          errors={setupErrors}
+        />
+      ) : (
+      /* Chi tiết học viên tham gia JD nội bộ */
       <Card className="rounded-3xl border-indigo-200/80 overflow-hidden">
         <CardHeader className="bg-gradient-to-r from-indigo-50/90 via-white to-white border-b border-indigo-100">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -409,6 +524,7 @@ export function StaffJobDetailPage() {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* Khung trao đổi trực tiếp Staff ↔ HR (phong cách Zalo, tự động cập nhật) */}
       <div id="staff-hr-chat-panel">
@@ -483,9 +599,9 @@ export function StaffJobDetailPage() {
                   leftIcon={<Check className="h-4 w-4" />}
                   isLoading={approveMutation.isPending}
                   disabled={rejectMutation.isPending}
-                  onClick={() => approveMutation.mutate()}
+                  onClick={handleApprove}
                 >
-                  Phê duyệt tin
+                  {isPendingPrivateSetup ? "Phê duyệt & Kích hoạt JD" : "Phê duyệt tin"}
                 </Button>
               </>
             ) : undefined}

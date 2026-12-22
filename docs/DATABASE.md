@@ -721,7 +721,7 @@ erDiagram
 ### 3.5. `job_db` (`job-service` `:8085`)
 
 - **Phạm vi**: Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), kỹ năng JD, điểm khớp, ứng viên ghi danh thực tập, đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời.
-- **Thống kê**: `15` bảng · `11` khóa ngoại vật lý · `25` Flyway migrations *(gồm `V26__expand_job_enrolled_status.sql` mở rộng `chk_job_enrolled_status` thành `ACTIVE`, `COMPLETED`, `CLOSED`, `REMOVED` và `V27__add_optimistic_lock_version_columns.sql` bổ sung `@Version` cho `jobs`, `internal_internship_proposals`, `complaint_execution_logs`)*.
+- **Thống kê**: `15` bảng · `11` khóa ngoại vật lý · `26` Flyway migrations *(gồm `V26__expand_job_enrolled_status.sql` mở rộng `chk_job_enrolled_status` thành `ACTIVE`, `COMPLETED`, `CLOSED`, `REMOVED`, `V27__add_optimistic_lock_version_columns.sql` bổ sung `@Version` cho `jobs`, `internal_internship_proposals`, `complaint_execution_logs`, và `V28__bilateral_proposal_handshake.sql` hỗ trợ luồng thương thảo 2 chiều `HR <-> Staff` trên `internal_internship_proposals`)*.
 
 ```mermaid
 erDiagram
@@ -824,6 +824,12 @@ erDiagram
         varchar target_hr_email
         varchar target_hr_name
         boolean hr_modified
+        varchar awaiting_party
+        varchar last_updated_by_role
+        int revision_count
+        text jd_draft_json
+        uuid evaluation_template_id
+        varchar evaluation_template_name
     }
     internal_internship_proposal_candidates {
         uuid id PK

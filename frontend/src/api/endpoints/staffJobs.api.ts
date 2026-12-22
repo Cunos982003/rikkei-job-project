@@ -9,6 +9,16 @@ export interface ListStaffJobsParams {
   size?: number;
 }
 
+export interface ApproveJobPayload {
+  iocBatchId?: string;
+  iocBatchName?: string;
+  durationWeeks?: number;
+  assignedMentorId?: string;
+  evaluationTemplateId?: string;
+  evaluationTemplateName?: string;
+  enrolledCandidateIds?: string[];
+}
+
 export const staffJobsApi = {
   /**
    * Lấy danh sách tin tuyển dụng cho Cán bộ (STAFF/ADMIN)
@@ -22,8 +32,8 @@ export const staffJobsApi = {
    * Phê duyệt tin tuyển dụng
    * POST /api/v1/staff/jobs/{id}/approve
    */
-  approveJob(id: string): Promise<ApiResponse<JobResponse>> {
-    return api.post<JobResponse>(`/staff/jobs/${id}/approve`);
+  approveJob(id: string, payload?: ApproveJobPayload): Promise<ApiResponse<JobResponse>> {
+    return api.post<JobResponse>(`/staff/jobs/${id}/approve`, payload);
   },
 
   /**

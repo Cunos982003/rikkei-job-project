@@ -16,12 +16,6 @@ import {
   FileText,
   Globe,
   ShieldCheck,
-  Users,
-  Search,
-  X,
-  UserCheck,
-  ClipboardCheck,
-  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -32,11 +26,8 @@ import {
 } from "../../api/endpoints/hrJobs.api";
 import {
   internalProposalsApi,
-  type CandidateEligibilityDto,
-  type CandidateLookupDto,
+  isBilateralProposal,
 } from "../../api/endpoints/internalProposals.api";
-import { calcInclusiveWeeks } from "../../api/endpoints/internComplaints.api";
-import { evaluationApi, type EvaluationTemplateResponse } from "../../api/endpoints/evaluation.api";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Card, CardHeader, CardTitle, CardContent } from "../../components/common/Card";
@@ -94,7 +85,6 @@ const jobFormSchema = z
     description: z.string().optional(),
     requirements: z.string().optional(),
     benefits: z.string().optional(),
-    preferredBatch: z.string().max(100, "Đợt thực tập tối đa 100 ký tự").optional(),
     durationWeeks: z.number().int("Thời lượng phải là số nguyên").min(1, "Thời lượng tối thiểu 1 tuần").optional().nullable(),
   })
   .refine(
@@ -150,24 +140,10 @@ export function HrJobFormPage() {
         ? "INTERNSHIP"
         : (initialTypeParam as "INTERNSHIP" | "PARTTIME")
       : "FULLTIME";
-  const initialBatchParam = !isEditing ? searchParams.get("preferredBatch") || "" : "";
-
   const [visibility, setVisibility] = useState<JobVisibility>(initialVisibilityParam);
-  const [assignedMentorId, setAssignedMentorId] = useState<string>("");
-  const [selectedBatchId, setSelectedBatchId] = useState<string>(initialBatchParam);
-  const [iocBatchName, setIocBatchName] = useState<string>("");
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
-  const [selectedTemplateName, setSelectedTemplateName] = useState<string>("");
-  const [enrolledCandidates, setEnrolledCandidates] = useState<CandidateLookupDto[]>([]);
-  const [candidateSearch, setCandidateSearch] = useState<string>("");
   const [proposalHydrated, setProposalHydrated] = useState(false);
   const [hydratedJobKey, setHydratedJobKey] = useState<string>("");
   const proposalResetRef = useRef<string | null>(null);
-  const [privateFieldErrors, setPrivateFieldErrors] = useState<{
-    batch?: string;
-    mentor?: string;
-    candidates?: string;
-  }>({});
 
   const [activeStep, setActiveStep] = useState<1 | 2>(1);
   const [createdJobId, setCreatedJobId] = useState<string | null>(null);
@@ -204,116 +180,13 @@ export function HrJobFormPage() {
       description: "",
       requirements: "",
       benefits: "",
-      preferredBatch: initialBatchParam,
       durationWeeks: undefined,
     },
   });
   const jobType = useWatch({ control, name: "type" });
-  const watchedPreferredBatch = useWatch({ control, name: "preferredBatch" });
   const watchedAllFormValues = useWatch({ control });
-  const activeBatchId = (visibility === "PRIVATE" ? selectedBatchId : watchedPreferredBatch || selectedBatchId || "").trim();
 
-  // Helper đồng bộ danh sách ứng viên & tự động cập nhật Số lượng tuyển trên JD Nội bộ
-  const updateEnrolledCandidates = useCallback(
-    (updater: (prev: CandidateLookupDto[]) => CandidateLookupDto[]) => {
-      setEnrolledCandidates((prev) => {
-        const next = updater(prev);
-        if (visibility === "PRIVATE") {
-          setValue("quantity", Math.max(1, next.length), { shouldDirty: true, shouldValidate: true });
-          if (next.length > 0) {
-            setPrivateFieldErrors((curr) => (curr.candidates ? { ...curr, candidates: undefined } : curr));
-          }
-        }
-        return next;
-      });
-    },
-    [visibility, setValue]
-  );
-
-  // Tải danh sách Mentor, đợt IOC, và ứng viên khi chọn chế độ Private JD
-  const { data: mentorOptions = [] } = useQuery({
-    queryKey: ["hr-mentors-lookup"],
-    queryFn: async () => (await internalProposalsApi.listMentors()).data ?? [],
-    enabled: visibility === "PRIVATE",
-  });
-
-  const { data: iocBatchOptions = [] } = useQuery({
-    queryKey: ["hr-ioc-batches-lookup"],
-    queryFn: async () => (await internalProposalsApi.listIocBatches()).data ?? [],
-    enabled: visibility === "PRIVATE" || jobType === "INTERNSHIP",
-  });
-
-  const selectedIocBatchObj = useMemo(
-    () => iocBatchOptions.find((b) => b.id === activeBatchId) ?? null,
-    [iocBatchOptions, activeBatchId]
-  );
-
-  // Tải danh sách Mẫu đánh giá năng lực theo Đợt thực tập IOC đã chọn
-  const { data: batchEvaluationTemplates = [], isLoading: loadingBatchTemplates } = useQuery({
-    queryKey: ["hr-batch-evaluation-templates", activeBatchId],
-    queryFn: () => evaluationApi.getTemplates(undefined, "INTERNSHIP", activeBatchId || undefined, true),
-    enabled: visibility === "PRIVATE" && Boolean(activeBatchId),
-  });
-
-  const { batchSpecificTemplates, globalFallbackTemplates } = useMemo(() => {
-    const batchKey = activeBatchId.toLowerCase();
-    const specific: EvaluationTemplateResponse[] = [];
-    const fallback: EvaluationTemplateResponse[] = [];
-    for (const tpl of batchEvaluationTemplates) {
-      if (tpl.batchId && tpl.batchId.trim().toLowerCase() === batchKey) {
-        specific.push(tpl);
-      } else {
-        fallback.push(tpl);
-      }
-    }
-    return { batchSpecificTemplates: specific, globalFallbackTemplates: fallback };
-  }, [batchEvaluationTemplates, activeBatchId]);
-
-  const selectedTemplateObj = useMemo(
-    () => batchEvaluationTemplates.find((t) => t.id === selectedTemplateId) ?? null,
-    [batchEvaluationTemplates, selectedTemplateId]
-  );
-
-  const { data: rawCandidateEligibility = [] } = useQuery({
-    queryKey: ["hr-candidate-eligibility", activeBatchId, id, candidateSearch],
-    queryFn: async () =>
-      (
-        await internalProposalsApi.listCandidateEligibility({
-          batchId: activeBatchId || undefined,
-          jobId: id || undefined,
-          keyword: candidateSearch,
-        })
-      ).data ?? [],
-    enabled: visibility === "PRIVATE",
-  });
-
-  const candidateLookupList = useMemo<CandidateEligibilityDto[]>(() => {
-    const deduped = new Map<string, CandidateEligibilityDto>();
-    for (const c of rawCandidateEligibility) {
-      const key = c.email?.trim().toLowerCase() || c.userId;
-      if (!deduped.has(key)) {
-        deduped.set(key, c);
-      }
-    }
-    return Array.from(deduped.values());
-  }, [rawCandidateEligibility]);
-
-  // Tự động lọc bỏ ứng viên đã tham gia thực tập / không đủ điều kiện, chỉ giữ lại ứng viên khả dụng (và ứng viên đang được tích trong bản nháp)
-  const { availableCandidateList, hiddenIneligibleCount } = useMemo(() => {
-    const selectedIds = new Set(enrolledCandidates.map((x) => x.userId));
-    const available: CandidateEligibilityDto[] = [];
-    let hidden = 0;
-    for (const cand of candidateLookupList) {
-      const isAvailable = cand.eligible && !cand.hasActiveInternship;
-      if (isAvailable || selectedIds.has(cand.userId)) {
-        available.push(cand);
-      } else {
-        hidden += 1;
-      }
-    }
-    return { availableCandidateList: available, hiddenIneligibleCount: hidden };
-  }, [candidateLookupList, enrolledCandidates]);
-  // Tải thông tin đề xuất thực tập nội bộ từ Mentor (nếu đi từ /hr/internal-proposals)
+  // Tải thông tin đề xuất thực tập nội bộ (nếu đi từ /hr/internal-proposals)
   const { data: proposalDetail } = useQuery({
     queryKey: ["hr-proposal-prefill", proposalIdParam],
     queryFn: async () => (await internalProposalsApi.getProposalDetail(proposalIdParam)).data ?? null,
@@ -323,44 +196,46 @@ export function HrJobFormPage() {
   if (proposalDetail && !proposalHydrated && !isEditing) {
     setProposalHydrated(true);
     setVisibility("PRIVATE");
-    setAssignedMentorId(proposalDetail.mentorId || "");
-    setSelectedBatchId(proposalDetail.iocBatchId || "IOC-2026-B1");
-    setIocBatchName(proposalDetail.iocBatchName || proposalDetail.iocBatchId || "");
-    setEnrolledCandidates(
-      (proposalDetail.candidates || []).map((c) => ({
-        userId: c.userId,
-        fullName: c.candidateName || c.candidateEmail || c.userId,
-        email: c.candidateEmail || "",
-        classCode: null,
-      }))
-    );
   }
 
   useEffect(() => {
     if (proposalDetail && !isEditing && proposalResetRef.current !== proposalDetail.id) {
       proposalResetRef.current = proposalDetail.id;
+      const draft = proposalDetail.jdDraft;
+      const isBilateral = isBilateralProposal(proposalDetail);
       reset({
-        title: proposalDetail.title || "",
-        position: proposalDetail.position || "",
-        level: "INTERN",
+        title: draft?.title || (isBilateral && !draft ? "" : proposalDetail.title || ""),
+        position: draft?.position || (isBilateral && !draft ? "" : proposalDetail.position || ""),
+        level: draft?.level || "INTERN",
         type: "INTERNSHIP",
-        quantity: Math.max(1, proposalDetail.candidates?.length || 1),
-        city: "Hà Nội",
-        address: "",
-        workMode: "HYBRID",
-        salaryMin: undefined,
-        salaryMax: undefined,
-        deadline: getDefaultDeadline(),
-        description: proposalDetail.topicName
-          ? `Đề tài thực tập nội bộ IOC: ${proposalDetail.topicName}${proposalDetail.groupName ? ` (${proposalDetail.groupName})` : ""}.`
-          : "",
-        requirements: "• Thực hiện đầy đủ nhiệm vụ thực tập IOC theo phân công của Mentor phụ trách.",
-        benefits: "• Được Mentor hướng dẫn 1-1 và ghi nhận điểm đánh giá kỹ năng trực tiếp lên hồ sơ năng lực.",
-        preferredBatch: proposalDetail.iocBatchId || "IOC-2026-B1",
+        quantity: draft?.quantity ?? Math.max(1, proposalDetail.candidates?.length || 1),
+        city: draft?.city ?? "Hà Nội",
+        address: draft?.address ?? "",
+        workMode: draft?.workMode || "HYBRID",
+        salaryMin: draft?.salaryMin ?? proposalDetail.salaryMin ?? undefined,
+        salaryMax: draft?.salaryMax ?? proposalDetail.salaryMax ?? undefined,
+        deadline: draft?.deadline || getDefaultDeadline(),
+        description:
+          draft?.description ??
+          (proposalDetail.topicName && !isBilateral
+            ? `Đề tài thực tập nội bộ IOC: ${proposalDetail.topicName}${proposalDetail.groupName ? ` (${proposalDetail.groupName})` : ""}.`
+            : ""),
+        requirements:
+          draft?.requirements ??
+          (isBilateral ? "" : "• Thực hiện đầy đủ nhiệm vụ thực tập IOC theo phân công của Mentor phụ trách."),
+        benefits:
+          draft?.benefits ??
+          (isBilateral
+            ? ""
+            : "• Được Mentor hướng dẫn 1-1 và ghi nhận điểm đánh giá kỹ năng trực tiếp lên hồ sơ năng lực."),
         durationWeeks: proposalDetail.durationWeeks || 12,
       });
     }
   }, [proposalDetail, isEditing, reset]);
+
+  const isBilateralProposalMode = Boolean(
+    !isEditing && proposalDetail && isBilateralProposal(proposalDetail)
+  );
 
   // Tải thông tin JD khi sửa
   const {
@@ -398,19 +273,27 @@ export function HrJobFormPage() {
       editingProposalDetail?.createdByRole === "STAFF"
   );
 
-  const defaultJobSkills = useMemo<SelectedSkillItem[]>(
-    () =>
-      job?.skills
-        ? job.skills.map((s) => ({
-            skillId: s.skillId,
-            skillCode: s.skillCode,
-            skillName: s.skillName,
-            required: s.required,
-            minScore: s.minScore,
-          }))
-        : [],
-    [job]
-  );
+  const defaultJobSkills = useMemo<SelectedSkillItem[]>(() => {
+    if (job?.skills) {
+      return job.skills.map((s) => ({
+        skillId: s.skillId,
+        skillCode: s.skillCode,
+        skillName: s.skillName,
+        required: s.required,
+        minScore: s.minScore,
+      }));
+    }
+    if (!isEditing && proposalDetail?.jdDraft?.skills?.length) {
+      return proposalDetail.jdDraft.skills.map((s) => ({
+        skillId: s.skillId,
+        skillCode: s.skillCode ?? s.skillId,
+        skillName: s.skillName ?? s.skillCode ?? s.skillId,
+        required: s.required,
+        minScore: s.minScore,
+      }));
+    }
+    return [];
+  }, [job, isEditing, proposalDetail]);
 
   const selectedSkills =
     skillsOverride && skillsOverride.version === jobDataUpdatedAt
@@ -457,13 +340,6 @@ export function HrJobFormPage() {
     if (normStr(f.requirements) !== normStr(job.requirements)) return true;
     if (normStr(f.benefits) !== normStr(job.benefits)) return true;
     if (visibility !== (job.visibility === "PRIVATE" ? "PRIVATE" : "PUBLIC")) return true;
-    if (normStr(assignedMentorId) !== normStr(job.assignedMentorId)) return true;
-    if (normStr(selectedBatchId) !== normStr(job.iocBatchId || job.preferredBatch)) return true;
-    if (normStr(selectedTemplateId) !== normStr(job.evaluationTemplateId)) return true;
-
-    const origCandidates = [...(job.enrolledCandidates || []).map((c) => c.userId)].sort().join(",");
-    const currCandidates = [...enrolledCandidates.map((c) => c.userId)].sort().join(",");
-    if (origCandidates !== currCandidates) return true;
 
     const sig = (list: SelectedSkillItem[]) =>
       list
@@ -478,10 +354,6 @@ export function HrJobFormPage() {
     job,
     watchedAllFormValues,
     visibility,
-    assignedMentorId,
-    selectedBatchId,
-    selectedTemplateId,
-    enrolledCandidates,
     selectedSkills,
     defaultJobSkills,
   ]);
@@ -499,19 +371,6 @@ export function HrJobFormPage() {
   if (job && !isDirty && nextJobHydrationKey && hydratedJobKey !== nextJobHydrationKey) {
     setHydratedJobKey(nextJobHydrationKey);
     setVisibility(job.visibility === "PRIVATE" ? "PRIVATE" : "PUBLIC");
-    setAssignedMentorId(job.assignedMentorId || "");
-    setSelectedBatchId(job.iocBatchId || job.preferredBatch || "");
-    setIocBatchName(job.iocBatchName || job.iocBatchId || job.preferredBatch || "");
-    setSelectedTemplateId(job.evaluationTemplateId || "");
-    setSelectedTemplateName(job.evaluationTemplateName || "");
-    setEnrolledCandidates(
-      (job.enrolledCandidates || []).map((c) => ({
-        userId: c.userId,
-        fullName: c.candidateName || c.candidateEmail || c.userId,
-        email: c.candidateEmail || "",
-        classCode: null,
-      }))
-    );
   }
 
   useEffect(() => {
@@ -531,7 +390,6 @@ export function HrJobFormPage() {
         description: job.description || "",
         requirements: job.requirements || "",
         benefits: job.benefits || "",
-        preferredBatch: job.preferredBatch || "",
         durationWeeks: job.durationWeeks != null ? Number(job.durationWeeks) : undefined,
       });
     }
@@ -541,74 +399,25 @@ export function HrJobFormPage() {
   const isLockedPrivateApproved = job?.visibility === "PRIVATE" && job?.status === "APPROVED";
   const isReadOnly = job?.status === "PENDING" || job?.status === "CLOSED" || isLockedPrivateApproved;
 
-  const applyEvaluationTemplate = useCallback(
-    (tpl: EvaluationTemplateResponse, mode: "replace" | "merge") => {
-      const mapped: SelectedSkillItem[] = (tpl.criteria ?? []).map((c) => ({
-        skillId: String(c.skillId),
-        skillCode: toCanonicalSkillCode(c.skillName || "", c.skillCode || String(c.skillId)),
-        skillName: c.skillName || c.skillCode || "Kỹ năng",
-        required: c.required !== false,
-        minScore: typeof c.minScore === "number" && c.minScore >= 0 ? c.minScore : 60,
-      }));
-      setSelectedTemplateId(tpl.id);
-      setSelectedTemplateName(tpl.name);
-      if (mode === "replace") {
-        setSelectedSkills(mapped);
-        toast.success(
-          `Đã nạp ${mapped.length} tiêu chí từ mẫu "${tpl.name}". Bạn có thể thêm hoặc chỉnh sửa tự do ở Bước 2.`
-        );
-      } else {
-        setSelectedSkills((prev) => {
-          const existingIds = new Set(prev.map((s) => String(s.skillId).toLowerCase()));
-          const existingCodes = new Set(
-            prev.map((s) => toCanonicalSkillCode(s.skillName, s.skillCode || s.skillId).toUpperCase())
-          );
-          const toAdd = mapped.filter(
-            (m) =>
-              !existingIds.has(String(m.skillId).toLowerCase()) &&
-              !existingCodes.has((m.skillCode || "").toUpperCase())
-          );
-          toast.success(
-            toAdd.length > 0
-              ? `Đã gộp thêm ${toAdd.length} tiêu chí mới từ mẫu "${tpl.name}".`
-              : `Tất cả tiêu chí của mẫu "${tpl.name}" đã có sẵn trong JD.`
-          );
-          return [...prev, ...toAdd];
-        });
-      }
-    },
-    [setSelectedSkills]
-  );
-
   // Hàm lưu dữ liệu chung (tạo mới kèm skills/activateImmediately hoặc sửa kèm skills)
   const saveJobData = async (
     formValues: JobFormValues,
     options?: { activateImmediately?: boolean }
   ): Promise<{ id: string; status: JobResponse["status"] } | null> => {
-    const selectedMentor = mentorOptions.find((m) => m.id === assignedMentorId);
     const effectiveType = visibility === "PRIVATE" ? "INTERNSHIP" : formValues.type;
-    const resolvedBatchId =
-      effectiveType === "INTERNSHIP"
-        ? (selectedBatchId || formValues.preferredBatch || "").trim() || undefined
-        : undefined;
-    const resolvedQuantity =
-      visibility === "PRIVATE"
-        ? Math.max(1, enrolledCandidates.length)
-        : formValues.quantity;
     const resolvedDurationWeeks =
-      effectiveType === "INTERNSHIP"
-        ? (selectedIocBatchObj?.durationWeeks ??
-            calcInclusiveWeeks(selectedIocBatchObj?.startDate, selectedIocBatchObj?.endDate) ??
-            (formValues.durationWeeks != null && !isNaN(formValues.durationWeeks) && formValues.durationWeeks >= 1
-              ? formValues.durationWeeks
-              : undefined))
+      effectiveType === "INTERNSHIP" &&
+      formValues.durationWeeks != null &&
+      !isNaN(formValues.durationWeeks) &&
+      formValues.durationWeeks >= 1
+        ? formValues.durationWeeks
         : undefined;
     const payload: CreateJobDto = {
       title: formValues.title.trim(),
       position: formValues.position.trim(),
       level: formValues.level,
       type: effectiveType,
-      quantity: resolvedQuantity,
+      quantity: formValues.quantity,
       city: formValues.city?.trim() || undefined,
       address: formValues.address?.trim() || undefined,
       workMode: formValues.workMode,
@@ -618,18 +427,19 @@ export function HrJobFormPage() {
       description: formValues.description?.trim() || undefined,
       requirements: formValues.requirements?.trim() || undefined,
       benefits: formValues.benefits?.trim() || undefined,
-      preferredBatch: resolvedBatchId,
       durationWeeks: resolvedDurationWeeks,
       visibility,
-      assignedMentorId: visibility === "PRIVATE" && assignedMentorId ? assignedMentorId : undefined,
-      assignedMentorEmail: visibility === "PRIVATE" ? selectedMentor?.email || job?.assignedMentorEmail || undefined : undefined,
-      assignedMentorName: visibility === "PRIVATE" ? selectedMentor?.fullName || job?.assignedMentorName || undefined : undefined,
-      iocBatchId: resolvedBatchId,
-      iocBatchName: visibility === "PRIVATE" ? iocBatchName.trim() || selectedIocBatchObj?.name || resolvedBatchId : undefined,
-      proposalId: !isEditing && proposalIdParam ? proposalIdParam : undefined,
-      evaluationTemplateId: visibility === "PRIVATE" && selectedTemplateId ? selectedTemplateId : undefined,
-      evaluationTemplateName: visibility === "PRIVATE" && selectedTemplateId ? selectedTemplateName || undefined : undefined,
-      enrolledCandidateIds: visibility === "PRIVATE" ? enrolledCandidates.map((c) => c.userId) : undefined,
+      ...(visibility === "PRIVATE" && !isEditing && proposalDetail
+        ? {
+            proposalId: proposalIdParam,
+            assignedMentorId: proposalDetail.mentorId || undefined,
+            assignedMentorEmail: proposalDetail.mentorEmail || undefined,
+            assignedMentorName: proposalDetail.mentorName || undefined,
+            iocBatchId: proposalDetail.iocBatchId || undefined,
+            iocBatchName: proposalDetail.iocBatchName || proposalDetail.iocBatchId || undefined,
+            enrolledCandidateIds: (proposalDetail.candidates || []).map((c) => c.userId),
+          }
+        : {}),
     };
 
     const skillItems = selectedSkills.map((s) => ({
@@ -692,101 +502,62 @@ export function HrJobFormPage() {
   );
 
   // Kiểm tra toàn bộ trường bắt buộc Bước 1 và nhảy tới trường thiếu đầu tiên
-  const validateStep1AndFocusFirstError = useCallback(
-    async (options?: { requireCandidates?: boolean }): Promise<boolean> => {
-      const requireCandidates = options?.requireCandidates ?? true;
-      const nextPrivateErrors: { batch?: string; mentor?: string; candidates?: string } = {};
-      const orderedErrors: Array<{ elementId: string; focusId?: string; message: string }> = [];
+  const validateStep1AndFocusFirstError = useCallback(async (): Promise<boolean> => {
+    const orderedErrors: Array<{ elementId: string; focusId?: string; message: string }> = [];
 
-      if (visibility === "PRIVATE") {
-        const currentBatch = (selectedBatchId || getValues("preferredBatch") || "").trim();
-        if (!currentBatch) {
-          const msg = "JD nội bộ (Private) bắt buộc phải chọn Đợt thực tập IOC";
-          nextPrivateErrors.batch = msg;
-          orderedErrors.push({ elementId: "job-field-batch", message: msg });
-        }
-        if (!assignedMentorId) {
-          const msg = "JD nội bộ (Private) bắt buộc phải chọn Mentor phụ trách";
-          nextPrivateErrors.mentor = msg;
-          orderedErrors.push({ elementId: "job-field-mentor", message: msg });
-        }
-        if (requireCandidates && enrolledCandidates.length === 0) {
-          const msg = "JD nội bộ (Private) cần chọn ít nhất 1 ứng viên tham gia";
-          nextPrivateErrors.candidates = msg;
-          orderedErrors.push({
-            elementId: "job-field-candidates",
-            focusId: "job-field-candidates-search",
-            message: msg,
-          });
-        }
-      }
-      setPrivateFieldErrors(nextPrivateErrors);
-
-      // Kích hoạt thông báo lỗi UI của react-hook-form và đọc danh sách lỗi tức thời từ Zod
-      const zodValid = await trigger();
-      if (!zodValid) {
-        const parsed = jobFormSchema.safeParse(getValues());
-        if (!parsed.success) {
-          const fieldOrder: Array<keyof JobFormValues> = [
-            "title",
-            "position",
-            "level",
-            "type",
-            "quantity",
-            "preferredBatch",
-            "durationWeeks",
-            "city",
-            "address",
-            "workMode",
-            "salaryMin",
-            "salaryMax",
-            "deadline",
-          ];
-          const issueByField = new Map<string, string>();
-          for (const issue of parsed.error.issues) {
-            const key = String(issue.path[0] ?? "");
-            if (key && !issueByField.has(key)) {
-              issueByField.set(key, issue.message);
-            }
+    // Kích hoạt thông báo lỗi UI của react-hook-form và đọc danh sách lỗi tức thời từ Zod
+    const zodValid = await trigger();
+    if (!zodValid) {
+      const parsed = jobFormSchema.safeParse(getValues());
+      if (!parsed.success) {
+        const fieldOrder: Array<keyof JobFormValues> = [
+          "title",
+          "position",
+          "level",
+          "type",
+          "quantity",
+          "durationWeeks",
+          "city",
+          "address",
+          "workMode",
+          "salaryMin",
+          "salaryMax",
+          "deadline",
+        ];
+        const issueByField = new Map<string, string>();
+        for (const issue of parsed.error.issues) {
+          const key = String(issue.path[0] ?? "");
+          if (key && !issueByField.has(key)) {
+            issueByField.set(key, issue.message);
           }
-          for (const field of fieldOrder) {
-            const msg = issueByField.get(field);
-            if (msg) {
-              orderedErrors.push({ elementId: `job-field-${field}`, message: msg });
-            }
+        }
+        for (const field of fieldOrder) {
+          const msg = issueByField.get(field);
+          if (msg) {
+            orderedErrors.push({ elementId: `job-field-${field}`, message: msg });
           }
         }
       }
+    }
 
-      if (orderedErrors.length > 0) {
-        const first = orderedErrors[0];
-        const switchingStep = activeStep !== 1;
-        if (switchingStep) {
-          setActiveStep(1);
-        }
-        scrollToAndFocusField(first.elementId, first.focusId, switchingStep ? 80 : 0);
-        toast.error(first.message);
-        return false;
+    if (orderedErrors.length > 0) {
+      const first = orderedErrors[0];
+      const switchingStep = activeStep !== 1;
+      if (switchingStep) {
+        setActiveStep(1);
       }
+      scrollToAndFocusField(first.elementId, first.focusId, switchingStep ? 80 : 0);
+      toast.error(first.message);
+      return false;
+    }
 
-      return true;
-    },
-    [
-      visibility,
-      selectedBatchId,
-      assignedMentorId,
-      enrolledCandidates.length,
-      getValues,
-      trigger,
-      activeStep,
-      scrollToAndFocusField,
-    ]
-  );
+    return true;
+  }, [getValues, trigger, activeStep, scrollToAndFocusField]);
 
   // Nút "Lưu nháp"
   const handleSaveDraft = async () => {
     if (isSaving) return;
-    const isValid = await validateStep1AndFocusFirstError({ requireCandidates: false });
+    const isValid = await validateStep1AndFocusFirstError();
     if (!isValid) {
       return;
     }
@@ -833,7 +604,7 @@ export function HrJobFormPage() {
   // Nút "Gửi duyệt"
   const handleSubmitForReview = async () => {
     if (isSaving) return;
-    const isValid = await validateStep1AndFocusFirstError({ requireCandidates: true });
+    const isValid = await validateStep1AndFocusFirstError();
     if (!isValid) {
       return;
     }
@@ -861,6 +632,77 @@ export function HrJobFormPage() {
       }
 
       const values = getValues();
+      const skillItems = selectedSkills.map((s) => ({
+        skillId: toCanonicalSkillCode(s.skillName, s.skillCode || s.skillId),
+        required: s.required,
+        minScore: s.minScore,
+      }));
+
+      // Luồng handshake 2 chiều HR <-> Staff (không tạo Job chính thức trước khi hai bên chốt xong)
+      if (isBilateralProposalMode && proposalDetail) {
+        await internalProposalsApi.reviewProposalByHr(proposalDetail.id, {
+          title: values.title.trim(),
+          position: values.position.trim(),
+          level: values.level,
+          quantity: values.quantity,
+          city: values.city?.trim() || undefined,
+          address: values.address?.trim() || undefined,
+          workMode: values.workMode,
+          salaryMin:
+            values.salaryMin != null && !Number.isNaN(values.salaryMin) && values.salaryMin >= 0
+              ? values.salaryMin
+              : undefined,
+          salaryMax:
+            values.salaryMax != null && !Number.isNaN(values.salaryMax) && values.salaryMax >= 0
+              ? values.salaryMax
+              : undefined,
+          deadline: values.deadline,
+          description: values.description?.trim() || undefined,
+          requirements: values.requirements?.trim() || undefined,
+          benefits: values.benefits?.trim() || undefined,
+          skills: skillItems,
+        });
+        queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+        queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", proposalDetail.id] });
+        queryClient.invalidateQueries({ queryKey: ["hr-proposal-prefill", proposalIdParam] });
+        toast.success("Đã gửi nội dung JD sang Cán bộ vận hành (Staff) kiểm tra và xác nhận!");
+        navigate("/hr/internal-proposals");
+        return;
+      }
+
+      const isNewPrivateProposal =
+        !id && !createdJobId && visibility === "PRIVATE" && !proposalDetail;
+      if (isNewPrivateProposal) {
+        await internalProposalsApi.createHrPrivateJdProposal({
+          title: values.title.trim(),
+          position: values.position.trim(),
+          level: values.level,
+          quantity: values.quantity,
+          city: values.city?.trim() || undefined,
+          address: values.address?.trim() || undefined,
+          workMode: values.workMode,
+          salaryMin:
+            values.salaryMin != null && !Number.isNaN(values.salaryMin) && values.salaryMin >= 0
+              ? values.salaryMin
+              : undefined,
+          salaryMax:
+            values.salaryMax != null && !Number.isNaN(values.salaryMax) && values.salaryMax >= 0
+              ? values.salaryMax
+              : undefined,
+          deadline: values.deadline,
+          description: values.description?.trim() || undefined,
+          requirements: values.requirements?.trim() || undefined,
+          benefits: values.benefits?.trim() || undefined,
+          skills: skillItems,
+        });
+        queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+        toast.success(
+          "Đã gửi đề xuất JD Nội bộ tới Cán bộ vận hành (Staff). Sau khi Staff chọn Đợt IOC, Giảng viên, Ứng viên và hai bên xác nhận, JD sẽ được tạo & kích hoạt!"
+        );
+        navigate("/hr/internal-proposals");
+        return;
+      }
+
       const isNewPrivateSubmit = !id && !createdJobId && visibility === "PRIVATE";
       const saved = await saveJobData(values, { activateImmediately: isNewPrivateSubmit });
       if (!saved?.id) {
@@ -901,7 +743,7 @@ export function HrJobFormPage() {
 
   // Điều hướng chuyển bước có kiểm tra validation bước 1 & tự động cuộn tới mục còn thiếu
   const handleNextStep = async () => {
-    const isValid = await validateStep1AndFocusFirstError({ requireCandidates: true });
+    const isValid = await validateStep1AndFocusFirstError();
     if (isValid) {
       setActiveStep(2);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1105,10 +947,9 @@ export function HrJobFormPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
-                    disabled={isReadOnly}
+                    disabled={isReadOnly || isBilateralProposalMode}
                     onClick={() => {
                       setVisibility("PUBLIC");
-                      setPrivateFieldErrors({});
                     }}
                     className={cn(
                       "rounded-xl border p-3.5 text-left transition-all flex items-start gap-3 cursor-pointer disabled:opacity-60",
@@ -1133,9 +974,6 @@ export function HrJobFormPage() {
                       setVisibility("PRIVATE");
                       setValue("type", "INTERNSHIP", { shouldDirty: true });
                       setValue("level", "INTERN", { shouldDirty: true });
-                      if (enrolledCandidates.length > 0) {
-                        setValue("quantity", enrolledCandidates.length, { shouldDirty: true });
-                      }
                     }}
                     className={cn(
                       "rounded-xl border p-3.5 text-left transition-all flex items-start gap-3 cursor-pointer disabled:opacity-60",
@@ -1148,7 +986,7 @@ export function HrJobFormPage() {
                     <div>
                       <p className="text-sm font-bold text-foreground">Nội bộ (Private — Thực tập IOC)</p>
                       <p className="text-xs text-muted mt-0.5">
-                        Ẩn khỏi tìm kiếm công khai; gán Mentor, đợt IOC &amp; gửi Cán bộ vận hành (Staff) phê duyệt trước khi ghi danh học viên.
+                        Ẩn khỏi tìm kiếm công khai; Cán bộ vận hành (Staff) sẽ chọn đợt thực tập IOC, giảng viên &amp; danh sách ứng viên khi phê duyệt.
                       </p>
                     </div>
                   </button>
@@ -1158,382 +996,63 @@ export function HrJobFormPage() {
               {proposalDetail && (
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs text-indigo-900 flex items-center justify-between gap-2">
                   <span>
-                    Đang tạo JD nội bộ từ đề xuất của Mentor{" "}
-                    <strong>{proposalDetail.mentorName || proposalDetail.mentorEmail}</strong> • Đợt{" "}
-                    <strong>{proposalDetail.iocBatchId}</strong> ({proposalDetail.candidates.length} ứng viên).
+                    {isBilateralProposalMode ? (
+                      <>
+                        Đang soạn / cập nhật nội dung JD cho đề xuất 2 chiều{" "}
+                        {proposalDetail.iocBatchId ? (
+                          <>
+                            • Đợt <strong>{proposalDetail.iocBatchId}</strong>
+                          </>
+                        ) : (
+                          "(Chờ Staff chọn Đợt IOC)"
+                        )}
+                        {proposalDetail.mentorName || proposalDetail.mentorEmail ? (
+                          <>
+                            {" "}
+                            • Mentor{" "}
+                            <strong>{proposalDetail.mentorName || proposalDetail.mentorEmail}</strong>
+                          </>
+                        ) : null}
+                        {proposalDetail.candidates?.length
+                          ? ` (${proposalDetail.candidates.length} ứng viên)`
+                          : ""}
+                        .
+                      </>
+                    ) : (
+                      <>
+                        Đang tạo JD nội bộ từ đề xuất của Mentor{" "}
+                        <strong>{proposalDetail.mentorName || proposalDetail.mentorEmail}</strong> • Đợt{" "}
+                        <strong>{proposalDetail.iocBatchId}</strong> ({proposalDetail.candidates.length} ứng viên).
+                      </>
+                    )}
                   </span>
                 </div>
               )}
 
-              {/* Cấu hình riêng cho JD Nội bộ (Private): Assign Mentor + Đợt IOC + Ứng viên tham gia */}
-              {visibility === "PRIVATE" && (
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-4">
-                  <div className="flex items-center gap-2 text-indigo-950">
-                    <UserCheck className="h-4 w-4 text-indigo-600" />
-                    <h3 className="text-sm font-bold">Thiết lập Thực tập Nội bộ (Private JD &amp; IOC)</h3>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* 1. Chọn Đợt thực tập IOC trước */}
-                    <div className="space-y-1.5">
-                      <label htmlFor="job-field-batch" className="block text-sm font-medium text-foreground">
-                        1. Đợt thực tập IOC <span className="text-danger">*</span>
-                      </label>
-                      <select
-                        id="job-field-batch"
-                        disabled={isReadOnly}
-                        value={activeBatchId}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setSelectedBatchId(val);
-                          setValue("preferredBatch", val, { shouldDirty: true });
-                          if (val.trim()) {
-                            setPrivateFieldErrors((curr) => (curr.batch ? { ...curr, batch: undefined } : curr));
-                          }
-                          const found = iocBatchOptions.find((b) => b.id === val);
-                          setIocBatchName(found ? found.name : val);
-                          setSelectedTemplateId("");
-                          setSelectedTemplateName("");
-                          if (found) {
-                            const wks = found.durationWeeks ?? calcInclusiveWeeks(found.startDate, found.endDate);
-                            if (wks) {
-                              setValue("durationWeeks", wks, { shouldDirty: true });
-                            }
-                            if (!isEditing && found.endDate) {
-                              setValue("deadline", found.endDate.slice(0, 10), { shouldDirty: true });
-                            }
-                          }
-                        }}
-                        className={cn(
-                          "w-full h-10 px-3 text-sm rounded-lg border bg-white text-foreground outline-none disabled:bg-slate-50",
-                          privateFieldErrors.batch
-                            ? "border-danger ring-2 ring-danger/20 focus:border-danger"
-                            : "border-border focus:border-primary"
-                        )}
-                      >
-                        <option value="">-- Chọn đợt thực tập IOC trước --</option>
-                        {iocBatchOptions.map((b) => {
-                          const wks = b.durationWeeks ?? calcInclusiveWeeks(b.startDate, b.endDate);
-                          return (
-                            <option key={b.id} value={b.id}>
-                              {b.id} — {b.name}
-                              {wks ? ` (${wks} tuần)` : ""}
-                            </option>
-                          );
-                        })}
-                      </select>
-                      {privateFieldErrors.batch && (
-                        <p className="text-xs text-danger font-medium">{privateFieldErrors.batch}</p>
-                      )}
-                      {selectedIocBatchObj && (
-                        <p className="text-[11px] text-indigo-700 font-medium">
-                          Thời gian đợt:{" "}
-                          {selectedIocBatchObj.startDate && selectedIocBatchObj.endDate
-                            ? `${new Date(selectedIocBatchObj.startDate).toLocaleDateString("vi-VN")} → ${new Date(selectedIocBatchObj.endDate).toLocaleDateString("vi-VN")}`
-                            : "Đang cập nhật"}{" "}
-                          • Thời lượng tự động:{" "}
-                          <strong>
-                            {selectedIocBatchObj.durationWeeks ??
-                              calcInclusiveWeeks(selectedIocBatchObj.startDate, selectedIocBatchObj.endDate) ??
-                              12}{" "}
-                            tuần
-                          </strong>
-                        </p>
-                      )}
-                    </div>
-
-                    {/* 2. Assign Mentor phụ trách */}
-                    <div className="space-y-1.5">
-                      <label htmlFor="job-field-mentor" className="block text-sm font-medium text-foreground">
-                        2. Assign Mentor phụ trách <span className="text-danger">*</span>
-                      </label>
-                      <select
-                        id="job-field-mentor"
-                        disabled={isReadOnly}
-                        value={assignedMentorId}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setAssignedMentorId(val);
-                          if (val) {
-                            setPrivateFieldErrors((curr) => (curr.mentor ? { ...curr, mentor: undefined } : curr));
-                          }
-                        }}
-                        className={cn(
-                          "w-full h-10 px-3 text-sm rounded-lg border bg-white text-foreground outline-none disabled:bg-slate-50",
-                          privateFieldErrors.mentor
-                            ? "border-danger ring-2 ring-danger/20 focus:border-danger"
-                            : "border-border focus:border-primary"
-                        )}
-                      >
-                        <option value="">-- Chọn Mentor phụ trách --</option>
-                        {mentorOptions.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.fullName} ({m.email})
-                          </option>
-                        ))}
-                      </select>
-                      {privateFieldErrors.mentor && (
-                        <p className="text-xs text-danger font-medium">{privateFieldErrors.mentor}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* 3. Chọn sẵn Mẫu đánh giá năng lực từ Đợt thực tập đã chọn */}
-                  <div className="rounded-xl border border-indigo-200/80 bg-white p-3.5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="flex items-center gap-1.5 text-sm font-semibold text-indigo-950">
-                        <ClipboardCheck className="h-4 w-4 text-indigo-600" />
-                        3. Mẫu đánh giá năng lực theo Đợt thực tập (tùy chọn nạp sẵn tiêu chí)
-                      </label>
-                      {activeBatchId && (
-                        <span className="text-[11px] font-medium text-indigo-700">
-                          {loadingBatchTemplates
-                            ? "Đang tải mẫu của đợt..."
-                            : `${batchSpecificTemplates.length} mẫu riêng của đợt • ${globalFallbackTemplates.length} mẫu chuẩn chung`}
-                        </span>
-                      )}
-                    </div>
-
-                    {!activeBatchId ? (
-                      <p className="text-xs text-slate-500">
-                        Vui lòng chọn <strong>Đợt thực tập IOC</strong> ở mục 1 trước để hiển thị các mẫu khung đánh giá năng lực thuộc đợt đó.
-                      </p>
-                    ) : (
-                      <>
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <select
-                            disabled={isReadOnly || loadingBatchTemplates}
-                            value={selectedTemplateId}
-                            onChange={(e) => {
-                              const tplId = e.target.value;
-                              if (!tplId) {
-                                setSelectedTemplateId("");
-                                setSelectedTemplateName("");
-                                return;
-                              }
-                              const tpl = batchEvaluationTemplates.find((t) => t.id === tplId);
-                              if (!tpl) return;
-                              setSelectedTemplateId(tpl.id);
-                              setSelectedTemplateName(tpl.name);
-                              // Tự động nạp ngay nếu JD chưa có tiêu chí nào
-                              if (selectedSkills.length === 0) {
-                                applyEvaluationTemplate(tpl, "replace");
-                              }
-                            }}
-                            className="flex-1 h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary disabled:bg-slate-50"
-                          >
-                            <option value="">-- Không chọn mẫu (tự chọn kỹ năng thủ công ở Bước 2) --</option>
-                            {batchSpecificTemplates.length > 0 && (
-                              <optgroup label={`Mẫu riêng của đợt ${activeBatchId}`}>
-                                {batchSpecificTemplates.map((tpl) => (
-                                  <option key={tpl.id} value={tpl.id}>
-                                    [Đợt {activeBatchId}] {tpl.name} ({tpl.criteria?.length ?? 0} tiêu chí)
-                                  </option>
-                                ))}
-                              </optgroup>
-                            )}
-                            {globalFallbackTemplates.length > 0 && (
-                              <optgroup label="Mẫu chuẩn hệ thống dùng chung">
-                                {globalFallbackTemplates.map((tpl) => (
-                                  <option key={tpl.id} value={tpl.id}>
-                                    [Chuẩn chung] {tpl.name} ({tpl.criteria?.length ?? 0} tiêu chí)
-                                  </option>
-                                ))}
-                              </optgroup>
-                            )}
-                          </select>
-
-                          {!isReadOnly && selectedTemplateObj && (
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="primary"
-                                leftIcon={<Sparkles className="h-3.5 w-3.5" />}
-                                onClick={() => applyEvaluationTemplate(selectedTemplateObj, "replace")}
-                              >
-                                Nạp theo mẫu
-                              </Button>
-                              {selectedSkills.length > 0 && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => applyEvaluationTemplate(selectedTemplateObj, "merge")}
-                                >
-                                  Gộp thêm
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {selectedTemplateObj && (
-                          <div className="rounded-lg bg-indigo-50/60 border border-indigo-100 p-2.5 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                              <span className="font-semibold text-indigo-950">
-                                Tiêu chí trong mẫu ({selectedTemplateObj.criteria?.length ?? 0}):
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setActiveStep(2)}
-                                className="font-semibold text-indigo-700 hover:underline cursor-pointer"
-                              >
-                                Xem &amp; thêm tiêu chí khác ở Bước 2 ({selectedSkills.length} kỹ năng) →
-                              </button>
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {(selectedTemplateObj.criteria ?? []).map((c) => (
-                                <span
-                                  key={c.id}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[11px] text-indigo-900 font-medium"
-                                >
-                                  {c.skillName || c.skillCode}
-                                  <span className="text-indigo-500">≥{c.minScore ?? 0}đ</span>
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-
-                  {/* Multi-select Ứng viên ghi danh vào JD Private */}
-                  <div
-                    id="job-field-candidates"
-                    className={cn(
-                      "space-y-2 rounded-xl transition-all",
-                      privateFieldErrors.candidates && "p-2.5 -m-2.5 border border-danger bg-rose-50/40 ring-2 ring-danger/15"
-                    )}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label htmlFor="job-field-candidates-search" className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-                        <Users className="h-4 w-4 text-indigo-600" />
-                        Ứng viên tham gia JD &amp; Đợt thực tập ({enrolledCandidates.length}) <span className="text-danger">*</span>
-                      </label>
-                      {hiddenIneligibleCount > 0 && (
-                        <span className="text-[11px] font-medium text-indigo-700 bg-white border border-indigo-200 rounded-full px-2.5 py-0.5">
-                          Đã tự động lọc bỏ {hiddenIneligibleCount} ứng viên đã tham gia thực tập
-                        </span>
-                      )}
-                    </div>
-
-                    {enrolledCandidates.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {enrolledCandidates.map((c) => (
-                          <span
-                            key={c.userId}
-                            className="inline-flex items-center gap-1 rounded-full bg-indigo-100 border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-900"
-                          >
-                            {c.fullName || c.email}
-                            {!isReadOnly && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateEnrolledCandidates((prev) => prev.filter((x) => x.userId !== c.userId))
-                                }
-                                className="hover:text-rose-600 cursor-pointer"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {!isReadOnly && (
-                      <>
-                        <div className="relative">
-                          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
-                            id="job-field-candidates-search"
-                            type="text"
-                            value={candidateSearch}
-                            onChange={(e) => setCandidateSearch(e.target.value)}
-                            placeholder="Tìm kiếm ứng viên chưa tham gia thực tập theo tên hoặc email..."
-                            className="w-full h-9 pl-9 pr-3 text-sm rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
-                          />
-                        </div>
-                        <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-                          {availableCandidateList.length === 0 ? (
-                            <p className="p-3 text-xs text-slate-500 text-center">
-                              {candidateSearch.trim()
-                                ? "Không tìm thấy ứng viên chưa tham gia thực tập phù hợp với từ khóa."
-                                : hiddenIneligibleCount > 0
-                                  ? "Tất cả ứng viên hiện đã tham gia thực tập hoặc đang bị hạn chế."
-                                  : "Chưa có ứng viên khả dụng."}
-                            </p>
-                          ) : (
-                            availableCandidateList.slice(0, 50).map((cand) => {
-                              const checked = enrolledCandidates.some((x) => x.userId === cand.userId);
-                              const disabled = !cand.eligible && !checked;
-                              return (
-                                <label
-                                  key={cand.userId}
-                                  className={cn(
-                                    "flex items-center justify-between px-3 py-2 text-xs gap-2",
-                                    disabled ? "bg-slate-50/80 opacity-65 cursor-not-allowed" : "hover:bg-slate-50 cursor-pointer"
-                                  )}
-                                  title={cand.ineligibleReason || undefined}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      disabled={disabled}
-                                      onChange={() => {
-                                        if (disabled) return;
-                                        updateEnrolledCandidates((prev) =>
-                                          checked
-                                            ? prev.filter((x) => x.userId !== cand.userId)
-                                            : [...prev, cand]
-                                        );
-                                      }}
-                                      className="rounded border-slate-300 text-indigo-600 disabled:opacity-50"
-                                    />
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2 truncate">
-                                        <span className="font-semibold text-slate-800 truncate">
-                                          {cand.fullName || cand.email}
-                                        </span>
-                                        {cand.email && (
-                                          <span className="text-slate-500 truncate">{cand.email}</span>
-                                        )}
-                                      </div>
-                                      {!cand.eligible && cand.ineligibleReason && (
-                                        <p className="text-[10px] text-rose-600 truncate">{cand.ineligibleReason}</p>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    {!cand.eligible && (
-                                      <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">
-                                        {cand.globalRevoked
-                                          ? "Thu hồi quyền"
-                                          : cand.batchSuspended
-                                            ? "Đình chỉ đợt"
-                                            : "Đang thực tập"}
-                                      </span>
-                                    )}
-                                    {cand.classCode && (
-                                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                                        {cand.classCode}
-                                      </span>
-                                    )}
-                                  </div>
-                                </label>
-                              );
-                            })
-                          )}
-                        </div>
-                      </>
-                    )}
-                    {privateFieldErrors.candidates && (
-                      <p className="text-xs text-danger font-medium">{privateFieldErrors.candidates}</p>
-                    )}
-                  </div>
+              {visibility === "PRIVATE" && !proposalDetail && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 px-4 py-3 text-xs text-indigo-900">
+                  {job && (job.iocBatchId || job.assignedMentorName || (job.enrolledCandidates?.length ?? 0) > 0) ? (
+                    <span>
+                      Thông tin thực tập nội bộ do Staff thiết lập:{" "}
+                      {job.iocBatchId ? (
+                        <>
+                          Đợt <strong>{job.iocBatchId}</strong>
+                          {" • "}
+                        </>
+                      ) : null}
+                      {job.assignedMentorName || job.assignedMentorEmail ? (
+                        <>
+                          Giảng viên: <strong>{job.assignedMentorName || job.assignedMentorEmail}</strong>
+                          {" • "}
+                        </>
+                      ) : null}
+                      <strong>{job.enrolledCandidates?.length ?? 0}</strong> ứng viên tham gia (chỉ Staff có quyền thay đổi).
+                    </span>
+                  ) : (
+                    <span>
+                      Sau khi bạn tạo và gửi duyệt JD Nội bộ, <strong>Cán bộ vận hành (Staff)</strong> sẽ chọn Đợt thực tập IOC, Giảng viên phụ trách và Danh sách ứng viên trước khi kích hoạt.
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -1620,41 +1139,28 @@ export function HrJobFormPage() {
                     type="number"
                     required
                     disabled={isReadOnly}
-                    readOnly={visibility === "PRIVATE"}
                     min={1}
                     placeholder="1"
-                    className={visibility === "PRIVATE" ? "bg-indigo-50/60 font-semibold text-indigo-900" : undefined}
                     error={errors.quantity?.message}
                     {...register("quantity", { valueAsNumber: true })}
                   />
-                  {visibility === "PRIVATE" && (
-                    <p className="text-[11px] text-indigo-700">
-                      Tự động đồng bộ theo số ứng viên đã tích ({enrolledCandidates.length} người)
-                    </p>
-                  )}
                 </div>
               </div>
 
               {visibility === "PUBLIC" && jobType === "INTERNSHIP" && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
-                  <Input
-                    id="job-field-preferredBatch"
-                    label="Đợt thực tập ưu tiên (IOC)"
-                    disabled={isReadOnly}
-                    placeholder="Ví dụ: IOC-2026-B1"
-                    error={errors.preferredBatch?.message}
-                    {...register("preferredBatch")}
-                  />
-                  <Input
-                    id="job-field-durationWeeks"
-                    label="Thời lượng thực tập (tuần)"
-                    type="number"
-                    disabled={isReadOnly}
-                    min={1}
-                    placeholder="Ví dụ: 12"
-                    error={errors.durationWeeks?.message}
-                    {...register("durationWeeks", { setValueAs: parseOptionalNumber })}
-                  />
+                <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
+                  <div className="max-w-sm">
+                    <Input
+                      id="job-field-durationWeeks"
+                      label="Thời lượng thực tập (tuần)"
+                      type="number"
+                      disabled={isReadOnly}
+                      min={1}
+                      placeholder="Ví dụ: 12"
+                      error={errors.durationWeeks?.message}
+                      {...register("durationWeeks", { setValueAs: parseOptionalNumber })}
+                    />
+                  </div>
                 </div>
               )}
 
@@ -1799,14 +1305,6 @@ export function HrJobFormPage() {
                   <strong>Lưu ý cho JD Nội bộ (Private):</strong> Toàn bộ kỹ năng bạn chọn bên dưới sẽ hiển thị trực tiếp
                   trên <strong>Form đánh giá kỹ năng của Mentor</strong> cho các ứng viên trong đợt thực tập IOC này.
                 </div>
-                {selectedTemplateName && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1 text-indigo-800">
-                    <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      Đang áp dụng khung tiêu chí từ mẫu: <strong>{selectedTemplateName}</strong> (bạn có thể thêm mới, chỉnh điểm tối thiểu hoặc bỏ bớt tiêu chí bên dưới — không ảnh hưởng mẫu gốc).
-                    </span>
-                  </div>
-                )}
               </div>
             )}
             <JobSkillPicker
@@ -1825,7 +1323,7 @@ export function HrJobFormPage() {
               </Button>
 
               <div className="flex items-center gap-2">
-                {!isReadOnly && (
+                {!isReadOnly && !isBilateralProposalMode && (
                   <Button
                     variant="outline"
                     onClick={handleSaveDraft}
@@ -1845,11 +1343,13 @@ export function HrJobFormPage() {
                   >
                     {canDirectActivateStaffDraft
                       ? "Chấp nhận & Kích hoạt JD Nội bộ"
-                      : requiresStaffReapproval
-                        ? "Gửi lại Staff phê duyệt JD"
-                        : visibility === "PRIVATE"
-                          ? "Gửi Staff phê duyệt JD Nội bộ"
-                          : "Gửi duyệt"}
+                      : isBilateralProposalMode
+                        ? "Gửi JD tới Staff xác nhận"
+                        : requiresStaffReapproval
+                          ? "Gửi lại Staff phê duyệt JD"
+                          : visibility === "PRIVATE"
+                            ? "Gửi đề xuất JD tới Staff"
+                            : "Gửi duyệt"}
                   </Button>
                 )}
               </div>
@@ -1861,14 +1361,16 @@ export function HrJobFormPage() {
       {/* Thanh cố định bên dưới để lưu/gửi nhanh ở bất kỳ bước nào */}
       {!isReadOnly && activeStep === 1 && (
         <div className="flex items-center justify-end gap-3 pt-2">
-          <Button
-            variant="outline"
-            onClick={handleSaveDraft}
-            isLoading={isSaving}
-            leftIcon={<Save className="h-4 w-4" />}
-          >
-            Lưu nháp
-          </Button>
+          {!isBilateralProposalMode && (
+            <Button
+              variant="outline"
+              onClick={handleSaveDraft}
+              isLoading={isSaving}
+              leftIcon={<Save className="h-4 w-4" />}
+            >
+              Lưu nháp
+            </Button>
+          )}
 
           {(!job || job.status === "DRAFT" || job.status === "REJECTED") && (
             <Button
@@ -1879,11 +1381,13 @@ export function HrJobFormPage() {
             >
               {canDirectActivateStaffDraft
                 ? "Chấp nhận & Kích hoạt JD Nội bộ"
-                : requiresStaffReapproval
-                  ? "Gửi lại Staff phê duyệt JD"
-                  : visibility === "PRIVATE"
-                    ? "Gửi Staff phê duyệt JD Nội bộ"
-                    : "Gửi duyệt"}
+                : isBilateralProposalMode
+                  ? "Gửi JD tới Staff xác nhận"
+                  : requiresStaffReapproval
+                    ? "Gửi lại Staff phê duyệt JD"
+                    : visibility === "PRIVATE"
+                      ? "Gửi đề xuất JD tới Staff"
+                      : "Gửi duyệt"}
             </Button>
           )}
         </div>

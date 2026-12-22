@@ -70,22 +70,103 @@ class PrivateJdAndProposalServiceTest {
     }
 
     @Test
-    void createPrivateJob_requiresMentorAndIocBatch() {
+    void createPrivateJob_allowsHrWithoutMentorOrBatch_andApproveRequiresThem() {
         Company company = new Company();
         company.setId(companyId);
         company.setName("Rikkeisoft");
         company.setStatus(CompanyStatus.ACTIVE);
         when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
 
+        UUID jobId = UUID.randomUUID();
+        when(jobRepository.save(any(Job.class))).thenAnswer(inv -> {
+            Job j = inv.getArgument(0);
+            if (j.getId() == null) j.setId(jobId);
+            return j;
+        });
+
         UserPrincipal hr = new UserPrincipal(hrId, "hr@rikkei.test", "HR", "HR", companyId, false, null);
-        CreateJobRequest missingMentor = new CreateJobRequest(
+        CreateJobRequest withoutInternshipSetup = new CreateJobRequest(
                 "Thực tập nội bộ Java", "Java Intern", JobLevel.INTERN, JobType.INTERNSHIP, 3,
                 "Hà Nội", null, WorkMode.HYBRID, null, null, null, null, null,
-                LocalDate.of(2027, 1, 30), "IOC-2026-B1", 12,
-                JobVisibility.PRIVATE, null, null, null, "IOC-2026-B1", "Đợt B1",
-                null, List.of(enrolledCandidateId), null, false);
+                LocalDate.of(2027, 1, 30), null, null,
+                JobVisibility.PRIVATE, null, null, null, null, null,
+                null, List.of(), null, false);
 
-        assertThrows(BadRequestException.class, () -> jobService.createJob(hr, missingMentor));
+        JobResponse created = jobService.createJob(hr, withoutInternshipSetup);
+        assertEquals(JobVisibility.PRIVATE, created.visibility());
+        assertNull(created.assignedMentorId());
+        assertNull(created.iocBatchId());
+
+        Job pendingMissingSetup = new Job();
+        pendingMissingSetup.setId(jobId);
+        pendingMissingSetup.setCompanyId(companyId);
+        pendingMissingSetup.setTitle("Thực tập nội bộ Java");
+        pendingMissingSetup.setPosition("Java Intern");
+        pendingMissingSetup.setLevel(JobLevel.INTERN);
+        pendingMissingSetup.setType(JobType.INTERNSHIP);
+        pendingMissingSetup.setWorkMode(WorkMode.HYBRID);
+        pendingMissingSetup.setQuantity(3);
+        pendingMissingSetup.setDeadline(LocalDate.of(2027, 1, 30));
+        pendingMissingSetup.setVisibility(JobVisibility.PRIVATE);
+        pendingMissingSetup.setStatus(JobStatus.PENDING);
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(pendingMissingSetup));
+
+        UserPrincipal staff = new UserPrincipal(UUID.randomUUID(), "staff@rikkei.test", "Staff", "STAFF", null, false, null);
+        assertThrows(BadRequestException.class, () -> jobService.approveJob(jobId, staff));
+    }
+
+    @Test
+    void approvePrivateJob_acceptsStaffInternshipSetupAndSyncsIoc() {
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+        company.setStatus(CompanyStatus.ACTIVE);
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+
+        UUID jobId = UUID.randomUUID();
+        Job pendingJob = new Job();
+        pendingJob.setId(jobId);
+        pendingJob.setCompanyId(companyId);
+        pendingJob.setTitle("Thực tập nội bộ Java");
+        pendingJob.setPosition("Java Intern");
+        pendingJob.setLevel(JobLevel.INTERN);
+        pendingJob.setType(JobType.INTERNSHIP);
+        pendingJob.setWorkMode(WorkMode.HYBRID);
+        pendingJob.setQuantity(1);
+        pendingJob.setDeadline(LocalDate.of(2027, 1, 30));
+        pendingJob.setVisibility(JobVisibility.PRIVATE);
+        pendingJob.setStatus(JobStatus.PENDING);
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(pendingJob));
+        when(jobRepository.save(any(Job.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(jobSkillRepository.findByJobId(jobId)).thenReturn(List.of());
+        when(authClient.getUserById(mentorId)).thenReturn(
+                new AuthClient.AuthUserSummary(mentorId, "mentor1@rikkeijobs.test", "Phạm Minh Đức", "MENTOR"));
+        when(enrolledRepository.findByJobId(jobId)).thenReturn(List.of());
+        when(enrolledRepository.save(any(JobEnrolledCandidate.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(internalIocSyncClient.getCandidatesBatch(any())).thenReturn(Map.of());
+
+        JobEnrolledCandidate activeRow = new JobEnrolledCandidate();
+        activeRow.setJobId(jobId);
+        activeRow.setUserId(enrolledCandidateId);
+        activeRow.setStatus(JobEnrolledCandidate.STATUS_ACTIVE);
+        activeRow.setBatchId("IOC-2026-B1");
+        when(enrolledRepository.findByJobIdAndStatusOrderByEnrolledAtAsc(jobId, JobEnrolledCandidate.STATUS_ACTIVE))
+                .thenReturn(List.of(activeRow));
+        when(internalIocSyncClient.syncPrivateJobEnrollment(any()))
+                .thenReturn(new InternalIocSyncClient.SyncOutcome("SYNCED", List.of()));
+
+        UUID staffId = UUID.randomUUID();
+        UserPrincipal staff = new UserPrincipal(staffId, "staff@rikkei.test", "Staff", "STAFF", null, false, null);
+        com.example.jobservice.job.dto.ApproveJobRequest approveReq =
+                new com.example.jobservice.job.dto.ApproveJobRequest(
+                        "IOC-2026-B1", "Đợt IOC B1", 12, mentorId, null, null, List.of(enrolledCandidateId));
+
+        JobResponse approved = jobService.approveJob(jobId, approveReq, staff);
+        assertEquals(JobStatus.APPROVED, approved.status());
+        assertEquals("IOC-2026-B1", approved.iocBatchId());
+        assertEquals(mentorId, approved.assignedMentorId());
+        verify(internalIocSyncClient).syncPrivateJobEnrollment(any());
     }
 
     @Test
