@@ -1,5 +1,6 @@
 package com.example.jobservice.invitation.client;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -191,6 +192,49 @@ public class RestNotificationClient implements NotificationClient {
    spec = spec.header("X-Internal-Service-Token", internalServiceToken);
   }
   spec.body(req).retrieve().toBodilessEntity();
+ }
+
+ @Override
+ public Set<UUID> getOnlineUserIds(Collection<UUID> userIds) {
+  if (userIds == null || userIds.isEmpty()) {
+   return Set.of();
+  }
+  try {
+   List<String> idStrings = userIds.stream()
+     .filter(Objects::nonNull)
+     .map(UUID::toString)
+     .distinct()
+     .toList();
+   if (idStrings.isEmpty()) {
+    return Set.of();
+   }
+   var spec = rest.post().uri("/api/v1/notifications/internal/online-users");
+   if (!internalServiceToken.isBlank()) {
+    spec = spec.header("X-Internal-Service-Token", internalServiceToken);
+   }
+   String body = spec.body(Map.of("userIds", idStrings)).retrieve().body(String.class);
+   if (body == null || body.isBlank()) {
+    return Set.of();
+   }
+   JsonNode root = mapper.readTree(body);
+   JsonNode data = root.get("data");
+   if (data == null || !data.isArray()) {
+    return Set.of();
+   }
+   Set<UUID> online = new LinkedHashSet<>();
+   for (JsonNode item : data) {
+    if (item != null && item.isTextual()) {
+     try {
+      online.add(UUID.fromString(item.asText().trim()));
+     } catch (IllegalArgumentException ignored) {
+     }
+    }
+   }
+   return online;
+  } catch (Exception e) {
+   log.debug("Không lấy được trạng thái online từ notification-service: {}", e.getMessage());
+   return Set.of();
+  }
  }
 }
 

@@ -21,7 +21,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -57,6 +59,7 @@ public class NotificationController {
             @RequestParam(value = "size", defaultValue = "10") int size) {
 
         String effectiveUserId = resolveUserId(authentication);
+        notificationSseService.touchPresence(effectiveUserId);
         PageResponse<NotificationDto> result = notificationService.getMyNotifications(effectiveUserId, unreadOnly, page, size);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thông báo thành công", result));
     }
@@ -66,8 +69,25 @@ public class NotificationController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> getUnreadCount(Authentication authentication) {
 
         String effectiveUserId = resolveUserId(authentication);
+        notificationSseService.touchPresence(effectiveUserId);
         Map<String, Object> countData = notificationService.getUnreadCount(effectiveUserId);
         return ResponseEntity.ok(ApiResponse.success("Lấy số lượng thông báo chưa đọc thành công", countData));
+    }
+
+    @Operation(summary = "Ghi nhận trạng thái đang hoạt động của người dùng")
+    @PostMapping("/presence/ping")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> pingPresence(Authentication authentication) {
+        String effectiveUserId = resolveUserId(authentication);
+        notificationSseService.touchPresence(effectiveUserId);
+        return ResponseEntity.ok(ApiResponse.success("Đã cập nhật trạng thái trực tuyến", Map.of("online", true)));
+    }
+
+    @Operation(summary = "Đánh dấu ngoại tuyến khi đăng xuất")
+    @PostMapping("/presence/offline")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> markOffline(Authentication authentication) {
+        String effectiveUserId = resolveUserId(authentication);
+        notificationSseService.markOffline(effectiveUserId);
+        return ResponseEntity.ok(ApiResponse.success("Đã chuyển trạng thái ngoại tuyến", Map.of("online", false)));
     }
 
     @Operation(summary = "Phát trực tiếp thông báo")
@@ -137,5 +157,23 @@ public class NotificationController {
         NotificationDto created = notificationService.createNotification(request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created("Tạo thông báo thành công", created));
+    }
+
+    @Operation(summary = "Kiểm tra danh sách tài khoản đang trực tuyến (nội bộ)")
+    @PostMapping("/internal/online-users")
+    public ResponseEntity<ApiResponse<Set<String>>> checkOnlineUsers(
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String serviceToken,
+            @RequestBody(required = false) Map<String, List<String>> request) {
+        if (serviceToken == null || serviceToken.isBlank()
+                || internalServiceToken == null || internalServiceToken.isBlank()
+                || !MessageDigest.isEqual(
+                        serviceToken.trim().getBytes(StandardCharsets.UTF_8),
+                        internalServiceToken.trim().getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal service token");
+        }
+        List<String> userIds = request != null ? request.get("userIds") : List.of();
+        return ResponseEntity.ok(ApiResponse.success(
+                "Kiểm tra trạng thái trực tuyến thành công",
+                notificationSseService.filterOnlineUsers(userIds)));
     }
 }

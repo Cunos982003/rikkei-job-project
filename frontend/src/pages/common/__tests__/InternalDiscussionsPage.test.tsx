@@ -42,6 +42,36 @@ const sampleProposals: ProposalResponse[] = [
     updatedAt: "2026-12-21T08:00:00Z",
     createdByRole: "HR",
     candidates: [{ userId: "c1", candidateName: "Bùi Thị Khánh", candidateEmail: "c1@test.com" }],
+    participants: [
+      {
+        userId: "hr-1",
+        name: "HR Account One",
+        email: "hr1@rikkeijobs.test",
+        role: "HR",
+        online: true,
+      },
+      {
+        userId: "mentor-1",
+        name: "Phạm Minh Đức",
+        email: "mentor1@rikkeijobs.test",
+        role: "MENTOR",
+        online: false,
+      },
+      {
+        userId: "admin-1",
+        name: "Quản trị viên Hệ thống",
+        email: "admin@rikkeijobs.test",
+        role: "ADMIN",
+        online: false,
+      },
+      {
+        userId: "staff-1",
+        name: "Hoàng Thu Hà",
+        email: "staff@rikkeijobs.test",
+        role: "STAFF",
+        online: true,
+      },
+    ],
     messages: [
       {
         id: "m1",
@@ -50,6 +80,14 @@ const sampleProposals: ProposalResponse[] = [
         senderName: "HR Account One",
         content: "Nhờ Staff kiểm tra giúp lương JD 12",
         createdAt: "2026-12-21T08:00:00Z",
+      },
+      {
+        id: "m2",
+        senderId: "admin-1",
+        senderRole: "ADMIN",
+        senderName: "Quản trị viên Hệ thống",
+        content: "kjijhihj",
+        createdAt: "2026-12-22T08:11:00Z",
       },
     ],
   },
@@ -72,6 +110,7 @@ const sampleProposals: ProposalResponse[] = [
     updatedAt: "2026-12-20T08:00:00Z",
     createdByRole: "MENTOR",
     candidates: [],
+    participants: [],
     messages: [],
   },
 ];
@@ -116,30 +155,40 @@ describe("InternalDiscussionsPage", () => {
         messages: [
           ...sampleProposals[0].messages,
           {
-            id: "m2",
+            id: "m3",
             senderId: "staff-1",
             senderRole: "STAFF",
             senderName: "Hoàng Thu Hà",
             content: "Ok HR nhé",
-            createdAt: "2026-12-21T09:00:00Z",
+            createdAt: "2026-12-22T08:20:00Z",
           },
         ],
       },
     });
   });
 
-  it("renders Zalo-style thread list, filters by keyword, and sends messages", async () => {
+  it("removes static realtime badge, distinguishes ADMIN messages from STAFF, and shows real online dots", async () => {
     renderHub();
 
     expect(await screen.findByText("12")).toBeInTheDocument();
     expect(screen.getByText("henshin")).toBeInTheDocument();
     expect(await screen.findByText("Nhờ Staff kiểm tra giúp lương JD 12")).toBeInTheDocument();
 
+    // 1. Static "Đồng bộ realtime" pill removed
+    expect(screen.queryByText(/Đồng bộ realtime/i)).not.toBeInTheDocument();
+
+    // 2. Real participant online count & bright online dot next to HR Account One
+    expect(screen.getByText("1 thành viên đang online")).toBeInTheDocument();
+    const onlineDots = screen.getAllByLabelText("Đang online");
+    expect(onlineDots.length).toBeGreaterThanOrEqual(1);
+
+    // 3. Admin message ("kjijhihj") is NOT attributed to Staff as "Đã gửi"
+    expect(screen.getByText("kjijhihj")).toBeInTheDocument();
+    expect(screen.queryByText(/Đã gửi/i)).not.toBeInTheDocument();
+
     const searchInput = screen.getByPlaceholderText(/Tìm tên JD/i);
     fireEvent.change(searchInput, { target: { value: "henshin" } });
     expect(screen.getByText("henshin")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /HR → Staff/i })).not.toBeInTheDocument();
-
     fireEvent.change(searchInput, { target: { value: "" } });
 
     const chatInput = screen.getByPlaceholderText(/Nhập nội dung trao đổi/i);

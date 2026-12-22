@@ -33,6 +33,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.Set;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -476,5 +477,62 @@ class StaffPrivateJdProposalTest {
         assertEquals(2, discussions.size());
         assertEquals(newerMsgProposalId, discussions.get(0).id());
         assertEquals(olderProposalId, discussions.get(1).id());
+    }
+
+    @Test
+    void listMyDiscussions_resolvesParticipantsAndRealOnlineFlags() {
+        UUID companyId = UUID.randomUUID();
+        UUID proposalId = UUID.randomUUID();
+        UUID mentorId = UUID.randomUUID();
+        UUID hrId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+
+        InternalInternshipProposal proposal = new InternalInternshipProposal();
+        proposal.setId(proposalId);
+        proposal.setCompanyId(companyId);
+        proposal.setMentorId(mentorId);
+        proposal.setMentorName("Vũ Hoàng Nam");
+        proposal.setMentorEmail("mentor2@rikkeijobs.test");
+        proposal.setCreatedByRole("HR");
+        proposal.setCreatedByUserId(hrId);
+        proposal.setCreatedByName("HR Account One");
+        proposal.setTargetHrId(hrId);
+        proposal.setTargetHrName("HR Account One");
+        proposal.setTargetHrEmail("hr1@rikkeijobs.test");
+        proposal.setTitle("Thực tập");
+        proposal.setPosition("Intern");
+        proposal.setIocBatchId("1212");
+        proposal.setStatus(ProposalStatus.ACCEPTED);
+
+        InternalInternshipProposalMessage adminMsg = new InternalInternshipProposalMessage();
+        adminMsg.setId(UUID.randomUUID());
+        adminMsg.setProposalId(proposalId);
+        adminMsg.setSenderId(adminId);
+        adminMsg.setSenderRole("ADMIN");
+        adminMsg.setSenderName("Quản trị viên Hệ thống");
+        adminMsg.setContent("kjijhihj");
+
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+
+        when(proposalRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(proposal));
+        when(companyRepository.findAllById(any())).thenReturn(List.of(company));
+        when(candidateRepository.findByProposalIdIn(any())).thenReturn(List.of());
+        when(messageRepository.findByProposalIdInOrderByCreatedAtAsc(any())).thenReturn(List.of(adminMsg));
+        when(authClient.listReviewerUserIds()).thenReturn(List.of(adminId));
+        when(notificationClient.getOnlineUserIds(any())).thenReturn(Set.of(hrId, adminId));
+        when(authClient.getUserById(adminId)).thenReturn(
+                new AuthClient.AuthUserSummary(adminId, "admin@rikkeijobs.test", "Quản trị viên Hệ thống", "ADMIN"));
+
+        UserPrincipal staff = new UserPrincipal(UUID.randomUUID(), "staff@test.com", "Hoàng Thu Hà", "STAFF", null, false, null);
+        List<ProposalResponse> discussions = service.listMyDiscussions(staff, null);
+
+        assertEquals(1, discussions.size());
+        List<ProposalParticipantDto> participants = discussions.get(0).participants();
+        assertEquals(3, participants.size());
+        assertTrue(participants.stream().anyMatch(pt -> hrId.equals(pt.userId()) && pt.online()));
+        assertTrue(participants.stream().anyMatch(pt -> adminId.equals(pt.userId()) && "ADMIN".equals(pt.role()) && pt.online()));
+        assertTrue(participants.stream().anyMatch(pt -> mentorId.equals(pt.userId()) && !pt.online()));
     }
 }

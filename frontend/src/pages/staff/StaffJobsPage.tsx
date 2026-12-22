@@ -29,6 +29,7 @@ import { staffJobsApi } from "../../api/endpoints/staffJobs.api";
 import { staffCompaniesApi } from "../../api/endpoints/staffCompanies.api";
 import { internalProposalsApi } from "../../api/endpoints/internalProposals.api";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
+import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import type { JobResponse } from "../../api/endpoints/hrJobs.api";
 import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { useNavigate } from "react-router-dom";
@@ -58,6 +59,8 @@ function formatDateTime(value?: string | null): string {
 type StaffJobTab = "PENDING" | "APPROVED" | "REJECTED";
 
 export function StaffJobsPage() {
+  const currentUser = useAuthStore((s) => s.user);
+  const chatRole = normalizeRole(currentUser?.role) === "ADMIN" ? "ADMIN" : "STAFF";
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -570,7 +573,9 @@ export function StaffJobsPage() {
             ) : (
               <ProposalChatPanel
                 messages={chatProposal?.messages ?? []}
-                currentRole="STAFF"
+                participants={chatProposal?.participants}
+                currentRole={chatRole}
+                currentUserId={currentUser?.id}
                 title="Trao đổi Staff ↔ HR & Mentor"
                 canSend={chatProposal?.status !== "REJECTED" && chatProposal?.status !== "CANCELLED"}
                 isSending={sendChatMutation.isPending}

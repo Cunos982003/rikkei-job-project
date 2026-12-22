@@ -9,6 +9,7 @@ import apiClient, {
 } from "../api/client";
 import { syncMonitoringUserContext } from "../lib/monitoring";
 import { authApi, type Role, type UserProfile, type AuthResponseData } from "../api/endpoints/auth.api";
+import { notificationApi } from "../api/endpoints/notification.api";
 import { queryClient } from "../lib/queryClient";
 
 export const normalizeRole = (role?: string): Role => {
@@ -202,7 +203,8 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   logout: () => {
-    // Thu hồi JWT & xóa HttpOnly refresh cookie phía backend (best-effort) rồi xóa sạch phiên trong RAM
+    // Đánh dấu offline + thu hồi JWT & xóa HttpOnly refresh cookie phía backend (best-effort) rồi xóa sạch phiên trong RAM
+    void notificationApi.markOffline().catch(() => {});
     void authApi.logout().catch(() => {});
     void apiClient.delete("/monitoring/session").catch(() => {});
     clearAuthSession();

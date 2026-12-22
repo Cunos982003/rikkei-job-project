@@ -84,6 +84,14 @@ public final class InternalProposalDtos {
             OffsetDateTime createdAt
     ) {}
 
+    public record ProposalParticipantDto(
+            UUID userId,
+            String name,
+            String email,
+            String role,
+            boolean online
+    ) {}
+
     public record ProposalResponse(
             UUID id,
             UUID mentorId,
@@ -120,8 +128,54 @@ public final class InternalProposalDtos {
             String targetHrName,
             boolean hrModified,
             BigDecimal salaryMin,
-            BigDecimal salaryMax
+            BigDecimal salaryMax,
+            List<ProposalParticipantDto> participants
     ) {
+        public ProposalResponse(
+                UUID id,
+                UUID mentorId,
+                String mentorEmail,
+                String mentorName,
+                UUID companyId,
+                String companyName,
+                String title,
+                String position,
+                String iocBatchId,
+                String iocBatchName,
+                String groupName,
+                String topicName,
+                Integer durationWeeks,
+                LocalDate startDate,
+                LocalDate endDate,
+                String message,
+                String hrNote,
+                ProposalStatus status,
+                UUID createdJobId,
+                OffsetDateTime createdAt,
+                OffsetDateTime updatedAt,
+                List<ProposalCandidateDto> candidates,
+                List<ProposalMessageDto> messages,
+                String createdJobStatus,
+                String createdJobRejectedReason,
+                String createdJobReviewedBy,
+                OffsetDateTime createdJobReviewedAt,
+                String createdByRole,
+                UUID createdByUserId,
+                String createdByName,
+                UUID targetHrId,
+                String targetHrEmail,
+                String targetHrName,
+                boolean hrModified,
+                BigDecimal salaryMin,
+                BigDecimal salaryMax
+        ) {
+            this(id, mentorId, mentorEmail, mentorName, companyId, companyName, title, position,
+                    iocBatchId, iocBatchName, groupName, topicName, durationWeeks, startDate, endDate,
+                    message, hrNote, status, createdJobId, createdAt, updatedAt, candidates, messages,
+                    createdJobStatus, createdJobRejectedReason, createdJobReviewedBy, createdJobReviewedAt,
+                    createdByRole, createdByUserId, createdByName, targetHrId, targetHrEmail, targetHrName,
+                    hrModified, salaryMin, salaryMax, List.of());
+        }
         public ProposalResponse(
                 UUID id,
                 UUID mentorId,

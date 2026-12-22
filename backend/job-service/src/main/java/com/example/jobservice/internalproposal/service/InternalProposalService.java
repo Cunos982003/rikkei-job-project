@@ -753,7 +753,10 @@ public class InternalProposalService {
         List<JobEnrolledCandidate> liveEnrolled = (proposal.getCreatedJobId() != null && enrolledCandidateRepository != null)
                 ? enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(proposal.getCreatedJobId())
                 : List.of();
-        return toResponse(proposal, companyName, candidates, messages, linkedJob, liveEnrolled);
+        List<ProposalParticipantDto> participants = resolveParticipantsByProposal(
+                List.of(proposal),
+                Map.of(proposal.getId(), messages)).getOrDefault(proposal.getId(), List.of());
+        return toResponse(proposal, companyName, candidates, messages, linkedJob, liveEnrolled, participants);
     }
 
     public ProposalResponse getOrCreateProposalByJobId(UUID jobId, UserPrincipal principal) {
@@ -811,7 +814,10 @@ public class InternalProposalService {
         List<JobEnrolledCandidate> liveEnrolled = enrolledCandidateRepository != null
                 ? enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(job.getId())
                 : List.of();
-        return toResponse(proposal, companyName, candidates, messages, job, liveEnrolled);
+        List<ProposalParticipantDto> participants = resolveParticipantsByProposal(
+                List.of(proposal),
+                Map.of(proposal.getId(), messages)).getOrDefault(proposal.getId(), List.of());
+        return toResponse(proposal, companyName, candidates, messages, job, liveEnrolled, participants);
     }
 
     public ProposalResponse postMessageByJobId(UUID jobId, UserPrincipal principal, ProposalMessageRequest request) {
@@ -1227,6 +1233,7 @@ public class InternalProposalService {
         Map<UUID, List<InternalInternshipProposalMessage>> messagesByProposal = messageRepository
                 .findByProposalIdInOrderByCreatedAtAsc(proposalIds).stream()
                 .collect(Collectors.groupingBy(InternalInternshipProposalMessage::getProposalId));
+        Map<UUID, List<ProposalParticipantDto>> participantsByProposal = resolveParticipantsByProposal(list, messagesByProposal);
 
         return list.stream()
                 .map(p -> toResponse(
@@ -1235,17 +1242,177 @@ public class InternalProposalService {
                         candidatesByProposal.getOrDefault(p.getId(), List.of()),
                         messagesByProposal.getOrDefault(p.getId(), List.of()),
                         p.getCreatedJobId() != null ? jobsById.get(p.getCreatedJobId()) : null,
-                        p.getCreatedJobId() != null ? liveEnrolledByJob.getOrDefault(p.getCreatedJobId(), List.of()) : List.of()
+                        p.getCreatedJobId() != null ? liveEnrolledByJob.getOrDefault(p.getCreatedJobId(), List.of()) : List.of(),
+                        participantsByProposal.getOrDefault(p.getId(), List.of())
                 ))
                 .toList();
     }
+
+    private Map<UUID, List<ProposalParticipantDto>> resolveParticipantsByProposal(
+            List<InternalInternshipProposal> proposals,
+            Map<UUID, List<InternalInternshipProposalMessage>> messagesByProposal) {
+        if (proposals == null || proposals.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<AuthHrAccount>> companyHrsCache = new HashMap<>();
+        List<UUID> reviewerIds = List.of();
+        if (authClient != null) {
+            for (InternalInternshipProposal p : proposals) {
+                if (p.getTargetHrId() == null && p.getCompanyId() != null && !companyHrsCache.containsKey(p.getCompanyId())) {
+                    try {
+                        List<AuthHrAccount> accounts = authClient.listHrAccounts(p.getCompanyId());
+                        companyHrsCache.put(p.getCompanyId(), accounts != null ? accounts : List.of());
+                    } catch (Exception ex) {
+                        companyHrsCache.put(p.getCompanyId(), List.of());
+                    }
+                }
+            }
+            try {
+                List<UUID> rawReviewers = authClient.listReviewerUserIds();
+                if (rawReviewers != null) {
+                    reviewerIds = rawReviewers;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        // Collect all draft participant maps (keyed by proposalId -> userId -> draft tuple)
+        Map<UUID, Map<UUID, ParticipantSeed>> seedsByProposal = new LinkedHashMap<>();
+        Set<UUID> allCandidateUserIds = new LinkedHashSet<>();
+
+        for (InternalInternshipProposal p : proposals) {
+            Map<UUID, ParticipantSeed> seeds = new LinkedHashMap<>();
+            if (p.getMentorId() != null) {
+                seeds.putIfAbsent(p.getMentorId(), new ParticipantSeed(
+                        p.getMentorId(),
+                        StringUtils.hasText(p.getMentorName()) ? p.getMentorName().trim() : p.getMentorEmail(),
+                        p.getMentorEmail(),
+                        "MENTOR"));
+                allCandidateUserIds.add(p.getMentorId());
+            }
+
+            if (p.getTargetHrId() != null) {
+                seeds.putIfAbsent(p.getTargetHrId(), new ParticipantSeed(
+                        p.getTargetHrId(),
+                        StringUtils.hasText(p.getTargetHrName()) ? p.getTargetHrName().trim() : p.getTargetHrEmail(),
+                        p.getTargetHrEmail(),
+                        "HR"));
+                allCandidateUserIds.add(p.getTargetHrId());
+            } else if (p.getCompanyId() != null) {
+                for (AuthHrAccount hr : companyHrsCache.getOrDefault(p.getCompanyId(), List.of())) {
+                    if (hr == null || hr.id() == null) continue;
+                    boolean locked = hr.lockedAt() != null
+                            || (StringUtils.hasText(hr.status()) && !"ACTIVE".equalsIgnoreCase(hr.status()));
+                    if (locked) continue;
+                    seeds.putIfAbsent(hr.id(), new ParticipantSeed(
+                            hr.id(),
+                            StringUtils.hasText(hr.fullName()) ? hr.fullName().trim() : hr.email(),
+                            hr.email(),
+                            "HR"));
+                    allCandidateUserIds.add(hr.id());
+                }
+            }
+
+            if (p.getCreatedByUserId() != null) {
+                String creatorRole = StringUtils.hasText(p.getCreatedByRole())
+                        ? p.getCreatedByRole().trim().toUpperCase(Locale.ROOT)
+                        : (isHrOriginatedProposal(p) ? "HR" : "MENTOR");
+                seeds.putIfAbsent(p.getCreatedByUserId(), new ParticipantSeed(
+                        p.getCreatedByUserId(),
+                        StringUtils.hasText(p.getCreatedByName()) ? p.getCreatedByName().trim() : creatorRole,
+                        null,
+                        creatorRole));
+                allCandidateUserIds.add(p.getCreatedByUserId());
+            }
+
+            for (InternalInternshipProposalMessage msg : messagesByProposal.getOrDefault(p.getId(), List.of())) {
+                if (msg == null || msg.getSenderId() == null) continue;
+                String role = StringUtils.hasText(msg.getSenderRole())
+                        ? msg.getSenderRole().trim().toUpperCase(Locale.ROOT)
+                        : "STAFF";
+                String name = StringUtils.hasText(msg.getSenderName()) ? msg.getSenderName().trim() : role;
+                // Preserve stronger name if previously missing
+                seeds.merge(msg.getSenderId(),
+                        new ParticipantSeed(msg.getSenderId(), name, null, role),
+                        (existing, incoming) -> !StringUtils.hasText(existing.name()) && StringUtils.hasText(incoming.name())
+                                ? incoming : existing);
+                allCandidateUserIds.add(msg.getSenderId());
+            }
+
+            seedsByProposal.put(p.getId(), seeds);
+        }
+
+        for (UUID reviewerId : reviewerIds) {
+            if (reviewerId != null) {
+                allCandidateUserIds.add(reviewerId);
+            }
+        }
+
+        Set<UUID> onlineUserIds = Set.of();
+        if (notificationClient != null && !allCandidateUserIds.isEmpty()) {
+            try {
+                Set<UUID> fetched = notificationClient.getOnlineUserIds(allCandidateUserIds);
+                if (fetched != null) {
+                    onlineUserIds = fetched;
+                }
+            } catch (Exception ignored) {
+                onlineUserIds = Set.of();
+            }
+        }
+
+        // Resolve profile names/roles ONLY for online reviewers not yet listed in proposals
+        List<ParticipantSeed> onlineReviewers = new ArrayList<>();
+        if (authClient != null && !reviewerIds.isEmpty() && !onlineUserIds.isEmpty()) {
+            for (UUID reviewerId : reviewerIds) {
+                if (reviewerId == null || !onlineUserIds.contains(reviewerId)) continue;
+                try {
+                    AuthClient.AuthUserSummary summary = authClient.getUserById(reviewerId);
+                    if (summary != null) {
+                        String role = StringUtils.hasText(summary.role())
+                                ? summary.role().trim().toUpperCase(Locale.ROOT).replace("ROLE_", "")
+                                : "STAFF";
+                        String name = StringUtils.hasText(summary.fullName())
+                                ? summary.fullName().trim()
+                                : (StringUtils.hasText(summary.email()) ? summary.email().trim() : role);
+                        onlineReviewers.add(new ParticipantSeed(reviewerId, name, summary.email(), role));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        Map<UUID, List<ProposalParticipantDto>> result = new HashMap<>();
+        final Set<UUID> finalOnlineUserIds = onlineUserIds;
+        for (Map.Entry<UUID, Map<UUID, ParticipantSeed>> entry : seedsByProposal.entrySet()) {
+            Map<UUID, ParticipantSeed> merged = new LinkedHashMap<>(entry.getValue());
+            for (ParticipantSeed onlineRev : onlineReviewers) {
+                merged.putIfAbsent(onlineRev.userId(), onlineRev);
+            }
+            List<ProposalParticipantDto> list = merged.values().stream()
+                    .map(s -> new ProposalParticipantDto(
+                            s.userId(),
+                            StringUtils.hasText(s.name()) ? s.name() : (StringUtils.hasText(s.email()) ? s.email() : s.role()),
+                            s.email(),
+                            s.role(),
+                            finalOnlineUserIds.contains(s.userId())
+                    ))
+                    .sorted(Comparator
+                            .comparing(ProposalParticipantDto::online).reversed()
+                            .thenComparing(ProposalParticipantDto::name, Comparator.nullsLast(String::compareToIgnoreCase)))
+                    .toList();
+            result.put(entry.getKey(), list);
+        }
+        return result;
+    }
+
+    private record ParticipantSeed(UUID userId, String name, String email, String role) {}
 
     private ProposalResponse toResponse(
             InternalInternshipProposal p,
             String companyName,
             List<InternalInternshipProposalCandidate> candidates,
             List<InternalInternshipProposalMessage> messages) {
-        return toResponse(p, companyName, candidates, messages, null, List.of());
+        return toResponse(p, companyName, candidates, messages, null, List.of(), List.of());
     }
 
     private ProposalResponse toResponse(
@@ -1254,7 +1421,8 @@ public class InternalProposalService {
             List<InternalInternshipProposalCandidate> candidates,
             List<InternalInternshipProposalMessage> messages,
             Job linkedJob,
-            List<JobEnrolledCandidate> liveEnrolledRows) {
+            List<JobEnrolledCandidate> liveEnrolledRows,
+            List<ProposalParticipantDto> participants) {
         // Nếu đã có JD nội bộ và bảng job_enrolled_candidates có dữ liệu, luôn hiển thị danh sách học viên ACTIVE thực tế mới nhất
         List<ProposalCandidateDto> effectiveCandidates;
         if (p.getCreatedJobId() != null && liveEnrolledRows != null && !liveEnrolledRows.isEmpty()) {
@@ -1345,7 +1513,8 @@ public class InternalProposalService {
                 p.getTargetHrName(),
                 p.isHrModified(),
                 linkedJob != null ? linkedJob.getSalaryMin() : null,
-                linkedJob != null ? linkedJob.getSalaryMax() : null
+                linkedJob != null ? linkedJob.getSalaryMax() : null,
+                participants != null ? participants : List.of()
         );
     }
 

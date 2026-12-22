@@ -9,7 +9,6 @@ import {
   Layers,
   Loader2,
   MessageCircle,
-  Radio,
   Search,
   UserCheck,
   Users,
@@ -108,7 +107,7 @@ export function InternalDiscussionsPage() {
     setSeenCounts(readSeenCounts(storageKey));
   }, [storageKey]);
 
-  const { data: threads = [], isLoading, isFetching } = useQuery({
+  const { data: threads = [], isLoading } = useQuery({
     queryKey: ["internal-discussions-list", statusFilter],
     queryFn: async () => (await internalProposalsApi.listMyDiscussions(statusFilter)).data ?? [],
     refetchInterval: 3_000,
@@ -216,12 +215,17 @@ export function InternalDiscussionsPage() {
       const seen = seenCounts[p.id];
       if (seen === undefined) return acc;
       const last = p.messages[p.messages.length - 1];
-      if (p.messages.length > seen && last && normalizeRole(last.senderRole) !== currentRole) {
+      const isFromSelf =
+        Boolean(last) &&
+        (user?.id && last.senderId
+          ? last.senderId === user.id
+          : normalizeRole(last.senderRole) === currentRole);
+      if (p.messages.length > seen && last && !isFromSelf) {
         return acc + (p.messages.length - seen);
       }
       return acc;
     }, 0);
-  }, [threads, seenCounts, currentRole]);
+  }, [threads, seenCounts, currentRole, user?.id]);
 
   return (
     <div className="w-full space-y-4">
@@ -241,11 +245,6 @@ export function InternalDiscussionsPage() {
           <p className="mt-0.5 text-xs sm:text-sm text-muted">
             Danh sách các JD thực tập nội bộ bạn đang tham gia trao đổi giữa HR, Staff và Mentor (cập nhật thời gian thực).
           </p>
-        </div>
-
-        <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-700 self-start sm:self-auto">
-          <Radio className={cn("h-3.5 w-3.5", isFetching || isDetailFetching ? "animate-pulse" : "")} />
-          Đồng bộ realtime
         </div>
       </div>
 
@@ -314,16 +313,25 @@ export function InternalDiscussionsPage() {
                 const lastMsg =
                   thread.messages.length > 0 ? thread.messages[thread.messages.length - 1] : null;
                 const seen = seenCounts[thread.id];
+                const isLastFromSelf =
+                  lastMsg !== null &&
+                  (user?.id && lastMsg.senderId
+                    ? lastMsg.senderId === user.id
+                    : normalizeRole(lastMsg.senderRole) === currentRole);
                 const unreadCount =
                   seen !== undefined &&
                   thread.messages.length > seen &&
                   lastMsg &&
-                  normalizeRole(lastMsg.senderRole) !== currentRole
+                  !isLastFromSelf
                     ? thread.messages.length - seen
                     : 0;
                 const statusPill = getStatusPill(thread);
                 const latestIso = getLatestTimestamp(thread);
                 const initial = (thread.companyName || thread.title || "J").trim().charAt(0).toUpperCase();
+                const otherOnlineParticipants = (thread.participants ?? []).filter(
+                  (pt) => pt.online && (!user?.id || pt.userId !== user.id)
+                );
+                const hasOnlineOther = otherOnlineParticipants.length > 0;
 
                 return (
                   <button
@@ -335,15 +343,23 @@ export function InternalDiscussionsPage() {
                       isActive ? "bg-[#E5F0FF]" : "hover:bg-white bg-transparent"
                     )}
                   >
-                    <div
-                      className={cn(
-                        "h-11 w-11 rounded-full shrink-0 flex items-center justify-center font-bold text-sm shadow-xs",
-                        isActive
-                          ? "bg-[#0068FF] text-white"
-                          : "bg-gradient-to-br from-sky-500 to-indigo-600 text-white"
+                    <div className="relative shrink-0">
+                      <div
+                        className={cn(
+                          "h-11 w-11 rounded-full flex items-center justify-center font-bold text-sm shadow-xs",
+                          isActive
+                            ? "bg-[#0068FF] text-white"
+                            : "bg-gradient-to-br from-sky-500 to-indigo-600 text-white"
+                        )}
+                      >
+                        {initial}
+                      </div>
+                      {hasOnlineOther && (
+                        <span
+                          title={otherOnlineParticipants.map((p) => p.name || p.role).join(", ")}
+                          className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-500 border-2 border-white shadow-[0_0_6px_rgba(16,185,129,0.9)]"
+                        />
                       )}
-                    >
-                      {initial}
                     </div>
 
                     <div className="flex-1 min-w-0 space-y-1">
@@ -485,7 +501,9 @@ export function InternalDiscussionsPage() {
               <div className="flex-1 min-h-0 overflow-y-auto">
                 <ProposalChatPanel
                   messages={selectedProposal.messages}
+                  participants={selectedProposal.participants}
                   currentRole={currentRole}
+                  currentUserId={user?.id}
                   title={`Trao đổi: ${selectedProposal.title}`}
                   canSend={
                     selectedProposal.status !== "REJECTED" &&

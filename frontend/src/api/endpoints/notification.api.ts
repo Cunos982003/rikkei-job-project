@@ -83,6 +83,18 @@ export const notificationApi = {
     });
   },
 
+  pingPresence(): Promise<ApiResponse<{ online: boolean }>> {
+    return api.post<{ online: boolean }>("/notifications/presence/ping", undefined, {
+      silentError: true,
+    });
+  },
+
+  markOffline(): Promise<ApiResponse<{ online: boolean }>> {
+    return api.post<{ online: boolean }>("/notifications/presence/offline", undefined, {
+      silentError: true,
+    });
+  },
+
   /**
    * Đánh dấu 1 thông báo cụ thể là đã đọc
    */
