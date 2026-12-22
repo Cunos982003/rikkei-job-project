@@ -96,14 +96,28 @@ describe("SkillsPage", () => {
     renderSkillsPage([
       {
         jobId: "job-1",
-        jobTitle: "Backend Developer",
+        jobTitle: "Fullstack Developer",
         companyName: "Rikkei",
-        score: 20,
+        score: 75,
         explanation: "",
         createdAt: "2026-12-22T00:00:00Z",
         missingRequiredSkills: [],
         skillGaps: [
           ...fillerGaps,
+          {
+            skillName: "JavaScript",
+            verifiedIndex: null,
+            requiredIndex: 60,
+            gap: 60,
+            required: true,
+          },
+          {
+            skillName: "HTML / CSS",
+            verifiedIndex: null,
+            requiredIndex: 50,
+            gap: 50,
+            required: false,
+          },
           {
             skillName: "React",
             verifiedIndex: 82,
@@ -115,14 +129,22 @@ describe("SkillsPage", () => {
       },
     ]);
 
+    // Before selecting a job, neither the upper chart nor the lower table renders comparison data
+    expect(screen.getByText(/Chưa chọn công việc để so sánh/i)).toBeInTheDocument();
+    expect(screen.queryByText("Chỉ số hiện tại và mức yêu cầu")).not.toBeInTheDocument();
+    expect(screen.queryByText("Chi tiết khoảng trống")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Fullstack Developer/i }));
+
     await waitFor(() => {
       expect(screen.getAllByText("JavaScript").length).toBeGreaterThanOrEqual(1);
     });
-    expect(screen.getAllByText("HTML/CSS").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText("React").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("89/100")).toBeInTheDocument();
+    expect(await screen.findByText("89/100")).toBeInTheDocument();
     expect(screen.getByText("85/100")).toBeInTheDocument();
     expect(screen.getByText("82/100")).toBeInTheDocument();
+    expect(screen.getAllByText("HTML / CSS").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("Hồ sơ năng lực")).not.toBeInTheDocument();
+    expect(screen.getAllByText("React").length).toBeGreaterThanOrEqual(1);
 
     // Filter to verified skills only (lazy chart resolves asynchronously)
     fireEvent.click(screen.getByRole("button", { name: /Đã xác thực \(3\)/i }));
@@ -215,26 +237,37 @@ describe("SkillsPage", () => {
 
     renderSkillsPage([jobBe], [jobFe, jobBe]);
 
-    await waitFor(() => {
-      expect(screen.getAllByText("Java Core").length).toBeGreaterThanOrEqual(1);
-    });
+    expect(screen.getByText(/Chưa chọn công việc để so sánh/i)).toBeInTheDocument();
+    expect(screen.queryByText("Chỉ số hiện tại và mức yêu cầu")).not.toBeInTheDocument();
+    expect(screen.queryByText("Chi tiết khoảng trống")).not.toBeInTheDocument();
 
     const feButton = screen.getByRole("button", { name: /Frontend React Developer/i });
     expect(feButton).toHaveAttribute("aria-pressed", "false");
 
     fireEvent.click(feButton);
 
+    await waitFor(() => {
+      expect(screen.getByText("Chỉ số hiện tại và mức yêu cầu")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Chi tiết khoảng trống")).toBeInTheDocument();
     expect(feButton).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText(/Đã chọn 1 công việc/i)).toBeInTheDocument();
     expect(screen.queryByText("Java Core")).not.toBeInTheDocument();
     expect(screen.getAllByText("React").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("TypeScript").length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.click(screen.getByRole("button", { name: /Tất cả \(1\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Bỏ chọn/i }));
+    expect(feButton).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText(/Chưa chọn công việc để so sánh/i)).toBeInTheDocument();
+    expect(screen.queryByText("Chỉ số hiện tại và mức yêu cầu")).not.toBeInTheDocument();
+    expect(screen.queryByText("Chi tiết khoảng trống")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Chọn tất cả \(2\)/i }));
 
     await waitFor(() => {
       expect(screen.getAllByText("Java Core").length).toBeGreaterThanOrEqual(1);
     });
-    expect(feButton).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getAllByText("React").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Đã chọn 2 công việc/i)).toBeInTheDocument();
   });
 });
