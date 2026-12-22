@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/api/client";
 import {
   extractJobErrorMessage,
+  getEnrolledInternStatusMeta,
   shouldToastInCatch,
   toSafeExternalUrl,
 } from "@/utils/jobSafety";
@@ -138,6 +139,14 @@ describe("jobSafety & client error toast deduplication", () => {
     expect(toSafeExternalUrl("http:javascript:alert(1)")).toBeNull();
     expect(toSafeExternalUrl("//evil.example.com")).toBeNull();
     expect(toSafeExternalUrl("   ")).toBeNull();
+  });
+
+  it("maps enrolled intern status COMPLETED to Đã hoàn thành instead of Đã gỡ", () => {
+    expect(getEnrolledInternStatusMeta("ACTIVE", true).label).toBe("Đang thực tập");
+    expect(getEnrolledInternStatusMeta("ACTIVE", false).label).toBe("Chờ duyệt ghi danh");
+    expect(getEnrolledInternStatusMeta("COMPLETED", true).label).toBe("Đã hoàn thành");
+    expect(getEnrolledInternStatusMeta("CLOSED", true).label).toBe("Đã đóng");
+    expect(getEnrolledInternStatusMeta("REMOVED", true).label).toBe("Đã gỡ");
   });
 });
 

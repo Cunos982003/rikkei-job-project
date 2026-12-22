@@ -770,7 +770,7 @@ public class InternshipPlacementService {
         }
 
         int acceptedCount = payload.acceptedTasksCount() != null ? payload.acceptedTasksCount() : tasks.size();
-        String statusLabel = finalScore != null ? "Đã có điểm" : "Đang thực tập";
+        String statusLabel = resolveInternStatusLabel(payload.status(), finalScore);
         return new InternProgressDetail(
                 batchName, topicName, mentorEmail, acceptedCount, avgScore, finalScore,
                 statusLabel, payload.mentorComment(), tasks, weekly);
@@ -821,7 +821,7 @@ public class InternshipPlacementService {
                                     .count()
                             : 0;
                     BigDecimal finalScore = chosen.final_score();
-                    String statusLabel = finalScore != null ? "Đã có điểm" : "Đang thực tập";
+                    String statusLabel = resolveInternStatusLabel(chosen.status(), finalScore);
                     return new ProgressSnapshot(batchName, mentorEmail, taskCount, finalScore, statusLabel);
                 }
             }
@@ -893,12 +893,24 @@ public class InternshipPlacementService {
     private record WeeklyTaskPayload(String week, Integer weekIndex, Integer count) {
     }
 
+    private static String resolveInternStatusLabel(String rawStatus, BigDecimal finalScore) {
+        String normalized = rawStatus != null ? rawStatus.trim() : "";
+        if ("COMPLETED".equalsIgnoreCase(normalized) || "Đã hoàn thành".equalsIgnoreCase(normalized)) {
+            return "Đã hoàn thành";
+        }
+        if ("CLOSED".equalsIgnoreCase(normalized) || "Đã đóng".equalsIgnoreCase(normalized)) {
+            return "Đã đóng";
+        }
+        return finalScore != null ? "Đã có điểm" : "Đang thực tập";
+    }
+
     private record ProfileInternshipPayload(
             UUID id,
             String batch_id,
             String batch_name,
             String topic_name,
             String mentor_email,
+            String status,
             List<ProfileInternshipTaskPayload> tasks,
             Integer acceptedTasksCount,
             BigDecimal averageScore,

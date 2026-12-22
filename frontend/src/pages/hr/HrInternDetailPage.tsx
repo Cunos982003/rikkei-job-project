@@ -113,6 +113,7 @@ export default function HrInternDetailPage() {
                 batchName={detail.batchName || detail.batchId}
                 mentorEmail={detail.mentorEmail || "Chưa phân công"}
                 finalScore={detail.finalScore ?? null}
+                status={detail.status}
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -141,7 +142,7 @@ export default function HrInternDetailPage() {
                         <div>
                             <p className="text-xs font-medium text-muted">Trạng thái kỳ thực tập</p>
                             <p className="text-lg font-bold text-foreground mt-1">
-                                {detail.finalScore == null ? "Đang thực tập" : detail.status || "Đã có điểm"}
+                                {detail.status || (detail.finalScore != null ? "Đã có điểm" : "Đang thực tập")}
                             </p>
                         </div>
                         <BarChart3 className="w-6 h-6 text-emerald-600" />

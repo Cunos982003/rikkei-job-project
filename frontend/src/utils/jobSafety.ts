@@ -89,3 +89,41 @@ export function toSafeExternalUrl(rawUrl?: string | null): string | null {
     return null;
   }
 }
+
+export interface EnrolledInternStatusMeta {
+  label: string;
+  badgeClassName: string;
+}
+
+/**
+ * Chuẩn hóa nhãn hiển thị và màu badge cho học viên ghi danh JD nội bộ
+ * (tránh hiển thị nhầm trạng thái COMPLETED thành "Đã gỡ").
+ */
+export function getEnrolledInternStatusMeta(
+  status?: string | null,
+  isJobApproved = true
+): EnrolledInternStatusMeta {
+  const normalized = status ? status.trim().toUpperCase() : "";
+  if (normalized === "ACTIVE") {
+    return {
+      label: isJobApproved ? "Đang thực tập" : "Chờ duyệt ghi danh",
+      badgeClassName: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    };
+  }
+  if (normalized === "COMPLETED") {
+    return {
+      label: "Đã hoàn thành",
+      badgeClassName: "bg-sky-50 text-sky-700 border-sky-200",
+    };
+  }
+  if (normalized === "CLOSED") {
+    return {
+      label: "Đã đóng",
+      badgeClassName: "bg-slate-100 text-slate-700 border-slate-200",
+    };
+  }
+  return {
+    label: "Đã gỡ",
+    badgeClassName: "bg-rose-50 text-rose-700 border-rose-200",
+  };
+}

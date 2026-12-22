@@ -32,7 +32,7 @@ import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
-import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
+import { extractJobErrorMessage, getEnrolledInternStatusMeta, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 export function StaffJobDetailPage() {
@@ -454,16 +454,10 @@ export function StaffJobDetailPage() {
                       <span
                         className={cn(
                           "shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold border",
-                          intern.status === "ACTIVE"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : "bg-rose-50 text-rose-700 border-rose-200"
+                          getEnrolledInternStatusMeta(intern.status, response.status === "APPROVED").badgeClassName
                         )}
                       >
-                        {intern.status === "ACTIVE"
-                          ? response.status === "APPROVED"
-                            ? "Đang thực tập"
-                            : "Chờ duyệt ghi danh"
-                          : "Đã gỡ"}
+                        {getEnrolledInternStatusMeta(intern.status, response.status === "APPROVED").label}
                       </span>
                     </div>
 
