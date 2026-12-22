@@ -56,6 +56,7 @@ interface RawInternshipItem {
     end_date?: string | null;
     finalScore?: number | null;
     final_score?: number | null;
+    status?: string | null;
     tasks?: RawInternshipTask[];
 }
 
@@ -121,6 +122,7 @@ export function InternshipBlock({
         startDate: formatDate(raw.startDate ?? raw.start_date),
         endDate: formatDate(raw.endDate ?? raw.end_date),
         finalScore: raw.finalScore ?? raw.final_score ?? null,
+        status: raw.status ?? null,
         tasks: (raw.tasks ?? []).map((t, tIdx) => ({
             id: t.id || `${idx}-${tIdx}`,
             title: t.title || "Task nghiệm thu",
@@ -205,6 +207,7 @@ export function InternshipBlock({
                                         jobTitle={item.jobTitle}
                                         companyName={item.companyName}
                                         finalScore={item.finalScore}
+                                        status={item.status}
                                     />
                                 </div>
 

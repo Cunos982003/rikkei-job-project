@@ -274,8 +274,18 @@ public class InternshipSyncService {
         String batchId = detail.get("batch_id") != null ? detail.get("batch_id").toString() : null;
         detail.put("mentorComment", loadMentorComment(userId, batchId));
 
+        String dbStatus = detail.get("status") != null
+                ? detail.get("status").toString().trim().toUpperCase(java.util.Locale.ROOT)
+                : "ACTIVE";
+        detail.put("internshipStatus", dbStatus);
         Object finalScore = detail.get("final_score");
-        detail.put("status", finalScore != null ? "Đã có điểm" : "Đang thực tập");
+        if ("COMPLETED".equals(dbStatus)) {
+            detail.put("status", "Đã hoàn thành");
+        } else if ("CLOSED".equals(dbStatus)) {
+            detail.put("status", "Đã đóng");
+        } else {
+            detail.put("status", finalScore != null ? "Đã có điểm" : "Đang thực tập");
+        }
         return Optional.of(detail);
     }
 
@@ -735,7 +745,11 @@ public class InternshipSyncService {
 
         StringBuilder where = new StringBuilder(" WHERE 1=1");
         List<Object> params = new ArrayList<>();
-        if (cmd.jobId() != null) {
+        if (cmd.jobId() != null && batchId != null && !batchId.isBlank()) {
+            where.append(" AND (job_id = ? OR (job_id IS NULL AND batch_id = ?))");
+            params.add(cmd.jobId());
+            params.add(batchId);
+        } else if (cmd.jobId() != null) {
             where.append(" AND job_id = ?");
             params.add(cmd.jobId());
         } else if (batchId != null && !batchId.isBlank()) {

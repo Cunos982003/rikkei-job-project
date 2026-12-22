@@ -33,6 +33,7 @@ import { JobDetailView } from "../../components/job/JobDetailView";
 import { JobApplicantsSection } from "../../components/hr/JobApplicantsSection";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { useAuthStore } from "../../store/useAuthStore";
+import { getEnrolledInternStatusMeta } from "../../utils/jobSafety";
 import { useSmartBack } from "../../hooks/useSmartBack";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
@@ -352,12 +353,10 @@ export function HrJobDetailPage() {
                     <span
                       className={cn(
                         "shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold border",
-                        intern.status === "ACTIVE"
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-rose-50 text-rose-700 border-rose-200"
+                        getEnrolledInternStatusMeta(intern.status, true).badgeClassName
                       )}
                     >
-                      {intern.status === "ACTIVE" ? "Đang thực tập" : "Đã gỡ"}
+                      {getEnrolledInternStatusMeta(intern.status, true).label}
                     </span>
                   </div>
 

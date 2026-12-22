@@ -151,4 +151,32 @@ class InternshipUnenrollAndDedupeTest {
                 Boolean.class, userId);
         assertEquals(Boolean.TRUE, visibleAfterReEnroll);
     }
+
+    @Test
+    void updateInternshipStatusMatchesNullJobIdRowByBatchId() {
+        UUID userId = UUID.randomUUID();
+        UUID internshipId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+
+        jdbc.update(
+                "INSERT INTO internships(id, user_id, batch_id, batch_name, source, status) VALUES (?, ?, ?, ?, 'PM', 'ACTIVE')",
+                internshipId, userId, "1212", "Đợt 1212"
+        );
+
+        int updated = syncService.updateInternshipStatus(
+                new InternshipSyncService.UpdateInternshipStatusCommand(
+                        jobId,
+                        "1212",
+                        List.of(userId),
+                        "COMPLETED",
+                        actorId,
+                        "Hoàn thành thực tập IOC đợt 1212"
+                )
+        );
+        assertEquals(1, updated);
+
+        String status = jdbc.queryForObject("SELECT status FROM internships WHERE id = ?", String.class, internshipId);
+        assertEquals("COMPLETED", status);
+    }
 }
