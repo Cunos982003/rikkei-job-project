@@ -1,18 +1,24 @@
 import { Suspense, useEffect, useRef } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { AppHeader } from "../components/layout/AppHeader";
 import { Footer } from "../components/layout/Footer";
 import { ForceChangePasswordModal } from "../components/auth/ForceChangePasswordModal";
 import { RouteLoadingFallback } from "../components/feedback/RouteLoadingFallback";
 import { useAutoReadNotificationsByRoute } from "../hooks/useAutoReadNotificationsByRoute";
+import { recordSessionRoute } from "../hooks/useSmartBack";
 import { useAuthStore } from "../store/useAuthStore";
 
 export function MainLayout() {
   const { user } = useAuthStore();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const navigationType = useNavigationType();
   const mainRef = useRef<HTMLElement>(null);
 
   useAutoReadNotificationsByRoute();
+
+  useEffect(() => {
+    recordSessionRoute(`${pathname}${search}`, navigationType);
+  }, [pathname, search, navigationType]);
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0, behavior: "auto" });

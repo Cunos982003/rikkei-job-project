@@ -1,7 +1,17 @@
+import { useEffect } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { markSessionHistoryBaseline, useSmartBack } from "@/hooks/useSmartBack";
+import { markSessionHistoryBaseline, recordSessionRoute, useSmartBack } from "@/hooks/useSmartBack";
+
+function TrailWrapper() {
+  const location = useLocation();
+  const navType = useNavigationType();
+  useEffect(() => {
+    recordSessionRoute(`${location.pathname}${location.search}`, navType);
+  }, [location.pathname, location.search, navType]);
+  return <Outlet />;
+}
 
 function PreviousPage({ target }: { target: string }) {
   const navigate = useNavigate();
@@ -75,5 +85,31 @@ describe("useSmartBack", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Quay lại" }));
     expect(screen.getByText("Trang fallback Staff Jobs")).toBeInTheDocument();
+  });
+
+  it("returns to /hr/ioc from /hr/jobs/:id via session route trail even if window.history.state.idx is reset or 0", () => {
+    window.history.replaceState({}, "", "/hr/ioc");
+
+    render(
+      <MemoryRouter initialEntries={["/hr/ioc"]}>
+        <Routes>
+          <Route element={<TrailWrapper />}>
+            <Route path="/hr/ioc" element={<PreviousPage target="/hr/jobs/job-ioc-1" />} />
+            <Route path="/hr/jobs/:id" element={<DetailWithSmartBack fallback="/hr/jobs" />} />
+            <Route path="/hr/jobs" element={<div>Danh sách tin tuyển dụng</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Đi tới chi tiết" }));
+    expect(screen.getByText("Đang ở /hr/jobs/job-ioc-1")).toBeInTheDocument();
+
+    // Giả lập trường hợp history.state.idx bị reset về 0
+    window.history.replaceState({ idx: 0 }, "", "/hr/jobs/job-ioc-1");
+    fireEvent.click(screen.getByRole("button", { name: "Quay lại" }));
+
+    expect(screen.getByText("Trang trước đó")).toBeInTheDocument();
+    expect(screen.queryByText("Danh sách tin tuyển dụng")).not.toBeInTheDocument();
   });
 });
