@@ -29,6 +29,7 @@ import {
 import { calcInclusiveWeeks } from "../../api/endpoints/internComplaints.api";
 import { evaluationApi } from "../../api/endpoints/evaluation.api";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
+import { useAuthStore } from "../../store/useAuthStore";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Card, CardContent } from "../../components/common/Card";
@@ -96,6 +97,7 @@ export function MentorInternalProposalsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const currentUser = useAuthStore((s) => s.user);
 
   const initialCandidateId = searchParams.get("candidateId") || "";
 
@@ -840,7 +842,9 @@ export function MentorInternalProposalsPage() {
 
             <ProposalChatPanel
               messages={selectedProposal.messages}
+              participants={selectedProposal.participants}
               currentRole="MENTOR"
+              currentUserId={currentUser?.id}
               canSend={selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED"}
               isSending={replyMutation.isPending}
               isLiveSyncing={isLiveChatFetching}

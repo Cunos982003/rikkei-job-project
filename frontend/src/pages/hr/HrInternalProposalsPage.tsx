@@ -27,6 +27,7 @@ import {
   type ProposalStatus,
 } from "../../api/endpoints/internalProposals.api";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
+import { useAuthStore } from "../../store/useAuthStore";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
@@ -122,6 +123,7 @@ function getLiveStatusMeta(p: ProposalResponse): { label: string; className: str
 export function HrInternalProposalsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const currentUser = useAuthStore((s) => s.user);
 
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [page, setPage] = useState(0);
@@ -636,7 +638,9 @@ export function HrInternalProposalsPage() {
 
             <ProposalChatPanel
               messages={selectedProposal.messages}
+              participants={selectedProposal.participants}
               currentRole="HR"
+              currentUserId={currentUser?.id}
               canSend={selectedProposal.status !== "REJECTED" && selectedProposal.status !== "CANCELLED"}
               isSending={replyMutation.isPending}
               isLiveSyncing={isLiveChatFetching}

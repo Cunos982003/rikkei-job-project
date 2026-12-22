@@ -32,6 +32,7 @@ import {
 import { JobDetailView } from "../../components/job/JobDetailView";
 import { JobApplicantsSection } from "../../components/hr/JobApplicantsSection";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
+import { useAuthStore } from "../../store/useAuthStore";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
@@ -51,6 +52,7 @@ export function HrJobDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const currentUser = useAuthStore((s) => s.user);
   const [isCloseOpen, setIsCloseOpen] = useState(false);
   const [internTab, setInternTab] = useState<"ACTIVE" | "REMOVED">("ACTIVE");
 
@@ -477,7 +479,9 @@ export function HrJobDetailPage() {
         ) : (
           <ProposalChatPanel
             messages={discussionProposal?.messages ?? []}
+            participants={discussionProposal?.participants}
             currentRole="HR"
+            currentUserId={currentUser?.id}
             title="Trao đổi HR ↔ Cán bộ vận hành (Staff) & Mentor"
             canSend={
               discussionProposal?.status !== "REJECTED" && discussionProposal?.status !== "CANCELLED"

@@ -41,6 +41,14 @@ export interface ProposalMessageDto {
   createdAt: string;
 }
 
+export interface ProposalParticipantDto {
+  userId: string;
+  name?: string | null;
+  email?: string | null;
+  role: string;
+  online: boolean;
+}
+
 export interface ProposalResponse {
   id: string;
   mentorId: string;
@@ -78,6 +86,7 @@ export interface ProposalResponse {
   updatedAt: string;
   candidates: ProposalCandidateDto[];
   messages: ProposalMessageDto[];
+  participants?: ProposalParticipantDto[];
 }
 
 export interface CompanyHrOptionDto {

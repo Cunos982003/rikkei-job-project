@@ -22,6 +22,7 @@ import { staffJobsApi } from "../../api/endpoints/staffJobs.api";
 import { internalProposalsApi } from "../../api/endpoints/internalProposals.api";
 import { JobDetailView } from "../../components/job/JobDetailView";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
+import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
@@ -33,6 +34,8 @@ export function StaffJobDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const currentUser = useAuthStore((s) => s.user);
+  const chatRole = normalizeRole(currentUser?.role) === "ADMIN" ? "ADMIN" : "STAFF";
   const [isRejectOpen, setIsRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [internTab, setInternTab] = useState<"ACTIVE" | "REMOVED">("ACTIVE");
@@ -418,7 +421,9 @@ export function StaffJobDetailPage() {
         ) : (
           <ProposalChatPanel
             messages={discussionProposal?.messages ?? []}
-            currentRole="STAFF"
+            participants={discussionProposal?.participants}
+            currentRole={chatRole}
+            currentUserId={currentUser?.id}
             title="Trao đổi Staff ↔ HR & Mentor (JD Nội bộ)"
             canSend={
               discussionProposal?.status !== "REJECTED" && discussionProposal?.status !== "CANCELLED"
