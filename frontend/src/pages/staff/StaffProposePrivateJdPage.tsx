@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, type SetStateAction } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -10,6 +10,7 @@ import {
   FileText,
   Layers,
   Loader2,
+  Lock,
   Send,
   ShieldCheck,
 } from "lucide-react";
@@ -17,6 +18,7 @@ import { toast } from "sonner";
 import {
   internalProposalsApi,
   type CandidateLookupDto,
+  type ProposalResponse,
 } from "../../api/endpoints/internalProposals.api";
 import { type EvaluationTemplateResponse } from "../../api/endpoints/evaluation.api";
 import { InternalInternshipSetupCard } from "../../components/ioc/InternalInternshipSetupCard";
@@ -102,21 +104,88 @@ interface CustomFieldErrors {
 }
 
 export function StaffProposePrivateJdPage() {
+  const { id: proposalId } = useParams<{ id?: string }>();
+  const isEditingProposal = Boolean(proposalId);
+
+  const { data: existingProposal, isLoading: loadingProposal } = useQuery({
+    queryKey: ["internal-proposal-detail", proposalId],
+    queryFn: async () => (await internalProposalsApi.getProposalDetail(proposalId!)).data ?? null,
+    enabled: isEditingProposal,
+  });
+
+  if (isEditingProposal && loadingProposal) {
+    return (
+      <div className="mx-auto max-w-5xl py-16 text-center text-sm text-muted flex items-center justify-center gap-2">
+        <Loader2 className="h-4 w-4 animate-spin" /> Đang tải thông tin đề xuất để chỉnh sửa...
+      </div>
+    );
+  }
+
+  if (isEditingProposal && !existingProposal) {
+    return (
+      <div className="mx-auto max-w-5xl py-16 text-center text-sm text-danger">
+        Không tìm thấy đề xuất thực tập nội bộ.
+      </div>
+    );
+  }
+
+  return (
+    <StaffProposalEditorForm
+      key={existingProposal?.id ?? "new"}
+      initialProposal={existingProposal ?? undefined}
+    />
+  );
+}
+
+function StaffProposalEditorForm({
+  initialProposal,
+}: {
+  initialProposal?: ProposalResponse;
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const isEditing = Boolean(initialProposal);
+  const initialDraft = initialProposal?.jdDraft;
+  const isEditableTurn =
+    !isEditing ||
+    ((initialProposal?.status === "PENDING" || initialProposal?.status === "IN_DISCUSSION") &&
+      initialProposal?.awaitingParty === "STAFF" &&
+      !initialProposal?.createdJobId);
 
-  const [companyId, setCompanyId] = useState("");
-  const [targetHrId, setTargetHrId] = useState("");
-  const [selectedBatchId, setSelectedBatchId] = useState("");
-  const [iocBatchName, setIocBatchName] = useState("");
-  const [iocBatchDurationWeeks, setIocBatchDurationWeeks] = useState<number | undefined>(undefined);
-  const [assignedMentorId, setAssignedMentorId] = useState("");
-  const [selectedTemplateId, setSelectedTemplateId] = useState("");
-  const [selectedTemplateName, setSelectedTemplateName] = useState("");
-  const [enrolledCandidates, setEnrolledCandidates] = useState<CandidateLookupDto[]>([]);
-  const [selectedSkills, setSelectedSkills] = useState<SelectedSkillItem[]>([]);
+  const [companyId, setCompanyId] = useState(initialProposal?.companyId || "");
+  const [targetHrId, setTargetHrId] = useState(initialProposal?.targetHrId || "");
+  const [selectedBatchId, setSelectedBatchId] = useState(initialProposal?.iocBatchId || "");
+  const [iocBatchName, setIocBatchName] = useState(
+    initialProposal?.iocBatchName || initialProposal?.iocBatchId || ""
+  );
+  const [iocBatchDurationWeeks, setIocBatchDurationWeeks] = useState<number | undefined>(
+    initialProposal?.durationWeeks ?? undefined
+  );
+  const [assignedMentorId, setAssignedMentorId] = useState(initialProposal?.mentorId || "");
+  const [selectedTemplateId, setSelectedTemplateId] = useState(
+    initialProposal?.evaluationTemplateId || ""
+  );
+  const [selectedTemplateName, setSelectedTemplateName] = useState(
+    initialProposal?.evaluationTemplateName || ""
+  );
+  const [enrolledCandidates, setEnrolledCandidates] = useState<CandidateLookupDto[]>(() =>
+    (initialProposal?.candidates ?? []).map((c) => ({
+      userId: c.userId,
+      fullName: c.candidateName,
+      email: c.candidateEmail,
+    }))
+  );
+  const [selectedSkills, setSelectedSkills] = useState<SelectedSkillItem[]>(() =>
+    (initialDraft?.skills ?? []).map((s) => ({
+      skillId: s.skillId,
+      skillCode: s.skillCode ?? s.skillId,
+      skillName: s.skillName ?? s.skillCode ?? s.skillId,
+      required: s.required,
+      minScore: s.minScore,
+    }))
+  );
   const [customErrors, setCustomErrors] = useState<CustomFieldErrors>({});
-  const [includeJdDraft, setIncludeJdDraft] = useState(false);
+  const [includeJdDraft, setIncludeJdDraft] = useState(Boolean(initialDraft));
 
   const [activeStep, setActiveStep] = useState<1 | 2>(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -130,19 +199,22 @@ export function StaffProposePrivateJdPage() {
   } = useForm<StaffProposalFormValues>({
     resolver: zodResolver(staffProposalSchema),
     defaultValues: {
-      title: "",
-      position: "",
-      level: "INTERN",
-      quantity: 1,
-      city: "Hà Nội",
-      address: "",
-      workMode: "ONSITE",
-      salaryMin: undefined,
-      salaryMax: undefined,
-      deadline: getDefaultDeadline(),
-      description: "",
-      requirements: "",
-      benefits: "",
+      title: initialDraft?.title || "",
+      position: initialDraft?.position || "",
+      level: initialDraft?.level || "INTERN",
+      quantity:
+        initialDraft?.quantity ?? Math.max(1, initialProposal?.candidates?.length || 1),
+      city: initialDraft?.city ?? "Hà Nội",
+      address: initialDraft?.address ?? "",
+      workMode: initialDraft?.workMode || "ONSITE",
+      salaryMin:
+        initialDraft?.salaryMin != null ? Number(initialDraft.salaryMin) : undefined,
+      salaryMax:
+        initialDraft?.salaryMax != null ? Number(initialDraft.salaryMax) : undefined,
+      deadline: initialDraft?.deadline || getDefaultDeadline(),
+      description: initialDraft?.description ?? "",
+      requirements: initialDraft?.requirements ?? "",
+      benefits: initialDraft?.benefits ?? "",
       message: "",
     },
   });
@@ -151,13 +223,14 @@ export function StaffProposePrivateJdPage() {
   const { data: companies = [], isLoading: loadingCompanies } = useQuery({
     queryKey: ["staff-propose-companies"],
     queryFn: async () => (await internalProposalsApi.listActiveCompanies()).data ?? [],
+    enabled: !isEditing,
   });
 
   // 2. Danh sách tài khoản HR thuộc công ty đã chọn
   const { data: companyHrs = [], isFetching: loadingCompanyHrs } = useQuery({
     queryKey: ["staff-propose-company-hrs", companyId],
     queryFn: async () => (await internalProposalsApi.listCompanyHrAccounts(companyId)).data ?? [],
-    enabled: Boolean(companyId),
+    enabled: !isEditing && Boolean(companyId),
   });
 
   const activeCompanyHrs = useMemo(
@@ -169,14 +242,16 @@ export function StaffProposePrivateJdPage() {
     (updater: (prev: CandidateLookupDto[]) => CandidateLookupDto[]) => {
       setEnrolledCandidates((prev) => {
         const next = updater(prev);
-        setValue("quantity", Math.max(1, next.length), { shouldDirty: true, shouldValidate: true });
+        if (!isEditing && !includeJdDraft) {
+          setValue("quantity", Math.max(1, next.length), { shouldDirty: true, shouldValidate: true });
+        }
         if (next.length > 0) {
           setCustomErrors((curr) => (curr.candidates ? { ...curr, candidates: undefined } : curr));
         }
         return next;
       });
     },
-    [setValue]
+    [setValue, isEditing, includeJdDraft]
   );
 
   const updateSkills = useCallback((next: SetStateAction<SelectedSkillItem[]>) => {
@@ -224,7 +299,7 @@ export function StaffProposePrivateJdPage() {
     const run = () => {
       window.requestAnimationFrame(() => {
         const container = document.getElementById(elementId);
-        if (container) {
+        if (container && typeof container.scrollIntoView === "function") {
           container.scrollIntoView({ behavior: "smooth", block: "center" });
         }
         const target = (focusId ? document.getElementById(focusId) : container) as HTMLElement | null;
@@ -246,12 +321,12 @@ export function StaffProposePrivateJdPage() {
     const nextCustom: CustomFieldErrors = {};
     const orderedErrors: Array<{ elementId: string; focusId?: string; message: string }> = [];
 
-    if (!companyId) {
+    if (!isEditing && !companyId) {
       const msg = "Vui lòng chọn Công ty tiếp nhận trước";
       nextCustom.company = msg;
       orderedErrors.push({ elementId: "staff-jd-company", message: msg });
     }
-    if (!targetHrId) {
+    if (!isEditing && !targetHrId) {
       const msg = "Vui lòng chọn tài khoản HR của công ty để gửi đề xuất";
       nextCustom.targetHr = msg;
       orderedErrors.push({ elementId: "staff-jd-hr", message: msg });
@@ -331,6 +406,7 @@ export function StaffProposePrivateJdPage() {
 
     return true;
   }, [
+    isEditing,
     companyId,
     targetHrId,
     selectedBatchId,
@@ -352,7 +428,7 @@ export function StaffProposePrivateJdPage() {
   };
 
   const handleSubmitProposal = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || !isEditableTurn) return;
     const ok = await validateStep1AndFocusFirstError();
     if (!ok) return;
 
@@ -367,42 +443,64 @@ export function StaffProposePrivateJdPage() {
 
     const values = getValues();
     const resolvedDurationWeeks = iocBatchDurationWeeks ?? 12;
+    const jdDraftPayload = includeJdDraft
+      ? {
+          title: values.title?.trim() || "",
+          position: values.position?.trim() || "",
+          level: values.level || ("INTERN" as const),
+          quantity: isEditing
+            ? Math.max(1, Number(values.quantity || 1))
+            : Math.max(1, enrolledCandidates.length),
+          city: values.city?.trim() || undefined,
+          address: values.address?.trim() || undefined,
+          workMode: values.workMode || ("ONSITE" as const),
+          salaryMin:
+            values.salaryMin != null && !Number.isNaN(values.salaryMin) && values.salaryMin >= 0
+              ? values.salaryMin
+              : undefined,
+          salaryMax:
+            values.salaryMax != null && !Number.isNaN(values.salaryMax) && values.salaryMax >= 0
+              ? values.salaryMax
+              : undefined,
+          description: values.description?.trim() || undefined,
+          requirements: values.requirements?.trim() || undefined,
+          benefits: values.benefits?.trim() || undefined,
+          deadline: values.deadline || getDefaultDeadline(),
+          skills: selectedSkills.map((s) => ({
+            skillId: toCanonicalSkillCode(s.skillName, s.skillCode || s.skillId),
+            required: s.required,
+            minScore: s.minScore,
+          })),
+        }
+      : undefined;
 
     try {
       setIsSubmitting(true);
+      if (isEditing && initialProposal) {
+        await internalProposalsApi.reviewProposalByStaff(initialProposal.id, {
+          iocBatchId: selectedBatchId.trim(),
+          iocBatchName: iocBatchName.trim() || selectedBatchId.trim(),
+          durationWeeks: resolvedDurationWeeks,
+          assignedMentorId,
+          evaluationTemplateId: selectedTemplateId || undefined,
+          evaluationTemplateName: selectedTemplateId ? selectedTemplateName || undefined : undefined,
+          enrolledCandidateIds: enrolledCandidates.map((c) => c.userId),
+          ...(jdDraftPayload ? { jdDraft: jdDraftPayload } : {}),
+          comment: values.message?.trim() || undefined,
+        });
+        toast.success(
+          "Đã lưu chỉnh sửa đề xuất (khóa thực tập & nội dung JD) và gửi lại HR xác nhận!"
+        );
+        queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", initialProposal.id] });
+        queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
+        navigate("/staff/internal-proposals");
+        return;
+      }
+
       await internalProposalsApi.createStaffPrivateJdProposal({
         companyId,
         targetHrId,
-        ...(includeJdDraft
-          ? {
-              title: values.title?.trim(),
-              position: values.position?.trim(),
-              level: values.level || "INTERN",
-              quantity: Math.max(1, enrolledCandidates.length),
-              city: values.city?.trim() || undefined,
-              address: values.address?.trim() || undefined,
-              workMode: values.workMode || "ONSITE",
-              salaryMin:
-                values.salaryMin != null && !Number.isNaN(values.salaryMin) && values.salaryMin >= 0
-                  ? values.salaryMin
-                  : undefined,
-              salaryMax:
-                values.salaryMax != null && !Number.isNaN(values.salaryMax) && values.salaryMax >= 0
-                  ? values.salaryMax
-                  : undefined,
-              description: values.description?.trim() || undefined,
-              requirements: values.requirements?.trim() || undefined,
-              benefits: values.benefits?.trim() || undefined,
-              deadline: values.deadline,
-              skills: selectedSkills.map((s) => ({
-                skillId: toCanonicalSkillCode(s.skillName, s.skillCode || s.skillId),
-                required: s.required,
-                minScore: s.minScore,
-              })),
-            }
-          : {
-              quantity: Math.max(1, enrolledCandidates.length),
-            }),
+        ...(jdDraftPayload ?? { quantity: Math.max(1, enrolledCandidates.length) }),
         iocBatchId: selectedBatchId.trim(),
         iocBatchName: iocBatchName.trim() || selectedBatchId.trim(),
         durationWeeks: resolvedDurationWeeks,
@@ -451,14 +549,30 @@ export function StaffProposePrivateJdPage() {
           <div>
             <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-indigo-600" />
-              Đề xuất JD Nội bộ (Private IOC) gửi Doanh nghiệp
+              {isEditing
+                ? `Kiểm tra & Chỉnh sửa Đề xuất (${initialProposal?.jdDraft?.title || initialProposal?.title})`
+                : "Đề xuất JD Nội bộ (Private IOC) gửi Doanh nghiệp"}
             </h1>
             <p className="text-xs text-muted mt-0.5">
-              Chọn Công ty &amp; tài khoản HR tiếp nhận, thiết lập đợt IOC, Mentor, ứng viên và kỹ năng — HR sẽ xem xét, trao đổi và xác nhận kích hoạt.
+              {isEditing
+                ? "Staff có thể chỉnh sửa cả thông tin Khóa thực tập IOC (Đợt, Mentor, Mẫu, Ứng viên) lẫn nội dung JD & kỹ năng, sau đó gửi lại HR xác nhận."
+                : "Chọn Công ty & tài khoản HR tiếp nhận, thiết lập đợt IOC, Mentor, ứng viên và kỹ năng — HR sẽ xem xét, trao đổi và xác nhận kích hoạt."}
             </p>
           </div>
         </div>
       </div>
+
+      {isEditing && !isEditableTurn && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
+          <Lock className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
+          <div>
+            <p className="font-bold">Đề xuất hiện đang chờ phía HR hoặc đã hoàn tất</p>
+            <p className="mt-0.5">
+              Staff chỉ có thể chỉnh sửa và gửi thay đổi khi đề xuất đang ở lượt kiểm tra của Staff.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Stepper 2 bước */}
       <div className="flex border-b border-border">
@@ -504,8 +618,25 @@ export function StaffProposePrivateJdPage() {
             </CardHeader>
 
             <CardContent className="space-y-5">
-              {/* KHỐI MỚI DÀNH RIÊNG CHO STAFF: CHỌN CÔNG TY -> LỌC TOÀN BỘ HR CỦA CÔNG TY ĐÓ */}
-              <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-4 space-y-4">
+              {/* KHỐI CÔNG TY & HR: CHỈ XEM KHI SỬA ĐỀ XUẤT, CHỌN MỚI KHI TẠO ĐỀ XUẤT */}
+              {isEditing && initialProposal ? (
+                <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div>
+                    <span className="text-slate-500">Doanh nghiệp tiếp nhận:</span>
+                    <p className="font-bold text-slate-900 mt-0.5">{initialProposal.companyName}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Tài khoản HR phụ trách:</span>
+                    <p className="font-bold text-slate-900 mt-0.5">
+                      {initialProposal.targetHrName || initialProposal.targetHrEmail || "HR doanh nghiệp"}
+                      {initialProposal.targetHrName && initialProposal.targetHrEmail
+                        ? ` (${initialProposal.targetHrEmail})`
+                        : ""}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-4 space-y-4">
                 <div className="flex items-center gap-2 text-sky-950">
                   <Building2 className="h-4 w-4 text-sky-600" />
                   <h3 className="text-sm font-bold">
@@ -611,6 +742,7 @@ export function StaffProposePrivateJdPage() {
                   </div>
                 </div>
               </div>
+              )}
 
               <InternalInternshipSetupCard
                 queryPrefix="staff-propose"
@@ -753,15 +885,17 @@ export function StaffProposePrivateJdPage() {
                     label="Số lượng tuyển"
                     type="number"
                     required
-                    readOnly
+                    readOnly={!isEditing}
                     min={1}
-                    className="bg-indigo-50/60 font-semibold text-indigo-900"
+                    className={cn(!isEditing && "bg-indigo-50/60 font-semibold text-indigo-900")}
                     error={errors.quantity?.message}
                     {...register("quantity", { valueAsNumber: true })}
                   />
-                  <p className="text-[11px] text-indigo-700">
-                    Tự động đồng bộ theo số ứng viên đã tích ({enrolledCandidates.length} người)
-                  </p>
+                  {!isEditing && (
+                    <p className="text-[11px] text-indigo-700">
+                      Tự động đồng bộ theo số ứng viên đã tích ({enrolledCandidates.length} người)
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -869,11 +1003,14 @@ export function StaffProposePrivateJdPage() {
                 ) : (
                   <Button
                     variant="primary"
+                    disabled={!isEditableTurn}
                     onClick={handleSubmitProposal}
                     isLoading={isSubmitting}
                     leftIcon={<Send className="h-4 w-4" />}
                   >
-                    Gửi cho HR kiểm tra &amp; tạo JD
+                    {isEditing
+                      ? "Lưu thiết lập & Gửi lại HR xác nhận"
+                      : "Gửi cho HR kiểm tra & tạo JD"}
                   </Button>
                 )}
               </div>
@@ -886,7 +1023,7 @@ export function StaffProposePrivateJdPage() {
             <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900 space-y-1">
               <p>
                 <strong>Bước cuối — Chọn kỹ năng yêu cầu:</strong> Chọn ít nhất 1 kỹ năng bắt buộc cho JD Nội bộ.
-                Khi HR xác nhận tiếp nhận, hệ thống sẽ tự động kích hoạt JD và ghi danh toàn bộ ứng viên vào đợt IOC.
+                Khi hai bên xác nhận hoàn tất, hệ thống sẽ tự động kích hoạt JD và ghi danh toàn bộ ứng viên vào đợt IOC.
               </p>
               {selectedTemplateName && (
                 <p className="text-indigo-700">
@@ -908,11 +1045,14 @@ export function StaffProposePrivateJdPage() {
 
               <Button
                 variant="primary"
+                disabled={!isEditableTurn}
                 onClick={handleSubmitProposal}
                 isLoading={isSubmitting}
                 leftIcon={<Send className="h-4 w-4" />}
               >
-                Gửi đề xuất JD Nội bộ tới HR
+                {isEditing
+                  ? "Lưu thay đổi (JD & Thực tập) • Gửi lại HR"
+                  : "Gửi đề xuất JD Nội bộ tới HR"}
               </Button>
             </div>
           </div>

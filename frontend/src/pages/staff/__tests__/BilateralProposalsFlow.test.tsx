@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HrInternalProposalsPage } from "@/pages/hr/HrInternalProposalsPage";
+import { HrJobFormPage } from "@/pages/hr/HrJobFormPage";
 import { StaffInternalProposalsPage } from "@/pages/staff/StaffInternalProposalsPage";
 import { StaffProposePrivateJdPage } from "@/pages/staff/StaffProposePrivateJdPage";
 import {
@@ -114,7 +115,7 @@ describe("Bilateral Private JD Handshake Pages", () => {
       expect(screen.getByText("Thực tập React Nội bộ")).toBeInTheDocument();
     });
 
-    expect(screen.getByRole("button", { name: /Chỉnh sửa JD \(gửi lại Staff\)/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Sửa đề xuất JD/i })).toBeInTheDocument();
     const confirmBtn = screen.getByRole("button", { name: /Xác nhận & Tạo JD/i });
     expect(confirmBtn).toBeInTheDocument();
     expect(screen.getByText("Chờ Staff xác nhận")).toBeInTheDocument();
@@ -183,6 +184,7 @@ describe("Bilateral Private JD Handshake Pages", () => {
         <MemoryRouter initialEntries={["/staff/internal-proposals"]}>
           <Routes>
             <Route path="/staff/internal-proposals" element={<StaffInternalProposalsPage />} />
+            <Route path="/staff/internal-proposals/:id/edit" element={<div>Trang sửa đề xuất Staff</div>} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
@@ -192,8 +194,9 @@ describe("Bilateral Private JD Handshake Pages", () => {
       expect(screen.getByText("HR gửi JD Java")).toBeInTheDocument();
     });
 
-    expect(screen.getByRole("button", { name: /Chọn Đợt, Mentor & Ứng viên/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Sửa Đợt \/ Mentor \/ Ứng viên/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Chọn Đợt, Mentor & Sửa đề xuất/i })).toBeInTheDocument();
+    const editBtn = screen.getByRole("button", { name: /Sửa đề xuất \(JD & Thực tập\)/i });
+    expect(editBtn).toBeInTheDocument();
     expect(screen.getByText(/Chờ HR xử lý \/ xác nhận/i)).toBeInTheDocument();
 
     const staffConfirmBtn = screen.getByRole("button", { name: /Xác nhận & Tạo JD/i });
@@ -201,6 +204,211 @@ describe("Bilateral Private JD Handshake Pages", () => {
     await waitFor(() => {
       expect(confirmSpy).toHaveBeenCalledWith("prop-staff-confirm");
     });
+
+    // Click nút sửa đề xuất phải chuyển sang trang mới (/staff/internal-proposals/:id/edit), không mở pop-up form
+    fireEvent.click(editBtn);
+    await waitFor(() => {
+      expect(screen.getByText("Trang sửa đề xuất Staff")).toBeInTheDocument();
+    });
+  });
+
+  it("lets Staff edit both Internship setup and JD details on the dedicated edit route", async () => {
+    const existingProposal: ProposalResponse = {
+      id: "prop-edit-1",
+      companyId: "comp-1",
+      companyName: "Rikkei Corp",
+      targetHrId: "hr-1",
+      targetHrName: "HR Trang",
+      targetHrEmail: "hr@rikkei.test",
+      title: "Thực tập React IOC",
+      position: "Frontend Intern",
+      iocBatchId: "IOC-K5",
+      iocBatchName: "IOC Khóa 5",
+      durationWeeks: 12,
+      mentorId: "mentor-1",
+      mentorName: "Mentor Minh",
+      mentorEmail: "mentor@rikkei.test",
+      status: "IN_DISCUSSION",
+      createdByRole: "HR",
+      awaitingParty: "STAFF",
+      revisionCount: 1,
+      jdDraft: {
+        ...baseDraft,
+        title: "Thực tập React IOC",
+        position: "Frontend Intern",
+        salaryMin: 3000000,
+        salaryMax: 5000000,
+      },
+      createdAt: "2026-12-22T00:00:00Z",
+      updatedAt: "2026-12-22T00:00:00Z",
+      candidates: [{ userId: "cand-1", candidateName: "Sinh viên A", candidateEmail: "sva@rikkei.test" }],
+      messages: [],
+    };
+
+    vi.spyOn(internalProposalsApi, "getProposalDetail").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: existingProposal,
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(internalProposalsApi, "listIocBatches").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [
+        { id: "IOC-K5", name: "IOC Khóa 5", status: "ACTIVE", durationWeeks: 12 },
+        { id: "IOC-K6", name: "IOC Khóa 6", status: "ACTIVE", durationWeeks: 16 },
+      ],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(internalProposalsApi, "listMentors").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{ id: "mentor-1", email: "mentor@rikkei.test", fullName: "Mentor Minh" }],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(internalProposalsApi, "listCandidateEligibility").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [
+        {
+          userId: "cand-1",
+          fullName: "Sinh viên A",
+          email: "sva@rikkei.test",
+          classCode: "K5-01",
+          eligible: true,
+          alreadyActiveInBatch: false,
+          batchSuspended: false,
+          globalRevoked: false,
+        },
+      ],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(skillsApi, "getSkills").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{ id: "REACT", code: "REACT", name: "React", group: "FRONTEND" }],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(evaluationApi, "getTemplates").mockResolvedValue([]);
+    const reviewSpy = vi.spyOn(internalProposalsApi, "reviewProposalByStaff").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: { ...existingProposal, awaitingParty: "HR", revisionCount: 2 },
+      timestamp: new Date().toISOString(),
+    });
+
+    render(
+      <QueryClientProvider client={makeClient()}>
+        <MemoryRouter initialEntries={["/staff/internal-proposals/prop-edit-1/edit"]}>
+          <Routes>
+            <Route path="/staff/internal-proposals/:id/edit" element={<StaffProposePrivateJdPage />} />
+            <Route path="/staff/internal-proposals" element={<div>Danh sách đề xuất Staff</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Thực tập React IOC")).toBeInTheDocument();
+      expect(screen.getByText(/IOC Khóa 6/i)).toBeInTheDocument();
+    });
+
+    // Staff sửa cả thông tin khóa thực tập (đổi Đợt IOC) lẫn thông tin JD (đổi Tiêu đề)
+    fireEvent.change(screen.getByLabelText(/Đợt thực tập IOC/i), {
+      target: { value: "IOC-K6" },
+    });
+    fireEvent.change(screen.getByLabelText(/Tiêu đề tin tuyển dụng/i), {
+      target: { value: "Thực tập React IOC (Staff đề xuất sửa)" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Tiếp tục: Kỹ năng yêu cầu/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Lưu thay đổi \(JD & Thực tập\)/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Lưu thay đổi \(JD & Thực tập\)/i }));
+
+    await waitFor(() => {
+      expect(reviewSpy).toHaveBeenCalledTimes(1);
+    });
+    const [calledId, payload] = reviewSpy.mock.calls[0];
+    expect(calledId).toBe("prop-edit-1");
+    expect(payload.iocBatchId).toBe("IOC-K6");
+    expect(payload.jdDraft?.title).toBe("Thực tập React IOC (Staff đề xuất sửa)");
+    expect(payload.jdDraft?.skills?.some((s) => s.required)).toBe(true);
+  });
+
+  it("shows read-only Staff internship info to HR on HrJobFormPage while letting HR edit JD details", async () => {
+    const staffProposed: ProposalResponse = {
+      id: "prop-hr-view-1",
+      companyId: "comp-1",
+      companyName: "Rikkei Corp",
+      title: "Thực tập Java Backend",
+      position: "Backend Intern",
+      iocBatchId: "IOC-K8",
+      iocBatchName: "IOC Khóa 8",
+      durationWeeks: 14,
+      mentorId: "mentor-9",
+      mentorName: "Mentor Hùng",
+      mentorEmail: "hung@rikkei.test",
+      evaluationTemplateId: "tpl-1",
+      evaluationTemplateName: "Mẫu Backend K8",
+      status: "IN_DISCUSSION",
+      createdByRole: "STAFF",
+      awaitingParty: "HR",
+      revisionCount: 1,
+      jdDraft: {
+        ...baseDraft,
+        title: "Thực tập Java Backend",
+        position: "Backend Intern",
+      },
+      createdAt: "2026-12-22T00:00:00Z",
+      updatedAt: "2026-12-22T00:00:00Z",
+      candidates: [{ userId: "cand-9", candidateName: "Lê Văn C", candidateEmail: "lvc@rikkei.test" }],
+      messages: [],
+    };
+
+    vi.spyOn(internalProposalsApi, "getProposalDetail").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: staffProposed,
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(skillsApi, "getSkills").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{ id: "REACT", code: "REACT", name: "React", group: "FRONTEND" }],
+      timestamp: new Date().toISOString(),
+    });
+
+    render(
+      <QueryClientProvider client={makeClient()}>
+        <MemoryRouter initialEntries={["/hr/jobs/new?proposalId=prop-hr-view-1&visibility=PRIVATE&type=INTERNSHIP"]}>
+          <Routes>
+            <Route path="/hr/jobs/new" element={<HrJobFormPage />} />
+            <Route path="/hr/internal-proposals" element={<div>Đề xuất HR</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Chỉ xem — do Staff thiết lập/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/IOC Khóa 8 \(IOC-K8\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Mentor Hùng/i)).toBeInTheDocument();
+    expect(screen.getByText(/Mẫu Backend K8/i)).toBeInTheDocument();
+    expect(screen.getByText("Lê Văn C")).toBeInTheDocument();
+    // HR không có input chỉnh sửa Đợt thực tập / Mentor
+    expect(screen.queryByLabelText(/Đợt thực tập IOC/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Mentor phụ trách/i)).not.toBeInTheDocument();
   });
 
   it("lets Staff send only Company, HR, Batch, Mentor, and Candidates without prefilling JD or Step 2 skills", async () => {

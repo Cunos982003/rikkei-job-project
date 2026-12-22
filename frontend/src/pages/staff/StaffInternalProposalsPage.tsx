@@ -10,9 +10,9 @@ import {
   Loader2,
   Mail,
   MessageSquare,
+  Pencil,
   Plus,
   RefreshCw,
-  Settings2,
   ShieldCheck,
   UserCheck,
   Users,
@@ -26,15 +26,11 @@ import {
   isBilateralProposal,
   isProposalJdComplete,
   isProposalSetupComplete,
-  type CandidateLookupDto,
   type ProposalResponse,
   type ProposalStatus,
 } from "../../api/endpoints/internalProposals.api";
-import {
-  InternalInternshipSetupCard,
-  type InternalInternshipSetupErrors,
-} from "../../components/ioc/InternalInternshipSetupCard";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
+import { ProposalDetailsSummary } from "../../components/ioc/ProposalDetailsSummary";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
@@ -152,16 +148,6 @@ export function StaffInternalProposalsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [sourceFilter, setSourceFilter] = useState<string>("ALL");
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
-  const [reviewingProposal, setReviewingProposal] = useState<ProposalResponse | null>(null);
-  const [reviewBatchId, setReviewBatchId] = useState("");
-  const [reviewBatchName, setReviewBatchName] = useState("");
-  const [reviewDurationWeeks, setReviewDurationWeeks] = useState<number | undefined>(undefined);
-  const [reviewMentorId, setReviewMentorId] = useState("");
-  const [reviewTemplateId, setReviewTemplateId] = useState("");
-  const [reviewTemplateName, setReviewTemplateName] = useState("");
-  const [reviewCandidates, setReviewCandidates] = useState<CandidateLookupDto[]>([]);
-  const [reviewComment, setReviewComment] = useState("");
-  const [reviewErrors, setReviewErrors] = useState<InternalInternshipSetupErrors>({});
   const [confirmingProposalId, setConfirmingProposalId] = useState<string | null>(null);
   const [rejectingProposal, setRejectingProposal] = useState<ProposalResponse | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -211,43 +197,6 @@ export function StaffInternalProposalsPage() {
     },
   });
 
-  const staffReviewMutation = useMutation({
-    mutationFn: (payload: {
-      id: string;
-      iocBatchId: string;
-      iocBatchName?: string;
-      durationWeeks?: number;
-      assignedMentorId: string;
-      evaluationTemplateId?: string;
-      evaluationTemplateName?: string;
-      enrolledCandidateIds: string[];
-      comment?: string;
-    }) =>
-      internalProposalsApi.reviewProposalByStaff(payload.id, {
-        iocBatchId: payload.iocBatchId,
-        iocBatchName: payload.iocBatchName,
-        durationWeeks: payload.durationWeeks,
-        assignedMentorId: payload.assignedMentorId,
-        evaluationTemplateId: payload.evaluationTemplateId,
-        evaluationTemplateName: payload.evaluationTemplateName,
-        enrolledCandidateIds: payload.enrolledCandidateIds,
-        comment: payload.comment,
-      }),
-    onSuccess: (res) => {
-      toast.success("Đã cập nhật thiết lập Thực tập IOC & gửi lại HR xác nhận!");
-      setReviewingProposal(null);
-      if (res.data) {
-        queryClient.setQueryData(["internal-proposal-detail", res.data.id], res.data);
-      }
-      queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
-    },
-    onError: (err: unknown) => {
-      if (shouldToastInCatch(err)) {
-        toast.error(extractJobErrorMessage(err, "Không thể lưu thiết lập thực tập"));
-      }
-    },
-  });
-
   const confirmMutation = useMutation({
     mutationFn: (id: string) => internalProposalsApi.confirmProposal(id),
     onMutate: (id) => {
@@ -288,49 +237,6 @@ export function StaffInternalProposalsPage() {
       }
     },
   });
-
-  const openReviewModal = (p: ProposalResponse) => {
-    setReviewingProposal(p);
-    setReviewBatchId(p.iocBatchId || "");
-    setReviewBatchName(p.iocBatchName || p.iocBatchId || "");
-    setReviewDurationWeeks(p.durationWeeks ?? undefined);
-    setReviewMentorId(p.mentorId || "");
-    setReviewTemplateId(p.evaluationTemplateId || "");
-    setReviewTemplateName(p.evaluationTemplateName || "");
-    setReviewCandidates(
-      (p.candidates || []).map((c) => ({
-        userId: c.userId,
-        fullName: c.candidateName,
-        email: c.candidateEmail,
-      }))
-    );
-    setReviewComment("");
-    setReviewErrors({});
-  };
-
-  const handleSaveStaffReview = () => {
-    if (!reviewingProposal || staffReviewMutation.isPending) return;
-    const errs: InternalInternshipSetupErrors = {};
-    if (!reviewBatchId.trim()) errs.batch = "Vui lòng chọn Đợt thực tập IOC";
-    if (!reviewMentorId) errs.mentor = "Vui lòng chọn Mentor phụ trách";
-    if (reviewCandidates.length === 0) errs.candidates = "Vui lòng chọn ít nhất 1 ứng viên tham gia";
-    setReviewErrors(errs);
-    if (Object.keys(errs).length > 0) {
-      toast.error(errs.batch || errs.mentor || errs.candidates);
-      return;
-    }
-    staffReviewMutation.mutate({
-      id: reviewingProposal.id,
-      iocBatchId: reviewBatchId.trim(),
-      iocBatchName: reviewBatchName.trim() || reviewBatchId.trim(),
-      durationWeeks: reviewDurationWeeks,
-      assignedMentorId: reviewMentorId,
-      evaluationTemplateId: reviewTemplateId || undefined,
-      evaluationTemplateName: reviewTemplateId ? reviewTemplateName || undefined : undefined,
-      enrolledCandidateIds: reviewCandidates.map((c) => c.userId),
-      comment: reviewComment.trim() || undefined,
-    });
-  };
 
   return (
     <div className="w-full space-y-6">
@@ -599,10 +505,10 @@ export function StaffInternalProposalsPage() {
                         <Button
                           variant={setupComplete ? "outline" : "primary"}
                           size="sm"
-                          leftIcon={<Settings2 className="h-3.5 w-3.5" />}
-                          onClick={() => openReviewModal(p)}
+                          leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                          onClick={() => navigate(`/staff/internal-proposals/${p.id}/edit`)}
                         >
-                          {setupComplete ? "Sửa Đợt / Mentor / Ứng viên" : "Chọn Đợt, Mentor & Ứng viên"}
+                          {setupComplete ? "Sửa đề xuất (JD & Thực tập)" : "Chọn Đợt, Mentor & Sửa đề xuất"}
                         </Button>
                         {setupComplete && jdComplete && (
                           <Button
@@ -661,35 +567,13 @@ export function StaffInternalProposalsPage() {
         size="lg"
       >
         {selectedProposal && (
-          <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs">
-              <div>
-                <span className="text-slate-500">Doanh nghiệp:</span>
-                <p className="font-semibold text-slate-900 mt-0.5">{selectedProposal.companyName}</p>
-              </div>
-              <div>
-                <span className="text-slate-500">HR nhận đề xuất:</span>
-                <p className="font-semibold text-slate-900 mt-0.5">
-                  {selectedProposal.targetHrName || selectedProposal.targetHrEmail || "HR doanh nghiệp"}
-                </p>
-              </div>
-              <div>
-                <span className="text-slate-500">Đợt IOC &amp; Mentor:</span>
-                <p className="font-semibold text-indigo-700 mt-0.5">
-                  {selectedProposal.iocBatchId || "Chưa chọn đợt"} •{" "}
-                  {selectedProposal.mentorName || selectedProposal.mentorEmail || "Chưa chọn Mentor"}
-                </p>
-              </div>
-              <div className="sm:col-span-3">
-                <span className="text-slate-500">Mức lương / Trợ cấp đề xuất:</span>
-                <p className="font-semibold text-emerald-700 mt-0.5">
-                  {formatSalaryVND(
-                    selectedProposal.jdDraft?.salaryMin ?? selectedProposal.salaryMin,
-                    selectedProposal.jdDraft?.salaryMax ?? selectedProposal.salaryMax
-                  )}
-                </p>
-              </div>
-            </div>
+          <div className="space-y-4 max-h-[78vh] overflow-y-auto pr-1">
+            <ProposalDetailsSummary
+              proposal={selectedProposal}
+              showCompanyAndHr={true}
+              showInternship={true}
+              showJd={true}
+            />
 
             <ProposalChatPanel
               messages={selectedProposal.messages}
@@ -703,89 +587,52 @@ export function StaffInternalProposalsPage() {
               placeholder="Nhắn tin trao đổi với HR về đề xuất JD Nội bộ này..."
               onSend={(content) => replyMutation.mutate({ id: selectedProposal.id, content })}
             />
-          </div>
-        )}
-      </Modal>
 
-      {/* Modal Staff chọn/sửa Đợt IOC, Giảng viên, Ứng viên và gửi lại HR xác nhận */}
-      <Modal
-        isOpen={Boolean(reviewingProposal)}
-        onClose={() => setReviewingProposal(null)}
-        title={`Thiết lập Thực tập IOC — ${reviewingProposal?.jdDraft?.title || reviewingProposal?.title || ""}`}
-        size="lg"
-      >
-        {reviewingProposal && (
-          <div className="space-y-4 max-h-[78vh] overflow-y-auto pr-1">
-            {reviewingProposal.jdDraft && (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-1">
-                <p className="font-bold text-slate-900">
-                  Nội dung JD từ HR ({reviewingProposal.companyName}):{" "}
-                  {reviewingProposal.jdDraft.title} • {reviewingProposal.jdDraft.position}
-                </p>
-                <p className="text-slate-600">
-                  Số lượng: <strong>{reviewingProposal.jdDraft.quantity ?? 1}</strong> • Hạn nộp:{" "}
-                  <strong>{reviewingProposal.jdDraft.deadline || "—"}</strong> •{" "}
-                  <strong>{(reviewingProposal.jdDraft.skills ?? []).length}</strong> kỹ năng
-                </p>
+            {isBilateralProposal(selectedProposal) &&
+              (selectedProposal.status === "PENDING" || selectedProposal.status === "IN_DISCUSSION") && (
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
+                {selectedProposal.awaitingParty === "STAFF" ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        setSelectedProposalId(null);
+                        navigate(`/staff/internal-proposals/${selectedProposal.id}/edit`);
+                      }}
+                    >
+                      Sửa đề xuất (JD &amp; Thực tập)
+                    </Button>
+                    {isProposalSetupComplete(selectedProposal) &&
+                      isProposalJdComplete(selectedProposal.jdDraft) && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          isLoading={confirmingProposalId === selectedProposal.id}
+                          leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                          onClick={() => confirmMutation.mutate(selectedProposal.id)}
+                        >
+                          Xác nhận &amp; Tạo JD
+                        </Button>
+                      )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-rose-600 border-rose-200"
+                      onClick={() => setRejectingProposal(selectedProposal)}
+                    >
+                      Từ chối
+                    </Button>
+                  </>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
+                    <Clock className="h-3.5 w-3.5" />
+                    Chờ HR xử lý / xác nhận
+                  </span>
+                )}
               </div>
             )}
-
-            <InternalInternshipSetupCard
-              queryPrefix="staff-review-proposal"
-              idPrefix="staff-review"
-              selectedBatchId={reviewBatchId}
-              onBatchChange={({ id: bId, name: bName, durationWeeks: wks }) => {
-                setReviewBatchId(bId);
-                setReviewBatchName(bName);
-                setReviewDurationWeeks(wks);
-                if (bId.trim()) setReviewErrors((prev) => ({ ...prev, batch: undefined }));
-              }}
-              assignedMentorId={reviewMentorId}
-              onMentorChange={(val) => {
-                setReviewMentorId(val);
-                if (val) setReviewErrors((prev) => ({ ...prev, mentor: undefined }));
-              }}
-              selectedTemplateId={reviewTemplateId}
-              onTemplateSelect={(tpl) => {
-                setReviewTemplateId(tpl?.id || "");
-                setReviewTemplateName(tpl?.name || "");
-              }}
-              enrolledCandidates={reviewCandidates}
-              onEnrolledCandidatesChange={(updater) => {
-                setReviewCandidates((prev) => {
-                  const next = updater(prev);
-                  if (next.length > 0) setReviewErrors((e) => ({ ...e, candidates: undefined }));
-                  return next;
-                });
-              }}
-              errors={reviewErrors}
-            />
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-slate-700">
-                Ghi chú phản hồi gửi lại HR (tùy chọn)
-              </label>
-              <textarea
-                rows={2}
-                value={reviewComment}
-                onChange={(e) => setReviewComment(e.target.value)}
-                placeholder="VD: Đã chọn Đợt IOC, Mentor & danh sách ứng viên, nhờ HR kiểm tra lại và xác nhận chốt..."
-                className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm outline-none focus:border-primary"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-border">
-              <Button variant="ghost" onClick={() => setReviewingProposal(null)}>
-                Hủy
-              </Button>
-              <Button
-                variant="primary"
-                isLoading={staffReviewMutation.isPending}
-                onClick={handleSaveStaffReview}
-              >
-                Lưu thiết lập &amp; Gửi lại HR xác nhận
-              </Button>
-            </div>
           </div>
         )}
       </Modal>
