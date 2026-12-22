@@ -134,7 +134,9 @@ describe("SkillsPage", () => {
     expect(screen.queryByText("Chỉ số hiện tại và mức yêu cầu")).not.toBeInTheDocument();
     expect(screen.queryByText("Chi tiết khoảng trống")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Fullstack Developer/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Tìm và chọn công việc để so sánh/i }));
+    fireEvent.click(screen.getByRole("option", { name: /Fullstack Developer/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Xong$/i }));
 
     await waitFor(() => {
       expect(screen.getAllByText("JavaScript").length).toBeGreaterThanOrEqual(1);
@@ -240,34 +242,47 @@ describe("SkillsPage", () => {
     expect(screen.getByText(/Chưa chọn công việc để so sánh/i)).toBeInTheDocument();
     expect(screen.queryByText("Chỉ số hiện tại và mức yêu cầu")).not.toBeInTheDocument();
     expect(screen.queryByText("Chi tiết khoảng trống")).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
 
-    const feButton = screen.getByRole("button", { name: /Frontend React Developer/i });
-    expect(feButton).toHaveAttribute("aria-pressed", "false");
+    // Open searchable dropdown & filter by company
+    const trigger = screen.getByRole("button", { name: /Tìm và chọn công việc để so sánh/i });
+    fireEvent.click(trigger);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
 
-    fireEvent.click(feButton);
+    const searchInput = screen.getByLabelText("Tìm công việc để so sánh");
+    fireEvent.change(searchInput, { target: { value: "Viettel" } });
+    expect(screen.queryByRole("option", { name: /Backend Java Developer/i })).not.toBeInTheDocument();
+
+    const feOption = screen.getByRole("option", { name: /Frontend React Developer/i });
+    expect(feOption).toHaveAttribute("aria-selected", "false");
+    fireEvent.click(feOption);
+    expect(feOption).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Xong$/i }));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByText("Chỉ số hiện tại và mức yêu cầu")).toBeInTheDocument();
     });
     expect(screen.getByText("Chi tiết khoảng trống")).toBeInTheDocument();
-    expect(feButton).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/Đã chọn 1 công việc/i)).toBeInTheDocument();
+    expect(screen.getByText("Đã chọn 1 công việc")).toBeInTheDocument();
     expect(screen.queryByText("Java Core")).not.toBeInTheDocument();
     expect(screen.getAllByText("React").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("TypeScript").length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.click(screen.getByRole("button", { name: /Bỏ chọn/i }));
-    expect(feButton).toHaveAttribute("aria-pressed", "false");
+    // Remove via selected chip
+    fireEvent.click(screen.getByRole("button", { name: /Bỏ chọn Frontend React Developer/i }));
     expect(screen.getByText(/Chưa chọn công việc để so sánh/i)).toBeInTheDocument();
     expect(screen.queryByText("Chỉ số hiện tại và mức yêu cầu")).not.toBeInTheDocument();
     expect(screen.queryByText("Chi tiết khoảng trống")).not.toBeInTheDocument();
 
+    // Select all
     fireEvent.click(screen.getByRole("button", { name: /Chọn tất cả \(2\)/i }));
 
     await waitFor(() => {
       expect(screen.getAllByText("Java Core").length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getAllByText("React").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Đã chọn 2 công việc/i)).toBeInTheDocument();
+    expect(screen.getByText("Đã chọn 2 công việc")).toBeInTheDocument();
   });
 });
