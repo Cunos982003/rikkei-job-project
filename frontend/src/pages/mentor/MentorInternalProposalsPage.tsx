@@ -123,7 +123,11 @@ export function MentorInternalProposalsPage() {
     queryKey: ["mentor-internal-proposals", statusFilter, page],
     queryFn: async () => {
       const res = await internalProposalsApi.listMentorProposals(statusFilter, page, 20);
-      return res.data ?? null;
+      const data = res.data ?? null;
+      for (const item of data?.items ?? []) {
+        queryClient.setQueryData(["internal-proposal-detail", item.id], item);
+      }
+      return data;
     },
     refetchInterval: 5_000,
     refetchIntervalInBackground: false,
@@ -136,6 +140,8 @@ export function MentorInternalProposalsPage() {
     queryKey: ["internal-proposal-detail", selectedProposalId],
     queryFn: async () => (await internalProposalsApi.getProposalDetail(selectedProposalId!)).data ?? null,
     enabled: Boolean(selectedProposalId),
+    staleTime: 0,
+    refetchOnMount: "always",
     refetchInterval: 2_500,
     refetchIntervalInBackground: false,
   });

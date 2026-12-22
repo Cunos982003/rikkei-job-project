@@ -176,7 +176,13 @@ export function HrInternalProposalsPage() {
 
   const { data: proposalPage, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["hr-internal-proposals", statusFilter, page],
-    queryFn: async () => (await internalProposalsApi.listHrProposals(statusFilter, page, 20)).data ?? null,
+    queryFn: async () => {
+      const data = (await internalProposalsApi.listHrProposals(statusFilter, page, 20)).data ?? null;
+      for (const item of data?.items ?? []) {
+        queryClient.setQueryData(["internal-proposal-detail", item.id], item);
+      }
+      return data;
+    },
     refetchInterval: 5_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
@@ -188,6 +194,8 @@ export function HrInternalProposalsPage() {
     queryKey: ["internal-proposal-detail", selectedProposalId],
     queryFn: async () => (await internalProposalsApi.getProposalDetail(selectedProposalId!)).data ?? null,
     enabled: Boolean(selectedProposalId),
+    staleTime: 0,
+    refetchOnMount: "always",
     refetchInterval: 2_500,
     refetchIntervalInBackground: false,
   });

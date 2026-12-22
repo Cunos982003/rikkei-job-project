@@ -155,7 +155,13 @@ export function StaffInternalProposalsPage() {
 
   const { data: proposals = [], isLoading, isFetching, refetch } = useQuery({
     queryKey: ["staff-internal-proposals", statusFilter, sourceFilter],
-    queryFn: async () => (await internalProposalsApi.listStaffProposals(statusFilter, sourceFilter)).data ?? [],
+    queryFn: async () => {
+      const list = (await internalProposalsApi.listStaffProposals(statusFilter, sourceFilter)).data ?? [];
+      for (const item of list) {
+        queryClient.setQueryData(["internal-proposal-detail", item.id], item);
+      }
+      return list;
+    },
     refetchInterval: 5_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
@@ -165,6 +171,8 @@ export function StaffInternalProposalsPage() {
     queryKey: ["internal-proposal-detail", selectedProposalId],
     queryFn: async () => (await internalProposalsApi.getProposalDetail(selectedProposalId!)).data ?? null,
     enabled: Boolean(selectedProposalId),
+    staleTime: 0,
+    refetchOnMount: "always",
     refetchInterval: 2_500,
     refetchIntervalInBackground: false,
   });

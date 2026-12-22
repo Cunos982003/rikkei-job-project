@@ -191,10 +191,12 @@ export function HrJobFormPage() {
   const watchedAllFormValues = useWatch({ control });
 
   // Tải thông tin đề xuất thực tập nội bộ (nếu đi từ /hr/internal-proposals)
-  const { data: proposalDetail } = useQuery({
-    queryKey: ["hr-proposal-prefill", proposalIdParam],
+  const { data: proposalDetail, dataUpdatedAt: proposalDataUpdatedAt } = useQuery({
+    queryKey: ["internal-proposal-detail", proposalIdParam],
     queryFn: async () => (await internalProposalsApi.getProposalDetail(proposalIdParam)).data ?? null,
     enabled: Boolean(proposalIdParam) && !isEditing,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   if (proposalDetail && !proposalHydrated && !isEditing) {
@@ -202,9 +204,19 @@ export function HrJobFormPage() {
     setVisibility("PRIVATE");
   }
 
+  const proposalRevisionKey = proposalDetail
+    ? `${proposalDetail.id}|${proposalDetail.revisionCount ?? 0}|${proposalDetail.updatedAt ?? ""}`
+    : "";
+
   useEffect(() => {
-    if (proposalDetail && !isEditing && proposalResetRef.current !== proposalDetail.id) {
-      proposalResetRef.current = proposalDetail.id;
+    if (
+      proposalDetail &&
+      !isEditing &&
+      proposalRevisionKey &&
+      proposalResetRef.current !== proposalRevisionKey &&
+      !isDirty
+    ) {
+      proposalResetRef.current = proposalRevisionKey;
       const draft = proposalDetail.jdDraft;
       const isBilateral = isBilateralProposal(proposalDetail);
       reset({
@@ -235,7 +247,7 @@ export function HrJobFormPage() {
         durationWeeks: proposalDetail.durationWeeks || 12,
       });
     }
-  }, [proposalDetail, isEditing, reset]);
+  }, [proposalDetail, proposalRevisionKey, isEditing, isDirty, reset]);
 
   const isBilateralProposalMode = Boolean(
     !isEditing && proposalDetail && isBilateralProposal(proposalDetail)
@@ -299,8 +311,10 @@ export function HrJobFormPage() {
     return [];
   }, [job, isEditing, proposalDetail]);
 
+  const activeSkillsVersion = isEditing ? jobDataUpdatedAt : proposalDataUpdatedAt;
+
   const selectedSkills =
-    skillsOverride && skillsOverride.version === jobDataUpdatedAt
+    skillsOverride && skillsOverride.version === activeSkillsVersion
       ? skillsOverride.items
       : defaultJobSkills;
 
@@ -308,14 +322,14 @@ export function HrJobFormPage() {
     (next: SetStateAction<SelectedSkillItem[]>) => {
       setSkillsOverride((prev) => {
         const current =
-          prev && prev.version === jobDataUpdatedAt ? prev.items : defaultJobSkills;
+          prev && prev.version === activeSkillsVersion ? prev.items : defaultJobSkills;
         return {
-          version: jobDataUpdatedAt,
+          version: activeSkillsVersion,
           items: typeof next === "function" ? next(current) : next,
         };
       });
     },
-    [jobDataUpdatedAt, defaultJobSkills]
+    [activeSkillsVersion, defaultJobSkills]
   );
 
   // Phát hiện chính xác HR có chỉnh sửa bất kỳ nội dung nào so với bản đề xuất gốc từ Staff hay không
@@ -644,7 +658,7 @@ export function HrJobFormPage() {
 
       // Luồng handshake 2 chiều HR <-> Staff (không tạo Job chính thức trước khi hai bên chốt xong)
       if (isBilateralProposalMode && proposalDetail) {
-        await internalProposalsApi.reviewProposalByHr(proposalDetail.id, {
+        const res = await internalProposalsApi.reviewProposalByHr(proposalDetail.id, {
           title: values.title.trim(),
           position: values.position.trim(),
           level: values.level,
@@ -667,9 +681,11 @@ export function HrJobFormPage() {
           skills: skillItems,
           comment: hrReviewComment.trim() || undefined,
         });
+        if (res.data) {
+          queryClient.setQueryData(["internal-proposal-detail", res.data.id], res.data);
+        }
         queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
         queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", proposalDetail.id] });
-        queryClient.invalidateQueries({ queryKey: ["hr-proposal-prefill", proposalIdParam] });
         toast.success("Đã gửi nội dung JD sang Cán bộ vận hành (Staff) kiểm tra và xác nhận!");
         navigate("/hr/internal-proposals");
         return;
@@ -678,7 +694,7 @@ export function HrJobFormPage() {
       const isNewPrivateProposal =
         !id && !createdJobId && visibility === "PRIVATE" && !proposalDetail;
       if (isNewPrivateProposal) {
-        await internalProposalsApi.createHrPrivateJdProposal({
+        const res = await internalProposalsApi.createHrPrivateJdProposal({
           title: values.title.trim(),
           position: values.position.trim(),
           level: values.level,
@@ -700,6 +716,9 @@ export function HrJobFormPage() {
           benefits: values.benefits?.trim() || undefined,
           skills: skillItems,
         });
+        if (res.data) {
+          queryClient.setQueryData(["internal-proposal-detail", res.data.id], res.data);
+        }
         queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
         toast.success(
           "Đã gửi đề xuất JD Nội bộ tới Cán bộ vận hành (Staff). Sau khi Staff chọn Đợt IOC, Giảng viên, Ứng viên và hai bên xác nhận, JD sẽ được tạo & kích hoạt!"
