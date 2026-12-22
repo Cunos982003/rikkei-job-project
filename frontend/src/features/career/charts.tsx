@@ -52,7 +52,7 @@ export function ScoreChart({ recommendations }: { recommendations: JobRecommenda
 }
 
 export function SkillComparisonChart({ data }: {
-  data: { skillName: string; chartLabel: string; verified: number; requiredIndex: number }[];
+  data: { skillName: string; chartLabel: string; verified: number; hasVerified?: boolean; requiredIndex: number }[];
 }) {
   return (
     <div className="space-y-4" aria-label="So sánh kỹ năng đã xác thực và mức yêu cầu">
@@ -60,18 +60,22 @@ export function SkillComparisonChart({ data }: {
       {data.map((skill) => (
         <div key={skill.skillName} className="text-xs">
           <p className="mb-1 font-medium" title={skill.skillName}>{skill.chartLabel}</p>
-          {([
-            ["Đã xác thực", skill.verified, "bg-primary"],
-            ["Mức yêu cầu", skill.requiredIndex, "bg-slate-400"],
-          ] as const).map(([label, value, color]) => (
-            <div key={label} className="mt-1 flex items-center gap-2">
-              <span className="sr-only">{label}</span>
-              <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
-                <div className={`h-full rounded-full ${color}`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
-              </div>
-              <span className="w-8 text-right text-muted">{value}</span>
+          <div className="mt-1 flex items-center gap-2">
+            <span className="sr-only">Đã xác thực</span>
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.max(0, skill.verified))}%` }} />
             </div>
-          ))}
+            <span className="w-8 text-right text-muted">{skill.verified}</span>
+          </div>
+          {skill.requiredIndex > 0 && (
+            <div className="mt-1 flex items-center gap-2">
+              <span className="sr-only">Mức yêu cầu</span>
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full bg-slate-400" style={{ width: `${Math.min(100, Math.max(0, skill.requiredIndex))}%` }} />
+              </div>
+              <span className="w-8 text-right text-muted">{skill.requiredIndex}</span>
+            </div>
+          )}
         </div>
       ))}
     </div>
