@@ -45,37 +45,27 @@ function parseOptionalNumber(value: unknown): number | undefined {
   return Number.isNaN(num) ? undefined : num;
 }
 
+// Zod validation cho các trường JD (bắt buộc chỉ kiểm tra khi bật tùy chọn pre-fill JD)
 const staffProposalSchema = z
   .object({
-    title: z
-      .string()
-      .trim()
-      .min(1, "Tiêu đề JD không được để trống")
-      .max(255, "Tiêu đề không được vượt quá 255 ký tự"),
-    position: z
-      .string()
-      .trim()
-      .min(1, "Vị trí tuyển dụng không được để trống")
-      .max(255, "Vị trí không được vượt quá 255 ký tự"),
-    level: z.enum(["INTERN", "FRESHER", "JUNIOR", "MIDDLE", "SENIOR"] as const, {
-      message: "Vui lòng chọn cấp bậc",
-    }),
+    title: z.string().trim().max(255, "Tiêu đề không được vượt quá 255 ký tự").optional(),
+    position: z.string().trim().max(255, "Vị trí không được vượt quá 255 ký tự").optional(),
+    level: z.enum(["INTERN", "FRESHER", "JUNIOR", "MIDDLE", "SENIOR"] as const).optional(),
     quantity: z
       .number({ message: "Số lượng tuyển phải là số" })
       .int("Số lượng phải là số nguyên")
-      .min(1, "Số lượng tuyển phải lớn hơn hoặc bằng 1"),
+      .min(1, "Số lượng tuyển phải lớn hơn hoặc bằng 1")
+      .optional(),
     city: z.string().optional(),
     address: z.string().optional(),
-    workMode: z.enum(["ONSITE", "REMOTE", "HYBRID"] as const, {
-      message: "Vui lòng chọn chế độ làm việc",
-    }),
+    workMode: z.enum(["ONSITE", "REMOTE", "HYBRID"] as const).optional(),
     salaryMin: z.number({ message: "Mức lương tối thiểu phải là số" }).min(0, "Mức lương tối thiểu không được âm").optional().nullable(),
     salaryMax: z.number({ message: "Mức lương tối đa phải là số" }).min(0, "Mức lương tối đa không được âm").optional().nullable(),
     deadline: z
       .string()
-      .min(1, "Hạn nộp hồ sơ không được để trống")
+      .optional()
       .refine((val) => {
-        if (!val) return false;
+        if (!val) return true;
         return val >= toLocalDateInput(new Date());
       }, "Hạn nộp hồ sơ phải từ hôm nay trở đi"),
     description: z.string().optional(),
@@ -126,6 +116,7 @@ export function StaffProposePrivateJdPage() {
   const [enrolledCandidates, setEnrolledCandidates] = useState<CandidateLookupDto[]>([]);
   const [selectedSkills, setSelectedSkills] = useState<SelectedSkillItem[]>([]);
   const [customErrors, setCustomErrors] = useState<CustomFieldErrors>({});
+  const [includeJdDraft, setIncludeJdDraft] = useState(false);
 
   const [activeStep, setActiveStep] = useState<1 | 2>(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -286,9 +277,22 @@ export function StaffProposePrivateJdPage() {
     }
     setCustomErrors(nextCustom);
 
+    const vals = getValues();
+    if (includeJdDraft) {
+      if (!vals.title?.trim()) {
+        orderedErrors.push({ elementId: "staff-jd-title", message: "Tiêu đề JD không được để trống" });
+      }
+      if (!vals.position?.trim()) {
+        orderedErrors.push({ elementId: "staff-jd-position", message: "Vị trí tuyển dụng không được để trống" });
+      }
+      if (!vals.deadline?.trim() || vals.deadline < toLocalDateInput(new Date())) {
+        orderedErrors.push({ elementId: "staff-jd-deadline", message: "Hạn nộp hồ sơ phải từ hôm nay trở đi" });
+      }
+    }
+
     const zodValid = await trigger();
     if (!zodValid) {
-      const parsed = staffProposalSchema.safeParse(getValues());
+      const parsed = staffProposalSchema.safeParse(vals);
       if (!parsed.success) {
         const fieldOrder: Array<keyof StaffProposalFormValues> = [
           "title",
@@ -332,6 +336,7 @@ export function StaffProposePrivateJdPage() {
     selectedBatchId,
     assignedMentorId,
     enrolledCandidates.length,
+    includeJdDraft,
     trigger,
     getValues,
     activeStep,
@@ -351,11 +356,13 @@ export function StaffProposePrivateJdPage() {
     const ok = await validateStep1AndFocusFirstError();
     if (!ok) return;
 
-    const hasRequiredSkill = selectedSkills.some((s) => s.required);
-    if (!hasRequiredSkill) {
-      setActiveStep(2);
-      toast.error("Cần chọn ít nhất 1 kỹ năng bắt buộc ở Bước 2 để gửi đề xuất JD Nội bộ");
-      return;
+    if (includeJdDraft) {
+      const hasRequiredSkill = selectedSkills.some((s) => s.required);
+      if (!hasRequiredSkill) {
+        setActiveStep(2);
+        toast.error("Cần chọn ít nhất 1 kỹ năng bắt buộc ở Bước 2 để gửi kèm bản nháp JD hoàn chỉnh");
+        return;
+      }
     }
 
     const values = getValues();
@@ -366,25 +373,36 @@ export function StaffProposePrivateJdPage() {
       await internalProposalsApi.createStaffPrivateJdProposal({
         companyId,
         targetHrId,
-        title: values.title.trim(),
-        position: values.position.trim(),
-        level: values.level,
-        quantity: Math.max(1, enrolledCandidates.length),
-        city: values.city?.trim() || undefined,
-        address: values.address?.trim() || undefined,
-        workMode: values.workMode,
-        salaryMin:
-          values.salaryMin != null && !Number.isNaN(values.salaryMin) && values.salaryMin >= 0
-            ? values.salaryMin
-            : undefined,
-        salaryMax:
-          values.salaryMax != null && !Number.isNaN(values.salaryMax) && values.salaryMax >= 0
-            ? values.salaryMax
-            : undefined,
-        description: values.description?.trim() || undefined,
-        requirements: values.requirements?.trim() || undefined,
-        benefits: values.benefits?.trim() || undefined,
-        deadline: values.deadline,
+        ...(includeJdDraft
+          ? {
+              title: values.title?.trim(),
+              position: values.position?.trim(),
+              level: values.level || "INTERN",
+              quantity: Math.max(1, enrolledCandidates.length),
+              city: values.city?.trim() || undefined,
+              address: values.address?.trim() || undefined,
+              workMode: values.workMode || "ONSITE",
+              salaryMin:
+                values.salaryMin != null && !Number.isNaN(values.salaryMin) && values.salaryMin >= 0
+                  ? values.salaryMin
+                  : undefined,
+              salaryMax:
+                values.salaryMax != null && !Number.isNaN(values.salaryMax) && values.salaryMax >= 0
+                  ? values.salaryMax
+                  : undefined,
+              description: values.description?.trim() || undefined,
+              requirements: values.requirements?.trim() || undefined,
+              benefits: values.benefits?.trim() || undefined,
+              deadline: values.deadline,
+              skills: selectedSkills.map((s) => ({
+                skillId: toCanonicalSkillCode(s.skillName, s.skillCode || s.skillId),
+                required: s.required,
+                minScore: s.minScore,
+              })),
+            }
+          : {
+              quantity: Math.max(1, enrolledCandidates.length),
+            }),
         iocBatchId: selectedBatchId.trim(),
         iocBatchName: iocBatchName.trim() || selectedBatchId.trim(),
         durationWeeks: resolvedDurationWeeks,
@@ -392,17 +410,14 @@ export function StaffProposePrivateJdPage() {
         evaluationTemplateId: selectedTemplateId || undefined,
         evaluationTemplateName: selectedTemplateId ? selectedTemplateName || undefined : undefined,
         enrolledCandidateIds: enrolledCandidates.map((c) => c.userId),
-        skills: selectedSkills.map((s) => ({
-          skillId: toCanonicalSkillCode(s.skillName, s.skillCode || s.skillId),
-          required: s.required,
-          minScore: s.minScore,
-        })),
         message: values.message?.trim() || undefined,
       });
 
       const chosenHr = companyHrs.find((h) => h.id === targetHrId);
       toast.success(
-        `Đã gửi đề xuất JD Nội bộ tới HR ${chosenHr?.fullName || chosenHr?.email || ""} thành công! Khi HR xác nhận, hệ thống sẽ tự động kích hoạt và ghi danh học viên vào đợt IOC.`
+        includeJdDraft
+          ? `Đã gửi đề xuất kèm nội dung JD tới HR ${chosenHr?.fullName || chosenHr?.email || ""}! Khi HR đồng ý xác nhận (hoặc chỉnh sửa và 2 bên chốt), JD Nội bộ sẽ được kích hoạt.`
+          : `Đã gửi Danh sách ứng viên, Mentor & Đợt IOC tới HR ${chosenHr?.fullName || chosenHr?.email || ""}! HR sẽ kiểm tra và soạn JD để gửi lại bạn xác nhận.`
       );
       queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
       navigate("/staff/internal-proposals");
@@ -458,25 +473,27 @@ export function StaffProposePrivateJdPage() {
           )}
         >
           <FileText className="h-4 w-4" />
-          <span>1. Công ty, HR &amp; Thông tin JD</span>
+          <span>1. Công ty, HR &amp; Thiết lập Thực tập</span>
         </button>
 
-        <button
-          type="button"
-          onClick={handleNextStep}
-          className={cn(
-            "flex items-center gap-2 px-6 py-3 border-b-2 font-semibold text-sm transition-all cursor-pointer",
-            activeStep === 2
-              ? "border-primary text-primary"
-              : "border-transparent text-muted hover:text-foreground"
-          )}
-        >
-          <Layers className="h-4 w-4" />
-          <span>2. Kỹ năng yêu cầu</span>
-          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold">
-            {selectedSkills.length}
-          </span>
-        </button>
+        {includeJdDraft && (
+          <button
+            type="button"
+            onClick={handleNextStep}
+            className={cn(
+              "flex items-center gap-2 px-6 py-3 border-b-2 font-semibold text-sm transition-all cursor-pointer",
+              activeStep === 2
+                ? "border-primary text-primary"
+                : "border-transparent text-muted hover:text-foreground"
+            )}
+          >
+            <Layers className="h-4 w-4" />
+            <span>2. Kỹ năng yêu cầu</span>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold">
+              {selectedSkills.length}
+            </span>
+          </button>
+        )}
       </div>
 
       <form onSubmit={(e) => e.preventDefault()}>
@@ -641,7 +658,44 @@ export function StaffProposePrivateJdPage() {
                 errors={customErrors}
               />
 
-              {/* Tiêu đề & Vị trí */}
+              {/* Lời nhắn gửi HR luôn hiển thị */}
+              <div className="space-y-1.5">
+                <label className="block text-sm font-medium text-foreground">
+                  Lời nhắn trao đổi gửi tới HR (hiển thị ngay trong khung chat Zalo)
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="VD: Gửi chị HR xem giúp danh sách thực tập sinh & đợt IOC này, chị bổ sung thông tin JD và gửi lại bên em xác nhận nhé..."
+                  className="w-full rounded-lg border border-sky-200 bg-sky-50/40 p-3 text-sm text-foreground outline-none focus:border-sky-500"
+                  {...register("message")}
+                />
+              </div>
+
+              {/* Tùy chọn mở rộng: Điền sẵn thông tin JD & Kỹ năng */}
+              <label className="flex items-start gap-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeJdDraft}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setIncludeJdDraft(checked);
+                    if (!checked) setActiveStep(1);
+                  }}
+                  className="mt-0.5 h-4 w-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <div className="text-xs">
+                  <span className="font-bold text-indigo-950">
+                    Điền sẵn nội dung JD &amp; kỹ năng yêu cầu (Tùy chọn mở rộng)
+                  </span>
+                  <p className="text-indigo-800/90 mt-0.5">
+                    Mặc định Staff chỉ cần gửi Đợt IOC, Giảng viên &amp; Danh sách ứng viên để HR kiểm tra và tự tạo JD. Bật tùy chọn này nếu bạn muốn điền sẵn cả JD &amp; kỹ năng (HR đồng ý không sửa gì có thể chốt kích hoạt ngay ở lượt 1).
+                  </p>
+                </div>
+              </label>
+
+              {includeJdDraft && (
+                <>
+                  {/* Tiêu đề & Vị trí */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
                   id="staff-jd-title"
@@ -803,30 +857,31 @@ export function StaffProposePrivateJdPage() {
                     {...register("benefits")}
                   />
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-foreground">
-                    Lời nhắn trao đổi gửi tới HR (hiển thị ngay trong khung chat Zalo)
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="VD: Gửi chị HR xem giúp nhóm 4 thực tập sinh Java đợt này, chị bổ sung mức trợ cấp và xác nhận giúp em nhé..."
-                    className="w-full rounded-lg border border-sky-200 bg-sky-50/40 p-3 text-sm text-foreground outline-none focus:border-sky-500"
-                    {...register("message")}
-                  />
-                </div>
               </div>
+                </>
+              )}
 
               <div className="flex justify-end pt-4">
-                <Button variant="primary" onClick={handleNextStep}>
-                  Tiếp tục: Kỹ năng yêu cầu
-                </Button>
+                {includeJdDraft ? (
+                  <Button variant="primary" onClick={handleNextStep}>
+                    Tiếp tục: Kỹ năng yêu cầu
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    onClick={handleSubmitProposal}
+                    isLoading={isSubmitting}
+                    leftIcon={<Send className="h-4 w-4" />}
+                  >
+                    Gửi cho HR kiểm tra &amp; tạo JD
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>
         </div>
 
-        {activeStep === 2 && (
+        {includeJdDraft && activeStep === 2 && (
           <div className="space-y-6">
             <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900 space-y-1">
               <p>

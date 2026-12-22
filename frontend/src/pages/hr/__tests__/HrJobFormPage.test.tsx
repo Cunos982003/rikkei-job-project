@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HrJobFormPage } from "@/pages/hr/HrJobFormPage";
 import { hrJobsApi } from "@/api/endpoints/hrJobs.api";
+import { internalProposalsApi } from "@/api/endpoints/internalProposals.api";
 import { skillsApi } from "@/api/endpoints/skills.api";
 
 function renderHrJobForm(initialPath = "/hr/jobs/new") {
@@ -22,6 +23,7 @@ function renderHrJobForm(initialPath = "/hr/jobs/new") {
           <Route path="/hr/jobs/new" element={<HrJobFormPage />} />
           <Route path="/hr/jobs/:id/edit" element={<HrJobFormPage />} />
           <Route path="/hr/jobs" element={<div>Danh sách JD HR</div>} />
+          <Route path="/hr/internal-proposals" element={<div>Đề xuất Thực tập Nội bộ HR</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -114,5 +116,60 @@ describe("HrJobFormPage", () => {
     expect(payload.iocBatchId).toBeUndefined();
     expect(payload.assignedMentorId).toBeUndefined();
     expect(payload.enrolledCandidateIds).toBeUndefined();
+  });
+
+  it("submits a new HR private JD as a bilateral proposal awaiting Staff without early Job creation", async () => {
+    const createJobSpy = vi.spyOn(hrJobsApi, "createJob");
+    const createProposalSpy = vi
+      .spyOn(internalProposalsApi, "createHrPrivateJdProposal")
+      .mockResolvedValue({
+        success: true,
+        statusCode: 201,
+        message: "Created",
+        data: {
+          id: "prop-hr-1",
+          companyId: "comp-1",
+          companyName: "Rikkei",
+          title: "Thực tập Java 2 chiều",
+          position: "Java Intern",
+          status: "PENDING",
+          createdByRole: "HR",
+          awaitingParty: "STAFF",
+          revisionCount: 0,
+          createdAt: "2026-12-22T00:00:00Z",
+          updatedAt: "2026-12-22T00:00:00Z",
+          candidates: [],
+          messages: [],
+        },
+        timestamp: new Date().toISOString(),
+      });
+
+    renderHrJobForm("/hr/jobs/new?visibility=PRIVATE&type=INTERNSHIP");
+
+    fireEvent.change(screen.getByLabelText(/Tiêu đề tin tuyển dụng/i), {
+      target: { value: "Thực tập Java 2 chiều" },
+    });
+    fireEvent.change(screen.getByLabelText(/Vị trí tuyển dụng/i), {
+      target: { value: "Java Intern" },
+    });
+
+    // Sang bước 2 và chọn kỹ năng Java (mặc định là Bắt buộc)
+    fireEvent.click(screen.getByRole("button", { name: /Tiếp tục: Kỹ năng yêu cầu/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Java")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText("Java"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Gửi đề xuất JD tới Staff/i }));
+
+    await waitFor(() => {
+      expect(createProposalSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(createJobSpy).not.toHaveBeenCalled();
+    expect(createProposalSpy.mock.calls[0][0].title).toBe("Thực tập Java 2 chiều");
+    expect(createProposalSpy.mock.calls[0][0].skills.some((s) => s.required)).toBe(true);
+    await waitFor(() => {
+      expect(screen.getByText("Đề xuất Thực tập Nội bộ HR")).toBeInTheDocument();
+    });
   });
 });

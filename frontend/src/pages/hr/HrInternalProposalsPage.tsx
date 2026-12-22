@@ -23,6 +23,9 @@ import { hrJobsApi } from "../../api/endpoints/hrJobs.api";
 import { formatSalaryVND } from "../../utils/jobLabels";
 import {
   internalProposalsApi,
+  isBilateralProposal,
+  isProposalJdComplete,
+  isProposalSetupComplete,
   type ProposalResponse,
   type ProposalStatus,
 } from "../../api/endpoints/internalProposals.api";
@@ -43,6 +46,41 @@ const STATUS_META: Record<ProposalStatus, { label: string; className: string }> 
 };
 
 function getLiveStatusMeta(p: ProposalResponse): { label: string; className: string } {
+  const isBilateral = isBilateralProposal(p);
+  if (isBilateral) {
+    if (p.status === "REJECTED") {
+      return {
+        label: "Đã từ chối đề xuất",
+        className: "bg-rose-50 text-rose-700 border-rose-200",
+      };
+    }
+    if (p.status === "CANCELLED") {
+      return STATUS_META.CANCELLED;
+    }
+    if (p.awaitingParty === "HR") {
+      if (!isProposalJdComplete(p.jdDraft)) {
+        return {
+          label: "Staff đã gửi thiết lập • Chờ HR tạo & gửi JD",
+          className: "bg-amber-50 text-amber-800 border-amber-200",
+        };
+      }
+      return {
+        label:
+          p.createdByRole === "STAFF" && (p.revisionCount ?? 0) === 0
+            ? "Staff gửi sẵn JD • Chờ HR xác nhận"
+            : "Staff đã cập nhật • Chờ HR xác nhận",
+        className: "bg-amber-50 text-amber-800 border-amber-200",
+      };
+    }
+    if (p.awaitingParty === "STAFF") {
+      return {
+        label: !isProposalSetupComplete(p)
+          ? "Chờ Staff chọn Đợt IOC, Mentor & Ứng viên"
+          : "Đã gửi JD • Chờ Staff xác nhận cuối",
+        className: "bg-blue-50 text-blue-700 border-blue-200",
+      };
+    }
+  }
   const isStaffProposal = p.createdByRole === "STAFF";
   if (isStaffProposal) {
     if (p.status === "ACCEPTED" || p.createdJobStatus === "APPROVED") {
@@ -131,6 +169,7 @@ export function HrInternalProposalsPage() {
   const [rejectingProposal, setRejectingProposal] = useState<ProposalResponse | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [acceptingProposalId, setAcceptingProposalId] = useState<string | null>(null);
+  const [confirmingProposalId, setConfirmingProposalId] = useState<string | null>(null);
   const [resubmittingJobId, setResubmittingJobId] = useState<string | null>(null);
   const lastSeenMsgCountRef = useRef<number>(0);
 
@@ -201,6 +240,31 @@ export function HrInternalProposalsPage() {
     },
     onSettled: () => {
       setAcceptingProposalId(null);
+    },
+  });
+
+  const confirmProposalMutation = useMutation({
+    mutationFn: (id: string) => internalProposalsApi.confirmProposal(id),
+    onMutate: (id) => {
+      setConfirmingProposalId(id);
+    },
+    onSuccess: (res) => {
+      toast.success(
+        "Hai bên đã thống nhất hoàn toàn! Hệ thống đã tạo & kích hoạt JD Nội bộ vào đợt thực tập IOC."
+      );
+      if (res.data) {
+        queryClient.setQueryData(["internal-proposal-detail", res.data.id], res.data);
+      }
+      queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+      queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
+    },
+    onError: (err: unknown) => {
+      if (shouldToastInCatch(err)) {
+        toast.error(extractJobErrorMessage(err, "Không thể xác nhận chốt đề xuất JD Nội bộ"));
+      }
+    },
+    onSettled: () => {
+      setConfirmingProposalId(null);
     },
   });
 
@@ -332,14 +396,28 @@ export function HrInternalProposalsPage() {
           {proposals.map((p) => {
             const liveMeta = getLiveStatusMeta(p);
             const isStaffProposal = p.createdByRole === "STAFF";
+            const isHrOrigin = p.createdByRole === "HR";
             const hasLinkedJob = Boolean(p.createdJobId);
-            const canActMentor = !isStaffProposal && (p.status === "PENDING" || p.status === "IN_DISCUSSION") && !hasLinkedJob;
+            const isBilateral = isBilateralProposal(p);
+            const isBilateralActive =
+              isBilateral && (p.status === "PENDING" || p.status === "IN_DISCUSSION");
+            const isHrTurn = isBilateralActive && p.awaitingParty === "HR";
+            const isStaffTurn = isBilateralActive && p.awaitingParty === "STAFF";
+            const jdComplete = isProposalJdComplete(p.jdDraft);
+            const setupComplete = isProposalSetupComplete(p);
+            const displaySalaryMin = p.jdDraft?.salaryMin ?? p.salaryMin;
+            const displaySalaryMax = p.jdDraft?.salaryMax ?? p.salaryMax;
+
+            // Nhánh tương thích ngược cho proposal legacy đã có createdJobId / Mentor
+            const canActMentor = !isBilateral && !isStaffProposal && (p.status === "PENDING" || p.status === "IN_DISCUSSION") && !hasLinkedJob;
             const canDirectAcceptStaff =
+              !isBilateral &&
               isStaffProposal &&
               (p.status === "PENDING" || p.status === "IN_DISCUSSION") &&
               p.createdJobStatus === "DRAFT" &&
               !p.hrModified;
             const canSubmitEditedStaffDraft =
+              !isBilateral &&
               isStaffProposal &&
               (p.status === "PENDING" || p.status === "IN_DISCUSSION") &&
               p.createdJobStatus === "DRAFT" &&
@@ -350,25 +428,42 @@ export function HrInternalProposalsPage() {
                 key={p.id}
                 className={cn(
                   "hover:border-primary/40 transition-colors",
-                  isStaffProposal && canActStaff && "border-sky-200/90 bg-sky-50/15"
+                  (isHrTurn || (isStaffProposal && canActStaff)) && "border-sky-200/90 bg-sky-50/15"
                 )}
               >
                 <CardContent className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="space-y-2 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-bold text-slate-900">{p.title}</h3>
+                      <h3 className="text-base font-bold text-slate-900">{p.jdDraft?.title || p.title}</h3>
                       {isStaffProposal && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-200">
                           <ShieldCheck className="h-3.5 w-3.5" />
                           Đề xuất từ Staff
                         </span>
                       )}
+                      {isHrOrigin && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          HR khởi tạo JD Nội bộ
+                        </span>
+                      )}
                       <span className={cn("px-2.5 py-0.5 rounded-full text-xs font-semibold border", liveMeta.className)}>
                         {liveMeta.label}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
-                        Đợt {p.iocBatchId}
-                      </span>
+                      {(p.revisionCount ?? 0) > 0 && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                          Vòng trao đổi #{p.revisionCount}
+                        </span>
+                      )}
+                      {p.iocBatchId ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          Đợt {p.iocBatchId}
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                          Chưa chọn Đợt IOC
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
@@ -387,16 +482,26 @@ export function HrInternalProposalsPage() {
                       )}
                       <span className="inline-flex items-center gap-1.5">
                         <UserCheck className="h-3.5 w-3.5 text-primary" />
-                        Mentor: <strong className="text-slate-900">{p.mentorName || p.mentorEmail}</strong> ({p.mentorEmail})
+                        Mentor:{" "}
+                        {p.mentorName || p.mentorEmail ? (
+                          <strong className="text-slate-900">
+                            {p.mentorName || p.mentorEmail}
+                            {p.mentorEmail ? ` (${p.mentorEmail})` : ""}
+                          </strong>
+                        ) : (
+                          <span className="italic text-slate-500">Chờ Staff chọn Mentor</span>
+                        )}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <Users className="h-3.5 w-3.5 text-slate-400" />
-                        {p.candidates.length} ứng viên đang tham gia
+                        {p.candidates.length > 0
+                          ? `${p.candidates.length} ứng viên tham gia`
+                          : "Chờ Staff chọn ứng viên"}
                       </span>
-                      {(isStaffProposal || p.salaryMin != null || p.salaryMax != null) && (
+                      {(isStaffProposal || isHrOrigin || displaySalaryMin != null || displaySalaryMax != null) && (
                         <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
                           <BadgeDollarSign className="h-3.5 w-3.5 text-emerald-600" />
-                          Mức lương: {formatSalaryVND(p.salaryMin, p.salaryMax)}
+                          Mức lương: {formatSalaryVND(displaySalaryMin, displaySalaryMax)}
                         </span>
                       )}
                       <span className="inline-flex items-center gap-1.5 text-slate-400">
@@ -456,6 +561,61 @@ export function HrInternalProposalsPage() {
                     >
                       Trao đổi ({p.messages.length})
                     </Button>
+                    {isHrTurn && (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="text-rose-600 border-rose-200 hover:bg-rose-50"
+                          leftIcon={<XCircle className="h-3.5 w-3.5" />}
+                          onClick={() => setRejectingProposal(p)}
+                        >
+                          Từ chối
+                        </Button>
+                        {!jdComplete ? (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                            onClick={() =>
+                              navigate(`/hr/jobs/new?proposalId=${p.id}&visibility=PRIVATE&type=INTERNSHIP`)
+                            }
+                          >
+                            Kiểm tra &amp; Tạo JD
+                          </Button>
+                        ) : (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                              onClick={() =>
+                                navigate(`/hr/jobs/new?proposalId=${p.id}&visibility=PRIVATE&type=INTERNSHIP`)
+                              }
+                            >
+                              Chỉnh sửa JD (gửi lại Staff)
+                            </Button>
+                            {setupComplete && (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                isLoading={confirmingProposalId === p.id}
+                                leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                                onClick={() => confirmProposalMutation.mutate(p.id)}
+                              >
+                                Xác nhận &amp; Tạo JD
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </>
+                    )}
+                    {isStaffTurn && (
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
+                        <Clock className="h-3.5 w-3.5" />
+                        Chờ Staff xác nhận
+                      </span>
+                    )}
                     {canActStaff && (
                       <>
                         {hasLinkedJob && (
@@ -652,7 +812,57 @@ export function HrInternalProposalsPage() {
               onSend={(content) => replyMutation.mutate({ id: selectedProposal.id, content })}
             />
 
-            {selectedProposal.createdByRole === "STAFF" &&
+            {isBilateralProposal(selectedProposal) &&
+              (selectedProposal.status === "PENDING" || selectedProposal.status === "IN_DISCUSSION") && (
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
+                {selectedProposal.awaitingParty === "HR" ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-rose-600 border-rose-200"
+                      onClick={() => setRejectingProposal(selectedProposal)}
+                    >
+                      Từ chối
+                    </Button>
+                    <Button
+                      variant={isProposalJdComplete(selectedProposal.jdDraft) ? "outline" : "primary"}
+                      size="sm"
+                      leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                      onClick={() =>
+                        navigate(
+                          `/hr/jobs/new?proposalId=${selectedProposal.id}&visibility=PRIVATE&type=INTERNSHIP`
+                        )
+                      }
+                    >
+                      {isProposalJdComplete(selectedProposal.jdDraft)
+                        ? "Chỉnh sửa JD (gửi lại Staff)"
+                        : "Kiểm tra & Tạo JD"}
+                    </Button>
+                    {isProposalJdComplete(selectedProposal.jdDraft) &&
+                      isProposalSetupComplete(selectedProposal) && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          isLoading={confirmingProposalId === selectedProposal.id}
+                          leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                          onClick={() => confirmProposalMutation.mutate(selectedProposal.id)}
+                        >
+                          Xác nhận &amp; Tạo JD
+                        </Button>
+                      )}
+                  </>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
+                    <Clock className="h-3.5 w-3.5" />
+                    Đã gửi sang Cán bộ vận hành (Staff) — Đang chờ Staff kiểm tra &amp; xác nhận
+                  </span>
+                )}
+              </div>
+            )}
+
+            {!isBilateralProposal(selectedProposal) &&
+              selectedProposal.createdByRole === "STAFF" &&
               (selectedProposal.status === "PENDING" || selectedProposal.status === "IN_DISCUSSION") &&
               selectedProposal.createdJobStatus === "DRAFT" && (
               <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-border">

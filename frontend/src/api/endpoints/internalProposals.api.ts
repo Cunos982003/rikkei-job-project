@@ -49,16 +49,41 @@ export interface ProposalParticipantDto {
   online: boolean;
 }
 
+export interface ProposalSkillDraftDto {
+  skillId: string;
+  skillCode?: string | null;
+  skillName?: string | null;
+  required: boolean;
+  minScore: number;
+}
+
+export interface ProposalJdDraftDto {
+  title?: string | null;
+  position?: string | null;
+  level?: "INTERN" | "FRESHER" | "JUNIOR" | "MIDDLE" | "SENIOR" | null;
+  quantity?: number | null;
+  city?: string | null;
+  address?: string | null;
+  workMode?: "ONSITE" | "REMOTE" | "HYBRID" | null;
+  salaryMin?: number | null;
+  salaryMax?: number | null;
+  description?: string | null;
+  requirements?: string | null;
+  benefits?: string | null;
+  deadline?: string | null;
+  skills?: ProposalSkillDraftDto[];
+}
+
 export interface ProposalResponse {
   id: string;
-  mentorId: string;
-  mentorEmail: string;
+  mentorId?: string | null;
+  mentorEmail?: string | null;
   mentorName?: string | null;
   companyId: string;
   companyName: string;
   title: string;
   position: string;
-  iocBatchId: string;
+  iocBatchId?: string | null;
   iocBatchName?: string | null;
   groupName?: string | null;
   topicName?: string | null;
@@ -73,13 +98,19 @@ export interface ProposalResponse {
   createdJobRejectedReason?: string | null;
   createdJobReviewedBy?: string | null;
   createdJobReviewedAt?: string | null;
-  createdByRole?: "MENTOR" | "STAFF" | string | null;
+  createdByRole?: "MENTOR" | "STAFF" | "HR" | string | null;
   createdByUserId?: string | null;
   createdByName?: string | null;
   targetHrId?: string | null;
   targetHrEmail?: string | null;
   targetHrName?: string | null;
   hrModified?: boolean;
+  awaitingParty?: "STAFF" | "HR" | string | null;
+  lastUpdatedByRole?: "HR" | "STAFF" | "MENTOR" | string | null;
+  revisionCount?: number | null;
+  evaluationTemplateId?: string | null;
+  evaluationTemplateName?: string | null;
+  jdDraft?: ProposalJdDraftDto | null;
   salaryMin?: number | null;
   salaryMax?: number | null;
   createdAt: string;
@@ -97,9 +128,7 @@ export interface CompanyHrOptionDto {
   locked: boolean;
 }
 
-export interface CreateStaffPrivateJdProposalRequest {
-  companyId: string;
-  targetHrId: string;
+export interface ProposalJdPayload {
   title: string;
   position: string;
   level: "INTERN" | "FRESHER" | "JUNIOR" | "MIDDLE" | "SENIOR";
@@ -113,6 +142,18 @@ export interface CreateStaffPrivateJdProposalRequest {
   requirements?: string;
   benefits?: string;
   deadline: string;
+  skills: Array<{ skillId: string; required: boolean; minScore: number }>;
+}
+
+export interface CreateHrPrivateJdProposalRequest extends ProposalJdPayload {
+  message?: string;
+}
+
+export interface HrProposalReviewRequest extends ProposalJdPayload {
+  comment?: string;
+}
+
+export interface StaffProposalReviewRequest {
   iocBatchId: string;
   iocBatchName?: string;
   durationWeeks?: number;
@@ -120,8 +161,55 @@ export interface CreateStaffPrivateJdProposalRequest {
   evaluationTemplateId?: string;
   evaluationTemplateName?: string;
   enrolledCandidateIds: string[];
-  skills: Array<{ skillId: string; required: boolean; minScore: number }>;
+  jdDraft?: ProposalJdPayload;
+  comment?: string;
+}
+
+export interface CreateStaffPrivateJdProposalRequest {
+  companyId: string;
+  targetHrId: string;
+  title?: string;
+  position?: string;
+  level?: "INTERN" | "FRESHER" | "JUNIOR" | "MIDDLE" | "SENIOR";
+  quantity?: number;
+  city?: string;
+  address?: string;
+  workMode?: "ONSITE" | "REMOTE" | "HYBRID";
+  salaryMin?: number;
+  salaryMax?: number;
+  description?: string;
+  requirements?: string;
+  benefits?: string;
+  deadline?: string;
+  iocBatchId: string;
+  iocBatchName?: string;
+  durationWeeks?: number;
+  assignedMentorId: string;
+  evaluationTemplateId?: string;
+  evaluationTemplateName?: string;
+  enrolledCandidateIds: string[];
+  skills?: Array<{ skillId: string; required: boolean; minScore: number }>;
   message?: string;
+}
+
+export function isBilateralProposal(p: ProposalResponse): boolean {
+  return (p.createdByRole === "HR" || p.createdByRole === "STAFF") && !p.createdJobId;
+}
+
+export function isProposalJdComplete(draft?: ProposalJdDraftDto | null): boolean {
+  if (!draft) return false;
+  return Boolean(
+    draft.title?.trim() &&
+      draft.position?.trim() &&
+      draft.level &&
+      draft.workMode &&
+      draft.deadline &&
+      (draft.skills ?? []).some((s) => s.required)
+  );
+}
+
+export function isProposalSetupComplete(p: ProposalResponse): boolean {
+  return Boolean(p.iocBatchId?.trim() && p.mentorId && (p.candidates?.length ?? 0) > 0);
 }
 
 export interface MentorLookupDto {
@@ -223,10 +311,38 @@ export const internalProposalsApi = {
     });
   },
 
+  createHrPrivateJdProposal(
+    body: CreateHrPrivateJdProposalRequest
+  ): Promise<ApiResponse<ProposalResponse>> {
+    return api.post<ProposalResponse>("/hr/internal-proposals/private-jd", body);
+  },
+
   createStaffPrivateJdProposal(
     body: CreateStaffPrivateJdProposalRequest
   ): Promise<ApiResponse<ProposalResponse>> {
     return api.post<ProposalResponse>("/staff/internal-proposals/private-jd", body);
+  },
+
+  reviewProposalByStaff(
+    id: string,
+    body: StaffProposalReviewRequest
+  ): Promise<ApiResponse<ProposalResponse>> {
+    return api.put<ProposalResponse>(`/internal-proposals/${id}/staff-review`, body);
+  },
+
+  reviewProposalByHr(
+    id: string,
+    body: HrProposalReviewRequest
+  ): Promise<ApiResponse<ProposalResponse>> {
+    return api.put<ProposalResponse>(`/internal-proposals/${id}/hr-review`, body);
+  },
+
+  confirmProposal(id: string): Promise<ApiResponse<ProposalResponse>> {
+    return api.post<ProposalResponse>(`/internal-proposals/${id}/confirm`);
+  },
+
+  rejectProposalByStaff(id: string, reason: string): Promise<ApiResponse<ProposalResponse>> {
+    return api.post<ProposalResponse>(`/staff/internal-proposals/${id}/reject`, { reason });
   },
 
   listCompanyHrAccounts(companyId: string): Promise<ApiResponse<CompanyHrOptionDto[]>> {

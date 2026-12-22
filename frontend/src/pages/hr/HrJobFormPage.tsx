@@ -24,7 +24,10 @@ import {
   type CreateJobDto,
   type JobVisibility,
 } from "../../api/endpoints/hrJobs.api";
-import { internalProposalsApi } from "../../api/endpoints/internalProposals.api";
+import {
+  internalProposalsApi,
+  isBilateralProposal,
+} from "../../api/endpoints/internalProposals.api";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Card, CardHeader, CardTitle, CardContent } from "../../components/common/Card";
@@ -198,27 +201,41 @@ export function HrJobFormPage() {
   useEffect(() => {
     if (proposalDetail && !isEditing && proposalResetRef.current !== proposalDetail.id) {
       proposalResetRef.current = proposalDetail.id;
+      const draft = proposalDetail.jdDraft;
+      const isBilateral = isBilateralProposal(proposalDetail);
       reset({
-        title: proposalDetail.title || "",
-        position: proposalDetail.position || "",
-        level: "INTERN",
+        title: draft?.title || (isBilateral && !draft ? "" : proposalDetail.title || ""),
+        position: draft?.position || (isBilateral && !draft ? "" : proposalDetail.position || ""),
+        level: draft?.level || "INTERN",
         type: "INTERNSHIP",
-        quantity: Math.max(1, proposalDetail.candidates?.length || 1),
-        city: "Hà Nội",
-        address: "",
-        workMode: "HYBRID",
-        salaryMin: undefined,
-        salaryMax: undefined,
-        deadline: getDefaultDeadline(),
-        description: proposalDetail.topicName
-          ? `Đề tài thực tập nội bộ IOC: ${proposalDetail.topicName}${proposalDetail.groupName ? ` (${proposalDetail.groupName})` : ""}.`
-          : "",
-        requirements: "• Thực hiện đầy đủ nhiệm vụ thực tập IOC theo phân công của Mentor phụ trách.",
-        benefits: "• Được Mentor hướng dẫn 1-1 và ghi nhận điểm đánh giá kỹ năng trực tiếp lên hồ sơ năng lực.",
+        quantity: draft?.quantity ?? Math.max(1, proposalDetail.candidates?.length || 1),
+        city: draft?.city ?? "Hà Nội",
+        address: draft?.address ?? "",
+        workMode: draft?.workMode || "HYBRID",
+        salaryMin: draft?.salaryMin ?? proposalDetail.salaryMin ?? undefined,
+        salaryMax: draft?.salaryMax ?? proposalDetail.salaryMax ?? undefined,
+        deadline: draft?.deadline || getDefaultDeadline(),
+        description:
+          draft?.description ??
+          (proposalDetail.topicName && !isBilateral
+            ? `Đề tài thực tập nội bộ IOC: ${proposalDetail.topicName}${proposalDetail.groupName ? ` (${proposalDetail.groupName})` : ""}.`
+            : ""),
+        requirements:
+          draft?.requirements ??
+          (isBilateral ? "" : "• Thực hiện đầy đủ nhiệm vụ thực tập IOC theo phân công của Mentor phụ trách."),
+        benefits:
+          draft?.benefits ??
+          (isBilateral
+            ? ""
+            : "• Được Mentor hướng dẫn 1-1 và ghi nhận điểm đánh giá kỹ năng trực tiếp lên hồ sơ năng lực."),
         durationWeeks: proposalDetail.durationWeeks || 12,
       });
     }
   }, [proposalDetail, isEditing, reset]);
+
+  const isBilateralProposalMode = Boolean(
+    !isEditing && proposalDetail && isBilateralProposal(proposalDetail)
+  );
 
   // Tải thông tin JD khi sửa
   const {
@@ -256,19 +273,27 @@ export function HrJobFormPage() {
       editingProposalDetail?.createdByRole === "STAFF"
   );
 
-  const defaultJobSkills = useMemo<SelectedSkillItem[]>(
-    () =>
-      job?.skills
-        ? job.skills.map((s) => ({
-            skillId: s.skillId,
-            skillCode: s.skillCode,
-            skillName: s.skillName,
-            required: s.required,
-            minScore: s.minScore,
-          }))
-        : [],
-    [job]
-  );
+  const defaultJobSkills = useMemo<SelectedSkillItem[]>(() => {
+    if (job?.skills) {
+      return job.skills.map((s) => ({
+        skillId: s.skillId,
+        skillCode: s.skillCode,
+        skillName: s.skillName,
+        required: s.required,
+        minScore: s.minScore,
+      }));
+    }
+    if (!isEditing && proposalDetail?.jdDraft?.skills?.length) {
+      return proposalDetail.jdDraft.skills.map((s) => ({
+        skillId: s.skillId,
+        skillCode: s.skillCode ?? s.skillId,
+        skillName: s.skillName ?? s.skillCode ?? s.skillId,
+        required: s.required,
+        minScore: s.minScore,
+      }));
+    }
+    return [];
+  }, [job, isEditing, proposalDetail]);
 
   const selectedSkills =
     skillsOverride && skillsOverride.version === jobDataUpdatedAt
@@ -607,6 +632,77 @@ export function HrJobFormPage() {
       }
 
       const values = getValues();
+      const skillItems = selectedSkills.map((s) => ({
+        skillId: toCanonicalSkillCode(s.skillName, s.skillCode || s.skillId),
+        required: s.required,
+        minScore: s.minScore,
+      }));
+
+      // Luồng handshake 2 chiều HR <-> Staff (không tạo Job chính thức trước khi hai bên chốt xong)
+      if (isBilateralProposalMode && proposalDetail) {
+        await internalProposalsApi.reviewProposalByHr(proposalDetail.id, {
+          title: values.title.trim(),
+          position: values.position.trim(),
+          level: values.level,
+          quantity: values.quantity,
+          city: values.city?.trim() || undefined,
+          address: values.address?.trim() || undefined,
+          workMode: values.workMode,
+          salaryMin:
+            values.salaryMin != null && !Number.isNaN(values.salaryMin) && values.salaryMin >= 0
+              ? values.salaryMin
+              : undefined,
+          salaryMax:
+            values.salaryMax != null && !Number.isNaN(values.salaryMax) && values.salaryMax >= 0
+              ? values.salaryMax
+              : undefined,
+          deadline: values.deadline,
+          description: values.description?.trim() || undefined,
+          requirements: values.requirements?.trim() || undefined,
+          benefits: values.benefits?.trim() || undefined,
+          skills: skillItems,
+        });
+        queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+        queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", proposalDetail.id] });
+        queryClient.invalidateQueries({ queryKey: ["hr-proposal-prefill", proposalIdParam] });
+        toast.success("Đã gửi nội dung JD sang Cán bộ vận hành (Staff) kiểm tra và xác nhận!");
+        navigate("/hr/internal-proposals");
+        return;
+      }
+
+      const isNewPrivateProposal =
+        !id && !createdJobId && visibility === "PRIVATE" && !proposalDetail;
+      if (isNewPrivateProposal) {
+        await internalProposalsApi.createHrPrivateJdProposal({
+          title: values.title.trim(),
+          position: values.position.trim(),
+          level: values.level,
+          quantity: values.quantity,
+          city: values.city?.trim() || undefined,
+          address: values.address?.trim() || undefined,
+          workMode: values.workMode,
+          salaryMin:
+            values.salaryMin != null && !Number.isNaN(values.salaryMin) && values.salaryMin >= 0
+              ? values.salaryMin
+              : undefined,
+          salaryMax:
+            values.salaryMax != null && !Number.isNaN(values.salaryMax) && values.salaryMax >= 0
+              ? values.salaryMax
+              : undefined,
+          deadline: values.deadline,
+          description: values.description?.trim() || undefined,
+          requirements: values.requirements?.trim() || undefined,
+          benefits: values.benefits?.trim() || undefined,
+          skills: skillItems,
+        });
+        queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+        toast.success(
+          "Đã gửi đề xuất JD Nội bộ tới Cán bộ vận hành (Staff). Sau khi Staff chọn Đợt IOC, Giảng viên, Ứng viên và hai bên xác nhận, JD sẽ được tạo & kích hoạt!"
+        );
+        navigate("/hr/internal-proposals");
+        return;
+      }
+
       const isNewPrivateSubmit = !id && !createdJobId && visibility === "PRIVATE";
       const saved = await saveJobData(values, { activateImmediately: isNewPrivateSubmit });
       if (!saved?.id) {
@@ -851,7 +947,7 @@ export function HrJobFormPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
-                    disabled={isReadOnly}
+                    disabled={isReadOnly || isBilateralProposalMode}
                     onClick={() => {
                       setVisibility("PUBLIC");
                     }}
@@ -900,9 +996,35 @@ export function HrJobFormPage() {
               {proposalDetail && (
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs text-indigo-900 flex items-center justify-between gap-2">
                   <span>
-                    Đang tạo JD nội bộ từ đề xuất của Mentor{" "}
-                    <strong>{proposalDetail.mentorName || proposalDetail.mentorEmail}</strong> • Đợt{" "}
-                    <strong>{proposalDetail.iocBatchId}</strong> ({proposalDetail.candidates.length} ứng viên).
+                    {isBilateralProposalMode ? (
+                      <>
+                        Đang soạn / cập nhật nội dung JD cho đề xuất 2 chiều{" "}
+                        {proposalDetail.iocBatchId ? (
+                          <>
+                            • Đợt <strong>{proposalDetail.iocBatchId}</strong>
+                          </>
+                        ) : (
+                          "(Chờ Staff chọn Đợt IOC)"
+                        )}
+                        {proposalDetail.mentorName || proposalDetail.mentorEmail ? (
+                          <>
+                            {" "}
+                            • Mentor{" "}
+                            <strong>{proposalDetail.mentorName || proposalDetail.mentorEmail}</strong>
+                          </>
+                        ) : null}
+                        {proposalDetail.candidates?.length
+                          ? ` (${proposalDetail.candidates.length} ứng viên)`
+                          : ""}
+                        .
+                      </>
+                    ) : (
+                      <>
+                        Đang tạo JD nội bộ từ đề xuất của Mentor{" "}
+                        <strong>{proposalDetail.mentorName || proposalDetail.mentorEmail}</strong> • Đợt{" "}
+                        <strong>{proposalDetail.iocBatchId}</strong> ({proposalDetail.candidates.length} ứng viên).
+                      </>
+                    )}
                   </span>
                 </div>
               )}
@@ -1201,7 +1323,7 @@ export function HrJobFormPage() {
               </Button>
 
               <div className="flex items-center gap-2">
-                {!isReadOnly && (
+                {!isReadOnly && !isBilateralProposalMode && (
                   <Button
                     variant="outline"
                     onClick={handleSaveDraft}
@@ -1221,11 +1343,13 @@ export function HrJobFormPage() {
                   >
                     {canDirectActivateStaffDraft
                       ? "Chấp nhận & Kích hoạt JD Nội bộ"
-                      : requiresStaffReapproval
-                        ? "Gửi lại Staff phê duyệt JD"
-                        : visibility === "PRIVATE"
-                          ? "Gửi Staff phê duyệt JD Nội bộ"
-                          : "Gửi duyệt"}
+                      : isBilateralProposalMode
+                        ? "Gửi JD tới Staff xác nhận"
+                        : requiresStaffReapproval
+                          ? "Gửi lại Staff phê duyệt JD"
+                          : visibility === "PRIVATE"
+                            ? "Gửi đề xuất JD tới Staff"
+                            : "Gửi duyệt"}
                   </Button>
                 )}
               </div>
@@ -1237,14 +1361,16 @@ export function HrJobFormPage() {
       {/* Thanh cố định bên dưới để lưu/gửi nhanh ở bất kỳ bước nào */}
       {!isReadOnly && activeStep === 1 && (
         <div className="flex items-center justify-end gap-3 pt-2">
-          <Button
-            variant="outline"
-            onClick={handleSaveDraft}
-            isLoading={isSaving}
-            leftIcon={<Save className="h-4 w-4" />}
-          >
-            Lưu nháp
-          </Button>
+          {!isBilateralProposalMode && (
+            <Button
+              variant="outline"
+              onClick={handleSaveDraft}
+              isLoading={isSaving}
+              leftIcon={<Save className="h-4 w-4" />}
+            >
+              Lưu nháp
+            </Button>
+          )}
 
           {(!job || job.status === "DRAFT" || job.status === "REJECTED") && (
             <Button
@@ -1255,11 +1381,13 @@ export function HrJobFormPage() {
             >
               {canDirectActivateStaffDraft
                 ? "Chấp nhận & Kích hoạt JD Nội bộ"
-                : requiresStaffReapproval
-                  ? "Gửi lại Staff phê duyệt JD"
-                  : visibility === "PRIVATE"
-                    ? "Gửi Staff phê duyệt JD Nội bộ"
-                    : "Gửi duyệt"}
+                : isBilateralProposalMode
+                  ? "Gửi JD tới Staff xác nhận"
+                  : requiresStaffReapproval
+                    ? "Gửi lại Staff phê duyệt JD"
+                    : visibility === "PRIVATE"
+                      ? "Gửi đề xuất JD tới Staff"
+                      : "Gửi duyệt"}
             </Button>
           )}
         </div>
