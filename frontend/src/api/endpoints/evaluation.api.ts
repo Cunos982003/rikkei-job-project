@@ -268,6 +268,7 @@ export interface MentorEvaluationTaskItem {
     periodLabel?: string | null;
     averageScore?: number | null;
     overdue?: boolean;
+    internshipStatus?: 'ACTIVE' | 'COMPLETED' | 'CLOSED' | string | null;
 }
 
 export interface MentorEvaluationTasksResponse {
