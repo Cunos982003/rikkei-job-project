@@ -1,10 +1,11 @@
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArrowLeft, CheckCircle2, MessageSquare, BarChart3, Award, RefreshCw, AlertCircle } from "lucide-react";
 import { InternHeaderBanner } from "@/components/hr/InternHeaderBanner";
 import { internshipsApi } from "@/api/endpoints/internships.api";
+import { useSmartBack } from "@/hooks/useSmartBack";
 import {
     ResponsiveContainer,
     BarChart,
@@ -24,7 +25,7 @@ function formatDate(value?: string | null): string {
 
 export default function HrInternDetailPage() {
     const { userId } = useParams<{ userId: string }>();
-    const navigate = useNavigate();
+    const handleBack = useSmartBack("/hr/interns");
 
     const { data, isLoading, isError, error, refetch } = useQuery({
         queryKey: ["company", "intern", userId],
@@ -57,7 +58,7 @@ export default function HrInternDetailPage() {
                 </p>
                 <button
                     type="button"
-                    onClick={() => navigate("/hr/interns")}
+                    onClick={handleBack}
                     className="bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition"
                 >
                     Quay lại danh sách
@@ -76,7 +77,7 @@ export default function HrInternDetailPage() {
                 <div className="flex items-center justify-center gap-2">
                     <button
                         type="button"
-                        onClick={() => navigate("/hr/interns")}
+                        onClick={handleBack}
                         className="border border-border px-4 py-2 rounded-lg text-sm hover:bg-slate-50"
                     >
                         Quay lại
@@ -101,7 +102,7 @@ export default function HrInternDetailPage() {
         <div className="container mx-auto py-8 px-4 max-w-5xl space-y-6">
             <button
                 type="button"
-                onClick={() => navigate("/hr/interns")}
+                onClick={handleBack}
                 className="flex items-center gap-2 text-muted hover:text-red-600 transition-colors"
             >
                 <ArrowLeft className="w-4 h-4" /> Quay lại danh sách

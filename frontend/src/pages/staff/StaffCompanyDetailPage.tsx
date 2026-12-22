@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
@@ -33,13 +33,14 @@ import {
   type StaffHrAccount,
   type CompanyActionItem,
 } from "../../api/endpoints/staffCompanies.api";
+import { useSmartBack } from "../../hooks/useSmartBack";
 import { resolveAssetUrl } from "../../api/client";
 import { extractJobErrorMessage, shouldToastInCatch, toSafeExternalUrl } from "../../utils/jobSafety";
 
 export function StaffCompanyDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const handleBack = useSmartBack("/staff/companies");
 
   // Active tab: HR Accounts or Action History
   const [activeTab, setActiveTab] = useState<"HR" | "HISTORY">("HR");
@@ -348,7 +349,7 @@ export function StaffCompanyDetailPage() {
           variant="outline"
           size="sm"
           leftIcon={<ChevronLeft className="h-4 w-4" />}
-          onClick={() => navigate("/staff/companies")}
+          onClick={handleBack}
         >
           Quay lại danh sách
         </Button>
@@ -385,7 +386,7 @@ export function StaffCompanyDetailPage() {
             variant="outline"
             size="sm"
             leftIcon={<ChevronLeft className="h-4 w-4" />}
-            onClick={() => navigate("/staff/companies")}
+            onClick={handleBack}
           >
             Quay lại
           </Button>

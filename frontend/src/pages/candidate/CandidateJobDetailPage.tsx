@@ -31,6 +31,7 @@ import { cn } from "../../utils/cn";
 import { useAuthStore } from "../../store/useAuthStore";
 import { MatchScorePanel } from "../../components/match/MatchScorePanel";
 import { extractJobErrorMessage, shouldToastInCatch, toSafeExternalUrl } from "../../utils/jobSafety";
+import { useSmartBack } from "../../hooks/useSmartBack";
 
 function getCompanyInitials(name?: string): string {
   if (!name) return "RJ";
@@ -43,6 +44,7 @@ export function CandidateJobDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const handleBack = useSmartBack("/candidate/jobs");
   const queryClient = useQueryClient();
 
   const { user } = useAuthStore();
@@ -208,7 +210,7 @@ export function CandidateJobDetailPage() {
             : "Đã xảy ra sự cố khi kết nối máy chủ. Vui lòng thử lại sau."}
         </p>
         <div className="flex items-center justify-center gap-2">
-          <Button variant="primary" onClick={() => navigate("/candidate/jobs")}>
+          <Button variant="primary" onClick={handleBack}>
             Quay lại danh sách việc làm
           </Button>
           {!isNotFound && (
@@ -230,11 +232,11 @@ export function CandidateJobDetailPage() {
       <div className="flex items-center justify-between text-xs text-muted">
         <button
           type="button"
-          onClick={() => navigate("/candidate/jobs")}
+          onClick={handleBack}
           className="inline-flex items-center gap-1.5 font-medium hover:text-primary transition-colors cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span>Quay lại tìm việc làm</span>
+          <span>Quay lại</span>
         </button>
 
         <div className="flex items-center gap-2 hidden sm:flex">

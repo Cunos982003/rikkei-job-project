@@ -11,6 +11,7 @@ import { syncMonitoringUserContext } from "../lib/monitoring";
 import { authApi, type Role, type UserProfile, type AuthResponseData } from "../api/endpoints/auth.api";
 import { notificationApi } from "../api/endpoints/notification.api";
 import { queryClient } from "../lib/queryClient";
+import { markSessionHistoryBaseline } from "../hooks/useSmartBack";
 
 export const normalizeRole = (role?: string): Role => {
   if (!role) return "CANDIDATE";
@@ -155,6 +156,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   setSession: (token, rawUser) => {
     clearAuthSession();
     queryClient.clear();
+    markSessionHistoryBaseline();
     const user = normalizeUser(rawUser);
     setAccessToken(token);
     setCurrentUserId(user.id);
@@ -209,6 +211,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     void apiClient.delete("/monitoring/session").catch(() => {});
     clearAuthSession();
     syncMonitoringUserContext(null);
+    markSessionHistoryBaseline();
     queryClient.clear();
     set({
       user: null,
