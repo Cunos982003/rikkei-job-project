@@ -98,6 +98,18 @@ public class InternalIocEnrollmentController {
         return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCandidateActivePlacements(userId)));
     }
 
+    @Operation(summary = "Lấy toàn bộ trạng thái phân công thực tập IOC của ứng viên (nội bộ)")
+    @GetMapping("/candidates/{userId}/placement-statuses")
+    public ResponseEntity<ApiResponse<?>> getCandidatePlacementStatuses(
+            @PathVariable UUID userId,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isAuthorized(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực nội bộ"));
+        }
+        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCandidatePlacementStatuses(userId)));
+    }
+
     @Operation(summary = "Lấy IOC đợt thực tập IOC (nội bộ)")
     @GetMapping("/ioc-batches")
     public ResponseEntity<ApiResponse<?>> getIocBatches(

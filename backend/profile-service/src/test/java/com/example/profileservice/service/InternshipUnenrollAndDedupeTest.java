@@ -2,6 +2,7 @@ package com.example.profileservice.service;
 
 import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.client.ExternalMockClient;
+import com.example.profileservice.client.RecruitmentPlacementClient;
 import com.example.profileservice.repository.CandidateProfileRepository;
 import com.example.profileservice.repository.ExternalRecordRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -17,6 +19,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class InternshipUnenrollAndDedupeTest {
 
@@ -175,6 +178,29 @@ class InternshipUnenrollAndDedupeTest {
                 )
         );
         assertEquals(1, updated);
+
+        String status = jdbc.queryForObject("SELECT status FROM internships WHERE id = ?", String.class, internshipId);
+        assertEquals("COMPLETED", status);
+    }
+
+    @Test
+    void syncUserInternshipsReconcilesStaleActiveStatusFromCompletedPlacement() {
+        UUID userId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        UUID internshipId = UUID.randomUUID();
+
+        jdbc.update(
+                "INSERT INTO internships(id, user_id, job_id, batch_id, batch_name, source, status) VALUES (?, ?, ?, ?, ?, 'PRIVATE_JD', 'ACTIVE')",
+                internshipId, userId, jobId, "1212", "1212"
+        );
+
+        RecruitmentPlacementClient placementClient = mock(RecruitmentPlacementClient.class);
+        when(placementClient.getCandidatePlacementStatuses(userId)).thenReturn(List.of(
+                new RecruitmentPlacementClient.PlacementStatusItem(UUID.randomUUID(), jobId, "1212", "COMPLETED")
+        ));
+        ReflectionTestUtils.setField(syncService, "recruitmentPlacementClient", placementClient);
+
+        syncService.syncUserInternships(userId);
 
         String status = jdbc.queryForObject("SELECT status FROM internships WHERE id = ?", String.class, internshipId);
         assertEquals("COMPLETED", status);
