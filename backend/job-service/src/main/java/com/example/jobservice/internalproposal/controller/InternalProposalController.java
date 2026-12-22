@@ -133,15 +133,73 @@ public class InternalProposalController {
                 proposalService.rejectProposal(id, principal, request)));
     }
 
+    @PostMapping("/api/v1/hr/internal-proposals/private-jd")
+    @PreAuthorize("hasRole('HR')")
+    @Operation(summary = "HR khởi tạo đề xuất JD Nội bộ gửi Staff chọn Đợt IOC, Giảng viên và Danh sách ứng viên")
+    public ResponseEntity<ApiResponse<ProposalResponse>> createHrPrivateJdProposal(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody CreateHrPrivateJdProposalRequest request) {
+        ProposalResponse response = proposalService.createHrPrivateJdProposal(principal, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.created("Đã gửi đề xuất JD Nội bộ tới Staff thành công", response));
+    }
+
     @PostMapping("/api/v1/staff/internal-proposals/private-jd")
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
-    @Operation(summary = "Staff tạo & gửi đề xuất JD Nội bộ tới Công ty và tài khoản HR chỉ định")
+    @Operation(summary = "Staff tạo & gửi đề xuất Đợt IOC, Giảng viên, Ứng viên (tùy chọn kèm JD) tới Công ty và tài khoản HR chỉ định")
     public ResponseEntity<ApiResponse<ProposalResponse>> createStaffPrivateJdProposal(
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody CreateStaffPrivateJdProposalRequest request) {
         ProposalResponse response = proposalService.createStaffPrivateJdProposal(principal, request);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.created("Đã gửi đề xuất JD Nội bộ tới HR thành công", response));
+                .body(ApiResponse.created("Đã gửi đề xuất thực tập nội bộ tới HR thành công", response));
+    }
+
+    @PutMapping("/api/v1/internal-proposals/{id}/staff-review")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    @Operation(summary = "Staff cập nhật Đợt IOC, Giảng viên, Ứng viên (hoặc JD) và gửi lại HR xác nhận")
+    public ResponseEntity<ApiResponse<ProposalResponse>> reviewProposalByStaff(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody StaffProposalReviewRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã cập nhật thông tin thực tập và gửi lại HR xác nhận",
+                proposalService.reviewProposalByStaff(id, principal, request)));
+    }
+
+    @PutMapping("/api/v1/internal-proposals/{id}/hr-review")
+    @PreAuthorize("hasRole('HR')")
+    @Operation(summary = "HR tạo hoặc chỉnh sửa thông tin JD trên đề xuất và gửi lại Staff xác nhận")
+    public ResponseEntity<ApiResponse<ProposalResponse>> reviewProposalByHr(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody HrProposalReviewRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã cập nhật nội dung JD và gửi lại Staff xác nhận",
+                proposalService.reviewProposalByHr(id, principal, request)));
+    }
+
+    @PostMapping("/api/v1/internal-proposals/{id}/confirm")
+    @PreAuthorize("hasAnyRole('HR', 'STAFF', 'ADMIN')")
+    @Operation(summary = "Bên đang giữ lượt xác nhận chốt cuối (không thay đổi thêm) để tạo và kích hoạt JD Nội bộ")
+    public ResponseEntity<ApiResponse<ProposalResponse>> confirmProposal(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã xác nhận chốt cuối và kích hoạt JD Nội bộ thành công",
+                proposalService.confirmProposal(id, principal)));
+    }
+
+    @PostMapping("/api/v1/staff/internal-proposals/{id}/reject")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    @Operation(summary = "Staff từ chối đề xuất JD Nội bộ kèm lý do")
+    public ResponseEntity<ApiResponse<ProposalResponse>> rejectProposalByStaff(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody RejectProposalRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã từ chối đề xuất thực tập nội bộ",
+                proposalService.rejectProposalByStaff(id, principal, request)));
     }
 
     @GetMapping("/api/v1/internal-proposals/discussions")

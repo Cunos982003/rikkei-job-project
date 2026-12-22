@@ -85,7 +85,6 @@ class StaffPrivateJdProposalTest {
         UUID mentorId = UUID.randomUUID();
         UUID candId = UUID.randomUUID();
         UUID staffId = UUID.randomUUID();
-        UUID jobId = UUID.randomUUID();
         UUID proposalId = UUID.randomUUID();
 
         Company company = new Company();
@@ -95,29 +94,6 @@ class StaffPrivateJdProposalTest {
 
         AuthHrAccount targetHr = new AuthHrAccount(targetHrId, "hr2@rikkei.test", "HR Hai", companyId, "ACTIVE", null, null, false, null, null, false);
         AuthHrAccount otherHr = new AuthHrAccount(otherHrId, "hr1@rikkei.test", "HR Mot", companyId, "ACTIVE", null, null, false, null, null, false);
-
-        Job draftJob = new Job();
-        draftJob.setId(jobId);
-        draftJob.setCompanyId(companyId);
-        draftJob.setTitle("Thực tập Java IOC đề xuất từ Staff");
-        draftJob.setPosition("Java Intern");
-        draftJob.setIocBatchId("IOC-2026-B2");
-        draftJob.setIocBatchName("Đợt B2");
-        draftJob.setDurationWeeks(12);
-        draftJob.setVisibility(JobVisibility.PRIVATE);
-        draftJob.setStatus(JobStatus.DRAFT);
-        draftJob.setAssignedMentorId(mentorId);
-        draftJob.setAssignedMentorEmail("mentor1@rikkei.test");
-        draftJob.setAssignedMentorName("Phạm Minh Đức");
-        draftJob.setSalaryMin(new BigDecimal("3000000"));
-        draftJob.setSalaryMax(new BigDecimal("6000000"));
-
-        JobEnrolledCandidate enrolled = new JobEnrolledCandidate();
-        enrolled.setJobId(jobId);
-        enrolled.setUserId(candId);
-        enrolled.setCandidateName("Nguyễn Văn A");
-        enrolled.setCandidateEmail("a@rikkei.test");
-        enrolled.setStatus(JobEnrolledCandidate.STATUS_ACTIVE);
 
         CreateStaffPrivateJdProposalRequest req = new CreateStaffPrivateJdProposalRequest(
                 companyId, targetHrId, "Thực tập Java IOC đề xuất từ Staff", "Java Intern",
@@ -130,36 +106,22 @@ class StaffPrivateJdProposalTest {
 
         when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
         when(authClient.listHrAccounts(companyId)).thenReturn(List.of(otherHr, targetHr));
-        when(jobService.createStaffProposedPrivateJob(any(), eq(req))).thenReturn(draftJob);
+        when(authClient.getUserById(mentorId)).thenReturn(
+                new AuthClient.AuthUserSummary(mentorId, "mentor1@rikkei.test", "Phạm Minh Đức", "MENTOR"));
+        when(iocSyncClient.getCandidatesBatch(any())).thenReturn(java.util.Map.of(
+                candId, new CandidateLookupDto(candId, "Nguyễn Văn A", "a@rikkei.test", "RA-JAVA")));
+        when(iocSyncClient.findActiveInternships(any())).thenReturn(java.util.Map.of());
+
+        java.util.concurrent.atomic.AtomicReference<InternalInternshipProposal> stored = new java.util.concurrent.atomic.AtomicReference<>();
         when(proposalRepository.save(any(InternalInternshipProposal.class))).thenAnswer(inv -> {
             InternalInternshipProposal p = inv.getArgument(0);
             if (p.getId() == null) p.setId(proposalId);
+            stored.set(p);
             return p;
         });
-        when(proposalRepository.findById(proposalId)).thenAnswer(inv -> {
-            InternalInternshipProposal p = new InternalInternshipProposal();
-            p.setId(proposalId);
-            p.setCreatedByRole("STAFF");
-            p.setCreatedByUserId(staffId);
-            p.setCreatedByName("Cán bộ Hà");
-            p.setCompanyId(companyId);
-            p.setTargetHrId(targetHrId);
-            p.setTargetHrEmail("hr2@rikkei.test");
-            p.setTargetHrName("HR Hai");
-            p.setMentorId(mentorId);
-            p.setMentorEmail("mentor1@rikkei.test");
-            p.setMentorName("Phạm Minh Đức");
-            p.setTitle(draftJob.getTitle());
-            p.setPosition(draftJob.getPosition());
-            p.setIocBatchId("IOC-2026-B2");
-            p.setCreatedJobId(jobId);
-            p.setStatus(ProposalStatus.PENDING);
-            return Optional.of(p);
-        });
-        when(jobRepository.findById(jobId)).thenReturn(Optional.of(draftJob));
-        when(enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(jobId)).thenReturn(List.of(enrolled));
-        when(candidateRepository.save(any(InternalInternshipProposalCandidate.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(proposalRepository.findById(proposalId)).thenAnswer(inv -> Optional.ofNullable(stored.get()));
         when(candidateRepository.findByProposalId(proposalId)).thenReturn(List.of());
+        when(candidateRepository.save(any(InternalInternshipProposalCandidate.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.save(any(InternalInternshipProposalMessage.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposalId)).thenReturn(List.of());
 
@@ -169,11 +131,14 @@ class StaffPrivateJdProposalTest {
         assertEquals("STAFF", created.createdByRole());
         assertEquals(targetHrId, created.targetHrId());
         assertEquals("HR Hai", created.targetHrName());
-        assertEquals("DRAFT", created.createdJobStatus());
+        assertNull(created.createdJobId(), "Job must not be created until final confirmation");
+        assertEquals("HR", created.awaitingParty());
+        assertEquals("STAFF", created.lastUpdatedByRole());
         assertEquals(new BigDecimal("3000000"), created.salaryMin());
         assertEquals(new BigDecimal("6000000"), created.salaryMax());
+        verify(jobService, never()).createStaffProposedPrivateJob(any(), any());
         verify(notificationClient).sendSystemNotification(
-                eq(targetHrId), contains("Staff đề xuất JD Nội bộ"), anyString(), eq("/hr/internal-proposals"), anyMap());
+                eq(targetHrId), contains("Staff đề xuất thực tập"), anyString(), eq("/hr/internal-proposals"), anyMap());
         verify(notificationClient, never()).sendSystemNotification(eq(otherHrId), any(), any(), any(), any());
     }
 
@@ -534,5 +499,212 @@ class StaffPrivateJdProposalTest {
         assertTrue(participants.stream().anyMatch(pt -> hrId.equals(pt.userId()) && pt.online()));
         assertTrue(participants.stream().anyMatch(pt -> adminId.equals(pt.userId()) && "ADMIN".equals(pt.role()) && pt.online()));
         assertTrue(participants.stream().anyMatch(pt -> mentorId.equals(pt.userId()) && !pt.online()));
+    }
+
+    @Test
+    void bilateralFlow_hrProposesJd_staffSelectsSetup_hrModifies_staffConfirmsAndCreatesJob() {
+        UUID companyId = UUID.randomUUID();
+        UUID hrId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        UUID mentorId = UUID.randomUUID();
+        UUID candId = UUID.randomUUID();
+        UUID proposalId = UUID.randomUUID();
+        UUID createdJobId = UUID.randomUUID();
+
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+        company.setStatus(CompanyStatus.ACTIVE);
+
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+        when(authClient.listReviewerUserIds()).thenReturn(List.of(staffId));
+        when(authClient.getUserById(mentorId)).thenReturn(
+                new AuthClient.AuthUserSummary(mentorId, "mentor1@rikkei.test", "Phạm Minh Đức", "MENTOR"));
+        when(iocSyncClient.getCandidatesBatch(any())).thenReturn(java.util.Map.of(
+                candId, new CandidateLookupDto(candId, "Nguyễn Văn A", "a@rikkei.test", "RA-FE")));
+        when(iocSyncClient.findActiveInternships(any())).thenReturn(java.util.Map.of());
+
+        java.util.concurrent.atomic.AtomicReference<InternalInternshipProposal> storedProposal = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.List<InternalInternshipProposalCandidate> storedCandidates = new java.util.ArrayList<>();
+        when(proposalRepository.save(any(InternalInternshipProposal.class))).thenAnswer(inv -> {
+            InternalInternshipProposal p = inv.getArgument(0);
+            if (p.getId() == null) p.setId(proposalId);
+            storedProposal.set(p);
+            return p;
+        });
+        when(proposalRepository.findById(proposalId)).thenAnswer(inv -> Optional.ofNullable(storedProposal.get()));
+        when(candidateRepository.findByProposalId(proposalId)).thenAnswer(inv -> new java.util.ArrayList<>(storedCandidates));
+        when(candidateRepository.save(any(InternalInternshipProposalCandidate.class))).thenAnswer(inv -> {
+            InternalInternshipProposalCandidate c = inv.getArgument(0);
+            if (!storedCandidates.contains(c)) storedCandidates.add(c);
+            return c;
+        });
+        when(messageRepository.save(any(InternalInternshipProposalMessage.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposalId)).thenReturn(List.of());
+
+        UserPrincipal hr = new UserPrincipal(hrId, "hr@rikkei.test", "HR One", "HR", companyId, false, null);
+        UserPrincipal staff = new UserPrincipal(staffId, "staff@rikkei.test", "Cán bộ Hà", "STAFF", null, false, null);
+
+        // Step 1: HR proposes JD without mentor/batch/candidates -> awaiting STAFF
+        ProposalResponse step1 = service.createHrPrivateJdProposal(hr, new CreateHrPrivateJdProposalRequest(
+                "Thực tập Frontend React", "Frontend Intern", JobLevel.INTERN, 2,
+                "Hà Nội", null, WorkMode.ONSITE, new BigDecimal("3000000"), new BigDecimal("5000000"),
+                "Mô tả", "Yêu cầu", "Phúc lợi", LocalDate.of(2027, 2, 1),
+                List.of(new JobSkillItem("REACT", true, 65)), null));
+        assertNull(step1.createdJobId());
+        assertEquals("STAFF", step1.awaitingParty());
+
+        // HR cannot confirm while it is STAFF's turn
+        assertThrows(ConflictException.class, () -> service.confirmProposal(proposalId, hr));
+
+        // Step 2: Staff selects batch, mentor, candidates -> pushes turn back to HR
+        ProposalResponse step2 = service.reviewProposalByStaff(proposalId, staff, new StaffProposalReviewRequest(
+                "IOC-2026-B1", "Đợt Mùa Thu", 12, mentorId, null, null, List.of(candId), null, "Đã gán đợt và mentor"));
+        assertEquals("HR", step2.awaitingParty());
+        assertEquals(1, step2.revisionCount());
+        assertNull(step2.createdJobId());
+
+        // Step 3: HR updates salary -> pushes turn back to STAFF
+        ProposalResponse step3 = service.reviewProposalByHr(proposalId, hr, new HrProposalReviewRequest(
+                "Thực tập Frontend React", "Frontend Intern", JobLevel.INTERN, 2,
+                "Hà Nội", null, WorkMode.ONSITE, new BigDecimal("4000000"), new BigDecimal("6000000"),
+                "Mô tả", "Yêu cầu", "Phúc lợi", LocalDate.of(2027, 2, 1),
+                List.of(new JobSkillItem("REACT", true, 65)), "Điều chỉnh tăng phụ cấp"));
+        assertEquals("STAFF", step3.awaitingParty());
+        assertEquals(2, step3.revisionCount());
+        assertNull(step3.createdJobId());
+
+        // No-op review when nothing changed is rejected so user must confirm instead
+        assertThrows(BadRequestException.class, () -> service.reviewProposalByStaff(proposalId, staff, new StaffProposalReviewRequest(
+                "IOC-2026-B1", "Đợt Mùa Thu", 12, mentorId, null, null, List.of(candId), null, null)));
+
+        // Step 4: Staff confirms without further changes -> Job is created and activated
+        Job activatedJob = new Job();
+        activatedJob.setId(createdJobId);
+        activatedJob.setCompanyId(companyId);
+        activatedJob.setTitle("Thực tập Frontend React");
+        activatedJob.setStatus(JobStatus.APPROVED);
+        activatedJob.setVisibility(JobVisibility.PRIVATE);
+        activatedJob.setIocBatchId("IOC-2026-B1");
+        activatedJob.setAssignedMentorId(mentorId);
+        when(jobService.createActivatedPrivateJobFromProposal(any(), any(), eq(List.of(candId)), eq(staff)))
+                .thenReturn(activatedJob);
+        when(jobRepository.findById(createdJobId)).thenReturn(Optional.of(activatedJob));
+        when(enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(createdJobId)).thenReturn(List.of());
+
+        ProposalResponse step4 = service.confirmProposal(proposalId, staff);
+        assertEquals(ProposalStatus.ACCEPTED, step4.status());
+        assertEquals(createdJobId, step4.createdJobId());
+        assertNull(step4.awaitingParty());
+    }
+
+    @Test
+    void bilateralFlow_staffSendsPersonnelWithoutJd_hrCreatesJd_staffConfirms_andDirectConfirmExtensionWorks() {
+        UUID companyId = UUID.randomUUID();
+        UUID targetHrId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        UUID mentorId = UUID.randomUUID();
+        UUID candId = UUID.randomUUID();
+        UUID proposalId = UUID.randomUUID();
+        UUID createdJobId = UUID.randomUUID();
+
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+        company.setStatus(CompanyStatus.ACTIVE);
+        AuthHrAccount targetHr = new AuthHrAccount(targetHrId, "hr@rikkei.test", "HR One", companyId, "ACTIVE", null, null, false, null, null, false);
+
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+        when(authClient.listHrAccounts(companyId)).thenReturn(List.of(targetHr));
+        when(authClient.listReviewerUserIds()).thenReturn(List.of(staffId));
+        when(authClient.getUserById(mentorId)).thenReturn(
+                new AuthClient.AuthUserSummary(mentorId, "mentor1@rikkei.test", "Phạm Minh Đức", "MENTOR"));
+        when(iocSyncClient.getCandidatesBatch(any())).thenReturn(java.util.Map.of(
+                candId, new CandidateLookupDto(candId, "Nguyễn Văn A", "a@rikkei.test", "RA-JAVA")));
+        when(iocSyncClient.findActiveInternships(any())).thenReturn(java.util.Map.of());
+
+        java.util.concurrent.atomic.AtomicReference<InternalInternshipProposal> storedProposal = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.List<InternalInternshipProposalCandidate> storedCandidates = new java.util.ArrayList<>();
+        when(proposalRepository.save(any(InternalInternshipProposal.class))).thenAnswer(inv -> {
+            InternalInternshipProposal p = inv.getArgument(0);
+            if (p.getId() == null) p.setId(proposalId);
+            storedProposal.set(p);
+            return p;
+        });
+        when(proposalRepository.findById(proposalId)).thenAnswer(inv -> Optional.ofNullable(storedProposal.get()));
+        when(candidateRepository.findByProposalId(proposalId)).thenAnswer(inv -> new java.util.ArrayList<>(storedCandidates));
+        when(candidateRepository.save(any(InternalInternshipProposalCandidate.class))).thenAnswer(inv -> {
+            InternalInternshipProposalCandidate c = inv.getArgument(0);
+            if (!storedCandidates.contains(c)) storedCandidates.add(c);
+            return c;
+        });
+        when(messageRepository.save(any(InternalInternshipProposalMessage.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposalId)).thenReturn(List.of());
+
+        UserPrincipal staff = new UserPrincipal(staffId, "staff@rikkei.test", "Cán bộ Hà", "STAFF", null, false, null);
+        UserPrincipal hr = new UserPrincipal(targetHrId, "hr@rikkei.test", "HR One", "HR", companyId, false, null);
+
+        // Staff sends ONLY batch, mentor, candidates (no JD details)
+        ProposalResponse s1 = service.createStaffPrivateJdProposal(staff, new CreateStaffPrivateJdProposalRequest(
+                companyId, targetHrId, null, null, null, null, null, null, null,
+                null, null, null, null, null, null,
+                "IOC-2026-B2", "Đợt Mùa Đông", 12, mentorId, null, null,
+                List.of(candId), null, "Nhờ HR kiểm tra danh sách và tạo JD"));
+        assertEquals("HR", s1.awaitingParty());
+        assertNull(s1.createdJobId());
+
+        // HR cannot confirm while JD details are still missing
+        assertThrows(BadRequestException.class, () -> service.confirmProposal(proposalId, hr));
+
+        // HR creates JD details -> pushes to STAFF for confirmation
+        ProposalResponse s2 = service.reviewProposalByHr(proposalId, hr, new HrProposalReviewRequest(
+                "Thực tập Java Backend IOC", "Java Intern", JobLevel.INTERN, 1,
+                "Hà Nội", null, WorkMode.HYBRID, null, null,
+                "Phát triển API Spring Boot", "Biết Java Core", "Trợ cấp", LocalDate.of(2027, 2, 15),
+                List.of(new JobSkillItem("JAVA", true, 70)), null));
+        assertEquals("STAFF", s2.awaitingParty());
+        assertNull(s2.createdJobId());
+
+        // Staff confirms without edits -> Job created & activated
+        Job activatedJob = new Job();
+        activatedJob.setId(createdJobId);
+        activatedJob.setCompanyId(companyId);
+        activatedJob.setTitle("Thực tập Java Backend IOC");
+        activatedJob.setStatus(JobStatus.APPROVED);
+        activatedJob.setVisibility(JobVisibility.PRIVATE);
+        when(jobService.createActivatedPrivateJobFromProposal(any(), any(), eq(List.of(candId)), eq(staff)))
+                .thenReturn(activatedJob);
+        when(jobRepository.findById(createdJobId)).thenReturn(Optional.of(activatedJob));
+        when(enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(createdJobId)).thenReturn(List.of());
+
+        ProposalResponse s3 = service.confirmProposal(proposalId, staff);
+        assertEquals(ProposalStatus.ACCEPTED, s3.status());
+        assertEquals(createdJobId, s3.createdJobId());
+
+        // Extension: Staff sends full suggested JD + personnel -> HR confirms directly on Turn 1
+        storedCandidates.clear();
+        UUID proposal2Id = UUID.randomUUID();
+        when(proposalRepository.save(any(InternalInternshipProposal.class))).thenAnswer(inv -> {
+            InternalInternshipProposal p = inv.getArgument(0);
+            if (p.getId() == null || proposalId.equals(p.getId())) p.setId(proposal2Id);
+            storedProposal.set(p);
+            return p;
+        });
+        when(proposalRepository.findById(proposal2Id)).thenAnswer(inv -> Optional.ofNullable(storedProposal.get()));
+        when(candidateRepository.findByProposalId(proposal2Id)).thenAnswer(inv -> new java.util.ArrayList<>(storedCandidates));
+        when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposal2Id)).thenReturn(List.of());
+        when(jobService.createActivatedPrivateJobFromProposal(any(), any(), eq(List.of(candId)), eq(hr)))
+                .thenReturn(activatedJob);
+
+        ProposalResponse ext1 = service.createStaffPrivateJdProposal(staff, new CreateStaffPrivateJdProposalRequest(
+                companyId, targetHrId, "JD Gợi ý Đầy đủ", "Intern", JobLevel.INTERN, 1,
+                "Hà Nội", null, WorkMode.ONSITE, null, null, "Mô tả", "Yêu cầu", "Quyền lợi",
+                LocalDate.of(2027, 2, 15), "IOC-2026-B2", "Đợt B2", 12, mentorId, null, null,
+                List.of(candId), List.of(new JobSkillItem("JAVA", true, 70)), null));
+        assertEquals("HR", ext1.awaitingParty());
+
+        ProposalResponse extConfirmed = service.confirmProposal(proposal2Id, hr);
+        assertEquals(ProposalStatus.ACCEPTED, extConfirmed.status());
+        assertEquals(createdJobId, extConfirmed.createdJobId());
     }
 }

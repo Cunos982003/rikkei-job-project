@@ -7,26 +7,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Building2,
-  ClipboardCheck,
   FileText,
   Layers,
   Loader2,
-  Search,
   Send,
   ShieldCheck,
-  Sparkles,
-  UserCheck,
-  Users,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   internalProposalsApi,
-  type CandidateEligibilityDto,
   type CandidateLookupDto,
 } from "../../api/endpoints/internalProposals.api";
-import { calcInclusiveWeeks } from "../../api/endpoints/internComplaints.api";
-import { evaluationApi, type EvaluationTemplateResponse } from "../../api/endpoints/evaluation.api";
+import { type EvaluationTemplateResponse } from "../../api/endpoints/evaluation.api";
+import { InternalInternshipSetupCard } from "../../components/ioc/InternalInternshipSetupCard";
 import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { Card, CardHeader, CardTitle, CardContent } from "../../components/common/Card";
@@ -126,11 +119,11 @@ export function StaffProposePrivateJdPage() {
   const [targetHrId, setTargetHrId] = useState("");
   const [selectedBatchId, setSelectedBatchId] = useState("");
   const [iocBatchName, setIocBatchName] = useState("");
+  const [iocBatchDurationWeeks, setIocBatchDurationWeeks] = useState<number | undefined>(undefined);
   const [assignedMentorId, setAssignedMentorId] = useState("");
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [selectedTemplateName, setSelectedTemplateName] = useState("");
   const [enrolledCandidates, setEnrolledCandidates] = useState<CandidateLookupDto[]>([]);
-  const [candidateSearch, setCandidateSearch] = useState("");
   const [selectedSkills, setSelectedSkills] = useState<SelectedSkillItem[]>([]);
   const [customErrors, setCustomErrors] = useState<CustomFieldErrors>({});
 
@@ -180,79 +173,6 @@ export function StaffProposePrivateJdPage() {
     () => companyHrs.filter((hr) => !hr.locked),
     [companyHrs]
   );
-
-  // 3. Danh sách đợt thực tập IOC & Mentor
-  const { data: iocBatchOptions = [] } = useQuery({
-    queryKey: ["staff-propose-ioc-batches"],
-    queryFn: async () => (await internalProposalsApi.listIocBatches()).data ?? [],
-  });
-
-  const { data: mentorOptions = [] } = useQuery({
-    queryKey: ["staff-propose-mentors"],
-    queryFn: async () => (await internalProposalsApi.listMentors()).data ?? [],
-  });
-
-  const selectedIocBatchObj = useMemo(
-    () => iocBatchOptions.find((b) => b.id === selectedBatchId) ?? null,
-    [iocBatchOptions, selectedBatchId]
-  );
-
-  // 4. Mẫu đánh giá năng lực theo đợt IOC
-  const { data: batchEvaluationTemplates = [], isLoading: loadingBatchTemplates } = useQuery({
-    queryKey: ["staff-propose-batch-templates", selectedBatchId],
-    queryFn: () => evaluationApi.getTemplates(undefined, "INTERNSHIP", selectedBatchId || undefined, true),
-    enabled: Boolean(selectedBatchId),
-  });
-
-  const { batchSpecificTemplates, globalFallbackTemplates } = useMemo(() => {
-    const batchKey = selectedBatchId.trim().toLowerCase();
-    const specific: EvaluationTemplateResponse[] = [];
-    const fallback: EvaluationTemplateResponse[] = [];
-    for (const tpl of batchEvaluationTemplates) {
-      if (tpl.batchId && tpl.batchId.trim().toLowerCase() === batchKey) {
-        specific.push(tpl);
-      } else {
-        fallback.push(tpl);
-      }
-    }
-    return { batchSpecificTemplates: specific, globalFallbackTemplates: fallback };
-  }, [batchEvaluationTemplates, selectedBatchId]);
-
-  const selectedTemplateObj = useMemo(
-    () => batchEvaluationTemplates.find((t) => t.id === selectedTemplateId) ?? null,
-    [batchEvaluationTemplates, selectedTemplateId]
-  );
-
-  // 5. Danh sách ứng viên đủ điều kiện (tự động lọc bỏ người đã tham gia thực tập)
-  const { data: rawCandidateEligibility = [], isFetching: loadingCandidates } = useQuery({
-    queryKey: ["staff-propose-candidate-eligibility", selectedBatchId, candidateSearch],
-    queryFn: async () =>
-      (
-        await internalProposalsApi.listCandidateEligibility({
-          batchId: selectedBatchId || undefined,
-          keyword: candidateSearch,
-        })
-      ).data ?? [],
-  });
-
-  const { availableCandidateList, hiddenIneligibleCount } = useMemo(() => {
-    const deduped = new Map<string, CandidateEligibilityDto>();
-    for (const c of rawCandidateEligibility) {
-      const key = c.email?.trim().toLowerCase() || c.userId;
-      if (!deduped.has(key)) deduped.set(key, c);
-    }
-    const selectedIds = new Set(enrolledCandidates.map((x) => x.userId));
-    const available: CandidateEligibilityDto[] = [];
-    let hidden = 0;
-    for (const cand of deduped.values()) {
-      if ((cand.eligible && !cand.hasActiveInternship) || selectedIds.has(cand.userId)) {
-        available.push(cand);
-      } else {
-        hidden += 1;
-      }
-    }
-    return { availableCandidateList: available, hiddenIneligibleCount: hidden };
-  }, [rawCandidateEligibility, enrolledCandidates]);
 
   const updateEnrolledCandidates = useCallback(
     (updater: (prev: CandidateLookupDto[]) => CandidateLookupDto[]) => {
@@ -439,10 +359,7 @@ export function StaffProposePrivateJdPage() {
     }
 
     const values = getValues();
-    const resolvedDurationWeeks =
-      selectedIocBatchObj?.durationWeeks ??
-      calcInclusiveWeeks(selectedIocBatchObj?.startDate, selectedIocBatchObj?.endDate) ??
-      12;
+    const resolvedDurationWeeks = iocBatchDurationWeeks ?? 12;
 
     try {
       setIsSubmitting(true);
@@ -469,7 +386,7 @@ export function StaffProposePrivateJdPage() {
         benefits: values.benefits?.trim() || undefined,
         deadline: values.deadline,
         iocBatchId: selectedBatchId.trim(),
-        iocBatchName: iocBatchName.trim() || selectedIocBatchObj?.name || selectedBatchId.trim(),
+        iocBatchName: iocBatchName.trim() || selectedBatchId.trim(),
         durationWeeks: resolvedDurationWeeks,
         assignedMentorId,
         evaluationTemplateId: selectedTemplateId || undefined,
@@ -678,326 +595,51 @@ export function StaffProposePrivateJdPage() {
                 </div>
               </div>
 
-              {/* KHỐI THIẾT LẬP THỰC TẬP NỘI BỘ (GIỐNG BÊN HR) */}
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-4">
-                <div className="flex items-center gap-2 text-indigo-950">
-                  <UserCheck className="h-4 w-4 text-indigo-600" />
-                  <h3 className="text-sm font-bold">Thiết lập Thực tập Nội bộ (Private JD &amp; IOC)</h3>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label htmlFor="staff-jd-batch" className="block text-sm font-medium text-foreground">
-                      1. Đợt thực tập IOC <span className="text-danger">*</span>
-                    </label>
-                    <select
-                      id="staff-jd-batch"
-                      value={selectedBatchId}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setSelectedBatchId(val);
-                        if (val.trim()) {
-                          setCustomErrors((curr) => ({ ...curr, batch: undefined }));
-                        }
-                        const found = iocBatchOptions.find((b) => b.id === val);
-                        setIocBatchName(found ? found.name : val);
-                        setSelectedTemplateId("");
-                        setSelectedTemplateName("");
-                        if (found?.endDate) {
-                          setValue("deadline", found.endDate.slice(0, 10), { shouldDirty: true });
-                        }
-                      }}
-                      className={cn(
-                        "w-full h-10 px-3 text-sm rounded-lg border bg-white text-foreground outline-none",
-                        customErrors.batch
-                          ? "border-danger ring-2 ring-danger/20"
-                          : "border-border focus:border-primary"
-                      )}
-                    >
-                      <option value="">-- Chọn đợt thực tập IOC trước --</option>
-                      {iocBatchOptions.map((b) => {
-                        const wks = b.durationWeeks ?? calcInclusiveWeeks(b.startDate, b.endDate);
-                        return (
-                          <option key={b.id} value={b.id}>
-                            {b.id} — {b.name}
-                            {wks ? ` (${wks} tuần)` : ""}
-                          </option>
-                        );
-                      })}
-                    </select>
-                    {customErrors.batch && (
-                      <p className="text-xs text-danger font-medium">{customErrors.batch}</p>
-                    )}
-                    {selectedIocBatchObj && (
-                      <p className="text-[11px] text-indigo-700 font-medium">
-                        Thời gian đợt:{" "}
-                        {selectedIocBatchObj.startDate && selectedIocBatchObj.endDate
-                          ? `${new Date(selectedIocBatchObj.startDate).toLocaleDateString("vi-VN")} → ${new Date(selectedIocBatchObj.endDate).toLocaleDateString("vi-VN")}`
-                          : "Đang cập nhật"}{" "}
-                        • Thời lượng:{" "}
-                        <strong>
-                          {selectedIocBatchObj.durationWeeks ??
-                            calcInclusiveWeeks(selectedIocBatchObj.startDate, selectedIocBatchObj.endDate) ??
-                            12}{" "}
-                          tuần
-                        </strong>
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label htmlFor="staff-jd-mentor" className="block text-sm font-medium text-foreground">
-                      2. Assign Mentor phụ trách <span className="text-danger">*</span>
-                    </label>
-                    <select
-                      id="staff-jd-mentor"
-                      value={assignedMentorId}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setAssignedMentorId(val);
-                        if (val) {
-                          setCustomErrors((curr) => ({ ...curr, mentor: undefined }));
-                        }
-                      }}
-                      className={cn(
-                        "w-full h-10 px-3 text-sm rounded-lg border bg-white text-foreground outline-none",
-                        customErrors.mentor
-                          ? "border-danger ring-2 ring-danger/20"
-                          : "border-border focus:border-primary"
-                      )}
-                    >
-                      <option value="">-- Chọn Mentor phụ trách --</option>
-                      {mentorOptions.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.fullName} ({m.email})
-                        </option>
-                      ))}
-                    </select>
-                    {customErrors.mentor && (
-                      <p className="text-xs text-danger font-medium">{customErrors.mentor}</p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Mẫu đánh giá năng lực theo Đợt thực tập */}
-                <div className="rounded-xl border border-indigo-200/80 bg-white p-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="flex items-center gap-1.5 text-sm font-semibold text-indigo-950">
-                      <ClipboardCheck className="h-4 w-4 text-indigo-600" />
-                      3. Mẫu đánh giá năng lực theo Đợt thực tập (tùy chọn nạp sẵn tiêu chí)
-                    </label>
-                    {selectedBatchId && (
-                      <span className="text-[11px] font-medium text-indigo-700">
-                        {loadingBatchTemplates
-                          ? "Đang tải mẫu của đợt..."
-                          : `${batchSpecificTemplates.length} mẫu riêng của đợt • ${globalFallbackTemplates.length} mẫu chuẩn chung`}
-                      </span>
-                    )}
-                  </div>
-
-                  {!selectedBatchId ? (
-                    <p className="text-xs text-slate-500">
-                      Vui lòng chọn <strong>Đợt thực tập IOC</strong> trước để hiển thị các mẫu khung đánh giá thuộc đợt đó.
-                    </p>
-                  ) : (
-                    <>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <select
-                          disabled={loadingBatchTemplates}
-                          value={selectedTemplateId}
-                          onChange={(e) => {
-                            const tplId = e.target.value;
-                            if (!tplId) {
-                              setSelectedTemplateId("");
-                              setSelectedTemplateName("");
-                              return;
-                            }
-                            const tpl = batchEvaluationTemplates.find((t) => t.id === tplId);
-                            if (!tpl) return;
-                            setSelectedTemplateId(tpl.id);
-                            setSelectedTemplateName(tpl.name);
-                            if (selectedSkills.length === 0) {
-                              applyEvaluationTemplate(tpl, "replace");
-                            }
-                          }}
-                          className="flex-1 h-10 px-3 text-sm rounded-lg border border-border bg-white text-foreground outline-none focus:border-primary"
-                        >
-                          <option value="">-- Không chọn mẫu (tự chọn kỹ năng ở Bước 2) --</option>
-                          {batchSpecificTemplates.length > 0 && (
-                            <optgroup label={`Mẫu riêng của đợt ${selectedBatchId}`}>
-                              {batchSpecificTemplates.map((tpl) => (
-                                <option key={tpl.id} value={tpl.id}>
-                                  [Đợt {selectedBatchId}] {tpl.name} ({tpl.criteria?.length ?? 0} tiêu chí)
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                          {globalFallbackTemplates.length > 0 && (
-                            <optgroup label="Mẫu chuẩn hệ thống dùng chung">
-                              {globalFallbackTemplates.map((tpl) => (
-                                <option key={tpl.id} value={tpl.id}>
-                                  [Chuẩn chung] {tpl.name} ({tpl.criteria?.length ?? 0} tiêu chí)
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                        </select>
-
-                        {selectedTemplateObj && (
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="primary"
-                              leftIcon={<Sparkles className="h-3.5 w-3.5" />}
-                              onClick={() => applyEvaluationTemplate(selectedTemplateObj, "replace")}
-                            >
-                              Nạp theo mẫu
-                            </Button>
-                            {selectedSkills.length > 0 && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => applyEvaluationTemplate(selectedTemplateObj, "merge")}
-                              >
-                                Gộp thêm
-                              </Button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {selectedTemplateObj && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {(selectedTemplateObj.criteria ?? []).map((c) => (
-                            <span
-                              key={c.id}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900 font-medium"
-                            >
-                              {c.skillName || c.skillCode}
-                              <span className="text-indigo-500">≥{c.minScore ?? 0}đ</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                {/* Multi-select Ứng viên (tự động lọc bỏ ứng viên đã tham gia thực tập) */}
-                <div
-                  id="staff-jd-candidates"
-                  className={cn(
-                    "space-y-2 rounded-xl transition-all",
-                    customErrors.candidates && "p-2.5 -m-2.5 border border-danger bg-rose-50/40 ring-2 ring-danger/15"
-                  )}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label
-                      htmlFor="staff-jd-candidates-search"
-                      className="flex items-center gap-1.5 text-sm font-medium text-foreground"
-                    >
-                      <Users className="h-4 w-4 text-indigo-600" />
-                      Ứng viên tham gia JD &amp; Đợt thực tập ({enrolledCandidates.length}){" "}
-                      <span className="text-danger">*</span>
-                    </label>
-                    <div className="flex items-center gap-2">
-                      {hiddenIneligibleCount > 0 && (
-                        <span className="text-[11px] font-medium text-indigo-700 bg-white border border-indigo-200 rounded-full px-2.5 py-0.5">
-                          Đã tự động lọc bỏ {hiddenIneligibleCount} ứng viên đã tham gia thực tập
-                        </span>
-                      )}
-                      {loadingCandidates && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
-                    </div>
-                  </div>
-
-                  {enrolledCandidates.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {enrolledCandidates.map((c) => (
-                        <span
-                          key={c.userId}
-                          className="inline-flex items-center gap-1 rounded-full bg-indigo-100 border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-900"
-                        >
-                          {c.fullName || c.email}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateEnrolledCandidates((prev) => prev.filter((x) => x.userId !== c.userId))
-                            }
-                            className="hover:text-rose-600 cursor-pointer"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="relative">
-                    <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      id="staff-jd-candidates-search"
-                      type="text"
-                      value={candidateSearch}
-                      onChange={(e) => setCandidateSearch(e.target.value)}
-                      placeholder="Tìm ứng viên chưa tham gia thực tập theo tên hoặc email..."
-                      className="w-full h-9 pl-9 pr-3 text-sm rounded-lg border border-slate-200 bg-white outline-none focus:border-primary"
-                    />
-                  </div>
-
-                  <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-                    {availableCandidateList.length === 0 ? (
-                      <p className="p-3 text-xs text-slate-500 text-center">
-                        {candidateSearch.trim()
-                          ? "Không tìm thấy ứng viên chưa tham gia thực tập phù hợp với từ khóa."
-                          : hiddenIneligibleCount > 0
-                            ? "Tất cả ứng viên hiện đã tham gia thực tập hoặc đang bị hạn chế."
-                            : "Chưa có ứng viên khả dụng."}
-                      </p>
-                    ) : (
-                      availableCandidateList.slice(0, 50).map((cand) => {
-                        const checked = enrolledCandidates.some((x) => x.userId === cand.userId);
-                        return (
-                          <label
-                            key={cand.userId}
-                            className="flex items-center justify-between px-3 py-2 text-xs gap-2 hover:bg-slate-50 cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() =>
-                                  updateEnrolledCandidates((prev) =>
-                                    checked
-                                      ? prev.filter((x) => x.userId !== cand.userId)
-                                      : [...prev, cand]
-                                  )
-                                }
-                                className="rounded border-slate-300 text-indigo-600"
-                              />
-                              <div className="flex items-center gap-2 truncate">
-                                <span className="font-semibold text-slate-800 truncate">
-                                  {cand.fullName || cand.email}
-                                </span>
-                                {cand.email && <span className="text-slate-500 truncate">{cand.email}</span>}
-                              </div>
-                            </div>
-                            {cand.classCode && (
-                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
-                                {cand.classCode}
-                              </span>
-                            )}
-                          </label>
-                        );
-                      })
-                    )}
-                  </div>
-                  {customErrors.candidates && (
-                    <p className="text-xs text-danger font-medium">{customErrors.candidates}</p>
-                  )}
-                </div>
-              </div>
+              <InternalInternshipSetupCard
+                queryPrefix="staff-propose"
+                idPrefix="staff-jd"
+                selectedBatchId={selectedBatchId}
+                onBatchChange={({ id: bId, name: bName, durationWeeks: wks, endDate }) => {
+                  setSelectedBatchId(bId);
+                  setIocBatchName(bName);
+                  setIocBatchDurationWeeks(wks);
+                  if (bId.trim()) {
+                    setCustomErrors((curr) => ({ ...curr, batch: undefined }));
+                  }
+                  setSelectedTemplateId("");
+                  setSelectedTemplateName("");
+                  if (endDate) {
+                    setValue("deadline", endDate.slice(0, 10), { shouldDirty: true });
+                  }
+                }}
+                assignedMentorId={assignedMentorId}
+                onMentorChange={(val) => {
+                  setAssignedMentorId(val);
+                  if (val) {
+                    setCustomErrors((curr) => ({ ...curr, mentor: undefined }));
+                  }
+                }}
+                selectedTemplateId={selectedTemplateId}
+                onTemplateSelect={(tpl) => {
+                  if (!tpl) {
+                    setSelectedTemplateId("");
+                    setSelectedTemplateName("");
+                    return;
+                  }
+                  setSelectedTemplateId(tpl.id);
+                  setSelectedTemplateName(tpl.name);
+                  if (selectedSkills.length === 0) {
+                    applyEvaluationTemplate(tpl, "replace");
+                  }
+                }}
+                onApplyTemplate={applyEvaluationTemplate}
+                hasExistingSkills={selectedSkills.length > 0}
+                skillCount={selectedSkills.length}
+                onGoToSkillsStep={() => setActiveStep(2)}
+                enrolledCandidates={enrolledCandidates}
+                onEnrolledCandidatesChange={updateEnrolledCandidates}
+                errors={customErrors}
+              />
 
               {/* Tiêu đề & Vị trí */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -14,10 +14,10 @@ public class InternalInternshipProposal {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "mentor_id", nullable = false)
+    @Column(name = "mentor_id")
     private UUID mentorId;
 
-    @Column(name = "mentor_email", nullable = false, length = 200)
+    @Column(name = "mentor_email", length = 200)
     private String mentorEmail;
 
     @Column(name = "mentor_name", length = 200)
@@ -50,7 +50,7 @@ public class InternalInternshipProposal {
     @Column(nullable = false, length = 255)
     private String position;
 
-    @Column(name = "ioc_batch_id", nullable = false, length = 100)
+    @Column(name = "ioc_batch_id", length = 100)
     private String iocBatchId;
 
     @Column(name = "ioc_batch_name", length = 200)
@@ -86,6 +86,24 @@ public class InternalInternshipProposal {
 
     @Column(name = "hr_modified", nullable = false)
     private boolean hrModified = false;
+
+    @Column(name = "awaiting_party", length = 20)
+    private String awaitingParty;
+
+    @Column(name = "last_updated_by_role", length = 20)
+    private String lastUpdatedByRole;
+
+    @Column(name = "revision_count", nullable = false)
+    private int revisionCount = 0;
+
+    @Column(name = "jd_draft_json", columnDefinition = "TEXT")
+    private String jdDraftJson;
+
+    @Column(name = "evaluation_template_id")
+    private UUID evaluationTemplateId;
+
+    @Column(name = "evaluation_template_name", length = 200)
+    private String evaluationTemplateName;
 
     @Column(name = "reviewed_by")
     private UUID reviewedBy;
@@ -191,6 +209,24 @@ public class InternalInternshipProposal {
 
     public boolean isHrModified() { return hrModified; }
     public void setHrModified(boolean hrModified) { this.hrModified = hrModified; }
+
+    public String getAwaitingParty() { return awaitingParty; }
+    public void setAwaitingParty(String awaitingParty) { this.awaitingParty = awaitingParty; }
+
+    public String getLastUpdatedByRole() { return lastUpdatedByRole; }
+    public void setLastUpdatedByRole(String lastUpdatedByRole) { this.lastUpdatedByRole = lastUpdatedByRole; }
+
+    public int getRevisionCount() { return revisionCount; }
+    public void setRevisionCount(int revisionCount) { this.revisionCount = revisionCount; }
+
+    public String getJdDraftJson() { return jdDraftJson; }
+    public void setJdDraftJson(String jdDraftJson) { this.jdDraftJson = jdDraftJson; }
+
+    public UUID getEvaluationTemplateId() { return evaluationTemplateId; }
+    public void setEvaluationTemplateId(UUID evaluationTemplateId) { this.evaluationTemplateId = evaluationTemplateId; }
+
+    public String getEvaluationTemplateName() { return evaluationTemplateName; }
+    public void setEvaluationTemplateName(String evaluationTemplateName) { this.evaluationTemplateName = evaluationTemplateName; }
 
     public UUID getReviewedBy() { return reviewedBy; }
     public void setReviewedBy(UUID reviewedBy) { this.reviewedBy = reviewedBy; }

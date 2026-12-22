@@ -174,7 +174,15 @@ export function StaffJobsPage() {
     },
   });
 
+  const needsStaffPrivateSetup = (job: JobResponse) =>
+    job.visibility === "PRIVATE" &&
+    (!job.iocBatchId || !job.assignedMentorId || (job.enrolledCandidates?.length ?? 0) === 0);
+
   const handleApprove = (job: JobResponse) => {
+    if (needsStaffPrivateSetup(job)) {
+      navigate(`/staff/jobs/${job.id}`);
+      return;
+    }
     approveMutation.mutate(job);
   };
 
@@ -525,7 +533,11 @@ export function StaffJobsPage() {
                             disabled={approveMutation.isPending || rejectMutation.isPending}
                             onClick={() => handleApprove(job)}
                           >
-                            {approveMutation.isPending ? "Đang xử lý..." : "Phê duyệt tin JD"}
+                            {approveMutation.isPending
+                              ? "Đang xử lý..."
+                              : needsStaffPrivateSetup(job)
+                                ? "Thiết lập & Duyệt JD"
+                                : "Phê duyệt tin JD"}
                           </Button>
                         </>
                       )}
@@ -624,7 +636,7 @@ export function StaffJobsPage() {
                       handleApprove(target);
                     }}
                   >
-                    Phê duyệt tin JD
+                    {needsStaffPrivateSetup(chatJob) ? "Thiết lập & Duyệt JD" : "Phê duyệt tin JD"}
                   </Button>
                 </div>
               )}

@@ -160,7 +160,7 @@
 | `POST` | `/` | JWT: HR | — | Đồng bộ lại ứng viên của JD nội bộ sang Recruitment & Profile IOC |
 | `GET` | `/` | JWT Bearer | — | Xem chi tiết tin tuyển dụng |
 | `GET` | `/api/v1/staff/jobs` / `/staff/jobs` | JWT: ADMIN, STAFF | query: `status`, `companyId`, `page`, `size` | Danh sách tin tuyển dụng cho Cán bộ |
-| `POST` | `/` | JWT: ADMIN, STAFF | — | Phê duyệt tin tuyển dụng |
+| `POST` | `/api/v1/staff/jobs/{id}/approve` / `/staff/jobs/{id}/approve` | JWT: ADMIN, STAFF | JSON body (tùy chọn cho JD Private) | Phê duyệt tin tuyển dụng (kèm cấu hình đợt IOC, Mentor, ứng viên nếu là JD Nội bộ) |
 | `POST` | `/` | JWT: ADMIN, STAFF | JSON body | Từ chối tin tuyển dụng |
 
 ### 15. Việc làm đã lưu (`SavedJobController`)

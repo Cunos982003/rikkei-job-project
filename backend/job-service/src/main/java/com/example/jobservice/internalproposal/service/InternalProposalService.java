@@ -20,17 +20,25 @@ import com.example.jobservice.internalproposal.repository.InternalInternshipProp
 import com.example.jobservice.internalproposal.repository.InternalInternshipProposalMessageRepository;
 import com.example.jobservice.internalproposal.repository.InternalInternshipProposalRepository;
 import com.example.jobservice.invitation.client.NotificationClient;
+import com.example.jobservice.job.catalog.CatalogSkill;
+import com.example.jobservice.job.catalog.SkillCatalogClient;
 import com.example.jobservice.job.domain.InternDisciplinaryRestriction;
 import com.example.jobservice.job.domain.InternDisciplinaryRestrictionRepository;
 import com.example.jobservice.job.domain.Job;
 import com.example.jobservice.job.domain.JobEnrolledCandidate;
 import com.example.jobservice.job.domain.JobEnrolledCandidateRepository;
+import com.example.jobservice.job.domain.JobLevel;
 import com.example.jobservice.job.domain.JobRepository;
+import com.example.jobservice.job.domain.JobSkill;
+import com.example.jobservice.job.domain.JobSkillRepository;
 import com.example.jobservice.job.domain.JobStatus;
 import com.example.jobservice.job.domain.JobVisibility;
+import com.example.jobservice.job.domain.WorkMode;
+import com.example.jobservice.job.dto.JobSkillItem;
 import com.example.jobservice.job.service.ComplaintExecutionService;
 import com.example.jobservice.job.service.JobService;
 import com.example.jobservice.security.UserPrincipal;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,8 +47,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.*;
 import java.util.function.Function;
@@ -63,11 +73,31 @@ public class InternalProposalService {
     private InternDisciplinaryRestrictionRepository restrictionRepository;
     private ComplaintExecutionService complaintExecutionService;
     private JobRepository jobRepository;
+    private JobSkillRepository jobSkillRepository;
+    private SkillCatalogClient skillCatalogClient;
+    private ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
     private JobService jobService;
 
     @Autowired(required = false)
     public void setJobRepository(JobRepository jobRepository) {
         this.jobRepository = jobRepository;
+    }
+
+    @Autowired(required = false)
+    public void setJobSkillRepository(JobSkillRepository jobSkillRepository) {
+        this.jobSkillRepository = jobSkillRepository;
+    }
+
+    @Autowired(required = false)
+    public void setSkillCatalogClient(SkillCatalogClient skillCatalogClient) {
+        this.skillCatalogClient = skillCatalogClient;
+    }
+
+    @Autowired(required = false)
+    public void setObjectMapper(ObjectMapper objectMapper) {
+        if (objectMapper != null) {
+            this.objectMapper = objectMapper;
+        }
     }
 
     @Autowired(required = false)
@@ -169,6 +199,8 @@ public class InternalProposalService {
         proposal.setEndDate(resolvedEnd);
         proposal.setMessage(StringUtils.hasText(request.message()) ? request.message().trim() : null);
         proposal.setStatus(ProposalStatus.PENDING);
+        proposal.setAwaitingParty("HR");
+        proposal.setLastUpdatedByRole("MENTOR");
 
         Set<UUID> uniqueCandidateIds = new LinkedHashSet<>();
         Map<UUID, ProposalCandidateInput> inputByUserId = new LinkedHashMap<>();
@@ -422,10 +454,81 @@ public class InternalProposalService {
                 .toList();
     }
 
-    public ProposalResponse createStaffPrivateJdProposal(UserPrincipal staff, CreateStaffPrivateJdProposalRequest request) {
-        if (jobService == null || jobRepository == null) {
-            throw new BadRequestException("Dịch vụ tạo JD chưa sẵn sàng");
+    public ProposalResponse createHrPrivateJdProposal(UserPrincipal hr, CreateHrPrivateJdProposalRequest request) {
+        if (hr == null || hr.getCompanyId() == null) {
+            throw new BadRequestException("Tài khoản HR chưa được liên kết với doanh nghiệp");
         }
+        Company company = companyRepository.findById(hr.getCompanyId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
+        if (company.getStatus() == CompanyStatus.LOCKED) {
+            throw new ConflictException("Doanh nghiệp đang bị khóa, không thể gửi đề xuất JD nội bộ");
+        }
+
+        ProposalJdDraftDto draft = buildAndValidateJdDraft(
+                request.title(),
+                request.position(),
+                request.level(),
+                request.quantity(),
+                request.city(),
+                request.address(),
+                request.workMode(),
+                request.salaryMin(),
+                request.salaryMax(),
+                request.description(),
+                request.requirements(),
+                request.benefits(),
+                request.deadline(),
+                request.skills());
+
+        String hrDisplayName = StringUtils.hasText(hr.getFullName())
+                ? hr.getFullName().trim()
+                : (StringUtils.hasText(hr.getEmail()) ? hr.getEmail().trim() : "HR doanh nghiệp");
+
+        InternalInternshipProposal proposal = new InternalInternshipProposal();
+        proposal.setCreatedByRole("HR");
+        proposal.setCreatedByUserId(hr.getId());
+        proposal.setCreatedByName(hrDisplayName);
+        proposal.setCompanyId(company.getId());
+        proposal.setTargetHrId(hr.getId());
+        proposal.setTargetHrEmail(hr.getEmail());
+        proposal.setTargetHrName(hrDisplayName);
+        proposal.setTitle(draft.title());
+        proposal.setPosition(draft.position());
+        proposal.setTopicName(draft.title());
+        proposal.setJdDraftJson(serializeJdDraft(draft));
+        proposal.setStatus(ProposalStatus.PENDING);
+        proposal.setAwaitingParty("STAFF");
+        proposal.setLastUpdatedByRole("HR");
+        proposal.setRevisionCount(0);
+        String msgText = StringUtils.hasText(request.message())
+                ? request.message().trim()
+                : hrDisplayName + " đã gửi đề xuất JD Nội bộ \"" + draft.title()
+                        + "\" để Cán bộ vận hành (Staff) kiểm tra và chọn Đợt thực tập IOC, Giảng viên & Danh sách ứng viên.";
+        proposal.setMessage(msgText);
+
+        InternalInternshipProposal saved = proposalRepository.save(proposal);
+
+        InternalInternshipProposalMessage initMsg = new InternalInternshipProposalMessage();
+        initMsg.setProposalId(saved.getId());
+        initMsg.setSenderId(hr.getId() != null ? hr.getId() : company.getId());
+        initMsg.setSenderRole("HR");
+        initMsg.setSenderName(hrDisplayName);
+        initMsg.setContent(msgText);
+        messageRepository.save(initMsg);
+
+        notifyStaffProposalEvent(
+                company,
+                saved,
+                null,
+                "HR gửi đề xuất JD Nội bộ mới",
+                hrDisplayName + " (" + company.getName() + ") đã gửi đề xuất JD Nội bộ \"" + saved.getTitle()
+                        + "\". Vui lòng kiểm tra và chọn Đợt IOC, Giảng viên & Danh sách ứng viên rồi gửi lại HR xác nhận.",
+                "HR_PRIVATE_JD_PROPOSED");
+
+        return getProposalDetail(saved.getId(), hr);
+    }
+
+    public ProposalResponse createStaffPrivateJdProposal(UserPrincipal staff, CreateStaffPrivateJdProposalRequest request) {
         Company company = companyRepository.findById(request.companyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp tiếp nhận"));
         if (company.getStatus() == CompanyStatus.LOCKED) {
@@ -446,8 +549,17 @@ public class InternalProposalService {
             throw new ConflictException("Tài khoản HR được chọn hiện đang bị khóa hoặc ngừng hoạt động");
         }
 
-        Job draftJob = jobService.createStaffProposedPrivateJob(staff, request);
+        AuthClient.AuthUserSummary mentor = resolveAndValidateMentor(request.assignedMentorId());
+        String resolvedBatchId = request.iocBatchId().trim();
+        IocBatchOptionDto batchOpt = resolveBatchOption(resolvedBatchId);
+        String resolvedBatchName = StringUtils.hasText(request.iocBatchName())
+                ? request.iocBatchName().trim()
+                : (batchOpt != null && StringUtils.hasText(batchOpt.name()) ? batchOpt.name() : resolvedBatchId);
+        Integer resolvedWeeks = (batchOpt != null && batchOpt.durationWeeks() != null)
+                ? batchOpt.durationWeeks()
+                : request.durationWeeks();
 
+        ProposalJdDraftDto optionalDraft = buildOptionalStaffJdDraft(request);
         String staffDisplayName = staff != null && StringUtils.hasText(staff.getFullName())
                 ? staff.getFullName().trim()
                 : (staff != null && StringUtils.hasText(staff.getEmail()) ? staff.getEmail().trim() : "Cán bộ vận hành");
@@ -460,41 +572,40 @@ public class InternalProposalService {
         proposal.setTargetHrId(targetHr.id());
         proposal.setTargetHrEmail(targetHr.email());
         proposal.setTargetHrName(StringUtils.hasText(targetHr.fullName()) ? targetHr.fullName() : targetHr.email());
-        proposal.setMentorId(draftJob.getAssignedMentorId());
-        proposal.setMentorEmail(StringUtils.hasText(draftJob.getAssignedMentorEmail())
-                ? draftJob.getAssignedMentorEmail()
-                : draftJob.getAssignedMentorId().toString());
-        proposal.setMentorName(StringUtils.hasText(draftJob.getAssignedMentorName())
-                ? draftJob.getAssignedMentorName()
-                : proposal.getMentorEmail());
-        proposal.setTitle(draftJob.getTitle());
-        proposal.setPosition(draftJob.getPosition());
-        proposal.setIocBatchId(draftJob.getIocBatchId());
-        proposal.setIocBatchName(draftJob.getIocBatchName());
-        proposal.setTopicName(draftJob.getTitle());
-        proposal.setDurationWeeks(draftJob.getDurationWeeks());
-        proposal.setCreatedJobId(draftJob.getId());
+        proposal.setMentorId(mentor.id());
+        proposal.setMentorEmail(StringUtils.hasText(mentor.email()) ? mentor.email().trim() : mentor.id().toString());
+        proposal.setMentorName(StringUtils.hasText(mentor.fullName()) ? mentor.fullName().trim() : proposal.getMentorEmail());
+        proposal.setIocBatchId(resolvedBatchId);
+        proposal.setIocBatchName(resolvedBatchName);
+        proposal.setDurationWeeks(resolvedWeeks);
+        proposal.setEvaluationTemplateId(request.evaluationTemplateId());
+        proposal.setEvaluationTemplateName(StringUtils.hasText(request.evaluationTemplateName())
+                ? request.evaluationTemplateName().trim() : null);
+        proposal.setTitle(optionalDraft != null && StringUtils.hasText(optionalDraft.title())
+                ? optionalDraft.title()
+                : "Đề xuất thực tập nội bộ — " + resolvedBatchName);
+        proposal.setPosition(optionalDraft != null && StringUtils.hasText(optionalDraft.position())
+                ? optionalDraft.position()
+                : "Thực tập sinh IOC");
+        proposal.setTopicName(proposal.getTitle());
+        if (optionalDraft != null) {
+            proposal.setJdDraftJson(serializeJdDraft(optionalDraft));
+        }
+        proposal.setCreatedJobId(null);
         proposal.setStatus(ProposalStatus.PENDING);
+        proposal.setAwaitingParty("HR");
+        proposal.setLastUpdatedByRole("STAFF");
+        proposal.setRevisionCount(0);
         String msgText = StringUtils.hasText(request.message())
                 ? request.message().trim()
-                : "Cán bộ vận hành (Staff) đã soạn đề xuất JD Nội bộ gửi HR xem xét, bổ sung (nếu cần) và xác nhận tiếp nhận.";
+                : (optionalDraft != null && isJdDraftComplete(optionalDraft)
+                        ? "Cán bộ vận hành (Staff) đã gửi đề xuất Đợt thực tập, Giảng viên, Danh sách ứng viên và gợi ý JD Nội bộ để HR kiểm tra và xác nhận."
+                        : "Cán bộ vận hành (Staff) đã gửi Đợt thực tập IOC, Giảng viên và Danh sách ứng viên để HR kiểm tra và tạo nội dung JD.");
         proposal.setMessage(msgText);
 
         InternalInternshipProposal saved = proposalRepository.save(proposal);
-        draftJob.setProposalId(saved.getId());
-        jobRepository.save(draftJob);
-
-        List<JobEnrolledCandidate> enrolledRows = enrolledCandidateRepository != null
-                ? enrolledCandidateRepository.findByJobIdOrderByEnrolledAtAsc(draftJob.getId())
-                : List.of();
-        for (JobEnrolledCandidate ec : enrolledRows) {
-            InternalInternshipProposalCandidate pc = new InternalInternshipProposalCandidate();
-            pc.setProposalId(saved.getId());
-            pc.setUserId(ec.getUserId());
-            pc.setCandidateEmail(ec.getCandidateEmail());
-            pc.setCandidateName(ec.getCandidateName());
-            candidateRepository.save(pc);
-        }
+        List<InternalInternshipProposalCandidate> savedCandidates = replaceProposalCandidates(
+                saved.getId(), request.enrolledCandidateIds(), resolvedBatchId);
 
         InternalInternshipProposalMessage initMsg = new InternalInternshipProposalMessage();
         initMsg.setProposalId(saved.getId());
@@ -508,12 +619,12 @@ public class InternalProposalService {
             try {
                 notificationClient.sendSystemNotification(
                         targetHr.id(),
-                        "Staff đề xuất JD Nội bộ mới dành cho bạn",
-                        staffDisplayName + " đã gửi đề xuất JD Nội bộ \"" + saved.getTitle()
-                                + "\" (Đợt " + saved.getIocBatchId() + ", " + enrolledRows.size()
-                                + " ứng viên) tới bạn. Vui lòng xem xét và xác nhận tiếp nhận.",
+                        "Staff đề xuất thực tập nội bộ mới dành cho bạn",
+                        staffDisplayName + " đã gửi Đợt " + saved.getIocBatchId()
+                                + " (Giảng viên: " + saved.getMentorName() + ", " + savedCandidates.size()
+                                + " ứng viên) tới bạn. Vui lòng kiểm tra và tạo/xác nhận JD.",
                         "/hr/internal-proposals",
-                        Map.of("kind", "STAFF_PRIVATE_JD_PROPOSED", "proposalId", saved.getId().toString(), "jobId", draftJob.getId().toString())
+                        Map.of("kind", "STAFF_PRIVATE_JD_PROPOSED", "proposalId", saved.getId().toString())
                 );
             } catch (Exception ex) {
                 log.warn("Không gửi được thông báo đề xuất JD Staff tới HR {}: {}", targetHr.id(), ex.getMessage());
@@ -521,6 +632,364 @@ public class InternalProposalService {
         }
 
         return getProposalDetail(saved.getId(), staff);
+    }
+
+    public ProposalResponse reviewProposalByStaff(UUID proposalId, UserPrincipal staff, StaffProposalReviewRequest request) {
+        InternalInternshipProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ"));
+        if (proposal.getStatus() == ProposalStatus.ACCEPTED
+                || proposal.getStatus() == ProposalStatus.REJECTED
+                || proposal.getStatus() == ProposalStatus.CANCELLED
+                || proposal.getCreatedJobId() != null) {
+            throw new ConflictException("Đề xuất đã được chốt hoặc đóng, không thể chỉnh sửa thêm");
+        }
+        if (StringUtils.hasText(proposal.getAwaitingParty()) && !"STAFF".equalsIgnoreCase(proposal.getAwaitingParty())) {
+            throw new ConflictException("Hiện đang là lượt xác nhận của phía HR, Staff chưa thể chỉnh sửa tiếp");
+        }
+
+        Company company = companyRepository.findById(proposal.getCompanyId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
+        if (company.getStatus() == CompanyStatus.LOCKED) {
+            throw new ConflictException("Doanh nghiệp đang bị khóa");
+        }
+
+        AuthClient.AuthUserSummary mentor = resolveAndValidateMentor(request.assignedMentorId());
+        String resolvedBatchId = request.iocBatchId().trim();
+        IocBatchOptionDto batchOpt = resolveBatchOption(resolvedBatchId);
+        String resolvedBatchName = StringUtils.hasText(request.iocBatchName())
+                ? request.iocBatchName().trim()
+                : (batchOpt != null && StringUtils.hasText(batchOpt.name()) ? batchOpt.name() : resolvedBatchId);
+        Integer resolvedWeeks = (batchOpt != null && batchOpt.durationWeeks() != null)
+                ? batchOpt.durationWeeks()
+                : request.durationWeeks();
+
+        ProposalJdDraftDto currentDraft = deserializeJdDraft(proposal.getJdDraftJson());
+        ProposalJdDraftDto nextDraft = currentDraft;
+        if (request.jdDraft() != null) {
+            nextDraft = buildAndValidateJdDraft(
+                    request.jdDraft().title(),
+                    request.jdDraft().position(),
+                    request.jdDraft().level(),
+                    request.jdDraft().quantity(),
+                    request.jdDraft().city(),
+                    request.jdDraft().address(),
+                    request.jdDraft().workMode(),
+                    request.jdDraft().salaryMin(),
+                    request.jdDraft().salaryMax(),
+                    request.jdDraft().description(),
+                    request.jdDraft().requirements(),
+                    request.jdDraft().benefits(),
+                    request.jdDraft().deadline(),
+                    request.jdDraft().skills());
+        }
+
+        List<UUID> currentCandidateIds = candidateRepository.findByProposalId(proposal.getId()).stream()
+                .map(InternalInternshipProposalCandidate::getUserId)
+                .filter(Objects::nonNull)
+                .toList();
+        Set<UUID> requestedCandidateSet = request.enrolledCandidateIds().stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        boolean changed = !Objects.equals(proposal.getMentorId(), mentor.id())
+                || !Objects.equals(normalizeStr(proposal.getIocBatchId()), resolvedBatchId)
+                || !Objects.equals(proposal.getEvaluationTemplateId(), request.evaluationTemplateId())
+                || !new HashSet<>(currentCandidateIds).equals(requestedCandidateSet)
+                || !jdDraftsEqual(currentDraft, nextDraft);
+        if (!changed && proposal.getRevisionCount() > 0) {
+            throw new BadRequestException("Không có thông tin nào thay đổi. Nếu đã thống nhất hoàn toàn, vui lòng bấm Xác nhận & Tạo JD.");
+        }
+
+        proposal.setMentorId(mentor.id());
+        proposal.setMentorEmail(StringUtils.hasText(mentor.email()) ? mentor.email().trim() : mentor.id().toString());
+        proposal.setMentorName(StringUtils.hasText(mentor.fullName()) ? mentor.fullName().trim() : proposal.getMentorEmail());
+        proposal.setIocBatchId(resolvedBatchId);
+        proposal.setIocBatchName(resolvedBatchName);
+        proposal.setDurationWeeks(resolvedWeeks);
+        proposal.setEvaluationTemplateId(request.evaluationTemplateId());
+        proposal.setEvaluationTemplateName(StringUtils.hasText(request.evaluationTemplateName())
+                ? request.evaluationTemplateName().trim() : null);
+        if (nextDraft != null) {
+            proposal.setTitle(nextDraft.title());
+            proposal.setPosition(nextDraft.position());
+            proposal.setTopicName(nextDraft.title());
+            proposal.setJdDraftJson(serializeJdDraft(nextDraft));
+        }
+        proposal.setStatus(ProposalStatus.IN_DISCUSSION);
+        proposal.setAwaitingParty("HR");
+        proposal.setLastUpdatedByRole("STAFF");
+        proposal.setRevisionCount(proposal.getRevisionCount() + 1);
+        proposalRepository.save(proposal);
+
+        List<InternalInternshipProposalCandidate> savedCandidates = replaceProposalCandidates(
+                proposal.getId(), request.enrolledCandidateIds(), resolvedBatchId);
+
+        String staffName = staff != null && StringUtils.hasText(staff.getFullName())
+                ? staff.getFullName().trim()
+                : (staff != null && StringUtils.hasText(staff.getEmail()) ? staff.getEmail().trim() : "Cán bộ vận hành");
+        String note = StringUtils.hasText(request.comment())
+                ? " — Ghi chú: " + request.comment().trim()
+                : "";
+        InternalInternshipProposalMessage msg = new InternalInternshipProposalMessage();
+        msg.setProposalId(proposal.getId());
+        msg.setSenderId(staff != null && staff.getId() != null ? staff.getId() : company.getId());
+        msg.setSenderRole("STAFF");
+        msg.setSenderName(staffName);
+        msg.setContent(staffName + " đã cập nhật Đợt IOC " + resolvedBatchId
+                + ", Giảng viên " + proposal.getMentorName()
+                + " và " + savedCandidates.size() + " ứng viên — gửi lại HR kiểm tra và xác nhận" + note + ".");
+        messageRepository.save(msg);
+
+        notifyTargetOrCompanyHrs(
+                company,
+                proposal,
+                "Staff đã cập nhật thông tin thực tập — Chờ HR xác nhận",
+                staffName + " đã chọn/cập nhật Đợt " + resolvedBatchId + ", Giảng viên " + proposal.getMentorName()
+                        + " (" + savedCandidates.size() + " ứng viên) cho \"" + proposal.getTitle()
+                        + "\". Vui lòng kiểm tra và xác nhận.",
+                "/hr/internal-proposals",
+                "STAFF_REVIEW_AWAITING_HR");
+
+        return getProposalDetail(proposalId, staff);
+    }
+
+    public ProposalResponse reviewProposalByHr(UUID proposalId, UserPrincipal hr, HrProposalReviewRequest request) {
+        if (hr == null || hr.getCompanyId() == null) {
+            throw new BadRequestException("Tài khoản HR chưa được liên kết với doanh nghiệp");
+        }
+        InternalInternshipProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ"));
+        if (!proposal.getCompanyId().equals(hr.getCompanyId())) {
+            throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
+        }
+        if (proposal.getTargetHrId() != null && !proposal.getTargetHrId().equals(hr.getId())) {
+            throw new ForbiddenException("Đề xuất này được gửi đích danh cho tài khoản HR khác trong doanh nghiệp");
+        }
+        if (proposal.getStatus() == ProposalStatus.ACCEPTED
+                || proposal.getStatus() == ProposalStatus.REJECTED
+                || proposal.getStatus() == ProposalStatus.CANCELLED
+                || proposal.getCreatedJobId() != null) {
+            throw new ConflictException("Đề xuất đã được chốt hoặc đóng, không thể chỉnh sửa thêm");
+        }
+        if (StringUtils.hasText(proposal.getAwaitingParty()) && !"HR".equalsIgnoreCase(proposal.getAwaitingParty())) {
+            throw new ConflictException("Hiện đang là lượt kiểm tra của phía Staff, HR chưa thể chỉnh sửa tiếp");
+        }
+
+        Company company = companyRepository.findById(hr.getCompanyId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
+        if (company.getStatus() == CompanyStatus.LOCKED) {
+            throw new ConflictException("Doanh nghiệp đang bị khóa");
+        }
+
+        ProposalJdDraftDto nextDraft = buildAndValidateJdDraft(
+                request.title(),
+                request.position(),
+                request.level(),
+                request.quantity(),
+                request.city(),
+                request.address(),
+                request.workMode(),
+                request.salaryMin(),
+                request.salaryMax(),
+                request.description(),
+                request.requirements(),
+                request.benefits(),
+                request.deadline(),
+                request.skills());
+        ProposalJdDraftDto currentDraft = deserializeJdDraft(proposal.getJdDraftJson());
+
+        if (currentDraft != null && jdDraftsEqual(currentDraft, nextDraft)) {
+            throw new BadRequestException("Bạn chưa thay đổi nội dung JD nào. Nếu đã đồng ý hoàn toàn, vui lòng bấm Xác nhận & Tạo JD.");
+        }
+
+        proposal.setTitle(nextDraft.title());
+        proposal.setPosition(nextDraft.position());
+        proposal.setTopicName(nextDraft.title());
+        proposal.setJdDraftJson(serializeJdDraft(nextDraft));
+        proposal.setHrModified(true);
+        proposal.setStatus(ProposalStatus.IN_DISCUSSION);
+        proposal.setAwaitingParty("STAFF");
+        proposal.setLastUpdatedByRole("HR");
+        proposal.setRevisionCount(proposal.getRevisionCount() + 1);
+        proposalRepository.save(proposal);
+
+        String hrName = StringUtils.hasText(hr.getFullName()) ? hr.getFullName().trim()
+                : (StringUtils.hasText(hr.getEmail()) ? hr.getEmail().trim() : "HR doanh nghiệp");
+        String note = StringUtils.hasText(request.comment())
+                ? " — Ghi chú: " + request.comment().trim()
+                : "";
+        InternalInternshipProposalMessage msg = new InternalInternshipProposalMessage();
+        msg.setProposalId(proposal.getId());
+        msg.setSenderId(hr.getId() != null ? hr.getId() : company.getId());
+        msg.setSenderRole("HR");
+        msg.setSenderName(hrName);
+        msg.setContent(hrName + " đã cập nhật nội dung JD \"" + nextDraft.title()
+                + "\" và gửi lại Cán bộ vận hành (Staff) kiểm tra, xác nhận" + note + ".");
+        messageRepository.save(msg);
+
+        notifyStaffProposalEvent(
+                company,
+                proposal,
+                "STAFF".equalsIgnoreCase(proposal.getCreatedByRole()) ? proposal.getCreatedByUserId() : null,
+                "HR đã gửi/cập nhật nội dung JD — Chờ Staff xác nhận",
+                hrName + " (" + company.getName() + ") đã gửi nội dung JD \"" + proposal.getTitle()
+                        + "\". Vui lòng kiểm tra và xác nhận.",
+                "HR_REVIEW_AWAITING_STAFF");
+
+        return getProposalDetail(proposalId, hr);
+    }
+
+    public ProposalResponse confirmProposal(UUID proposalId, UserPrincipal principal) {
+        if (principal == null) {
+            throw new ForbiddenException("Yêu cầu đăng nhập");
+        }
+        InternalInternshipProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ"));
+
+        String role = normalizeRole(principal);
+        boolean isStaffOrAdmin = "STAFF".equals(role) || "ADMIN".equals(role);
+        boolean isHr = "HR".equals(role);
+        if (!isStaffOrAdmin && !isHr) {
+            throw new ForbiddenException("Chỉ HR hoặc Cán bộ vận hành (Staff) mới có quyền xác nhận chốt đề xuất");
+        }
+        if (isHr) {
+            if (principal.getCompanyId() == null || !proposal.getCompanyId().equals(principal.getCompanyId())) {
+                throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
+            }
+            if (proposal.getTargetHrId() != null && !proposal.getTargetHrId().equals(principal.getId())) {
+                throw new ForbiddenException("Đề xuất này được gửi đích danh cho tài khoản HR khác trong doanh nghiệp");
+            }
+        }
+
+        // Tương thích ngược cho proposal Staff tạo sẵn Job DRAFT trước khi áp dụng mô hình mới
+        if (proposal.getCreatedJobId() != null) {
+            if (isHr) {
+                return acceptStaffProposal(proposalId, principal);
+            }
+            throw new ConflictException("Đề xuất này đã gắn với JD #" + proposal.getCreatedJobId());
+        }
+
+        if (proposal.getStatus() != ProposalStatus.PENDING && proposal.getStatus() != ProposalStatus.IN_DISCUSSION) {
+            throw new ConflictException("Đề xuất đã được xử lý trước đó");
+        }
+
+        String actorTurn = isStaffOrAdmin ? "STAFF" : "HR";
+        if (StringUtils.hasText(proposal.getAwaitingParty())
+                && !actorTurn.equalsIgnoreCase(proposal.getAwaitingParty())) {
+            throw new ConflictException("Hiện đang là lượt xác nhận của phía "
+                    + ("STAFF".equalsIgnoreCase(proposal.getAwaitingParty()) ? "Staff" : "HR")
+                    + ", bạn chưa thể chốt đề xuất lúc này.");
+        }
+
+        if (proposal.getMentorId() == null || !StringUtils.hasText(proposal.getIocBatchId())) {
+            throw new BadRequestException("Chưa có Đợt thực tập IOC hoặc Giảng viên phụ trách — Staff cần chọn trước khi chốt");
+        }
+        List<InternalInternshipProposalCandidate> candidates = candidateRepository.findByProposalId(proposal.getId());
+        List<UUID> candidateIds = candidates.stream()
+                .map(InternalInternshipProposalCandidate::getUserId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (candidateIds.isEmpty()) {
+            throw new BadRequestException("Chưa có Danh sách ứng viên tham gia — Staff cần chọn ít nhất 1 ứng viên trước khi chốt");
+        }
+
+        ProposalJdDraftDto jdDraft = deserializeJdDraft(proposal.getJdDraftJson());
+        if (!isJdDraftComplete(jdDraft)) {
+            throw new BadRequestException("Thông tin JD và kỹ năng bắt buộc chưa đầy đủ — HR cần nhập hoàn chỉnh trước khi chốt");
+        }
+        if (jobService == null) {
+            throw new BadRequestException("Dịch vụ tạo JD chưa sẵn sàng");
+        }
+
+        Job activatedJob = jobService.createActivatedPrivateJobFromProposal(proposal, jdDraft, candidateIds, principal);
+        proposal.setCreatedJobId(activatedJob.getId());
+        proposal.setStatus(ProposalStatus.ACCEPTED);
+        proposal.setAwaitingParty(null);
+        proposal.setReviewedBy(principal.getId());
+        proposal.setReviewedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        proposalRepository.save(proposal);
+
+        String actorName = StringUtils.hasText(principal.getFullName()) ? principal.getFullName().trim()
+                : (StringUtils.hasText(principal.getEmail()) ? principal.getEmail().trim() : actorTurn);
+        InternalInternshipProposalMessage confirmMsg = new InternalInternshipProposalMessage();
+        confirmMsg.setProposalId(proposal.getId());
+        confirmMsg.setSenderId(principal.getId() != null ? principal.getId() : proposal.getCompanyId());
+        confirmMsg.setSenderRole(isHr ? "HR" : role);
+        confirmMsg.setSenderName(actorName);
+        confirmMsg.setContent("Hai bên đã thống nhất hoàn toàn (" + actorName + " xác nhận chốt cuối). JD Nội bộ \""
+                + activatedJob.getTitle() + "\" đã được tạo và kích hoạt chính thức vào đợt IOC.");
+        messageRepository.save(confirmMsg);
+
+        Company company = companyRepository.findById(proposal.getCompanyId()).orElse(null);
+        if (isHr) {
+            notifyStaffProposalAccepted(proposal.getId(), company != null ? company.getName() : "Doanh nghiệp", principal);
+        } else if (company != null) {
+            notifyTargetOrCompanyHrs(
+                    company,
+                    proposal,
+                    "Staff đã xác nhận chốt & tạo JD Nội bộ",
+                    actorName + " đã xác nhận chốt đề xuất \"" + proposal.getTitle()
+                            + "\". JD Nội bộ đã được kích hoạt và đồng bộ học viên vào đợt IOC.",
+                    "/hr/jobs/" + activatedJob.getId(),
+                    "PROPOSAL_CONFIRMED_JOB_CREATED");
+        }
+
+        return getProposalDetail(proposalId, principal);
+    }
+
+    public ProposalResponse rejectProposalByStaff(UUID proposalId, UserPrincipal staff, RejectProposalRequest request) {
+        InternalInternshipProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ"));
+        if (proposal.getStatus() == ProposalStatus.ACCEPTED) {
+            throw new ConflictException("Đề xuất đã được chốt tạo JD, không thể từ chối");
+        }
+        if (proposal.getStatus() == ProposalStatus.REJECTED || proposal.getStatus() == ProposalStatus.CANCELLED) {
+            throw new ConflictException("Đề xuất đã được đóng trước đó");
+        }
+
+        String reason = request.reason().trim();
+        proposal.setStatus(ProposalStatus.REJECTED);
+        proposal.setHrNote(reason);
+        proposal.setAwaitingParty(null);
+        proposal.setReviewedBy(staff != null ? staff.getId() : null);
+        proposal.setReviewedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        proposalRepository.save(proposal);
+
+        String staffName = staff != null && StringUtils.hasText(staff.getFullName()) ? staff.getFullName().trim()
+                : (staff != null && StringUtils.hasText(staff.getEmail()) ? staff.getEmail().trim() : "Cán bộ vận hành");
+        InternalInternshipProposalMessage msg = new InternalInternshipProposalMessage();
+        msg.setProposalId(proposal.getId());
+        msg.setSenderId(staff != null && staff.getId() != null ? staff.getId() : proposal.getCompanyId());
+        msg.setSenderRole("STAFF");
+        msg.setSenderName(staffName);
+        msg.setContent(staffName + " đã từ chối đề xuất. Lý do: " + reason);
+        messageRepository.save(msg);
+
+        Company company = companyRepository.findById(proposal.getCompanyId()).orElse(null);
+        if (company != null) {
+            notifyTargetOrCompanyHrs(
+                    company,
+                    proposal,
+                    "Cán bộ vận hành (Staff) đã từ chối đề xuất JD Nội bộ",
+                    staffName + " đã từ chối đề xuất \"" + proposal.getTitle() + "\". Lý do: " + reason,
+                    "/hr/internal-proposals",
+                    "STAFF_REJECTED_PROPOSAL");
+        }
+        if (proposal.getMentorId() != null && notificationClient != null) {
+            try {
+                notificationClient.sendSystemNotification(
+                        proposal.getMentorId(),
+                        "Đề xuất thực tập nội bộ đã bị từ chối",
+                        staffName + " đã từ chối đề xuất \"" + proposal.getTitle() + "\". Lý do: " + reason,
+                        "/mentor/internal-proposals",
+                        Map.of("kind", "STAFF_REJECTED_PROPOSAL", "proposalId", proposal.getId().toString())
+                );
+            } catch (Exception ex) {
+                log.warn("Không gửi được thông báo từ chối tới Mentor {}: {}", proposal.getMentorId(), ex.getMessage());
+            }
+        }
+
+        return getProposalDetail(proposalId, staff);
     }
 
     public ProposalResponse acceptStaffProposal(UUID proposalId, UserPrincipal hr) {
@@ -538,8 +1007,11 @@ public class InternalProposalService {
         if (proposal.getTargetHrId() != null && !proposal.getTargetHrId().equals(hr.getId())) {
             throw new ForbiddenException("Đề xuất này được gửi đích danh cho tài khoản HR khác trong doanh nghiệp");
         }
-        if (!"STAFF".equalsIgnoreCase(proposal.getCreatedByRole()) || proposal.getCreatedJobId() == null) {
+        if (!"STAFF".equalsIgnoreCase(proposal.getCreatedByRole())) {
             throw new BadRequestException("Đề xuất này không phải đề xuất JD Nội bộ do Staff khởi tạo");
+        }
+        if (proposal.getCreatedJobId() == null) {
+            return confirmProposal(proposalId, hr);
         }
         if (proposal.getStatus() != ProposalStatus.PENDING && proposal.getStatus() != ProposalStatus.IN_DISCUSSION) {
             throw new ConflictException("Đề xuất đã được xử lý trước đó");
@@ -830,7 +1302,7 @@ public class InternalProposalService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ"));
         String role = normalizeRole(principal);
         if ("MENTOR".equals(role)) {
-            if (!proposal.getMentorId().equals(principal.getId())) {
+            if (proposal.getMentorId() == null || !proposal.getMentorId().equals(principal.getId())) {
                 throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
             }
         } else if ("HR".equals(role)) {
@@ -874,7 +1346,9 @@ public class InternalProposalService {
                             Map.of("kind", "INTERNAL_PROPOSAL_MESSAGE", "proposalId", proposal.getId().toString())
                     );
                 }
-                if (proposal.getCreatedJobId() != null) {
+                if (proposal.getCreatedJobId() != null
+                        || "HR".equalsIgnoreCase(proposal.getCreatedByRole())
+                        || "STAFF".equalsIgnoreCase(proposal.getCreatedByRole())) {
                     notifyReviewersHrMessage(company, proposal, senderName);
                 }
             } else if ("STAFF".equals(role) || "ADMIN".equals(role)) {
@@ -955,7 +1429,7 @@ public class InternalProposalService {
                     }
                 }
             }
-        } else if (notificationClient != null) {
+        } else if (notificationClient != null && proposal.getMentorId() != null) {
             notificationClient.sendSystemNotification(
                     proposal.getMentorId(),
                     "Đề xuất thực tập nội bộ chưa được chấp nhận",
@@ -977,6 +1451,9 @@ public class InternalProposalService {
         }
         if (proposal.getStatus() == ProposalStatus.REJECTED || proposal.getStatus() == ProposalStatus.CANCELLED) {
             throw new ConflictException("Đề xuất đã bị từ chối hoặc hủy");
+        }
+        if (jobRepository != null && createdJobId != null) {
+            jobRepository.findById(createdJobId).ifPresent(job -> syncProposalMetadataFromJob(proposal, job));
         }
         proposal.setStatus(ProposalStatus.ACCEPTED);
         proposal.setCreatedJobId(createdJobId);
@@ -1472,6 +1949,14 @@ public class InternalProposalService {
                 ? linkedJob.getIocBatchName() : p.getIocBatchName();
         Integer effectiveWeeks = linkedJob != null && linkedJob.getDurationWeeks() != null
                 ? linkedJob.getDurationWeeks() : p.getDurationWeeks();
+        ProposalJdDraftDto parsedDraft = deserializeJdDraft(p.getJdDraftJson());
+        if (parsedDraft == null && linkedJob != null) {
+            parsedDraft = synthesizeDraftFromJob(linkedJob);
+        }
+        BigDecimal effectiveSalaryMin = linkedJob != null ? linkedJob.getSalaryMin()
+                : (parsedDraft != null ? parsedDraft.salaryMin() : null);
+        BigDecimal effectiveSalaryMax = linkedJob != null ? linkedJob.getSalaryMax()
+                : (parsedDraft != null ? parsedDraft.salaryMax() : null);
 
         return new ProposalResponse(
                 p.getId(),
@@ -1512,22 +1997,430 @@ public class InternalProposalService {
                 p.getTargetHrEmail(),
                 p.getTargetHrName(),
                 p.isHrModified(),
-                linkedJob != null ? linkedJob.getSalaryMin() : null,
-                linkedJob != null ? linkedJob.getSalaryMax() : null,
-                participants != null ? participants : List.of()
+                effectiveSalaryMin,
+                effectiveSalaryMax,
+                participants != null ? participants : List.of(),
+                p.getAwaitingParty(),
+                p.getLastUpdatedByRole(),
+                p.getRevisionCount(),
+                p.getEvaluationTemplateId(),
+                p.getEvaluationTemplateName(),
+                parsedDraft
         );
     }
 
     private void verifyProposalReadAccess(InternalInternshipProposal proposal, UserPrincipal principal) {
         String role = normalizeRole(principal);
         if ("STAFF".equals(role) || "ADMIN".equals(role)) return;
-        if ("MENTOR".equals(role) && proposal.getMentorId().equals(principal.getId())) return;
+        if ("MENTOR".equals(role) && proposal.getMentorId() != null && proposal.getMentorId().equals(principal.getId())) return;
         if ("HR".equals(role) && principal.getCompanyId() != null && proposal.getCompanyId().equals(principal.getCompanyId())) {
             if (proposal.getTargetHrId() == null || proposal.getTargetHrId().equals(principal.getId())) {
                 return;
             }
         }
         throw new ResourceNotFoundException("Không tìm thấy đề xuất thực tập nội bộ");
+    }
+
+    private AuthClient.AuthUserSummary resolveAndValidateMentor(UUID mentorId) {
+        if (mentorId == null) {
+            throw new BadRequestException("Vui lòng chọn Giảng viên / Mentor phụ trách");
+        }
+        AuthClient.AuthUserSummary resolved = authClient != null ? authClient.getUserById(mentorId) : null;
+        if (resolved == null) {
+            throw new BadRequestException("Không tìm thấy hoặc không thể xác thực tài khoản Giảng viên / Mentor");
+        }
+        String role = resolved.role() != null ? resolved.role().trim() : "";
+        if (role.startsWith("ROLE_")) {
+            role = role.substring(5);
+        }
+        if (!"MENTOR".equalsIgnoreCase(role)) {
+            throw new BadRequestException("Tài khoản được gán phụ trách phải có vai trò MENTOR");
+        }
+        return resolved;
+    }
+
+    private IocBatchOptionDto resolveBatchOption(String batchId) {
+        if (!StringUtils.hasText(batchId)) return null;
+        try {
+            List<IocBatchOptionDto> batches = listIocBatches();
+            if (batches == null) return null;
+            for (IocBatchOptionDto b : batches) {
+                if (b != null && batchId.trim().equalsIgnoreCase(b.id())) {
+                    return b;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private List<InternalInternshipProposalCandidate> replaceProposalCandidates(
+            UUID proposalId,
+            List<UUID> candidateIds,
+            String batchId) {
+        Set<UUID> uniqueIds = new LinkedHashSet<>();
+        if (candidateIds != null) {
+            for (UUID uid : candidateIds) {
+                if (uid != null) uniqueIds.add(uid);
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            throw new BadRequestException("Vui lòng chọn ít nhất 1 ứng viên tham gia");
+        }
+
+        List<InternalInternshipProposalCandidate> existingRows = candidateRepository.findByProposalId(proposalId);
+        Map<UUID, InternalInternshipProposalCandidate> existingByUser = new LinkedHashMap<>();
+        List<InternalInternshipProposalCandidate> toRemove = new ArrayList<>();
+        for (InternalInternshipProposalCandidate row : existingRows) {
+            if (row.getUserId() == null || !uniqueIds.contains(row.getUserId())) {
+                toRemove.add(row);
+            } else {
+                existingByUser.put(row.getUserId(), row);
+            }
+        }
+        if (!toRemove.isEmpty()) {
+            candidateRepository.deleteAll(toRemove);
+            candidateRepository.flush();
+        }
+
+        Map<UUID, CandidateLookupDto> profiles = iocSyncClient != null
+                ? iocSyncClient.getCandidatesBatch(uniqueIds)
+                : Map.of();
+        Map<UUID, InternalIocSyncClient.ActiveInternshipMatch> activeInternships = iocSyncClient != null
+                ? iocSyncClient.findActiveInternships(uniqueIds)
+                : Map.of();
+
+        List<InternalInternshipProposalCandidate> result = new ArrayList<>(uniqueIds.size());
+        for (UUID uid : uniqueIds) {
+            boolean alreadyInProposal = existingByUser.containsKey(uid);
+            if (!alreadyInProposal) {
+                if (complaintExecutionService != null) {
+                    complaintExecutionService.validateCandidateEligibility(uid, batchId, null, null);
+                }
+                InternalIocSyncClient.ActiveInternshipMatch active = activeInternships.get(uid);
+                if (active != null) {
+                    CandidateLookupDto info = profiles.get(uid);
+                    String label = info != null && StringUtils.hasText(info.fullName())
+                            ? info.fullName()
+                            : (info != null && StringUtils.hasText(info.email()) ? info.email() : uid.toString());
+                    throw new ConflictException("Ứng viên " + label + " đã có vị trí thực tập đang hoạt động, không thể chọn thêm");
+                }
+            }
+            InternalInternshipProposalCandidate entity = existingByUser.getOrDefault(uid, new InternalInternshipProposalCandidate());
+            entity.setProposalId(proposalId);
+            entity.setUserId(uid);
+            CandidateLookupDto info = profiles.get(uid);
+            if (info != null) {
+                if (StringUtils.hasText(info.email())) entity.setCandidateEmail(info.email());
+                if (StringUtils.hasText(info.fullName())) entity.setCandidateName(info.fullName());
+            }
+            result.add(candidateRepository.save(entity));
+        }
+        return result;
+    }
+
+    private ProposalJdDraftDto buildOptionalStaffJdDraft(CreateStaffPrivateJdProposalRequest request) {
+        boolean hasAnyJdInput = StringUtils.hasText(request.title())
+                || StringUtils.hasText(request.position())
+                || request.level() != null
+                || request.workMode() != null
+                || request.deadline() != null
+                || (request.skills() != null && !request.skills().isEmpty())
+                || request.salaryMin() != null
+                || request.salaryMax() != null
+                || StringUtils.hasText(request.description())
+                || StringUtils.hasText(request.requirements())
+                || StringUtils.hasText(request.benefits());
+        if (!hasAnyJdInput) {
+            return null;
+        }
+        validateDraftSalaryAndDeadline(request.salaryMin(), request.salaryMax(), request.deadline());
+        List<ProposalSkillDraftDto> skills = resolveSkillDrafts(request.skills());
+        return new ProposalJdDraftDto(
+                StringUtils.hasText(request.title()) ? request.title().trim() : null,
+                StringUtils.hasText(request.position()) ? request.position().trim() : null,
+                request.level() != null ? request.level() : JobLevel.INTERN,
+                request.quantity() != null ? request.quantity() : Math.max(1, request.enrolledCandidateIds().size()),
+                StringUtils.hasText(request.city()) ? request.city().trim() : null,
+                StringUtils.hasText(request.address()) ? request.address().trim() : null,
+                request.workMode() != null ? request.workMode() : WorkMode.ONSITE,
+                request.salaryMin(),
+                request.salaryMax(),
+                StringUtils.hasText(request.description()) ? request.description().trim() : null,
+                StringUtils.hasText(request.requirements()) ? request.requirements().trim() : null,
+                StringUtils.hasText(request.benefits()) ? request.benefits().trim() : null,
+                request.deadline(),
+                skills);
+    }
+
+    private ProposalJdDraftDto buildAndValidateJdDraft(
+            String title,
+            String position,
+            JobLevel level,
+            Integer quantity,
+            String city,
+            String address,
+            WorkMode workMode,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String description,
+            String requirements,
+            String benefits,
+            LocalDate deadline,
+            List<JobSkillItem> skills) {
+        if (!StringUtils.hasText(title)) {
+            throw new BadRequestException("Tiêu đề không được để trống");
+        }
+        if (!StringUtils.hasText(position)) {
+            throw new BadRequestException("Vị trí không được để trống");
+        }
+        if (level == null || workMode == null) {
+            throw new BadRequestException("Cấp bậc và chế độ làm việc không được để trống");
+        }
+        if (quantity == null || quantity < 1) {
+            throw new BadRequestException("Số lượng tuyển phải lớn hơn hoặc bằng 1");
+        }
+        if (deadline == null) {
+            throw new BadRequestException("Hạn nộp hồ sơ không được để trống");
+        }
+        validateDraftSalaryAndDeadline(salaryMin, salaryMax, deadline);
+
+        List<ProposalSkillDraftDto> resolvedSkills = resolveSkillDrafts(skills);
+        if (resolvedSkills.stream().noneMatch(ProposalSkillDraftDto::required)) {
+            throw new BadRequestException("Cần ít nhất 1 kỹ năng bắt buộc cho JD nội bộ");
+        }
+
+        return new ProposalJdDraftDto(
+                title.trim(),
+                position.trim(),
+                level,
+                quantity,
+                StringUtils.hasText(city) ? city.trim() : null,
+                StringUtils.hasText(address) ? address.trim() : null,
+                workMode,
+                salaryMin,
+                salaryMax,
+                StringUtils.hasText(description) ? description.trim() : null,
+                StringUtils.hasText(requirements) ? requirements.trim() : null,
+                StringUtils.hasText(benefits) ? benefits.trim() : null,
+                deadline,
+                resolvedSkills);
+    }
+
+    private void validateDraftSalaryAndDeadline(BigDecimal min, BigDecimal max, LocalDate deadline) {
+        if (min != null && min.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException("Lương tối thiểu không được âm");
+        }
+        if (max != null && max.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException("Lương tối đa không được âm");
+        }
+        if (min != null && max != null && min.compareTo(max) > 0) {
+            throw new BadRequestException("Lương tối thiểu không được lớn hơn lương tối đa");
+        }
+        if (deadline != null) {
+            LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+            if (deadline.isBefore(today)) {
+                throw new BadRequestException("Hạn nộp hồ sơ phải từ hôm nay trở đi");
+            }
+        }
+    }
+
+    private List<ProposalSkillDraftDto> resolveSkillDrafts(List<JobSkillItem> skills) {
+        if (skills == null || skills.isEmpty()) {
+            return List.of();
+        }
+        Set<String> seen = new HashSet<>();
+        List<ProposalSkillDraftDto> resolved = new ArrayList<>(skills.size());
+        for (JobSkillItem item : skills) {
+            if (item == null || !StringUtils.hasText(item.skillId())) {
+                throw new BadRequestException("Mã kỹ năng không được để trống");
+            }
+            String key = item.skillId().trim().toUpperCase(Locale.ROOT);
+            if (!seen.add(key)) {
+                throw new BadRequestException("Kỹ năng bị trùng lặp: " + item.skillId());
+            }
+            CatalogSkill cat = skillCatalogClient != null
+                    ? skillCatalogClient.findByIdOrCode(item.skillId().trim()).orElse(null)
+                    : null;
+            String id = cat != null ? cat.id() : item.skillId().trim();
+            String code = cat != null ? cat.code() : item.skillId().trim();
+            String name = cat != null ? cat.name() : item.skillId().trim();
+            int minScore = item.minScore() != null ? item.minScore() : 0;
+            resolved.add(new ProposalSkillDraftDto(id, code, name, Boolean.TRUE.equals(item.required()), minScore));
+        }
+        return resolved;
+    }
+
+    private boolean isJdDraftComplete(ProposalJdDraftDto draft) {
+        return draft != null
+                && StringUtils.hasText(draft.title())
+                && StringUtils.hasText(draft.position())
+                && draft.level() != null
+                && draft.workMode() != null
+                && draft.quantity() != null && draft.quantity() >= 1
+                && draft.deadline() != null
+                && draft.skills() != null
+                && draft.skills().stream().anyMatch(ProposalSkillDraftDto::required);
+    }
+
+    private boolean jdDraftsEqual(ProposalJdDraftDto a, ProposalJdDraftDto b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return Objects.equals(normalizeStr(a.title()), normalizeStr(b.title()))
+                && Objects.equals(normalizeStr(a.position()), normalizeStr(b.position()))
+                && a.level() == b.level()
+                && Objects.equals(a.quantity(), b.quantity())
+                && Objects.equals(normalizeStr(a.city()), normalizeStr(b.city()))
+                && Objects.equals(normalizeStr(a.address()), normalizeStr(b.address()))
+                && a.workMode() == b.workMode()
+                && decimalsEqual(a.salaryMin(), b.salaryMin())
+                && decimalsEqual(a.salaryMax(), b.salaryMax())
+                && Objects.equals(normalizeStr(a.description()), normalizeStr(b.description()))
+                && Objects.equals(normalizeStr(a.requirements()), normalizeStr(b.requirements()))
+                && Objects.equals(normalizeStr(a.benefits()), normalizeStr(b.benefits()))
+                && Objects.equals(a.deadline(), b.deadline())
+                && skillSig(a.skills()).equals(skillSig(b.skills()));
+    }
+
+    private Set<String> skillSig(List<ProposalSkillDraftDto> skills) {
+        if (skills == null || skills.isEmpty()) return Set.of();
+        Set<String> set = new HashSet<>();
+        for (ProposalSkillDraftDto s : skills) {
+            if (s == null) continue;
+            set.add((s.skillId() != null ? s.skillId().trim().toUpperCase(Locale.ROOT) : "")
+                    + "|" + s.required()
+                    + "|" + s.minScore());
+        }
+        return set;
+    }
+
+    private boolean decimalsEqual(BigDecimal a, BigDecimal b) {
+        if (a == null && b == null) return true;
+        if (a == null || b == null) return false;
+        return a.compareTo(b) == 0;
+    }
+
+    private String normalizeStr(String s) {
+        return s == null ? "" : s.trim();
+    }
+
+    private String serializeJdDraft(ProposalJdDraftDto draft) {
+        if (draft == null) return null;
+        try {
+            return objectMapper.writeValueAsString(draft);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Không thể lưu nháp nội dung JD", ex);
+        }
+    }
+
+    private ProposalJdDraftDto deserializeJdDraft(String json) {
+        if (!StringUtils.hasText(json)) return null;
+        try {
+            return objectMapper.readValue(json, ProposalJdDraftDto.class);
+        } catch (Exception ex) {
+            log.warn("Không đọc được jd_draft_json: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private ProposalJdDraftDto synthesizeDraftFromJob(Job job) {
+        List<ProposalSkillDraftDto> skillDrafts = List.of();
+        if (jobSkillRepository != null && job.getId() != null) {
+            skillDrafts = jobSkillRepository.findByJobId(job.getId()).stream()
+                    .map(s -> new ProposalSkillDraftDto(
+                            s.getSkillId(),
+                            s.getSkillCode(),
+                            s.getSkillName(),
+                            s.isRequired(),
+                            s.getMinScore()))
+                    .toList();
+        }
+        return new ProposalJdDraftDto(
+                job.getTitle(),
+                job.getPosition(),
+                job.getLevel(),
+                job.getQuantity(),
+                job.getCity(),
+                job.getAddress(),
+                job.getWorkMode(),
+                job.getSalaryMin(),
+                job.getSalaryMax(),
+                job.getDescription(),
+                job.getRequirements(),
+                job.getBenefits(),
+                job.getDeadline(),
+                skillDrafts);
+    }
+
+    private void notifyStaffProposalEvent(
+            Company company,
+            InternalInternshipProposal proposal,
+            UUID specificStaffUserId,
+            String title,
+            String body,
+            String kind) {
+        if (notificationClient == null || proposal == null) return;
+        try {
+            Set<UUID> recipients = new LinkedHashSet<>();
+            if (specificStaffUserId != null) {
+                recipients.add(specificStaffUserId);
+            } else if (authClient != null) {
+                List<UUID> reviewerIds = authClient.listReviewerUserIds();
+                if (reviewerIds != null) recipients.addAll(reviewerIds);
+            }
+            for (UUID uid : recipients) {
+                if (uid == null) continue;
+                notificationClient.sendSystemNotification(
+                        uid,
+                        title,
+                        body,
+                        "/staff/internal-proposals",
+                        Map.of("kind", kind, "proposalId", proposal.getId().toString())
+                );
+            }
+        } catch (Exception ex) {
+            log.warn("Không thể gửi thông báo proposalId={} tới Staff: {}", proposal.getId(), ex.getMessage());
+        }
+    }
+
+    private void notifyTargetOrCompanyHrs(
+            Company company,
+            InternalInternshipProposal proposal,
+            String title,
+            String body,
+            String link,
+            String kind) {
+        if (notificationClient == null || proposal == null) return;
+        try {
+            if (proposal.getTargetHrId() != null) {
+                notificationClient.sendSystemNotification(
+                        proposal.getTargetHrId(),
+                        title,
+                        body,
+                        link,
+                        Map.of("kind", kind, "proposalId", proposal.getId().toString())
+                );
+                return;
+            }
+            if (company != null && authClient != null) {
+                List<AuthHrAccount> hrs = authClient.listHrAccounts(company.getId());
+                if (hrs != null) {
+                    for (AuthHrAccount hr : hrs) {
+                        if (isActiveHr(hr)) {
+                            notificationClient.sendSystemNotification(
+                                    hr.id(),
+                                    title,
+                                    body,
+                                    link,
+                                    Map.of("kind", kind, "proposalId", proposal.getId().toString())
+                            );
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Không thể gửi thông báo proposalId={} tới HR: {}", proposal.getId(), ex.getMessage());
+        }
     }
 
     private void verifyJobDiscussionAccess(Job job, UserPrincipal principal) {

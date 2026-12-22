@@ -243,11 +243,12 @@ public class JobController {
 
     @PostMapping({ "/api/v1/staff/jobs/{id}/approve", "/staff/jobs/{id}/approve" })
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
-    @Operation(summary = "Phê duyệt tin tuyển dụng", description = "Cán bộ duyệt tin tuyển dụng PENDING sang APPROVED.")
+    @Operation(summary = "Phê duyệt tin tuyển dụng", description = "Cán bộ duyệt tin tuyển dụng PENDING sang APPROVED; với JD Nội bộ có thể cấu hình đợt IOC, Mentor và danh sách ứng viên.")
     public ResponseEntity<ApiResponse<JobResponse>> approveJob(
             @PathVariable("id") UUID id,
+            @Valid @RequestBody(required = false) ApproveJobRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
-        JobResponse response = jobService.approveJob(id, principal);
+        JobResponse response = jobService.approveJob(id, request, principal);
         return ResponseEntity.ok(ApiResponse.success("Phê duyệt tin tuyển dụng thành công", response));
     }
 
