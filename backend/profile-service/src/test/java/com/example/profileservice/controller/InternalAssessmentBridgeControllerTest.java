@@ -95,4 +95,29 @@ class InternalAssessmentBridgeControllerTest {
         assertThat(res.getBody().data().normalizedFinalScores()).containsExactly(8.5, 8.5);
         assertThat(res.getBody().data().hasAnyInternshipTask()).isTrue();
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getMentorInternships_respectsIncludeEndedFlagAndReturnsStatus() {
+        UUID iid = UUID.randomUUID();
+        UUID uid = UUID.randomUUID();
+        var completedRow = new InternalAssessmentBridgeController.MentorInternshipRow(
+                iid, uid, "Khổng Thị Hà", "cand@rikkei.vn",
+                "1212", "Đợt 1212", "Nhóm 1", "Backend",
+                null, null, null, 0L, null, 0L, "COMPLETED"
+        );
+        when(jdbcTemplate.query(contains("<> 'REMOVED'"), any(RowMapper.class), eq("mentor@rikkei.vn")))
+                .thenReturn(List.of(completedRow));
+        when(jdbcTemplate.query(contains("= 'ACTIVE'"), any(RowMapper.class), eq("mentor@rikkei.vn")))
+                .thenReturn(List.of());
+
+        var withEnded = controller.getMentorInternships("mentor@rikkei.vn", true, "test-secret");
+        assertThat(withEnded.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(withEnded.getBody().data()).hasSize(1);
+        assertThat(withEnded.getBody().data().get(0).status()).isEqualTo("COMPLETED");
+
+        var activeOnly = controller.getMentorInternships("mentor@rikkei.vn", false, "test-secret");
+        assertThat(activeOnly.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(activeOnly.getBody().data()).isEmpty();
+    }
 }

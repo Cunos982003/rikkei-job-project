@@ -464,7 +464,7 @@ export default function MentorEvaluationFormPage() {
 
     if (shouldRenderJdSkillFlow) {
         return (
-            <div className="container mx-auto py-8 px-4 max-w-4xl space-y-6">
+            <div className="w-full max-w-6xl mx-auto py-8 px-4 sm:px-6 space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <button
@@ -533,7 +533,7 @@ export default function MentorEvaluationFormPage() {
         (activeContext === 'INTERNSHIP' ? 'Thực tập IOC' : 'Phỏng vấn');
 
     return (
-        <div className="container mx-auto py-8 px-4 max-w-3xl space-y-6">
+        <div className="w-full max-w-5xl mx-auto py-8 px-4 sm:px-6 space-y-6">
             {!isExistingId && (
                 <div className="flex justify-end">
                     <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1">

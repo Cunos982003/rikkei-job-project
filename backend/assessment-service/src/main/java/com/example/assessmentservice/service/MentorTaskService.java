@@ -107,7 +107,7 @@ public class MentorTaskService {
 
         if (normalizedContext == null || Evaluation.CONTEXT_INTERNSHIP.equals(normalizedContext)) {
             if (StringUtils.hasText(mentorEmail)) {
-                List<InternshipRow> internRows = loadMentorInternships(mentorEmail);
+                List<InternshipRow> internRows = loadMentorInternships(mentorEmail, true);
                 for (InternshipRow row : internRows) {
                     if (StringUtils.hasText(row.batchId())) {
                         batchOptions.putIfAbsent(
@@ -141,7 +141,8 @@ public class MentorTaskService {
                             status,
                             existing != null ? existing.getPeriodLabel() : null,
                             MentorEvaluationService.computeWeightedAverageScore(existing),
-                            isInternshipOverdue(row.endDate(), status)
+                            isInternshipOverdue(row.endDate(), status),
+                            normalizeInternshipStatus(row.internshipStatus())
                     ));
                 }
             }
@@ -190,7 +191,8 @@ public class MentorTaskService {
                             status,
                             existing != null ? existing.getPeriodLabel() : null,
                             MentorEvaluationService.computeWeightedAverageScore(existing),
-                            isDeadlineOverdue(deadline, status)
+                            isDeadlineOverdue(deadline, status),
+                            null
                     ));
                 }
             }
@@ -324,8 +326,10 @@ public class MentorTaskService {
         );
     }
 
-    private List<InternshipRow> loadMentorInternships(String mentorEmail) {
-        List<MentorInternshipRow> rows = profileServiceClient.getMentorInternships(mentorEmail);
+    private List<InternshipRow> loadMentorInternships(String mentorEmail, boolean includeEnded) {
+        List<MentorInternshipRow> rows = includeEnded
+                ? profileServiceClient.getMentorInternships(mentorEmail, true)
+                : profileServiceClient.getMentorInternships(mentorEmail);
         return rows.stream().map(r -> new InternshipRow(
                 r.internshipId(),
                 r.userId(),
@@ -341,8 +345,20 @@ public class MentorTaskService {
                         ? (int) Math.min(r.taskCount(), Math.max(0L, r.acceptedTaskCount()))
                         : 0,
                 r.finalScore(),
-                r.startDate() != null ? r.startDate().toString() : null
+                r.startDate() != null ? r.startDate().toString() : null,
+                normalizeInternshipStatus(r.status())
         )).toList();
+    }
+
+    private List<InternshipRow> loadMentorInternships(String mentorEmail) {
+        return loadMentorInternships(mentorEmail, false);
+    }
+
+    private static String normalizeInternshipStatus(String rawStatus) {
+        if (!StringUtils.hasText(rawStatus)) {
+            return "ACTIVE";
+        }
+        return rawStatus.trim().toUpperCase(Locale.ROOT);
     }
 
     private String resolveMentorEmail(UUID mentorId, String mentorEmailHint) {
@@ -459,7 +475,8 @@ public class MentorTaskService {
             int totalTasks,
             int acceptedTasks,
             BigDecimal finalScore,
-            String startDate
+            String startDate,
+            String internshipStatus
     ) {
         private InternshipRow(
                 UUID internshipId,
@@ -475,7 +492,7 @@ public class MentorTaskService {
                 int acceptedTasks
         ) {
             this(internshipId, userId, batchId, batchName, groupName, topicName,
-                    endDate, fullName, email, totalTasks, acceptedTasks, null, null);
+                    endDate, fullName, email, totalTasks, acceptedTasks, null, null, "ACTIVE");
         }
 
         private InternshipRow(
@@ -493,7 +510,7 @@ public class MentorTaskService {
                 BigDecimal finalScore
         ) {
             this(internshipId, userId, batchId, batchName, groupName, topicName,
-                    endDate, fullName, email, totalTasks, acceptedTasks, finalScore, null);
+                    endDate, fullName, email, totalTasks, acceptedTasks, finalScore, null, "ACTIVE");
         }
     }
 

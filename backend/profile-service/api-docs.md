@@ -78,7 +78,7 @@
 | `POST` | `/api/v1/profiles/internal/candidates/batch` | `X-Internal-Service-Token` (Internal) | JSON body | Lấy ứng viên summaries (nội bộ) |
 | `GET` | `/api/v1/profiles/internal/candidates/search` | `X-Internal-Service-Token` (Internal) | query: `keyword` | Tìm kiếm ứng viên (nội bộ) |
 | `GET` | `/api/v1/profiles/internal/internships/user/{userId}/summary` | `X-Internal-Service-Token` (Internal) | — | Lấy thực tập IOC tổng hợp (nội bộ) |
-| `GET` | `/api/v1/profiles/internal/internships/mentor` | `X-Internal-Service-Token` (Internal) | query: `email` | Lấy Mentor thực tập IOC (nội bộ) |
+| `GET` | `/api/v1/profiles/internal/internships/mentor` | `X-Internal-Service-Token` (Internal) | query: `email`, `includeEnded` | Lấy Mentor thực tập IOC (nội bộ, hỗ trợ trả cả kỳ đã kết thúc khi `includeEnded=true`) |
 | `GET` | `/api/v1/profiles/internal/internships/user/{userId}/tasks` | `X-Internal-Service-Token` (Internal) | query: `mentorEmail`, `batchId` | Lấy ứng viên thực tập IOC nhiệm vụ (nội bộ) |
 | `POST` | `/api/v1/profiles/internal/internships/enroll` | `X-Internal-Service-Token` (Internal) | JSON body | Ghi danh nội bộ tin tuyển dụng (JD) thực tập IOC |
 | `POST` | `/api/v1/profiles/internal/internships/unenroll` | `X-Internal-Service-Token` (Internal) | JSON body | Hủy ghi danh nội bộ tin tuyển dụng (JD) thực tập IOC |
