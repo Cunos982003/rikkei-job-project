@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import { useParams, useSearchParams, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/feedback/Skeleton";
 import { InternshipBlock } from "@/features/profile/components/InternshipBlock";
 import { candidatesApi, type CandidateSearchItem } from "@/api/endpoints/candidates.api";
 import { jobCandidatesApi, type JobCandidateItem } from "@/api/endpoints/jobCandidates.api";
+import { useSmartBack } from "@/hooks/useSmartBack";
 
 interface LocationState {
   candidate?: JobCandidateItem;
@@ -34,11 +35,11 @@ interface LocationState {
 export function HrCandidateDetailPage() {
   const { userId } = useParams<{ userId: string }>();
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
 
   const jobId = searchParams.get("jobId") || "";
+  const handleBack = useSmartBack(jobId ? `/hr/candidates?jobId=${jobId}` : "/hr/candidates");
   const state = (location.state as LocationState | null) ?? null;
   const matchedCandidate = state?.candidate;
   const jobTitle = state?.jobTitle;
@@ -116,7 +117,7 @@ export function HrCandidateDetailPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => navigate(jobId ? `/hr/candidates?jobId=${jobId}` : "/hr/candidates")}
+            onClick={handleBack}
             leftIcon={<ArrowLeft className="h-4 w-4" />}
           >
             Quay lại

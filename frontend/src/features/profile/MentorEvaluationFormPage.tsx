@@ -36,6 +36,7 @@ import {
     scoreToFiveScale,
 } from './utils/evaluationUtils';
 import { toast } from 'sonner';
+import { useSmartBack } from '../../hooks/useSmartBack';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -43,6 +44,7 @@ export default function MentorEvaluationFormPage() {
     const { id: routeId } = useParams();
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
+    const goBack = useSmartBack('/mentor/evaluations');
     const queryClient = useQueryClient();
 
     const isExistingId = Boolean(routeId && routeId !== 'create' && UUID_REGEX.test(routeId));
@@ -374,7 +376,7 @@ export default function MentorEvaluationFormPage() {
                 return;
             }
         }
-        navigate('/mentor/evaluations');
+        goBack();
     };
 
     const handleSubmit = async () => {
@@ -450,7 +452,7 @@ export default function MentorEvaluationFormPage() {
         return (
             <div className="container mx-auto py-16 max-w-xl text-center space-y-4">
                 <p className="text-sm text-rose-600">Không tìm thấy phiếu đánh giá hoặc bạn không có quyền truy cập phiếu này.</p>
-                <Button variant="outline" onClick={() => navigate('/mentor/evaluations')}>
+                <Button variant="outline" onClick={goBack}>
                     Quay lại danh sách
                 </Button>
             </div>
@@ -471,7 +473,7 @@ export default function MentorEvaluationFormPage() {
                                 if (jdFlowDirty && !window.confirm('Bạn còn điểm đánh giá chưa lưu. Bạn có chắc muốn rời khỏi trang này?')) {
                                     return;
                                 }
-                                navigate('/mentor/evaluations');
+                                goBack();
                             }}
                             className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-primary mb-2 cursor-pointer"
                         >

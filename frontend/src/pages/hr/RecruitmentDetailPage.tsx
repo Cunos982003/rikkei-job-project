@@ -34,6 +34,7 @@ import { Modal } from "@/components/common/Modal";
 import { Input } from "@/components/common/Input";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useSmartBack, getSessionHistoryBaseline } from "@/hooks/useSmartBack";
 import {
   recruitmentApi,
   type RecruitmentStatus,
@@ -137,25 +138,38 @@ export function RecruitmentDetailPage() {
     return () => clearInterval(timer);
   }, []);
 
-  const handleBack = () => {
+  const fallbackPath = useMemo(() => {
     const stateFrom = (location.state as { from?: string } | null)?.from;
-    if (stateFrom) {
-      navigate(stateFrom);
-    } else if (
+    if (stateFrom) return stateFrom;
+    if (
       location.pathname.startsWith("/staff/") ||
       user?.role === "STAFF" ||
       user?.role === "ADMIN"
     ) {
-      navigate("/staff/recruitments");
-    } else {
-      const savedStatus = sessionStorage.getItem("hr_interview_status");
-      const savedPage = sessionStorage.getItem("hr_interview_page");
-      const params = new URLSearchParams();
-      if (savedStatus && savedStatus !== "ALL") params.set("status", savedStatus);
-      if (savedPage && savedPage !== "0") params.set("page", savedPage);
-      const query = params.toString();
-      navigate(`/hr/interviews${query ? `?${query}` : ""}`);
+      return "/staff/recruitments";
     }
+    const savedStatus = sessionStorage.getItem("hr_interview_status");
+    const savedPage = sessionStorage.getItem("hr_interview_page");
+    const params = new URLSearchParams();
+    if (savedStatus && savedStatus !== "ALL") params.set("status", savedStatus);
+    if (savedPage && savedPage !== "0") params.set("page", savedPage);
+    const query = params.toString();
+    return `/hr/interviews${query ? `?${query}` : ""}`;
+  }, [location.state, location.pathname, user?.role]);
+  const smartBack = useSmartBack(fallbackPath);
+
+  const handleBack = () => {
+    const stateFrom = (location.state as { from?: string } | null)?.from;
+    const currentIdx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (currentIdx > getSessionHistoryBaseline()) {
+      smartBack();
+      return;
+    }
+    if (stateFrom) {
+      navigate(stateFrom);
+      return;
+    }
+    smartBack();
   };
 
   // Transition state modal

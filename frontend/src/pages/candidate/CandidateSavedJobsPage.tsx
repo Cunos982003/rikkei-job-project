@@ -1,5 +1,6 @@
-import { useState, useMemo, useCallback } from "react";
+import { useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useState, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Heart,
@@ -29,6 +30,7 @@ import { ListErrorState } from "../../components/feedback/ListErrorState";
 import { QuickCompetenceDrawer } from "./components/QuickCompetenceDrawer";
 import { ApplyJobModal } from "./components/ApplyJobModal";
 import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
+import { useSmartBack } from "../../hooks/useSmartBack";
 import { cn } from "../../utils/cn";
 
 // Bảng màu gradient nhẹ nhàng cho avatar công ty
@@ -71,6 +73,7 @@ type SortOption = "NEWEST" | "SALARY_DESC" | "EXPIRING_SOON";
 
 export function CandidateSavedJobsPage() {
   const navigate = useNavigate();
+  const handleBack = useSmartBack("/candidate/jobs");
   const queryClient = useQueryClient();
 
   const [keyword, setKeyword] = useState("");
@@ -338,7 +341,7 @@ export function CandidateSavedJobsPage() {
                   <Button
                     variant="primary"
                     size="sm"
-                    onClick={() => navigate(errorStatus === 401 ? "/login" : "/candidate/jobs")}
+                    onClick={() => (errorStatus === 401 ? navigate("/login") : handleBack())}
                   >
                     {errorStatus === 401 ? "Đăng nhập lại" : "Quay lại danh sách việc làm"}
                   </Button>

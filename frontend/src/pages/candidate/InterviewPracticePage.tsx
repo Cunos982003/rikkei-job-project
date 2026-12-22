@@ -11,10 +11,12 @@ import { QuestionCard } from "../../features/interview-practice/components/Quest
 import { PracticeSummary } from "../../features/interview-practice/components/PracticeSummary";
 import type { PracticeQuestion } from "../../api/endpoints/interviewPractice.api";
 import { Button } from "../../components/common/Button";
+import { useSmartBack } from "../../hooks/useSmartBack";
 
 export const InterviewPracticePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const handleBack = useSmartBack("/candidate/career/interviews");
   const [selectedQuestionIndex, setSelectedQuestionIndex] = useState<number | null>(null);
 
   const { data: practice, isLoading } = useInterviewPractice(id);
@@ -65,7 +67,7 @@ export const InterviewPracticePage: React.FC = () => {
         <p className="text-sm font-semibold text-foreground">
           Không tìm thấy buổi luyện phỏng vấn
         </p>
-        <Button variant="outline" size="sm" onClick={() => navigate("/candidate/career/interviews")}>
+        <Button variant="outline" size="sm" onClick={handleBack}>
           Quay lại danh sách
         </Button>
       </div>
@@ -106,7 +108,7 @@ export const InterviewPracticePage: React.FC = () => {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => navigate("/candidate/career/interviews")}
+          onClick={handleBack}
           leftIcon={<ArrowLeft className="w-4 h-4" />}
         >
           Quay lại

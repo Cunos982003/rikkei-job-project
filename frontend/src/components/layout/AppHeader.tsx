@@ -47,6 +47,7 @@ import { jobsApi } from "../../api/endpoints/jobs.api";
 import { ChangePasswordModal } from "../auth/ChangePasswordModal";
 import { NotificationBell } from "../notification/NotificationBell";
 import { cn } from "../../utils/cn";
+import { ROLE_DEFAULT_HOME_PATHS } from "../../utils/roleRoutes";
 import type { Role } from "../../api/endpoints/auth.api";
 
 export interface NavGroupItem {
@@ -88,7 +89,7 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
   CANDIDATE: {
     brandTitle: "Rikkei Jobs",
     brandSubtitle: "Cổng Việc Làm & Năng Lực IT",
-    homePath: "/candidate/jobs",
+    homePath: ROLE_DEFAULT_HOME_PATHS.CANDIDATE,
     roleDisplayName: "Ứng viên",
     roleBadgeText: "Tài khoản LMS đã xác thực",
     drawerTitle: "Menu Ứng Viên",
@@ -226,7 +227,7 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
   HR: {
     brandTitle: "Rikkei Jobs",
     brandSubtitle: "Cổng Nhà Tuyển Dụng",
-    homePath: "/hr/company",
+    homePath: ROLE_DEFAULT_HOME_PATHS.HR,
     roleDisplayName: "Nhà Tuyển Dụng",
     roleBadgeText: "Doanh nghiệp đối tác Rikkei",
     drawerTitle: "Menu Nhà Tuyển Dụng",
@@ -369,7 +370,7 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
   STAFF: {
     brandTitle: "Rikkei Jobs",
     brandSubtitle: "Cổng Cán Bộ Vận Hành",
-    homePath: "/staff/companies",
+    homePath: ROLE_DEFAULT_HOME_PATHS.STAFF,
     roleDisplayName: "Cán Bộ Vận Hành",
     roleBadgeText: "Ban Tuyển Sinh & Đào Tạo",
     drawerTitle: "Menu Cán Bộ Vận Hành",
@@ -507,7 +508,7 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
   ADMIN: {
     brandTitle: "Rikkei Jobs",
     brandSubtitle: "Cổng Quản Trị Hệ Thống",
-    homePath: "/admin/dashboard",
+    homePath: ROLE_DEFAULT_HOME_PATHS.ADMIN,
     roleDisplayName: "Quản Trị Viên",
     roleBadgeText: "Toàn quyền quản trị hệ thống",
     drawerTitle: "Menu Quản Trị Viên",
@@ -664,7 +665,7 @@ const ROLE_NAV_CONFIGS: Record<Role, RoleConfig> = {
   MENTOR: {
     brandTitle: "Rikkei Jobs",
     brandSubtitle: "Cổng Giảng Viên & Mentor",
-    homePath: "/mentor/students",
+    homePath: ROLE_DEFAULT_HOME_PATHS.MENTOR,
     roleDisplayName: "Giảng Viên / Mentor",
     roleBadgeText: "Chuyên gia đào tạo Rikkei",
     drawerTitle: "Menu Giảng Viên & Mentor",

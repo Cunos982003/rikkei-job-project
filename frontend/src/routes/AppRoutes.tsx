@@ -1,6 +1,7 @@
 import { Suspense, lazy } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
-import { useAuthStore, normalizeRole } from "../store/useAuthStore";
+import { useAuthStore } from "../store/useAuthStore";
+import { getRoleDefaultHomePath } from "../utils/roleRoutes";
 import { MainLayout } from "../layouts/MainLayout";
 import { AuthLayout } from "../layouts/AuthLayout";
 import { ProtectedRoute } from "../components/auth/ProtectedRoute";
@@ -136,23 +137,7 @@ function RootRedirect() {
         return <Navigate to="/login" replace />;
     }
 
-    switch (normalizeRole(user.role)) {
-        case "HR":
-            return <Navigate to="/hr/company" replace />;
-
-        case "MENTOR":
-            return <Navigate to="/mentor/students" replace />;
-
-        case "STAFF":
-            return <Navigate to="/staff/companies" replace />;
-
-        case "ADMIN":
-            return <Navigate to="/admin/dashboard" replace />;
-
-        case "CANDIDATE":
-        default:
-            return <Navigate to="/candidate/jobs" replace />;
-    }
+    return <Navigate to={getRoleDefaultHomePath(user.role)} replace />;
 }
 
 export function AppRoutes() {

@@ -27,10 +27,12 @@ import { StaffActionButtons } from "@/components/staff/StaffActionButtons";
 import { profileApi, type StaffPreviewProfile, type StaffPendingReview } from "@/api/endpoints/profile.api";
 import { useStaffProfileReviews } from "@/features/profile/hooks/useStaffProfileReviews";
 import type { StaffEditSelfDeclaredRequest } from "@/api/endpoints/profile.api";
+import { useSmartBack } from "@/hooks/useSmartBack";
 
 export function StaffCandidateDetailPage() {
   const { userId } = useParams<{ userId: string }>();
   const navigate = useNavigate();
+  const handleBack = useSmartBack("/staff/candidates");
   const queryClient = useQueryClient();
 
   // Guard: if userId is not provided, redirect to list
@@ -201,7 +203,7 @@ export function StaffCandidateDetailPage() {
             variant="outline"
             size="sm"
             leftIcon={<ChevronLeft className="h-4 w-4" />}
-            onClick={() => navigate("/staff/candidates")}
+            onClick={handleBack}
           >
             Quay lại danh sách
           </Button>
@@ -242,7 +244,7 @@ export function StaffCandidateDetailPage() {
           variant="outline"
           size="sm"
           leftIcon={<ChevronLeft className="h-4 w-4" />}
-          onClick={() => navigate("/staff/candidates")}
+          onClick={handleBack}
         >
           Quay lại danh sách
         </Button>
@@ -315,7 +317,7 @@ export function StaffCandidateDetailPage() {
             variant="outline"
             size="sm"
             leftIcon={<ChevronLeft className="h-4 w-4" />}
-            onClick={() => navigate("/staff/candidates")}
+            onClick={handleBack}
             className="whitespace-nowrap"
           >
             Quay lại danh sách

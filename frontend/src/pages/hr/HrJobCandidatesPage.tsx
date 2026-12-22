@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -24,10 +24,11 @@ import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
 import { InternshipBlock } from "../../features/profile/components/InternshipBlock";
 import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
+import { useSmartBack } from "../../hooks/useSmartBack";
 
 export function HrJobCandidatesPage() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
+  const handleBack = useSmartBack("/hr/jobs/overview");
   const queryClient = useQueryClient();
   const [minScore, setMinScore] = useState(0);
   const [previewInternship, setPreviewInternship] = useState<{
@@ -187,9 +188,9 @@ export function HrJobCandidatesPage() {
           <button
             type="button"
             className="mb-2 text-xs font-medium text-primary cursor-pointer"
-            onClick={() => navigate("/hr/jobs/overview")}
+            onClick={handleBack}
           >
-            ← Quay lại tổng quan JD
+            ← Quay lại
           </button>
           <h1 className="text-2xl font-bold text-foreground">Tìm ứng viên theo JD</h1>
           <p className="mt-1 text-sm text-muted">

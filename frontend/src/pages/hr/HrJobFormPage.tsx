@@ -37,6 +37,7 @@ import { JobSkillPicker, type SelectedSkillItem } from "../../components/hr/JobS
 import { toCanonicalSkillCode } from "../../utils/skillUtils";
 import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
 import { JobStatusBadge } from "../../components/hr/JobStatusBadge";
+import { useSmartBack } from "../../hooks/useSmartBack";
 import { cn } from "../../utils/cn";
 
 function parseOptionalNumber(value: unknown): number | undefined {
@@ -126,6 +127,7 @@ export function HrJobFormPage() {
   const [searchParams] = useSearchParams();
   const isEditing = Boolean(id);
   const proposalIdParam = !isEditing ? searchParams.get("proposalId") || "" : "";
+  const handleBack = useSmartBack(proposalIdParam ? "/hr/internal-proposals" : "/hr/jobs");
   const initialVisibilityParam = !isEditing
     ? (searchParams.get("visibility")?.toUpperCase() === "PRIVATE" || Boolean(proposalIdParam)
         ? "PRIVATE"
@@ -587,7 +589,7 @@ export function HrJobFormPage() {
       toast.success("Đã lưu nháp tin tuyển dụng thành công");
 
       if (!isEditing) {
-        navigate(`/hr/jobs/${saved.id}/edit`);
+        navigate(`/hr/jobs/${saved.id}/edit`, { replace: true });
       } else {
         queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", job?.proposalId] });
         queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
@@ -769,10 +771,10 @@ export function HrJobFormPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => navigate("/hr/jobs")}
+            onClick={handleBack}
             leftIcon={<ArrowLeft className="h-4 w-4" />}
           >
-            Danh sách tin
+            Quay lại
           </Button>
           <div>
             <h1 className="text-xl font-bold text-foreground">
