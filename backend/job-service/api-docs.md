@@ -65,11 +65,17 @@
 | `POST` | `/api/v1/internal-proposals/{id}/messages` | `X-Internal-Service-Token` (Internal) | JSON body | Gửi tin nhắn trao đổi giữa Mentor, HR và Staff trên đề xuất / JD nội bộ |
 | `GET` | `/api/v1/internal-proposals/by-job/{jobId}` | `X-Internal-Service-Token` (Internal) | — | Lấy (hoặc khởi tạo) luồng trao đổi gắn với JD nội bộ theo jobId |
 | `POST` | `/api/v1/internal-proposals/by-job/{jobId}/messages` | `X-Internal-Service-Token` (Internal) | JSON body | Gửi tin nhắn trao đổi trực tiếp theo jobId của JD nội bộ (Staff ↔ HR ↔ Mentor) |
-| `POST` | `/api/v1/hr/internal-proposals/{id}/accept` | `X-Internal-Service-Token` (Internal) | — | HR chấp nhận & kích hoạt đề xuất JD Nội bộ do Staff gửi tới |
-| `POST` | `/api/v1/hr/internal-proposals/{id}/reject` | `X-Internal-Service-Token` (Internal) | JSON body | HR từ chối đề xuất thực tập nội bộ |
-| `POST` | `/api/v1/staff/internal-proposals/private-jd` | `X-Internal-Service-Token` (Internal) | JSON body | Staff tạo & gửi đề xuất JD Nội bộ tới Công ty và tài khoản HR chỉ định |
-| `GET` | `/api/v1/staff/internal-proposals` | `X-Internal-Service-Token` (Internal) | query: `status` | Danh sách đề xuất JD Nội bộ do Staff đã gửi tới HR các doanh nghiệp |
-| `GET` | `/api/v1/internal-proposals/companies/{companyId}/hr-accounts` | `X-Internal-Service-Token` (Internal) | — | Danh sách đề xuất JD Nội bộ do Staff đã gửi tới HR các doanh nghiệp |
+| `POST` | `/api/v1/hr/internal-proposals/{id}/accept` | `JWT: HR` | — | HR chấp nhận & kích hoạt đề xuất JD Nội bộ do Staff gửi tới |
+| `POST` | `/api/v1/hr/internal-proposals/{id}/reject` | `JWT: HR` | JSON body | HR từ chối đề xuất thực tập nội bộ |
+| `POST` | `/api/v1/hr/internal-proposals/private-jd` | `JWT: HR` | JSON body | HR khởi tạo đề xuất JD Nội bộ gửi Staff chọn Đợt IOC, Giảng viên và Danh sách ứng viên |
+| `POST` | `/api/v1/staff/internal-proposals/private-jd` | `JWT: ADMIN, STAFF` | JSON body | Staff tạo & gửi đề xuất Đợt IOC, Giảng viên, Ứng viên (tùy chọn kèm JD) tới Công ty và tài khoản HR chỉ định |
+| `PUT` | `/api/v1/internal-proposals/{id}/staff-review` | `JWT: ADMIN, STAFF` | JSON body | Staff cập nhật Đợt IOC, Giảng viên, Ứng viên (hoặc JD) và gửi lại HR xác nhận |
+| `PUT` | `/api/v1/internal-proposals/{id}/hr-review` | `JWT: HR` | JSON body | HR tạo hoặc chỉnh sửa thông tin JD trên đề xuất và gửi lại Staff xác nhận |
+| `POST` | `/api/v1/internal-proposals/{id}/confirm` | `JWT: HR, STAFF, ADMIN` | — | Bên đang giữ lượt xác nhận chốt cuối (không thay đổi thêm) để tạo và kích hoạt JD Nội bộ |
+| `POST` | `/api/v1/staff/internal-proposals/{id}/reject` | `JWT: ADMIN, STAFF` | JSON body | Staff từ chối đề xuất JD Nội bộ kèm lý do |
+| `GET` | `/api/v1/internal-proposals/discussions` | `JWT: MENTOR, HR, STAFF, ADMIN` | query: `status` | Danh sách luồng trao đổi JD Nội bộ theo tài khoản hiện tại (Zalo-style hub) |
+| `GET` | `/api/v1/staff/internal-proposals` | `JWT: ADMIN, STAFF` | query: `status`, `source` | Danh sách toàn bộ JD / đề xuất thực tập nội bộ để Staff quản lý và phê duyệt |
+| `GET` | `/api/v1/internal-proposals/companies/{companyId}/hr-accounts` | `JWT: ADMIN, STAFF` | — | Danh sách tài khoản HR thuộc công ty để Staff chọn gửi đề xuất JD Nội bộ |
 | `GET` | `/api/v1/hr/mentors` | `X-Internal-Service-Token` (Internal) | query: `q` | Danh sách tài khoản HR thuộc công ty để Staff chọn gửi đề xuất JD Nội bộ |
 | `GET` | `/api/v1/internal-proposals/candidates/lookup` | `X-Internal-Service-Token` (Internal) | query: `keyword` | Danh sách Mentor hoạt động để HR assign vào JD nội bộ |
 | `GET` | `/api/v1/internal-proposals/candidates/eligibility` | `X-Internal-Service-Token` (Internal) | query: `batchId`, `jobId`, `keyword` | Tra cứu ứng viên để thêm vào đề xuất hoặc JD nội bộ |
