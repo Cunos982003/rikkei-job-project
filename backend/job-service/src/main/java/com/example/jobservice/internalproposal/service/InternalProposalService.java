@@ -45,6 +45,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -53,6 +55,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -921,8 +924,19 @@ public class InternalProposalService {
         messageRepository.save(confirmMsg);
 
         Company company = companyRepository.findById(proposal.getCompanyId()).orElse(null);
+        String companyName = company != null ? company.getName() : "Doanh nghiệp";
         if (isHr) {
-            notifyStaffProposalAccepted(proposal.getId(), company != null ? company.getName() : "Doanh nghiệp", principal);
+            UUID targetStaffId = "STAFF".equalsIgnoreCase(proposal.getCreatedByRole())
+                    ? proposal.getCreatedByUserId()
+                    : null;
+            notifyStaffProposalEvent(
+                    company,
+                    proposal,
+                    targetStaffId,
+                    "HR đã xác nhận chốt & kích hoạt JD Nội bộ",
+                    actorName + " (" + companyName + ") đã xác nhận chốt đề xuất \"" + activatedJob.getTitle()
+                            + "\". JD Nội bộ đã được kích hoạt và đồng bộ học viên vào đợt IOC.",
+                    "PROPOSAL_CONFIRMED_JOB_CREATED");
         } else if (company != null) {
             notifyTargetOrCompanyHrs(
                     company,
@@ -2352,6 +2366,20 @@ public class InternalProposalService {
                 skillDrafts);
     }
 
+    private void runAfterCommitAsync(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    CompletableFuture.runAsync(task);
+                }
+            });
+        } else {
+            // Chạy đồng bộ khi không có transaction boundary (ví dụ unit test Mockito)
+            task.run();
+        }
+    }
+
     private void notifyStaffProposalEvent(
             Company company,
             InternalInternshipProposal proposal,
@@ -2359,28 +2387,31 @@ public class InternalProposalService {
             String title,
             String body,
             String kind) {
-        if (notificationClient == null || proposal == null) return;
-        try {
-            Set<UUID> recipients = new LinkedHashSet<>();
-            if (specificStaffUserId != null) {
-                recipients.add(specificStaffUserId);
-            } else if (authClient != null) {
-                List<UUID> reviewerIds = authClient.listReviewerUserIds();
-                if (reviewerIds != null) recipients.addAll(reviewerIds);
+        if (notificationClient == null || proposal == null || proposal.getId() == null) return;
+        UUID proposalId = proposal.getId();
+        runAfterCommitAsync(() -> {
+            try {
+                Set<UUID> recipients = new LinkedHashSet<>();
+                if (specificStaffUserId != null) {
+                    recipients.add(specificStaffUserId);
+                } else if (authClient != null) {
+                    List<UUID> reviewerIds = authClient.listReviewerUserIds();
+                    if (reviewerIds != null) recipients.addAll(reviewerIds);
+                }
+                for (UUID uid : recipients) {
+                    if (uid == null) continue;
+                    notificationClient.sendSystemNotification(
+                            uid,
+                            title,
+                            body,
+                            "/staff/internal-proposals",
+                            Map.of("kind", kind, "proposalId", proposalId.toString())
+                    );
+                }
+            } catch (Exception ex) {
+                log.warn("Không thể gửi thông báo proposalId={} tới Staff: {}", proposalId, ex.getMessage());
             }
-            for (UUID uid : recipients) {
-                if (uid == null) continue;
-                notificationClient.sendSystemNotification(
-                        uid,
-                        title,
-                        body,
-                        "/staff/internal-proposals",
-                        Map.of("kind", kind, "proposalId", proposal.getId().toString())
-                );
-            }
-        } catch (Exception ex) {
-            log.warn("Không thể gửi thông báo proposalId={} tới Staff: {}", proposal.getId(), ex.getMessage());
-        }
+        });
     }
 
     private void notifyTargetOrCompanyHrs(
@@ -2390,37 +2421,42 @@ public class InternalProposalService {
             String body,
             String link,
             String kind) {
-        if (notificationClient == null || proposal == null) return;
-        try {
-            if (proposal.getTargetHrId() != null) {
-                notificationClient.sendSystemNotification(
-                        proposal.getTargetHrId(),
-                        title,
-                        body,
-                        link,
-                        Map.of("kind", kind, "proposalId", proposal.getId().toString())
-                );
-                return;
-            }
-            if (company != null && authClient != null) {
-                List<AuthHrAccount> hrs = authClient.listHrAccounts(company.getId());
-                if (hrs != null) {
-                    for (AuthHrAccount hr : hrs) {
-                        if (isActiveHr(hr)) {
-                            notificationClient.sendSystemNotification(
-                                    hr.id(),
-                                    title,
-                                    body,
-                                    link,
-                                    Map.of("kind", kind, "proposalId", proposal.getId().toString())
-                            );
+        if (notificationClient == null || proposal == null || proposal.getId() == null) return;
+        UUID proposalId = proposal.getId();
+        UUID targetHrId = proposal.getTargetHrId();
+        UUID companyId = company != null ? company.getId() : null;
+        runAfterCommitAsync(() -> {
+            try {
+                if (targetHrId != null) {
+                    notificationClient.sendSystemNotification(
+                            targetHrId,
+                            title,
+                            body,
+                            link,
+                            Map.of("kind", kind, "proposalId", proposalId.toString())
+                    );
+                    return;
+                }
+                if (companyId != null && authClient != null) {
+                    List<AuthHrAccount> hrs = authClient.listHrAccounts(companyId);
+                    if (hrs != null) {
+                        for (AuthHrAccount hr : hrs) {
+                            if (isActiveHr(hr)) {
+                                notificationClient.sendSystemNotification(
+                                        hr.id(),
+                                        title,
+                                        body,
+                                        link,
+                                        Map.of("kind", kind, "proposalId", proposalId.toString())
+                                );
+                            }
                         }
                     }
                 }
+            } catch (Exception ex) {
+                log.warn("Không thể gửi thông báo proposalId={} tới HR: {}", proposalId, ex.getMessage());
             }
-        } catch (Exception ex) {
-            log.warn("Không thể gửi thông báo proposalId={} tới HR: {}", proposal.getId(), ex.getMessage());
-        }
+        });
     }
 
     private void verifyJobDiscussionAccess(Job job, UserPrincipal principal) {
