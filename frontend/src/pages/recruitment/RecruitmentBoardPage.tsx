@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Building2, Briefcase, Users, Download, X, Calendar, Clock, Info, Copy, Search, Gift, CheckCircle } from "lucide-react";
@@ -23,6 +23,8 @@ import {
 import { boardApi } from "../../api/endpoints/board.api";
 import { boardKeys } from "../../api/queryKeys";
 import { jobCandidatesApi } from "../../api/endpoints/jobCandidates.api";
+import { staffCompaniesApi } from "../../api/endpoints/staffCompanies.api";
+import { staffJobsApi } from "../../api/endpoints/staffJobs.api";
 import { interviewsApi, type InterviewSlotInput, type CompanyInterviewItem } from "../../api/endpoints/interviews.api";
 import { InterviewDetailModal } from "../../features/hr-interviews/InterviewDetailModal";
 import { recruitmentApi } from "../../api/endpoints/recruitment.api";
@@ -70,8 +72,24 @@ interface JobSummary {
   id: string;
   title: string;
   status: string;
+  visibility?: string;
   shortlistCount: number;
   invitationCount: number;
+}
+
+const JOB_STATUS_LABELS: Record<string, string> = {
+  DRAFT: "Nháp",
+  PENDING: "Chờ duyệt",
+  APPROVED: "Đang mở",
+  REJECTED: "Từ chối",
+  CLOSED: "Đã đóng",
+  EXPIRED: "Hết hạn",
+};
+
+function formatJobOptionLabel(job: JobSummary): string {
+  const statusLabel = JOB_STATUS_LABELS[job.status] || job.status;
+  const scopePrefix = job.visibility === "PRIVATE" ? "Nội bộ • " : "";
+  return `${job.title} (${scopePrefix}${statusLabel})`;
 }
 
 export const RecruitmentBoardPage: React.FC = () => {
@@ -97,81 +115,119 @@ export const RecruitmentBoardPage: React.FC = () => {
   const [scheduleDeadlineMode, setScheduleDeadlineMode] = useState<ResponseDeadlineMode>("NONE");
   const [scheduleCustomDeadline, setScheduleCustomDeadline] = useState<string>("");
 
-  // Fetch companies for STAFF
-  const { data: companiesData } = useQuery<{ data: { items: Array<{ id: string; companyId: string; companyName: string }> } } | undefined>({
-    queryKey: ["companies", "list"],
+  // Resolve JD hiện tại trên URL cho STAFF để tự động chọn đúng công ty & giữ fallback khi ngoài trang đầu
+  const { data: urlJobDetail } = useQuery({
+    queryKey: ["staff", "board-url-job", jobIdFromUrl],
     queryFn: async () => {
-      // For STAFF, use /api/v1/jobs to get all jobs and extract companies
-      const response = await api.get<{ data: { items: Array<{ id: string; companyId: string; companyName: string }> } }>("/jobs", {
-        params: { size: 100 },
-        silentError: true,
-      });
-      return response.data; // Unwrap the ApiResponse
+      if (!jobIdFromUrl) return null;
+      try {
+        const response = await api.get<{
+          id: string;
+          title: string;
+          companyId?: string;
+          companyName?: string;
+          status?: string;
+          visibility?: string;
+        }>(`/jobs/${jobIdFromUrl}`, { silentError: true });
+        return response.data;
+      } catch {
+        return null;
+      }
+    },
+    enabled: isStaff && !!jobIdFromUrl,
+    staleTime: 60000,
+    retry: false,
+  });
+
+  // Fetch companies for STAFF via /staff/companies (bao gồm cả công ty chỉ có Private/IOC JD)
+  const { data: companiesList = [] } = useQuery({
+    queryKey: ["staff", "companies", "board-filter"],
+    queryFn: async () => {
+      const response = await staffCompaniesApi.list({ page: 0, size: 100 });
+      return response.data?.items ?? [];
     },
     enabled: isStaff,
     staleTime: 60000,
   });
 
   const companies = useMemo(() => {
-    const items = companiesData?.data?.items;
-    if (!items) return [];
     const companyMap = new Map<string, string>();
-    items.forEach((job: any) => {
-      if (job.companyName && job.companyId) {
-        companyMap.set(job.companyId, job.companyName);
+    companiesList.forEach((company) => {
+      if (company.id && company.name) {
+        companyMap.set(company.id, company.name);
       }
     });
+    if (urlJobDetail?.companyId && !companyMap.has(urlJobDetail.companyId)) {
+      companyMap.set(urlJobDetail.companyId, urlJobDetail.companyName || "Doanh nghiệp");
+    }
     return Array.from(companyMap.entries()).map(([id, name]) => ({ id, name }));
-  }, [companiesData]);
+  }, [companiesList, urlJobDetail]);
 
-  const selectedCompanyId = selectedCompanyOverride || companies[0]?.id || "";
+  const selectedCompanyId = selectedCompanyOverride || urlJobDetail?.companyId || companies[0]?.id || "";
+  const selectedCompanyName =
+    companies.find((c) => c.id === selectedCompanyId)?.name ||
+    (selectedCompanyId && urlJobDetail?.companyId === selectedCompanyId ? urlJobDetail.companyName : undefined);
 
-  // Fetch jobs for selected company (STAFF) or HR's jobs
-  const { data: jobsData } = useQuery<{ data: JobSummaryItem[] } | { data: { items: Array<{ id: string; title: string; status: string }> } } | undefined>({
-    queryKey: isStaff ? ["jobs", "company", selectedCompanyId] : ["jobs", "hr"],
+  // Fetch jobs for selected company (STAFF via /staff/jobs để lấy đủ JD PUBLIC + PRIVATE/IOC) or HR's jobs
+  const { data: jobs = [], isLoading: isLoadingJobs } = useQuery<JobSummary[]>({
+    queryKey: isStaff ? ["staff", "jobs", "company", selectedCompanyId, urlJobDetail?.id] : ["jobs", "hr"],
     queryFn: async () => {
       if (isStaff && selectedCompanyId) {
-        // For STAFF, get jobs for the selected company from /api/v1/jobs
-        const response = await api.get<{ data: { items: Array<{ id: string; title: string; status: string }> } }>("/jobs", {
-          params: { companyId: selectedCompanyId, size: 100 },
-          silentError: true,
+        const response = await staffJobsApi.getStaffJobs({
+          companyId: selectedCompanyId,
+          page: 0,
+          size: 100,
         });
-        return response.data; // Unwrap the ApiResponse
+        const mapped: JobSummary[] = (response.data?.items ?? []).map((j) => ({
+          id: j.id,
+          title: j.title || "Chưa đặt tiêu đề",
+          status: j.status,
+          visibility: j.visibility,
+          shortlistCount: 0,
+          invitationCount: 0,
+        }));
+        if (
+          urlJobDetail?.id &&
+          urlJobDetail.companyId === selectedCompanyId &&
+          !mapped.some((j) => j.id === urlJobDetail.id)
+        ) {
+          mapped.unshift({
+            id: urlJobDetail.id,
+            title: urlJobDetail.title || "Tin tuyển dụng",
+            status: urlJobDetail.status || "APPROVED",
+            visibility: urlJobDetail.visibility,
+            shortlistCount: 0,
+            invitationCount: 0,
+          });
+        }
+        return mapped;
       }
-      // For HR, get job summaries with titles and statuses
       const response = await jobCandidatesApi.getJobSummaries();
-      return { data: response.data }; // Wrap in { data: ... } to match STAFF structure
+      return (response.data ?? []).map((j: JobSummaryItem) => ({
+        id: j.id,
+        title: j.title || "Chưa đặt tiêu đề",
+        status: j.status,
+        shortlistCount: j.shortlistCount,
+        invitationCount: j.invitationCount,
+      }));
     },
     enabled: isStaff ? !!selectedCompanyId : isHR,
     staleTime: 60000,
   });
 
-  const jobs: JobSummary[] = useMemo(() => {
-    if (!jobsData?.data) return [];
-    if (isHR && Array.isArray(jobsData.data)) {
-      return jobsData.data.map((j: any) => ({
-        id: j.id,
-        title: j.title || "Unknown",
-        status: j.status,
-        shortlistCount: j.shortlistCount,
-        invitationCount: j.invitationCount,
-      }));
-    }
-    if (isStaff && "items" in jobsData.data) {
-      return jobsData.data.items.map((j: any) => ({
-        id: j.id,
-        title: j.title || "Unknown",
-        status: j.status,
-        shortlistCount: 0,
-        invitationCount: 0,
-      }));
-    }
-    return [];
-  }, [jobsData, isHR, isStaff]);
-
   const explicitJobId =
     jobSelection.urlId === jobIdFromUrl ? jobSelection.jobId : jobIdFromUrl || "";
   const selectedJobId = explicitJobId || jobs[0]?.id || "";
+
+  // Đồng bộ URL khi STAFF đổi công ty và hệ thống tự chọn JD đầu tiên của công ty mới
+  useEffect(() => {
+    if (!isStaff || !selectedCompanyOverride || explicitJobId || !jobs[0]?.id) {
+      return;
+    }
+    const nextJobId = jobs[0].id;
+    setJobSelection({ urlId: nextJobId, jobId: nextJobId });
+    navigate(`/staff/jobs/${nextJobId}/board`, { replace: true });
+  }, [isStaff, selectedCompanyOverride, explicitJobId, jobs, navigate]);
 
   // Fetch board data
   const { data: boardData, isLoading: isLoadingBoard, error: boardError, refetch: refetchBoard } = useQuery({
@@ -193,7 +249,11 @@ export const RecruitmentBoardPage: React.FC = () => {
 
   // Get selected job for display
   const selectedJob = jobs.find((j) => j.id === selectedJobId);
-  const selectedJobTitle = selectedJob?.title || "Chọn tin tuyển dụng...";
+  const selectedJobTitle =
+    selectedJob?.title ||
+    (selectedJobId && urlJobDetail?.id === selectedJobId ? urlJobDetail.title : undefined) ||
+    boardData?.data?.jobTitle ||
+    "Chọn tin tuyển dụng...";
 
   // Handle card click
   const handleCardClick = useCallback((card: BoardCard) => {
@@ -684,7 +744,7 @@ export const RecruitmentBoardPage: React.FC = () => {
     if (isStaff) {
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={selectedCompanyId} onValueChange={handleCompanySelect}>
+          <Select value={selectedCompanyId} onValueChange={handleCompanySelect} displayValue={selectedCompanyName}>
             <SelectTrigger className="w-[220px] sm:w-[250px]">
               <SelectValue placeholder="Chọn công ty..." />
             </SelectTrigger>
@@ -696,17 +756,19 @@ export const RecruitmentBoardPage: React.FC = () => {
               ))}
             </SelectContent>
           </Select>
-          <Select value={selectedJobId} onValueChange={handleJobSelect} disabled={!selectedCompanyId || jobs.length === 0} displayValue={selectedJobTitle}>
+          <Select value={selectedJobId} onValueChange={handleJobSelect} disabled={!selectedCompanyId || isLoadingJobs || jobs.length === 0} displayValue={selectedJobTitle}>
             <SelectTrigger className="w-[260px] sm:w-[300px]">
               <SelectValue placeholder="Chọn tin tuyển dụng..." />
             </SelectTrigger>
             <SelectContent>
-              {jobs.length === 0 ? (
+              {isLoadingJobs ? (
                 <div className="py-2 text-center text-sm text-muted">Đang tải danh sách tin tuyển dụng...</div>
+              ) : jobs.length === 0 ? (
+                <div className="py-2 text-center text-sm text-muted">Công ty chưa có tin tuyển dụng nào</div>
               ) : (
                 jobs.map((job) => (
                   <SelectItem key={job.id} value={job.id}>
-                    {job.title} ({BOARD_COLUMN_LABELS[job.status as RecruitmentStatus] || job.status})
+                    {formatJobOptionLabel(job)}
                   </SelectItem>
                 ))
               )}
@@ -719,17 +781,19 @@ export const RecruitmentBoardPage: React.FC = () => {
     if (isHR) {
       return (
         <div className="flex items-center gap-2">
-          <Select value={selectedJobId} onValueChange={handleJobSelect} disabled={jobs.length === 0} displayValue={selectedJobTitle}>
+          <Select value={selectedJobId} onValueChange={handleJobSelect} disabled={isLoadingJobs || jobs.length === 0} displayValue={selectedJobTitle}>
             <SelectTrigger className="w-[280px] sm:w-[340px]">
               <SelectValue placeholder="Chọn tin tuyển dụng..." />
             </SelectTrigger>
             <SelectContent>
-              {jobs.length === 0 ? (
+              {isLoadingJobs ? (
                 <div className="py-2 text-center text-sm text-muted">Đang tải danh sách tin tuyển dụng...</div>
+              ) : jobs.length === 0 ? (
+                <div className="py-2 text-center text-sm text-muted">Chưa có tin tuyển dụng nào</div>
               ) : (
                 jobs.map((job) => (
                   <SelectItem key={job.id} value={job.id}>
-                    {job.title} ({BOARD_COLUMN_LABELS[job.status as RecruitmentStatus] || job.status})
+                    {formatJobOptionLabel(job)}
                   </SelectItem>
                 ))
               )}

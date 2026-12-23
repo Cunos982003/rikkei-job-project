@@ -117,6 +117,28 @@ class GatewayHardeningRegressionTest {
         assertThat(sseResponse.statusCode()).isEqualTo(200);
         assertThat(sseResponse.body()).contains("event: ping").contains("data: ok");
 
+        long streamStartNs = System.nanoTime();
+        HttpRequest openSseRequest = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/v1/notifications/stream"))
+                .timeout(Duration.ofSeconds(5))
+                .header("Authorization", "Bearer " + token)
+                .header("Accept", "text/event-stream")
+                .GET()
+                .build();
+        HttpResponse<java.io.InputStream> streamResponse = HTTP_CLIENT.send(
+                openSseRequest,
+                HttpResponse.BodyHandlers.ofInputStream());
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(streamResponse.body(), StandardCharsets.UTF_8))) {
+            assertThat(streamResponse.statusCode()).isEqualTo(200);
+            assertThat(streamResponse.headers().firstValue("X-Accel-Buffering")).contains("no");
+            String firstLine = reader.readLine();
+            long firstByteElapsedMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                    System.nanoTime() - streamStartNs);
+            assertThat(firstLine).isEqualTo("event: ping");
+            assertThat(firstByteElapsedMs).isLessThan(500L);
+        }
+
         HttpResponse<String> redirectResponse = sendGet("/api/v1/jobs/redirect-check", token);
         assertThat(redirectResponse.statusCode()).isEqualTo(302);
         assertThat(redirectResponse.headers().firstValue("Location")).contains("/api/v1/jobs/target");
@@ -297,6 +319,8 @@ class GatewayHardeningRegressionTest {
             HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
             server.createContext("/", exchange -> {
                 exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+                exchange.getResponseHeaders().add("X-Accel-Buffering", "no");
+                exchange.getResponseHeaders().add("Cache-Control", "no-cache, no-transform");
                 exchange.sendResponseHeaders(200, 0);
                 try (OutputStream os = exchange.getResponseBody()) {
                     os.write("event: ping\n\n".getBytes(StandardCharsets.UTF_8));

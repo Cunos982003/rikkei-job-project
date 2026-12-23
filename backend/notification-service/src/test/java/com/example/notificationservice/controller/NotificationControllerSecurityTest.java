@@ -25,6 +25,7 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -55,6 +56,9 @@ class NotificationControllerSecurityTest {
 
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
+
+    @Autowired
+    private NotificationSseService notificationSseService;
 
     @MockitoBean
     private NotificationService notificationService;
@@ -238,5 +242,26 @@ class NotificationControllerSecurityTest {
             release.countDown();
             heartbeatPool.shutdownNow();
         }
+    }
+
+    @Test
+    void streamNotificationsDisablesProxyBufferingAndEmitsConnectedEvent() throws Exception {
+        UUID userId = UUID.randomUUID();
+        var asyncResult = mockMvc.perform(get("/api/v1/notifications/stream")
+                        .header("Authorization", "Bearer " + jwt(userId, "HR"))
+                        .accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.request().asyncStarted())
+                .andReturn();
+
+        notificationSseService.closeUserConnections(userId.toString());
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch(asyncResult))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Accel-Buffering", "no"))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-cache")))
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE,
+                        org.hamcrest.Matchers.containsString("text/event-stream")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("event:connected")));
     }
 }

@@ -34,6 +34,10 @@ export const setLoggingOutSession = (loggingOut: boolean) => {
   isLoggingOutSession = loggingOut;
 };
 
+export const getLoggingOutSession = (): boolean => {
+  return isLoggingOutSession;
+};
+
 export const getCurrentUserRole = (): string | null => {
   return inMemoryUserRole;
 };

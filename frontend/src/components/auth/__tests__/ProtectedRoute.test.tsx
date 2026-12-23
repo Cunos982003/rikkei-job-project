@@ -97,7 +97,7 @@ describe("ProtectedRoute", () => {
       expect(logoutMock).toHaveBeenCalledTimes(1);
     });
     expect(fetchMeMock).not.toHaveBeenCalled();
-    expect(screen.getByText("Login Page")).toBeInTheDocument();
+    expect(await screen.findByText("Login Page")).toBeInTheDocument();
   });
 
   it("calls fetchMe when token exists without user and logs out if fetchMe leaves user empty", async () => {
@@ -119,7 +119,7 @@ describe("ProtectedRoute", () => {
       expect(fetchMeMock).toHaveBeenCalledTimes(1);
       expect(logoutMock).toHaveBeenCalledTimes(1);
     });
-    expect(screen.getByText("Login Page")).toBeInTheDocument();
+    expect(await screen.findByText("Login Page")).toBeInTheDocument();
   });
 
   it("renders protected children when authenticated and user is present", () => {
