@@ -33,6 +33,7 @@ import com.example.recruitment_service.dto.RecruitmentMatchScoreResponse;
 import com.example.recruitment_service.dto.TransitionRequest;
 import com.example.recruitment_service.dto.UpdateInterviewRoundRequest;
 import com.example.recruitment_service.entity.InterviewRound;
+import com.example.recruitment_service.entity.InterviewRoundScoreEdit;
 import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.entity.RecruitmentStatusHistory;
 import com.example.recruitment_service.enums.InterviewRoundResult;
@@ -42,6 +43,7 @@ import com.example.recruitment_service.integration.AiCareerServiceClient;
 import com.example.recruitment_service.integration.CvServiceClient;
 import com.example.recruitment_service.integration.JobServiceClient;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
+import com.example.recruitment_service.repository.InterviewRoundScoreEditRepository;
 import com.example.recruitment_service.repository.RecruitmentRepository;
 import com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository;
 import com.example.recruitment_service.security.UserPrincipal;
@@ -64,6 +66,8 @@ class RecruitmentServiceTest {
     private RecruitmentStatusHistoryRepository historyRepository;
     @Mock
     private InterviewRoundRepository interviewRoundRepository;
+    @Mock
+    private InterviewRoundScoreEditRepository scoreEditRepository;
     @Mock
     private RecruitmentTransitionPolicy transitionPolicy;
     @Mock
@@ -554,6 +558,108 @@ class RecruitmentServiceTest {
 
         assertArrayEquals(submittedPdf, recruitmentService.getCvSnapshot(RECRUITMENT_ID, staff, "", staff.id().toString(), "STAFF"));
         assertArrayEquals(submittedPdf, recruitmentService.getCvSnapshot(RECRUITMENT_ID, admin, "", admin.id().toString(), "ADMIN"));
+    }
+
+    @Test
+    void initialScoreDoesNotRequireEditReasonAndKeepsEditCountZero() {
+        Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.INTERVIEW);
+        InterviewRound existingRound = round(recruitment, 1);
+        existingRound.setId(ROUND_ID);
+        existingRound.setName("Technical");
+
+        when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
+        when(interviewRoundRepository.findById(ROUND_ID)).thenReturn(java.util.Optional.of(existingRound));
+        when(interviewRoundRepository.save(any(InterviewRound.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        recruitmentService.setInterviewRoundScoreEditRepository(scoreEditRepository);
+        InterviewRound saved = recruitmentService.updateRound(
+                RECRUITMENT_ID,
+                ROUND_ID,
+                new UpdateInterviewRoundRequest(InterviewRoundResult.PASS, 85, "Tốt", null, null),
+                hr,
+                "Bearer token",
+                HR_ID.toString(),
+                "HR");
+
+        assertEquals(InterviewRoundResult.PASS, saved.getResult());
+        assertEquals(85, saved.getScore());
+        assertEquals(0, saved.getScoreEditCount());
+        verify(scoreEditRepository, never()).save(any(InterviewRoundScoreEdit.class));
+    }
+
+    @Test
+    void editingScoredRoundRequiresReasonAndLocksAfterTwoEdits() {
+        Recruitment recruitment = recruitmentWithStatus(RecruitmentStatus.INTERVIEW);
+        InterviewRound existingRound = round(recruitment, 1);
+        existingRound.setId(ROUND_ID);
+        existingRound.setName("Technical");
+        existingRound.setResult(InterviewRoundResult.PASS);
+        existingRound.setScore(80);
+        existingRound.setScoreEditCount(0);
+
+        when(recruitmentRepository.findById(RECRUITMENT_ID)).thenReturn(java.util.Optional.of(recruitment));
+        when(jobServiceClient.getJobInternal(JOB_ID)).thenReturn(jobDetails());
+        when(interviewRoundRepository.findById(ROUND_ID)).thenReturn(java.util.Optional.of(existingRound));
+        when(interviewRoundRepository.save(any(InterviewRound.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(scoreEditRepository.save(any(InterviewRoundScoreEdit.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        recruitmentService.setInterviewRoundScoreEditRepository(scoreEditRepository);
+
+        // Sửa điểm thiếu lý do -> 400 Bad Request
+        ApiException missingReason = assertThrows(
+                ApiException.class,
+                () -> recruitmentService.updateRound(
+                        RECRUITMENT_ID,
+                        ROUND_ID,
+                        new UpdateInterviewRoundRequest(InterviewRoundResult.PASS, 88, "Cập nhật", null, "   "),
+                        hr,
+                        "Bearer token",
+                        HR_ID.toString(),
+                        "HR"));
+        assertEquals(HttpStatus.BAD_REQUEST, missingReason.getStatus());
+        assertEquals("ROUND_SCORE_EDIT_REASON_REQUIRED", missingReason.getCode());
+
+        // Lần sửa 1 hợp lệ
+        InterviewRound afterEdit1 = recruitmentService.updateRound(
+                RECRUITMENT_ID,
+                ROUND_ID,
+                new UpdateInterviewRoundRequest(InterviewRoundResult.PASS, 88, "Cập nhật lần 1", null, "Bổ sung điểm live coding"),
+                hr,
+                "Bearer token",
+                HR_ID.toString(),
+                "HR");
+        assertEquals(1, afterEdit1.getScoreEditCount());
+        assertEquals(88, afterEdit1.getScore());
+
+        // Lần sửa 2 hợp lệ
+        InterviewRound afterEdit2 = recruitmentService.updateRound(
+                RECRUITMENT_ID,
+                ROUND_ID,
+                new UpdateInterviewRoundRequest(InterviewRoundResult.FAIL, 62, "Cập nhật lần 2", null, "Điều chỉnh lại tiêu chí hệ thống"),
+                hr,
+                "Bearer token",
+                HR_ID.toString(),
+                "HR");
+        assertEquals(2, afterEdit2.getScoreEditCount());
+        assertEquals(InterviewRoundResult.FAIL, afterEdit2.getResult());
+
+        verify(scoreEditRepository, times(2)).save(any(InterviewRoundScoreEdit.class));
+        verify(historyRepository, times(2)).save(any(RecruitmentStatusHistory.class));
+
+        // Lần sửa 3 -> bị khóa (409 Conflict)
+        ApiException lockedEx = assertThrows(
+                ApiException.class,
+                () -> recruitmentService.updateRound(
+                        RECRUITMENT_ID,
+                        ROUND_ID,
+                        new UpdateInterviewRoundRequest(InterviewRoundResult.PASS, 90, "Sửa tiếp", null, "Thử sửa lần 3"),
+                        hr,
+                        "Bearer token",
+                        HR_ID.toString(),
+                        "HR"));
+        assertEquals(HttpStatus.CONFLICT, lockedEx.getStatus());
+        assertEquals("ROUND_SCORE_EDIT_LOCKED", lockedEx.getCode());
     }
 
     private JobServiceClient.JobDetails jobDetails() {

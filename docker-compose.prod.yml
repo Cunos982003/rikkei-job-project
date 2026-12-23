@@ -375,7 +375,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 768M
+          memory: 1024M
 
   notification-service:
     image: ghcr.io/cunos982003/rikkei-job-project-notification-service:${NOTIFICATION_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}

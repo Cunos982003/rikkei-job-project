@@ -27,6 +27,7 @@ import { staffCompaniesApi } from "../../api/endpoints/staffCompanies.api";
 import { staffJobsApi } from "../../api/endpoints/staffJobs.api";
 import { interviewsApi, type InterviewSlotInput, type CompanyInterviewItem } from "../../api/endpoints/interviews.api";
 import { InterviewDetailModal } from "../../features/hr-interviews/InterviewDetailModal";
+import { getRoundScoreMeta } from "../../features/hr-interviews/roundScoreUtils";
 import { recruitmentApi } from "../../api/endpoints/recruitment.api";
 import { offersApi } from "../../api/endpoints/offers.api";
 import { api } from "../../api/client";
@@ -279,6 +280,7 @@ export const RecruitmentBoardPage: React.FC = () => {
     result: "PENDING" as InterviewRoundResult,
     score: "",
     note: "",
+    editReason: "",
   });
 
   // Send offer form state
@@ -433,9 +435,10 @@ export const RecruitmentBoardPage: React.FC = () => {
     setRecordResultDialogOpen(true);
     setRecordResultForm({
       roundId: defaultRound?.id || "",
-      result: "PENDING",
-      score: "",
-      note: "",
+      result: defaultRound && defaultRound.result !== "PENDING" ? defaultRound.result : "PENDING",
+      score: defaultRound?.score !== null && defaultRound?.score !== undefined ? String(defaultRound.score) : "",
+      note: defaultRound?.note || "",
+      editReason: "",
     });
   }, [selectedCard, rounds]);
 
@@ -486,6 +489,10 @@ export const RecruitmentBoardPage: React.FC = () => {
         roundResult: round.result,
         roundScore: round.score,
         roundNote: round.note,
+        roundScoreEditCount: round.scoreEditCount,
+        maxRoundScoreEdits: round.maxScoreEdits,
+        roundScoreLocked: round.scoreLocked,
+        recruitmentStatus: cardStatus,
         recordingStatus: schedule.recordingStatus,
         recordingDurationSeconds: schedule.recordingDurationSeconds,
         recordingSizeBytes: schedule.recordingSizeBytes,
@@ -564,7 +571,7 @@ export const RecruitmentBoardPage: React.FC = () => {
 
   // Record interview result
   const recordResultMutation = useMutation({
-    mutationFn: ({ roundId, data }: { roundId: string; data: { result: InterviewRoundResult; score?: number | null; note?: string } }) =>
+    mutationFn: ({ roundId, data }: { roundId: string; data: { result: InterviewRoundResult; score?: number | null; note?: string; editReason?: string } }) =>
       recruitmentApi.updateRound(selectedCard!.applicationId, roundId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: boardKeys.detail(selectedJobId) });
@@ -1033,6 +1040,7 @@ export const RecruitmentBoardPage: React.FC = () => {
                     ? String(round.score)
                     : "",
                 note: round.note ?? "",
+                editReason: "",
               });
               setRecordResultDialogOpen(true);
             }}
@@ -1217,7 +1225,20 @@ export const RecruitmentBoardPage: React.FC = () => {
         <div className="space-y-4">
           <div className="space-y-1.5">
             <h4 className="text-sm font-medium text-foreground">Vòng phỏng vấn</h4>
-            <Select value={recordResultForm.roundId} onValueChange={(v) => setRecordResultForm({ ...recordResultForm, roundId: v })} disabled={rounds.length === 0}>
+            <Select
+              value={recordResultForm.roundId}
+              onValueChange={(v) => {
+                const picked = rounds.find((r) => r.id === v);
+                setRecordResultForm({
+                  roundId: v,
+                  result: picked ? picked.result : "PENDING",
+                  score: picked?.score !== null && picked?.score !== undefined ? String(picked.score) : "",
+                  note: picked?.note || "",
+                  editReason: "",
+                });
+              }}
+              disabled={rounds.length === 0}
+            >
               <SelectTrigger>
                 <SelectValue placeholder={rounds.length === 0 ? "Chưa có vòng phỏng vấn nào" : "Chọn vòng phỏng vấn"} />
               </SelectTrigger>
@@ -1274,28 +1295,73 @@ export const RecruitmentBoardPage: React.FC = () => {
               rows={3}
             />
           </div>
-          <div className="flex justify-end gap-2 pt-4 border-t">
-            <Button variant="outline" onClick={() => setRecordResultDialogOpen(false)} className="bg-white text-red-700 hover:bg-red-50 border-red-300">
-              Hủy
-            </Button>
-            <Button
-              onClick={() => {
-                if (!selectedCard || !recordResultForm.roundId) return;
-                recordResultMutation.mutate({
-                  roundId: recordResultForm.roundId,
-                  data: {
-                    result: recordResultForm.result,
-                    score: recordResultForm.score ? parseInt(recordResultForm.score) : null,
-                    note: recordResultForm.note || undefined,
-                  },
-                });
-              }}
-              disabled={recordResultMutation.isPending || !recordResultForm.roundId}
-              className="bg-red-700 text-white hover:bg-red-800 border-red-700"
-            >
-              {recordResultMutation.isPending ? "Đang lưu..." : "Lưu kết quả"}
-            </Button>
-          </div>
+          {(() => {
+            const targetRound = rounds.find((r) => r.id === recordResultForm.roundId);
+            const targetMeta = getRoundScoreMeta({
+              result: targetRound?.result,
+              score: targetRound?.score,
+              scoreEditCount: targetRound?.scoreEditCount,
+              maxScoreEdits: targetRound?.maxScoreEdits,
+              scoreLocked: targetRound?.scoreLocked,
+              recruitmentStatus: cardStatus,
+            });
+            return (
+              <>
+                {targetMeta.isScored && targetMeta.isLocked && (
+                  <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    Vòng này đã khóa sửa điểm ({targetMeta.editCount}/{targetMeta.maxEdits} lần hoặc đã chuyển bước).
+                  </p>
+                )}
+                {targetMeta.isScored && !targetMeta.isLocked && (
+                  <div className="space-y-1.5">
+                    <Textarea
+                      label={`Lý do sửa điểm * (lần ${targetMeta.editCount + 1}/${targetMeta.maxEdits})`}
+                      id="recordEditReason"
+                      value={recordResultForm.editReason}
+                      onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                        setRecordResultForm({ ...recordResultForm, editReason: e.target.value })
+                      }
+                      placeholder="Nêu rõ lý do điều chỉnh điểm/kết quả (bắt buộc)..."
+                      rows={2}
+                    />
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-4 border-t">
+                  <Button variant="outline" onClick={() => setRecordResultDialogOpen(false)} className="bg-white text-red-700 hover:bg-red-50 border-red-300">
+                    Hủy
+                  </Button>
+                  {!targetMeta.isLocked && (
+                    <Button
+                      onClick={() => {
+                        if (!selectedCard || !recordResultForm.roundId) return;
+                        if (targetMeta.isScored && !recordResultForm.editReason.trim()) {
+                          toast.error("Vui lòng nhập lý do khi sửa điểm phỏng vấn");
+                          return;
+                        }
+                        recordResultMutation.mutate({
+                          roundId: recordResultForm.roundId,
+                          data: {
+                            result: recordResultForm.result,
+                            score: recordResultForm.score ? parseInt(recordResultForm.score) : null,
+                            note: recordResultForm.note || undefined,
+                            editReason: targetMeta.isScored ? recordResultForm.editReason.trim() : undefined,
+                          },
+                        });
+                      }}
+                      disabled={recordResultMutation.isPending || !recordResultForm.roundId}
+                      className="bg-red-700 text-white hover:bg-red-800 border-red-700"
+                    >
+                      {recordResultMutation.isPending
+                        ? "Đang lưu..."
+                        : targetMeta.isScored
+                        ? "Xác nhận sửa điểm"
+                        : "Lưu kết quả"}
+                    </Button>
+                  )}
+                </div>
+              </>
+            );
+          })()}
         </div>
       </DialogWrapper>
     </Dialog>

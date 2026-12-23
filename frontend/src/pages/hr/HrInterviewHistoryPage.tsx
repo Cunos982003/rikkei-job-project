@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   Calendar,
@@ -8,12 +8,15 @@ import {
   ClipboardCheck,
   Clock,
   Download,
+  Edit3,
   FileText,
   Film,
   History,
+  Lock,
   Mail,
   Play,
   RefreshCw,
+  RotateCcw,
   Search,
   UserCheck,
   Video,
@@ -31,6 +34,7 @@ import { Button } from "@/components/common/Button";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { InterviewRecordingPlayerModal } from "@/features/hr-interviews/InterviewRecordingPlayerModal";
 import { RoundEvaluationModal } from "@/features/hr-interviews/RoundEvaluationModal";
+import { getRoundScoreMeta } from "@/features/hr-interviews/roundScoreUtils";
 import {
   formatRecordingDuration,
   formatRecordingSize,
@@ -84,12 +88,30 @@ const RECORDING_META: Record<
 export function HrInterviewHistoryPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const [resultFilter, setResultFilter] = useState<HistoryResultFilter>("ALL");
   const [onlyWithVideo, setOnlyWithVideo] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [playerItem, setPlayerItem] = useState<CompanyInterviewItem | null>(null);
   const [evaluatingItem, setEvaluatingItem] = useState<CompanyInterviewItem | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [retryingMergeId, setRetryingMergeId] = useState<string | null>(null);
+
+  const retryMergeMutation = useMutation({
+    mutationFn: (scheduleId: string) => interviewsApi.finalizeRecording(scheduleId),
+    onSuccess: () => {
+      toast.success("Đã gửi yêu cầu ghép lại video phỏng vấn");
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+    },
+    onError: (err: unknown) => {
+      const msg =
+        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        "Không thể ghép lại video phỏng vấn (có thể chưa có đoạn ghi hình hợp lệ trên máy chủ)";
+      toast.error(msg);
+    },
+    onSettled: () => setRetryingMergeId(null),
+  });
 
   const {
     data: historyRes,
@@ -361,6 +383,14 @@ export function HrInterviewHistoryPage() {
               const roundResult: InterviewRoundResult =
                 item.roundResult ?? "PENDING";
               const resultMeta = RESULT_META[roundResult] ?? RESULT_META.PENDING;
+              const scoreMeta = getRoundScoreMeta({
+                result: item.roundResult,
+                score: item.roundScore,
+                scoreEditCount: item.roundScoreEditCount,
+                maxScoreEdits: item.maxRoundScoreEdits,
+                scoreLocked: item.roundScoreLocked,
+                recruitmentStatus: item.recruitmentStatus,
+              });
               const recStatus: InterviewRecordingStatus =
                 item.recordingStatus ?? "NONE";
               const recMeta = RECORDING_META[recStatus] ?? RECORDING_META.NONE;
@@ -443,7 +473,7 @@ export function HrInterviewHistoryPage() {
 
                   {/* Right Actions */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {roundResult === "PENDING" && (
+                    {!scoreMeta.isScored ? (
                       <Button
                         size="sm"
                         variant={recStatus === "READY" ? "secondary" : "primary"}
@@ -451,6 +481,40 @@ export function HrInterviewHistoryPage() {
                         onClick={() => setEvaluatingItem(item)}
                       >
                         Chấm điểm
+                      </Button>
+                    ) : scoreMeta.isLocked ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled
+                        leftIcon={<Lock className="h-3.5 w-3.5" />}
+                        title="Đã hết lượt sửa điểm hoặc đơn đã chuyển bước"
+                      >
+                        Đã khóa sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+                        onClick={() => setEvaluatingItem(item)}
+                      >
+                        Sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
+                      </Button>
+                    )}
+
+                    {recStatus === "FAILED" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                        isLoading={retryingMergeId === item.scheduleId && retryMergeMutation.isPending}
+                        onClick={() => {
+                          setRetryingMergeId(item.scheduleId);
+                          retryMergeMutation.mutate(item.scheduleId);
+                        }}
+                      >
+                        Thử ghép lại
                       </Button>
                     )}
 

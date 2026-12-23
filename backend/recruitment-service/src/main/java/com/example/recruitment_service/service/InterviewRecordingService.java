@@ -855,16 +855,19 @@ public class InterviewRecordingService {
             if (overwritesInput) {
                 Files.deleteIfExists(ffmpegTarget);
             }
-            log.warn("FFmpeg merge unavailable/failed for schedule {}: {}", scheduleId, ex.getMessage());
+            log.warn("FFmpeg merge failed for schedule {}: {}", scheduleId, ex.getMessage());
             if (segments.size() == 1) {
                 Path webmFallback = recordingRoot.resolve(baseName + ".webm").normalize();
                 Files.copy(segments.get(0), webmFallback, StandardCopyOption.REPLACE_EXISTING);
                 return webmFallback;
             }
-            throw new ApiException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "Máy chủ chưa cài đặt FFmpeg để ghép nhiều đoạn video phỏng vấn",
-                    "FFMPEG_UNAVAILABLE");
+            String errMsg = ex.getMessage() != null && ex.getMessage().contains("Cannot run program")
+                    ? "Máy chủ chưa cài đặt FFmpeg để ghép nhiều đoạn video phỏng vấn"
+                    : "Không thể xử lý ghép video phỏng vấn trên máy chủ";
+            String errCode = ex.getMessage() != null && ex.getMessage().contains("Cannot run program")
+                    ? "FFMPEG_UNAVAILABLE"
+                    : "VIDEO_MERGE_FAILED";
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, errMsg, errCode);
         }
     }
 
@@ -916,14 +919,29 @@ public class InterviewRecordingService {
         return "ffprobe";
     }
 
+    private boolean hasVideoStream(Path videoFile) {
+        return probeHasStream(videoFile, "v:0", "video");
+    }
+
     private boolean hasAudioStream(Path videoFile) {
+        return probeHasStream(videoFile, "a", null);
+    }
+
+    private boolean probeHasStream(Path videoFile, String selectStream, String requiredSubstring) {
+        try {
+            if (!Files.isRegularFile(videoFile) || Files.size(videoFile) == 0) {
+                return false;
+            }
+        } catch (IOException ex) {
+            return false;
+        }
         String ffprobeBin = resolveFfprobeExecutable();
         try {
             ProcessBuilder pb = new ProcessBuilder(
                     ffprobeBin,
                     "-v", "error",
-                    "-select_streams", "a",
-                    "-show_entries", "stream=index",
+                    "-select_streams", selectStream,
+                    "-show_entries", "stream=codec_type",
                     "-of", "csv=p=0",
                     videoFile.toAbsolutePath().toString());
             pb.redirectErrorStream(true);
@@ -934,107 +952,159 @@ public class InterviewRecordingService {
                 process.destroyForcibly();
                 return true;
             }
-            return process.exitValue() == 0 && StringUtils.hasText(output);
+            if (process.exitValue() != 0) {
+                return false;
+            }
+            return requiredSubstring != null ? output.contains(requiredSubstring) : StringUtils.hasText(output);
         } catch (Exception ignored) {
+            // If ffprobe is not installed separately, let ffmpeg inspect the file directly
             return true;
         }
-    }
-
-    private Integer probeVideoDurationSeconds(Path videoFile) {
-        String ffprobeBin = resolveFfprobeExecutable();
-        try {
-            ProcessBuilder pb = new ProcessBuilder(
-                    ffprobeBin,
-                    "-v", "error",
-                    "-show_entries", "format=duration",
-                    "-of", "default=noprint_wrappers=1:nokey=1",
-                    videoFile.toAbsolutePath().toString());
-            pb.redirectErrorStream(true);
-            Process process = pb.start();
-            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-            boolean finished = process.waitFor(10, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                return null;
-            }
-            if (process.exitValue() == 0 && StringUtils.hasText(output)) {
-                double seconds = Double.parseDouble(output);
-                if (seconds >= 0) {
-                    return (int) Math.round(seconds);
-                }
-            }
-        } catch (Exception ignored) {
-            return null;
-        }
-        return null;
     }
 
     protected void runFfmpegMerge(Path tmpDir, List<Path> segments, Path outputMp4)
             throws IOException, InterruptedException {
         String ffmpegBin = resolveFfmpegExecutable();
+        Files.createDirectories(tmpDir);
+
+        List<Path> validSegments = new ArrayList<>();
+        for (Path seg : segments) {
+            if (hasVideoStream(seg)) {
+                validSegments.add(seg);
+            } else {
+                log.warn("Skipping invalid/empty video segment without video stream: {}", seg.getFileName());
+            }
+        }
+        if (validSegments.isEmpty()) {
+            throw new IOException("No valid video stream found in uploaded recording segments");
+        }
+
+        if (validSegments.size() == 1) {
+            transcodeNormalizedSegment(ffmpegBin, tmpDir, validSegments.get(0), outputMp4, true);
+            return;
+        }
+
+        // Normalize each segment sequentially with -threads 1 so container memory stays low even for long interviews,
+        // then losslessly concatenate the normalized MP4 parts via ffmpeg concat demuxer.
+        List<Path> normalizedParts = new ArrayList<>();
+        try {
+            for (int i = 0; i < validSegments.size(); i++) {
+                Path seg = validSegments.get(i);
+                Path partFile = tmpDir.resolve(String.format("norm-%05d.mp4", i)).normalize();
+                try {
+                    transcodeNormalizedSegment(ffmpegBin, tmpDir, seg, partFile, false);
+                    if (Files.isRegularFile(partFile) && Files.size(partFile) > 0) {
+                        normalizedParts.add(partFile);
+                    }
+                } catch (IOException segEx) {
+                    if (segEx.getMessage() != null && segEx.getMessage().contains("Cannot run program")) {
+                        throw segEx;
+                    }
+                    log.warn("Skipping corrupted segment {} during sequential normalization: {}",
+                            seg.getFileName(), segEx.getMessage());
+                }
+            }
+            if (normalizedParts.isEmpty()) {
+                throw new IOException("All recording segments failed normalization");
+            }
+            if (normalizedParts.size() == 1) {
+                Files.move(normalizedParts.get(0), outputMp4, StandardCopyOption.REPLACE_EXISTING);
+                runFaststartRemux(ffmpegBin, tmpDir, outputMp4);
+                return;
+            }
+
+            Path concatList = tmpDir.resolve("concat-list.txt");
+            StringBuilder listContent = new StringBuilder();
+            for (Path part : normalizedParts) {
+                String escaped = part.toAbsolutePath().toString().replace("'", "'\\''");
+                listContent.append("file '").append(escaped).append("'\n");
+            }
+            Files.writeString(concatList, listContent.toString(), StandardCharsets.UTF_8);
+
+            List<String> concatCommand = List.of(
+                    ffmpegBin,
+                    "-nostdin",
+                    "-y",
+                    "-f", "concat",
+                    "-safe", "0",
+                    "-i", concatList.toAbsolutePath().toString(),
+                    "-c", "copy",
+                    "-movflags", "+faststart",
+                    outputMp4.toAbsolutePath().toString());
+            executeFfmpegCommand(concatCommand, tmpDir.resolve("ffmpeg-merge.log"), outputMp4);
+        } finally {
+            Files.deleteIfExists(tmpDir.resolve("concat-list.txt"));
+            for (Path part : normalizedParts) {
+                Files.deleteIfExists(part);
+            }
+        }
+    }
+
+    private void transcodeNormalizedSegment(
+            String ffmpegBin,
+            Path tmpDir,
+            Path inputSeg,
+            Path outputFile,
+            boolean faststart) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         command.add(ffmpegBin);
         command.add("-nostdin");
         command.add("-y");
-        if (segments.size() == 1) {
-            Path seg = segments.get(0);
+        command.add("-i");
+        command.add(inputSeg.toAbsolutePath().toString());
+        boolean hasAudio = hasAudioStream(inputSeg);
+        if (!hasAudio) {
+            command.add("-f");
+            command.add("lavfi");
             command.add("-i");
-            command.add(seg.toAbsolutePath().toString());
-            command.add("-vf");
-            command.add("scale=1600:720:force_original_aspect_ratio=decrease,pad=1600:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p");
-            if (hasAudioStream(seg)) {
-                command.add("-af");
-                command.add("aresample=async=1");
-            } else {
-                command.add("-f");
-                command.add("lavfi");
-                command.add("-i");
-                command.add("anullsrc=r=44100:cl=mono");
-                command.add("-shortest");
-            }
-        } else {
-            StringBuilder filter = new StringBuilder();
-            StringBuilder concatInputs = new StringBuilder();
-            for (int i = 0; i < segments.size(); i++) {
-                Path segPath = segments.get(i);
-                command.add("-i");
-                command.add(segPath.toAbsolutePath().toString());
-                filter.append(String.format(
-                        "[%d:v]scale=1600:720:force_original_aspect_ratio=decrease,pad=1600:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p,setpts=PTS-STARTPTS[v%d];",
-                        i, i));
-                if (hasAudioStream(segPath)) {
-                    filter.append(String.format("[%d:a]aresample=async=1,asetpts=PTS-STARTPTS[a%d];", i, i));
-                } else {
-                    Integer probed = probeVideoDurationSeconds(segPath);
-                    int dur = probed != null && probed > 0 ? probed : 1;
-                    filter.append(String.format("anullsrc=r=44100:cl=mono,atrim=duration=%d[a%d];", dur, i));
-                }
-                concatInputs.append(String.format("[v%d][a%d]", i, i));
-            }
-            filter.append(concatInputs)
-                    .append(String.format("concat=n=%d:v=1:a=1[v][a]", segments.size()));
-            command.add("-filter_complex");
-            command.add(filter.toString());
-            command.add("-map");
-            command.add("[v]");
-            command.add("-map");
-            command.add("[a]");
+            command.add("anullsrc=r=48000:cl=stereo");
+        }
+        command.add("-vf");
+        command.add("scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p");
+        command.add("-af");
+        command.add("aresample=async=1:first_pts=0,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo");
+        command.add("-map");
+        command.add("0:v:0");
+        command.add("-map");
+        command.add(hasAudio ? "0:a:0" : "1:a:0");
+        if (!hasAudio) {
+            command.add("-shortest");
         }
         command.addAll(List.of(
                 "-c:v", "libx264",
                 "-pix_fmt", "yuv420p",
                 "-preset", "ultrafast",
                 "-crf", "25",
-                "-pix_fmt", "yuv420p",
-                "-threads", "2",
+                "-threads", "1",
                 "-c:a", "aac",
-                "-ac", "1",
-                "-b:a", "64k",
-                "-movflags", "+faststart",
-                outputMp4.toAbsolutePath().toString()));
+                "-ac", "2",
+                "-ar", "48000",
+                "-b:a", "96k"));
+        if (faststart) {
+            command.add("-movflags");
+            command.add("+faststart");
+        }
+        command.add(outputFile.toAbsolutePath().toString());
+        executeFfmpegCommand(command, tmpDir.resolve("ffmpeg-merge.log"), outputFile);
+    }
 
-        Files.createDirectories(tmpDir);
-        Path logFile = tmpDir.resolve("ffmpeg-merge.log");
+    private void runFaststartRemux(String ffmpegBin, Path tmpDir, Path mp4File)
+            throws IOException, InterruptedException {
+        Path tempFaststart = tmpDir.resolve("faststart.mp4");
+        List<String> command = List.of(
+                ffmpegBin,
+                "-nostdin",
+                "-y",
+                "-i", mp4File.toAbsolutePath().toString(),
+                "-c", "copy",
+                "-movflags", "+faststart",
+                tempFaststart.toAbsolutePath().toString());
+        executeFfmpegCommand(command, tmpDir.resolve("ffmpeg-merge.log"), tempFaststart);
+        Files.move(tempFaststart, mp4File, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private void executeFfmpegCommand(List<String> command, Path logFile, Path expectedOutput)
+            throws IOException, InterruptedException {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
         pb.redirectOutput(logFile.toFile());
@@ -1044,7 +1114,7 @@ public class InterviewRecordingService {
             process.destroyForcibly();
             throw new IOException("FFmpeg timed out while merging interview recording");
         }
-        if (process.exitValue() != 0 || !Files.isRegularFile(outputMp4)) {
+        if (process.exitValue() != 0 || !Files.isRegularFile(expectedOutput)) {
             String output = "";
             if (Files.isRegularFile(logFile)) {
                 String raw = Files.readString(logFile, StandardCharsets.UTF_8);
