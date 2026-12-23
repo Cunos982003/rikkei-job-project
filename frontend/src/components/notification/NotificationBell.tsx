@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { Bell } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { notificationApi } from "../../api/endpoints/notification.api";
-import { getAccessToken, refreshAccessToken } from "../../api/client";
+import { getAccessToken, getLoggingOutSession, refreshAccessToken } from "../../api/client";
 import { candidateKeys, jobCandidateKeys, notificationKeys } from "../../api/queryKeys";
 import { useAuthStore } from "../../store/useAuthStore";
 import { NotificationDropdown } from "./NotificationDropdown";
@@ -63,6 +63,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
     let stopReconnect = false;
     let sseRetried401 = false;
     let reconnectTimer: number | null = null;
+    let fallbackAbortTimer: number | null = null;
     let activeController: AbortController | null = null;
     let retryDelayMs = 2000;
 
@@ -78,6 +79,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
 
       const controller = new AbortController();
       activeController = controller;
+      let reconnectingImmediately = false;
 
       try {
         const response = await fetch(streamUrl, {
@@ -93,7 +95,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
         if (response.status === 401 && !sseRetried401) {
           sseRetried401 = true;
           const refreshed = await refreshAccessToken();
-          if (refreshed && !cancelled) {
+          if (refreshed && !cancelled && !stopReconnect) {
+            reconnectingImmediately = true;
             void connectSse();
             return;
           }
@@ -141,7 +144,14 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
       } catch {
         // Bỏ qua nếu đã unmount/hủy kết nối chủ động
       } finally {
-        if (!cancelled && !stopReconnect) {
+        if (activeController === controller) {
+          activeController = null;
+        }
+        if (fallbackAbortTimer !== null) {
+          window.clearTimeout(fallbackAbortTimer);
+          fallbackAbortTimer = null;
+        }
+        if (!cancelled && !stopReconnect && !reconnectingImmediately) {
           setSseConnected(false);
           reconnectTimer = window.setTimeout(() => {
             retryDelayMs = Math.min(30000, retryDelayMs * 2);
@@ -161,12 +171,25 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className })
 
     return () => {
       cancelled = true;
+      stopReconnect = true;
       setSseConnected(false);
       window.clearInterval(presenceInterval);
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);
       }
-      activeController?.abort();
+      if (activeController) {
+        if (getLoggingOutSession()) {
+          // Khi đăng xuất, POST /notifications/presence/offline đóng SseEmitter phía backend (200 EOF);
+          // chỉ force-abort làm fallback nếu luồng chưa tự đóng sau 1500ms để tránh request đỏ bị cancel.
+          const controllerToAbort = activeController;
+          fallbackAbortTimer = window.setTimeout(() => {
+            fallbackAbortTimer = null;
+            controllerToAbort.abort();
+          }, 1500);
+        } else {
+          activeController.abort();
+        }
+      }
     };
   }, [canLoadNotifications, invalidateNotificationRelatedQueries]);
 

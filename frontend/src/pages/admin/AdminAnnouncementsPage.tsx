@@ -24,8 +24,8 @@ import {
   type SystemAnnouncement,
   type CreateSystemAnnouncementRequest,
   type PreviewRecipientsResponse,
-  type PageResponse,
 } from "../../api/endpoints/admin-announcements.api";
+import type { PaginatedData } from "../../api/types/api";
 import {
   Card,
   CardHeader,
@@ -123,10 +123,12 @@ export const AdminAnnouncementsPage: React.FC = () => {
   });
 
   // Fetch announcements
-  const { data: announcementsData, isLoading, isError, refetch } = useQuery<PageResponse<SystemAnnouncement>>({
+  const { data: announcementsData, isLoading, isError, refetch } = useQuery<PaginatedData<SystemAnnouncement>>({
     queryKey: ["admin-announcements", page, pageSize],
     queryFn: () => adminAnnouncementsApi.getAllAnnouncements(page, pageSize),
     staleTime: 30 * 1000,
+    refetchInterval: (query) =>
+      query.state.data?.items?.some((item) => item.status === "SENDING") ? 3000 : false,
   });
 
   // Create announcement mutation (draft)
@@ -173,6 +175,18 @@ export const AdminAnnouncementsPage: React.FC = () => {
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message || "Không thể gửi thông báo");
+    },
+  });
+
+  // Retry failed/stuck announcement mutation
+  const retryMutation = useMutation({
+    mutationFn: (id: string) => adminAnnouncementsApi.retryAnnouncement(id),
+    onSuccess: () => {
+      toast.success("Đã gửi lại thông báo hệ thống");
+      queryClient.invalidateQueries({ queryKey: ["admin-announcements"] });
+    },
+    onError: (error: any) => {
+      toast.error(error?.response?.data?.message || "Không thể gửi lại thông báo");
     },
   });
 
@@ -224,9 +238,9 @@ export const AdminAnnouncementsPage: React.FC = () => {
     setDetailDialogOpen(true);
   };
 
-  const announcements = announcementsData?.content || [];
-  const totalPages = announcementsData?.totalPages || 1;
-  const totalElements = announcementsData?.totalElements || 0;
+  const announcements = announcementsData?.items ?? [];
+  const totalPages = Math.max(1, announcementsData?.pagination?.totalPages ?? 1);
+  const totalElements = announcementsData?.pagination?.totalElements ?? announcements.length;
 
   return (
     <div className="w-full space-y-6">
@@ -564,6 +578,23 @@ export const AdminAnnouncementsPage: React.FC = () => {
                                 <>
                                   <Send className="h-4 w-4 mr-1" />
                                   Gửi
+                                </>
+                              )}
+                            </Button>
+                          )}
+                          {announcement.status === "FAILED" && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => retryMutation.mutate(announcement.id)}
+                              disabled={retryMutation.isPending}
+                            >
+                              {retryMutation.isPending ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <>
+                                  <RefreshCw className="h-4 w-4 mr-1" />
+                                  Gửi lại
                                 </>
                               )}
                             </Button>
