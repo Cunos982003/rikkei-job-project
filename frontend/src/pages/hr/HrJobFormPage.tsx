@@ -258,6 +258,7 @@ export function HrJobFormPage() {
     data: jobData,
     dataUpdatedAt: jobDataUpdatedAt,
     isLoading: isJobLoading,
+    isError: isJobError,
     refetch,
   } = useQuery({
     queryKey: ["hr", "job", id],
@@ -841,6 +842,28 @@ export function HrJobFormPage() {
     return (
       <div className="mx-auto max-w-5xl py-12 text-center text-sm text-muted">
         Đang tải thông tin tin tuyển dụng...
+      </div>
+    );
+  }
+
+  if (isEditing && (isJobError || !job)) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4 py-16 text-center">
+        <AlertCircle className="mx-auto h-12 w-12 text-danger" />
+        <h2 className="text-lg font-semibold text-foreground">
+          Không thể truy cập tin tuyển dụng
+        </h2>
+        <p className="text-xs text-muted">
+          Tin không tồn tại hoặc thuộc quyền quản lý của tài khoản HR khác.
+        </p>
+        <div className="flex justify-center gap-2">
+          <Button variant="outline" size="sm" onClick={handleBack}>
+            Quay lại
+          </Button>
+          <Button variant="primary" size="sm" onClick={() => void refetch()}>
+            Thử lại
+          </Button>
+        </div>
       </div>
     );
   }

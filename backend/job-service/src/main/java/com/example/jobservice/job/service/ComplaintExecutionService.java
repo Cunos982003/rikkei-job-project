@@ -55,8 +55,28 @@ public class ComplaintExecutionService {
             UUID candidateUserId,
             String candidateName,
             String candidateEmail,
-            boolean activeEnrolled
-    ) {}
+            boolean activeEnrolled,
+            UUID ownerHrId
+    ) {
+        public EnrollmentContextDto(
+                UUID jobId,
+                String jobTitle,
+                UUID companyId,
+                String companyName,
+                String iocBatchId,
+                String iocBatchName,
+                UUID mentorId,
+                String mentorName,
+                String mentorEmail,
+                UUID candidateUserId,
+                String candidateName,
+                String candidateEmail,
+                boolean activeEnrolled
+        ) {
+            this(jobId, jobTitle, companyId, companyName, iocBatchId, iocBatchName, mentorId,
+                    mentorName, mentorEmail, candidateUserId, candidateName, candidateEmail, activeEnrolled, null);
+        }
+    }
 
     public record ExecuteComplaintActionRequest(
             UUID complaintId,
@@ -198,6 +218,7 @@ public class ComplaintExecutionService {
             }
         }
 
+        UUID resolvedOwnerHrId = com.example.jobservice.job.JobOwnershipGuard.resolveOwnerHrId(job);
         return new EnrollmentContextDto(
                 job.getId(),
                 job.getTitle(),
@@ -211,7 +232,8 @@ public class ComplaintExecutionService {
                 candidateUserId,
                 candName,
                 candEmail,
-                true
+                true,
+                resolvedOwnerHrId
         );
     }
 
@@ -577,6 +599,13 @@ public class ComplaintExecutionService {
         if ("HR".equalsIgnoreCase(role)) {
             if (principal.getCompanyId() == null || !job.getCompanyId().equals(principal.getCompanyId())) {
                 throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
+            }
+            if (job.getVisibility() == JobVisibility.PRIVATE) {
+                UUID ownerHrId = com.example.jobservice.job.JobOwnershipGuard.resolveOwnerHrId(job);
+                if (ownerHrId != null && (principal.getId() == null || !ownerHrId.equals(principal.getId()))) {
+                    throw new com.example.jobservice.common.exception.ForbiddenException(
+                            com.example.jobservice.job.JobOwnershipGuard.PRIVATE_JD_OTHER_HR_MESSAGE);
+                }
             }
         } else if ("MENTOR".equalsIgnoreCase(role)) {
             boolean assigned = principal.getId() != null && principal.getId().equals(job.getAssignedMentorId())

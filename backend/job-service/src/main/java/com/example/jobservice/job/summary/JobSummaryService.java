@@ -36,12 +36,18 @@ public class JobSummaryService {
         if (companyJobs.isEmpty()) {
             return List.of();
         }
-        List<UUID> jobIds = companyJobs.stream().map(Job::getId).toList();
+        List<Job> accessibleJobs = companyJobs.stream()
+                .filter(job -> ownershipGuard.isAccessibleToHr(job, principal.getId()))
+                .toList();
+        if (accessibleJobs.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> jobIds = accessibleJobs.stream().map(Job::getId).toList();
         Map<UUID, Long> shortlistCounts = toCountMap(shortlists.countByJobIdIn(jobIds));
         Map<UUID, Long> invitationCounts = toCountMap(invitations.countByJobIdIn(jobIds));
 
-        List<JobSummaryResponse> result = new ArrayList<>(companyJobs.size());
-        for (Job job : companyJobs) {
+        List<JobSummaryResponse> result = new ArrayList<>(accessibleJobs.size());
+        for (Job job : accessibleJobs) {
             result.add(new JobSummaryResponse(
                     job.getId(),
                     job.getTitle(),

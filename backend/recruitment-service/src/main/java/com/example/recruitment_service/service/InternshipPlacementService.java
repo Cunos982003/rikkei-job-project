@@ -113,6 +113,9 @@ public class InternshipPlacementService {
     private com.example.recruitment_service.repository.RecruitmentStatusHistoryRepository statusHistoryRepository;
 
     @Autowired(required = false)
+    private com.example.recruitment_service.integration.JobServiceClient jobServiceClient;
+
+    @Autowired(required = false)
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Autowired
@@ -530,13 +533,28 @@ public class InternshipPlacementService {
     }
 
     public List<CompanyInternDto> getCompanyInterns(UUID companyId) {
+        return getCompanyInterns(companyId, null);
+    }
+
+    public List<CompanyInternDto> getCompanyInterns(UUID companyId, UUID hrUserId) {
         if (companyId == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Tài khoản HR chưa gắn doanh nghiệp");
         }
+        Set<UUID> excludedJobIds = (hrUserId != null && jobServiceClient != null)
+                ? jobServiceClient.findRestrictedPrivateJobIdsForHr(companyId, hrUserId)
+                : Set.of();
         List<InternshipPlacement> companyPlacements = placementRepository.findByCompanyIdAndStatusOrderByPlacedAtDesc(
                 companyId, InternshipPlacement.Status.PLACED);
         if (companyPlacements == null || companyPlacements.isEmpty()) {
             return List.of();
+        }
+        if (!excludedJobIds.isEmpty()) {
+            companyPlacements = companyPlacements.stream()
+                    .filter(p -> p.getJobId() == null || !excludedJobIds.contains(p.getJobId()))
+                    .toList();
+            if (companyPlacements.isEmpty()) {
+                return List.of();
+            }
         }
 
         List<UUID> appIds = companyPlacements.stream().map(InternshipPlacement::getApplicationId).filter(Objects::nonNull).toList();
@@ -624,6 +642,11 @@ public class InternshipPlacementService {
 
     @Transactional(readOnly = true)
     public CompanyInternDetailDto getCompanyInternDetail(UUID companyId, UUID userId) {
+        return getCompanyInternDetail(companyId, null, userId);
+    }
+
+    @Transactional(readOnly = true)
+    public CompanyInternDetailDto getCompanyInternDetail(UUID companyId, UUID hrUserId, UUID userId) {
         if (companyId == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Tài khoản HR chưa gắn doanh nghiệp");
         }
@@ -631,6 +654,9 @@ public class InternshipPlacementService {
             throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy thực tập sinh");
         }
 
+        Set<UUID> excludedJobIds = (hrUserId != null && jobServiceClient != null)
+                ? jobServiceClient.findRestrictedPrivateJobIdsForHr(companyId, hrUserId)
+                : Set.of();
         List<InternshipPlacement> userPlacements = placementRepository.findByUserIdAndStatusOrderByPlacedAtDesc(
                 userId, InternshipPlacement.Status.PLACED);
         if (userPlacements.isEmpty()) {
@@ -647,6 +673,7 @@ public class InternshipPlacementService {
 
         InternshipPlacement placement = userPlacements.stream()
                 .filter(p -> recruitmentById.containsKey(p.getApplicationId()))
+                .filter(p -> p.getJobId() == null || !excludedJobIds.contains(p.getJobId()))
                 .findFirst()
                 .orElseThrow(() -> new ApiException(
                         HttpStatus.NOT_FOUND,

@@ -147,7 +147,8 @@ public class InternshipPlacementController {
     public ResponseEntity<ApiResponse<List<CompanyInternDto>>> getCompanyInterns(
             @AuthenticationPrincipal UserPrincipal actor) {
         UUID companyId = actor != null ? actor.companyId() : null;
-        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInterns(companyId)));
+        UUID hrUserId = actor != null ? actor.id() : null;
+        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInterns(companyId, hrUserId)));
     }
 
     @Operation(summary = "Lấy thông tin has vai trò")
@@ -157,7 +158,8 @@ public class InternshipPlacementController {
             @PathVariable UUID userId,
             @AuthenticationPrincipal UserPrincipal actor) {
         UUID companyId = actor != null ? actor.companyId() : null;
-        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInternDetail(companyId, userId)));
+        UUID hrUserId = actor != null ? actor.id() : null;
+        return ResponseEntity.ok(ApiResponse.success("OK", placementService.getCompanyInternDetail(companyId, hrUserId, userId)));
     }
 
     @Operation(summary = "Lấy thông tin has vai trò")

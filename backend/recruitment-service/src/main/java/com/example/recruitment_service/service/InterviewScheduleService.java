@@ -690,8 +690,14 @@ public class InterviewScheduleService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "'to' must be after or equal to 'from'", "INVALID_DATE_RANGE");
         }
 
+        Set<UUID> excludedJobIds = jobServiceClient != null
+                ? jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id())
+                : Set.of();
+
         return scheduleRepository.findCompanySchedulesInRange(actor.companyId(), effectiveFrom, effectiveTo)
                 .stream()
+                .filter(s -> s.getRound() == null || s.getRound().getRecruitment() == null
+                        || !excludedJobIds.contains(s.getRound().getRecruitment().getJob_id()))
                 .map(CompanyInterviewResponse::from)
                 .toList();
     }
@@ -705,9 +711,14 @@ public class InterviewScheduleService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR with a valid company can view interview history");
         }
         String keyword = StringUtils.hasText(q) ? q.trim().toLowerCase() : null;
+        Set<UUID> excludedJobIds = jobServiceClient != null
+                ? jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id())
+                : Set.of();
         return scheduleRepository.findCompanyHistoryByCompanyId(actor.companyId())
                 .stream()
                 .filter(s -> s.getStatus() != InterviewScheduleStatus.CANCELLED)
+                .filter(s -> s.getRound() == null || s.getRound().getRecruitment() == null
+                        || !excludedJobIds.contains(s.getRound().getRecruitment().getJob_id()))
                 .filter(s -> result == null || s.getRound().getResult() == result)
                 .filter(s -> {
                     if (keyword == null) return true;
@@ -736,6 +747,17 @@ public class InterviewScheduleService {
         List<InterviewRound> rounds = roundRepository.findCompanyRoundsWithSlots(actor.companyId());
         if (rounds.isEmpty()) {
             return List.of();
+        }
+        Set<UUID> excludedJobIds = jobServiceClient != null
+                ? jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id())
+                : Set.of();
+        if (!excludedJobIds.isEmpty()) {
+            rounds = rounds.stream()
+                    .filter(r -> r.getRecruitment() == null || !excludedJobIds.contains(r.getRecruitment().getJob_id()))
+                    .toList();
+            if (rounds.isEmpty()) {
+                return List.of();
+            }
         }
 
         List<UUID> roundIds = rounds.stream().map(InterviewRound::getId).toList();
@@ -903,16 +925,22 @@ public class InterviewScheduleService {
         if (actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
         }
+        JobServiceClient.JobDetails job = jobServiceClient != null
+                ? jobServiceClient.getJobInternal(recruitment.getJob_id())
+                : null;
         if (recruitment.getCompany_id() != null) {
             if (!actor.companyId().equals(recruitment.getCompany_id())) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Interview round not found");
             }
+            if (job != null) {
+                JobServiceClient.verifyHrCanAccessJob(job, actor);
+            }
             return;
         }
-        var job = jobServiceClient.getJobInternal(recruitment.getJob_id());
-        if (!actor.companyId().equals(job.companyId())) {
+        if (job == null || !actor.companyId().equals(job.companyId())) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Interview round not found");
         }
+        JobServiceClient.verifyHrCanAccessJob(job, actor);
     }
 
     private void ensureRecruitmentInInterview(Recruitment recruitment) {

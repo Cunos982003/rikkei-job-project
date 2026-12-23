@@ -840,6 +840,11 @@ public class InternalProposalService {
         proposal.setPosition(nextDraft.position());
         proposal.setTopicName(nextDraft.title());
         proposal.setJdDraftJson(serializeJdDraft(nextDraft));
+        if (proposal.getTargetHrId() == null && hr.getId() != null) {
+            proposal.setTargetHrId(hr.getId());
+            proposal.setTargetHrEmail(hr.getEmail());
+            proposal.setTargetHrName(StringUtils.hasText(hr.getFullName()) ? hr.getFullName().trim() : hr.getEmail());
+        }
         proposal.setHrModified(true);
         proposal.setStatus(ProposalStatus.IN_DISCUSSION);
         proposal.setAwaitingParty("STAFF");
@@ -1216,13 +1221,31 @@ public class InternalProposalService {
     public void verifyHrCanManageProposedJob(UUID proposalId, UserPrincipal hr) {
         if (proposalId == null || hr == null || hr.getId() == null) return;
         proposalRepository.findById(proposalId).ifPresent(proposal -> {
-            if ("STAFF".equalsIgnoreCase(proposal.getCreatedByRole())
-                    && proposal.getTargetHrId() != null
-                    && !proposal.getTargetHrId().equals(hr.getId())) {
+            UUID ownerHrId = resolveProposalOwnerHrId(proposal);
+            if (ownerHrId != null && !ownerHrId.equals(hr.getId())) {
                 throw new ForbiddenException(
-                        "Đề xuất JD Nội bộ này được Cán bộ vận hành gửi đích danh cho tài khoản HR khác trong doanh nghiệp");
+                        "JD nội bộ này thuộc quyền quản lý của tài khoản HR khác trong doanh nghiệp");
             }
         });
+    }
+
+    @Transactional(readOnly = true)
+    public UUID resolveProposalOwnerHrId(UUID proposalId) {
+        if (proposalId == null) return null;
+        return proposalRepository.findById(proposalId)
+                .map(this::resolveProposalOwnerHrId)
+                .orElse(null);
+    }
+
+    private UUID resolveProposalOwnerHrId(InternalInternshipProposal proposal) {
+        if (proposal == null) return null;
+        if (proposal.getTargetHrId() != null) {
+            return proposal.getTargetHrId();
+        }
+        if ("HR".equalsIgnoreCase(proposal.getCreatedByRole())) {
+            return proposal.getCreatedByUserId();
+        }
+        return null;
     }
 
     public void notifyStaffProposalAccepted(UUID proposalId, String companyName, UserPrincipal hr) {
@@ -1550,6 +1573,8 @@ public class InternalProposalService {
         }
 
         InternalInternshipProposal proposal = new InternalInternshipProposal();
+        UUID resolvedTargetHrId = job.getOwnerHrId() != null ? job.getOwnerHrId() : hrUserId;
+        proposal.setTargetHrId(resolvedTargetHrId);
         proposal.setCreatedByRole("HR");
         proposal.setCreatedByUserId(hrUserId);
         proposal.setCreatedByName(StringUtils.hasText(hrDisplayName) ? hrDisplayName.trim() : "HR doanh nghiệp");
@@ -2742,7 +2767,16 @@ public class InternalProposalService {
     private void verifyJobDiscussionAccess(Job job, UserPrincipal principal) {
         String role = normalizeRole(principal);
         if ("STAFF".equals(role) || "ADMIN".equals(role)) return;
-        if ("HR".equals(role) && principal.getCompanyId() != null && job.getCompanyId().equals(principal.getCompanyId())) return;
+        if ("HR".equals(role) && principal.getCompanyId() != null && job.getCompanyId().equals(principal.getCompanyId())) {
+            UUID ownerHrId = com.example.jobservice.job.JobOwnershipGuard.resolveOwnerHrId(job);
+            if (ownerHrId == null && job.getProposalId() != null) {
+                ownerHrId = resolveProposalOwnerHrId(job.getProposalId());
+            }
+            if (ownerHrId != null && !ownerHrId.equals(principal.getId())) {
+                throw new ForbiddenException("JD nội bộ này thuộc quyền quản lý của tài khoản HR khác trong doanh nghiệp");
+            }
+            return;
+        }
         if ("MENTOR".equals(role) && principal != null) {
             boolean assigned = (principal.getId() != null && principal.getId().equals(job.getAssignedMentorId()))
                     || (StringUtils.hasText(principal.getEmail()) && StringUtils.hasText(job.getAssignedMentorEmail())

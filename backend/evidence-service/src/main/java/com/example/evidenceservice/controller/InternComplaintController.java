@@ -54,7 +54,7 @@ public class InternComplaintController {
                         return authErr;
                 return ResponseEntity.ok(ApiResponse.success(
                                 "Lấy danh sách khiếu nại học viên thành công",
-                                complaintService.listForHr(companyId, status, jobId, page, size)));
+                                complaintService.listForHr(userId, companyId, status, jobId, page, size)));
         }
 
         @Operation(summary = "Lấy danh sách Cán bộ khiếu nại")

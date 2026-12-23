@@ -721,7 +721,7 @@ erDiagram
 ### 3.5. `job_db` (`job-service` `:8085`)
 
 - **Phạm vi**: Doanh nghiệp, JD (PUBLIC & PRIVATE IOC), kỹ năng JD, điểm khớp, ứng viên ghi danh thực tập, đề xuất IOC, kỷ luật thực tập, lưu việc & lời mời.
-- **Thống kê**: `15` bảng · `11` khóa ngoại vật lý · `26` Flyway migrations *(gồm `V26__expand_job_enrolled_status.sql` mở rộng `chk_job_enrolled_status` thành `ACTIVE`, `COMPLETED`, `CLOSED`, `REMOVED`, `V27__add_optimistic_lock_version_columns.sql` bổ sung `@Version` cho `jobs`, `internal_internship_proposals`, `complaint_execution_logs`, và `V28__bilateral_proposal_handshake.sql` hỗ trợ luồng thương thảo 2 chiều `HR <-> Staff` trên `internal_internship_proposals`)*.
+- **Thống kê**: `15` bảng · `11` khóa ngoại vật lý · `27` Flyway migrations *(gồm `V26__expand_job_enrolled_status.sql` mở rộng `chk_job_enrolled_status` thành `ACTIVE`, `COMPLETED`, `CLOSED`, `REMOVED`, `V27__add_optimistic_lock_version_columns.sql` bổ sung `@Version` cho `jobs`, `internal_internship_proposals`, `complaint_execution_logs`, `V28__bilateral_proposal_handshake.sql` hỗ trợ luồng thương thảo 2 chiều `HR <-> Staff` trên `internal_internship_proposals`, và `V29__add_job_owner_hr_id.sql` bổ sung `owner_hr_id` phân quyền sở hữu JD nội bộ theo từng tài khoản HR)*.
 
 ```mermaid
 erDiagram
@@ -893,6 +893,7 @@ erDiagram
         varchar status
         varchar rejected_reason
         varchar created_by
+        uuid owner_hr_id
         timestamptz created_at
         timestamptz updated_at
         varchar reviewed_by

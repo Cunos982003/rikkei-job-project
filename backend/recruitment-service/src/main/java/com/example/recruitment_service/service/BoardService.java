@@ -50,6 +50,7 @@ public class BoardService {
             if (!actor.companyId().equals(cachedJob.companyId())) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Job not found");
             }
+            JobServiceClient.verifyHrCanAccessJob(cachedJob, actor);
         } else if (!"STAFF".equals(actor.role()) && !"ADMIN".equals(actor.role())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view the board");
         }

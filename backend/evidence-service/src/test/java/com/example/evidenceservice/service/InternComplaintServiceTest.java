@@ -289,4 +289,48 @@ class InternComplaintServiceTest {
         verify(historyRepository).findByComplaintIdInOrderByCreatedAtAsc(List.of(id1, id2));
         verify(historyRepository, never()).findByComplaintIdOrderByCreatedAtAsc(any());
     }
+
+    @Test
+    void privateJob_blocksOtherHrFromCreatingViewingListingOrCancelingComplaint() {
+        UUID otherHrId = UUID.randomUUID();
+        UUID complaintId = UUID.randomUUID();
+
+        when(complaintRepository.existsByJobIdAndViolatingUserIdAndStatusNotIn(eq(jobId), eq(violatingId), any()))
+                .thenReturn(false);
+        when(jobServiceClient.getEnrollmentContext(jobId, violatingId)).thenReturn(
+                new JobServiceClient.EnrollmentContextDto(
+                        jobId, "Private IOC", companyId, "Rikkeisoft",
+                        "IOC-2026-B1", "Đợt B1", mentorId, "Mentor", "mentor@rikkei.vn",
+                        violatingId, "SV", "sv@rikkei.vn", true, hrId
+                ));
+
+        ResponseStatusException createEx = assertThrows(ResponseStatusException.class, () ->
+                service.createComplaint(otherHrId, companyId, "HR 2", new CreateInternComplaintRequest(
+                        jobId, violatingId, InternComplaint.VIOLATION_POLICY, "Vi phạm", "Chi tiết", null)));
+        assertEquals(HttpStatus.FORBIDDEN, createEx.getStatusCode());
+
+        InternComplaint existing = new InternComplaint();
+        existing.setId(complaintId);
+        existing.setJobId(jobId);
+        existing.setCompanyId(companyId);
+        existing.setHrUserId(hrId);
+        existing.setMentorId(mentorId);
+        existing.setStatus(InternComplaint.STATUS_PENDING_STAFF_REVIEW);
+
+        when(complaintRepository.findById(complaintId)).thenReturn(Optional.of(existing));
+        when(jobServiceClient.findRestrictedPrivateJobIdsForHr(companyId, otherHrId))
+                .thenReturn(Set.of(jobId));
+
+        ResponseStatusException detailEx = assertThrows(ResponseStatusException.class,
+                () -> service.getDetail(complaintId, otherHrId, "HR", companyId));
+        assertEquals(HttpStatus.FORBIDDEN, detailEx.getStatusCode());
+
+        ResponseStatusException cancelEx = assertThrows(ResponseStatusException.class,
+                () -> service.cancelComplaint(complaintId, otherHrId, "HR", companyId, "hr2@rikkei.vn", "Hủy"));
+        assertEquals(HttpStatus.FORBIDDEN, cancelEx.getStatusCode());
+
+        ResponseStatusException filterEx = assertThrows(ResponseStatusException.class,
+                () -> service.listForHr(otherHrId, companyId, null, jobId, 0, 20));
+        assertEquals(HttpStatus.FORBIDDEN, filterEx.getStatusCode());
+    }
 }
