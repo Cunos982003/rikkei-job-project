@@ -5,7 +5,6 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -142,12 +141,51 @@ public interface RecruitmentRepository
             UUID exact = UUID.fromString(normalized);
             return cb.equal(path, exact);
         } catch (IllegalArgumentException ignored) {
-            String escaped = normalized.toLowerCase(Locale.ROOT)
-                    .replace("\\", "\\\\")
-                    .replace("%", "\\%")
-                    .replace("_", "\\_");
-            return cb.like(cb.lower(path.as(String.class)), escaped + "%", '\\');
+            UUID[] bounds = parseUuidPrefixBounds(normalized);
+            if (bounds == null) {
+                return cb.disjunction();
+            }
+            return cb.between(path, bounds[0], bounds[1]);
         }
+    }
+
+    // Chuyển tiền tố UUID chuẩn 8-4-4-4-12 sang khoảng [minUuid, maxUuid] để tránh cast/lower(uuid) trên PostgreSQL
+    private static UUID[] parseUuidPrefixBounds(String prefix) {
+        if (prefix.length() > 36) {
+            return null;
+        }
+        StringBuilder hex = new StringBuilder(32);
+        for (int i = 0; i < prefix.length(); i++) {
+            char ch = prefix.charAt(i);
+            boolean hyphenIndex = (i == 8 || i == 13 || i == 18 || i == 23);
+            if (hyphenIndex) {
+                if (ch != '-') {
+                    return null;
+                }
+                continue;
+            }
+            if ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
+                hex.append(Character.toLowerCase(ch));
+            } else {
+                return null;
+            }
+        }
+        if (hex.isEmpty()) {
+            return null;
+        }
+        int pad = 32 - hex.length();
+        String minHex = hex + "0".repeat(pad);
+        String maxHex = hex + "f".repeat(pad);
+        return new UUID[] { formatUuidFromHex(minHex), formatUuidFromHex(maxHex) };
+    }
+
+    private static UUID formatUuidFromHex(String hex32) {
+        return UUID.fromString(
+                hex32.substring(0, 8) + "-"
+                        + hex32.substring(8, 12) + "-"
+                        + hex32.substring(12, 16) + "-"
+                        + hex32.substring(16, 20) + "-"
+                        + hex32.substring(20, 32));
     }
 
     @Query(value = """

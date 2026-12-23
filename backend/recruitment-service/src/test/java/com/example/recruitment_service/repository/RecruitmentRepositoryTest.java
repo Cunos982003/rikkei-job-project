@@ -84,10 +84,14 @@ class RecruitmentRepositoryTest {
         PageRequest page = PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "created_at"));
 
         var byJobPrefix = recruitments.findForStaffByQuery(null, "d000", null, page);
+        var byJobHyphenPrefix = recruitments.findForStaffByQuery(null, "d0001111-22", null, page);
         var byHashCompanyPrefix = recruitments.findForStaffByQuery("#c111", null, null, page);
+        var byNonHex = recruitments.findForStaffByQuery(null, "not-a-uuid", null, page);
 
         assertThat(byJobPrefix.getContent()).extracting(Recruitment::getId).containsExactly(r1.getId());
+        assertThat(byJobHyphenPrefix.getContent()).extracting(Recruitment::getId).containsExactly(r1.getId());
         assertThat(byHashCompanyPrefix.getContent()).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(byNonHex.getContent()).isEmpty();
     }
 
     private Recruitment recruitment(UUID userId, UUID jobId, UUID companyId) {
