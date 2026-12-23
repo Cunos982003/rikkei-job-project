@@ -1,8 +1,10 @@
 import { create } from "zustand";
 import apiClient, {
+  getAccessToken,
   setAccessToken,
   setCurrentUserId,
   setCurrentUserRole,
+  setLoggingOutSession,
   clearAuthSession,
   registerUnauthorizedHandler,
   registerTokenRefreshHandler,
@@ -34,6 +36,7 @@ interface AuthState {
   accessToken: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  skipNextRedirectFrom: boolean;
 
   // Real API Actions
   login: (email: string, password: string) => Promise<AuthResponseData>;
@@ -60,8 +63,10 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   accessToken: null,
   isAuthenticated: false,
   isLoading: false,
+  skipNextRedirectFrom: false,
 
   login: async (email, password) => {
+    setLoggingOutSession(false);
     set({ isLoading: true });
     try {
       // Xóa sạch session, token và cache query cũ trước khi thiết lập session mới
@@ -92,6 +97,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   ssoLogin: async (ticket) => {
+    setLoggingOutSession(false);
     set({ isLoading: true });
     try {
       // Xóa sạch session, token và cache query cũ trước khi thiết lập session mới
@@ -207,20 +213,28 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   logout: () => {
-    // Đánh dấu offline + thu hồi JWT & xóa HttpOnly refresh cookie phía backend (best-effort) rồi xóa sạch phiên trong RAM
-    void notificationApi.markOffline().catch(() => {});
-    void authApi.logout().catch(() => {});
-    void apiClient.delete("/monitoring/session").catch(() => {});
-    clearAuthSession();
-    syncMonitoringUserContext(null);
-    markSessionHistoryBaseline();
-    queryClient.clear();
+    // Khóa mọi luồng auto-refresh 401 & đánh dấu bỏ qua redirect về trang cũ trước khi xóa session
+    const hadSession = Boolean(get().isAuthenticated || get().accessToken || get().user || getAccessToken());
+    const currentToken = get().accessToken || getAccessToken();
+    setLoggingOutSession(true);
     set({
       user: null,
       accessToken: null,
       isAuthenticated: false,
       isLoading: false,
+      skipNextRedirectFrom: hadSession || get().skipNextRedirectFrom,
     });
+    if (currentToken) {
+      void notificationApi.markOffline(currentToken).catch(() => {});
+    }
+    void apiClient
+      .delete("/monitoring/session", { silentError: true, skipAuthRefresh: true })
+      .catch(() => {});
+    void authApi.logout().catch(() => {});
+    clearAuthSession();
+    syncMonitoringUserContext(null);
+    markSessionHistoryBaseline();
+    queryClient.clear();
   },
 
   updateUser: (partial) => {

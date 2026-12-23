@@ -61,6 +61,9 @@ export function LoginPage() {
   const handleRedirectAfterLogin = useCallback((role: string) => {
     // Đợi microtask để auth store cập nhật xong; mọi phiên đăng nhập luôn mở đúng trang mặc định của vai trò
     setTimeout(() => {
+      if (useAuthStore.getState().skipNextRedirectFrom) {
+        useAuthStore.setState({ skipNextRedirectFrom: false });
+      }
       navigate(getRoleDefaultHomePath(role), { replace: true });
     }, 0);
   }, [navigate]);

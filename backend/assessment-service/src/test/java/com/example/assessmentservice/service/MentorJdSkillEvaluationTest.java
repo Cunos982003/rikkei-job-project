@@ -343,4 +343,52 @@ class MentorJdSkillEvaluationTest {
                         mentorId, "mentor1@rikkeijobs.test", "MENTOR", forbiddenJd, null, null));
         assertEquals(403, forbiddenEx.getStatusCode().value());
     }
+
+    @Test
+    void getAssignedCandidatesForJd_excludesUnenrolledCandidateInSameBatchOfOtherMentorPrivateJd() {
+        UUID mentorId = UUID.randomUUID();
+        UUID otherMentorId = UUID.randomUUID();
+        UUID candInBatch = UUID.randomUUID();
+        UUID otherMentorPrivateJd = UUID.randomUUID();
+
+        when(profileServiceClient.getMentorAssignedCandidates(mentorId, "mentor1@rikkeijobs.test"))
+                .thenReturn(List.of(
+                        new MentorAssignedCandidateRow(candInBatch, "Ứng viên Batch 1212", "cand@rikkeijobs.test", "BE-01",
+                                List.of("1212"), List.of(), 0, 0L)
+                ));
+        when(profileServiceClient.getMentorInternships("mentor1@rikkeijobs.test")).thenReturn(List.of());
+        when(jobInternalClient.getMentorEnrolledCandidates(mentorId, "mentor1@rikkeijobs.test")).thenReturn(List.of());
+        when(profileServiceClient.getCandidateInternships(candInBatch)).thenReturn(List.of(
+                new ProfileServiceClient.CandidateInternshipDetailRow(
+                        UUID.randomUUID(), candInBatch, "1212", "Đợt 1212", "Nhóm 1", "Đề tài A",
+                        null, null, null, null, null, null, null, null, 0L, null)
+        ));
+        when(recruitmentInternalClient.getCandidatePlacements(candInBatch)).thenReturn(List.of());
+        when(jobInternalClient.getCandidateJds(eq(candInBatch), any())).thenReturn(List.of(
+                new JobInternalClient.CandidateJobSummaryRow(
+                        otherMentorPrivateJd, "JD Private của Mentor khác", "Backend",
+                        UUID.randomUUID(), "Rikkeisoft", "PRIVATE", "APPROVED",
+                        otherMentorId, "other@rikkeijobs.test", "Other Mentor",
+                        "1212", "Đợt 1212", 4, List.of()
+                )
+        ));
+        when(jobInternalClient.getJobSkillsDetail(otherMentorPrivateJd)).thenReturn(Optional.of(
+                new JobInternalClient.JobSkillsDetailRow(
+                        otherMentorPrivateJd, "JD Private của Mentor khác", "Backend",
+                        UUID.randomUUID(), "Rikkeisoft", "PRIVATE", "APPROVED",
+                        otherMentorId, "other@rikkeijobs.test", "Other Mentor",
+                        "1212", "Đợt 1212", List.of(), List.of()
+                )
+        ));
+        when(evaluationRepository.findDetailedByMentorId(mentorId)).thenReturn(List.of());
+
+        MentorJdEvaluationDtos.MentorAssignedJdsResponse step1 = jdEvaluationService.getAssignedJds(
+                mentorId, "mentor1@rikkeijobs.test", "MENTOR", "1212", null);
+        assertTrue(step1.jds().isEmpty(), "Step 1 must not list another mentor's Private JD when candidate is not enrolled");
+
+        ResponseStatusException step2Ex = assertThrows(ResponseStatusException.class, () ->
+                jdEvaluationService.getAssignedCandidatesForJd(
+                        mentorId, "mentor1@rikkeijobs.test", "MENTOR", otherMentorPrivateJd, "1212", null));
+        assertEquals(403, step2Ex.getStatusCode().value());
+    }
 }

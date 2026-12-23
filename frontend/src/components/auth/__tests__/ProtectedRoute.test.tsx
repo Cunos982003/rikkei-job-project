@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -12,11 +12,22 @@ const sampleUser: UserProfile = {
   role: "ADMIN",
 };
 
+function LoginPageSpy() {
+  const loc = useLocation();
+  const fromPath = (loc.state as { from?: { pathname?: string } } | null)?.from?.pathname || "none";
+  return (
+    <div>
+      <span>Login Page</span>
+      <span data-testid="login-spy">{fromPath}</span>
+    </div>
+  );
+}
+
 function renderWithRouter(initialEntry = "/admin/skills") {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
-        <Route path="/login" element={<div>Login Page</div>} />
+        <Route path="/login" element={<LoginPageSpy />} />
         <Route
           path="/admin/skills"
           element={
@@ -41,14 +52,24 @@ describe("ProtectedRoute", () => {
       accessToken: null,
       isAuthenticated: false,
       isLoading: false,
+      skipNextRedirectFrom: false,
       fetchMe: originalFetchMe,
       logout: originalLogout,
     });
   });
 
-  it("redirects unauthenticated users to /login", () => {
-    renderWithRouter();
-    expect(screen.getByText("Login Page")).toBeInTheDocument();
+  it("redirects unauthenticated users to /login with from state for deep links", () => {
+    renderWithRouter("/admin/skills");
+    expect(screen.getByTestId("login-spy")).toHaveTextContent("/admin/skills");
+  });
+
+  it("redirects to /login WITHOUT from state after explicit logout", () => {
+    useAuthStore.setState({
+      isAuthenticated: false,
+      skipNextRedirectFrom: true,
+    });
+    renderWithRouter("/admin/skills");
+    expect(screen.getByTestId("login-spy")).toHaveTextContent("none");
   });
 
   it("renders loading indicator while auth store is loading", () => {
