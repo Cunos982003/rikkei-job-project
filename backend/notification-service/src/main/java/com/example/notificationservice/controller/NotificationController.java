@@ -7,6 +7,7 @@ import com.example.notificationservice.dto.MarkReadByContextRequest;
 import com.example.notificationservice.dto.NotificationDto;
 import com.example.notificationservice.service.NotificationService;
 import com.example.notificationservice.service.NotificationSseService;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -92,8 +93,10 @@ public class NotificationController {
 
     @Operation(summary = "Phát trực tiếp thông báo")
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamNotifications(Authentication authentication) {
+    public SseEmitter streamNotifications(Authentication authentication, HttpServletResponse response) {
         String effectiveUserId = resolveUserId(authentication);
+        response.setHeader("X-Accel-Buffering", "no");
+        response.setHeader("Cache-Control", "no-cache, no-transform");
         return notificationSseService.subscribe(effectiveUserId);
     }
 
