@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.authservice.client.AuditLogClient;
+import com.example.authservice.client.CompanyStatusClient;
 import com.example.authservice.client.InAppNotificationClient;
 import com.example.authservice.client.ProfileVisibilityClient;
 import com.example.authservice.dto.AdminUserResponse;
@@ -65,6 +66,12 @@ public class UserAccountAdminService {
     private TokenRevocationService tokenRevocationService;
     private InAppNotificationClient inAppNotificationClient;
     private ProfileVisibilityClient profileVisibilityClient;
+    private CompanyStatusClient companyStatusClient;
+
+    @Autowired(required = false)
+    public void setCompanyStatusClient(CompanyStatusClient companyStatusClient) {
+        this.companyStatusClient = companyStatusClient;
+    }
     private Executor asyncExecutor;
 
     @Autowired(required = false)
@@ -308,6 +315,12 @@ public class UserAccountAdminService {
     public AdminUserResponse unlockUser(UUID targetUserId, UUID actorId) {
         User user = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản"));
+        if (user.getRole() == UserRole.HR && user.getCompanyId() != null
+                && companyStatusClient != null && companyStatusClient.isCompanyLocked(user.getCompanyId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Doanh nghiệp chủ quản đang bị khóa, vui lòng mở khóa doanh nghiệp trước");
+        }
 
         UserStatus prevStatus = user.getStatus();
         user.setStatus(UserStatus.ACTIVE);

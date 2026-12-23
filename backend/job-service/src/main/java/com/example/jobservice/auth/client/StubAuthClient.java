@@ -165,6 +165,15 @@ public class StubAuthClient implements AuthClient {
     }
 
     @Override
+    public AuthHrAccount getHrAccount(UUID userId) {
+        AuthHrAccount existing = userId != null ? accounts.get(userId) : null;
+        if (existing == null) {
+            throw new ResourceNotFoundException("Không tìm thấy tài khoản HR có id: " + userId);
+        }
+        return existing;
+    }
+
+    @Override
     public void deleteHrAccount(UUID userId) {
         if (accounts.remove(userId) == null) {
             throw new ResourceNotFoundException("Không tìm thấy tài khoản HR có id: " + userId);

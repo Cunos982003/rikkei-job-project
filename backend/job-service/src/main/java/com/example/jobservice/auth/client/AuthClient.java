@@ -14,6 +14,10 @@ public interface AuthClient {
 
     AuthHrAccount unlockHrAccount(UUID userId);
 
+    default AuthHrAccount getHrAccount(UUID userId) {
+        return null;
+    }
+
     void deleteHrAccount(UUID userId);
 
     List<AuthHrAccount> listHrAccounts(UUID companyId);

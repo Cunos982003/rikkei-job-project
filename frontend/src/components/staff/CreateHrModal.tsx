@@ -43,12 +43,12 @@ function CreateHrModalContent({
   } | null>(null);
   const [isCopied, setIsCopied] = useState(false);
 
-  // Lấy danh sách doanh nghiệp nếu chưa có sẵn companyId
+  // Lấy danh sách doanh nghiệp đang hoạt động nếu chưa có sẵn companyId
   const { data: companiesResponse } = useQuery({
     queryKey: ["staff", "companies", "all-for-select"],
     queryFn: async () => {
-      const res = await staffCompaniesApi.list({ size: 100 });
-      return res.data?.items ?? [];
+      const res = await staffCompaniesApi.list({ status: "ACTIVE", size: 100 });
+      return (res.data?.items ?? []).filter((c) => c.status === "ACTIVE");
     },
     enabled: isOpen && !initialCompanyId,
   });
@@ -87,12 +87,19 @@ function CreateHrModalContent({
     },
     onError: (err: any) => {
       const status = err.response?.status;
-      const detail = err.response?.data?.detail;
+      const msg = (err.response?.data?.message || err.response?.data?.detail || "") as string;
       if (status === 409) {
-        setErrors((prev) => ({
-          ...prev,
-          email: detail || "Email đã được sử dụng bởi người dùng khác",
-        }));
+        if (msg.toLowerCase().includes("doanh nghiệp") || msg.toLowerCase().includes("khóa")) {
+          setErrors((prev) => ({
+            ...prev,
+            companyId: msg || "Doanh nghiệp đang bị khóa, không thể thêm tài khoản HR mới",
+          }));
+        } else {
+          setErrors((prev) => ({
+            ...prev,
+            email: msg || "Email đã được sử dụng bởi người dùng khác",
+          }));
+        }
       }
     },
   });

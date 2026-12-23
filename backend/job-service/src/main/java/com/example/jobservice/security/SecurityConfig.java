@@ -75,6 +75,8 @@ public class SecurityConfig {
                                                                 "/jobs/internal/*",
                                                                 "/api/v1/jobs/internal/*/match/*",
                                                                 "/jobs/internal/*/match/*",
+                                                                "/api/v1/jobs/internal/companies/*/status",
+                                                                "/jobs/internal/companies/*/status",
                                                                 "/api/v1/jobs/internal/admin-stats",
                                                                 "/api/v1/jobs/internal/internship-demands",
                                                                 "/jobs/internal/internship-demands",

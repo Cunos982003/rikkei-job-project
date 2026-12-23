@@ -36,7 +36,8 @@
 | `POST` | `/api/v1/auth/internal/hr-accounts/{id}/lock` | `X-Internal-Service-Token` (Internal) | JSON body | Khóa HR tài khoản |
 | `POST` | `/api/v1/auth/internal/hr-accounts/{id}/unlock` | `X-Internal-Service-Token` (Internal) | — | Mở khóa HR tài khoản |
 | `DELETE` | `/api/v1/auth/internal/hr-accounts/{id}` | `X-Internal-Service-Token` (Internal) | — | Xóa HR tài khoản |
-| `GET` | `/api/v1/auth/internal/hr-accounts` | `X-Internal-Service-Token` (Internal) | query: `companyId` | Xóa HR tài khoản |
+| `GET` | `/api/v1/auth/internal/hr-accounts` | `X-Internal-Service-Token` (Internal) | query: `companyId` | Lấy danh sách tài khoản HR theo doanh nghiệp |
+| `GET` | `/api/v1/auth/internal/hr-accounts/{id}` | `X-Internal-Service-Token` (Internal) | — | Lấy chi tiết tài khoản HR theo ID |
 | `GET` | `/api/v1/auth/internal/hr-accounts/count` | `X-Internal-Service-Token` (Internal) | query: `companyIds` | Lấy thông tin has any vai trò |
 
 ### 3. `InternalUserLookupController`

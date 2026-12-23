@@ -71,6 +71,14 @@ public class HrAccountAdminController {
         return ResponseEntity.ok(ApiResponse.ok("Xóa tài khoản HR thành công", null));
     }
 
+    @Operation(summary = "Lấy chi tiết tài khoản HR theo ID")
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")
+    public ResponseEntity<ApiResponse<HrAccountAdminResponse>> getHrAccount(@PathVariable UUID id) {
+        HrAccountAdminResponse response = hrAccountAdminService.getHrAccount(id);
+        return ResponseEntity.ok(ApiResponse.ok("Thông tin tài khoản HR", response));
+    }
+
     @Operation(summary = "Lấy thông tin has any vai trò")
     @GetMapping
     @PreAuthorize("hasAnyRole('STAFF', 'ADMIN', 'INTERNAL_SERVICE')")

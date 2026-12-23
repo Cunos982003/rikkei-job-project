@@ -47,7 +47,7 @@ export function StaffCandidateFilters({
 
   return (
     <div className="flex flex-col sm:flex-row gap-4 p-4 bg-slate-50 rounded-xl border border-border-subtle notranslate" translate="no">
-      {/* Search */}
+      {/* Search: không disable theo isLoading để giữ focus liên tục khi đang gõ */}
       <div className="flex-1 min-w-[200px] relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
         <Input
@@ -55,7 +55,6 @@ export function StaffCandidateFilters({
           value={q}
           onChange={(e) => onQChange(e.target.value)}
           className="pl-10"
-          disabled={isLoading}
         />
       </div>
 
