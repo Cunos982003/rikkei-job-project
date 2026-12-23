@@ -96,7 +96,7 @@ describe("RecruitmentDetailPage inline CV display", () => {
     const { unmount } = renderPage();
 
     const iframe = await screen.findByTitle("Hiển thị trực tiếp CV ứng viên");
-    expect(iframe).toHaveAttribute("src", "blob:cv-preview-1#view=FitH");
+    expect(iframe).toHaveAttribute("src", "blob:cv-preview-1#view=Fit");
     expect(screen.queryByText(/Xem snapshot CV \(PDF\)/i)).not.toBeInTheDocument();
 
     const openBtn = screen.getByRole("button", { name: /Mở CV trong tab mới/i });
