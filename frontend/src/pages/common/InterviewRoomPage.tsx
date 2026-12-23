@@ -9,9 +9,11 @@ import {
   ClipboardCheck,
   Clock,
   Download,
+  Edit3,
   ExternalLink,
   FileText,
   Loader2,
+  Lock,
   MessageSquare,
   Mic,
   MicOff,
@@ -33,6 +35,7 @@ import {
 import { toast } from "sonner";
 import { interviewsApi } from "@/api/endpoints/interviews.api";
 import { recruitmentApi, type InterviewRoundResult } from "@/api/endpoints/recruitment.api";
+import { getRoundScoreMeta } from "@/features/hr-interviews/roundScoreUtils";
 import { closeMeetRoomOrNavigate } from "@/features/interview-room/meetLinkUtils";
 import { VideoTile } from "@/features/interview-room/VideoTile";
 import { useInterviewRecorder } from "@/features/interview-room/useInterviewRecorder";
@@ -61,6 +64,8 @@ export function InterviewRoomPage() {
   const [evalResult, setEvalResult] = useState<InterviewRoundResult>("PENDING");
   const [evalScore, setEvalScore] = useState<string>("");
   const [evalNote, setEvalNote] = useState("");
+  const [evalEditReason, setEvalEditReason] = useState("");
+  const [isEditingScore, setIsEditingScore] = useState(false);
   const [savingEval, setSavingEval] = useState(false);
   const [evalSaved, setEvalSaved] = useState(false);
 
@@ -91,20 +96,31 @@ export function InterviewRoomPage() {
 
   const recruitmentDetail = recruitmentRes?.data ?? null;
 
+  const currentRound = useMemo(
+    () => recruitmentDetail?.rounds?.find((r) => r.id === access?.roundId) ?? null,
+    [recruitmentDetail, access]
+  );
+
+  const scoreMeta = getRoundScoreMeta({
+    result: currentRound?.result ?? (evalSaved ? evalResult : "PENDING"),
+    score: currentRound?.score ?? (evalSaved && evalScore.trim() !== "" ? Number(evalScore) : null),
+    scoreEditCount: currentRound?.scoreEditCount,
+    maxScoreEdits: currentRound?.maxScoreEdits,
+    scoreLocked: currentRound?.scoreLocked,
+    recruitmentStatus: recruitmentDetail?.recruitment?.status,
+  });
+
   const evalSyncedRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!recruitmentDetail || !access) return;
+    if (!currentRound || !access) return;
     if (evalSyncedRef.current === access.roundId) return;
-    const currentRound = recruitmentDetail.rounds?.find((r) => r.id === access.roundId);
-    if (currentRound) {
-      evalSyncedRef.current = access.roundId;
-      setEvalResult(currentRound.result);
-      setEvalScore(currentRound.score !== null && currentRound.score !== undefined ? String(currentRound.score) : "");
-      setEvalNote(currentRound.note ?? "");
-      setEvalSaved(currentRound.result !== "PENDING" || currentRound.score !== null);
-    }
-  }, [recruitmentDetail, access]);
+    evalSyncedRef.current = access.roundId;
+    setEvalResult(currentRound.result);
+    setEvalScore(currentRound.score !== null && currentRound.score !== undefined ? String(currentRound.score) : "");
+    setEvalNote(currentRound.note ?? "");
+    setEvalSaved(currentRound.result !== "PENDING" || currentRound.score !== null);
+  }, [currentRound, access]);
 
   const room = useInterviewWebRtcRoom(access);
   const recorder = useInterviewRecorder({
@@ -254,6 +270,14 @@ export function InterviewRoomPage() {
   ) => {
     e.preventDefault();
     if (!access || !isHost) return;
+    if (scoreMeta.isLocked) {
+      toast.error("Vòng phỏng vấn này đã khóa sửa điểm");
+      return;
+    }
+    if (scoreMeta.isScored && !evalEditReason.trim()) {
+      toast.error("Vui lòng nhập lý do khi sửa điểm phỏng vấn");
+      return;
+    }
     const parsedScore = evalScore.trim() === "" ? null : Number(evalScore);
     if (parsedScore !== null && (Number.isNaN(parsedScore) || parsedScore < 0 || parsedScore > 100)) {
       toast.error("Điểm đánh giá phải từ 0 đến 100");
@@ -265,17 +289,27 @@ export function InterviewRoomPage() {
         result: evalResult,
         score: parsedScore,
         note: evalNote.trim() || undefined,
+        editReason: scoreMeta.isScored ? evalEditReason.trim() : undefined,
       });
-      setEvalSaved(true);
+      setEvalSaved(evalResult !== "PENDING" || parsedScore !== null);
+      setEvalEditReason("");
+      setIsEditingScore(false);
       void queryClient.invalidateQueries({ queryKey: ["recruitment", access.recruitmentId] });
       void queryClient.invalidateQueries({ queryKey: ["interview-room-recruitment", access.recruitmentId] });
       void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
-      toast.success("Đã lưu kết quả đánh giá vòng phỏng vấn");
+      toast.success(
+        scoreMeta.isScored
+          ? "Đã cập nhật điểm phỏng vấn kèm lý do chỉnh sửa"
+          : "Đã lưu kết quả chấm điểm vòng phỏng vấn"
+      );
       if (options?.closeAfterSave) {
         closeMeetRoomOrNavigate(backPath, navigate);
       }
-    } catch {
-      toast.error("Không thể lưu đánh giá vòng phỏng vấn");
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        "Không thể lưu đánh giá vòng phỏng vấn";
+      toast.error(msg);
     } finally {
       setSavingEval(false);
     }
@@ -729,58 +763,109 @@ export function InterviewRoomPage() {
                 onSubmit={(e) => void handleSaveEvaluation(e, { closeAfterSave: true })}
                 className="border-t border-white/10 bg-black/20 p-6 space-y-4"
               >
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-white/75">
-                      Kết quả vòng phỏng vấn
-                    </label>
-                    <select
-                      value={evalResult}
-                      onChange={(e) => setEvalResult(e.target.value as InterviewRoundResult)}
-                      className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white focus:border-[#f05123] focus:outline-none"
-                    >
-                      <option value="PASS">Đạt vòng phỏng vấn (PASS)</option>
-                      <option value="FAIL">Không đạt (FAIL)</option>
-                      <option value="PENDING">Đang chờ đánh giá (PENDING)</option>
-                    </select>
+                {scoreMeta.isScored && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs">
+                    <span className="text-emerald-300 font-medium">
+                      Vòng này đã chấm điểm (đã sửa {scoreMeta.editCount}/{scoreMeta.maxEdits} lần)
+                    </span>
+                    {scoreMeta.isLocked ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300">
+                        <Lock className="h-3 w-3" /> Đã khóa sửa điểm
+                      </span>
+                    ) : !isEditingScore ? (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingScore(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        Sửa điểm
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEditingScore(false);
+                          setEvalEditReason("");
+                        }}
+                        className="text-xs text-white/60 hover:text-white"
+                      >
+                        Hủy sửa
+                      </button>
+                    )}
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-white/75">
-                      Điểm đánh giá (0 - 100)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={evalScore}
-                      onChange={(e) => setEvalScore(e.target.value)}
-                      placeholder="VD: 88"
-                      className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-white/75">
-                    Nhận xét phỏng vấn
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={evalNote}
-                    onChange={(e) => setEvalNote(e.target.value)}
-                    placeholder="Ghi chú điểm mạnh, điểm cần cải thiện..."
-                    className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
-                  />
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={savingEval}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#f05123] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#d9451b] disabled:opacity-60"
-                  >
-                    {savingEval && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    Lưu chấm điểm
-                  </button>
-                </div>
+                )}
+                {(!scoreMeta.isScored || (isEditingScore && !scoreMeta.isLocked)) && (
+                  <>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-white/75">
+                          Kết quả vòng phỏng vấn
+                        </label>
+                        <select
+                          value={evalResult}
+                          onChange={(e) => setEvalResult(e.target.value as InterviewRoundResult)}
+                          className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white focus:border-[#f05123] focus:outline-none"
+                        >
+                          <option value="PASS">Đạt vòng phỏng vấn (PASS)</option>
+                          <option value="FAIL">Không đạt (FAIL)</option>
+                          <option value="PENDING">Đang chờ đánh giá (PENDING)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-white/75">
+                          Điểm đánh giá (0 - 100)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={evalScore}
+                          onChange={(e) => setEvalScore(e.target.value)}
+                          placeholder="VD: 88"
+                          className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-white/75">
+                        Nhận xét phỏng vấn
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={evalNote}
+                        onChange={(e) => setEvalNote(e.target.value)}
+                        placeholder="Ghi chú điểm mạnh, điểm cần cải thiện..."
+                        className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
+                      />
+                    </div>
+                    {scoreMeta.isScored && (
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-amber-200">
+                          Lý do sửa điểm <span className="text-rose-400">*</span>
+                        </label>
+                        <textarea
+                          rows={2}
+                          required
+                          value={evalEditReason}
+                          onChange={(e) => setEvalEditReason(e.target.value)}
+                          placeholder="Nêu rõ lý do điều chỉnh điểm/kết quả (bắt buộc)..."
+                          className="w-full rounded-xl border border-amber-400/40 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
+                        />
+                      </div>
+                    )}
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={savingEval}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#f05123] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#d9451b] disabled:opacity-60"
+                      >
+                        {savingEval && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        {scoreMeta.isScored ? "Xác nhận sửa điểm" : "Chấm điểm"}
+                      </button>
+                    </div>
+                  </>
+                )}
               </form>
             </div>
           </div>
@@ -1085,57 +1170,109 @@ export function InterviewRoomPage() {
                 </div>
 
                 <form onSubmit={(e) => void handleSaveEvaluation(e)} className="space-y-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-white/75">
-                      Kết quả vòng phỏng vấn
-                    </label>
-                    <select
-                      value={evalResult}
-                      onChange={(e) => setEvalResult(e.target.value as InterviewRoundResult)}
-                      className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white focus:border-[#f05123] focus:outline-none"
-                    >
-                      <option value="PENDING">Đang chờ đánh giá (PENDING)</option>
-                      <option value="PASS">Đạt vòng phỏng vấn (PASS)</option>
-                      <option value="FAIL">Không đạt (FAIL)</option>
-                    </select>
-                  </div>
+                  {scoreMeta.isScored && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs">
+                      <span className="text-emerald-300 font-medium">
+                        Đã chấm ({scoreMeta.editCount}/{scoreMeta.maxEdits} lần sửa)
+                      </span>
+                      {scoreMeta.isLocked ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
+                          <Lock className="h-3 w-3" /> Đã khóa
+                        </span>
+                      ) : !isEditingScore ? (
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingScore(true)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                          Sửa điểm
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingScore(false);
+                            setEvalEditReason("");
+                          }}
+                          className="text-[11px] text-white/60 hover:text-white"
+                        >
+                          Hủy sửa
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {(!scoreMeta.isScored || (isEditingScore && !scoreMeta.isLocked)) && (
+                    <>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-white/75">
+                          Kết quả vòng phỏng vấn
+                        </label>
+                        <select
+                          value={evalResult}
+                          onChange={(e) => setEvalResult(e.target.value as InterviewRoundResult)}
+                          className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white focus:border-[#f05123] focus:outline-none"
+                        >
+                          <option value="PENDING">Đang chờ đánh giá (PENDING)</option>
+                          <option value="PASS">Đạt vòng phỏng vấn (PASS)</option>
+                          <option value="FAIL">Không đạt (FAIL)</option>
+                        </select>
+                      </div>
 
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-white/75">
-                      Điểm đánh giá (0 - 100)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={evalScore}
-                      onChange={(e) => setEvalScore(e.target.value)}
-                      placeholder="VD: 85"
-                      className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
-                    />
-                  </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-white/75">
+                          Điểm đánh giá (0 - 100)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={evalScore}
+                          onChange={(e) => setEvalScore(e.target.value)}
+                          placeholder="VD: 85"
+                          className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
+                        />
+                      </div>
 
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-white/75">
-                      Nhận xét phỏng vấn
-                    </label>
-                    <textarea
-                      rows={4}
-                      value={evalNote}
-                      onChange={(e) => setEvalNote(e.target.value)}
-                      placeholder="Ghi chú điểm mạnh, điểm cần cải thiện..."
-                      className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
-                    />
-                  </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-white/75">
+                          Nhận xét phỏng vấn
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={evalNote}
+                          onChange={(e) => setEvalNote(e.target.value)}
+                          placeholder="Ghi chú điểm mạnh, điểm cần cải thiện..."
+                          className="w-full rounded-xl border border-white/10 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
+                        />
+                      </div>
 
-                  <button
-                    type="submit"
-                    disabled={savingEval}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#f05123] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#d9451b] disabled:opacity-60"
-                  >
-                    {savingEval && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    Lưu đánh giá vòng
-                  </button>
+                      {scoreMeta.isScored && (
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-amber-200">
+                            Lý do sửa điểm <span className="text-rose-400">*</span>
+                          </label>
+                          <textarea
+                            rows={2}
+                            required
+                            value={evalEditReason}
+                            onChange={(e) => setEvalEditReason(e.target.value)}
+                            placeholder="Nêu rõ lý do sửa điểm (bắt buộc)..."
+                            className="w-full rounded-xl border border-amber-400/40 bg-[#0f1014] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-[#f05123] focus:outline-none"
+                          />
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={savingEval}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#f05123] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#d9451b] disabled:opacity-60"
+                      >
+                        {savingEval && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        {scoreMeta.isScored ? "Xác nhận sửa điểm" : "Chấm điểm"}
+                      </button>
+                    </>
+                  )}
                 </form>
               </div>
             ) : sidebarTab === "participants" ? (

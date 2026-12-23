@@ -25,6 +25,7 @@ import org.springframework.util.StringUtils;
 
 import com.example.recruitment_service.dto.CreateInterviewRoundRequest;
 import com.example.recruitment_service.dto.EmploymentRecordResponse;
+import com.example.recruitment_service.dto.InterviewRoundScoreEditResponse;
 import com.example.recruitment_service.dto.InterviewRoundSummary;
 import com.example.recruitment_service.dto.InterviewScheduleResponse;
 import com.example.recruitment_service.dto.InterviewSlotResponse;
@@ -38,6 +39,7 @@ import com.example.recruitment_service.dto.ApplyRequest;
 import com.example.recruitment_service.dto.TransitionRequest;
 import com.example.recruitment_service.dto.UpdateInterviewRoundRequest;
 import com.example.recruitment_service.entity.InterviewRound;
+import com.example.recruitment_service.entity.InterviewRoundScoreEdit;
 import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.entity.InterviewSlot;
 import com.example.recruitment_service.entity.Recruitment;
@@ -55,6 +57,7 @@ import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.metrics.InterviewMetricsService;
 import com.example.recruitment_service.repository.EmploymentRecordRepository;
 import com.example.recruitment_service.repository.InterviewRoundRepository;
+import com.example.recruitment_service.repository.InterviewRoundScoreEditRepository;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
 import com.example.recruitment_service.repository.InterviewSlotRepository;
 import com.example.recruitment_service.repository.OfferRepository;
@@ -70,6 +73,7 @@ import org.slf4j.LoggerFactory;
 
 @Service
 public class RecruitmentService {
+    public static final int MAX_SCORE_EDITS = 2;
     private static final Logger log = LoggerFactory.getLogger(RecruitmentService.class);
 
     private final RecruitmentRepository recruitmentRepository;
@@ -87,6 +91,7 @@ public class RecruitmentService {
     private final ApplicationEventPublisher eventPublisher;
     private final MeterRegistry meterRegistry;
     private InterviewMetricsService interviewMetricsService;
+    private InterviewRoundScoreEditRepository interviewRoundScoreEditRepository;
 
     // REC-01 Metrics
     private final Counter transitionCounter;
@@ -132,6 +137,19 @@ public class RecruitmentService {
     @Autowired(required = false)
     public void setEmailNotifier(RecruitmentEmailNotifier emailNotifier) {
         this.emailNotifier = emailNotifier;
+    }
+
+    @Autowired(required = false)
+    public void setInterviewRoundScoreEditRepository(InterviewRoundScoreEditRepository interviewRoundScoreEditRepository) {
+        this.interviewRoundScoreEditRepository = interviewRoundScoreEditRepository;
+    }
+
+    public static boolean isRoundScored(InterviewRound round) {
+        if (round == null) {
+            return false;
+        }
+        boolean hasResult = round.getResult() != null && round.getResult() != InterviewRoundResult.PENDING;
+        return hasResult || round.getScore() != null;
     }
 
     public RecruitmentService(
@@ -737,6 +755,66 @@ public class RecruitmentService {
                 .filter(existing -> existing.getRecruitment() != null
                         && recruitmentId.equals(existing.getRecruitment().getId()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Interview round not found"));
+
+        boolean wasScored = isRoundScored(round);
+        int currentEdits = round.getScoreEditCount() != null ? round.getScoreEditCount() : 0;
+        String trimmedReason = request.editReason() != null ? request.editReason().trim() : "";
+
+        if (wasScored) {
+            if (currentEdits >= MAX_SCORE_EDITS) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Vòng phỏng vấn này đã sử dụng tối đa " + MAX_SCORE_EDITS + "/" + MAX_SCORE_EDITS
+                                + " lần sửa điểm và đã bị khóa",
+                        "ROUND_SCORE_EDIT_LOCKED");
+            }
+            if (trimmedReason.isEmpty()) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Vui lòng nhập lý do khi sửa điểm phỏng vấn",
+                        "ROUND_SCORE_EDIT_REASON_REQUIRED");
+            }
+
+            InterviewRoundResult previousResult = round.getResult() != null
+                    ? round.getResult()
+                    : InterviewRoundResult.PENDING;
+            Integer previousScore = round.getScore();
+            String previousNote = round.getNote();
+            String nextNote = request.note() != null ? request.note() : previousNote;
+
+            if (interviewRoundScoreEditRepository != null) {
+                InterviewRoundScoreEdit editRecord = new InterviewRoundScoreEdit();
+                editRecord.setRoundId(round.getId());
+                editRecord.setRecruitmentId(recruitment.getId());
+                editRecord.setPreviousResult(previousResult);
+                editRecord.setPreviousScore(previousScore);
+                editRecord.setPreviousNote(previousNote);
+                editRecord.setNewResult(request.result());
+                editRecord.setNewScore(score);
+                editRecord.setNewNote(nextNote);
+                editRecord.setEditReason(trimmedReason);
+                if (actor != null) {
+                    editRecord.setEditedBy(actor.id());
+                    editRecord.setEditedByEmail(actor.email());
+                }
+                interviewRoundScoreEditRepository.save(editRecord);
+            }
+
+            round.setScoreEditCount(currentEdits + 1);
+            String roundLabel = "Vòng " + (round.getRoundNo() != null ? round.getRoundNo() : "")
+                    + (StringUtils.hasText(round.getName()) ? " - " + round.getName().trim() : "");
+            String prevScoreLabel = previousScore != null ? previousScore + "/100" : "chưa có điểm";
+            String nextScoreLabel = score != null ? score + "/100" : "chưa có điểm";
+            UUID actorId = actor != null ? actor.id() : null;
+            recordStatus(
+                    recruitment,
+                    actorId,
+                    recruitment.getStatus(),
+                    "[Sửa điểm " + roundLabel + " (" + (currentEdits + 1) + "/" + MAX_SCORE_EDITS + ")] "
+                            + previousResult.name() + " (" + prevScoreLabel + ") -> "
+                            + request.result().name() + " (" + nextScoreLabel + "). Lý do: " + trimmedReason);
+        }
+
         round.setResult(request.result());
         round.setScore(score);
         if (request.note() != null) {
@@ -971,10 +1049,23 @@ public class RecruitmentService {
         if (roundEntities.isEmpty()) {
             return List.of();
         }
-        if (interviewSlotRepository == null || interviewScheduleRepository == null) {
-            return roundEntities.stream().map(InterviewRoundSummary::from).toList();
-        }
         List<UUID> roundIds = roundEntities.stream().map(InterviewRound::getId).toList();
+        Map<UUID, List<InterviewRoundScoreEditResponse>> editsByRound = new LinkedHashMap<>();
+        if (interviewRoundScoreEditRepository != null) {
+            for (InterviewRoundScoreEdit edit : interviewRoundScoreEditRepository.findByRoundIdInOrderByCreatedAtDesc(roundIds)) {
+                editsByRound.computeIfAbsent(edit.getRoundId(), k -> new ArrayList<>())
+                        .add(InterviewRoundScoreEditResponse.from(edit));
+            }
+        }
+        if (interviewSlotRepository == null || interviewScheduleRepository == null) {
+            return roundEntities.stream()
+                    .map(r -> InterviewRoundSummary.from(
+                            r,
+                            List.of(),
+                            null,
+                            editsByRound.getOrDefault(r.getId(), List.of())))
+                    .toList();
+        }
         Map<UUID, List<InterviewSlotResponse>> slotsByRound = new LinkedHashMap<>();
         for (InterviewSlot slot : interviewSlotRepository.findByRound_IdInOrderByStartAtAsc(roundIds)) {
             slotsByRound.computeIfAbsent(slot.getRound().getId(), k -> new ArrayList<>())
@@ -993,7 +1084,8 @@ public class RecruitmentService {
                 .map(r -> InterviewRoundSummary.from(
                         r,
                         slotsByRound.getOrDefault(r.getId(), List.of()),
-                        scheduleByRound.get(r.getId())))
+                        scheduleByRound.get(r.getId()),
+                        editsByRound.getOrDefault(r.getId(), List.of())))
                 .toList();
     }
 

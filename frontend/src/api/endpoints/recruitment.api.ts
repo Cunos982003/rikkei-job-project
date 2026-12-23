@@ -43,6 +43,19 @@ export interface CandidateRecruitmentDetails extends Partial<CandidateRecruitmen
 
 export type InterviewRoundResult = "PENDING" | "PASS" | "FAIL";
 
+export interface InterviewRoundScoreEditItem {
+  id: string;
+  previousResult: InterviewRoundResult;
+  previousScore: number | null;
+  previousNote: string | null;
+  newResult: InterviewRoundResult;
+  newScore: number | null;
+  newNote: string | null;
+  editReason: string;
+  editedByEmail: string | null;
+  createdAt: string;
+}
+
 export interface InterviewRoundSummary {
   id: string;
   roundNo: number;
@@ -54,6 +67,10 @@ export interface InterviewRoundSummary {
   note: string | null;
   slots?: InterviewSlotItem[];
   schedule?: InterviewScheduleItem | null;
+  scoreEditCount?: number;
+  maxScoreEdits?: number;
+  scoreLocked?: boolean;
+  scoreEditHistory?: InterviewRoundScoreEditItem[];
 }
 
 export interface RecruitmentHistoryItem {
@@ -126,6 +143,7 @@ export interface UpdateInterviewRoundRequest {
   score?: number | null;
   note?: string;
   scheduledAt?: string;
+  editReason?: string;
 }
 
 export interface StaffRecruitmentFilterParams {

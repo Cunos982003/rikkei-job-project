@@ -1,7 +1,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { X, User, Calendar, Star, FileText, CheckCircle, AlertCircle, Copy, Mail, History, Clock, Briefcase, Info, ExternalLink, Gift, Award, ClipboardCheck, Film } from "lucide-react";
+import { X, User, Calendar, Star, FileText, CheckCircle, AlertCircle, Copy, Mail, History, Clock, Briefcase, Info, ExternalLink, Gift, Award, ClipboardCheck, Edit3, Film, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "../../utils/cn";
 import { Card, CardHeader, CardTitle, CardContent } from "../ui/card";
@@ -12,6 +12,7 @@ import type { BoardCard, RecruitmentStatus } from "../../api/endpoints/board.api
 import type { InterviewRoundSummary, RecruitmentReviewDetails } from "../../api/endpoints/recruitment.api";
 import type { CandidateSearchItem } from "../../api/endpoints/candidates.api";
 import { BOARD_COLUMN_LABELS, BOARD_COLUMN_COLORS } from "../../api/endpoints/board.api";
+import { getRoundScoreMeta } from "../../features/hr-interviews/roundScoreUtils";
 
 interface BoardSidebarProps {
   card: BoardCard;
@@ -503,7 +504,15 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
               ) : (
                 <div className="space-y-2">
                   {rounds.map((round) => {
-                    const isScored = round.result === "PASS" || round.result === "FAIL";
+                    const scoreMeta = getRoundScoreMeta({
+                      result: round.result,
+                      score: round.score,
+                      scoreEditCount: round.scoreEditCount,
+                      maxScoreEdits: round.maxScoreEdits,
+                      scoreLocked: round.scoreLocked,
+                      recruitmentStatus: status,
+                    });
+                    const isScored = scoreMeta.isScored;
                     const hasRecording =
                       (round.schedule as { recordingStatus?: string } | null | undefined)
                         ?.recordingStatus === "READY";
@@ -557,19 +566,44 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                           )}
                           <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-slate-200/70">
                             {onEvaluateRound && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant={isScored ? "outline" : "primary"}
-                                disabled={isScored}
-                                leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onEvaluateRound(round);
-                                }}
-                              >
-                                {isScored ? "Đã chấm điểm" : "Chấm điểm"}
-                              </Button>
+                              !isScored ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="primary"
+                                  leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onEvaluateRound(round);
+                                  }}
+                                >
+                                  Chấm điểm
+                                </Button>
+                              ) : scoreMeta.isLocked ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled
+                                  leftIcon={<Lock className="h-3.5 w-3.5" />}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  Đã khóa sửa điểm
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onEvaluateRound(round);
+                                  }}
+                                >
+                                  Sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
+                                </Button>
+                              )
                             )}
                             {hasRecording && onWatchRecording && (
                               <Button

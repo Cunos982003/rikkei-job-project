@@ -11,5 +11,14 @@ public record UpdateInterviewRoundRequest(
         @NotNull InterviewRoundResult result,
         @Min(0) @Max(100) Integer score,
         @Size(max = 2000) String note,
-        LocalDateTime scheduledAt) {
+        LocalDateTime scheduledAt,
+        @Size(max = 1000) String editReason) {
+
+    public UpdateInterviewRoundRequest(
+            InterviewRoundResult result,
+            Integer score,
+            String note,
+            LocalDateTime scheduledAt) {
+        this(result, score, note, scheduledAt, null);
+    }
 }

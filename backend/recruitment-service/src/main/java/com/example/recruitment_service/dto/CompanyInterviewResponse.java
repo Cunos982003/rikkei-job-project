@@ -7,6 +7,8 @@ import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.enums.InterviewRecordingStatus;
 import com.example.recruitment_service.enums.InterviewRoundResult;
 import com.example.recruitment_service.enums.InterviewScheduleStatus;
+import com.example.recruitment_service.enums.RecruitmentStatus;
+import com.example.recruitment_service.service.RecruitmentService;
 
 public record CompanyInterviewResponse(
         UUID scheduleId,
@@ -30,12 +32,20 @@ public record CompanyInterviewResponse(
         InterviewRecordingStatus recordingStatus,
         Integer recordingDurationSeconds,
         Long recordingSizeBytes,
-        Instant recordedAt) {
+        Instant recordedAt,
+        int roundScoreEditCount,
+        int maxRoundScoreEdits,
+        boolean roundScoreLocked,
+        String recruitmentStatus) {
 
     public static CompanyInterviewResponse from(InterviewSchedule schedule) {
         var round = schedule.getRound();
         var recruitment = round.getRecruitment();
         var slot = schedule.getSlot();
+        int editCount = round.getScoreEditCount() != null ? round.getScoreEditCount() : 0;
+        String recStatus = recruitment.getStatus() != null ? recruitment.getStatus().name() : null;
+        boolean locked = editCount >= RecruitmentService.MAX_SCORE_EDITS
+                || (recruitment.getStatus() != null && recruitment.getStatus() != RecruitmentStatus.INTERVIEW);
         return new CompanyInterviewResponse(
                 schedule.getId(),
                 round.getId(),
@@ -58,6 +68,10 @@ public record CompanyInterviewResponse(
                 schedule.getRecordingStatus() != null ? schedule.getRecordingStatus() : InterviewRecordingStatus.NONE,
                 schedule.getRecordingDurationSeconds(),
                 schedule.getRecordingSizeBytes(),
-                schedule.getRecordedAt());
+                schedule.getRecordedAt(),
+                editCount,
+                RecruitmentService.MAX_SCORE_EDITS,
+                locked,
+                recStatus);
     }
 }

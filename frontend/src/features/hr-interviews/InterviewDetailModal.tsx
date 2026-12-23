@@ -4,11 +4,14 @@ import {
   Bell,
   Building2,
   Calendar,
+  CheckCircle2,
   ClipboardCheck,
   Clock,
   Copy,
+  Edit3,
   ExternalLink,
   Film,
+  Lock,
   Mail,
   UserCheck,
   Users,
@@ -24,6 +27,7 @@ import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
 import { buildShareableMeetUrl } from "@/features/interview-room/meetLinkUtils";
 import { InterviewRecordingPlayerModal } from "./InterviewRecordingPlayerModal";
 import { RoundEvaluationModal } from "./RoundEvaluationModal";
+import { getRoundScoreMeta } from "./roundScoreUtils";
 import { formatTime } from "./interviewCalendarUtils";
 
 const SCHEDULE_STATUS_META: Record<
@@ -59,7 +63,14 @@ export function InterviewDetailModal({
 
   if (!item) return null;
 
-  const isScored = item.roundResult === "PASS" || item.roundResult === "FAIL";
+  const scoreMeta = getRoundScoreMeta({
+    result: item.roundResult,
+    score: item.roundScore,
+    scoreEditCount: item.roundScoreEditCount,
+    maxScoreEdits: item.maxRoundScoreEdits,
+    scoreLocked: item.roundScoreLocked,
+    recruitmentStatus: item.recruitmentStatus,
+  });
   const itemStartMs = new Date(item.startAt).getTime();
   const itemEndMs = new Date(item.endAt).getTime();
   const sameSlotSchedules = allSchedules.filter(
@@ -196,16 +207,46 @@ export function InterviewDetailModal({
               </Button>
             </div>
             {item.status !== "CANCELLED" && (
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={isScored}
-                  leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
-                  onClick={() => setShowEvaluationModal(true)}
-                >
-                  {isScored ? "Đã chấm điểm" : "Chấm điểm vòng"}
-                </Button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {scoreMeta.isScored && (
+                  <Badge variant="verified" size="sm">
+                    <CheckCircle2 className="h-3 w-3 mr-1" />
+                    Đã chấm điểm ({item.roundResult}
+                    {item.roundScore !== null && item.roundScore !== undefined
+                      ? ` • ${item.roundScore}/100`
+                      : ""}
+                    )
+                  </Badge>
+                )}
+                {!scoreMeta.isScored ? (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
+                    onClick={() => setShowEvaluationModal(true)}
+                  >
+                    Chấm điểm
+                  </Button>
+                ) : scoreMeta.isLocked ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled
+                    leftIcon={<Lock className="h-3.5 w-3.5" />}
+                    title="Đã hết lượt sửa điểm hoặc đơn đã chuyển bước"
+                  >
+                    Đã khóa sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+                    onClick={() => setShowEvaluationModal(true)}
+                  >
+                    Sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
+                  </Button>
+                )}
                 {item.recordingStatus === "READY" && (
                   <Button
                     size="sm"

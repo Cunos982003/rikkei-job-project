@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
+import { getRoundScoreMeta } from "@/features/hr-interviews/roundScoreUtils";
 import { InternshipBlock } from "@/features/profile/components/InternshipBlock";
 import {
   ArrowLeft,
@@ -23,6 +24,8 @@ import {
   Gift,
   Send,
   CheckCircle2,
+  Lock,
+  History,
   MapPin,
   DollarSign,
 } from "lucide-react";
@@ -194,6 +197,7 @@ export function RecruitmentDetailPage() {
   const [editRoundScore, setEditRoundScore] = useState<string>("");
   const [editRoundNote, setEditRoundNote] = useState<string>("");
   const [editRoundDate, setEditRoundDate] = useState<string>("");
+  const [editRoundReason, setEditRoundReason] = useState<string>("");
 
   // UT-06: Propose slots / Reschedule modal
   const [slotModalRound, setSlotModalRound] = useState<InterviewRoundSummary | null>(null);
@@ -431,11 +435,28 @@ export function RecruitmentDetailPage() {
     setEditRoundScore(round.score !== null ? round.score.toString() : "");
     setEditRoundNote(round.note || "");
     setEditRoundDate(round.scheduledAt ? round.scheduledAt.substring(0, 16) : "");
+    setEditRoundReason("");
   };
 
   const handleSaveRound = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRound) return;
+    const roundScoreMeta = getRoundScoreMeta({
+      result: editingRound.result,
+      score: editingRound.score,
+      scoreEditCount: editingRound.scoreEditCount,
+      maxScoreEdits: editingRound.maxScoreEdits,
+      scoreLocked: editingRound.scoreLocked,
+      recruitmentStatus: detail?.recruitment?.status,
+    });
+    if (roundScoreMeta.isLocked) {
+      toast.error("Vòng phỏng vấn này đã khóa sửa điểm");
+      return;
+    }
+    if (roundScoreMeta.isScored && !editRoundReason.trim()) {
+      toast.error("Vui lòng nhập lý do khi sửa điểm phỏng vấn");
+      return;
+    }
     const scoreNum = editRoundScore !== "" ? parseInt(editRoundScore, 10) : undefined;
     updateRoundMutation.mutate({
       roundId: editingRound.id,
@@ -444,6 +465,7 @@ export function RecruitmentDetailPage() {
         score: isNaN(scoreNum as number) ? null : scoreNum,
         note: editRoundNote.trim() || undefined,
         scheduledAt: editRoundDate ? new Date(editRoundDate).toISOString() : undefined,
+        editReason: roundScoreMeta.isScored ? editRoundReason.trim() : undefined,
       },
     });
   };
@@ -709,7 +731,15 @@ export function RecruitmentDetailPage() {
                   label: round.result,
                   variant: "warning",
                 };
-                const isScored = round.result !== "PENDING" || round.score !== null;
+                const scoreMeta = getRoundScoreMeta({
+                  result: round.result,
+                  score: round.score,
+                  scoreEditCount: round.scoreEditCount,
+                  maxScoreEdits: round.maxScoreEdits,
+                  scoreLocked: round.scoreLocked,
+                  recruitmentStatus: currentStatus,
+                });
+                const isScored = scoreMeta.isScored;
                 return (
                   <div
                     key={round.id}
@@ -748,6 +778,23 @@ export function RecruitmentDetailPage() {
                           Ghi chú: {round.note}
                         </p>
                       )}
+                      {round.scoreEditHistory && round.scoreEditHistory.length > 0 && (
+                        <div className="mt-2 rounded-lg border border-amber-200/80 bg-amber-50/50 p-2 space-y-1">
+                          <div className="flex items-center gap-1 text-[11px] font-semibold text-amber-900">
+                            <History className="h-3 w-3" />
+                            Lịch sử sửa điểm ({round.scoreEditCount ?? round.scoreEditHistory.length}/{round.maxScoreEdits ?? 2})
+                          </div>
+                          {round.scoreEditHistory.map((edit) => (
+                            <p key={edit.id} className="text-[11px] text-amber-900/90">
+                              • {edit.previousResult}
+                              {edit.previousScore !== null ? ` (${edit.previousScore}/100)` : ""} →{" "}
+                              {edit.newResult}
+                              {edit.newScore !== null ? ` (${edit.newScore}/100)` : ""} — Lý do:{" "}
+                              <span className="font-medium">{edit.editReason}</span>
+                            </p>
+                          ))}
+                        </div>
+                      )}
 
                       {/* UT-06: Confirmed Rikkei Meet Schedule & Proposed Slots */}
                       {round.schedule && round.schedule.status !== "CANCELLED" && (
@@ -785,11 +832,30 @@ export function RecruitmentDetailPage() {
                             </div>
                           </div>
                           {isScored ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold">
-                              <CheckCircle2 className="h-3 w-3" />
-                              Đã chấm điểm
-                              {round.score !== null ? ` (${round.score}/100)` : ""}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold">
+                                <CheckCircle2 className="h-3 w-3" />
+                                Đã chấm điểm
+                                {round.score !== null ? ` (${round.score}/100)` : ""}
+                              </span>
+                              {isHr && currentStatus === "INTERVIEW" && (
+                                scoreMeta.isLocked ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-200 text-slate-600 text-[11px] font-semibold">
+                                    <Lock className="h-3 w-3" />
+                                    Đã khóa sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditRound(round)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                                  >
+                                    <Edit2 className="h-3 w-3" />
+                                    Sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
+                                  </button>
+                                )
+                              )}
+                            </div>
                           ) : round.schedule.status === "DONE" ? (
                             isHr && currentStatus === "INTERVIEW" ? (
                               <button
@@ -798,7 +864,7 @@ export function RecruitmentDetailPage() {
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold transition-colors cursor-pointer"
                               >
                                 <Edit2 className="h-3 w-3" />
-                                Chấm điểm ngay
+                                Chấm điểm
                               </button>
                             ) : null
                           ) : (
@@ -894,14 +960,27 @@ export function RecruitmentDetailPage() {
                             round.schedule!.status !== "CANCELLED" &&
                             (round.schedule!.status === "DONE" ||
                               new Date(round.schedule!.startAt).getTime() <= nowMs))) && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            leftIcon={<Edit2 className="h-3.5 w-3.5" />}
-                            onClick={() => handleOpenEditRound(round)}
-                          >
-                            Nhập kết quả
-                          </Button>
+                          scoreMeta.isLocked ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled
+                              leftIcon={<Lock className="h-3.5 w-3.5" />}
+                            >
+                              Đã khóa sửa điểm
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              leftIcon={<Edit2 className="h-3.5 w-3.5" />}
+                              onClick={() => handleOpenEditRound(round)}
+                            >
+                              {isScored
+                                ? `Sửa điểm (${scoreMeta.editCount}/${scoreMeta.maxEdits})`
+                                : "Chấm điểm"}
+                            </Button>
+                          )
                         )}
                         <Button
                           size="sm"
@@ -1291,12 +1370,19 @@ export function RecruitmentDetailPage() {
               isLoading={updateRoundMutation.isPending}
               onClick={handleSaveRound}
             >
-              Lưu kết quả
+              {editingRound && (editingRound.result !== "PENDING" || editingRound.score !== null)
+                ? "Xác nhận sửa điểm"
+                : "Lưu chấm điểm"}
             </Button>
           </>
         }
       >
         <form onSubmit={handleSaveRound} className="space-y-4">
+          {editingRound && (editingRound.result !== "PENDING" || editingRound.score !== null) && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Vòng này đã chấm điểm (đã sửa {editingRound.scoreEditCount ?? 0}/{editingRound.maxScoreEdits ?? 2} lần). Vui lòng nêu rõ lý do khi điều chỉnh điểm.
+            </div>
+          )}
           <div>
             <label className="block text-xs font-medium text-foreground mb-1">
               Đánh giá kết quả <span className="text-danger">*</span>
@@ -1341,6 +1427,21 @@ export function RecruitmentDetailPage() {
               className="w-full rounded-lg border border-border p-2.5 text-xs text-foreground outline-none focus:border-primary"
             />
           </div>
+          {editingRound && (editingRound.result !== "PENDING" || editingRound.score !== null) && (
+            <div>
+              <label className="block text-xs font-medium text-foreground mb-1">
+                Lý do sửa điểm <span className="text-danger">*</span>
+              </label>
+              <textarea
+                required
+                value={editRoundReason}
+                onChange={(e) => setEditRoundReason(e.target.value)}
+                placeholder="Nêu rõ lý do điều chỉnh điểm/kết quả (bắt buộc)..."
+                rows={2}
+                className="w-full rounded-lg border border-amber-300 bg-amber-50/30 p-2.5 text-xs text-foreground outline-none focus:border-primary"
+              />
+            </div>
+          )}
         </form>
       </Modal>
 
