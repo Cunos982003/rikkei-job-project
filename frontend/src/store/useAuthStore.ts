@@ -46,7 +46,7 @@ interface AuthState {
   setSession: (accessToken: string, user: UserProfile) => void;
   refreshTokenAndUser: (accessToken: string, user?: Partial<UserProfile>) => void;
   fetchMe: () => Promise<void>;
-  logout: () => void;
+  logout: (options?: { skipPresenceOffline?: boolean }) => void;
   updateUser: (partial: Partial<UserProfile>) => void;
 
   // Role Checks
@@ -212,7 +212,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     }
   },
 
-  logout: () => {
+  logout: (options) => {
     // Khóa mọi luồng auto-refresh 401 & đánh dấu bỏ qua redirect về trang cũ trước khi xóa session
     const hadSession = Boolean(get().isAuthenticated || get().accessToken || get().user || getAccessToken());
     const currentToken = get().accessToken || getAccessToken();
@@ -224,7 +224,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       isLoading: false,
       skipNextRedirectFrom: hadSession || get().skipNextRedirectFrom,
     });
-    if (currentToken) {
+    if (currentToken && !options?.skipPresenceOffline) {
       void notificationApi.markOffline(currentToken).catch(() => {});
     }
     void apiClient
@@ -266,5 +266,5 @@ registerTokenRefreshHandler(() => useAuthStore.getState().refreshSession());
 
 // Đăng ký tự động logout khi nhận mã HTTP 401 không thể refresh từ backend/gateway
 registerUnauthorizedHandler(() => {
-  useAuthStore.getState().logout();
+  useAuthStore.getState().logout({ skipPresenceOffline: true });
 });

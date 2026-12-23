@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -98,5 +99,21 @@ class TokenRevocationServiceTest {
         UUID userId = UUID.randomUUID();
         when(valueOps.multiGet(anyList())).thenThrow(new RuntimeException("Redis down"));
         assertThat(service.checkTokenRevocation(userId, new Date())).isNull();
+    }
+
+    @Test
+    @DisplayName("Session logout revokes only the logged-out sid and keeps other sessions valid")
+    void revokeSession_onlyRejectsMatchingSid() {
+        UUID userId = UUID.randomUUID();
+        service.revokeSession("sid-device-1");
+        verify(valueOps).set(eq("auth:revoked-session:sid-device-1"), eq("1"), eq(Duration.ofSeconds(604800L)));
+
+        when(valueOps.multiGet(List.of("auth:revoked-user:" + userId, "auth:revoked-before:" + userId, "auth:revoked-session:sid-device-1")))
+                .thenReturn(Arrays.asList(null, null, "1"));
+        when(valueOps.multiGet(List.of("auth:revoked-user:" + userId, "auth:revoked-before:" + userId, "auth:revoked-session:sid-device-2")))
+                .thenReturn(Arrays.asList(null, null, null));
+
+        assertThat(service.checkTokenRevocation(userId, new Date(), "sid-device-1")).isNotNull();
+        assertThat(service.checkTokenRevocation(userId, new Date(), "sid-device-2")).isNull();
     }
 }

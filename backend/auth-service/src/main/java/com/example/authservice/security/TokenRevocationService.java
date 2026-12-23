@@ -27,6 +27,7 @@ public class TokenRevocationService {
     public static final String REVOKED_USER_KEY_PREFIX = "auth:revoked-user:";
     public static final String REVOKED_BEFORE_KEY_PREFIX = "auth:revoked-before:";
     public static final String REVOKED_REFRESH_KEY_PREFIX = "auth:revoked-refresh:";
+    public static final String REVOKED_SESSION_KEY_PREFIX = "auth:revoked-session:";
     private static final long REDIS_FAILURE_COOLDOWN_MS = 30_000L;
 
     private final ObjectProvider<StringRedisTemplate> redisProvider;
@@ -152,9 +153,37 @@ public class TokenRevocationService {
     }
 
     /**
+     * Thu hồi riêng một phiên đăng nhập (sid) khi người dùng bấm Đăng xuất, tránh làm văng các thiết bị khác.
+     */
+    public void revokeSession(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return;
+        }
+        StringRedisTemplate redis = getRedis();
+        if (redis == null) {
+            return;
+        }
+        try {
+            ValueOperations<String, String> ops = redis.opsForValue();
+            if (ops != null) {
+                ops.set(
+                        REVOKED_SESSION_KEY_PREFIX + sessionId.trim(),
+                        "1",
+                        Duration.ofSeconds(revocationKeyTtlSeconds));
+            }
+        } catch (Exception ex) {
+            log.warn("Could not write auth:revoked-session key to Redis for sid={}: {}", sessionId, ex.getMessage());
+        }
+    }
+
+    /**
      * Returns a Vietnamese revocation reason if the token is revoked, or null if valid.
      */
     public String checkTokenRevocation(UUID userId, Date issuedAt) {
+        return checkTokenRevocation(userId, issuedAt, null);
+    }
+
+    public String checkTokenRevocation(UUID userId, Date issuedAt, String sessionId) {
         if (userId == null) {
             return null;
         }
@@ -173,15 +202,26 @@ public class TokenRevocationService {
             }
             String userKey = REVOKED_USER_KEY_PREFIX + userId;
             String beforeKey = REVOKED_BEFORE_KEY_PREFIX + userId;
-            List<String> values = ops.multiGet(List.of(userKey, beforeKey));
+            String sessionKey = (sessionId != null && !sessionId.isBlank())
+                    ? REVOKED_SESSION_KEY_PREFIX + sessionId.trim()
+                    : null;
+            List<String> keys = sessionKey != null
+                    ? List.of(userKey, beforeKey, sessionKey)
+                    : List.of(userKey, beforeKey);
+            List<String> values = ops.multiGet(keys);
             String locked = (values != null && !values.isEmpty()) ? values.get(0) : null;
             String revokedBeforeRaw = (values != null && values.size() > 1) ? values.get(1) : null;
+            String sessionRevoked = (sessionKey != null && values != null && values.size() > 2) ? values.get(2) : null;
             if (values == null) {
                 locked = ops.get(userKey);
                 revokedBeforeRaw = ops.get(beforeKey);
+                sessionRevoked = sessionKey != null ? ops.get(sessionKey) : null;
             }
             if (locked != null && !locked.isBlank()) {
                 return "Tài khoản đã bị khóa";
+            }
+            if (sessionRevoked != null && !sessionRevoked.isBlank()) {
+                return "Phiên đăng nhập đã hết hiệu lực, vui lòng đăng nhập lại";
             }
             if (revokedBeforeRaw != null && !revokedBeforeRaw.isBlank()) {
                 try {

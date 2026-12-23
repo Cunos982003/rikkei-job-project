@@ -219,8 +219,9 @@ public class AuthController {
                     "REFRESH_TOKEN_INVALID", "Phiên đăng nhập không hợp lệ");
         }
 
+        String sessionId = claims.get("sid", String.class);
         if (tokenRevocationService != null) {
-            String revocationReason = tokenRevocationService.checkTokenRevocation(userId, claims.getIssuedAt());
+            String revocationReason = tokenRevocationService.checkTokenRevocation(userId, claims.getIssuedAt(), sessionId);
             if (revocationReason != null) {
                 return unauthorizedRefresh(servletRequest, servletResponse, "TOKEN_REVOKED", revocationReason);
             }
@@ -248,8 +249,9 @@ public class AuthController {
         Instant issuedAt = tokenRevocationService != null
                 ? tokenRevocationService.nextValidIssuedAt(user.getId())
                 : now;
-        String newAccessToken = jwtTokenProvider.generateToken(user, issuedAt);
-        String newRefreshToken = jwtTokenProvider.generateRefreshToken(user.getId(), issuedAt);
+        String activeSid = (sessionId != null && !sessionId.isBlank()) ? sessionId.trim() : UUID.randomUUID().toString();
+        String newAccessToken = jwtTokenProvider.generateToken(user, issuedAt, activeSid);
+        String newRefreshToken = jwtTokenProvider.generateRefreshToken(user.getId(), issuedAt, activeSid);
         writeRefreshCookie(servletRequest, servletResponse, newRefreshToken);
 
         AuthResponse response = new AuthResponse(
@@ -280,9 +282,11 @@ public class AuthController {
         }
 
         String rawRefreshToken = extractCookie(servletRequest, REFRESH_COOKIE_NAME);
+        String sessionId = null;
         if (rawRefreshToken != null && !rawRefreshToken.isBlank()) {
             try {
                 Claims refreshClaims = jwtTokenProvider.parseRefreshClaims(rawRefreshToken);
+                sessionId = refreshClaims.get("sid", String.class);
                 if (tokenRevocationService != null) {
                     tokenRevocationService.revokeRefreshToken(refreshClaims.getId(), refreshClaims.getExpiration());
                 }
@@ -300,19 +304,24 @@ public class AuthController {
             }
         }
 
-        if (userId == null && servletRequest != null) {
+        if ((userId == null || sessionId == null || sessionId.isBlank()) && servletRequest != null) {
             String authHeader = servletRequest.getHeader(HttpHeaders.AUTHORIZATION);
             if (authHeader != null && authHeader.startsWith("Bearer ")) {
                 String bearerToken = authHeader.substring(7).trim();
                 if (!bearerToken.isBlank()) {
                     try {
                         Claims accessClaims = jwtTokenProvider.getClaims(bearerToken);
-                        String rawUid = accessClaims.get("userId", String.class);
-                        if (rawUid == null || rawUid.isBlank()) {
-                            rawUid = accessClaims.getSubject();
+                        if (sessionId == null || sessionId.isBlank()) {
+                            sessionId = accessClaims.get("sid", String.class);
                         }
-                        if (rawUid != null && !rawUid.isBlank()) {
-                            userId = UUID.fromString(rawUid.trim());
+                        if (userId == null) {
+                            String rawUid = accessClaims.get("userId", String.class);
+                            if (rawUid == null || rawUid.isBlank()) {
+                                rawUid = accessClaims.getSubject();
+                            }
+                            if (rawUid != null && !rawUid.isBlank()) {
+                                userId = UUID.fromString(rawUid.trim());
+                            }
                         }
                     } catch (Exception ignored) {
                         // Bỏ qua token đã hết hạn khi đăng xuất
@@ -321,8 +330,13 @@ public class AuthController {
             }
         }
 
-        if (userId != null && tokenRevocationService != null) {
-            tokenRevocationService.markRevokedBeforeNow(userId);
+        // Chỉ thu hồi phiên hiện tại (sid) khi đăng xuất để không đá các thiết bị khác; chỉ fallback toàn user cho token cũ không có sid
+        if (tokenRevocationService != null) {
+            if (sessionId != null && !sessionId.isBlank()) {
+                tokenRevocationService.revokeSession(sessionId);
+            } else if (userId != null) {
+                tokenRevocationService.markRevokedBeforeNow(userId);
+            }
         }
 
         clearRefreshCookie(servletRequest, servletResponse);
@@ -372,17 +386,20 @@ public class AuthController {
             return;
         }
         Instant issuedAt = Instant.now();
+        String sessionId = null;
         if (authResponse.accessToken() != null && !authResponse.accessToken().isBlank()) {
             try {
-                var tokenIat = jwtTokenProvider.getClaims(authResponse.accessToken()).getIssuedAt();
+                Claims claims = jwtTokenProvider.getClaims(authResponse.accessToken());
+                var tokenIat = claims.getIssuedAt();
                 if (tokenIat != null) {
                     issuedAt = tokenIat.toInstant();
                 }
+                sessionId = claims.get("sid", String.class);
             } catch (Exception ignored) {
                 // fallback Instant.now()
             }
         }
-        String refreshToken = jwtTokenProvider.generateRefreshToken(authResponse.user().id(), issuedAt);
+        String refreshToken = jwtTokenProvider.generateRefreshToken(authResponse.user().id(), issuedAt, sessionId);
         writeRefreshCookie(request, response, refreshToken);
     }
 

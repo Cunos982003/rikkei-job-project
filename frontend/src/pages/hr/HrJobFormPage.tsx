@@ -384,6 +384,56 @@ export function HrJobFormPage() {
     isStaffProposedEditable && job?.status === "DRAFT" && !requiresStaffReapproval
   );
 
+  const hasBilateralChanges = useMemo(() => {
+    if (!isBilateralProposalMode || !proposalDetail) return true;
+    if (hrReviewComment.trim().length > 0) return true;
+    const draft = proposalDetail.jdDraft;
+    if (!draft) return true;
+    const normStr = (v?: string | null) => (v ?? "").trim();
+    const normNum = (v?: number | string | null) => {
+      if (v == null || v === "") return null;
+      const n = Number(v);
+      return Number.isNaN(n) ? null : n;
+    };
+    const f = watchedAllFormValues;
+    if (normStr(f.title) !== normStr(draft.title)) return true;
+    if (normStr(f.position) !== normStr(draft.position)) return true;
+    if ((f.level ?? draft.level ?? "INTERN") !== (draft.level ?? "INTERN")) return true;
+    const initQty = draft.quantity ?? Math.max(1, proposalDetail.candidates?.length || 1);
+    if (Number(f.quantity ?? initQty) !== Number(initQty)) return true;
+    if (normStr(f.city) !== normStr(draft.city ?? "Hà Nội")) return true;
+    if (normStr(f.address) !== normStr(draft.address ?? "")) return true;
+    if ((f.workMode ?? draft.workMode ?? "HYBRID") !== (draft.workMode ?? "HYBRID")) return true;
+    if (normNum(f.salaryMin) !== normNum(draft.salaryMin ?? proposalDetail.salaryMin)) return true;
+    if (normNum(f.salaryMax) !== normNum(draft.salaryMax ?? proposalDetail.salaryMax)) return true;
+    if (normStr(f.deadline) !== normStr(draft.deadline || getDefaultDeadline())) return true;
+    if (normStr(f.description) !== normStr(draft.description ?? "")) return true;
+    if (normStr(f.requirements) !== normStr(draft.requirements ?? "")) return true;
+    if (normStr(f.benefits) !== normStr(draft.benefits ?? "")) return true;
+
+    const sig = (list: Array<{ skillCode?: string | null; skillId: string; skillName?: string | null; required: boolean; minScore: number }>) =>
+      list
+        .map((s) => `${toCanonicalSkillCode(s.skillName || "", s.skillCode || s.skillId).toUpperCase()}:${s.required ? 1 : 0}:${Number(s.minScore ?? 0)}`)
+        .sort()
+        .join(";");
+    return sig(selectedSkills) !== sig(draft.skills ?? []);
+  }, [isBilateralProposalMode, proposalDetail, hrReviewComment, watchedAllFormValues, selectedSkills]);
+
+  const canConfirmBilateralDirectly = Boolean(
+    isBilateralProposalMode &&
+      proposalDetail &&
+      proposalDetail.awaitingParty === "HR" &&
+      !proposalDetail.createdJobId &&
+      !hasBilateralChanges &&
+      proposalDetail.iocBatchId?.trim() &&
+      proposalDetail.mentorId &&
+      (proposalDetail.candidates?.length ?? 0) > 0 &&
+      proposalDetail.jdDraft?.title?.trim() &&
+      proposalDetail.jdDraft?.position?.trim() &&
+      proposalDetail.jdDraft?.deadline &&
+      proposalDetail.jdDraft?.skills?.some((s) => s.required)
+  );
+
   // Điền dữ liệu vào form khi đã tải xong (không ghi đè khi người dùng đang sửa)
   const nextJobHydrationKey = job ? `${job.id}|${job.updatedAt || ""}|${job.status || ""}` : "";
   if (job && !isDirty && nextJobHydrationKey && hydratedJobKey !== nextJobHydrationKey) {
@@ -656,6 +706,19 @@ export function HrJobFormPage() {
         minScore: s.minScore,
       }));
 
+      if (canConfirmBilateralDirectly && proposalDetail) {
+        const res = await internalProposalsApi.confirmProposal(proposalDetail.id);
+        if (res.data) {
+          queryClient.setQueryData(["internal-proposal-detail", res.data.id], res.data);
+        }
+        queryClient.invalidateQueries({ queryKey: ["hr-internal-proposals"] });
+        queryClient.invalidateQueries({ queryKey: ["hr", "jobs"] });
+        queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", proposalDetail.id] });
+        toast.success("Đã xác nhận giữ nguyên thông tin và tạo JD Nội bộ mới thành công!");
+        navigate("/hr/internal-proposals");
+        return;
+      }
+
       // Luồng handshake 2 chiều HR <-> Staff (không tạo Job chính thức trước khi hai bên chốt xong)
       if (isBilateralProposalMode && proposalDetail) {
         const res = await internalProposalsApi.reviewProposalByHr(proposalDetail.id, {
@@ -888,7 +951,7 @@ export function HrJobFormPage() {
             variant="primary"
             size="sm"
             className="shrink-0"
-            onClick={() => navigate(`/hr/jobs/${job.id}`)}
+            onClick={() => navigate(`/hr/jobs/${job.id}`, { replace: true })}
           >
             Xem chi tiết &amp; học viên
           </Button>
@@ -1357,13 +1420,15 @@ export function HrJobFormPage() {
                   >
                     {canDirectActivateStaffDraft
                       ? "Chấp nhận & Kích hoạt JD Nội bộ"
-                      : isBilateralProposalMode
-                        ? "Gửi JD tới Staff xác nhận"
-                        : requiresStaffReapproval
-                          ? "Gửi lại Staff phê duyệt JD"
-                          : visibility === "PRIVATE"
-                            ? "Gửi đề xuất JD tới Staff"
-                            : "Gửi duyệt"}
+                      : canConfirmBilateralDirectly
+                        ? "Không đổi • Xác nhận tạo JD"
+                        : isBilateralProposalMode
+                          ? "Gửi JD tới Staff xác nhận"
+                          : requiresStaffReapproval
+                            ? "Gửi lại Staff phê duyệt JD"
+                            : visibility === "PRIVATE"
+                              ? "Gửi đề xuất JD tới Staff"
+                              : "Gửi duyệt"}
                   </Button>
                 )}
               </div>
@@ -1395,13 +1460,15 @@ export function HrJobFormPage() {
             >
               {canDirectActivateStaffDraft
                 ? "Chấp nhận & Kích hoạt JD Nội bộ"
-                : isBilateralProposalMode
-                  ? "Gửi JD tới Staff xác nhận"
-                  : requiresStaffReapproval
-                    ? "Gửi lại Staff phê duyệt JD"
-                    : visibility === "PRIVATE"
-                      ? "Gửi đề xuất JD tới Staff"
-                      : "Gửi duyệt"}
+                : canConfirmBilateralDirectly
+                  ? "Không đổi • Xác nhận tạo JD"
+                  : isBilateralProposalMode
+                    ? "Gửi JD tới Staff xác nhận"
+                    : requiresStaffReapproval
+                      ? "Gửi lại Staff phê duyệt JD"
+                      : visibility === "PRIVATE"
+                        ? "Gửi đề xuất JD tới Staff"
+                        : "Gửi duyệt"}
             </Button>
           )}
         </div>

@@ -710,4 +710,120 @@ describe("Bilateral Private JD Handshake Pages", () => {
       expect(screen.getByText("Ứng viên Mới")).toBeInTheDocument();
     });
   });
+
+  it("shows 'Không đổi • Xác nhận tạo JD' and calls confirmProposal when Staff makes no changes", async () => {
+    const existingProposal: ProposalResponse = {
+      id: "prop-nochange-1",
+      companyId: "comp-1",
+      companyName: "Rikkei Corp",
+      title: "Thực tập React IOC",
+      position: "Frontend Intern",
+      iocBatchId: "IOC-K5",
+      iocBatchName: "IOC Khóa 5",
+      durationWeeks: 12,
+      mentorId: "mentor-1",
+      mentorName: "Mentor A",
+      evaluationTemplateId: "tpl-1",
+      evaluationTemplateName: "Mẫu chuẩn Frontend",
+      createdByRole: "HR",
+      awaitingParty: "STAFF",
+      revisionCount: 1,
+      status: "IN_DISCUSSION",
+      jdDraft: {
+        title: "Thực tập React IOC",
+        position: "Frontend Intern",
+        level: "INTERN",
+        quantity: 2,
+        city: "Hà Nội",
+        workMode: "ONSITE",
+        deadline: "2027-02-01",
+        skills: [{ skillId: "REACT", skillCode: "REACT", skillName: "React", required: true, minScore: 65 }],
+      },
+      candidates: [{ userId: "cand-1", candidateName: "Nguyễn Văn An", candidateEmail: "an@rikkei.test" }],
+      messages: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    vi.spyOn(internalProposalsApi, "getProposalDetail").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: existingProposal,
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(internalProposalsApi, "listIocBatches").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{ id: "IOC-K5", name: "IOC Khóa 5", status: "ACTIVE", durationWeeks: 12 }],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(internalProposalsApi, "listMentors").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{ id: "mentor-1", fullName: "Mentor A", email: "mentor@rikkei.test" }],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(internalProposalsApi, "listCandidateEligibility").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [
+        {
+          userId: "cand-1",
+          fullName: "Nguyễn Văn An",
+          email: "an@rikkei.test",
+          classCode: "K5-01",
+          eligible: true,
+          alreadyActiveInBatch: false,
+          batchSuspended: false,
+          globalRevoked: false,
+        },
+      ],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(evaluationApi, "getTemplates").mockResolvedValue([]);
+    vi.spyOn(skillsApi, "getSkills").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{ id: "REACT", code: "REACT", name: "React", group: "FRONTEND" }],
+      timestamp: new Date().toISOString(),
+    });
+
+    const confirmSpy = vi.spyOn(internalProposalsApi, "confirmProposal").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: { ...existingProposal, status: "ACCEPTED", awaitingParty: null, createdJobId: "job-new-1" },
+      timestamp: new Date().toISOString(),
+    });
+    const reviewSpy = vi.spyOn(internalProposalsApi, "reviewProposalByStaff");
+
+    render(
+      <QueryClientProvider client={makeClient()}>
+        <MemoryRouter initialEntries={["/staff/internal-proposals/prop-nochange-1/edit"]}>
+          <Routes>
+            <Route path="/staff/internal-proposals/:id/edit" element={<StaffProposePrivateJdPage />} />
+            <Route path="/staff/internal-proposals" element={<div>Danh sách đề xuất Staff</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Thực tập React IOC")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Tiếp tục: Kỹ năng yêu cầu/i }));
+    const confirmBtn = await screen.findByRole("button", { name: /Không đổi • Xác nhận tạo JD/i });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(confirmSpy).toHaveBeenCalledWith("prop-nochange-1");
+    });
+    expect(reviewSpy).not.toHaveBeenCalled();
+  });
 });

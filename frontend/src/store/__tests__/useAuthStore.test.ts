@@ -200,4 +200,41 @@ describe("useAuthStore", () => {
     );
     expect(useAuthStore.getState().skipNextRedirectFrom).toBe(true);
   });
+
+  it("skips presence offline call when unauthorized handler triggers automatic logout after 401", () => {
+    const logoutSpy = vi.spyOn(authApi, "logout").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: new Date().toISOString(),
+      data: null,
+    });
+    const deleteSpy = vi.spyOn(clientModule.default, "delete").mockResolvedValue({
+      success: true,
+      statusCode: 204,
+      message: "OK",
+      timestamp: new Date().toISOString(),
+      data: null,
+    });
+    const postSpy = vi.spyOn(clientModule.default, "post").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: new Date().toISOString(),
+      data: { online: false },
+    });
+
+    useAuthStore.getState().setSession("expired-jwt", {
+      id: "staff-1",
+      email: "staff@rikkei.vn",
+      fullName: "Staff",
+      role: "STAFF",
+    });
+
+    clientModule.handleUnauthorizedSession();
+
+    expect(logoutSpy).toHaveBeenCalledTimes(1);
+    expect(deleteSpy).toHaveBeenCalledTimes(1);
+    expect(postSpy).not.toHaveBeenCalledWith("/notifications/presence/offline", expect.anything(), expect.anything());
+  });
 });
