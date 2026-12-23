@@ -20,7 +20,7 @@ import {
   Video,
 } from "lucide-react";
 import { toast } from "sonner";
-import { interviewsApi, type CompanyInterviewItem, type InterviewScheduleStatus } from "@/api/endpoints/interviews.api";
+import type { CompanyInterviewItem, InterviewScheduleStatus } from "@/api/endpoints/interviews.api";
 import type { JobListItem } from "@/api/endpoints/hrJobs.api";
 import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
@@ -29,7 +29,8 @@ import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
 import { buildShareableMeetUrl } from "@/features/interview-room/meetLinkUtils";
 import { InterviewRecordingPlayerModal } from "./InterviewRecordingPlayerModal";
 import { RoundEvaluationModal } from "./RoundEvaluationModal";
-import { getRoundScoreMeta } from "./roundScoreUtils";
+import { getRoundScoreMeta, formatScoreLockLabel } from "./roundScoreUtils";
+import { retryInterviewRecordingMerge } from "./recordingRetryUtils";
 import { formatTime } from "./interviewCalendarUtils";
 
 const SCHEDULE_STATUS_META: Record<
@@ -65,8 +66,14 @@ export function InterviewDetailModal({
   const [playingRecording, setPlayingRecording] = useState(false);
 
   const retryMergeMutation = useMutation({
-    mutationFn: (scheduleId: string) => interviewsApi.finalizeRecording(scheduleId),
-    onSuccess: () => {
+    mutationFn: (scheduleId: string) => retryInterviewRecordingMerge(scheduleId),
+    onSuccess: (outcome) => {
+      if (outcome.status === "no_segments") {
+        toast.warning(
+          "Không còn đoạn video gốc trên máy chủ hoặc trình duyệt cho buổi phỏng vấn này nên không thể ghép lại."
+        );
+        return;
+      }
       toast.success("Đã gửi yêu cầu ghép lại video phỏng vấn");
       void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
       void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
@@ -251,9 +258,13 @@ export function InterviewDetailModal({
                     variant="outline"
                     disabled
                     leftIcon={<Lock className="h-3.5 w-3.5" />}
-                    title="Đã hết lượt sửa điểm hoặc đơn đã chuyển bước"
+                    title={
+                      scoreMeta.leftInterviewStage
+                        ? "Đơn ứng tuyển đã chuyển khỏi bước Phỏng vấn nên kết quả được chốt cố định"
+                        : "Đã hết lượt sửa điểm"
+                    }
                   >
-                    Đã khóa sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
+                    {formatScoreLockLabel(scoreMeta)}
                   </Button>
                 ) : (
                   <Button
