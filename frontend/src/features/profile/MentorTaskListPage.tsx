@@ -348,30 +348,18 @@ export default function MentorTaskListPage() {
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                     {tab !== 'HISTORY' && (
-                        <>
-                            {(
-                                [
-                                    { key: 'ALL', label: 'Tất cả phiếu' },
-                                    { key: 'PENDING', label: 'Chưa làm' },
-                                    { key: 'DRAFT', label: 'Nháp' },
-                                    { key: 'SUBMITTED', label: 'Đã gửi' },
-                                    { key: 'OVERDUE', label: `Quá hạn (${overdueCount})` },
-                                ] as const
-                            ).map((f) => (
-                                <button
-                                    key={f.key}
-                                    type="button"
-                                    onClick={() => setStatusFilter(f.key)}
-                                    className={`rounded-full px-3 py-1 text-xs font-medium border transition-colors ${
-                                        statusFilter === f.key
-                                            ? 'bg-primary text-white border-primary'
-                                            : 'bg-surface text-muted border-border hover:text-foreground'
-                                    }`}
-                                >
-                                    {f.label}
-                                </button>
-                            ))}
-                        </>
+                        <select
+                            aria-label="Lọc theo trạng thái phiếu"
+                            value={statusFilter}
+                            onChange={(e) => setStatusFilter(e.target.value as TaskStatusFilter)}
+                            className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                        >
+                            <option value="ALL">Trạng thái phiếu: Tất cả</option>
+                            <option value="PENDING">Trạng thái phiếu: Chưa làm</option>
+                            <option value="DRAFT">Trạng thái phiếu: Nháp</option>
+                            <option value="SUBMITTED">Trạng thái phiếu: Đã gửi</option>
+                            <option value="OVERDUE">Trạng thái phiếu: Quá hạn ({overdueCount})</option>
+                        </select>
                     )}
 
                     {tab === 'HISTORY' && (

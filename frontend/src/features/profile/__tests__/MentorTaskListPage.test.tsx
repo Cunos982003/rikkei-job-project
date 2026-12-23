@@ -132,6 +132,13 @@ describe("MentorTaskListPage", () => {
     });
     expect(screen.getByText("Nguyễn Văn An")).toBeInTheDocument();
     expect(screen.queryByText("Khổng Thị Hà")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Xóa bộ lọc/i }));
+    fireEvent.change(screen.getByLabelText("Lọc theo trạng thái phiếu"), {
+      target: { value: "PENDING" },
+    });
+    expect(screen.getByText("Khổng Thị Hà")).toBeInTheDocument();
+    expect(screen.queryByText("Nguyễn Văn An")).not.toBeInTheDocument();
   });
 
   it("sorts rows when clicking table headers and supports HISTORY context filter", async () => {
