@@ -351,6 +351,7 @@ services:
       CV_SNAPSHOT_DIRECTORY: ${CV_SNAPSHOT_DIRECTORY:-uploads/recruitments}
       RECORDING_DIRECTORY: ${RECORDING_DIRECTORY:-uploads/recruitments/recordings}
       FFMPEG_PATH: ${FFMPEG_PATH:-ffmpeg}
+      JAVA_TOOL_OPTIONS: ${RECRUITMENT_JAVA_OPTS:--Xms64m -Xmx384m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m -Xss256k}
       RECORDING_MAX_SEGMENT_SIZE: ${RECORDING_MAX_SEGMENT_SIZE:-200MB}
       RECORDING_MAX_REQUEST_SIZE: ${RECORDING_MAX_REQUEST_SIZE:-250MB}
       INTERVIEW_REMINDER_CRON: ${INTERVIEW_REMINDER_CRON:-0 */15 * * * *}
@@ -375,7 +376,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 768M
+          memory: 1024M
 
   notification-service:
     image: ghcr.io/cunos982003/rikkei-job-project-notification-service:${NOTIFICATION_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-latest}}

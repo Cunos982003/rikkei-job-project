@@ -552,7 +552,7 @@ export function useInterviewRecorder({
         localStorage.removeItem(`rikkei_meet_rec_active_${scheduleId}`);
       }
 
-      if (blob.size === 0) {
+      if (blob.size < 512) {
         await clearLiveChunks(scheduleId);
         return null;
       }
