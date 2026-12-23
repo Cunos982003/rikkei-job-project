@@ -11,6 +11,8 @@ import { EmptyState } from "@/components/feedback/EmptyState";
 import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { contactApi, type ContactAccessLog, type StaffContactAccessLogsParams, type ContactAccessVia } from "@/api/endpoints/contact.api";
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const VIA_BADGE: Record<ContactAccessVia, { label: string; variant: "default" | "primary" | "verified" }> = {
   APPLICATION: { label: "Ứng tuyển", variant: "verified" },
   APPROVED_REQUEST: { label: "Yêu cầu được duyệt", variant: "primary" },
@@ -28,32 +30,51 @@ export function StaffContactAccessLogsPage() {
   const [page, setPage] = useState(() => parseInt(searchParams.get("page") || "0", 10));
   const pageSize = 10;
 
+  // Chỉ gửi param UUID lên backend khi khớp định dạng UUID đầy đủ; nếu nhập tên hoặc tiền tố thì lọc trên danh sách đã tải
   const params: StaffContactAccessLogsParams = useMemo(() => ({
-    companyId: companyIdFilter || undefined,
-    userId: userIdFilter || undefined,
+    companyId: UUID_REGEX.test(companyIdFilter.trim()) ? companyIdFilter.trim() : undefined,
+    userId: UUID_REGEX.test(userIdFilter.trim()) ? userIdFilter.trim() : undefined,
     from: fromFilter || undefined,
     to: toFilter || undefined,
   }), [companyIdFilter, userIdFilter, fromFilter, toFilter]);
 
   const { data, isLoading, isError, refetch, isFetching } = useQuery({
-    queryKey: ["staff", "contact-access-logs", params, searchQuery, page],
+    queryKey: ["staff", "contact-access-logs", params],
     queryFn: () => contactApi.getAccessLogs(params),
     staleTime: 30_000,
   });
 
   const logs: ContactAccessLog[] = useMemo(() => data?.data || [], [data?.data]);
 
-  // Client-side filtering for search query
+  // Client-side filtering for search query, non-UUID company name/prefix, and user ID prefix
   const filteredLogs = useMemo(() => {
-    if (!searchQuery) return logs;
-    const query = searchQuery.toLowerCase();
-    return logs.filter(log =>
-      log.hrId.toLowerCase().includes(query) ||
-      log.userId.toLowerCase().includes(query) ||
-      log.companyId.toLowerCase().includes(query) ||
-      (log.companyName?.toLowerCase().includes(query) ?? false)
-    );
-  }, [logs, searchQuery]);
+    const query = searchQuery.trim().toLowerCase();
+    const companyText = companyIdFilter.trim().toLowerCase().replace(/^#/, "");
+    const userText = userIdFilter.trim().toLowerCase().replace(/^#/, "");
+    const isCompanyUuid = UUID_REGEX.test(companyIdFilter.trim());
+    const isUserUuid = UUID_REGEX.test(userIdFilter.trim());
+
+    return logs.filter(log => {
+      if (query && !(
+        log.hrId.toLowerCase().includes(query) ||
+        log.userId.toLowerCase().includes(query) ||
+        log.companyId.toLowerCase().includes(query) ||
+        (log.companyName?.toLowerCase().includes(query) ?? false)
+      )) {
+        return false;
+      }
+      if (companyText && !isCompanyUuid && !(
+        log.companyId.toLowerCase().startsWith(companyText) ||
+        (log.companyName?.toLowerCase().includes(companyText) ?? false)
+      )) {
+        return false;
+      }
+      if (userText && !isUserUuid && !log.userId.toLowerCase().startsWith(userText)) {
+        return false;
+      }
+      return true;
+    });
+  }, [logs, searchQuery, companyIdFilter, userIdFilter]);
 
   // Pagination
   const totalPages = Math.ceil(filteredLogs.length / pageSize);

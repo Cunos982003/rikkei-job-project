@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -81,13 +82,27 @@ public interface RecruitmentRepository
             UUID jobId,
             RecruitmentStatus status,
             Pageable pageable) {
+        return findForStaffByQuery(
+                companyId != null ? companyId.toString() : null,
+                jobId != null ? jobId.toString() : null,
+                status,
+                pageable);
+    }
+
+    default Page<Recruitment> findForStaffByQuery(
+            String companyQuery,
+            String jobQuery,
+            RecruitmentStatus status,
+            Pageable pageable) {
         Specification<Recruitment> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
-            if (companyId != null) {
-                predicates.add(cb.equal(root.get("company_id"), companyId));
+            Predicate companyPredicate = buildUuidOrPrefixPredicate(cb, root.get("company_id"), companyQuery);
+            if (companyPredicate != null) {
+                predicates.add(companyPredicate);
             }
-            if (jobId != null) {
-                predicates.add(cb.equal(root.get("job_id"), jobId));
+            Predicate jobPredicate = buildUuidOrPrefixPredicate(cb, root.get("job_id"), jobQuery);
+            if (jobPredicate != null) {
+                predicates.add(jobPredicate);
             }
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));
@@ -107,6 +122,32 @@ public interface RecruitmentRepository
                 ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())
                 : Pageable.unpaged();
         return findAll(spec, unsorted);
+    }
+
+    private static Predicate buildUuidOrPrefixPredicate(
+            jakarta.persistence.criteria.CriteriaBuilder cb,
+            jakarta.persistence.criteria.Path<UUID> path,
+            String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return null;
+        }
+        String normalized = rawQuery.trim();
+        if (normalized.startsWith("#")) {
+            normalized = normalized.substring(1).trim();
+        }
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        try {
+            UUID exact = UUID.fromString(normalized);
+            return cb.equal(path, exact);
+        } catch (IllegalArgumentException ignored) {
+            String escaped = normalized.toLowerCase(Locale.ROOT)
+                    .replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_");
+            return cb.like(cb.lower(path.as(String.class)), escaped + "%", '\\');
+        }
     }
 
     @Query(value = """
@@ -133,15 +174,29 @@ public interface RecruitmentRepository
             """, nativeQuery = true)
     List<BoardDto.ApplicationBoardProjection> findBoardDataByJobId(@Param("jobId") UUID jobId);
 
-    @Query("select r from Recruitment r where (:companyId is null or r.company_id = :companyId) "
-            + "and (:jobId is null or r.job_id = :jobId) "
-            + "and r.created_at >= :from and r.created_at <= :to "
-            + "order by r.created_at asc")
-    List<Recruitment> findByFilters(
-            @Param("companyId") UUID companyId,
-            @Param("jobId") UUID jobId,
-            @Param("from") OffsetDateTime from,
-            @Param("to") OffsetDateTime to);
+    default List<Recruitment> findByFilters(
+            UUID companyId,
+            UUID jobId,
+            OffsetDateTime from,
+            OffsetDateTime to) {
+        Specification<Recruitment> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (companyId != null) {
+                predicates.add(cb.equal(root.get("company_id"), companyId));
+            }
+            if (jobId != null) {
+                predicates.add(cb.equal(root.get("job_id"), jobId));
+            }
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("created_at"), from));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("created_at"), to));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+        return findAll(spec, Sort.by(Sort.Direction.ASC, "created_at"));
+    }
 
     @Query("select r from Recruitment r where r.job_id in :jobIds and r.status = :status order by r.updated_at desc")
     List<Recruitment> findByJobIdsAndStatus(

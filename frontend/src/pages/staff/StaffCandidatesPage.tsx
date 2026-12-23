@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronRight,
@@ -31,11 +31,16 @@ export function StaffCandidatesPage() {
   });
   const pageSize = 10;
 
-  // Debounce search input (350ms)
+  // Debounce search input (350ms) and only reset page when trimmed search actually changes
   useEffect(() => {
     const handler = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim());
-      setCurrentPage(0);
+      const trimmed = searchInput.trim();
+      setDebouncedSearch((prev) => {
+        if (prev !== trimmed) {
+          setCurrentPage(0);
+        }
+        return trimmed;
+      });
     }, 350);
     return () => clearTimeout(handler);
   }, [searchInput]);
@@ -61,6 +66,7 @@ export function StaffCandidatesPage() {
       return (await profileApi.getStaffProfileReviews(apiParams)).data;
     },
     staleTime: 30 * 1000,
+    placeholderData: keepPreviousData,
   });
 
   const candidates: StaffPendingReview[] = useMemo(() =>
@@ -146,11 +152,9 @@ export function StaffCandidatesPage() {
 
       {/* Filters */}
       <StaffCandidateFilters
-        q={debouncedSearch}
+        q={searchInput}
         onQChange={(q) => {
           setSearchInput(q);
-          setDebouncedSearch(q);
-          setCurrentPage(0);
         }}
         classCode={classCode}
         onClassCodeChange={(cc) => {

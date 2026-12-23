@@ -665,29 +665,37 @@ public class InternshipSyncService {
 
             // Upsert mentor_candidate_assignments & deactivate any previous mentor for the same assignment (X3-09)
             if (cmd.mentorId() != null) {
-                jdbc.update("""
-                        UPDATE mentor_candidate_assignments
-                        SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP
-                        WHERE candidate_user_id = ? AND batch_id = ?
-                          AND ((? IS NULL AND job_id IS NULL) OR job_id = ?)
-                          AND mentor_id <> ?
-                          AND status = 'ACTIVE'
-                        """,
-                        userId, batchId, cmd.jobId(), cmd.jobId(), cmd.mentorId());
-                Integer existingAssign = jdbc.queryForObject("""
-                        SELECT COUNT(*) FROM mentor_candidate_assignments
-                        WHERE mentor_id = ? AND candidate_user_id = ? AND batch_id = ?
-                          AND ((? IS NULL AND job_id IS NULL) OR job_id = ?)
-                        """,
-                        Integer.class, cmd.mentorId(), userId, batchId, cmd.jobId(), cmd.jobId());
+                boolean hasJob = cmd.jobId() != null;
+                String jobClause = hasJob ? "job_id = ?" : "job_id IS NULL";
+
+                List<Object> deactivateArgs = new ArrayList<>(List.of(userId, batchId));
+                if (hasJob) deactivateArgs.add(cmd.jobId());
+                deactivateArgs.add(cmd.mentorId());
+                jdbc.update(
+                        "UPDATE mentor_candidate_assignments SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP "
+                                + "WHERE candidate_user_id = ? AND batch_id = ? AND " + jobClause
+                                + " AND mentor_id <> ? AND status = 'ACTIVE'",
+                        deactivateArgs.toArray());
+
+                List<Object> countArgs = new ArrayList<>(List.of(cmd.mentorId(), userId, batchId));
+                if (hasJob) countArgs.add(cmd.jobId());
+                Integer existingAssign = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM mentor_candidate_assignments "
+                                + "WHERE mentor_id = ? AND candidate_user_id = ? AND batch_id = ? AND " + jobClause,
+                        Integer.class,
+                        countArgs.toArray());
                 if (existingAssign != null && existingAssign > 0) {
-                    jdbc.update("""
-                            UPDATE mentor_candidate_assignments
-                            SET status = 'ACTIVE', mentor_email = COALESCE(?, mentor_email), updated_at = CURRENT_TIMESTAMP
-                            WHERE mentor_id = ? AND candidate_user_id = ? AND batch_id = ?
-                              AND ((? IS NULL AND job_id IS NULL) OR job_id = ?)
-                            """,
-                            mentorEmail, cmd.mentorId(), userId, batchId, cmd.jobId(), cmd.jobId());
+                    List<Object> reactivateArgs = new ArrayList<>();
+                    reactivateArgs.add(mentorEmail);
+                    reactivateArgs.add(cmd.mentorId());
+                    reactivateArgs.add(userId);
+                    reactivateArgs.add(batchId);
+                    if (hasJob) reactivateArgs.add(cmd.jobId());
+                    jdbc.update(
+                            "UPDATE mentor_candidate_assignments "
+                                    + "SET status = 'ACTIVE', mentor_email = COALESCE(?, mentor_email), updated_at = CURRENT_TIMESTAMP "
+                                    + "WHERE mentor_id = ? AND candidate_user_id = ? AND batch_id = ? AND " + jobClause,
+                            reactivateArgs.toArray());
                 } else {
                     jdbc.update("""
                             INSERT INTO mentor_candidate_assignments(

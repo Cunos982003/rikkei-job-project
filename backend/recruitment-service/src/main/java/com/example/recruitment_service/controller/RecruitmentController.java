@@ -152,8 +152,8 @@ public class RecruitmentController {
     @Operation(summary = "Lấy danh sách cho Cán bộ")
     @GetMapping({"/staff/recruitments", "/staff/applications"})
     public ResponseEntity<ApiResponse<PageResult<RecruitmentStaffSummary>>> listForStaff(
-            @RequestParam(required = false) UUID companyId,
-            @RequestParam(required = false) UUID jobId,
+            @RequestParam(required = false) String companyId,
+            @RequestParam(required = false) String jobId,
             @RequestParam(required = false) RecruitmentStatus status,
             @RequestParam(defaultValue = "0") @Min(0) int page) {
         Page<RecruitmentStaffSummary> result = recruitmentService.listForStaff(companyId, jobId, status, page);

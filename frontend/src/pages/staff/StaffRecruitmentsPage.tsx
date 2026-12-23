@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -21,6 +21,8 @@ import {
   type RecruitmentStatus,
   type StaffRecruitmentFilterParams,
 } from "@/api/endpoints/recruitment.api";
+import { staffJobsApi } from "@/api/endpoints/staffJobs.api";
+import { staffCompaniesApi } from "@/api/endpoints/staffCompanies.api";
 
 const STATUS_CONFIG: Record<
   RecruitmentStatus,
@@ -63,6 +65,42 @@ export function StaffRecruitmentsPage() {
     queryFn: () => recruitmentApi.listForStaff(activeParams),
   });
 
+  const { data: staffJobsRes } = useQuery({
+    queryKey: ["staff", "jobs", "filter-options"],
+    queryFn: () => staffJobsApi.getStaffJobs({ page: 0, size: 200 }),
+    staleTime: 60_000,
+  });
+
+  const { data: staffCompaniesRes } = useQuery({
+    queryKey: ["staff", "companies", "filter-options"],
+    queryFn: () => staffCompaniesApi.list({ page: 0, size: 200 }),
+    staleTime: 60_000,
+  });
+
+  const staffJobs = useMemo(() => staffJobsRes?.data?.items ?? [], [staffJobsRes?.data?.items]);
+  const staffCompanies = useMemo(
+    () => staffCompaniesRes?.data?.items ?? [],
+    [staffCompaniesRes?.data?.items]
+  );
+
+  const jobById = useMemo(() => {
+    const map = new Map<string, { title: string; companyName?: string | null }>();
+    for (const j of staffJobs) {
+      map.set(j.id, { title: j.title, companyName: j.companyName });
+    }
+    return map;
+  }, [staffJobs]);
+
+  const filteredJobOptions = useMemo(() => {
+    const selectedCompany = companyId.trim().toLowerCase();
+    if (!selectedCompany) return staffJobs;
+    return staffJobs.filter(
+      (j) =>
+        j.companyId?.toLowerCase() === selectedCompany ||
+        j.companyId?.toLowerCase().startsWith(selectedCompany.replace(/^#/, ""))
+    );
+  }, [staffJobs, companyId]);
+
   const pageData = response?.data;
   const recruitments = pageData?.content || [];
   const totalPages = pageData?.totalPages || 0;
@@ -79,6 +117,26 @@ export function StaffRecruitmentsPage() {
     setPage(0);
   };
 
+  const handleSelectCompanyOption = (selectedId: string) => {
+    setCompanyId(selectedId);
+    setActiveParams((prev) => ({
+      ...prev,
+      companyId: selectedId || undefined,
+      page: 0,
+    }));
+    setPage(0);
+  };
+
+  const handleSelectJobOption = (selectedId: string) => {
+    setJobId(selectedId);
+    setActiveParams((prev) => ({
+      ...prev,
+      jobId: selectedId || undefined,
+      page: 0,
+    }));
+    setPage(0);
+  };
+
   const handleResetFilter = () => {
     setCompanyId("");
     setJobId("");
@@ -91,6 +149,11 @@ export function StaffRecruitmentsPage() {
     setPage(newPage);
     setActiveParams((prev) => ({ ...prev, page: newPage }));
   };
+
+  const selectedCompanyOptionValue = staffCompanies.some((c) => c.id === companyId.trim())
+    ? companyId.trim()
+    : "";
+  const selectedJobOptionValue = staffJobs.some((j) => j.id === jobId.trim()) ? jobId.trim() : "";
 
   return (
     <div className="space-y-6">
@@ -120,21 +183,56 @@ export function StaffRecruitmentsPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleApplyFilter} className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
-            <Input
-              label="Mã Doanh Nghiệp (Company ID)"
-              placeholder="UUID công ty..."
-              leftIcon={<Building className="h-3.5 w-3.5 text-muted" />}
-              value={companyId}
-              onChange={(e) => setCompanyId(e.target.value)}
-            />
-            <Input
-              label="Mã Tin Tuyển Dụng (Job ID)"
-              placeholder="UUID tin JD..."
-              leftIcon={<Briefcase className="h-3.5 w-3.5 text-muted" />}
-              value={jobId}
-              onChange={(e) => setJobId(e.target.value)}
-            />
+          <form onSubmit={handleApplyFilter} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-foreground">
+                Doanh nghiệp (tên hoặc tiền tố ID)
+              </label>
+              <select
+                aria-label="Chọn doanh nghiệp theo tên"
+                value={selectedCompanyOptionValue}
+                onChange={(e) => handleSelectCompanyOption(e.target.value)}
+                className="w-full rounded-lg border border-border p-2 text-xs bg-surface text-foreground outline-none focus:border-primary"
+              >
+                <option value="">Tất cả doanh nghiệp</option>
+                {staffCompanies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} (#{c.id.substring(0, 8)})
+                  </option>
+                ))}
+              </select>
+              <Input
+                placeholder="Hoặc nhập tiền tố / UUID công ty..."
+                leftIcon={<Building className="h-3.5 w-3.5 text-muted" />}
+                value={companyId}
+                onChange={(e) => setCompanyId(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-foreground">
+                Tin tuyển dụng / JD (tên hoặc tiền tố ID)
+              </label>
+              <select
+                aria-label="Chọn tin tuyển dụng theo tên"
+                value={selectedJobOptionValue}
+                onChange={(e) => handleSelectJobOption(e.target.value)}
+                className="w-full rounded-lg border border-border p-2 text-xs bg-surface text-foreground outline-none focus:border-primary"
+              >
+                <option value="">Tất cả tin tuyển dụng</option>
+                {filteredJobOptions.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.title}
+                    {j.companyName ? ` — ${j.companyName}` : ""} (#{j.id.substring(0, 8)})
+                  </option>
+                ))}
+              </select>
+              <Input
+                placeholder="Hoặc nhập tiền tố / UUID JD (vd: d000)..."
+                leftIcon={<Briefcase className="h-3.5 w-3.5 text-muted" />}
+                value={jobId}
+                onChange={(e) => setJobId(e.target.value)}
+              />
+            </div>
             <div>
               <label className="block text-xs font-medium text-foreground mb-1.5">
                 Trạng thái tuyển dụng
@@ -214,7 +312,18 @@ export function StaffRecruitmentsPage() {
                         {item.candidateEmail}
                       </td>
                       <td className="py-3 px-4 font-mono text-muted text-[11px]">
-                        {item.jobId.substring(0, 8)}...
+                        {jobById.get(item.jobId) ? (
+                          <div>
+                            <div className="font-sans font-medium text-foreground text-xs">
+                              {jobById.get(item.jobId)!.title}
+                            </div>
+                            <div className="font-mono text-[11px] text-muted">
+                              #{item.jobId.substring(0, 8)}...
+                            </div>
+                          </div>
+                        ) : (
+                          `${item.jobId.substring(0, 8)}...`
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <Badge variant={cfg.variant} size="sm">
