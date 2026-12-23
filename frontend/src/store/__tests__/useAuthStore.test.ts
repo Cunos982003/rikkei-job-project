@@ -151,4 +151,53 @@ describe("useAuthStore", () => {
     expect(state.user?.id).toBe("hr-99");
     expect(state.user?.mustChangePassword).toBe(false);
   });
+
+  it("sets skipNextRedirectFrom on logout and sends silent/skipAuthRefresh cleanup without triggering /auth/refresh", () => {
+    const logoutSpy = vi.spyOn(authApi, "logout").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: new Date().toISOString(),
+      data: null,
+    });
+    const deleteSpy = vi.spyOn(clientModule.default, "delete").mockResolvedValue({
+      success: true,
+      statusCode: 204,
+      message: "OK",
+      timestamp: new Date().toISOString(),
+      data: null,
+    });
+    const postSpy = vi.spyOn(clientModule.default, "post").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: new Date().toISOString(),
+      data: { online: false },
+    });
+
+    useAuthStore.getState().setSession("staff-jwt", {
+      id: "staff-1",
+      email: "staff@rikkei.vn",
+      fullName: "Staff",
+      role: "STAFF",
+    });
+
+    useAuthStore.getState().logout();
+
+    expect(logoutSpy).toHaveBeenCalledTimes(1);
+    expect(deleteSpy).toHaveBeenCalledWith(
+      "/monitoring/session",
+      expect.objectContaining({ silentError: true, skipAuthRefresh: true })
+    );
+    expect(postSpy).toHaveBeenCalledWith(
+      "/notifications/presence/offline",
+      undefined,
+      expect.objectContaining({
+        silentError: true,
+        skipAuthRefresh: true,
+        headers: { Authorization: "Bearer staff-jwt" },
+      })
+    );
+    expect(useAuthStore.getState().skipNextRedirectFrom).toBe(true);
+  });
 });

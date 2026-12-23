@@ -86,12 +86,15 @@ export const notificationApi = {
   pingPresence(): Promise<ApiResponse<{ online: boolean }>> {
     return api.post<{ online: boolean }>("/notifications/presence/ping", undefined, {
       silentError: true,
+      skipAuthRefresh: true,
     });
   },
 
-  markOffline(): Promise<ApiResponse<{ online: boolean }>> {
+  markOffline(explicitToken?: string | null): Promise<ApiResponse<{ online: boolean }>> {
     return api.post<{ online: boolean }>("/notifications/presence/offline", undefined, {
       silentError: true,
+      skipAuthRefresh: true,
+      headers: explicitToken ? { Authorization: `Bearer ${explicitToken}` } : undefined,
     });
   },
 

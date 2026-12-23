@@ -28,6 +28,11 @@ let onUnauthorizedCallback: (() => void) | null = null;
 let refreshAccessTokenHandler: (() => Promise<string | null>) | null = null;
 let refreshInFlightPromise: Promise<string | null> | null = null;
 let isHandlingUnauthorized = false;
+let isLoggingOutSession = false;
+
+export const setLoggingOutSession = (loggingOut: boolean) => {
+  isLoggingOutSession = loggingOut;
+};
 
 export const getCurrentUserRole = (): string | null => {
   return inMemoryUserRole;
@@ -46,6 +51,7 @@ export const setAccessToken = (token: string | null) => {
   inMemoryAccessToken = token;
   if (token) {
     isHandlingUnauthorized = false;
+    isLoggingOutSession = false;
   }
   if (token) {
     axiosInstance.defaults.headers.common["Authorization"] = `Bearer ${token}`;
@@ -210,14 +216,19 @@ axiosInstance.interceptors.request.use(
     }
 
     const requestUrl = config.url || "";
-    const skipBearerHeader = /\/auth\/(login|hr\/login|sso|refresh|logout|forgot-password|reset-password)/.test(
-      requestUrl
-    );
+    const isMonitoringDelete =
+      requestUrl.includes("/monitoring/session") && config.method?.toLowerCase() === "delete";
+    const skipBearerHeader =
+      isMonitoringDelete ||
+      /\/auth\/(login|hr\/login|sso|refresh|logout|forgot-password|reset-password)/.test(
+        requestUrl
+      );
+    const hasExplicitAuth = config.headers.has("Authorization");
     const token = getAccessToken();
-    if (token && !skipBearerHeader) {
-      config.headers.set("Authorization", `Bearer ${token}`);
-    } else if (skipBearerHeader) {
+    if (skipBearerHeader) {
       config.headers.delete("Authorization");
+    } else if (!hasExplicitAuth && token) {
+      config.headers.set("Authorization", `Bearer ${token}`);
     }
 
     const devHeaders = buildDevIdentityHeaders();
@@ -276,7 +287,8 @@ axiosInstance.interceptors.response.use(
     }
 
     const originalRequest = error.config;
-    const isSilent = originalRequest?.silentError === true;
+    const isSilent = originalRequest?.silentError === true || isLoggingOutSession;
+    const skipRefresh = originalRequest?.skipAuthRefresh === true || isLoggingOutSession;
     const status = error.response?.status;
     const errorData = error.response?.data;
 
@@ -299,6 +311,7 @@ axiosInstance.interceptors.response.use(
     if (
       status === 401 &&
       !isAuthCredentialEndpoint &&
+      !skipRefresh &&
       originalRequest &&
       !originalRequest._retry &&
       refreshAccessTokenHandler
@@ -351,8 +364,8 @@ axiosInstance.interceptors.response.use(
       }
     }
 
-    // Xử lý riêng mã 401 Unauthorized (bỏ qua các endpoint xác thực mật khẩu/login để tránh đá đăng xuất nhầm)
-    if (status === 401 && !isAuthCredentialEndpoint) {
+    // Xử lý riêng mã 401 Unauthorized (bỏ qua các endpoint xác thực hoặc request khi đang đăng xuất)
+    if (status === 401 && !isAuthCredentialEndpoint && !skipRefresh) {
       handleUnauthorizedSession();
     }
 
