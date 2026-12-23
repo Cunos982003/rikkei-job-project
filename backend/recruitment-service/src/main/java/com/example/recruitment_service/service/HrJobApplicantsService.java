@@ -101,6 +101,7 @@ public class HrJobApplicantsService {
             if (job == null || !actor.companyId().equals(job.companyId())) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy tin tuyển dụng");
             }
+            JobServiceClient.verifyHrCanAccessJob(job, actor);
         } else if (!"STAFF".equals(actor.role()) && !"ADMIN".equals(actor.role())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền xem danh sách ứng viên của tin tuyển dụng này");
         }

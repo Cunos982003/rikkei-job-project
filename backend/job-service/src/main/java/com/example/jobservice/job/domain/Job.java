@@ -119,6 +119,9 @@ public class Job {
     @Column(name = "created_by", length = 100)
     private String createdBy;
 
+    @Column(name = "owner_hr_id")
+    private UUID ownerHrId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -335,6 +338,14 @@ public class Job {
 
     public void setCreatedBy(String createdBy) {
         this.createdBy = createdBy;
+    }
+
+    public UUID getOwnerHrId() {
+        return ownerHrId;
+    }
+
+    public void setOwnerHrId(UUID ownerHrId) {
+        this.ownerHrId = ownerHrId;
     }
 
     public OffsetDateTime getCreatedAt() {

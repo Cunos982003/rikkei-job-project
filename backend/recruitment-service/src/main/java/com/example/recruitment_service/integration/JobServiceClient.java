@@ -1,8 +1,12 @@
 package com.example.recruitment_service.integration;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+
+import com.example.recruitment_service.security.UserPrincipal;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -191,6 +195,60 @@ public class JobServiceClient {
         }
     }
 
+    public static final String PRIVATE_JD_OTHER_HR_MESSAGE =
+            "JD nội bộ này thuộc quyền quản lý của tài khoản HR khác trong doanh nghiệp";
+
+    public static boolean isPrivateJobAccessibleToHr(JobDetails job, UserPrincipal actor) {
+        if (job == null || actor == null || !"HR".equals(actor.role())) {
+            return true;
+        }
+        if (!"PRIVATE".equalsIgnoreCase(job.visibility()) || job.ownerHrId() == null) {
+            return true;
+        }
+        return actor.id() != null && job.ownerHrId().equals(actor.id());
+    }
+
+    public static void verifyHrCanAccessJob(JobDetails job, UserPrincipal actor) {
+        if (!isPrivateJobAccessibleToHr(job, actor)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, PRIVATE_JD_OTHER_HR_MESSAGE);
+        }
+    }
+
+    public Set<UUID> findRestrictedPrivateJobIdsForHr(UUID companyId, UUID hrUserId) {
+        if (companyId == null || hrUserId == null || !StringUtils.hasText(internalServiceToken)) {
+            return Set.of();
+        }
+        try {
+            PrivateJobOwnersResponse response = restClient.get()
+                    .uri("/api/v1/jobs/internal/companies/{companyId}/private-owners", companyId)
+                    .header("X-Internal-Service-Token", internalServiceToken)
+                    .retrieve()
+                    .body(PrivateJobOwnersResponse.class);
+            if (response == null || response.data() == null || response.data().isEmpty()) {
+                return Set.of();
+            }
+            Set<UUID> restricted = new HashSet<>();
+            for (PrivateJobOwner owner : response.data()) {
+                if (owner != null && owner.jobId() != null && owner.ownerHrId() != null
+                        && !owner.ownerHrId().equals(hrUserId)) {
+                    restricted.add(owner.jobId());
+                }
+            }
+            return restricted;
+        } catch (Exception ignored) {
+            return Set.of();
+        }
+    }
+
+    public record PrivateJobOwner(UUID jobId, UUID ownerHrId) {}
+
+    private record PrivateJobOwnersResponse(
+            boolean success,
+            int statusCode,
+            String message,
+            List<PrivateJobOwner> data,
+            String timestamp) {}
+
     public record JobDetails(
             String status,
             Instant expiresAt,
@@ -199,18 +257,22 @@ public class JobServiceClient {
             String companyName,
             String title,
             String type,
-            String visibility) {
+            String visibility,
+            UUID ownerHrId) {
+        public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails, String companyName, String title, String type, String visibility) {
+            this(status, expiresAt, companyId, hrEmails, companyName, title, type, visibility, null);
+        }
         public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails, String companyName, String title, String type) {
-            this(status, expiresAt, companyId, hrEmails, companyName, title, type, null);
+            this(status, expiresAt, companyId, hrEmails, companyName, title, type, null, null);
         }
         public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails, String companyName, String title) {
-            this(status, expiresAt, companyId, hrEmails, companyName, title, null, null);
+            this(status, expiresAt, companyId, hrEmails, companyName, title, null, null, null);
         }
         public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails, String companyName) {
-            this(status, expiresAt, companyId, hrEmails, companyName, null, null, null);
+            this(status, expiresAt, companyId, hrEmails, companyName, null, null, null, null);
         }
         public JobDetails(String status, Instant expiresAt, UUID companyId, List<String> hrEmails) {
-            this(status, expiresAt, companyId, hrEmails, null, null, null, null);
+            this(status, expiresAt, companyId, hrEmails, null, null, null, null, null);
         }
     }
 }

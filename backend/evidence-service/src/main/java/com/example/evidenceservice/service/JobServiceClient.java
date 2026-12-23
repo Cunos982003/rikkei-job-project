@@ -14,9 +14,11 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Slf4j
@@ -36,8 +38,28 @@ public class JobServiceClient {
             UUID candidateUserId,
             String candidateName,
             String candidateEmail,
-            boolean activeEnrolled
-    ) {}
+            boolean activeEnrolled,
+            UUID ownerHrId
+    ) {
+        public EnrollmentContextDto(
+                UUID jobId,
+                String jobTitle,
+                UUID companyId,
+                String companyName,
+                String iocBatchId,
+                String iocBatchName,
+                UUID mentorId,
+                String mentorName,
+                String mentorEmail,
+                UUID candidateUserId,
+                String candidateName,
+                String candidateEmail,
+                boolean activeEnrolled
+        ) {
+            this(jobId, jobTitle, companyId, companyName, iocBatchId, iocBatchName, mentorId,
+                    mentorName, mentorEmail, candidateUserId, candidateName, candidateEmail, activeEnrolled, null);
+        }
+    }
 
     public record ExecuteComplaintActionPayload(
             UUID complaintId,
@@ -244,6 +266,35 @@ public class JobServiceClient {
         } catch (Exception ex) {
             log.warn("Lỗi hoàn tác khiếu nại sang job-service (complaintId={}): {}", complaintId, ex.getMessage());
             return false;
+        }
+    }
+
+    public record PrivateJobOwner(UUID jobId, UUID ownerHrId) {}
+
+    public Set<UUID> findRestrictedPrivateJobIdsForHr(UUID companyId, UUID hrUserId) {
+        if (companyId == null || hrUserId == null || serviceToken.isBlank()) {
+            return Set.of();
+        }
+        try {
+            var spec = restClient.get()
+                    .uri("/api/v1/jobs/internal/companies/{id}/private-owners", companyId)
+                    .header("X-Internal-Service-Token", serviceToken);
+            ApiResponse<List<PrivateJobOwner>> response = spec.retrieve()
+                    .body(new ParameterizedTypeReference<ApiResponse<List<PrivateJobOwner>>>() {});
+            if (response == null || response.data() == null || response.data().isEmpty()) {
+                return Set.of();
+            }
+            Set<UUID> restricted = new HashSet<>();
+            for (PrivateJobOwner owner : response.data()) {
+                if (owner != null && owner.jobId() != null && owner.ownerHrId() != null
+                        && !owner.ownerHrId().equals(hrUserId)) {
+                    restricted.add(owner.jobId());
+                }
+            }
+            return restricted;
+        } catch (Exception ex) {
+            log.debug("Không thể tải danh sách chủ sở hữu JD nội bộ cho companyId={}: {}", companyId, ex.getMessage());
+            return Set.of();
         }
     }
 

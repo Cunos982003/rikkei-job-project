@@ -96,6 +96,11 @@ public class InternComplaintService {
         if (ctx.companyId() == null || !ctx.companyId().equals(hrCompanyId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền gửi khiếu nại cho JD của doanh nghiệp khác");
         }
+        if (ctx.ownerHrId() != null && !ctx.ownerHrId().equals(hrUserId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "JD nội bộ này thuộc quyền quản lý của tài khoản HR khác trong doanh nghiệp");
+        }
         if (!ctx.activeEnrolled()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Học viên này không còn trong danh sách thực tập đang hoạt động của JD");
         }
@@ -482,6 +487,7 @@ public class InternComplaintService {
             if (actorCompanyId == null || !actorCompanyId.equals(precheck.getCompanyId())) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền hủy đơn khiếu nại này");
             }
+            verifyHrCanAccessComplaintJob(actorId, actorCompanyId, precheck.getJobId());
             if (!InternComplaint.STATUS_PENDING_STAFF_REVIEW.equals(precheck.getStatus())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "HR chỉ có thể hủy đơn khi đơn đang Chờ Staff duyệt vòng 1");
             }
@@ -566,15 +572,29 @@ public class InternComplaintService {
 
     @Transactional(readOnly = true)
     public PageData<InternComplaintResponse> listForHr(UUID companyId, String statusFilter, UUID jobIdFilter, int page, int size) {
+        return listForHr(null, companyId, statusFilter, jobIdFilter, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageData<InternComplaintResponse> listForHr(
+            UUID hrUserId, UUID companyId, String statusFilter, UUID jobIdFilter, int page, int size) {
         if (companyId == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản HR chưa gắn doanh nghiệp");
         }
-        return queryPaged(statusFilter, companyId, jobIdFilter, null, page, size);
+        Set<UUID> excludedJobIds = hrUserId != null
+                ? jobServiceClient.findRestrictedPrivateJobIdsForHr(companyId, hrUserId)
+                : Set.of();
+        if (jobIdFilter != null && excludedJobIds.contains(jobIdFilter)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "JD nội bộ này thuộc quyền quản lý của tài khoản HR khác trong doanh nghiệp");
+        }
+        return queryPaged(statusFilter, companyId, jobIdFilter, null, excludedJobIds, page, size);
     }
 
     @Transactional(readOnly = true)
     public PageData<InternComplaintResponse> listForStaff(String statusFilter, UUID companyIdFilter, UUID jobIdFilter, int page, int size) {
-        return queryPaged(statusFilter, companyIdFilter, jobIdFilter, null, page, size);
+        return queryPaged(statusFilter, companyIdFilter, jobIdFilter, null, Set.of(), page, size);
     }
 
     @Transactional(readOnly = true)
@@ -582,7 +602,7 @@ public class InternComplaintService {
         if (mentorId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực tài khoản Mentor");
         }
-        return queryPaged(statusFilter, null, null, mentorId, page, size);
+        return queryPaged(statusFilter, null, null, mentorId, Set.of(), page, size);
     }
 
     private PageData<InternComplaintResponse> queryPaged(
@@ -590,6 +610,7 @@ public class InternComplaintService {
             UUID companyIdFilter,
             UUID jobIdFilter,
             UUID mentorIdFilter,
+            Set<UUID> excludedJobIds,
             int page,
             int size
     ) {
@@ -609,6 +630,9 @@ public class InternComplaintService {
             }
             if (jobIdFilter != null) {
                 predicates.add(cb.equal(root.get("jobId"), jobIdFilter));
+            }
+            if (excludedJobIds != null && !excludedJobIds.isEmpty()) {
+                predicates.add(cb.not(root.get("jobId").in(excludedJobIds)));
             }
             if (mentorIdFilter != null) {
                 predicates.add(cb.equal(root.get("mentorId"), mentorIdFilter));
@@ -642,12 +666,25 @@ public class InternComplaintService {
             return toResponse(c);
         }
         if ("HR".equals(role) && actorCompanyId != null && actorCompanyId.equals(c.getCompanyId())) {
+            verifyHrCanAccessComplaintJob(actorId, actorCompanyId, c.getJobId());
             return toResponse(c);
         }
         if ("MENTOR".equals(role) && actorId != null && actorId.equals(c.getMentorId())) {
             return toResponse(c);
         }
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền xem đơn khiếu nại này");
+    }
+
+    private void verifyHrCanAccessComplaintJob(UUID hrUserId, UUID companyId, UUID jobId) {
+        if (hrUserId == null || companyId == null || jobId == null) {
+            return;
+        }
+        Set<UUID> restricted = jobServiceClient.findRestrictedPrivateJobIdsForHr(companyId, hrUserId);
+        if (restricted != null && restricted.contains(jobId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "JD nội bộ này thuộc quyền quản lý của tài khoản HR khác trong doanh nghiệp");
+        }
     }
 
     private InternComplaintResponse executeAndFinalize(

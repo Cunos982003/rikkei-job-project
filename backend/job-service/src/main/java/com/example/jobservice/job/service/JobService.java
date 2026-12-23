@@ -19,6 +19,7 @@ import com.example.jobservice.internalproposal.dto.InternalProposalDtos.IocBatch
 import com.example.jobservice.internalproposal.dto.InternalProposalDtos.ProposalJdDraftDto;
 import com.example.jobservice.internalproposal.service.InternalProposalService;
 import com.example.jobservice.invitation.client.NotificationClient;
+import com.example.jobservice.job.JobOwnershipGuard;
 import com.example.jobservice.job.catalog.CatalogSkill;
 import com.example.jobservice.job.catalog.SkillCatalogClient;
 import com.example.jobservice.job.domain.*;
@@ -250,6 +251,7 @@ public class JobService {
 
         job.setStatus(JobStatus.DRAFT);
         job.setCreatedBy(principal.getId() != null ? principal.getId().toString() : "hr");
+        job.setOwnerHrId(principal.getId());
 
         Job saved = jobRepository.save(job);
 
@@ -298,9 +300,7 @@ public class JobService {
         Job job = jobRepository.findByIdAndCompanyId(id, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
 
-        if (job.getProposalId() != null && internalProposalService != null) {
-            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
-        }
+        verifyHrCanManagePrivateJob(job, principal);
 
         if (job.getStatus() == JobStatus.PENDING) {
             throw new ConflictException("Tin đang chờ duyệt, không thể chỉnh sửa");
@@ -530,9 +530,7 @@ public class JobService {
         Job job = jobRepository.findByIdAndCompanyId(id, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
 
-        if (job.getProposalId() != null && internalProposalService != null) {
-            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
-        }
+        verifyHrCanManagePrivateJob(job, principal);
 
         if (job.getStatus() == JobStatus.PENDING) {
             throw new ConflictException("Tin đang chờ duyệt, không thể chỉnh sửa");
@@ -600,9 +598,7 @@ public class JobService {
         Job job = jobRepository.findByIdAndCompanyId(id, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
 
-        if (job.getProposalId() != null && internalProposalService != null) {
-            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
-        }
+        verifyHrCanManagePrivateJob(job, principal);
 
         if (job.getStatus() != JobStatus.DRAFT && job.getStatus() != JobStatus.REJECTED) {
             throw new ConflictException("Tin không ở trạng thái có thể gửi duyệt");
@@ -876,9 +872,7 @@ public class JobService {
         if (job.getStatus() == JobStatus.CLOSED) {
             throw new ConflictException("Tin đã được đóng");
         }
-        if (job.getProposalId() != null && internalProposalService != null) {
-            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
-        }
+        verifyHrCanManagePrivateJob(job, principal);
 
         JobStatus previousStatus = job.getStatus();
         job.setStatus(JobStatus.CLOSED);
@@ -1099,16 +1093,12 @@ public class JobService {
             }
         }
 
-        Page<Job> jobPage;
-        if (status != null && visibility != null) {
-            jobPage = jobRepository.findByCompanyIdAndStatusAndVisibility(companyId, status, visibility, pageable);
-        } else if (status != null) {
-            jobPage = jobRepository.findByCompanyIdAndStatus(companyId, status, pageable);
-        } else if (visibility != null) {
-            jobPage = jobRepository.findByCompanyIdAndVisibility(companyId, visibility, pageable);
-        } else {
-            jobPage = jobRepository.findByCompanyId(companyId, pageable);
-        }
+        Page<Job> jobPage = jobRepository.findHrJobs(
+                companyId,
+                principal != null ? principal.getId() : null,
+                status,
+                visibility,
+                pageable);
 
         List<Job> pageJobs = jobPage.getContent();
         List<UUID> pageJobIds = pageJobs.stream().map(Job::getId).toList();
@@ -1550,6 +1540,7 @@ public class JobService {
             if (principal.getCompanyId() == null || !job.getCompanyId().equals(principal.getCompanyId())) {
                 throw new ResourceNotFoundException("Không tìm thấy tin tuyển dụng");
             }
+            verifyHrCanManagePrivateJob(job, principal);
         } else if ("STAFF".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role)) {
             // STAFF / ADMIN được xem mọi JD
         } else if (job.getVisibility() == JobVisibility.PRIVATE) {
@@ -1628,7 +1619,9 @@ public class JobService {
             return true;
         }
         if ("HR".equalsIgnoreCase(role)) {
-            return principal.getCompanyId() != null && principal.getCompanyId().equals(job.getCompanyId());
+            return principal.getCompanyId() != null
+                    && principal.getCompanyId().equals(job.getCompanyId())
+                    && isHrAccessibleJob(job, principal);
         }
         if ("MENTOR".equalsIgnoreCase(role)) {
             return isAssignedMentor(job, principal);
@@ -1958,7 +1951,8 @@ public class JobService {
                 job.getEvaluationTemplateName(),
                 job.getIocSyncStatus(),
                 job.getIocSyncError(),
-                enrolledCandidates != null ? enrolledCandidates : List.of());
+                enrolledCandidates != null ? enrolledCandidates : List.of(),
+                resolveEffectiveOwnerHrId(job));
     }
 
     @Transactional
@@ -1970,15 +1964,13 @@ public class JobService {
         if (job.getVisibility() != JobVisibility.PRIVATE) {
             throw new BadRequestException("Chỉ JD nội bộ (Private) mới hỗ trợ ghi danh danh sách ứng viên trực tiếp");
         }
+        verifyHrCanManagePrivateJob(job, principal);
         if (job.getStatus() == JobStatus.CLOSED || job.getStatus() == JobStatus.PENDING) {
             throw new ConflictException("Tin đang chờ duyệt hoặc đã đóng, không thể cập nhật danh sách ứng viên");
         }
         if (job.getStatus() == JobStatus.APPROVED) {
             throw new ConflictException(
                     "JD nội bộ đã được phê duyệt nên không thể tự ý chỉnh sửa danh sách học viên. Vui lòng tạo đơn khiếu nại nếu học viên vi phạm.");
-        }
-        if (job.getProposalId() != null && internalProposalService != null) {
-            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
         }
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy doanh nghiệp"));
@@ -2055,6 +2047,7 @@ public class JobService {
                 ? request.evaluationTemplateName().trim() : null);
         job.setStatus(JobStatus.DRAFT);
         job.setCreatedBy(staff != null && staff.getId() != null ? staff.getId().toString() : "staff");
+        job.setOwnerHrId(request.targetHrId());
 
         Job saved = jobRepository.save(job);
         saveJobSkills(saved.getId(), request.skills());
@@ -2071,6 +2064,7 @@ public class JobService {
         if (job.getVisibility() != JobVisibility.PRIVATE) {
             throw new BadRequestException("Chỉ áp dụng kích hoạt cho JD Nội bộ (Private)");
         }
+        verifyHrCanManagePrivateJob(job, hr);
         if (job.getStatus() != JobStatus.DRAFT && job.getStatus() != JobStatus.REJECTED) {
             throw new ConflictException("JD Nội bộ không ở trạng thái chờ HR xác nhận");
         }
@@ -2166,6 +2160,17 @@ public class JobService {
         job.setCreatedBy(proposal.getCreatedByUserId() != null
                 ? proposal.getCreatedByUserId().toString()
                 : (actorId != null ? actorId.toString() : "system"));
+        UUID resolvedOwnerHrId = proposal.getTargetHrId();
+        if (resolvedOwnerHrId == null && "HR".equalsIgnoreCase(proposal.getCreatedByRole())) {
+            resolvedOwnerHrId = proposal.getCreatedByUserId();
+        }
+        if (resolvedOwnerHrId == null && confirmingActor != null && "HR".equalsIgnoreCase(normalizeRole(confirmingActor))) {
+            resolvedOwnerHrId = confirmingActor.getId();
+        }
+        job.setOwnerHrId(resolvedOwnerHrId);
+        if (proposal.getTargetHrId() == null && resolvedOwnerHrId != null) {
+            proposal.setTargetHrId(resolvedOwnerHrId);
+        }
 
         Job saved = jobRepository.save(job);
         saveJobSkills(saved.getId(), skillItems);
@@ -2220,6 +2225,7 @@ public class JobService {
         if (job.getVisibility() != JobVisibility.PRIVATE) {
             throw new BadRequestException("Chỉ JD nội bộ (Private) mới hỗ trợ đồng bộ IOC");
         }
+        verifyHrCanManagePrivateJob(job, principal);
         if (job.getStatus() != JobStatus.APPROVED) {
             throw new ConflictException("Chỉ có thể đồng bộ IOC cho JD nội bộ đã được phê duyệt (APPROVED)");
         }
@@ -2498,5 +2504,57 @@ public class JobService {
         } catch (Exception ignored) {
         }
         return null;
+    }
+
+    public record PrivateJobOwnerItem(UUID jobId, UUID ownerHrId) {}
+
+    @Transactional(readOnly = true)
+    public List<PrivateJobOwnerItem> getPrivateJobOwnersByCompany(UUID companyId) {
+        if (companyId == null) {
+            return List.of();
+        }
+        List<Job> privateJobs = jobRepository.findByCompanyIdAndVisibility(companyId, JobVisibility.PRIVATE);
+        if (privateJobs == null || privateJobs.isEmpty()) {
+            return List.of();
+        }
+        List<PrivateJobOwnerItem> result = new ArrayList<>(privateJobs.size());
+        for (Job job : privateJobs) {
+            if (job == null || job.getId() == null) continue;
+            UUID ownerHrId = resolveEffectiveOwnerHrId(job);
+            result.add(new PrivateJobOwnerItem(job.getId(), ownerHrId));
+        }
+        return result;
+    }
+
+    private UUID resolveEffectiveOwnerHrId(Job job) {
+        UUID ownerHrId = JobOwnershipGuard.resolveOwnerHrId(job);
+        if (ownerHrId == null && job != null && job.getProposalId() != null && internalProposalService != null) {
+            ownerHrId = internalProposalService.resolveProposalOwnerHrId(job.getProposalId());
+        }
+        return ownerHrId;
+    }
+
+    private boolean isHrAccessibleJob(Job job, UserPrincipal principal) {
+        if (job == null || principal == null) {
+            return false;
+        }
+        if (job.getVisibility() != JobVisibility.PRIVATE) {
+            return true;
+        }
+        UUID hrId = principal.getId();
+        UUID ownerHrId = resolveEffectiveOwnerHrId(job);
+        return hrId != null && (ownerHrId == null || ownerHrId.equals(hrId));
+    }
+
+    private void verifyHrCanManagePrivateJob(Job job, UserPrincipal principal) {
+        if (job == null || principal == null) {
+            return;
+        }
+        if (job.getProposalId() != null && internalProposalService != null) {
+            internalProposalService.verifyHrCanManageProposedJob(job.getProposalId(), principal);
+        }
+        if (job.getVisibility() == JobVisibility.PRIVATE && !isHrAccessibleJob(job, principal)) {
+            throw new ForbiddenException(JobOwnershipGuard.PRIVATE_JD_OTHER_HR_MESSAGE);
+        }
     }
 }

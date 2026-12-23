@@ -53,6 +53,7 @@ import com.example.recruitment_service.entity.InterviewSchedule;
 import com.example.recruitment_service.enums.InterviewRecordingStatus;
 import com.example.recruitment_service.exception.ApiException;
 import com.example.recruitment_service.integration.AuthHrClient;
+import com.example.recruitment_service.integration.JobServiceClient;
 import com.example.recruitment_service.integration.NotificationClient;
 import com.example.recruitment_service.repository.InterviewRecordingRepository;
 import com.example.recruitment_service.repository.InterviewScheduleRepository;
@@ -80,7 +81,13 @@ public class InterviewRecordingService {
     private final boolean asyncFinalize;
     private NotificationClient notificationClient;
     private AuthHrClient authHrClient;
+    private JobServiceClient jobServiceClient;
     private TransactionTemplate txTemplate;
+
+    @Autowired(required = false)
+    public void setJobServiceClient(JobServiceClient jobServiceClient) {
+        this.jobServiceClient = jobServiceClient;
+    }
 
     @Autowired(required = false)
     public void setNotificationClient(NotificationClient notificationClient) {
@@ -1076,6 +1083,10 @@ public class InterviewRecordingService {
         UUID companyId = schedule.getRound().getRecruitment().getCompany_id();
         if (!actor.companyId().equals(companyId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập video phỏng vấn của công ty khác");
+        }
+        if (jobServiceClient != null && schedule.getRound().getRecruitment().getJob_id() != null) {
+            JobServiceClient.JobDetails job = jobServiceClient.getJobInternal(schedule.getRound().getRecruitment().getJob_id());
+            JobServiceClient.verifyHrCanAccessJob(job, actor);
         }
         return schedule;
     }

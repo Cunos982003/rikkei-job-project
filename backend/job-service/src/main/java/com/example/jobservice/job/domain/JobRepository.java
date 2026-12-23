@@ -27,6 +27,25 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
 
     Page<Job> findByCompanyIdAndStatusAndVisibility(UUID companyId, JobStatus status, JobVisibility visibility, Pageable pageable);
 
+    List<Job> findByCompanyIdAndVisibility(UUID companyId, JobVisibility visibility);
+
+    @Query("""
+            SELECT j FROM Job j
+            WHERE j.companyId = :companyId
+              AND (:status IS NULL OR j.status = :status)
+              AND (:visibility IS NULL OR j.visibility = :visibility)
+              AND (j.visibility <> com.example.jobservice.job.domain.JobVisibility.PRIVATE
+                   OR :hrUserId IS NULL
+                   OR j.ownerHrId IS NULL
+                   OR j.ownerHrId = :hrUserId)
+            """)
+    Page<Job> findHrJobs(
+            @Param("companyId") UUID companyId,
+            @Param("hrUserId") UUID hrUserId,
+            @Param("status") JobStatus status,
+            @Param("visibility") JobVisibility visibility,
+            Pageable pageable);
+
     List<Job> findByAssignedMentorIdOrderByCreatedAtDesc(UUID assignedMentorId);
 
     List<Job> findByAssignedMentorEmailIgnoreCaseOrderByCreatedAtDesc(String assignedMentorEmail);

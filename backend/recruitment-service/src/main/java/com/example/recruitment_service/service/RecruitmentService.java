@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -320,10 +321,7 @@ public class RecruitmentService {
             if (actor.companyId() == null) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can view this recruitment");
             }
-            UUID companyId = resolveCompanyId(recruitment, userId, userRole);
-            if (!actor.companyId().equals(companyId)) {
-                throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
-            }
+            verifyHrOwnsRecruitment(recruitment, actor);
         } else if (!"STAFF".equals(actor.role()) && !"ADMIN".equals(actor.role())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only HR, STAFF or ADMIN can view this recruitment");
         }
@@ -380,8 +378,12 @@ public class RecruitmentService {
         if (page < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Page must be zero or greater", "INVALID_PAGE");
         }
+        Set<UUID> excludedJobIds = jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id());
+        if (jobId != null && excludedJobIds.contains(jobId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, JobServiceClient.PRIVATE_JD_OTHER_HR_MESSAGE);
+        }
         PageRequest pageable = PageRequest.of(page, 20, Sort.by(Sort.Direction.DESC, "created_at"));
-        return recruitmentRepository.findForStaff(actor.companyId(), jobId, status, pageable)
+        return recruitmentRepository.findForHr(actor.companyId(), jobId, excludedJobIds, status, pageable)
                 .map(RecruitmentStaffSummary::from);
     }
 
@@ -880,10 +882,10 @@ public class RecruitmentService {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
         } else if (principal.role().equals("HR")) {
-            UUID companyId = resolveCompanyId(recruitment, userId, userRole);
-            if (principal.companyId() == null || !principal.companyId().equals(companyId)) {
+            if (principal.companyId() == null) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
             }
+            verifyHrOwnsRecruitment(recruitment, principal);
         } else if (!"STAFF".equals(principal.role()) && !"ADMIN".equals(principal.role())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the applicant, the job's HR, STAFF or ADMIN can view this CV");
         }
@@ -906,26 +908,28 @@ public class RecruitmentService {
         if (!"HR".equals(actor.role()) || actor.companyId() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the job's HR can manage this recruitment");
         }
-        UUID companyId = resolveCompanyId(recruitment, userId, userRole);
-        if (!actor.companyId().equals(companyId)) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
-        }
+        verifyHrOwnsRecruitment(recruitment, actor);
         return recruitment;
     }
 
-    private UUID resolveCompanyId(Recruitment recruitment, String userId, String userRole) {
+    private void verifyHrOwnsRecruitment(Recruitment recruitment, UserPrincipal actor) {
+        JobServiceClient.JobDetails job = null;
         try {
-            var job = jobServiceClient.getJobInternal(recruitment.getJob_id());
-            if (job != null && job.companyId() != null) {
-                return job.companyId();
-            }
+            job = jobServiceClient.getJobInternal(recruitment.getJob_id());
         } catch (ApiException ex) {
             if (ex.getStatus() == HttpStatus.NOT_FOUND && recruitment.getCompany_id() != null) {
-                return recruitment.getCompany_id();
+                if (!actor.companyId().equals(recruitment.getCompany_id())) {
+                    throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
+                }
+                return;
             }
             throw ex;
         }
-        return recruitment.getCompany_id();
+        UUID companyId = (job != null && job.companyId() != null) ? job.companyId() : recruitment.getCompany_id();
+        if (!actor.companyId().equals(companyId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Recruitment not found");
+        }
+        JobServiceClient.verifyHrCanAccessJob(job, actor);
     }
 
     private void requireInterviewStatus(Recruitment recruitment) {

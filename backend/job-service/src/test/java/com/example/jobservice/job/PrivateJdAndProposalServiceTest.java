@@ -441,4 +441,81 @@ class PrivateJdAndProposalServiceTest {
         assertThrows(ConflictException.class,
                 () -> jobService.updateEnrolledCandidates(privateJobId, hr, List.of(candId)));
     }
+
+    @Test
+    void privateJob_blocksOtherHrFromViewingOrEditingWhileOwnerAndPublicRemainAccessible() {
+        UUID otherHrId = UUID.randomUUID();
+        UserPrincipal ownerHr = new UserPrincipal(hrId, "hr1@rikkei.vn", "HR 1", "HR", companyId, false, null);
+        UserPrincipal siblingHr = new UserPrincipal(otherHrId, "hr2@rikkei.vn", "HR 2", "HR", companyId, false, null);
+
+        Company company = new Company();
+        company.setId(companyId);
+        company.setName("Rikkeisoft");
+        company.setStatus(CompanyStatus.ACTIVE);
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+
+        UUID privateJobId = UUID.randomUUID();
+        Job privateJob = new Job();
+        privateJob.setId(privateJobId);
+        privateJob.setCompanyId(companyId);
+        privateJob.setTitle("Private IOC Restricted");
+        privateJob.setPosition("Backend Intern");
+        privateJob.setLevel(JobLevel.INTERN);
+        privateJob.setType(JobType.INTERNSHIP);
+        privateJob.setWorkMode(WorkMode.HYBRID);
+        privateJob.setQuantity(2);
+        privateJob.setDeadline(LocalDate.of(2027, 1, 30));
+        privateJob.setVisibility(JobVisibility.PRIVATE);
+        privateJob.setStatus(JobStatus.DRAFT);
+        privateJob.setOwnerHrId(hrId);
+
+        UUID publicJobId = UUID.randomUUID();
+        Job publicJob = new Job();
+        publicJob.setId(publicJobId);
+        publicJob.setCompanyId(companyId);
+        publicJob.setTitle("Public Job");
+        publicJob.setPosition("Java Dev");
+        publicJob.setLevel(JobLevel.JUNIOR);
+        publicJob.setType(JobType.FULLTIME);
+        publicJob.setWorkMode(WorkMode.ONSITE);
+        publicJob.setQuantity(2);
+        publicJob.setDeadline(LocalDate.of(2027, 1, 30));
+        publicJob.setVisibility(JobVisibility.PUBLIC);
+        publicJob.setStatus(JobStatus.DRAFT);
+        publicJob.setOwnerHrId(hrId);
+
+        when(jobRepository.findById(privateJobId)).thenReturn(Optional.of(privateJob));
+        when(jobRepository.findByIdAndCompanyId(privateJobId, companyId)).thenReturn(Optional.of(privateJob));
+        when(jobRepository.findById(publicJobId)).thenReturn(Optional.of(publicJob));
+        when(jobSkillRepository.findByJobId(any())).thenReturn(List.of());
+        when(enrolledRepository.findByJobIdAndStatusOrderByEnrolledAtAsc(privateJobId, JobEnrolledCandidate.STATUS_ACTIVE))
+                .thenReturn(List.of());
+        when(jobRepository.findByCompanyIdAndVisibility(companyId, JobVisibility.PRIVATE))
+                .thenReturn(List.of(privateJob));
+
+        // Owner HR can view
+        assertEquals(hrId, jobService.getJob(privateJobId, ownerHr).ownerHrId());
+
+        // Sibling HR in same company cannot view or mutate Private JD
+        assertThrows(com.example.jobservice.common.exception.ForbiddenException.class,
+                () -> jobService.getJob(privateJobId, siblingHr));
+        assertThrows(com.example.jobservice.common.exception.ForbiddenException.class,
+                () -> jobService.replaceSkills(privateJobId, siblingHr, List.of()));
+        assertThrows(com.example.jobservice.common.exception.ForbiddenException.class,
+                () -> jobService.submitJob(privateJobId, siblingHr));
+        assertThrows(com.example.jobservice.common.exception.ForbiddenException.class,
+                () -> jobService.closeJob(privateJobId, siblingHr));
+        assertThrows(com.example.jobservice.common.exception.ForbiddenException.class,
+                () -> jobService.updateEnrolledCandidates(privateJobId, siblingHr, List.of()));
+        assertThrows(com.example.jobservice.common.exception.ForbiddenException.class,
+                () -> jobService.resyncPrivateJobIoc(privateJobId, siblingHr));
+
+        // Public JD in same company remains visible to sibling HR
+        assertEquals(publicJobId, jobService.getJob(publicJobId, siblingHr).id());
+
+        // Internal private owners endpoint data includes ownerHrId
+        var owners = jobService.getPrivateJobOwnersByCompany(companyId);
+        assertEquals(1, owners.size());
+        assertEquals(hrId, owners.get(0).ownerHrId());
+    }
 }

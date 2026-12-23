@@ -76,6 +76,44 @@ public interface RecruitmentRepository
             @Param("userIds") Collection<UUID> userIds,
             @Param("excludedStatuses") Collection<RecruitmentStatus> excludedStatuses);
 
+    default Page<Recruitment> findForHr(
+            UUID companyId,
+            UUID jobId,
+            Collection<UUID> excludedJobIds,
+            RecruitmentStatus status,
+            Pageable pageable) {
+        if (excludedJobIds == null || excludedJobIds.isEmpty()) {
+            return findForStaff(companyId, jobId, status, pageable);
+        }
+        Specification<Recruitment> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (companyId != null) {
+                predicates.add(cb.equal(root.get("company_id"), companyId));
+            }
+            if (jobId != null) {
+                predicates.add(cb.equal(root.get("job_id"), jobId));
+            }
+            predicates.add(cb.not(root.get("job_id").in(excludedJobIds)));
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (query != null && query.getResultType() != Long.class && query.getResultType() != long.class
+                    && pageable != null && pageable.getSort().isSorted()) {
+                List<Order> orders = new ArrayList<>();
+                for (Sort.Order sortOrder : pageable.getSort()) {
+                    var expr = root.get(sortOrder.getProperty());
+                    orders.add(sortOrder.isAscending() ? cb.asc(expr) : cb.desc(expr));
+                }
+                query.orderBy(orders);
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+        Pageable unsorted = pageable != null && pageable.isPaged()
+                ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())
+                : Pageable.unpaged();
+        return findAll(spec, unsorted);
+    }
+
     default Page<Recruitment> findForStaff(
             UUID companyId,
             UUID jobId,
