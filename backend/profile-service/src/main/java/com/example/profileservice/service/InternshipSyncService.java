@@ -2,6 +2,7 @@ package com.example.profileservice.service;
 
 import com.example.profileservice.client.AssessmentServiceClient;
 import com.example.profileservice.client.ExternalMockClient;
+import com.example.profileservice.client.RecruitmentPlacementClient;
 import com.example.profileservice.entity.CandidateProfile;
 import com.example.profileservice.entity.ExternalRecord;
 import com.example.profileservice.entity.ManualOverride;
@@ -44,6 +45,9 @@ public class InternshipSyncService {
 
     @Autowired(required = false)
     private ManualOverrideRepository manualOverrideRepo;
+
+    @Autowired(required = false)
+    private RecruitmentPlacementClient recruitmentPlacementClient;
 
     @Transactional
     public void syncUserInternships(UUID userId) {
@@ -120,6 +124,78 @@ public class InternshipSyncService {
 
         if (!payloads.isEmpty()) {
             syncFromPmPayloads(userId, payloads, true);
+        }
+        reconcilePlacementStatusesFromRecruitment(userId);
+    }
+
+    /**
+     * Đối chiếu các bản ghi internships đang ACTIVE với trạng thái placement từ recruitment-service
+     * để tự đồng bộ nếu lời gọi push before/afterCommit trước đó bị lỡ.
+     */
+    private void reconcilePlacementStatusesFromRecruitment(UUID userId) {
+        if (userId == null || recruitmentPlacementClient == null) {
+            return;
+        }
+        List<Map<String, Object>> activeRows = jdbc.queryForList(
+                "SELECT id, job_id, batch_id FROM internships WHERE user_id = ? AND COALESCE(status, 'ACTIVE') = 'ACTIVE'",
+                userId);
+        if (activeRows.isEmpty()) {
+            return;
+        }
+        List<RecruitmentPlacementClient.PlacementStatusItem> placements =
+                recruitmentPlacementClient.getCandidatePlacementStatuses(userId);
+        if (placements == null || placements.isEmpty()) {
+            return;
+        }
+
+        for (Map<String, Object> row : activeRows) {
+            UUID iid = (UUID) row.get("id");
+            UUID rowJobId = (UUID) row.get("job_id");
+            String rowBatch = row.get("batch_id") != null ? row.get("batch_id").toString().trim() : null;
+            if (iid == null) continue;
+
+            boolean hasPlacedMatch = placements.stream().anyMatch(p ->
+                    "PLACED".equalsIgnoreCase(p.status()) && matchesPlacementRow(p, rowJobId, rowBatch));
+            if (hasPlacedMatch) {
+                continue;
+            }
+
+            boolean hasCompletedMatch = placements.stream().anyMatch(p ->
+                    "COMPLETED".equalsIgnoreCase(p.status()) && matchesPlacementRow(p, rowJobId, rowBatch));
+            if (hasCompletedMatch) {
+                jdbc.update(
+                        "UPDATE internships SET status = 'COMPLETED', removed_at = NULL WHERE id = ? AND COALESCE(status, 'ACTIVE') = 'ACTIVE'",
+                        iid);
+                deactivateMentorAssignments(userId, rowJobId, rowBatch);
+            }
+        }
+    }
+
+    private static boolean matchesPlacementRow(
+            RecruitmentPlacementClient.PlacementStatusItem p,
+            UUID rowJobId,
+            String rowBatch) {
+        if (p == null) return false;
+        if (rowJobId != null && p.jobId() != null) {
+            return rowJobId.equals(p.jobId());
+        }
+        return rowBatch != null && !rowBatch.isBlank()
+                && p.batchId() != null && rowBatch.equalsIgnoreCase(p.batchId().trim());
+    }
+
+    private void deactivateMentorAssignments(UUID uid, UUID jobId, String batchId) {
+        if (uid == null) return;
+        try {
+            if (jobId != null) {
+                jdbc.update(
+                        "UPDATE mentor_candidate_assignments SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP WHERE candidate_user_id = ? AND job_id = ?",
+                        uid, jobId);
+            } else if (batchId != null && !batchId.isBlank()) {
+                jdbc.update(
+                        "UPDATE mentor_candidate_assignments SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP WHERE candidate_user_id = ? AND batch_id = ?",
+                        uid, batchId);
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -274,8 +350,18 @@ public class InternshipSyncService {
         String batchId = detail.get("batch_id") != null ? detail.get("batch_id").toString() : null;
         detail.put("mentorComment", loadMentorComment(userId, batchId));
 
+        String dbStatus = detail.get("status") != null
+                ? detail.get("status").toString().trim().toUpperCase(java.util.Locale.ROOT)
+                : "ACTIVE";
+        detail.put("internshipStatus", dbStatus);
         Object finalScore = detail.get("final_score");
-        detail.put("status", finalScore != null ? "Đã có điểm" : "Đang thực tập");
+        if ("COMPLETED".equals(dbStatus)) {
+            detail.put("status", "Đã hoàn thành");
+        } else if ("CLOSED".equals(dbStatus)) {
+            detail.put("status", "Đã đóng");
+        } else {
+            detail.put("status", finalScore != null ? "Đã có điểm" : "Đang thực tập");
+        }
         return Optional.of(detail);
     }
 
@@ -735,7 +821,11 @@ public class InternshipSyncService {
 
         StringBuilder where = new StringBuilder(" WHERE 1=1");
         List<Object> params = new ArrayList<>();
-        if (cmd.jobId() != null) {
+        if (cmd.jobId() != null && batchId != null && !batchId.isBlank()) {
+            where.append(" AND (job_id = ? OR (job_id IS NULL AND batch_id = ?))");
+            params.add(cmd.jobId());
+            params.add(batchId);
+        } else if (cmd.jobId() != null) {
             where.append(" AND job_id = ?");
             params.add(cmd.jobId());
         } else if (batchId != null && !batchId.isBlank()) {
@@ -787,14 +877,7 @@ public class InternshipSyncService {
             }
 
             if (uid != null && (isRemoved || "CLOSED".equals(normalizedStatus) || "COMPLETED".equals(normalizedStatus))) {
-                try {
-                    if (cmd.jobId() != null) {
-                        jdbc.update("UPDATE mentor_candidate_assignments SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP WHERE candidate_user_id = ? AND job_id = ?", uid, cmd.jobId());
-                    } else if (rowBatch != null && !rowBatch.isBlank()) {
-                        jdbc.update("UPDATE mentor_candidate_assignments SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP WHERE candidate_user_id = ? AND batch_id = ?", uid, rowBatch);
-                    }
-                } catch (Exception ignored) {
-                }
+                deactivateMentorAssignments(uid, cmd.jobId(), rowBatch);
             }
         }
 

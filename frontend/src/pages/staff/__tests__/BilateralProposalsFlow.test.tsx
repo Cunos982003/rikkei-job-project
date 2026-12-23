@@ -536,4 +536,178 @@ describe("Bilateral Private JD Handshake Pages", () => {
     expect(payload.skills).toBeUndefined();
     expect(payload.title).toBeUndefined();
   });
+
+  it("refreshes StaffProposePrivateJdPage inputs automatically when stale cached revision is replaced by newer server revision", async () => {
+    const rev0: ProposalResponse = {
+      id: "prop-stale-staff",
+      companyId: "comp-1",
+      companyName: "Rikkei Corp",
+      title: "Tiêu đề vòng 0 cũ",
+      position: "Intern V0",
+      iocBatchId: "IOC-K5",
+      mentorId: "mentor-1",
+      mentorName: "Mentor Minh",
+      mentorEmail: "mentor@rikkei.test",
+      status: "IN_DISCUSSION",
+      createdByRole: "HR",
+      awaitingParty: "STAFF",
+      revisionCount: 0,
+      jdDraft: { ...baseDraft, title: "Tiêu đề vòng 0 cũ", position: "Intern V0" },
+      createdAt: "2026-12-22T00:00:00Z",
+      updatedAt: "2026-12-22T01:00:00Z",
+      candidates: [{ userId: "cand-1", candidateName: "Sinh viên A" }],
+      messages: [],
+    };
+    const rev1: ProposalResponse = {
+      ...rev0,
+      title: "Tiêu đề vòng 1 mới từ HR",
+      position: "Intern V1 Mới",
+      revisionCount: 1,
+      updatedAt: "2026-12-22T02:00:00Z",
+      jdDraft: { ...baseDraft, title: "Tiêu đề vòng 1 mới từ HR", position: "Intern V1 Mới" },
+    };
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+    });
+    // Cố tình đặt sẵn cache vòng 0 vào queryClient (giống tình huống người dùng từng mở đề xuất trước đó)
+    qc.setQueryData(["internal-proposal-detail", rev0.id], rev0);
+
+    vi.spyOn(internalProposalsApi, "getProposalDetail").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: rev1,
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(internalProposalsApi, "listIocBatches").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{ id: "IOC-K5", name: "IOC Khóa 5", status: "ACTIVE", durationWeeks: 12 }],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(internalProposalsApi, "listMentors").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{ id: "mentor-1", email: "mentor@rikkei.test", fullName: "Mentor Minh" }],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(internalProposalsApi, "listCandidateEligibility").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{
+        userId: "cand-1",
+        fullName: "Sinh viên A",
+        email: "sva@rikkei.test",
+        eligible: true,
+        alreadyActiveInBatch: false,
+        batchSuspended: false,
+        globalRevoked: false,
+      }],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(skillsApi, "getSkills").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{ id: "REACT", code: "REACT", name: "React", group: "FRONTEND" }],
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(evaluationApi, "getTemplates").mockResolvedValue([]);
+
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/staff/internal-proposals/prop-stale-staff/edit"]}>
+          <Routes>
+            <Route path="/staff/internal-proposals/:id/edit" element={<StaffProposePrivateJdPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Tiêu đề vòng 1 mới từ HR")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("Intern V1 Mới")).toBeInTheDocument();
+    });
+  });
+
+  it("refreshes HrJobFormPage inputs and internship summary when stale cached revision is replaced by newer server revision", async () => {
+    const rev0: ProposalResponse = {
+      id: "prop-stale-hr",
+      companyId: "comp-1",
+      companyName: "Rikkei Corp",
+      title: "JD HR vòng 0",
+      position: "Backend V0",
+      iocBatchId: "IOC-K1",
+      iocBatchName: "IOC Khóa 1",
+      mentorId: "mentor-1",
+      mentorName: "Mentor Cũ",
+      mentorEmail: "old@rikkei.test",
+      status: "IN_DISCUSSION",
+      createdByRole: "HR",
+      awaitingParty: "HR",
+      revisionCount: 0,
+      jdDraft: { ...baseDraft, title: "JD HR vòng 0", position: "Backend V0" },
+      createdAt: "2026-12-22T00:00:00Z",
+      updatedAt: "2026-12-22T01:00:00Z",
+      candidates: [{ userId: "cand-1", candidateName: "Ứng viên 1" }],
+      messages: [],
+    };
+    const rev1: ProposalResponse = {
+      ...rev0,
+      title: "JD Staff cập nhật vòng 1",
+      position: "Backend V1 Mới",
+      iocBatchId: "IOC-K9",
+      iocBatchName: "IOC Khóa 9",
+      mentorName: "Mentor Mới",
+      mentorEmail: "new@rikkei.test",
+      revisionCount: 1,
+      updatedAt: "2026-12-22T02:00:00Z",
+      jdDraft: { ...baseDraft, title: "JD Staff cập nhật vòng 1", position: "Backend V1 Mới" },
+      candidates: [
+        { userId: "cand-1", candidateName: "Ứng viên 1" },
+        { userId: "cand-2", candidateName: "Ứng viên Mới" },
+      ],
+    };
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+    });
+    qc.setQueryData(["internal-proposal-detail", rev0.id], rev0);
+
+    vi.spyOn(internalProposalsApi, "getProposalDetail").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: rev1,
+      timestamp: new Date().toISOString(),
+    });
+    vi.spyOn(skillsApi, "getSkills").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      data: [{ id: "REACT", code: "REACT", name: "React", group: "FRONTEND" }],
+      timestamp: new Date().toISOString(),
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/hr/jobs/new?proposalId=prop-stale-hr&visibility=PRIVATE&type=INTERNSHIP"]}>
+          <Routes>
+            <Route path="/hr/jobs/new" element={<HrJobFormPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("JD Staff cập nhật vòng 1")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("Backend V1 Mới")).toBeInTheDocument();
+      expect(screen.getByText(/IOC Khóa 9 \(IOC-K9\)/i)).toBeInTheDocument();
+      expect(screen.getByText("Ứng viên Mới")).toBeInTheDocument();
+    });
+  });
 });

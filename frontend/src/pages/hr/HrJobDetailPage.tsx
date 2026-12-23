@@ -33,6 +33,8 @@ import { JobDetailView } from "../../components/job/JobDetailView";
 import { JobApplicantsSection } from "../../components/hr/JobApplicantsSection";
 import { ProposalChatPanel } from "../../components/ioc/ProposalChatPanel";
 import { useAuthStore } from "../../store/useAuthStore";
+import { getEnrolledInternStatusMeta } from "../../utils/jobSafety";
+import { useSmartBack } from "../../hooks/useSmartBack";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
@@ -51,6 +53,7 @@ const OPEN_COMPLAINT_STATUSES = new Set([
 export function HrJobDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const handleBack = useSmartBack("/hr/jobs");
   const queryClient = useQueryClient();
   const currentUser = useAuthStore((s) => s.user);
   const [isCloseOpen, setIsCloseOpen] = useState(false);
@@ -183,7 +186,7 @@ export function HrJobDetailPage() {
         <h2 className="text-lg font-semibold text-foreground">Không tìm thấy tin tuyển dụng</h2>
         <p className="text-xs text-muted">Tin không tồn tại hoặc bạn không có quyền xem thông tin này.</p>
         <div className="flex justify-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => navigate("/hr/jobs")}>
+          <Button variant="outline" size="sm" onClick={handleBack}>
             Quay lại
           </Button>
           <Button variant="primary" size="sm" onClick={() => refetch()}>
@@ -350,12 +353,10 @@ export function HrJobDetailPage() {
                     <span
                       className={cn(
                         "shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold border",
-                        intern.status === "ACTIVE"
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-rose-50 text-rose-700 border-rose-200"
+                        getEnrolledInternStatusMeta(intern.status, true).badgeClassName
                       )}
                     >
-                      {intern.status === "ACTIVE" ? "Đang thực tập" : "Đã gỡ"}
+                      {getEnrolledInternStatusMeta(intern.status, true).label}
                     </span>
                   </div>
 
@@ -501,7 +502,7 @@ export function HrJobDetailPage() {
       <JobDetailView
         job={response}
         viewer="hr"
-        backTo={{ label: "Quay lại danh sách", onClick: () => navigate("/hr/jobs") }}
+        backTo={{ label: "Quay lại danh sách", onClick: handleBack }}
         extraContent={
           <div className="space-y-6">
             {privateExtraContent}

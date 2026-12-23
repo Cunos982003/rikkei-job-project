@@ -10,6 +10,7 @@ import { ListErrorState } from "@/components/feedback/ListErrorState";
 import { ClipboardCheck, ArrowRight, Save, RotateCcw, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { candidateKeys } from "@/api/queryKeys";
+import { useSmartBack } from "@/hooks/useSmartBack";
 import {
   selfAssessmentApi,
   type SelfAssessmentTemplate,
@@ -34,6 +35,7 @@ function extractErrorMessage(error: unknown, fallback: string): string {
 
 export default function SelfAssessmentPage() {
   const navigate = useNavigate();
+  const handleBack = useSmartBack("/candidate/profile");
   const queryClient = useQueryClient();
   const [scores, setScores] = useState<Record<string, number>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -280,7 +282,7 @@ export default function SelfAssessmentPage() {
             <div className="flex flex-col-reverse sm:flex-row gap-3 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={() => navigate(-1)}
+                onClick={handleBack}
                 className="px-6 py-2.5 border border-border rounded-lg text-foreground font-medium hover:bg-slate-100 w-full sm:w-auto transition-colors"
               >
                 Hủy bỏ

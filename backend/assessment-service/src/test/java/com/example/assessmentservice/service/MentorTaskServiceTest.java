@@ -122,7 +122,7 @@ class MentorTaskServiceTest {
                 UUID.randomUUID(), candidate1Id, "Lê Hoàng Cường", "cuong@rikkei.vn",
                 "IOC-2026-Q3", "Đợt IOC Q3", "Nhóm 1", "Rikkei Jobs",
                 null, LocalDate.of(2026, 12, 30), null, 10, BigDecimal.valueOf(80));
-        when(profileServiceClient.getMentorInternships("mentor1@rikkei.vn"))
+        when(profileServiceClient.getMentorInternships("mentor1@rikkei.vn", true))
                 .thenReturn(List.of(internshipRow));
 
         when(recruitmentInternalClient.getMentorInterviewRounds("mentor1@rikkei.vn"))
@@ -143,17 +143,41 @@ class MentorTaskServiceTest {
         MentorEvaluationTaskItem internItem = all.items().stream()
                 .filter(i -> "INTERNSHIP".equals(i.context())).findFirst().orElseThrow();
         assertEquals("DRAFT", internItem.status());
+        assertEquals("ACTIVE", internItem.internshipStatus());
         assertEquals(draftEval.getId(), internItem.evaluationId());
         assertEquals("Lê Hoàng Cường", internItem.candidateName());
 
         MentorEvaluationTaskItem interviewItem = all.items().stream()
                 .filter(i -> "INTERVIEW".equals(i.context())).findFirst().orElseThrow();
         assertEquals("SUBMITTED", interviewItem.status());
+        assertNull(interviewItem.internshipStatus());
         assertEquals(round1Id, interviewItem.interviewRoundId());
         assertEquals("Nguyễn Văn An", interviewItem.candidateName());
 
-        verify(profileServiceClient).getMentorInternships("mentor1@rikkei.vn");
+        verify(profileServiceClient).getMentorInternships("mentor1@rikkei.vn", true);
         verify(recruitmentInternalClient).getMentorInterviewRounds("mentor1@rikkei.vn");
+    }
+
+    @Test
+    void getEvaluationTasksIncludesCompletedAndClosedInternshipsWithInternshipStatus() {
+        MentorInternshipRow completedRow = new MentorInternshipRow(
+                UUID.randomUUID(), candidate1Id, "Khổng Thị Hà", "ha@rikkei.vn",
+                "1212", "Đợt 1212", "Nhóm 1", "Backend",
+                null, LocalDate.of(2027, 1, 9), null, 0, null, 0L, "COMPLETED");
+        MentorInternshipRow closedRow = new MentorInternshipRow(
+                UUID.randomUUID(), candidate2Id, "Trần Văn Bình", "binh@rikkei.vn",
+                "1213", "Đợt 1213", "Nhóm 2", "Frontend",
+                null, LocalDate.of(2026, 11, 15), null, 5, BigDecimal.valueOf(88), 5L, "CLOSED");
+        when(evaluationRepository.findDetailedByMentorId(mentor1Id)).thenReturn(List.of());
+        when(profileServiceClient.getMentorInternships("mentor1@rikkeijobs.test", true))
+                .thenReturn(List.of(completedRow, closedRow));
+
+        MentorEvaluationTasksResponse res = mentorTaskService.getEvaluationTasks(
+                mentor1Id, "mentor1@rikkeijobs.test", "INTERNSHIP", null);
+
+        assertEquals(2, res.items().size());
+        assertEquals("COMPLETED", res.items().get(0).internshipStatus());
+        assertEquals("CLOSED", res.items().get(1).internshipStatus());
     }
 
     @AfterEach

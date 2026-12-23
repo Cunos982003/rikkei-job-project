@@ -36,6 +36,7 @@ import {
     scoreToFiveScale,
 } from './utils/evaluationUtils';
 import { toast } from 'sonner';
+import { useSmartBack } from '../../hooks/useSmartBack';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -43,6 +44,7 @@ export default function MentorEvaluationFormPage() {
     const { id: routeId } = useParams();
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
+    const goBack = useSmartBack('/mentor/evaluations');
     const queryClient = useQueryClient();
 
     const isExistingId = Boolean(routeId && routeId !== 'create' && UUID_REGEX.test(routeId));
@@ -374,7 +376,7 @@ export default function MentorEvaluationFormPage() {
                 return;
             }
         }
-        navigate('/mentor/evaluations');
+        goBack();
     };
 
     const handleSubmit = async () => {
@@ -450,7 +452,7 @@ export default function MentorEvaluationFormPage() {
         return (
             <div className="container mx-auto py-16 max-w-xl text-center space-y-4">
                 <p className="text-sm text-rose-600">Không tìm thấy phiếu đánh giá hoặc bạn không có quyền truy cập phiếu này.</p>
-                <Button variant="outline" onClick={() => navigate('/mentor/evaluations')}>
+                <Button variant="outline" onClick={goBack}>
                     Quay lại danh sách
                 </Button>
             </div>
@@ -462,7 +464,7 @@ export default function MentorEvaluationFormPage() {
 
     if (shouldRenderJdSkillFlow) {
         return (
-            <div className="container mx-auto py-8 px-4 max-w-4xl space-y-6">
+            <div className="w-full max-w-6xl mx-auto py-8 px-4 sm:px-6 space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <button
@@ -471,7 +473,7 @@ export default function MentorEvaluationFormPage() {
                                 if (jdFlowDirty && !window.confirm('Bạn còn điểm đánh giá chưa lưu. Bạn có chắc muốn rời khỏi trang này?')) {
                                     return;
                                 }
-                                navigate('/mentor/evaluations');
+                                goBack();
                             }}
                             className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-primary mb-2 cursor-pointer"
                         >
@@ -531,7 +533,7 @@ export default function MentorEvaluationFormPage() {
         (activeContext === 'INTERNSHIP' ? 'Thực tập IOC' : 'Phỏng vấn');
 
     return (
-        <div className="container mx-auto py-8 px-4 max-w-3xl space-y-6">
+        <div className="w-full max-w-5xl mx-auto py-8 px-4 sm:px-6 space-y-6">
             {!isExistingId && (
                 <div className="flex justify-end">
                     <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1">

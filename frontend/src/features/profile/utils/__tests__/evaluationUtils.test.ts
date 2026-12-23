@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   computeWeightedAverage,
   fiveScaleToScore,
+  getInternshipPeriodStatusMeta,
   groupCriteriaByCategory,
   scoreToFiveLevel,
   scoreToFiveScale,
+  sortMentorEvaluationTasks,
 } from "../evaluationUtils";
 
 describe("evaluationUtils", () => {
@@ -63,5 +65,101 @@ describe("evaluationUtils", () => {
       "Tiêu chí đánh giá",
     ]);
     expect(grouped[0].items.map((x) => x.id)).toEqual(["3"]);
+  });
+
+  it("normalizes internship period statuses to Vietnamese labels", () => {
+    const fixedNow = new Date(2026, 11, 22);
+    expect(
+      getInternshipPeriodStatusMeta({ context: "INTERVIEW", internshipStatus: null, deadline: null }, fixedNow)
+    ).toMatchObject({ category: "NONE", label: "—" });
+
+    expect(
+      getInternshipPeriodStatusMeta(
+        { context: "INTERNSHIP", internshipStatus: "COMPLETED", deadline: "2027-01-09" },
+        fixedNow
+      )
+    ).toMatchObject({ category: "ENDED", label: "Đã kết thúc" });
+
+    expect(
+      getInternshipPeriodStatusMeta(
+        { context: "INTERNSHIP", internshipStatus: "CLOSED", deadline: "2026-12-01" },
+        fixedNow
+      )
+    ).toMatchObject({ category: "ENDED", label: "Đã kết thúc" });
+
+    expect(
+      getInternshipPeriodStatusMeta(
+        { context: "INTERNSHIP", internshipStatus: "ACTIVE", deadline: "2027-01-09" },
+        fixedNow
+      )
+    ).toMatchObject({ category: "ACTIVE", label: "Đang thực tập", isOverdueEndDate: false });
+
+    expect(
+      getInternshipPeriodStatusMeta(
+        { context: "INTERNSHIP", internshipStatus: "ACTIVE", deadline: "2026-12-20" },
+        fixedNow
+      )
+    ).toMatchObject({
+      category: "ACTIVE",
+      label: "Đang thực tập (Quá hạn dự kiến)",
+      isOverdueEndDate: true,
+    });
+  });
+
+  it("sorts mentor tasks across columns and keeps nulls at the bottom", () => {
+    const fixedNow = new Date(2026, 11, 22);
+    const tasks = [
+      {
+        taskKey: "1",
+        context: "INTERNSHIP",
+        candidateName: "Nguyễn Văn An",
+        batchOrRoundName: "Đợt 2",
+        deadline: null,
+        status: "SUBMITTED",
+        averageScore: null,
+        internshipStatus: "COMPLETED",
+      },
+      {
+        taskKey: "2",
+        context: "INTERNSHIP",
+        candidateName: "Đào Thị Xuân",
+        batchOrRoundName: "Đợt 1",
+        deadline: "2026-12-30",
+        status: "PENDING",
+        averageScore: 88,
+        internshipStatus: "ACTIVE",
+      },
+      {
+        taskKey: "3",
+        context: "INTERVIEW",
+        candidateName: "Bùi Thị Khánh",
+        batchOrRoundName: "Vòng 1",
+        deadline: "2026-12-25",
+        status: "DRAFT",
+        averageScore: 72,
+        internshipStatus: null,
+      },
+    ];
+
+    expect(sortMentorEvaluationTasks(tasks, "candidateName", "asc", fixedNow).map((t) => t.taskKey)).toEqual([
+      "3",
+      "2",
+      "1",
+    ]);
+    expect(sortMentorEvaluationTasks(tasks, "averageScore", "desc", fixedNow).map((t) => t.taskKey)).toEqual([
+      "2",
+      "3",
+      "1",
+    ]);
+    expect(sortMentorEvaluationTasks(tasks, "deadline", "asc", fixedNow).map((t) => t.taskKey)).toEqual([
+      "3",
+      "2",
+      "1",
+    ]);
+    expect(sortMentorEvaluationTasks(tasks, "internshipStatus", "asc", fixedNow).map((t) => t.taskKey)).toEqual([
+      "2",
+      "1",
+      "3",
+    ]);
   });
 });

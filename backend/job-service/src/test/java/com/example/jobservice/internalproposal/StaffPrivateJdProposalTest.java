@@ -526,6 +526,7 @@ class StaffPrivateJdProposalTest {
 
         java.util.concurrent.atomic.AtomicReference<InternalInternshipProposal> storedProposal = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.List<InternalInternshipProposalCandidate> storedCandidates = new java.util.ArrayList<>();
+        java.util.List<InternalInternshipProposalMessage> storedMessages = new java.util.ArrayList<>();
         when(proposalRepository.save(any(InternalInternshipProposal.class))).thenAnswer(inv -> {
             InternalInternshipProposal p = inv.getArgument(0);
             if (p.getId() == null) p.setId(proposalId);
@@ -539,8 +540,12 @@ class StaffPrivateJdProposalTest {
             if (!storedCandidates.contains(c)) storedCandidates.add(c);
             return c;
         });
-        when(messageRepository.save(any(InternalInternshipProposalMessage.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposalId)).thenReturn(List.of());
+        when(messageRepository.save(any(InternalInternshipProposalMessage.class))).thenAnswer(inv -> {
+            InternalInternshipProposalMessage m = inv.getArgument(0);
+            storedMessages.add(m);
+            return m;
+        });
+        when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposalId)).thenAnswer(inv -> new java.util.ArrayList<>(storedMessages));
 
         UserPrincipal hr = new UserPrincipal(hrId, "hr@rikkei.test", "HR One", "HR", companyId, false, null);
         UserPrincipal staff = new UserPrincipal(staffId, "staff@rikkei.test", "Cán bộ Hà", "STAFF", null, false, null);
@@ -563,6 +568,11 @@ class StaffPrivateJdProposalTest {
         assertEquals("HR", step2.awaitingParty());
         assertEquals(1, step2.revisionCount());
         assertNull(step2.createdJobId());
+        String staffReviewMsg = storedMessages.get(storedMessages.size() - 1).getContent();
+        assertTrue(staffReviewMsg.contains("Đợt thực tập IOC"));
+        assertTrue(staffReviewMsg.contains("Giảng viên / Mentor"));
+        assertTrue(staffReviewMsg.contains("Nguyễn Văn A"));
+        assertTrue(staffReviewMsg.contains("Ghi chú: Đã gán đợt và mentor"));
 
         // Step 3: HR updates salary -> pushes turn back to STAFF
         ProposalResponse step3 = service.reviewProposalByHr(proposalId, hr, new HrProposalReviewRequest(
@@ -573,6 +583,10 @@ class StaffPrivateJdProposalTest {
         assertEquals("STAFF", step3.awaitingParty());
         assertEquals(2, step3.revisionCount());
         assertNull(step3.createdJobId());
+        String hrReviewMsg = storedMessages.get(storedMessages.size() - 1).getContent();
+        assertTrue(hrReviewMsg.contains("Mức lương / Trợ cấp"));
+        assertTrue(hrReviewMsg.contains("3.000.000"));
+        assertTrue(hrReviewMsg.contains("6.000.000"));
 
         // No-op review when nothing changed is rejected so user must confirm instead
         assertThrows(BadRequestException.class, () -> service.reviewProposalByStaff(proposalId, staff, new StaffProposalReviewRequest(
@@ -625,6 +639,7 @@ class StaffPrivateJdProposalTest {
 
         java.util.concurrent.atomic.AtomicReference<InternalInternshipProposal> storedProposal = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.List<InternalInternshipProposalCandidate> storedCandidates = new java.util.ArrayList<>();
+        java.util.List<InternalInternshipProposalMessage> storedMessages = new java.util.ArrayList<>();
         when(proposalRepository.save(any(InternalInternshipProposal.class))).thenAnswer(inv -> {
             InternalInternshipProposal p = inv.getArgument(0);
             if (p.getId() == null) p.setId(proposalId);
@@ -638,8 +653,12 @@ class StaffPrivateJdProposalTest {
             if (!storedCandidates.contains(c)) storedCandidates.add(c);
             return c;
         });
-        when(messageRepository.save(any(InternalInternshipProposalMessage.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposalId)).thenReturn(List.of());
+        when(messageRepository.save(any(InternalInternshipProposalMessage.class))).thenAnswer(inv -> {
+            InternalInternshipProposalMessage m = inv.getArgument(0);
+            storedMessages.add(m);
+            return m;
+        });
+        when(messageRepository.findByProposalIdOrderByCreatedAtAsc(proposalId)).thenAnswer(inv -> new java.util.ArrayList<>(storedMessages));
 
         UserPrincipal staff = new UserPrincipal(staffId, "staff@rikkei.test", "Cán bộ Hà", "STAFF", null, false, null);
         UserPrincipal hr = new UserPrincipal(targetHrId, "hr@rikkei.test", "HR One", "HR", companyId, false, null);

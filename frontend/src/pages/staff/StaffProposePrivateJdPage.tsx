@@ -28,6 +28,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "../../components/commo
 import { JobSkillPicker, type SelectedSkillItem } from "../../components/hr/JobSkillPicker";
 import { toCanonicalSkillCode } from "../../utils/skillUtils";
 import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
+import { useSmartBack } from "../../hooks/useSmartBack";
 import { cn } from "../../utils/cn";
 
 function toLocalDateInput(date: Date): string {
@@ -111,6 +112,8 @@ export function StaffProposePrivateJdPage() {
     queryKey: ["internal-proposal-detail", proposalId],
     queryFn: async () => (await internalProposalsApi.getProposalDetail(proposalId!)).data ?? null,
     enabled: isEditingProposal,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   if (isEditingProposal && loadingProposal) {
@@ -129,9 +132,13 @@ export function StaffProposePrivateJdPage() {
     );
   }
 
+  const proposalEditorKey = existingProposal
+    ? `${existingProposal.id}|${existingProposal.revisionCount ?? 0}|${existingProposal.updatedAt ?? ""}`
+    : "new";
+
   return (
     <StaffProposalEditorForm
-      key={existingProposal?.id ?? "new"}
+      key={proposalEditorKey}
       initialProposal={existingProposal ?? undefined}
     />
   );
@@ -143,6 +150,7 @@ function StaffProposalEditorForm({
   initialProposal?: ProposalResponse;
 }) {
   const navigate = useNavigate();
+  const handleBack = useSmartBack("/staff/internal-proposals");
   const queryClient = useQueryClient();
   const isEditing = Boolean(initialProposal);
   const initialDraft = initialProposal?.jdDraft;
@@ -477,7 +485,7 @@ function StaffProposalEditorForm({
     try {
       setIsSubmitting(true);
       if (isEditing && initialProposal) {
-        await internalProposalsApi.reviewProposalByStaff(initialProposal.id, {
+        const res = await internalProposalsApi.reviewProposalByStaff(initialProposal.id, {
           iocBatchId: selectedBatchId.trim(),
           iocBatchName: iocBatchName.trim() || selectedBatchId.trim(),
           durationWeeks: resolvedDurationWeeks,
@@ -491,6 +499,9 @@ function StaffProposalEditorForm({
         toast.success(
           "Đã lưu chỉnh sửa đề xuất (khóa thực tập & nội dung JD) và gửi lại HR xác nhận!"
         );
+        if (res.data) {
+          queryClient.setQueryData(["internal-proposal-detail", res.data.id], res.data);
+        }
         queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", initialProposal.id] });
         queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
         navigate("/staff/internal-proposals");
@@ -541,10 +552,10 @@ function StaffProposalEditorForm({
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => navigate("/staff/internal-proposals")}
+            onClick={handleBack}
             leftIcon={<ArrowLeft className="h-4 w-4" />}
           >
-            Đề xuất đã gửi
+            Quay lại
           </Button>
           <div>
             <h1 className="text-xl font-bold text-foreground flex items-center gap-2">

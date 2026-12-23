@@ -10,6 +10,7 @@ import { Button } from "../../components/common/Button";
 import { Input } from "../../components/common/Input";
 import { ForgotPasswordModal } from "../../components/auth/ForgotPasswordModal";
 import { getLmsPortalUrl, getMockTicketUrl } from "../../utils/lms";
+import { getRoleDefaultHomePath } from "../../utils/roleRoutes";
 
 const loginSchema = z.object({
   email: z.string().min(1, "Vui lòng nhập địa chỉ email").email("Email không đúng định dạng"),
@@ -20,43 +21,6 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 
 // Bộ nhớ đệm lưu các vé SSO đã gửi đi xác thực để ngăn chặn việc gửi trùng lặp (kể cả khi React StrictMode remount)
 const processedTickets = new Set<string>();
-
-const isPathAllowedForRole = (pathname: string, role: string): boolean => {
-  if (!pathname || pathname === "/login" || pathname === "/unauthorized" || pathname === "/") return false;
-
-  const normalized = role ? role.replace(/^ROLE_/, "").toUpperCase() : "CANDIDATE";
-  switch (normalized) {
-    case "HR":
-      return pathname.startsWith("/hr");
-    case "MENTOR":
-      return pathname.startsWith("/mentor");
-    case "STAFF":
-      return pathname.startsWith("/staff");
-    case "ADMIN":
-      return pathname.startsWith("/admin") || pathname.startsWith("/staff");
-    case "CANDIDATE":
-      return pathname.startsWith("/candidate") || pathname.startsWith("/profile");
-    default:
-      return false;
-  }
-};
-
-const getRoleHomePath = (role: string): string => {
-  const normalized = role ? role.replace(/^ROLE_/, "").toUpperCase() : "CANDIDATE";
-  switch (normalized) {
-    case "HR":
-      return "/hr/company";
-    case "MENTOR":
-      return "/mentor/students";
-    case "STAFF":
-      return "/staff/companies";
-    case "ADMIN":
-      return "/admin/dashboard";
-    case "CANDIDATE":
-    default:
-      return "/candidate/jobs";
-  }
-};
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -95,24 +59,14 @@ export function LoginPage() {
   const emailValue = useWatch({ control, name: "email", defaultValue: "" });
 
   const handleRedirectAfterLogin = useCallback((role: string) => {
-    // Đợi microtask để auth store cập nhật xong (token, userId, user role)
+    // Đợi microtask để auth store cập nhật xong; mọi phiên đăng nhập luôn mở đúng trang mặc định của vai trò
     setTimeout(() => {
-      const shouldSkipFrom = useAuthStore.getState().skipNextRedirectFrom;
-      if (shouldSkipFrom) {
+      if (useAuthStore.getState().skipNextRedirectFrom) {
         useAuthStore.setState({ skipNextRedirectFrom: false });
       }
-      const fromPath = shouldSkipFrom
-        ? undefined
-        : (location.state as { from?: { pathname: string } })?.from?.pathname;
-      // Chỉ cho phép chuyển tiếp về fromPath nếu pathname đó thực sự thuộc thẩm quyền của vai trò mới
-      if (fromPath && isPathAllowedForRole(fromPath, role)) {
-        navigate(fromPath, { replace: true });
-      } else {
-        // Tự động chuyển thẳng vào phân hệ chính thức của Role đó
-        navigate(getRoleHomePath(role), { replace: true });
-      }
+      navigate(getRoleDefaultHomePath(role), { replace: true });
     }, 0);
-  }, [location.state, navigate]);
+  }, [navigate]);
 
   // Tự động nhận diện vé SSO và tham số auto=true khi chuyển hướng từ Cổng LMS (:9000)
   useEffect(() => {

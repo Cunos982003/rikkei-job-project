@@ -89,4 +89,42 @@ class InternshipControllerTest {
         assertThat(weekly.get(1).get("count")).isEqualTo(0);
         assertThat(weekly.get(2).get("count")).isEqualTo(1);
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getUserInternshipDetailReturnsCompletedStatusEvenWithoutFinalScore() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        ProfileVisibilityService visibility = mock(ProfileVisibilityService.class);
+
+        UUID userId = UUID.randomUUID();
+        UUID internshipId = UUID.randomUUID();
+
+        when(visibility.canViewProfile(userId, userId)).thenReturn(true);
+        when(jdbc.queryForList(anyString(), eq(internshipId), eq(userId)))
+                .thenReturn(List.of(Map.of(
+                        "id", internshipId,
+                        "user_id", userId,
+                        "batch_id", "1212",
+                        "batch_name", "1212",
+                        "status", "COMPLETED",
+                        "start_date", Date.valueOf(LocalDate.of(2026, 10, 1))
+                )));
+        when(jdbc.queryForList(anyString(), eq(internshipId))).thenReturn(List.of());
+        AssessmentServiceClient assessmentClient = mock(AssessmentServiceClient.class);
+
+        InternshipSyncService syncService = new InternshipSyncService(
+                jdbc,
+                mock(ExternalRecordRepository.class),
+                mock(CandidateProfileRepository.class),
+                mock(ExternalMockClient.class),
+                assessmentClient,
+                new ObjectMapper());
+        InternshipController controller = new InternshipController(syncService, visibility);
+
+        var response = controller.getUserInternshipDetail(userId, internshipId, userId, null, null);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> detail = response.getBody().data();
+        assertThat(detail.get("status")).isEqualTo("Đã hoàn thành");
+        assertThat(detail.get("internshipStatus")).isEqualTo("COMPLETED");
+    }
 }

@@ -465,7 +465,10 @@ export default function HrInternsPage() {
                             const name = intern.internName || intern.candidateName || "Thực tập sinh";
                             const score = intern.finalScore ?? intern.currentScore;
                             const scale = score != null && Number(score) > 10 ? 100 : 10;
-                            const isDone = intern.status === "Đã có điểm" || intern.status === "COMPLETED";
+                            const isDone =
+                              intern.status === "Đã có điểm" ||
+                              intern.status === "COMPLETED" ||
+                              intern.status === "Đã hoàn thành";
 
                             return (
                               <tr

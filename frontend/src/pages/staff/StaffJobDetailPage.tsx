@@ -27,16 +27,18 @@ import {
   type InternalInternshipSetupErrors,
 } from "../../components/ioc/InternalInternshipSetupCard";
 import { useAuthStore, normalizeRole } from "../../store/useAuthStore";
+import { useSmartBack } from "../../hooks/useSmartBack";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/common/Card";
 import { Modal } from "../../components/common/Modal";
 import { Skeleton } from "../../components/feedback/Skeleton";
-import { extractJobErrorMessage, shouldToastInCatch } from "../../utils/jobSafety";
+import { extractJobErrorMessage, getEnrolledInternStatusMeta, shouldToastInCatch } from "../../utils/jobSafety";
 import { cn } from "../../utils/cn";
 
 export function StaffJobDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const handleBack = useSmartBack("/staff/jobs");
   const queryClient = useQueryClient();
   const currentUser = useAuthStore((s) => s.user);
   const chatRole = normalizeRole(currentUser?.role) === "ADMIN" ? "ADMIN" : "STAFF";
@@ -175,7 +177,7 @@ export function StaffJobDetailPage() {
         <h2 className="text-lg font-semibold text-foreground">Không tìm thấy tin tuyển dụng</h2>
         <p className="text-xs text-muted">Tin không tồn tại hoặc bạn không có quyền xem thông tin này.</p>
         <div className="flex justify-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => navigate("/staff/jobs")}>Quay lại</Button>
+          <Button variant="outline" size="sm" onClick={handleBack}>Quay lại</Button>
           <Button variant="primary" size="sm" onClick={() => refetch()}>Thử lại</Button>
         </div>
       </div>
@@ -452,16 +454,10 @@ export function StaffJobDetailPage() {
                       <span
                         className={cn(
                           "shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold border",
-                          intern.status === "ACTIVE"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : "bg-rose-50 text-rose-700 border-rose-200"
+                          getEnrolledInternStatusMeta(intern.status, response.status === "APPROVED").badgeClassName
                         )}
                       >
-                        {intern.status === "ACTIVE"
-                          ? response.status === "APPROVED"
-                            ? "Đang thực tập"
-                            : "Chờ duyệt ghi danh"
-                          : "Đã gỡ"}
+                        {getEnrolledInternStatusMeta(intern.status, response.status === "APPROVED").label}
                       </span>
                     </div>
 
@@ -559,7 +555,7 @@ export function StaffJobDetailPage() {
       <JobDetailView
         job={response}
         viewer="staff"
-        backTo={{ label: "Quay lại danh sách", onClick: () => navigate("/staff/jobs") }}
+        backTo={{ label: "Quay lại danh sách", onClick: handleBack }}
         extraContent={privateExtraContent}
         actions={
           <>

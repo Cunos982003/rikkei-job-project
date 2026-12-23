@@ -686,7 +686,8 @@ public class InternalProposalService {
                     request.jdDraft().skills());
         }
 
-        List<UUID> currentCandidateIds = candidateRepository.findByProposalId(proposal.getId()).stream()
+        List<InternalInternshipProposalCandidate> oldCandidates = candidateRepository.findByProposalId(proposal.getId());
+        List<UUID> currentCandidateIds = oldCandidates.stream()
                 .map(InternalInternshipProposalCandidate::getUserId)
                 .filter(Objects::nonNull)
                 .toList();
@@ -702,6 +703,13 @@ public class InternalProposalService {
         if (!changed && proposal.getRevisionCount() > 0) {
             throw new BadRequestException("Không có thông tin nào thay đổi. Nếu đã thống nhất hoàn toàn, vui lòng bấm Xác nhận & Tạo JD.");
         }
+
+        UUID oldMentorId = proposal.getMentorId();
+        String oldMentorLabel = formatMentorLabel(proposal.getMentorName(), proposal.getMentorEmail());
+        String oldBatchId = proposal.getIocBatchId();
+        String oldBatchName = proposal.getIocBatchName();
+        UUID oldTemplateId = proposal.getEvaluationTemplateId();
+        String oldTemplateName = proposal.getEvaluationTemplateName();
 
         proposal.setMentorId(mentor.id());
         proposal.setMentorEmail(StringUtils.hasText(mentor.email()) ? mentor.email().trim() : mentor.id().toString());
@@ -727,29 +735,52 @@ public class InternalProposalService {
         List<InternalInternshipProposalCandidate> savedCandidates = replaceProposalCandidates(
                 proposal.getId(), request.enrolledCandidateIds(), resolvedBatchId);
 
+        List<String> changeLines = collectStaffReviewChangeLines(
+                oldBatchId,
+                oldBatchName,
+                resolvedBatchId,
+                resolvedBatchName,
+                oldMentorId,
+                oldMentorLabel,
+                mentor.id(),
+                formatMentorLabel(proposal.getMentorName(), proposal.getMentorEmail()),
+                oldTemplateId,
+                oldTemplateName,
+                proposal.getEvaluationTemplateId(),
+                proposal.getEvaluationTemplateName(),
+                oldCandidates,
+                savedCandidates,
+                currentDraft,
+                nextDraft);
+
         String staffName = staff != null && StringUtils.hasText(staff.getFullName())
                 ? staff.getFullName().trim()
                 : (staff != null && StringUtils.hasText(staff.getEmail()) ? staff.getEmail().trim() : "Cán bộ vận hành");
-        String note = StringUtils.hasText(request.comment())
-                ? " — Ghi chú: " + request.comment().trim()
-                : "";
         InternalInternshipProposalMessage msg = new InternalInternshipProposalMessage();
         msg.setProposalId(proposal.getId());
         msg.setSenderId(staff != null && staff.getId() != null ? staff.getId() : company.getId());
         msg.setSenderRole("STAFF");
         msg.setSenderName(staffName);
-        msg.setContent(staffName + " đã cập nhật Đợt IOC " + resolvedBatchId
-                + ", Giảng viên " + proposal.getMentorName()
-                + " và " + savedCandidates.size() + " ứng viên — gửi lại HR kiểm tra và xác nhận" + note + ".");
+        StringBuilder msgContent = new StringBuilder();
+        msgContent.append(staffName).append(" đã cập nhật đề xuất và gửi lại HR kiểm tra, xác nhận:");
+        for (String line : changeLines) {
+            msgContent.append("\n").append(line);
+        }
+        if (StringUtils.hasText(request.comment())) {
+            msgContent.append("\n• Ghi chú: ").append(request.comment().trim());
+        }
+        msg.setContent(msgContent.toString());
         messageRepository.save(msg);
 
+        String compactSummary = String.join("; ", changeLines);
+        if (compactSummary.length() > 260) {
+            compactSummary = compactSummary.substring(0, 257) + "...";
+        }
         notifyTargetOrCompanyHrs(
                 company,
                 proposal,
-                "Staff đã cập nhật thông tin thực tập — Chờ HR xác nhận",
-                staffName + " đã chọn/cập nhật Đợt " + resolvedBatchId + ", Giảng viên " + proposal.getMentorName()
-                        + " (" + savedCandidates.size() + " ứng viên) cho \"" + proposal.getTitle()
-                        + "\". Vui lòng kiểm tra và xác nhận.",
+                "Staff đã cập nhật thông tin đề xuất — Chờ HR xác nhận",
+                staffName + " đã cập nhật đề xuất \"" + proposal.getTitle() + "\": " + compactSummary,
                 "/hr/internal-proposals",
                 "STAFF_REVIEW_AWAITING_HR");
 
@@ -816,27 +847,36 @@ public class InternalProposalService {
         proposal.setRevisionCount(proposal.getRevisionCount() + 1);
         proposalRepository.save(proposal);
 
+        List<String> changeLines = collectJdDraftChangeLines(currentDraft, nextDraft);
         String hrName = StringUtils.hasText(hr.getFullName()) ? hr.getFullName().trim()
                 : (StringUtils.hasText(hr.getEmail()) ? hr.getEmail().trim() : "HR doanh nghiệp");
-        String note = StringUtils.hasText(request.comment())
-                ? " — Ghi chú: " + request.comment().trim()
-                : "";
         InternalInternshipProposalMessage msg = new InternalInternshipProposalMessage();
         msg.setProposalId(proposal.getId());
         msg.setSenderId(hr.getId() != null ? hr.getId() : company.getId());
         msg.setSenderRole("HR");
         msg.setSenderName(hrName);
-        msg.setContent(hrName + " đã cập nhật nội dung JD \"" + nextDraft.title()
-                + "\" và gửi lại Cán bộ vận hành (Staff) kiểm tra, xác nhận" + note + ".");
+        StringBuilder msgContent = new StringBuilder();
+        msgContent.append(hrName).append(" đã cập nhật nội dung JD \"").append(nextDraft.title())
+                .append("\" và gửi lại Cán bộ vận hành (Staff) kiểm tra, xác nhận:");
+        for (String line : changeLines) {
+            msgContent.append("\n").append(line);
+        }
+        if (StringUtils.hasText(request.comment())) {
+            msgContent.append("\n• Ghi chú: ").append(request.comment().trim());
+        }
+        msg.setContent(msgContent.toString());
         messageRepository.save(msg);
 
+        String compactSummary = String.join("; ", changeLines);
+        if (compactSummary.length() > 260) {
+            compactSummary = compactSummary.substring(0, 257) + "...";
+        }
         notifyStaffProposalEvent(
                 company,
                 proposal,
                 "STAFF".equalsIgnoreCase(proposal.getCreatedByRole()) ? proposal.getCreatedByUserId() : null,
                 "HR đã gửi/cập nhật nội dung JD — Chờ Staff xác nhận",
-                hrName + " (" + company.getName() + ") đã gửi nội dung JD \"" + proposal.getTitle()
-                        + "\". Vui lòng kiểm tra và xác nhận.",
+                hrName + " (" + company.getName() + ") đã cập nhật \"" + proposal.getTitle() + "\": " + compactSummary,
                 "HR_REVIEW_AWAITING_STAFF");
 
         return getProposalDetail(proposalId, hr);
@@ -2275,6 +2315,246 @@ public class InternalProposalService {
                 && draft.deadline() != null
                 && draft.skills() != null
                 && draft.skills().stream().anyMatch(ProposalSkillDraftDto::required);
+    }
+
+    private List<String> collectStaffReviewChangeLines(
+            String oldBatchId,
+            String oldBatchName,
+            String newBatchId,
+            String newBatchName,
+            UUID oldMentorId,
+            String oldMentorLabel,
+            UUID newMentorId,
+            String newMentorLabel,
+            UUID oldTemplateId,
+            String oldTemplateName,
+            UUID newTemplateId,
+            String newTemplateName,
+            List<InternalInternshipProposalCandidate> oldCandidates,
+            List<InternalInternshipProposalCandidate> newCandidates,
+            ProposalJdDraftDto currentDraft,
+            ProposalJdDraftDto nextDraft) {
+        List<String> lines = new ArrayList<>();
+        if (!Objects.equals(normalizeStr(oldBatchId), normalizeStr(newBatchId))) {
+            lines.add("• Đợt thực tập IOC: "
+                    + formatBatchLabel(oldBatchId, oldBatchName)
+                    + " → "
+                    + formatBatchLabel(newBatchId, newBatchName));
+        }
+        if (!Objects.equals(oldMentorId, newMentorId)) {
+            lines.add("• Giảng viên / Mentor: "
+                    + (StringUtils.hasText(oldMentorLabel) ? oldMentorLabel : "Chưa chọn")
+                    + " → "
+                    + newMentorLabel);
+        }
+        if (!Objects.equals(oldTemplateId, newTemplateId)) {
+            lines.add("• Mẫu đánh giá: "
+                    + (StringUtils.hasText(oldTemplateName) ? oldTemplateName : "Không chọn")
+                    + " → "
+                    + (StringUtils.hasText(newTemplateName) ? newTemplateName : "Không chọn"));
+        }
+
+        Map<UUID, String> oldById = new LinkedHashMap<>();
+        if (oldCandidates != null) {
+            for (InternalInternshipProposalCandidate c : oldCandidates) {
+                if (c != null && c.getUserId() != null) {
+                    oldById.put(c.getUserId(), formatCandidateLabel(c));
+                }
+            }
+        }
+        Map<UUID, String> newById = new LinkedHashMap<>();
+        if (newCandidates != null) {
+            for (InternalInternshipProposalCandidate c : newCandidates) {
+                if (c != null && c.getUserId() != null) {
+                    newById.put(c.getUserId(), formatCandidateLabel(c));
+                }
+            }
+        }
+        if (!oldById.keySet().equals(newById.keySet())) {
+            List<String> added = newById.entrySet().stream()
+                    .filter(e -> !oldById.containsKey(e.getKey()))
+                    .map(Map.Entry::getValue)
+                    .toList();
+            List<String> removed = oldById.entrySet().stream()
+                    .filter(e -> !newById.containsKey(e.getKey()))
+                    .map(Map.Entry::getValue)
+                    .toList();
+            List<String> candParts = new ArrayList<>();
+            if (!added.isEmpty()) {
+                candParts.add("Thêm " + added.size() + " (" + joinMaxItems(added, 5) + ")");
+            }
+            if (!removed.isEmpty()) {
+                candParts.add("Gỡ " + removed.size() + " (" + joinMaxItems(removed, 5) + ")");
+            }
+            lines.add("• Danh sách ứng viên (" + newById.size() + " người): " + String.join("; ", candParts));
+        }
+
+        if (nextDraft != null && !jdDraftsEqual(currentDraft, nextDraft)) {
+            lines.addAll(collectJdDraftChangeLines(currentDraft, nextDraft));
+        }
+        if (lines.isEmpty()) {
+            lines.add("• Xác nhận thiết lập đợt thực tập ("
+                    + formatBatchLabel(newBatchId, newBatchName)
+                    + ", Mentor " + newMentorLabel
+                    + ", " + newById.size() + " ứng viên)");
+        }
+        return lines;
+    }
+
+    private List<String> collectJdDraftChangeLines(ProposalJdDraftDto prev, ProposalJdDraftDto next) {
+        List<String> lines = new ArrayList<>();
+        if (next == null) {
+            return lines;
+        }
+        if (prev == null) {
+            int skillCount = next.skills() != null ? next.skills().size() : 0;
+            lines.add("• Khởi tạo nội dung JD: \"" + normalizeStr(next.title())
+                    + "\" (" + normalizeStr(next.position())
+                    + ", " + (next.quantity() != null ? next.quantity() : 1) + " vị trí"
+                    + ", lương " + formatSalaryRange(next.salaryMin(), next.salaryMax())
+                    + ", hạn nộp " + (next.deadline() != null ? next.deadline() : "—")
+                    + ", " + skillCount + " kỹ năng)");
+            return lines;
+        }
+        if (!Objects.equals(normalizeStr(prev.title()), normalizeStr(next.title()))) {
+            lines.add("• Tiêu đề JD: \"" + orDash(prev.title()) + "\" → \"" + orDash(next.title()) + "\"");
+        }
+        if (!Objects.equals(normalizeStr(prev.position()), normalizeStr(next.position()))) {
+            lines.add("• Vị trí tuyển dụng: " + orDash(prev.position()) + " → " + orDash(next.position()));
+        }
+        if (prev.level() != next.level()) {
+            lines.add("• Cấp bậc: " + (prev.level() != null ? prev.level() : "—")
+                    + " → " + (next.level() != null ? next.level() : "—"));
+        }
+        if (!Objects.equals(prev.quantity(), next.quantity())) {
+            lines.add("• Số lượng tuyển: " + (prev.quantity() != null ? prev.quantity() : "—")
+                    + " → " + (next.quantity() != null ? next.quantity() : "—"));
+        }
+        if (!Objects.equals(normalizeStr(prev.city()), normalizeStr(next.city()))) {
+            lines.add("• Tỉnh / Thành phố: " + orDash(prev.city()) + " → " + orDash(next.city()));
+        }
+        if (!Objects.equals(normalizeStr(prev.address()), normalizeStr(next.address()))) {
+            lines.add("• Địa chỉ làm việc: " + orDash(prev.address()) + " → " + orDash(next.address()));
+        }
+        if (prev.workMode() != next.workMode()) {
+            lines.add("• Chế độ làm việc: " + (prev.workMode() != null ? prev.workMode() : "—")
+                    + " → " + (next.workMode() != null ? next.workMode() : "—"));
+        }
+        if (!decimalsEqual(prev.salaryMin(), next.salaryMin()) || !decimalsEqual(prev.salaryMax(), next.salaryMax())) {
+            lines.add("• Mức lương / Trợ cấp: "
+                    + formatSalaryRange(prev.salaryMin(), prev.salaryMax())
+                    + " → "
+                    + formatSalaryRange(next.salaryMin(), next.salaryMax()));
+        }
+        if (!Objects.equals(prev.deadline(), next.deadline())) {
+            lines.add("• Hạn nộp hồ sơ: " + (prev.deadline() != null ? prev.deadline() : "—")
+                    + " → " + (next.deadline() != null ? next.deadline() : "—"));
+        }
+        if (!Objects.equals(normalizeStr(prev.description()), normalizeStr(next.description()))) {
+            lines.add("• Mô tả công việc: Đã cập nhật");
+        }
+        if (!Objects.equals(normalizeStr(prev.requirements()), normalizeStr(next.requirements()))) {
+            lines.add("• Yêu cầu ứng viên: Đã cập nhật");
+        }
+        if (!Objects.equals(normalizeStr(prev.benefits()), normalizeStr(next.benefits()))) {
+            lines.add("• Phúc lợi & Quyền lợi: Đã cập nhật");
+        }
+        if (!skillSig(prev.skills()).equals(skillSig(next.skills()))) {
+            lines.add("• Kỹ năng yêu cầu: " + summarizeSkillDiff(prev.skills(), next.skills()));
+        }
+        return lines;
+    }
+
+    private String summarizeSkillDiff(List<ProposalSkillDraftDto> prevSkills, List<ProposalSkillDraftDto> nextSkills) {
+        Map<String, ProposalSkillDraftDto> prevMap = indexSkillsByCode(prevSkills);
+        Map<String, ProposalSkillDraftDto> nextMap = indexSkillsByCode(nextSkills);
+        List<String> added = new ArrayList<>();
+        List<String> removed = new ArrayList<>();
+        List<String> modified = new ArrayList<>();
+        for (Map.Entry<String, ProposalSkillDraftDto> entry : nextMap.entrySet()) {
+            ProposalSkillDraftDto oldSkill = prevMap.get(entry.getKey());
+            ProposalSkillDraftDto newSkill = entry.getValue();
+            if (oldSkill == null) {
+                added.add(formatSkillItem(newSkill));
+            } else if (oldSkill.required() != newSkill.required() || oldSkill.minScore() != newSkill.minScore()) {
+                modified.add(skillDisplayName(newSkill) + " (" + oldSkill.minScore() + "đ → " + newSkill.minScore() + "đ"
+                        + (oldSkill.required() != newSkill.required()
+                                ? (newSkill.required() ? ", chuyển Bắt buộc" : ", chuyển Ưu tiên")
+                                : "")
+                        + ")");
+            }
+        }
+        for (Map.Entry<String, ProposalSkillDraftDto> entry : prevMap.entrySet()) {
+            if (!nextMap.containsKey(entry.getKey())) {
+                removed.add(skillDisplayName(entry.getValue()));
+            }
+        }
+        List<String> parts = new ArrayList<>();
+        if (!added.isEmpty()) parts.add("Thêm " + joinMaxItems(added, 5));
+        if (!removed.isEmpty()) parts.add("Gỡ " + joinMaxItems(removed, 5));
+        if (!modified.isEmpty()) parts.add("Điều chỉnh " + joinMaxItems(modified, 5));
+        return parts.isEmpty() ? "Đã cập nhật" : String.join("; ", parts);
+    }
+
+    private Map<String, ProposalSkillDraftDto> indexSkillsByCode(List<ProposalSkillDraftDto> skills) {
+        Map<String, ProposalSkillDraftDto> map = new LinkedHashMap<>();
+        if (skills == null) return map;
+        for (ProposalSkillDraftDto s : skills) {
+            if (s == null || !StringUtils.hasText(s.skillId())) continue;
+            map.put(s.skillId().trim().toUpperCase(Locale.ROOT), s);
+        }
+        return map;
+    }
+
+    private String skillDisplayName(ProposalSkillDraftDto s) {
+        if (StringUtils.hasText(s.skillName())) return s.skillName().trim();
+        if (StringUtils.hasText(s.skillCode())) return s.skillCode().trim();
+        return s.skillId();
+    }
+
+    private String formatSkillItem(ProposalSkillDraftDto s) {
+        return skillDisplayName(s) + " (" + s.minScore() + "đ, " + (s.required() ? "Bắt buộc" : "Ưu tiên") + ")";
+    }
+
+    private String formatBatchLabel(String batchId, String batchName) {
+        if (!StringUtils.hasText(batchId)) return "Chưa chọn";
+        String id = batchId.trim();
+        if (StringUtils.hasText(batchName) && !batchName.trim().equalsIgnoreCase(id)) {
+            return batchName.trim() + " (" + id + ")";
+        }
+        return id;
+    }
+
+    private String formatMentorLabel(String name, String email) {
+        if (StringUtils.hasText(name)) return name.trim();
+        if (StringUtils.hasText(email)) return email.trim();
+        return "Chưa chọn";
+    }
+
+    private String formatCandidateLabel(InternalInternshipProposalCandidate c) {
+        if (StringUtils.hasText(c.getCandidateName())) return c.getCandidateName().trim();
+        if (StringUtils.hasText(c.getCandidateEmail())) return c.getCandidateEmail().trim();
+        return c.getUserId() != null ? c.getUserId().toString().substring(0, 8) : "Ứng viên";
+    }
+
+    private String formatSalaryRange(BigDecimal min, BigDecimal max) {
+        if (min == null && max == null) return "Thỏa thuận";
+        if (min != null && max != null) return formatVnd(min) + " – " + formatVnd(max);
+        if (min != null) return "Từ " + formatVnd(min);
+        return "Lên đến " + formatVnd(max);
+    }
+
+    private String formatVnd(BigDecimal amount) {
+        return String.format(Locale.US, "%,d đ", amount.longValue()).replace(',', '.');
+    }
+
+    private String joinMaxItems(List<String> items, int max) {
+        if (items.size() <= max) return String.join(", ", items);
+        return String.join(", ", items.subList(0, max)) + " và " + (items.size() - max) + " mục khác";
+    }
+
+    private String orDash(String s) {
+        return StringUtils.hasText(s) ? s.trim() : "—";
     }
 
     private boolean jdDraftsEqual(ProposalJdDraftDto a, ProposalJdDraftDto b) {

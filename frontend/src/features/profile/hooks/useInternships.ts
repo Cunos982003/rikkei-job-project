@@ -32,7 +32,8 @@ export function useInternships(
         },
 
         enabled: enabled && Boolean(targetUserId),
-        staleTime: 60_000,
+        staleTime: 0,
+        refetchOnMount: "always",
         retry: 1,
     });
 }
