@@ -61,38 +61,66 @@ export function recordSessionRoute(
   }
 }
 
+function routeMatchesAnySuffix(route: string, excludeSuffixes?: string[]): boolean {
+  if (!excludeSuffixes || excludeSuffixes.length === 0) return false;
+  const pathOnly = route.split("?")[0] || route;
+  return excludeSuffixes.some((suffix) => pathOnly.endsWith(suffix));
+}
+
+export interface UseSmartBackOptions {
+  excludeSuffixes?: string[];
+}
+
 /**
  * Quay lại đúng trang ngay trước đó trong lịch sử phiên hiện tại;
- * nếu mở trực tiếp URL (chưa có trang trước đó trong phiên), fallback về đường dẫn mặc định.
+ * tránh vòng lặp với route con (/edit, /board...) khi truyền excludeSuffixes và tránh PUSH vòng tròn ở fallback.
  */
-export function useSmartBack(fallbackPath: string) {
+export function useSmartBack(fallbackPath: string, options?: UseSmartBackOptions) {
   const navigate = useNavigate();
   const location = useLocation();
+  const excludeSuffixes = options?.excludeSuffixes;
 
   return useCallback(() => {
     const currentFull = `${location.pathname}${location.search}`;
     const currentIdx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
 
-    let previousTrailRoute: string | null = null;
-    if (sessionRouteTrail.length >= 2 && sessionRouteTrail[sessionRouteTrail.length - 1] === currentFull) {
-      previousTrailRoute = sessionRouteTrail[sessionRouteTrail.length - 2];
-    } else if (
-      sessionRouteTrail.length >= 1 &&
-      sessionRouteTrail[sessionRouteTrail.length - 1] !== currentFull
-    ) {
-      previousTrailRoute = sessionRouteTrail[sessionRouteTrail.length - 1];
+    // Tìm chỉ số đứng ngay trước trang hiện tại (hoặc cuối trail nếu hiện tại chưa nằm cuối trail)
+    let searchStartIdx = sessionRouteTrail.length - 1;
+    if (searchStartIdx >= 0 && sessionRouteTrail[searchStartIdx] === currentFull) {
+      searchStartIdx -= 1;
     }
 
-    if (currentIdx > sessionStartHistoryIdx && (previousTrailRoute || sessionRouteTrail.length === 0)) {
+    const immediatePrevious = searchStartIdx >= 0 ? sessionRouteTrail[searchStartIdx] : null;
+    const immediateIsExcluded =
+      immediatePrevious !== null && routeMatchesAnySuffix(immediatePrevious, excludeSuffixes);
+
+    let targetTrailIndex = -1;
+    for (let i = searchStartIdx; i >= 0; i--) {
+      const candidate = sessionRouteTrail[i];
+      if (candidate !== currentFull && !routeMatchesAnySuffix(candidate, excludeSuffixes)) {
+        targetTrailIndex = i;
+        break;
+      }
+    }
+    const previousTrailRoute = targetTrailIndex >= 0 ? sessionRouteTrail[targetTrailIndex] : null;
+
+    if (
+      currentIdx > sessionStartHistoryIdx &&
+      !immediateIsExcluded &&
+      (previousTrailRoute || sessionRouteTrail.length === 0)
+    ) {
       navigate(-1);
       return;
     }
 
     if (previousTrailRoute) {
-      navigate(previousTrailRoute);
+      // Cắt ngắn trail và dùng replace: true để không PUSH thêm cặp A <-> B gây vòng lặp vô tận
+      sessionRouteTrail = sessionRouteTrail.slice(0, targetTrailIndex + 1);
+      navigate(previousTrailRoute, { replace: true });
       return;
     }
 
-    navigate(fallbackPath);
-  }, [navigate, fallbackPath, location.pathname, location.search]);
+    sessionRouteTrail = [fallbackPath];
+    navigate(fallbackPath, { replace: true });
+  }, [navigate, fallbackPath, location.pathname, location.search, excludeSuffixes]);
 }

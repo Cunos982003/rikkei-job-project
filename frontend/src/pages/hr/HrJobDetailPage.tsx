@@ -53,7 +53,7 @@ const OPEN_COMPLAINT_STATUSES = new Set([
 export function HrJobDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const handleBack = useSmartBack("/hr/jobs");
+  const handleBack = useSmartBack("/hr/jobs", { excludeSuffixes: ["/edit", "/board"] });
   const queryClient = useQueryClient();
   const currentUser = useAuthStore((s) => s.user);
   const [isCloseOpen, setIsCloseOpen] = useState(false);

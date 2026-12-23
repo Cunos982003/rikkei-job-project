@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, type SetStateAction } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -200,6 +200,7 @@ function StaffProposalEditorForm({
 
   const {
     register,
+    control,
     getValues,
     setValue,
     trigger,
@@ -226,6 +227,92 @@ function StaffProposalEditorForm({
       message: "",
     },
   });
+
+  const watchedValues = useWatch({ control });
+
+  const hasProposalChanges = useMemo(() => {
+    if (!isEditing || !initialProposal) return true;
+    const norm = (v?: string | null) => (v ?? "").trim();
+    const normNum = (v?: number | string | null) => {
+      if (v === "" || v == null) return null;
+      const n = Number(v);
+      return Number.isNaN(n) ? null : n;
+    };
+
+    if (norm(selectedBatchId) !== norm(initialProposal.iocBatchId)) return true;
+    if (norm(assignedMentorId) !== norm(initialProposal.mentorId)) return true;
+    if (norm(selectedTemplateId) !== norm(initialProposal.evaluationTemplateId)) return true;
+
+    const initialCandidateIds = (initialProposal.candidates ?? []).map((c) => c.userId).sort();
+    const currentCandidateIds = enrolledCandidates.map((c) => c.userId).sort();
+    if (
+      initialCandidateIds.length !== currentCandidateIds.length ||
+      initialCandidateIds.some((id, idx) => id !== currentCandidateIds[idx])
+    ) {
+      return true;
+    }
+
+    if (includeJdDraft !== Boolean(initialDraft)) return true;
+    if (norm(watchedValues.message).length > 0) return true;
+
+    if (includeJdDraft && initialDraft) {
+      if (norm(watchedValues.title) !== norm(initialDraft.title)) return true;
+      if (norm(watchedValues.position) !== norm(initialDraft.position)) return true;
+      if ((watchedValues.level ?? initialDraft.level ?? "INTERN") !== (initialDraft.level ?? "INTERN")) return true;
+      const initialQty = initialDraft.quantity ?? Math.max(1, initialProposal.candidates?.length || 1);
+      if (Number(watchedValues.quantity ?? initialQty) !== Number(initialQty)) return true;
+      if (norm(watchedValues.city) !== norm(initialDraft.city ?? "Hà Nội")) return true;
+      if (norm(watchedValues.address) !== norm(initialDraft.address ?? "")) return true;
+      if ((watchedValues.workMode ?? initialDraft.workMode ?? "ONSITE") !== (initialDraft.workMode ?? "ONSITE")) return true;
+      if (normNum(watchedValues.salaryMin) !== normNum(initialDraft.salaryMin)) return true;
+      if (normNum(watchedValues.salaryMax) !== normNum(initialDraft.salaryMax)) return true;
+      if (norm(watchedValues.deadline) !== norm(initialDraft.deadline || getDefaultDeadline())) return true;
+      if (norm(watchedValues.description) !== norm(initialDraft.description ?? "")) return true;
+      if (norm(watchedValues.requirements) !== norm(initialDraft.requirements ?? "")) return true;
+      if (norm(watchedValues.benefits) !== norm(initialDraft.benefits ?? "")) return true;
+
+      const normalizeSkill = (codeOrId: string, name: string, req: boolean, minScore: number) =>
+        `${toCanonicalSkillCode(name, codeOrId).toUpperCase()}:${req ? 1 : 0}:${Number(minScore)}`;
+      const initialSkillSet = (initialDraft.skills ?? [])
+        .map((s) => normalizeSkill(s.skillCode ?? s.skillId, s.skillName ?? s.skillCode ?? s.skillId, s.required, s.minScore))
+        .sort();
+      const currentSkillSet = selectedSkills
+        .map((s) => normalizeSkill(s.skillCode || s.skillId, s.skillName, s.required, s.minScore))
+        .sort();
+      if (
+        initialSkillSet.length !== currentSkillSet.length ||
+        initialSkillSet.some((item, idx) => item !== currentSkillSet[idx])
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }, [
+    isEditing,
+    initialProposal,
+    initialDraft,
+    selectedBatchId,
+    assignedMentorId,
+    selectedTemplateId,
+    enrolledCandidates,
+    includeJdDraft,
+    watchedValues,
+    selectedSkills,
+  ]);
+
+  const canConfirmDirectly = Boolean(
+    isEditing &&
+      initialProposal &&
+      isEditableTurn &&
+      !hasProposalChanges &&
+      initialProposal.iocBatchId?.trim() &&
+      initialProposal.mentorId &&
+      (initialProposal.candidates?.length ?? 0) > 0 &&
+      initialDraft?.title?.trim() &&
+      initialDraft?.position?.trim() &&
+      initialDraft?.deadline &&
+      initialDraft?.skills?.some((s) => s.required)
+  );
 
   // 1. Danh sách doanh nghiệp đang hoạt động
   const { data: companies = [], isLoading: loadingCompanies } = useQuery({
@@ -484,6 +571,19 @@ function StaffProposalEditorForm({
 
     try {
       setIsSubmitting(true);
+      if (canConfirmDirectly && initialProposal) {
+        const res = await internalProposalsApi.confirmProposal(initialProposal.id);
+        toast.success("Đã xác nhận giữ nguyên thông tin và tạo JD Nội bộ mới thành công!");
+        if (res.data) {
+          queryClient.setQueryData(["internal-proposal-detail", res.data.id], res.data);
+        }
+        queryClient.invalidateQueries({ queryKey: ["internal-proposal-detail", initialProposal.id] });
+        queryClient.invalidateQueries({ queryKey: ["staff-internal-proposals"] });
+        queryClient.invalidateQueries({ queryKey: ["staff", "jobs"] });
+        navigate("/staff/internal-proposals");
+        return;
+      }
+
       if (isEditing && initialProposal) {
         const res = await internalProposalsApi.reviewProposalByStaff(initialProposal.id, {
           iocBatchId: selectedBatchId.trim(),
@@ -1055,15 +1155,17 @@ function StaffProposalEditorForm({
               </Button>
 
               <Button
-                variant="primary"
+                variant={canConfirmDirectly ? "secondary" : "primary"}
                 disabled={!isEditableTurn}
                 onClick={handleSubmitProposal}
                 isLoading={isSubmitting}
-                leftIcon={<Send className="h-4 w-4" />}
+                leftIcon={canConfirmDirectly ? <ShieldCheck className="h-4 w-4" /> : <Send className="h-4 w-4" />}
               >
-                {isEditing
-                  ? "Lưu thay đổi (JD & Thực tập) • Gửi lại HR"
-                  : "Gửi đề xuất JD Nội bộ tới HR"}
+                {canConfirmDirectly
+                  ? "Không đổi • Xác nhận tạo JD"
+                  : isEditing
+                    ? "Lưu thay đổi (JD & Thực tập) • Gửi lại HR"
+                    : "Gửi đề xuất JD Nội bộ tới HR"}
               </Button>
             </div>
           </div>

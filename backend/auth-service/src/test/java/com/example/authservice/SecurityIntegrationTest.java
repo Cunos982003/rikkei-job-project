@@ -361,6 +361,46 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    @DisplayName("Logout on one device session (sid) revokes only that session without logging out other devices")
+    void logoutRevokesOnlyCurrentSessionWithoutKickingOtherDevices() throws Exception {
+        User saved = userRepository.save(new User(
+            null,
+            "multi_device@rikkei.vn",
+            "Multi Device HR",
+            "ROLE_HR",
+            "$2a$10$hashedPasswordHere1234567890",
+            Instant.now(),
+            Instant.now()
+        ));
+
+        Instant iat = Instant.now().minusSeconds(5);
+        String accessSidA = jwtTokenProvider.generateToken(saved, iat, "sid-A");
+        String refreshSidA = jwtTokenProvider.generateRefreshToken(saved.getId(), iat, "sid-A");
+        String accessSidB = jwtTokenProvider.generateToken(saved, iat, "sid-B");
+        String refreshSidB = jwtTokenProvider.generateRefreshToken(saved.getId(), iat, "sid-B");
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessSidA)
+                .cookie(new Cookie("rikkei_refresh_token", refreshSidA)))
+            .andExpect(status().isOk());
+
+        // Session A bị thu hồi
+        mockMvc.perform(get("/api/v1/auth/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessSidA))
+            .andExpect(status().isUnauthorized());
+
+        // Session B (trình duyệt / thiết bị khác) vẫn hoạt động và refresh bình thường
+        mockMvc.perform(get("/api/v1/auth/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessSidB))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                .cookie(new Cookie("rikkei_refresh_token", refreshSidB)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+    }
+
+    @Test
     @DisplayName("AUTH-12: grafana-sso token is rejected by JwtTokenProvider.validateToken and protected endpoints")
     void grafanaSsoTokenCannotBeUsedAsAccessToken() throws Exception {
         SecretKey key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));

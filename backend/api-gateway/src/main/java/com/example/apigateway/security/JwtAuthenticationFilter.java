@@ -30,6 +30,7 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
     static final String REVOKED_USER_KEY_PREFIX = "auth:revoked-user:";
     static final String REVOKED_BEFORE_KEY_PREFIX = "auth:revoked-before:";
+    static final String REVOKED_SESSION_KEY_PREFIX = "auth:revoked-session:";
     private static final long REDIS_FAILURE_COOLDOWN_MS = 30_000L;
 
     private final SecretKey key;
@@ -90,7 +91,10 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
                     throw new IllegalArgumentException("JWT user ID is missing");
                 }
 
-                String revocationError = checkRedisRevocation(userId, claims.getIssuedAt());
+                String revocationError = checkRedisRevocation(
+                        userId,
+                        claims.getIssuedAt(),
+                        claims.get("sid", String.class));
                 if (revocationError != null) {
                     SecurityContextHolder.clearContext();
                     request.removeAttribute(TraceCorrelationFilter.VERIFIED_USER_ID_ATTR);
@@ -265,7 +269,7 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
         return null;
     }
 
-    private String checkRedisRevocation(String userId, Date issuedAt) {
+    private String checkRedisRevocation(String userId, Date issuedAt, String sessionId) {
         if (redis == null) {
             return null;
         }
@@ -280,15 +284,26 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
             String userKey = REVOKED_USER_KEY_PREFIX + userId;
             String beforeKey = REVOKED_BEFORE_KEY_PREFIX + userId;
-            List<String> values = ops.multiGet(List.of(userKey, beforeKey));
+            String sessionKey = (sessionId != null && !sessionId.isBlank())
+                    ? REVOKED_SESSION_KEY_PREFIX + sessionId.trim()
+                    : null;
+            List<String> keys = sessionKey != null
+                    ? List.of(userKey, beforeKey, sessionKey)
+                    : List.of(userKey, beforeKey);
+            List<String> values = ops.multiGet(keys);
             String locked = (values != null && !values.isEmpty()) ? values.get(0) : null;
             String revokedBeforeRaw = (values != null && values.size() > 1) ? values.get(1) : null;
+            String sessionRevoked = (sessionKey != null && values != null && values.size() > 2) ? values.get(2) : null;
             if (values == null) {
                 locked = ops.get(userKey);
                 revokedBeforeRaw = ops.get(beforeKey);
+                sessionRevoked = sessionKey != null ? ops.get(sessionKey) : null;
             }
             if (locked != null && !locked.isBlank()) {
                 return "Tài khoản đã bị khóa";
+            }
+            if (sessionRevoked != null && !sessionRevoked.isBlank()) {
+                return "Phiên đăng nhập đã hết hiệu lực, vui lòng đăng nhập lại";
             }
             if (revokedBeforeRaw != null && !revokedBeforeRaw.isBlank()) {
                 try {

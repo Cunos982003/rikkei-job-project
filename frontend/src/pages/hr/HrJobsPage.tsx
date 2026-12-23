@@ -246,113 +246,141 @@ export function HrJobsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {jobs.map((job) => (
-                  <tr key={job.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td
-                      className="px-5 py-4 font-semibold text-foreground max-w-xs cursor-pointer hover:text-primary transition-colors"
-                      onClick={() => navigate(`/hr/jobs/${job.id}`)}
-                    >
-                      <span className="block max-w-[240px] truncate" title={job.title}>
-                        {job.title}
-                      </span>
-                      {job.visibility === "PRIVATE" && (
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
-                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                            Nội bộ (Private)
-                          </span>
-                          {job.iocBatchId && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              {job.iocBatchId}
-                            </span>
+                {jobs.map((job) => {
+                  const isPrivate = job.visibility === "PRIVATE";
+                  const showResync = isPrivate && job.iocSyncStatus === "PARTIAL_FAILED";
+                  const showEdit = !(isPrivate && job.status === "APPROVED") && !showResync;
+                  const showClose = job.status !== "CLOSED" && job.status !== "EXPIRED";
+                  const secondarySummary = isPrivate
+                    ? [
+                        job.assignedMentorName ? `Mentor: ${job.assignedMentorName}` : "Chưa gán Mentor",
+                        `${job.enrolledCandidateCount ?? job.quantity ?? 0} UV`,
+                      ].join(" • ")
+                    : [
+                        job.city?.trim() || "Toàn quốc",
+                        `Tuyển ${job.quantity ?? 1} • ${job.requiredSkillCount ?? 0} KN`,
+                      ].join(" • ");
+
+                  return (
+                    <tr key={job.id} className="hover:bg-slate-50/60 transition-colors h-[76px]">
+                      <td
+                        className="px-5 py-3.5 font-semibold text-foreground max-w-[290px] align-middle cursor-pointer hover:text-primary transition-colors"
+                        onClick={() => navigate(`/hr/jobs/${job.id}`)}
+                      >
+                        <span className="block max-w-[260px] truncate leading-5" title={job.title}>
+                          {job.title}
+                        </span>
+                        <div
+                          className="mt-1.5 flex items-center gap-1.5 max-w-[270px] text-[11px] font-medium whitespace-nowrap overflow-hidden"
+                          title={secondarySummary}
+                        >
+                          {isPrivate ? (
+                            <>
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                Nội bộ
+                              </span>
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                {job.iocBatchId || "IOC"}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                                Công khai
+                              </span>
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                                {TYPE_LABELS[job.type] || job.type}
+                              </span>
+                            </>
                           )}
-                          {job.assignedMentorName && (
-                            <span className="text-slate-500">Mentor: {job.assignedMentorName}</span>
-                          )}
-                          {(job.enrolledCandidateCount ?? 0) > 0 && (
-                            <span className="text-slate-500">• {job.enrolledCandidateCount} UV</span>
-                          )}
+                          <span className="truncate text-slate-500">{secondarySummary}</span>
                         </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-3 text-muted">
-                      <span className="block max-w-[150px] truncate" title={job.position}>
-                        {job.position}
-                      </span>
-                    </td>
-                    <td className="px-4 py-4 text-muted">
-                      {LEVEL_LABELS[job.level] || job.level}
-                    </td>
-                    <td className="px-4 py-4 text-muted">
-                      {TYPE_LABELS[job.type] || job.type}
-                    </td>
-                    <td className="px-4 py-4 text-muted font-mono text-xs">
-                      {job.deadline}
-                    </td>
-                    <td className="px-4 py-4">
-                      <JobStatusBadge status={job.status} />
-                    </td>
-                    <td className="px-4 py-4 text-muted text-xs">
-                      {job.updatedAt ? new Date(job.updatedAt).toLocaleDateString("vi-VN") : "—"}
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          leftIcon={<Kanban className="h-3.5 w-3.5" />}
-                          onClick={() => navigate(`/hr/jobs/${job.id}/board`)}
-                        >
-                          Bảng Kanban
-                        </Button>
-
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          leftIcon={<FileText className="h-3.5 w-3.5" />}
-                          onClick={() => navigate(`/hr/jobs/${job.id}`)}
-                        >
-                          Chi tiết
-                        </Button>
-
-                        {!(job.visibility === "PRIVATE" && job.status === "APPROVED") && (
+                      </td>
+                      <td className="px-3 py-3.5 text-muted align-middle whitespace-nowrap">
+                        <span className="block max-w-[150px] truncate" title={job.position}>
+                          {job.position}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-muted align-middle whitespace-nowrap">
+                        {LEVEL_LABELS[job.level] || job.level}
+                      </td>
+                      <td className="px-4 py-3.5 text-muted align-middle whitespace-nowrap">
+                        {TYPE_LABELS[job.type] || job.type}
+                      </td>
+                      <td className="px-4 py-3.5 text-muted font-mono text-xs align-middle whitespace-nowrap">
+                        {job.deadline}
+                      </td>
+                      <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                        <JobStatusBadge status={job.status} />
+                      </td>
+                      <td className="px-4 py-3.5 text-muted text-xs align-middle whitespace-nowrap">
+                        {job.updatedAt ? new Date(job.updatedAt).toLocaleDateString("vi-VN") : "—"}
+                      </td>
+                      <td className="px-5 py-3.5 text-right align-middle">
+                        <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
                           <Button
                             variant="outline"
                             size="sm"
-                            leftIcon={<Eye className="h-3.5 w-3.5" />}
-                            onClick={() => navigate(`/hr/jobs/${job.id}/edit`)}
+                            className="w-[116px] justify-center"
+                            leftIcon={<Kanban className="h-3.5 w-3.5" />}
+                            onClick={() => navigate(`/hr/jobs/${job.id}/board`)}
                           >
-                            {job.status === "PENDING" || job.status === "CLOSED" || job.status === "EXPIRED" ? "Xem" : "Sửa"}
+                            Bảng Kanban
                           </Button>
-                        )}
 
-                        {job.visibility === "PRIVATE" && job.iocSyncStatus === "PARTIAL_FAILED" && (
                           <Button
                             variant="outline"
                             size="sm"
-                            className="text-amber-700 border-amber-300 bg-amber-50 hover:bg-amber-100"
-                            isLoading={resyncMutation.isPending}
-                            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-                            onClick={() => resyncMutation.mutate(job.id)}
+                            className="w-[88px] justify-center"
+                            leftIcon={<FileText className="h-3.5 w-3.5" />}
+                            onClick={() => navigate(`/hr/jobs/${job.id}`)}
                           >
-                            Đồng bộ IOC
+                            Chi tiết
                           </Button>
-                        )}
 
-                        {job.status !== "CLOSED" && job.status !== "EXPIRED" && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-danger hover:bg-rose-50 hover:text-danger"
-                            leftIcon={<Lock className="h-3.5 w-3.5" />}
-                            onClick={() => setClosingJob(job)}
-                          >
-                            Đóng
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          <div className="w-[112px] flex justify-center">
+                            {showResync ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="w-full justify-center text-amber-700 border-amber-300 bg-amber-50 hover:bg-amber-100"
+                                isLoading={resyncMutation.isPending}
+                                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                                onClick={() => resyncMutation.mutate(job.id)}
+                              >
+                                Đồng bộ IOC
+                              </Button>
+                            ) : showEdit ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="w-full justify-center"
+                                leftIcon={<Eye className="h-3.5 w-3.5" />}
+                                onClick={() => navigate(`/hr/jobs/${job.id}/edit`)}
+                              >
+                                {job.status === "PENDING" || job.status === "CLOSED" || job.status === "EXPIRED" ? "Xem" : "Sửa"}
+                              </Button>
+                            ) : null}
+                          </div>
+
+                          <div className="w-[74px] flex justify-end">
+                            {showClose ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="w-full justify-center text-danger hover:bg-rose-50 hover:text-danger"
+                                leftIcon={<Lock className="h-3.5 w-3.5" />}
+                                onClick={() => setClosingJob(job)}
+                              >
+                                Đóng
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

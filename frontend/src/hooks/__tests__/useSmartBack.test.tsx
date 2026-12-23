@@ -25,15 +25,31 @@ function PreviousPage({ target }: { target: string }) {
   );
 }
 
-function DetailWithSmartBack({ fallback }: { fallback: string }) {
-  const handleBack = useSmartBack(fallback);
+function DetailWithSmartBack({
+  fallback,
+  excludeSuffixes,
+  nextTarget,
+  nextLabel,
+}: {
+  fallback: string;
+  excludeSuffixes?: string[];
+  nextTarget?: string;
+  nextLabel?: string;
+}) {
+  const handleBack = useSmartBack(fallback, excludeSuffixes ? { excludeSuffixes } : undefined);
   const location = useLocation();
+  const navigate = useNavigate();
   return (
     <div>
       <span>Đang ở {location.pathname}</span>
       <button type="button" onClick={handleBack}>
         Quay lại
       </button>
+      {nextTarget && (
+        <button type="button" onClick={() => navigate(nextTarget)}>
+          {nextLabel || "Tiếp tục"}
+        </button>
+      )}
     </div>
   );
 }
@@ -111,5 +127,54 @@ describe("useSmartBack", () => {
 
     expect(screen.getByText("Trang trước đó")).toBeInTheDocument();
     expect(screen.queryByText("Danh sách tin tuyển dụng")).not.toBeInTheDocument();
+  });
+
+  it("never loops between detail and /edit when detail excludes /edit and /board", () => {
+    window.history.replaceState({}, "", "/hr/jobs");
+
+    render(
+      <MemoryRouter initialEntries={["/hr/jobs"]}>
+        <Routes>
+          <Route element={<TrailWrapper />}>
+            <Route path="/hr/jobs" element={<PreviousPage target="/hr/jobs/1" />} />
+            <Route
+              path="/hr/jobs/:id"
+              element={
+                <DetailWithSmartBack
+                  fallback="/hr/jobs"
+                  excludeSuffixes={["/edit", "/board"]}
+                  nextTarget="/hr/jobs/1/edit"
+                  nextLabel="Sửa tin"
+                />
+              }
+            />
+            <Route
+              path="/hr/jobs/:id/edit"
+              element={
+                <DetailWithSmartBack
+                  fallback="/hr/jobs"
+                  nextTarget="/hr/jobs/1"
+                  nextLabel="Xem chi tiết"
+                />
+              }
+            />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Đi tới chi tiết" }));
+    expect(screen.getByText("Đang ở /hr/jobs/1")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sửa tin" }));
+    expect(screen.getByText("Đang ở /hr/jobs/1/edit")).toBeInTheDocument();
+
+    // Điều hướng lại sang detail rồi bấm Quay lại trên detail -> phải nhảy về /hr/jobs chứ không quay ngược vào /edit
+    fireEvent.click(screen.getByRole("button", { name: "Xem chi tiết" }));
+    expect(screen.getByText("Đang ở /hr/jobs/1")).toBeInTheDocument();
+
+    window.history.replaceState({ idx: 0 }, "", "/hr/jobs/1");
+    fireEvent.click(screen.getByRole("button", { name: "Quay lại" }));
+    expect(screen.getByText("Trang trước đó")).toBeInTheDocument();
   });
 });
