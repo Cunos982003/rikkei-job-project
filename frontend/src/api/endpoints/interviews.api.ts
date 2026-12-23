@@ -74,6 +74,10 @@ export interface CompanyInterviewItem {
   roundResult?: InterviewRoundResult;
   roundScore?: number | null;
   roundNote?: string | null;
+  roundScoreEditCount?: number;
+  maxRoundScoreEdits?: number;
+  roundScoreLocked?: boolean;
+  recruitmentStatus?: string | null;
   recordingStatus?: InterviewRecordingStatus;
   recordingDurationSeconds?: number | null;
   recordingSizeBytes?: number | null;

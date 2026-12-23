@@ -69,6 +69,9 @@ public class InterviewRound {
     @Column(name = "note")
     private String note;
 
+    @Column(name = "score_edit_count", nullable = false)
+    private Integer scoreEditCount = 0;
+
     @Column(name = "slots_response_deadline")
     private Instant slotsResponseDeadline;
 
@@ -109,6 +112,9 @@ public class InterviewRound {
 
     public String getNote() { return note; }
     public void setNote(String note) { this.note = note; }
+
+    public Integer getScoreEditCount() { return scoreEditCount; }
+    public void setScoreEditCount(Integer scoreEditCount) { this.scoreEditCount = scoreEditCount != null ? scoreEditCount : 0; }
 
     public Instant getSlotsResponseDeadline() { return slotsResponseDeadline; }
     public void setSlotsResponseDeadline(Instant slotsResponseDeadline) { this.slotsResponseDeadline = slotsResponseDeadline; }

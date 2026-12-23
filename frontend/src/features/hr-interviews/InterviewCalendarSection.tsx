@@ -5,7 +5,9 @@ import {
   ChevronRight,
   ClipboardCheck,
   Clock,
+  Edit3,
   Info,
+  Lock,
   Plus,
   RefreshCw,
   Users,
@@ -22,6 +24,7 @@ import { Modal } from "@/components/common/Modal";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { MeetRoomLink } from "@/features/interview-room/MeetRoomLink";
 import { RoundEvaluationModal } from "./RoundEvaluationModal";
+import { getRoundScoreMeta } from "./roundScoreUtils";
 import {
   WEEKDAY_LABELS,
   formatDayShort,
@@ -80,7 +83,14 @@ const SCHEDULE_STATUS_META: Record<
 };
 
 function isItemScored(item: CompanyInterviewItem): boolean {
-  return item.roundResult === "PASS" || item.roundResult === "FAIL";
+  return getRoundScoreMeta({
+    result: item.roundResult,
+    score: item.roundScore,
+    scoreEditCount: item.roundScoreEditCount,
+    maxScoreEdits: item.maxRoundScoreEdits,
+    scoreLocked: item.roundScoreLocked,
+    recruitmentStatus: item.recruitmentStatus,
+  }).isScored;
 }
 
 function getSlotStatusMeta(peers: CompanyInterviewItem[]) {
@@ -508,7 +518,15 @@ export function InterviewCalendarSection({
         >
           <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
             {slotPeersModal.map((peer) => {
-              const scored = isItemScored(peer);
+              const peerScoreMeta = getRoundScoreMeta({
+                result: peer.roundResult,
+                score: peer.roundScore,
+                scoreEditCount: peer.roundScoreEditCount,
+                maxScoreEdits: peer.maxRoundScoreEdits,
+                scoreLocked: peer.roundScoreLocked,
+                recruitmentStatus: peer.recruitmentStatus,
+              });
+              const scored = peerScoreMeta.isScored;
               const peerJobTitle =
                 jobsById.get(peer.jobId)?.title ||
                 `Đơn #${peer.recruitmentId.substring(0, 8)}`;
@@ -559,18 +577,40 @@ export function InterviewCalendarSection({
                       Chi tiết
                     </Button>
                     {peer.status === "DONE" && (
-                      <Button
-                        size="sm"
-                        variant={scored ? "outline" : "primary"}
-                        disabled={scored}
-                        leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          setSlotPeersModal(null);
-                          setEvaluatingItem(peer);
-                        }}
-                      >
-                        {scored ? "Đã chấm điểm" : "Chấm điểm"}
-                      </Button>
+                      !scored ? (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
+                          onClick={() => {
+                            setSlotPeersModal(null);
+                            setEvaluatingItem(peer);
+                          }}
+                        >
+                          Chấm điểm
+                        </Button>
+                      ) : peerScoreMeta.isLocked ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled
+                          leftIcon={<Lock className="h-3.5 w-3.5" />}
+                        >
+                          Đã khóa sửa điểm
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+                          onClick={() => {
+                            setSlotPeersModal(null);
+                            setEvaluatingItem(peer);
+                          }}
+                        >
+                          Sửa điểm ({peerScoreMeta.editCount}/{peerScoreMeta.maxEdits})
+                        </Button>
+                      )
                     )}
                     {peer.status === "SCHEDULED" && peer.meetUrl && (
                       <MeetRoomLink
