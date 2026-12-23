@@ -34,7 +34,8 @@ import { Button } from "@/components/common/Button";
 import { Skeleton } from "@/components/feedback/Skeleton";
 import { InterviewRecordingPlayerModal } from "@/features/hr-interviews/InterviewRecordingPlayerModal";
 import { RoundEvaluationModal } from "@/features/hr-interviews/RoundEvaluationModal";
-import { getRoundScoreMeta } from "@/features/hr-interviews/roundScoreUtils";
+import { getRoundScoreMeta, formatScoreLockLabel } from "@/features/hr-interviews/roundScoreUtils";
+import { retryInterviewRecordingMerge } from "@/features/hr-interviews/recordingRetryUtils";
 import {
   formatRecordingDuration,
   formatRecordingSize,
@@ -98,8 +99,14 @@ export function HrInterviewHistoryPage() {
   const [retryingMergeId, setRetryingMergeId] = useState<string | null>(null);
 
   const retryMergeMutation = useMutation({
-    mutationFn: (scheduleId: string) => interviewsApi.finalizeRecording(scheduleId),
-    onSuccess: () => {
+    mutationFn: (scheduleId: string) => retryInterviewRecordingMerge(scheduleId),
+    onSuccess: (outcome) => {
+      if (outcome.status === "no_segments") {
+        toast.warning(
+          "Không còn đoạn video gốc trên máy chủ hoặc trình duyệt cho buổi phỏng vấn này nên không thể ghép lại."
+        );
+        return;
+      }
       toast.success("Đã gửi yêu cầu ghép lại video phỏng vấn");
       void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
       void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
@@ -488,9 +495,13 @@ export function HrInterviewHistoryPage() {
                         variant="outline"
                         disabled
                         leftIcon={<Lock className="h-3.5 w-3.5" />}
-                        title="Đã hết lượt sửa điểm hoặc đơn đã chuyển bước"
+                        title={
+                          scoreMeta.leftInterviewStage
+                            ? "Đơn ứng tuyển đã chuyển khỏi bước Phỏng vấn nên kết quả được chốt cố định"
+                            : "Đã hết lượt sửa điểm"
+                        }
                       >
-                        Đã khóa sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
+                        {formatScoreLockLabel(scoreMeta)}
                       </Button>
                     ) : (
                       <Button
