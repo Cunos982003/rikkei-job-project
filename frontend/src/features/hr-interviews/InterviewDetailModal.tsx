@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   Bell,
@@ -13,12 +14,13 @@ import {
   Film,
   Lock,
   Mail,
+  RotateCcw,
   UserCheck,
   Users,
   Video,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { CompanyInterviewItem, InterviewScheduleStatus } from "@/api/endpoints/interviews.api";
+import { interviewsApi, type CompanyInterviewItem, type InterviewScheduleStatus } from "@/api/endpoints/interviews.api";
 import type { JobListItem } from "@/api/endpoints/hrJobs.api";
 import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
@@ -58,8 +60,24 @@ export function InterviewDetailModal({
   onClose,
   onOpenApplication,
 }: InterviewDetailModalProps) {
+  const queryClient = useQueryClient();
   const [showEvaluationModal, setShowEvaluationModal] = useState(false);
   const [playingRecording, setPlayingRecording] = useState(false);
+
+  const retryMergeMutation = useMutation({
+    mutationFn: (scheduleId: string) => interviewsApi.finalizeRecording(scheduleId),
+    onSuccess: () => {
+      toast.success("Đã gửi yêu cầu ghép lại video phỏng vấn");
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+      void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
+    },
+    onError: (err: unknown) => {
+      const msg =
+        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        "Không thể ghép lại video phỏng vấn";
+      toast.error(msg);
+    },
+  });
 
   if (!item) return null;
 
@@ -245,6 +263,17 @@ export function InterviewDetailModal({
                     onClick={() => setShowEvaluationModal(true)}
                   >
                     Sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
+                  </Button>
+                )}
+                {item.recordingStatus === "FAILED" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                    isLoading={retryMergeMutation.isPending}
+                    onClick={() => retryMergeMutation.mutate(item.scheduleId)}
+                  >
+                    Thử ghép lại video
                   </Button>
                 )}
                 {item.recordingStatus === "READY" && (

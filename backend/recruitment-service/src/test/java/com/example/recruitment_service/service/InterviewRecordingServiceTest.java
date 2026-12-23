@@ -119,6 +119,52 @@ class InterviewRecordingServiceTest {
                 .isEqualTo(HttpStatus.FORBIDDEN);
     }
 
+    @Test
+    void mergeSegmentsDistinguishesFfmpegFailureFromMissingBinary() {
+        InterviewRecordingService failingService = new InterviewRecordingService(
+                scheduleRepository,
+                tempDir.toString(),
+                "ffmpeg",
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)) {
+            @Override
+            protected void runFfmpegMerge(Path tmpDir, List<Path> segments, Path outputMp4) throws IOException {
+                throw new IOException("FFmpeg failed (exit=1): Invalid data found when processing input");
+            }
+        };
+
+        UUID scheduleId = UUID.randomUUID();
+        Path tmpDir = tempDir.resolve("tmp").resolve(scheduleId.toString());
+        assertThatThrownBy(() -> failingService.mergeSegments(
+                        scheduleId,
+                        1,
+                        tmpDir,
+                        List.of(tmpDir.resolve("s0.webm"), tmpDir.resolve("s1.webm"))))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("VIDEO_MERGE_FAILED");
+    }
+
+    @Test
+    void runFfmpegMergeRejectsEmptyZeroByteSegments() throws Exception {
+        UUID scheduleId = UUID.randomUUID();
+        Path tmpDir = tempDir.resolve("tmp").resolve(scheduleId.toString());
+        Files.createDirectories(tmpDir);
+        Path emptySeg = Files.write(tmpDir.resolve("segment-00000.webm"), new byte[0]);
+
+        InterviewRecordingService realMergeService = new InterviewRecordingService(
+                scheduleRepository,
+                tempDir.toString(),
+                "ffmpeg",
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
+
+        assertThatThrownBy(() -> realMergeService.runFfmpegMerge(
+                        tmpDir,
+                        List.of(emptySeg),
+                        tempDir.resolve(scheduleId + ".mp4")))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("No valid video stream");
+    }
+
     private InterviewSchedule sampleSchedule() {
         Recruitment rec = new Recruitment();
         rec.setId(UUID.randomUUID());
