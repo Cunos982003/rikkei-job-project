@@ -1,5 +1,6 @@
 package com.example.authservice.controller;
 
+import com.example.authservice.client.CompanyStatusClient;
 import com.example.authservice.dto.ApiResponse;
 import com.example.authservice.dto.AuthResponse;
 import com.example.authservice.dto.ChangePasswordRequest;
@@ -11,6 +12,7 @@ import com.example.authservice.dto.ResetPasswordRequest;
 import com.example.authservice.dto.SsoRequest;
 import com.example.authservice.dto.UserDto;
 import com.example.authservice.entity.User;
+import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.exception.ErrorCode;
 import com.example.authservice.exception.SsoException;
@@ -57,6 +59,12 @@ public class AuthController {
     private final LoginHistoryService loginHistoryService;
     private final JwtTokenProvider jwtTokenProvider;
     private TokenRevocationService tokenRevocationService;
+    private CompanyStatusClient companyStatusClient;
+
+    @Autowired(required = false)
+    public void setCompanyStatusClient(CompanyStatusClient companyStatusClient) {
+        this.companyStatusClient = companyStatusClient;
+    }
 
     @Autowired(required = false)
     public void setTokenRevocationService(TokenRevocationService tokenRevocationService) {
@@ -224,6 +232,11 @@ public class AuthController {
                 && (user.getLockedUntil() == null || user.getLockedUntil().isAfter(now)))) {
             return unauthorizedRefresh(servletRequest, servletResponse,
                     "ACCOUNT_UNAVAILABLE", "Tài khoản không khả dụng hoặc đã bị khóa");
+        }
+        if (user.getRole() == UserRole.HR && user.getCompanyId() != null
+                && companyStatusClient != null && companyStatusClient.isCompanyLocked(user.getCompanyId())) {
+            return unauthorizedRefresh(servletRequest, servletResponse,
+                    "ACCOUNT_UNAVAILABLE", "Doanh nghiệp của bạn đang bị khóa, vui lòng liên hệ Cán bộ vận hành");
         }
 
         if (tokenRevocationService != null

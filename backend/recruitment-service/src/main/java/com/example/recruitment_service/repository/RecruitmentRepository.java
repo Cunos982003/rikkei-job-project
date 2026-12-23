@@ -81,13 +81,27 @@ public interface RecruitmentRepository
             UUID jobId,
             RecruitmentStatus status,
             Pageable pageable) {
+        return findForStaffByQuery(
+                companyId != null ? companyId.toString() : null,
+                jobId != null ? jobId.toString() : null,
+                status,
+                pageable);
+    }
+
+    default Page<Recruitment> findForStaffByQuery(
+            String companyQuery,
+            String jobQuery,
+            RecruitmentStatus status,
+            Pageable pageable) {
         Specification<Recruitment> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
-            if (companyId != null) {
-                predicates.add(cb.equal(root.get("company_id"), companyId));
+            Predicate companyPredicate = buildUuidOrPrefixPredicate(cb, root.get("company_id"), companyQuery);
+            if (companyPredicate != null) {
+                predicates.add(companyPredicate);
             }
-            if (jobId != null) {
-                predicates.add(cb.equal(root.get("job_id"), jobId));
+            Predicate jobPredicate = buildUuidOrPrefixPredicate(cb, root.get("job_id"), jobQuery);
+            if (jobPredicate != null) {
+                predicates.add(jobPredicate);
             }
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));
@@ -107,6 +121,71 @@ public interface RecruitmentRepository
                 ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())
                 : Pageable.unpaged();
         return findAll(spec, unsorted);
+    }
+
+    private static Predicate buildUuidOrPrefixPredicate(
+            jakarta.persistence.criteria.CriteriaBuilder cb,
+            jakarta.persistence.criteria.Path<UUID> path,
+            String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return null;
+        }
+        String normalized = rawQuery.trim();
+        if (normalized.startsWith("#")) {
+            normalized = normalized.substring(1).trim();
+        }
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        try {
+            UUID exact = UUID.fromString(normalized);
+            return cb.equal(path, exact);
+        } catch (IllegalArgumentException ignored) {
+            UUID[] bounds = parseUuidPrefixBounds(normalized);
+            if (bounds == null) {
+                return cb.disjunction();
+            }
+            return cb.between(path, bounds[0], bounds[1]);
+        }
+    }
+
+    // Chuyển tiền tố UUID chuẩn 8-4-4-4-12 sang khoảng [minUuid, maxUuid] để tránh cast/lower(uuid) trên PostgreSQL
+    private static UUID[] parseUuidPrefixBounds(String prefix) {
+        if (prefix.length() > 36) {
+            return null;
+        }
+        StringBuilder hex = new StringBuilder(32);
+        for (int i = 0; i < prefix.length(); i++) {
+            char ch = prefix.charAt(i);
+            boolean hyphenIndex = (i == 8 || i == 13 || i == 18 || i == 23);
+            if (hyphenIndex) {
+                if (ch != '-') {
+                    return null;
+                }
+                continue;
+            }
+            if ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
+                hex.append(Character.toLowerCase(ch));
+            } else {
+                return null;
+            }
+        }
+        if (hex.isEmpty()) {
+            return null;
+        }
+        int pad = 32 - hex.length();
+        String minHex = hex + "0".repeat(pad);
+        String maxHex = hex + "f".repeat(pad);
+        return new UUID[] { formatUuidFromHex(minHex), formatUuidFromHex(maxHex) };
+    }
+
+    private static UUID formatUuidFromHex(String hex32) {
+        return UUID.fromString(
+                hex32.substring(0, 8) + "-"
+                        + hex32.substring(8, 12) + "-"
+                        + hex32.substring(12, 16) + "-"
+                        + hex32.substring(16, 20) + "-"
+                        + hex32.substring(20, 32));
     }
 
     @Query(value = """
@@ -133,15 +212,29 @@ public interface RecruitmentRepository
             """, nativeQuery = true)
     List<BoardDto.ApplicationBoardProjection> findBoardDataByJobId(@Param("jobId") UUID jobId);
 
-    @Query("select r from Recruitment r where (:companyId is null or r.company_id = :companyId) "
-            + "and (:jobId is null or r.job_id = :jobId) "
-            + "and r.created_at >= :from and r.created_at <= :to "
-            + "order by r.created_at asc")
-    List<Recruitment> findByFilters(
-            @Param("companyId") UUID companyId,
-            @Param("jobId") UUID jobId,
-            @Param("from") OffsetDateTime from,
-            @Param("to") OffsetDateTime to);
+    default List<Recruitment> findByFilters(
+            UUID companyId,
+            UUID jobId,
+            OffsetDateTime from,
+            OffsetDateTime to) {
+        Specification<Recruitment> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (companyId != null) {
+                predicates.add(cb.equal(root.get("company_id"), companyId));
+            }
+            if (jobId != null) {
+                predicates.add(cb.equal(root.get("job_id"), jobId));
+            }
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("created_at"), from));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("created_at"), to));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+        return findAll(spec, Sort.by(Sort.Direction.ASC, "created_at"));
+    }
 
     @Query("select r from Recruitment r where r.job_id in :jobIds and r.status = :status order by r.updated_at desc")
     List<Recruitment> findByJobIdsAndStatus(

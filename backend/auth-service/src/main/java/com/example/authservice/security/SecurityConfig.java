@@ -175,6 +175,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/change-password", "/auth/change-password", "/api/v1/auth/first-time-password", "/auth/first-time-password").authenticated()
                 .requestMatchers(HttpMethod.GET,
                         "/api/v1/auth/internal/hr-accounts",
+                        "/api/v1/auth/internal/hr-accounts/*",
                         "/api/v1/auth/internal/hr-accounts/count",
                         "/api/v1/auth/internal/user-counts-by-roles",
                         "/api/v1/auth/internal/user-ids-by-roles",

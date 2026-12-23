@@ -17,6 +17,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
@@ -55,6 +56,14 @@ public class ApiExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<Map<String, Object>> handleAccessDenied(AccessDeniedException ex) {
         return response(HttpStatus.FORBIDDEN, "Bạn không có quyền thực hiện thao tác này", "FORBIDDEN");
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<Map<String, Object>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return response(
+                HttpStatus.BAD_REQUEST,
+                "Tham số '" + ex.getName() + "' không đúng định dạng",
+                "INVALID_PARAMETER");
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

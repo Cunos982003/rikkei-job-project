@@ -1,5 +1,6 @@
 package com.example.authservice.service;
 
+import com.example.authservice.client.CompanyStatusClient;
 import com.example.authservice.client.InAppNotificationClient;
 import com.example.authservice.dto.AuthResponse;
 import com.example.authservice.dto.ForgotPasswordRequest;
@@ -9,6 +10,7 @@ import com.example.authservice.dto.ResetPasswordRequest;
 import com.example.authservice.dto.UserDto;
 import com.example.authservice.entity.PasswordResetToken;
 import com.example.authservice.entity.User;
+import com.example.authservice.entity.UserRole;
 import com.example.authservice.entity.UserStatus;
 import com.example.authservice.exception.ErrorCode;
 import com.example.authservice.exception.SsoException;
@@ -50,6 +52,12 @@ public class HrAuthService {
     private TokenRevocationService tokenRevocationService;
     private InAppNotificationClient inAppNotificationClient;
     private TransactionTemplate transactionTemplate;
+    private CompanyStatusClient companyStatusClient;
+
+    @Autowired(required = false)
+    public void setCompanyStatusClient(CompanyStatusClient companyStatusClient) {
+        this.companyStatusClient = companyStatusClient;
+    }
 
     @Autowired(required = false)
     public void setTransactionManager(PlatformTransactionManager transactionManager) {
@@ -195,6 +203,14 @@ public class HrAuthService {
         }
 
         User saved = outcome.user();
+        if (saved.getRole() == UserRole.HR && saved.getCompanyId() != null
+                && companyStatusClient != null && companyStatusClient.isCompanyLocked(saved.getCompanyId())) {
+            log.warn("Blocked login for HR userId={} because company {} is LOCKED", saved.getId(), saved.getCompanyId());
+            throw new SsoException(
+                    ErrorCode.ACCOUNT_LOCKED,
+                    "Doanh nghiệp của bạn đang bị khóa. Vui lòng liên hệ Cán bộ vận hành để được hỗ trợ.");
+        }
+
         Instant issuedAt = tokenRevocationService != null
                 ? tokenRevocationService.nextValidIssuedAt(saved.getId())
                 : Instant.now();

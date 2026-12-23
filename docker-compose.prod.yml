@@ -137,6 +137,7 @@ services:
       AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL:-http://audit-service:8088}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8087}
       PROFILE_SERVICE_URL: ${PROFILE_SERVICE_URL:-http://profile-service:8082}
+      JOB_SERVICE_URL: ${JOB_SERVICE_URL:-http://job-service:8085}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.prod}

@@ -136,7 +136,7 @@
 | `POST` | `/api/v1` | JWT Bearer | JSON body | Tạo mới vòng phỏng vấn |
 | `PUT` | `/api/v1` | JWT Bearer | JSON body | Cập nhật vòng phỏng vấn |
 | `DELETE` | `/api/v1` | JWT Bearer | — | Xóa vòng phỏng vấn |
-| `GET` | `/api/v1/staff/recruitments` / `/api/v1/staff/applications` | JWT: STAFF, ADMIN | query: `companyId`, `jobId`, `status` | Lấy danh sách cho Cán bộ |
+| `GET` | `/api/v1/staff/recruitments` / `/api/v1/staff/applications` | JWT: STAFF, ADMIN | query: `companyId` (UUID hoặc tiền tố mã), `jobId` (UUID hoặc tiền tố mã), `status` | Lấy danh sách cho Cán bộ |
 | `POST` | `/api/v1/me/recruitments/{id}/withdraw` | JWT Bearer | JSON body | Rút đơn ứng tuyển |
 | `GET` | `/api/v1/recruitments/{id}/cv-snapshot` | JWT Bearer | — | Lấy CV bản chụp CV |
 

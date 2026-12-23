@@ -34,6 +34,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             "^/api/v1/auth/internal/users/[0-9a-fA-F-]{36}/lock/?$");
     private static final Pattern INTERNAL_HR_LOCK_UNLOCK_PATTERN = Pattern.compile(
             "^/api/v1/auth/internal/hr-accounts/[0-9a-fA-F-]{36}/(lock|unlock)/?$");
+    private static final Pattern INTERNAL_HR_GET_BY_ID_PATTERN = Pattern.compile(
+            "^/api/v1/auth/internal/hr-accounts/[0-9a-fA-F-]{36}/?$");
     private static final Pattern INTERNAL_USER_ERASURE_PATTERN = Pattern.compile(
             "^/api/v1/auth/internal/[0-9a-fA-F-]{36}/erasure/?$");
 
@@ -157,6 +159,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (HttpMethod.GET.matches(request.getMethod())) {
             pathAllowed = "/api/v1/auth/internal/hr-accounts".equals(uri)
                     || "/api/v1/auth/internal/hr-accounts/count".equals(uri)
+                    || INTERNAL_HR_GET_BY_ID_PATTERN.matcher(uri).matches()
                     || "/api/v1/auth/internal/user-counts-by-roles".equals(uri)
                     || "/api/v1/auth/internal/user-ids-by-roles".equals(uri)
                     || "/api/v1/auth/internal/active-users-by-roles".equals(uri)

@@ -376,6 +376,29 @@ class Dn07StaffJobAndCompanyIntegrationTest {
         mockMvc.perform(post("/staff/companies/" + company.getId() + "/unlock")
                         .header("Authorization", staffToken))
                 .andExpect(status().isConflict());
+
+        // 4b. Cannot add HR or unlock HR while company is LOCKED -> 409 Conflict
+        Company tempLockedCompany = createTestCompany("Locked Guard", CompanyStatus.ACTIVE);
+        UUID guardHrId = UUID.randomUUID();
+        stub.seedAccount(new AuthHrAccount(
+                guardHrId, "hr_guard@test.com", "HR Guard", tempLockedCompany.getId(),
+                "ACTIVE", null, null, false, OffsetDateTime.now(ZoneOffset.UTC), null, true));
+
+        mockMvc.perform(post("/staff/companies/" + tempLockedCompany.getId() + "/lock")
+                        .header("Authorization", staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new LockCompanyRequest("Khóa kiểm tra guard"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/staff/companies/" + tempLockedCompany.getId() + "/hr-accounts")
+                        .header("Authorization", staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"new_in_locked@test.com\",\"fullName\":\"New HR\"}"))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(post("/staff/hr-accounts/" + guardHrId + "/unlock")
+                        .header("Authorization", staffToken))
+                .andExpect(status().isConflict());
     }
 
     @Test

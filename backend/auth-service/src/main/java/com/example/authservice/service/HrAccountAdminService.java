@@ -1,6 +1,7 @@
 package com.example.authservice.service;
 
 import com.example.authservice.client.AuditLogClient;
+import com.example.authservice.client.CompanyStatusClient;
 import com.example.authservice.client.InAppNotificationClient;
 import com.example.authservice.dto.CreateHrAccountAdminRequest;
 import com.example.authservice.dto.HrAccountAdminResponse;
@@ -56,6 +57,12 @@ public class HrAccountAdminService {
     private TokenRevocationService tokenRevocationService;
     private InAppNotificationClient inAppNotificationClient;
     private Executor asyncExecutor;
+    private CompanyStatusClient companyStatusClient;
+
+    @Autowired(required = false)
+    public void setCompanyStatusClient(CompanyStatusClient companyStatusClient) {
+        this.companyStatusClient = companyStatusClient;
+    }
 
     @Autowired(required = false)
     public void setAsyncExecutor(@Qualifier("authAsyncExecutor") Executor asyncExecutor) {
@@ -145,6 +152,12 @@ public class HrAccountAdminService {
 
     @Transactional
     public HrAccountAdminResponse createHrAccount(CreateHrAccountAdminRequest req, UUID actorId) {
+        if (companyStatusClient != null && req.companyId() != null
+                && companyStatusClient.isCompanyLocked(req.companyId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Doanh nghiệp đang bị khóa, không thể thêm tài khoản HR mới");
+        }
         String email = req.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmail(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email đã tồn tại");
@@ -287,6 +300,12 @@ public class HrAccountAdminService {
         User user = userRepository.findById(id)
                 .filter(this::isHrUser)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
+        if (companyStatusClient != null && user.getCompanyId() != null
+                && companyStatusClient.isCompanyLocked(user.getCompanyId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Doanh nghiệp chủ quản đang bị khóa, vui lòng mở khóa doanh nghiệp trước");
+        }
 
         UserStatus prevStatus = user.getStatus();
         user.setStatus(UserStatus.ACTIVE);
@@ -407,6 +426,14 @@ public class HrAccountAdminService {
         } catch (Exception ex) {
             log.warn("Could not delete revoked HR user key from Redis for userId={}: {}", userId, ex.getMessage());
         }
+    }
+
+    @Transactional(readOnly = true)
+    public HrAccountAdminResponse getHrAccount(UUID id) {
+        User user = userRepository.findById(id)
+                .filter(this::isHrUser)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản HR"));
+        return toResponse(user, null, false);
     }
 
     @Transactional(readOnly = true)

@@ -425,4 +425,80 @@ class CompanyServiceTest {
                                 .isInstanceOf(BadRequestException.class)
                                 .hasMessageContaining("Chỉ chấp nhận ảnh định dạng JPG hoặc PNG");
         }
+
+        @Test
+        @DisplayName("Không thể thêm tài khoản HR mới khi doanh nghiệp đang LOCKED → 409 Conflict")
+        void createHrAccount_lockedCompany_shouldThrowConflict() {
+                Company company = new Company();
+                company.setId(COMPANY_ID);
+                company.setName("Công ty Đã Khóa");
+                company.setStatus(CompanyStatus.LOCKED);
+
+                when(companyRepository.findById(COMPANY_ID))
+                                .thenReturn(Optional.of(company));
+
+                CreateHrAccountRequest request = new CreateHrAccountRequest(
+                                "hr.locked.co@rikkei.vn",
+                                "Nguyễn Văn Khóa");
+
+                assertThatThrownBy(() -> companyService.createHrAccount(COMPANY_ID, request))
+                                .isInstanceOf(ConflictException.class)
+                                .hasMessageContaining("Doanh nghiệp đang bị khóa");
+
+                verifyNoInteractions(authClient);
+        }
+
+        @Test
+        @DisplayName("Không thể mở khóa riêng HR nếu doanh nghiệp chủ quản đang LOCKED → 409 Conflict")
+        void unlockHrAccount_lockedCompany_shouldThrowConflict() {
+                Company company = new Company();
+                company.setId(COMPANY_ID);
+                company.setName("Công ty Đã Khóa");
+                company.setStatus(CompanyStatus.LOCKED);
+
+                AuthHrAccount hrAccount = new AuthHrAccount(
+                                HR_USER_ID, "hr@rikkei.vn", "HR One", COMPANY_ID,
+                                "LOCKED", "[COMPANY_LOCK] Vi phạm", OffsetDateTime.now(ZoneOffset.UTC),
+                                false, OffsetDateTime.now(ZoneOffset.UTC), null, true);
+
+                when(authClient.getHrAccount(HR_USER_ID)).thenReturn(hrAccount);
+                when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.of(company));
+
+                assertThatThrownBy(() -> companyService.unlockHrAccount(HR_USER_ID))
+                                .isInstanceOf(ConflictException.class)
+                                .hasMessageContaining("Doanh nghiệp chủ quản đang bị khóa");
+
+                verify(authClient, never()).unlockHrAccount(HR_USER_ID);
+        }
+
+        @Test
+        @DisplayName("Xem chi tiết công ty LOCKED tự động đồng bộ khóa các HR còn trạng thái ACTIVE")
+        void getStaffCompanyDetail_lockedCompanyWithActiveHr_reconcilesLock() {
+                Company company = new Company();
+                company.setId(COMPANY_ID);
+                company.setName("Base.vn SaaS Enterprise");
+                company.setTaxCode("0107519468");
+                company.setStatus(CompanyStatus.LOCKED);
+
+                AuthHrAccount staleActiveHr = new AuthHrAccount(
+                                HR_USER_ID, "vothuong@gmail.com", "Lê Tuyển Dụng", COMPANY_ID,
+                                "ACTIVE", null, null, false, OffsetDateTime.now(ZoneOffset.UTC), null, true);
+                AuthHrAccount reconciledLockedHr = new AuthHrAccount(
+                                HR_USER_ID, "vothuong@gmail.com", "Lê Tuyển Dụng", COMPANY_ID,
+                                "LOCKED", "[COMPANY_LOCK] Doanh nghiệp đang bị khóa", OffsetDateTime.now(ZoneOffset.UTC),
+                                false, OffsetDateTime.now(ZoneOffset.UTC), null, true);
+
+                when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.of(company));
+                when(authClient.listHrAccounts(COMPANY_ID)).thenReturn(List.of(staleActiveHr));
+                when(authClient.lockHrAccount(HR_USER_ID, "[COMPANY_LOCK] Doanh nghiệp đang bị khóa"))
+                                .thenReturn(reconciledLockedHr);
+
+                StaffCompanyDetailResponse detail = companyService.getStaffCompanyDetail(COMPANY_ID);
+
+                assertThat(detail.status()).isEqualTo(CompanyStatus.LOCKED);
+                assertThat(detail.hrAccounts()).hasSize(1);
+                assertThat(detail.hrAccounts().get(0).status()).isEqualTo("LOCKED");
+                assertThat(detail.hrAccounts().get(0).lockedReason()).isEqualTo("[COMPANY_LOCK] Doanh nghiệp đang bị khóa");
+                verify(authClient).lockHrAccount(HR_USER_ID, "[COMPANY_LOCK] Doanh nghiệp đang bị khóa");
+        }
 }

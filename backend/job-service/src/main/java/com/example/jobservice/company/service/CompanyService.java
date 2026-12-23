@@ -147,6 +147,9 @@ public class CompanyService {
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Không tìm thấy doanh nghiệp có id: " + companyId));
+        if (company.getStatus() == CompanyStatus.LOCKED) {
+            throw new ConflictException("Doanh nghiệp đang bị khóa, không thể thêm tài khoản HR mới");
+        }
 
         String email = request.email() != null
                 ? request.email().trim().toLowerCase(Locale.ROOT)
@@ -279,9 +282,30 @@ public class CompanyService {
                         "Không tìm thấy doanh nghiệp có id: " + companyId));
 
         List<AuthHrAccount> hrUsers = authClient.listHrAccounts(companyId);
-        List<StaffHrAccountResponse> hrAccounts = hrUsers.stream()
-                .map(StaffHrAccountResponse::fromAuthHrAccount)
-                .toList();
+        List<StaffHrAccountResponse> hrAccounts = new ArrayList<>();
+        if (hrUsers != null) {
+            for (AuthHrAccount hr : hrUsers) {
+                AuthHrAccount effective = hr;
+                if (company.getStatus() == CompanyStatus.LOCKED
+                        && effective != null
+                        && "ACTIVE".equalsIgnoreCase(effective.status())) {
+                    try {
+                        AuthHrAccount synced = authClient.lockHrAccount(
+                                effective.id(),
+                                "[COMPANY_LOCK] Doanh nghiệp đang bị khóa");
+                        if (synced != null) {
+                            effective = synced;
+                        }
+                    } catch (Exception ex) {
+                        log.warn("Không đồng bộ khóa HR {} thuộc doanh nghiệp đã khóa {}: {}",
+                                effective.id(), companyId, ex.getMessage());
+                    }
+                }
+                if (effective != null) {
+                    hrAccounts.add(StaffHrAccountResponse.fromAuthHrAccount(effective));
+                }
+            }
+        }
 
         return StaffCompanyDetailResponse.fromEntity(company, hrAccounts);
     }
@@ -298,6 +322,13 @@ public class CompanyService {
     }
 
     public StaffHrAccountResponse unlockHrAccount(UUID hrId) {
+        AuthHrAccount existing = authClient.getHrAccount(hrId);
+        if (existing != null && existing.companyId() != null) {
+            Company company = companyRepository.findById(existing.companyId()).orElse(null);
+            if (company != null && company.getStatus() == CompanyStatus.LOCKED) {
+                throw new ConflictException("Doanh nghiệp chủ quản đang bị khóa, vui lòng mở khóa doanh nghiệp trước");
+            }
+        }
         AuthHrAccount account = authClient.unlockHrAccount(hrId);
         emitAudit("STAFF", null, "STAFF_UNLOCK_HR_ACCOUNT", "HR_ACCOUNT", hrId,
                 Map.of("summary", "Mở khóa tài khoản HR"));

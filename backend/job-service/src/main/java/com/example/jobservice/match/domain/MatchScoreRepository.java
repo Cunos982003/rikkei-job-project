@@ -34,13 +34,34 @@ public interface MatchScoreRepository extends JpaRepository<MatchScore, MatchSco
     Page<MatchScore> findFreshByJobId(@Param("jobId") UUID jobId, Pageable pageable);
 
     @Query("SELECT m FROM MatchScore m WHERE m.jobId = :jobId AND m.stale = false " +
-           "AND m.userId IN :userIds AND (:minScore IS NULL OR m.score >= :minScore) " +
+           "AND m.userId IN :userIds " +
            "ORDER BY m.score DESC")
-    Page<MatchScore> findFreshByJobIdForUsers(
+    Page<MatchScore> findFreshByJobIdForUsersWithoutMin(
+            @Param("jobId") UUID jobId,
+            @Param("userIds") Collection<UUID> userIds,
+            Pageable pageable);
+
+    @Query("SELECT m FROM MatchScore m WHERE m.jobId = :jobId AND m.stale = false " +
+           "AND m.userId IN :userIds AND m.score >= :minScore " +
+           "ORDER BY m.score DESC")
+    Page<MatchScore> findFreshByJobIdForUsersWithMin(
             @Param("jobId") UUID jobId,
             @Param("userIds") Collection<UUID> userIds,
             @Param("minScore") BigDecimal minScore,
             Pageable pageable);
+
+    default Page<MatchScore> findFreshByJobIdForUsers(
+            UUID jobId,
+            Collection<UUID> userIds,
+            BigDecimal minScore,
+            Pageable pageable) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        return minScore == null
+                ? findFreshByJobIdForUsersWithoutMin(jobId, userIds, pageable)
+                : findFreshByJobIdForUsersWithMin(jobId, userIds, minScore, pageable);
+    }
 
     @Query("SELECT m.userId FROM MatchScore m WHERE m.jobId = :jobId AND m.stale = false")
     List<UUID> findFreshUserIdsByJobId(@Param("jobId") UUID jobId);

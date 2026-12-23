@@ -399,6 +399,40 @@ public class RecruitmentService {
                 .map(RecruitmentStaffSummary::from);
     }
 
+    @Transactional(readOnly = true)
+    public Page<RecruitmentStaffSummary> listForStaff(
+            String companyQuery,
+            String jobQuery,
+            RecruitmentStatus status,
+            int page) {
+        if (page < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Page must be zero or greater", "INVALID_PAGE");
+        }
+        PageRequest pageable = PageRequest.of(page, 20, Sort.by(Sort.Direction.DESC, "created_at"));
+        // Giữ đường gọi overload UUID gốc nếu cả hai tham số là UUID hợp lệ (hoặc null) để không phá test hiện có
+        UUID parsedCompanyId = tryParseUuid(companyQuery);
+        UUID parsedJobId = tryParseUuid(jobQuery);
+        boolean companyIsUuidOrBlank = companyQuery == null || companyQuery.isBlank() || parsedCompanyId != null;
+        boolean jobIsUuidOrBlank = jobQuery == null || jobQuery.isBlank() || parsedJobId != null;
+        if (companyIsUuidOrBlank && jobIsUuidOrBlank) {
+            return recruitmentRepository.findForStaff(parsedCompanyId, parsedJobId, status, pageable)
+                    .map(RecruitmentStaffSummary::from);
+        }
+        return recruitmentRepository.findForStaffByQuery(companyQuery, jobQuery, status, pageable)
+                .map(RecruitmentStaffSummary::from);
+    }
+
+    private static UUID tryParseUuid(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     @Transactional
     public RecruitmentSummary withdraw(
             UUID recruitmentId,

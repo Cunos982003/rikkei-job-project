@@ -122,4 +122,30 @@ class InternalServicePostAuthTest {
                         .header("X-Internal-Service-Token", "wrong-secret"))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    @DisplayName("AUTH-06: GET /internal/hr-accounts/{id} accepts valid X-Internal-Service-Token")
+    void getHrAccountInternal_acceptsValidInternalServiceToken() throws Exception {
+        UUID companyId = UUID.randomUUID();
+        User hr = new User();
+        hr.setEmail("hr-lookup@rikkei.vn");
+        hr.setFullName("HR Lookup");
+        hr.setRole(UserRole.HR);
+        hr.setCompanyId(companyId);
+        hr.setStatus(UserStatus.ACTIVE);
+        hr.setCreatedAt(Instant.now());
+        hr.setUpdatedAt(Instant.now());
+        User savedHr = userRepository.save(hr);
+
+        mockMvc.perform(get("/api/v1/auth/internal/hr-accounts/{id}", savedHr.getId())
+                        .header("X-Internal-Service-Token", "test-internal-post-secret"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id", is(savedHr.getId().toString())))
+                .andExpect(jsonPath("$.data.companyId", is(companyId.toString())))
+                .andExpect(jsonPath("$.data.status", is("ACTIVE")));
+
+        mockMvc.perform(get("/api/v1/auth/internal/hr-accounts/{id}", savedHr.getId())
+                        .header("X-Internal-Service-Token", "wrong-secret"))
+                .andExpect(status().isUnauthorized());
+    }
 }
