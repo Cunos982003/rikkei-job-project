@@ -25,6 +25,7 @@ import {
   CheckCircle2,
   MapPin,
   DollarSign,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/common/Card";
@@ -223,6 +224,45 @@ export function RecruitmentDetailPage() {
   });
 
   const detail = response?.data;
+  const recruitmentId = detail?.recruitment.id;
+  const hasCvSnapshot = Boolean(detail?.cvSnapshotUrl && recruitmentId);
+
+  const {
+    data: cvPdfBlob,
+    isLoading: cvPdfLoading,
+    isError: cvPdfError,
+    refetch: refetchCvPdf,
+  } = useQuery({
+    queryKey: ["recruitment", recruitmentId, "cv-snapshot"],
+    queryFn: () => recruitmentApi.getCvSnapshotBlob(recruitmentId!),
+    enabled: hasCvSnapshot,
+    retry: 1,
+    staleTime: 60_000,
+  });
+
+  const cvPdfBlobUrl = useMemo(() => {
+    if (!cvPdfBlob) return null;
+    return URL.createObjectURL(cvPdfBlob);
+  }, [cvPdfBlob]);
+
+  useEffect(() => {
+    return () => {
+      if (cvPdfBlobUrl) {
+        URL.revokeObjectURL(cvPdfBlobUrl);
+      }
+    };
+  }, [cvPdfBlobUrl]);
+
+  const handleOpenCvNewTab = () => {
+    if (!recruitmentId) return;
+    if (cvPdfBlobUrl) {
+      const popup = window.open(cvPdfBlobUrl, "_blank", "noopener,noreferrer");
+      if (popup) return;
+    }
+    void recruitmentApi
+      .openCvSnapshot(recruitmentId)
+      .catch(() => toast.error("Không thể mở CV trong tab mới"));
+  };
 
   // Mutation: Transition status
   const transitionMutation = useMutation({
@@ -533,14 +573,14 @@ export function RecruitmentDetailPage() {
       {/* Main Grid: Candidate Info & AI Score */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {/* Candidate & CV Info */}
-        <Card className="md:col-span-2">
+        <Card className="md:col-span-2 flex flex-col">
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
               <User className="h-4 w-4 text-primary" />
               Thông tin ứng viên & Hồ sơ
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-4 flex-1 flex flex-col">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <span className="text-xs text-muted block">Email ứng viên:</span>
@@ -566,25 +606,71 @@ export function RecruitmentDetailPage() {
               </div>
             </div>
 
-            {/* CV Snapshot link */}
-            <div className="pt-2 flex items-center justify-between border-t border-border-subtle">
-              <span className="text-xs text-muted">CV đính kèm lúc nộp:</span>
-              {detail.cvSnapshotUrl ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void recruitmentApi
-                      .openCvSnapshot(detail.recruitment.id)
-                      .catch(() => toast.error("Không thể mở snapshot CV"))
-                  }
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
-                >
-                  <FileText className="h-3.5 w-3.5" />
-                  Xem snapshot CV (PDF)
-                  <ExternalLink className="h-3 w-3" />
-                </button>
-              ) : (
-                <span className="text-xs text-muted italic">Không có CV đính kèm</span>
+            {/* CV Snapshot link & inline preview */}
+            <div className="pt-2 border-t border-border-subtle flex-1 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-muted">CV đính kèm lúc nộp:</span>
+                {detail.cvSnapshotUrl ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenCvNewTab}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    Mở CV trong tab mới
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                ) : (
+                  <span className="text-xs text-muted italic">Không có CV đính kèm</span>
+                )}
+              </div>
+
+              {detail.cvSnapshotUrl && (
+                <div className="flex-1 flex flex-col min-h-[420px] rounded-lg border border-border-subtle bg-slate-50 overflow-hidden">
+                  {cvPdfLoading ? (
+                    <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2">
+                      <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                      <span className="text-xs text-muted">Đang tải hiển thị trực tiếp CV...</span>
+                    </div>
+                  ) : cvPdfError || !cvPdfBlobUrl ? (
+                    <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
+                      <AlertCircle className="h-6 w-6 text-amber-500" />
+                      <div className="space-y-1">
+                        <p className="text-xs font-medium text-foreground">
+                          Không thể hiển thị trực tiếp CV trên trang
+                        </p>
+                        <p className="text-[11px] text-muted">
+                          Vui lòng thử lại hoặc mở CV trong tab mới để xem đầy đủ.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void refetchCvPdf()}
+                        >
+                          Thử lại
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
+                          onClick={handleOpenCvNewTab}
+                        >
+                          Mở CV trong tab mới
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <iframe
+                      src={`${cvPdfBlobUrl}#view=FitH`}
+                      title="Hiển thị trực tiếp CV ứng viên"
+                      className="w-full flex-1 min-h-[420px] bg-white border-0"
+                    />
+                  )}
+                </div>
               )}
             </div>
           </CardContent>

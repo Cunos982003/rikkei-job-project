@@ -1,4 +1,4 @@
-import { api, getAccessToken } from "../client";
+import { api } from "../client";
 import type { ApiResponse } from "../types/api";
 import type { InterviewScheduleItem, InterviewSlotItem } from "./interviews.api";
 import type { EmploymentRecordItem, OfferItem } from "./offers.api";
@@ -237,7 +237,22 @@ export const recruitmentApi = {
   },
 
   /**
-   * Mở CV snapshot kèm Bearer JWT qua Blob URL (tránh lỗi 401 khi mở trực tiếp bằng thẻ <a>)
+   * Tải dữ liệu PDF CV snapshot kèm xác thực
+   */
+  getCvSnapshotBlob: async (id: string): Promise<Blob> => {
+    const res = await api.get<Blob>(`/recruitments/${id}/cv-snapshot`, {
+      responseType: "blob",
+      silentError: true,
+    });
+    const blob = res.data;
+    if (!(blob instanceof Blob) || blob.size === 0) {
+      throw new Error("Empty CV snapshot");
+    }
+    return blob.type ? blob : new Blob([blob], { type: "application/pdf" });
+  },
+
+  /**
+   * Mở CV snapshot kèm Bearer JWT qua Blob URL trong tab mới
    */
   openCvSnapshot: async (id: string): Promise<void> => {
     const popup = window.open("", "_blank");
@@ -245,16 +260,7 @@ export const recruitmentApi = {
       popup.opener = null;
     }
     try {
-      const token = getAccessToken();
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-      const res = await fetch(`/api/v1/recruitments/${id}/cv-snapshot`, { headers });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const blob = await res.blob();
+      const blob = await recruitmentApi.getCvSnapshotBlob(id);
       const url = URL.createObjectURL(blob);
       if (popup) {
         popup.location.href = url;
