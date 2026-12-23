@@ -8,7 +8,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children }: ProtectedRouteProps) {
-  const { isAuthenticated, isLoading, user, accessToken, fetchMe, logout } = useAuthStore();
+  const { isAuthenticated, isLoading, user, accessToken, skipNextRedirectFrom, fetchMe, logout } = useAuthStore();
   const location = useLocation();
   const attemptedTokenRef = useRef<string | null>(null);
 
@@ -57,6 +57,9 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   }
 
   if (!isAuthenticated) {
+    if (skipNextRedirectFrom) {
+      return <Navigate to="/login" replace />;
+    }
     // Lưu lại vị trí định truy cập để sau khi đăng nhập xong redirect trở lại
     return <Navigate to="/login" state={{ from: location }} replace />;
   }

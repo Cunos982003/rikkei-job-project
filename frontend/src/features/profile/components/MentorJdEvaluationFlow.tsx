@@ -146,10 +146,16 @@ export function MentorJdEvaluationFlow({
   }, [jdCandidates, candidateSearch]);
 
   // STEP 3: JD Skills & IOC context (unlocked ONLY when selectedJobId AND selectedUserId are set)
-  const { data: evalContext, isLoading: contextLoading } = useQuery({
+  const {
+    data: evalContext,
+    isLoading: contextLoading,
+    isError: contextError,
+    refetch: refetchContext,
+  } = useQuery({
     queryKey: ["mentor-jd-eval-context", selectedJobId, selectedUserId, selectedBatchId],
     queryFn: () => evaluationApi.getJdEvaluationContext(selectedJobId, selectedUserId, selectedBatchId || undefined),
     enabled: Boolean(selectedUserId && selectedJobId),
+    retry: false,
   });
 
   // Hydrate draft / existing evaluation once per target pair during render
@@ -793,11 +799,24 @@ export function MentorJdEvaluationFlow({
         <CardContent className="space-y-6">
           {!step2Done ? (
             <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
-              Vui lòng chọn <strong>Ứng viên (Bước 1)</strong> và <strong>JD tham gia (Bước 2)</strong> để hiển thị danh sách kỹ năng của JD.
+              Vui lòng chọn <strong>Đợt &amp; JD (Bước 1)</strong> và <strong>Ứng viên (Bước 2)</strong> để hiển thị danh sách kỹ năng của JD.
             </div>
           ) : contextLoading ? (
             <div className="py-10 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin" /> Đang tải kỹ năng yêu cầu của JD và dữ liệu đợt thực tập IOC...
+            </div>
+          ) : contextError ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-6 text-center space-y-2.5">
+              <AlertTriangle className="w-6 h-6 text-rose-600 mx-auto" />
+              <p className="text-sm font-semibold text-rose-900">
+                Không thể tải thông tin đánh giá kỹ năng của JD này
+              </p>
+              <p className="text-xs text-rose-700">
+                Ứng viên có thể chưa được ghi danh vào đúng JD nội bộ này hoặc bạn không thuộc danh sách Mentor phụ trách.
+              </p>
+              <Button size="sm" variant="outline" onClick={() => void refetchContext()}>
+                Thử tải lại
+              </Button>
             </div>
           ) : (
             <>

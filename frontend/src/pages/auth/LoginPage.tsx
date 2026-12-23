@@ -97,7 +97,13 @@ export function LoginPage() {
   const handleRedirectAfterLogin = useCallback((role: string) => {
     // Đợi microtask để auth store cập nhật xong (token, userId, user role)
     setTimeout(() => {
-      const fromPath = (location.state as { from?: { pathname: string } })?.from?.pathname;
+      const shouldSkipFrom = useAuthStore.getState().skipNextRedirectFrom;
+      if (shouldSkipFrom) {
+        useAuthStore.setState({ skipNextRedirectFrom: false });
+      }
+      const fromPath = shouldSkipFrom
+        ? undefined
+        : (location.state as { from?: { pathname: string } })?.from?.pathname;
       // Chỉ cho phép chuyển tiếp về fromPath nếu pathname đó thực sự thuộc thẩm quyền của vai trò mới
       if (fromPath && isPathAllowedForRole(fromPath, role)) {
         navigate(fromPath, { replace: true });

@@ -204,9 +204,6 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private static boolean isPublicRefreshOrLogout(HttpServletRequest request) {
-        if (!"POST".equalsIgnoreCase(request.getMethod())) {
-            return false;
-        }
         String uri = request.getRequestURI();
         if (uri == null || uri.isBlank()) {
             return false;
@@ -214,6 +211,13 @@ final class JwtAuthenticationFilter extends OncePerRequestFilter {
         String normalized = uri.replaceAll("/+", "/");
         if (normalized.endsWith("/") && normalized.length() > 1) {
             normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        if ("DELETE".equalsIgnoreCase(request.getMethod())) {
+            return "/api/v1/monitoring/session".equals(normalized)
+                    || "/api/services/monitoring/api/v1/monitoring/session".equals(normalized);
+        }
+        if (!"POST".equalsIgnoreCase(request.getMethod())) {
+            return false;
         }
         return "/api/v1/auth/refresh".equals(normalized)
                 || "/auth/refresh".equals(normalized)

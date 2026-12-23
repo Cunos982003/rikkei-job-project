@@ -101,4 +101,18 @@ class MonitoringAuthTest {
                 .contains("Max-Age=0")
                 .contains("Path=/grafana");
     }
+
+    @Test
+    void clearSessionWithExpiredOrMalformedBearerDoesNotFailWith401() throws Exception {
+        MvcResult result = mockMvc.perform(delete("/api/v1/monitoring/session")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.expired.jwt"))
+                .andExpect(status().isNoContent())
+                .andReturn();
+
+        String setCookie = result.getResponse().getHeader(HttpHeaders.SET_COOKIE);
+        assertThat(setCookie)
+                .contains(MonitoringAuthController.GRAFANA_COOKIE_NAME + "=")
+                .contains("Max-Age=0")
+                .contains("Path=/grafana");
+    }
 }

@@ -64,5 +64,9 @@ export interface CustomRequestConfig {
    * Bật silentError = true nếu không muốn tự động hiện Toast thông báo lỗi toàn cục.
    */
   silentError?: boolean;
+  /**
+   * Bỏ qua auto-refresh token khi nhận 401 (ví dụ các request dọn dẹp khi đang đăng xuất).
+   */
+  skipAuthRefresh?: boolean;
 }
 

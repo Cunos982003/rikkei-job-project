@@ -111,8 +111,12 @@ public class MentorJdEvaluationService {
             }
         }
 
+        String normRole = requesterRole != null ? requesterRole.trim().toUpperCase(Locale.ROOT).replace("ROLE_", "") : "";
+        boolean isPrivileged = "STAFF".equals(normRole) || "ADMIN".equals(normRole);
+
         Map<UUID, AssignedJdAccumulator> jdMap = new LinkedHashMap<>();
         Map<String, AssignedBatchAccumulator> batchMap = new LinkedHashMap<>();
+        Map<UUID, Optional<JobSkillsDetailRow>> privateJobDetailCache = new HashMap<>();
 
         for (AssignedCandidateAccumulator acc : accMap.values()) {
             List<CandidateInternshipDetailRow> internships = profileServiceClient.getCandidateInternships(acc.userId);
@@ -141,6 +145,19 @@ public class MentorJdEvaluationService {
             List<CandidateJobSummaryRow> candidateJds = jobInternalClient.getCandidateJds(acc.userId, extraJobIds);
             for (CandidateJobSummaryRow jd : candidateJds) {
                 if (jd == null || jd.jobId() == null) continue;
+                boolean assignedToMe = isAssignedMentorForJob(
+                        mentorId, mentorEmail, jd.assignedMentorId(), jd.assignedMentorEmail());
+                if (!isPrivileged && "PRIVATE".equalsIgnoreCase(jd.visibility()) && !assignedToMe) {
+                    JobSkillsDetailRow jdDetail = privateJobDetailCache
+                            .computeIfAbsent(jd.jobId(), jid -> jobInternalClient.getJobSkillsDetail(jid))
+                            .orElse(null);
+                    boolean enrolledInPrivateJd = jdDetail != null
+                            && jdDetail.enrolledCandidateIds() != null
+                            && jdDetail.enrolledCandidateIds().contains(acc.userId);
+                    if (!enrolledInPrivateJd) {
+                        continue;
+                    }
+                }
                 CandidatePlacementSummary placement = placementByJobId.get(jd.jobId());
                 String resolvedBatchId = firstNonBlank(
                         jd.iocBatchId(),
@@ -161,9 +178,6 @@ public class MentorJdEvaluationService {
                         intern != null ? intern.batchName() : null,
                         finalBatchId
                 );
-                boolean assignedToMe = mentorId.equals(jd.assignedMentorId())
-                        || (StringUtils.hasText(mentorEmail) && StringUtils.hasText(jd.assignedMentorEmail())
-                                && mentorEmail.equalsIgnoreCase(jd.assignedMentorEmail().trim()));
 
                 AssignedJdAccumulator jdAcc = jdMap.computeIfAbsent(jd.jobId(), k -> new AssignedJdAccumulator(
                         jd.jobId(),
@@ -343,6 +357,17 @@ public class MentorJdEvaluationService {
                 belongsToJob = candidateJds.stream().anyMatch(j -> jobId.equals(j.jobId()));
             }
             if (!belongsToJob) {
+                continue;
+            }
+            if (!canAccessCandidateOnJob(
+                    mentorId,
+                    mentorEmail,
+                    isPrivileged,
+                    jobDetail.visibility(),
+                    jobDetail.assignedMentorId(),
+                    jobDetail.assignedMentorEmail(),
+                    jobDetail.enrolledCandidateIds(),
+                    acc.userId)) {
                 continue;
             }
             foundAnyAuthorizedCandidate = true;
@@ -887,17 +912,48 @@ public class MentorJdEvaluationService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Ứng viên không thuộc tin tuyển dụng này hoặc bạn không có quyền đánh giá JD này");
         }
 
-        if ("PRIVATE".equalsIgnoreCase(jobDetail.visibility())) {
-            boolean isAssignedMentorForJd = mentorId.equals(jobDetail.assignedMentorId())
-                    || (StringUtils.hasText(mentorEmail)
-                    && StringUtils.hasText(jobDetail.assignedMentorEmail())
-                    && mentorEmail.equalsIgnoreCase(jobDetail.assignedMentorEmail().trim()));
-            boolean enrolledInPrivateJd = jobDetail.enrolledCandidateIds() != null
-                    && jobDetail.enrolledCandidateIds().contains(candidateUserId);
-            if (!isAssignedMentorForJd && !enrolledInPrivateJd) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập Private JD này");
-            }
+        if (!canAccessCandidateOnJob(
+                mentorId,
+                mentorEmail,
+                "STAFF".equals(normRole) || "ADMIN".equals(normRole),
+                jobDetail.visibility(),
+                jobDetail.assignedMentorId(),
+                jobDetail.assignedMentorEmail(),
+                jobDetail.enrolledCandidateIds(),
+                candidateUserId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập Private JD này");
         }
+    }
+
+    private static boolean isAssignedMentorForJob(
+            UUID mentorId,
+            String mentorEmail,
+            UUID assignedMentorId,
+            String assignedMentorEmail) {
+        if (mentorId != null && mentorId.equals(assignedMentorId)) {
+            return true;
+        }
+        return StringUtils.hasText(mentorEmail)
+                && StringUtils.hasText(assignedMentorEmail)
+                && mentorEmail.trim().equalsIgnoreCase(assignedMentorEmail.trim());
+    }
+
+    private static boolean canAccessCandidateOnJob(
+            UUID mentorId,
+            String mentorEmail,
+            boolean isPrivileged,
+            String visibility,
+            UUID assignedMentorId,
+            String assignedMentorEmail,
+            Collection<UUID> enrolledCandidateIds,
+            UUID candidateUserId) {
+        if (isPrivileged || !"PRIVATE".equalsIgnoreCase(visibility)) {
+            return true;
+        }
+        if (isAssignedMentorForJob(mentorId, mentorEmail, assignedMentorId, assignedMentorEmail)) {
+            return true;
+        }
+        return enrolledCandidateIds != null && enrolledCandidateIds.contains(candidateUserId);
     }
 
     private Map<UUID, AssignedCandidateAccumulator> collectAssignedCandidates(UUID mentorId, String mentorEmail) {

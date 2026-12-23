@@ -8,10 +8,13 @@ interface RoleGuardProps {
 }
 
 export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
-  const { user, isAuthenticated } = useAuthStore();
+  const { user, isAuthenticated, skipNextRedirectFrom } = useAuthStore();
   const location = useLocation();
 
   if (!isAuthenticated) {
+    if (skipNextRedirectFrom) {
+      return <Navigate to="/login" replace />;
+    }
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
