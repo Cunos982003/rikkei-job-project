@@ -177,6 +177,22 @@ public class JobController {
         return ResponseEntity.ok(ApiResponse.success("OK", jobService.getCompanyNamesBatch(companyIds)));
     }
 
+    @GetMapping({ "/api/v1/jobs/internal/companies/{id}/status", "/jobs/internal/companies/{id}/status" })
+    @Operation(summary = "Kiểm tra trạng thái doanh nghiệp (nội bộ)", description = "Dùng cho auth-service kiểm tra doanh nghiệp có đang bị khóa trước khi đăng nhập hoặc mở khóa HR.")
+    public ResponseEntity<ApiResponse<CompanyResponse>> getCompanyStatusInternal(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isValidInternalToken(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Token dịch vụ nội bộ không hợp lệ", (CompanyResponse) null));
+        }
+        if (companyService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ApiResponse.error(HttpStatus.SERVICE_UNAVAILABLE, "CompanyService chưa sẵn sàng", (CompanyResponse) null));
+        }
+        return ResponseEntity.ok(ApiResponse.success("OK", companyService.getCompanyById(id)));
+    }
+
     private boolean isValidInternalToken(String requestToken) {
         return !internalServiceToken.isBlank()
                 && requestToken != null

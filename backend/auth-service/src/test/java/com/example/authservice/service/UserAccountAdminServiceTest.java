@@ -21,6 +21,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.authservice.client.AuditLogClient;
+import com.example.authservice.client.CompanyStatusClient;
 import com.example.authservice.dto.AdminUserResponse;
 import com.example.authservice.dto.AdminUserSummaryResponse;
 import com.example.authservice.dto.CreateInternalUserRequest;
@@ -274,6 +275,32 @@ class UserAccountAdminServiceTest {
 
         verify(userRepository, times(2)).findActiveUsersByRoleForUpdate(UserRole.ADMIN, UserStatus.ACTIVE);
         verify(userRepository, never()).countByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE);
+    }
+
+    @Test
+    void unlockUser_blocksHrBelongingToLockedCompany() {
+        UUID actorId = UUID.randomUUID();
+        UUID hrId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+
+        User hrUser = new User();
+        hrUser.setId(hrId);
+        hrUser.setEmail("hr-locked-co@rikkei.vn");
+        hrUser.setFullName("HR Locked Co");
+        hrUser.setRole(UserRole.HR);
+        hrUser.setCompanyId(companyId);
+        hrUser.setStatus(UserStatus.LOCKED);
+
+        CompanyStatusClient companyStatusClient = mock(CompanyStatusClient.class);
+        when(companyStatusClient.isCompanyLocked(companyId)).thenReturn(true);
+        service.setCompanyStatusClient(companyStatusClient);
+        when(userRepository.findById(hrId)).thenReturn(Optional.of(hrUser));
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> service.unlockUser(hrId, actorId));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        verify(userRepository, never()).save(any());
     }
 
     private UUID actorIdOrNull(UUID id) {

@@ -194,6 +194,7 @@ public class RestAuthClient implements AuthClient {
                         .contentType(MediaType.APPLICATION_JSON)
                         .body(requestBody),
                 typeRef,
+                false,
                 true);
     }
 
@@ -205,6 +206,22 @@ public class RestAuthClient implements AuthClient {
                 restClient.post()
                         .uri("/api/v1/auth/internal/hr-accounts/{id}/unlock", userId),
                 typeRef,
+                false,
+                true);
+    }
+
+    @Override
+    public AuthHrAccount getHrAccount(UUID userId) {
+        if (userId == null) {
+            return null;
+        }
+        ParameterizedTypeReference<AuthEnvelope<AuthHrAccount>> typeRef = new ParameterizedTypeReference<>() {
+        };
+        return execute(
+                restClient.get()
+                        .uri("/api/v1/auth/internal/hr-accounts/{id}", userId),
+                typeRef,
+                false,
                 true);
     }
 

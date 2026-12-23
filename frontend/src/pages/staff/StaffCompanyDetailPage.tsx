@@ -377,6 +377,8 @@ export function StaffCompanyDetailPage() {
     );
   }
 
+  const isCompanyLocked = company.status === "LOCKED";
+
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Nút quay lại & Tiêu đề */}
@@ -627,11 +629,21 @@ export function StaffCompanyDetailPage() {
                 <Button
                   size="sm"
                   leftIcon={<UserPlus className="h-4 w-4" />}
+                  disabled={isCompanyLocked}
+                  title={isCompanyLocked ? "Doanh nghiệp đang bị khóa, không thể thêm tài khoản HR mới" : undefined}
                   onClick={() => setIsAddHrModalOpen(true)}
                 >
                   Thêm tài khoản HR
                 </Button>
               </div>
+              {isCompanyLocked && (
+                <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                  <span>
+                    Doanh nghiệp đang bị khóa. Không thể thêm tài khoản HR mới hoặc mở khóa riêng tài khoản HR cho đến khi mở khóa doanh nghiệp.
+                  </span>
+                </div>
+              )}
             </CardHeader>
 
             <CardContent className="p-0">
@@ -712,6 +724,12 @@ export function StaffCompanyDetailPage() {
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  disabled={isCompanyLocked}
+                                  title={
+                                    isCompanyLocked
+                                      ? "Doanh nghiệp chủ quản đang bị khóa, vui lòng mở khóa doanh nghiệp trước"
+                                      : undefined
+                                  }
                                   leftIcon={<Unlock className="h-3.5 w-3.5" />}
                                   onClick={() => handleOpenUnlock(hr)}
                                 >
