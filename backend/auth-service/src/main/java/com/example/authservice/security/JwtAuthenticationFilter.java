@@ -114,7 +114,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 UUID effectiveUid = parsedUid != null ? parsedUid : userOpt.map(User::getId).orElse(null);
                 if (parsedClaims != null && tokenRevocationService != null && effectiveUid != null
                         && !isPublicAuthPath(request.getRequestURI())) {
-                    String revocationReason = tokenRevocationService.checkTokenRevocation(effectiveUid, parsedClaims.getIssuedAt());
+                    String revocationReason = tokenRevocationService.checkTokenRevocation(
+                            effectiveUid,
+                            parsedClaims.getIssuedAt(),
+                            parsedClaims.get("sid", String.class));
                     if (revocationReason != null) {
                         SecurityContextHolder.clearContext();
                         writeErrorJson(response, HttpServletResponse.SC_UNAUTHORIZED, "TOKEN_REVOKED", revocationReason);

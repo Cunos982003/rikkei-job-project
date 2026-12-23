@@ -27,6 +27,7 @@ public class JwtTokenProvider {
     private static final Logger log = LoggerFactory.getLogger(JwtTokenProvider.class);
     static final String DEFAULT_DEV_SECRET = "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
     static final String CLAIM_TOKEN_USE = "tokenUse";
+    static final String CLAIM_SESSION_ID = "sid";
     static final String TOKEN_USE_REFRESH = "refresh";
     static final long DEFAULT_REFRESH_EXPIRATION_SECONDS = 604_800L;
 
@@ -92,13 +93,21 @@ public class JwtTokenProvider {
     }
 
     public String generateToken(User user, Instant issuedAtOverride) {
+        return generateToken(user, issuedAtOverride, UUID.randomUUID().toString());
+    }
+
+    public String generateToken(User user, Instant issuedAtOverride, String sessionId) {
         Instant iat = issuedAtOverride != null ? issuedAtOverride : Instant.now();
         Instant expiry = iat.plusSeconds(expirationSeconds);
+        String resolvedSid = (sessionId != null && !sessionId.isBlank())
+                ? sessionId.trim()
+                : UUID.randomUUID().toString();
 
         String role = user.getRole() == null ? "ROLE_CANDIDATE" : user.getRole().withPrefix();
         return Jwts.builder()
             .subject(user.getId().toString())
             .claim("userId", user.getId().toString())
+            .claim(CLAIM_SESSION_ID, resolvedSid)
             .claim("companyId", user.getCompanyId() != null ? user.getCompanyId().toString() : null)
             .claim("lmsUserId", user.getLmsUserId())
             .claim("email", user.getEmail())
@@ -113,13 +122,21 @@ public class JwtTokenProvider {
     }
 
     public String generateRefreshToken(UUID userId, Instant issuedAtOverride) {
+        return generateRefreshToken(userId, issuedAtOverride, UUID.randomUUID().toString());
+    }
+
+    public String generateRefreshToken(UUID userId, Instant issuedAtOverride, String sessionId) {
         Instant iat = issuedAtOverride != null ? issuedAtOverride : Instant.now();
         Instant expiry = iat.plusSeconds(refreshExpirationSeconds);
+        String resolvedSid = (sessionId != null && !sessionId.isBlank())
+                ? sessionId.trim()
+                : UUID.randomUUID().toString();
 
         return Jwts.builder()
             .id(UUID.randomUUID().toString())
             .subject(userId.toString())
             .claim("userId", userId.toString())
+            .claim(CLAIM_SESSION_ID, resolvedSid)
             .claim(CLAIM_TOKEN_USE, TOKEN_USE_REFRESH)
             .issuedAt(Date.from(iat))
             .expiration(Date.from(expiry))

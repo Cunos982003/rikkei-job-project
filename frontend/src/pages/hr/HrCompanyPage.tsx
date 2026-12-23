@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Building2, Camera, CheckCircle2, Eye, FileText, Globe, ImagePlus, MapPin, RefreshCw, Save, Users } from "lucide-react";
+import { Building2, CheckCircle2, Eye, FileText, Globe, ImagePlus, MapPin, RefreshCw, Save, Users, X } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -10,7 +10,7 @@ import { Button } from "../../components/common/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/common/Card";
 import { Input } from "../../components/common/Input";
 import { Skeleton } from "../../components/feedback/Skeleton";
-import { companiesApi, type CompanyProfile, type UpdateCompanyProfileRequest } from "../../api/endpoints/companies.api";
+import { companiesApi, type CompanyProfile } from "../../api/endpoints/companies.api";
 import { resolveAssetUrl } from "../../api/client";
 import { toSafeExternalUrl } from "../../utils/jobSafety";
 
@@ -121,27 +121,35 @@ export function HrCompanyPage() {
     if (companyQuery.data && !isDirty) reset(toFormValues(companyQuery.data));
   }, [companyQuery.data, isDirty, reset]);
 
-  const updateMutation = useMutation({
-    mutationFn: (values: UpdateCompanyProfileRequest) => companiesApi.updateMyCompany(values),
-    onSuccess: async (response) => {
-      queryClient.setQueryData(companyQueryKey, response.data);
-      reset(toFormValues(response.data));
-      toast.success("Cập nhật hồ sơ công ty thành công");
-    },
-  });
+  const [isSavingAll, setIsSavingAll] = useState(false);
 
-  const logoMutation = useMutation({
-    mutationFn: (file: File) => companiesApi.uploadMyCompanyLogo(file),
-    onSuccess: async () => {
-      setSelectedLogo(null);
-      setLogoError(null);
-      await queryClient.invalidateQueries({ queryKey: companyQueryKey });
-      toast.success("Cập nhật logo công ty thành công");
-    },
-  });
-
-  const onSubmit = (values: CompanyProfileFormValues) => {
-    updateMutation.mutate({ ...values, size: values.size || null });
+  const onSubmit = async (values: CompanyProfileFormValues) => {
+    if (!isDirty && !selectedLogo) return;
+    setIsSavingAll(true);
+    try {
+      let updatedCompany: CompanyProfile | null = null;
+      if (isDirty) {
+        const res = await companiesApi.updateMyCompany({ ...values, size: values.size || null });
+        updatedCompany = res.data;
+        queryClient.setQueryData(companyQueryKey, updatedCompany);
+        reset(toFormValues(updatedCompany));
+      }
+      if (selectedLogo) {
+        await companiesApi.uploadMyCompanyLogo(selectedLogo);
+        setSelectedLogo(null);
+        setLogoError(null);
+        await queryClient.invalidateQueries({ queryKey: companyQueryKey });
+      }
+      if (selectedLogo && isDirty) {
+        toast.success("Đã lưu hồ sơ và logo công ty thành công");
+      } else if (selectedLogo) {
+        toast.success("Cập nhật logo công ty thành công");
+      } else {
+        toast.success("Cập nhật hồ sơ công ty thành công");
+      }
+    } finally {
+      setIsSavingAll(false);
+    }
   };
 
   const onLogoSelected = (file: File | undefined) => {
@@ -249,14 +257,20 @@ export function HrCompanyPage() {
                   {selectedLogo && (
                     <>
                       <span className="max-w-48 truncate text-xs text-muted">{selectedLogo.name}</span>
+                      <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                        Chờ lưu
+                      </span>
                       <Button
                         type="button"
+                        variant="ghost"
                         size="sm"
-                        isLoading={logoMutation.isPending}
-                        leftIcon={<Camera className="h-4 w-4" />}
-                        onClick={() => logoMutation.mutate(selectedLogo)}
+                        leftIcon={<X className="h-3.5 w-3.5" />}
+                        onClick={() => {
+                          setSelectedLogo(null);
+                          setLogoError(null);
+                        }}
                       >
-                        Tải logo lên
+                        Bỏ ảnh
                       </Button>
                     </>
                   )}
@@ -349,15 +363,19 @@ export function HrCompanyPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={!isDirty || updateMutation.isPending}
-                  onClick={() => reset(toFormValues(company))}
+                  disabled={(!isDirty && !selectedLogo) || isSavingAll}
+                  onClick={() => {
+                    reset(toFormValues(company));
+                    setSelectedLogo(null);
+                    setLogoError(null);
+                  }}
                 >
                   Hủy thay đổi
                 </Button>
                 <Button
                   type="submit"
-                  isLoading={updateMutation.isPending}
-                  disabled={!isDirty}
+                  isLoading={isSavingAll}
+                  disabled={!isDirty && !selectedLogo}
                   leftIcon={<Save className="h-4 w-4" />}
                 >
                   Lưu hồ sơ
