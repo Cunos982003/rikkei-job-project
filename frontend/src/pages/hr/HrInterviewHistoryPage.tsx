@@ -129,6 +129,10 @@ export function HrInterviewHistoryPage() {
   } = useQuery({
     queryKey: ["companyInterviewHistory"],
     queryFn: () => interviewsApi.listCompanyInterviewHistory(),
+    refetchInterval: (query) =>
+      (query.state.data?.data ?? []).some((item) => item.recordingStatus === "PROCESSING")
+        ? 3000
+        : false,
   });
 
   const { data: myJobsRes } = useQuery({
