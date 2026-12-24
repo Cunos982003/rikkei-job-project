@@ -200,6 +200,45 @@ class InterviewRoomSignalingHandlerTest {
         verify(firstHost, never()).close(any());
     }
 
+    @Test
+    void startingScreenShare_preemptsPreviousPresenterGoogleMeetStyle() throws Exception {
+        UUID scheduleId = UUID.randomUUID();
+        WebSocketSession hostSession = mockSession("host-peer", scheduleId, UUID.randomUUID(), "HOST", "hr1@rikkeijobs.test");
+        WebSocketSession candSession = mockSession("cand-peer", scheduleId, UUID.randomUUID(), "PARTICIPANT", "candidate2@rikkeijobs.test");
+
+        handler.afterConnectionEstablished(hostSession);
+        handler.afterConnectionEstablished(candSession);
+
+        handler.handleTextMessage(hostSession, textMsg(Map.of(
+                "type", "ADMIT_PARTICIPANT",
+                "targetPeerId", "cand-peer")));
+
+        handler.handleTextMessage(hostSession, textMsg(Map.of(
+                "type", "MEDIA_STATE",
+                "micOn", true,
+                "camOn", true,
+                "screenSharing", true,
+                "screenStreamId", "host-screen-1")));
+
+        handler.handleTextMessage(candSession, textMsg(Map.of(
+                "type", "MEDIA_STATE",
+                "micOn", true,
+                "camOn", true,
+                "screenSharing", true,
+                "screenStreamId", "cand-screen-2")));
+
+        List<Map<String, Object>> hostEvents = sentMessages(hostSession);
+        assertThat(hostEvents).anyMatch(m ->
+                "SCREEN_SHARE_PREEMPTED".equals(m.get("type"))
+                        && "cand-peer".equals(m.get("byPeerId"))
+                        && "candidate2@rikkeijobs.test".equals(m.get("byDisplayName")));
+        assertThat(hostEvents).anyMatch(m ->
+                "MEDIA_STATE".equals(m.get("type"))
+                        && "cand-peer".equals(m.get("peerId"))
+                        && Boolean.TRUE.equals(m.get("screenSharing"))
+                        && "cand-screen-2".equals(m.get("screenStreamId")));
+    }
+
     private WebSocketSession mockSession(
             String id,
             UUID scheduleId,
