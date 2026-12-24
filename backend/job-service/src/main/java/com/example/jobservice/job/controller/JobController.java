@@ -193,6 +193,18 @@ public class JobController {
         return ResponseEntity.ok(ApiResponse.success("OK", companyService.getCompanyById(id)));
     }
 
+    @GetMapping({ "/api/v1/jobs/internal/companies/{id}/private-owners", "/jobs/internal/companies/{id}/private-owners" })
+    @Operation(summary = "Danh sách chủ sở hữu HR của các JD nội bộ trong doanh nghiệp (nội bộ)")
+    public ResponseEntity<ApiResponse<List<JobService.PrivateJobOwnerItem>>> getPrivateJobOwnersInternal(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String requestToken) {
+        if (!isValidInternalToken(requestToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Token dịch vụ nội bộ không hợp lệ", null));
+        }
+        return ResponseEntity.ok(ApiResponse.success("OK", jobService.getPrivateJobOwnersByCompany(id)));
+    }
+
     private boolean isValidInternalToken(String requestToken) {
         return !internalServiceToken.isBlank()
                 && requestToken != null

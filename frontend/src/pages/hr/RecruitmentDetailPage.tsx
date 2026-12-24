@@ -648,7 +648,7 @@ export function RecruitmentDetailPage() {
               </div>
 
               {detail.cvSnapshotUrl && (
-                <div className="flex-1 flex flex-col min-h-[420px] rounded-lg border border-border-subtle bg-slate-50 overflow-hidden">
+                <div className="flex-1 flex flex-col min-h-[780px] md:min-h-[960px] lg:min-h-[1060px] rounded-lg border border-border-subtle bg-slate-50 overflow-hidden">
                   {cvPdfLoading ? (
                     <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2">
                       <Loader2 className="h-6 w-6 animate-spin text-primary" />
@@ -687,9 +687,9 @@ export function RecruitmentDetailPage() {
                     </div>
                   ) : (
                     <iframe
-                      src={`${cvPdfBlobUrl}#view=FitH`}
+                      src={`${cvPdfBlobUrl}#view=Fit`}
                       title="Hiển thị trực tiếp CV ứng viên"
-                      className="w-full flex-1 min-h-[420px] bg-white border-0"
+                      className="w-full flex-1 min-h-[780px] md:min-h-[960px] lg:min-h-[1060px] bg-white border-0"
                     />
                   )}
                 </div>
@@ -699,7 +699,7 @@ export function RecruitmentDetailPage() {
         </Card>
 
         {/* AI Career Match Score */}
-        <Card>
+        <Card className="md:self-start">
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-amber-500" />

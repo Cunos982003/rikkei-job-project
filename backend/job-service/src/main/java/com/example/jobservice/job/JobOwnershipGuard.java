@@ -8,6 +8,7 @@ import com.example.jobservice.company.domain.CompanyStatus;
 import com.example.jobservice.job.domain.Job;
 import com.example.jobservice.job.domain.JobRepository;
 import com.example.jobservice.job.domain.JobStatus;
+import com.example.jobservice.job.domain.JobVisibility;
 import com.example.jobservice.security.UserPrincipal;
 import org.springframework.stereotype.Component;
 
@@ -15,12 +16,52 @@ import java.util.UUID;
 
 @Component
 public class JobOwnershipGuard {
+    public static final String PRIVATE_JD_OTHER_HR_MESSAGE =
+            "JD nội bộ này thuộc quyền quản lý của tài khoản HR khác trong doanh nghiệp";
+
     private final JobRepository jobs;
     private final CompanyRepository companies;
 
     public JobOwnershipGuard(JobRepository jobs, CompanyRepository companies) {
         this.jobs = jobs;
         this.companies = companies;
+    }
+
+    public static UUID resolveOwnerHrId(Job job) {
+        if (job == null) {
+            return null;
+        }
+        if (job.getOwnerHrId() != null) {
+            return job.getOwnerHrId();
+        }
+        if (job.getProposalId() == null && job.getCreatedBy() != null) {
+            try {
+                return UUID.fromString(job.getCreatedBy().trim());
+            } catch (IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    public boolean isAccessibleToHr(Job job, UUID hrUserId) {
+        if (job == null || hrUserId == null) {
+            return false;
+        }
+        if (job.getVisibility() != JobVisibility.PRIVATE) {
+            return true;
+        }
+        UUID ownerHrId = resolveOwnerHrId(job);
+        return ownerHrId == null || ownerHrId.equals(hrUserId);
+    }
+
+    public void verifyHrCanManageJob(Job job, UserPrincipal principal) {
+        if (job == null || principal == null || principal.getId() == null) {
+            return;
+        }
+        if (!isAccessibleToHr(job, principal.getId())) {
+            throw new ForbiddenException(PRIVATE_JD_OTHER_HR_MESSAGE);
+        }
     }
 
     public void ensureHrCompany(UserPrincipal principal) {
@@ -36,8 +77,10 @@ public class JobOwnershipGuard {
 
     public Job hrJob(UUID jobId, UserPrincipal principal) {
         ensureHrCompany(principal);
-        return jobs.findByIdAndCompanyId(jobId, principal.getCompanyId())
+        Job job = jobs.findByIdAndCompanyId(jobId, principal.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng"));
+        verifyHrCanManageJob(job, principal);
+        return job;
     }
 
     public Job approvedHrJob(UUID jobId, UserPrincipal principal) {

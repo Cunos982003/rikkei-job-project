@@ -172,4 +172,16 @@ describe("HrJobFormPage", () => {
       expect(screen.getByText("Đề xuất Thực tập Nội bộ HR")).toBeInTheDocument();
     });
   });
+
+  it("blocks editing form and shows access error when loading another HR's private JD fails", async () => {
+    vi.spyOn(hrJobsApi, "getJob").mockRejectedValue(new Error("Forbidden"));
+
+    renderHrJobForm("/hr/jobs/private-job-other-hr/edit");
+
+    expect(await screen.findByText("Không thể truy cập tin tuyển dụng")).toBeInTheDocument();
+    expect(
+      screen.getByText(/thuộc quyền quản lý của tài khoản HR khác/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Lưu thay đổi/i })).not.toBeInTheDocument();
+  });
 });

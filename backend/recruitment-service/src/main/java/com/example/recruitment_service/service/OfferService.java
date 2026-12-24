@@ -605,6 +605,7 @@ public class OfferService {
         if (!actor.companyId().equals(job.companyId())) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Application not found");
         }
+        JobServiceClient.verifyHrCanAccessJob(job, actor);
         return job;
     }
 
