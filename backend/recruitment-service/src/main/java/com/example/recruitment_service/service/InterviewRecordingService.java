@@ -573,8 +573,9 @@ public class InterviewRecordingService {
                 totalDuration = schedule.getRecordingDurationSeconds();
             }
 
-            if (totalDuration == null) {
-                totalDuration = probeVideoDurationSeconds(finalOutput);
+            Integer probedDuration = probeVideoDurationSeconds(finalOutput);
+            if (probedDuration != null && probedDuration > 0) {
+                totalDuration = probedDuration;
             }
 
             if (recordingRepository != null) {

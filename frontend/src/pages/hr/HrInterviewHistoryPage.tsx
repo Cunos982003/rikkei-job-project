@@ -223,6 +223,11 @@ export function HrInterviewHistoryPage() {
     }
   };
 
+  const activePlayerItem = useMemo(() => {
+    if (!playerItem) return null;
+    return items.find((i) => i.scheduleId === playerItem.scheduleId) ?? playerItem;
+  }, [items, playerItem]);
+
   return (
     <div className="space-y-6 pb-12">
       {/* Page Header */}
@@ -581,10 +586,10 @@ export function HrInterviewHistoryPage() {
       </section>
 
       <InterviewRecordingPlayerModal
-        isOpen={Boolean(playerItem)}
-        item={playerItem}
+        isOpen={Boolean(activePlayerItem)}
+        item={activePlayerItem}
         jobTitle={
-          playerItem ? jobsById.get(playerItem.jobId)?.title : undefined
+          activePlayerItem ? jobsById.get(activePlayerItem.jobId)?.title : undefined
         }
         onClose={() => setPlayerItem(null)}
       />

@@ -167,8 +167,9 @@ export function InterviewRoomPage() {
 
   useEffect(() => {
     if (room.roomPhase !== "in_room") return;
+    const startedAt = Date.now();
     const timer = window.setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
+      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
     }, 1000);
     return () => window.clearInterval(timer);
   }, [room.roomPhase]);
@@ -439,11 +440,27 @@ export function InterviewRoomPage() {
     }
   }, [access, backPath, isHost, navigate, queryClient, room.roomPhase]);
 
+  const sharingRemotePeerId =
+    room.remotePeers.find((p) => p.info.screenSharing)?.info.peerId ?? null;
+
+  // Khi có người bắt đầu chia sẻ màn hình, tự bỏ ghim cam cũ để đưa màn hình chia sẻ lên khung chính (kiểu Google Meet)
+  useEffect(() => {
+    if (room.screenSharing || sharingRemotePeerId) {
+      setPinnedPeerId(null);
+    }
+  }, [room.screenSharing, sharingRemotePeerId]);
+
   const spotlightPeer = useMemo(() => {
+    if (pinnedPeerId === "self-screen" && room.screenSharing && room.screenStream) {
+      return { type: "self-screen" as const };
+    }
     if (pinnedPeerId === "self") return { type: "self" as const };
     if (pinnedPeerId) {
       const found = room.remotePeers.find((p) => p.info.peerId === pinnedPeerId);
       if (found) return { type: "remote" as const, peer: found };
+    }
+    if (room.screenSharing && room.screenStream) {
+      return { type: "self-screen" as const };
     }
     const sharingRemote = room.remotePeers.find((p) => p.info.screenSharing);
     if (sharingRemote) return { type: "remote" as const, peer: sharingRemote };
@@ -455,7 +472,7 @@ export function InterviewRoomPage() {
       return { type: "remote" as const, peer: room.remotePeers[0] };
     }
     return null;
-  }, [effectiveActiveSpeakerId, pinnedPeerId, room.remotePeers]);
+  }, [effectiveActiveSpeakerId, pinnedPeerId, room.remotePeers, room.screenSharing, room.screenStream]);
 
   if (isLoading) {
     return (
@@ -962,16 +979,30 @@ export function InterviewRoomPage() {
           {spotlightPeer ? (
             <div className={`flex min-h-0 flex-1 flex-col gap-3 ${sidebarOpen ? "xl:flex-row" : "lg:flex-row"}`}>
               <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl bg-[#111217]">
-                {spotlightPeer.type === "self" ? (
+                {spotlightPeer.type === "self-screen" ? (
                   <VideoTile
-                    stream={room.screenStream ?? room.localStream}
+                    stream={room.screenStream}
+                    displayName={`${access.displayName} (Bạn)`}
+                    roleLabel={isHost ? "Host" : undefined}
+                    micOn={room.micOn}
+                    camOn={true}
+                    screenSharing={true}
+                    muted
+                    mirrored={false}
+                    isPinned={pinnedPeerId === "self-screen"}
+                    onTogglePin={() => setPinnedPeerId((p) => (p === "self-screen" ? null : "self-screen"))}
+                    className="h-full w-full"
+                  />
+                ) : spotlightPeer.type === "self" ? (
+                  <VideoTile
+                    stream={room.localStream}
                     displayName={`${access.displayName} (Bạn)`}
                     roleLabel={isHost ? "Host" : undefined}
                     micOn={room.micOn}
                     camOn={room.camOn}
-                    screenSharing={room.screenSharing}
+                    screenSharing={false}
                     muted
-                    mirrored={!room.screenSharing}
+                    mirrored={true}
                     isPinned={pinnedPeerId === "self"}
                     onTogglePin={() => setPinnedPeerId((p) => (p === "self" ? null : "self"))}
                     className="h-full w-full"
@@ -998,25 +1029,41 @@ export function InterviewRoomPage() {
 
               <div
                 className={`flex shrink-0 gap-2.5 overflow-x-auto ${
-                  sidebarOpen ? "xl:w-56 xl:flex-col xl:overflow-y-auto" : "lg:w-56 lg:flex-col lg:overflow-y-auto"
+                  sidebarOpen ? "xl:w-60 xl:flex-col xl:overflow-y-auto" : "lg:w-60 lg:flex-col lg:overflow-y-auto"
                 }`}
               >
+                {room.screenSharing && room.screenStream && spotlightPeer.type !== "self-screen" && (
+                  <VideoTile
+                    stream={room.screenStream}
+                    displayName="Màn hình của bạn"
+                    roleLabel="Trình chiếu"
+                    micOn={room.micOn}
+                    camOn={true}
+                    screenSharing={true}
+                    compact
+                    muted
+                    mirrored={false}
+                    onTogglePin={() => setPinnedPeerId("self-screen")}
+                    className={`aspect-video w-48 shrink-0 ${sidebarOpen ? "xl:w-full" : "lg:w-full"}`}
+                  />
+                )}
                 {spotlightPeer.type !== "self" && (
                   <VideoTile
-                    stream={room.screenStream ?? room.localStream}
+                    stream={room.localStream}
                     displayName={`${access.displayName} (Bạn)`}
                     roleLabel={isHost ? "Host" : undefined}
                     micOn={room.micOn}
                     camOn={room.camOn}
-                    screenSharing={room.screenSharing}
+                    screenSharing={false}
+                    compact
                     muted
-                    mirrored={!room.screenSharing}
+                    mirrored={true}
                     onTogglePin={() => setPinnedPeerId("self")}
-                    className={`aspect-video w-44 shrink-0 ${sidebarOpen ? "xl:w-full" : "lg:w-full"}`}
+                    className={`aspect-video w-48 shrink-0 ${sidebarOpen ? "xl:w-full" : "lg:w-full"}`}
                   />
                 )}
                 {room.remotePeers
-                  .filter((p) => spotlightPeer.type === "self" || p.info.peerId !== spotlightPeer.peer.info.peerId)
+                  .filter((p) => spotlightPeer.type !== "remote" || p.info.peerId !== spotlightPeer.peer.info.peerId)
                   .map((peer) => (
                     <VideoTile
                       key={peer.info.peerId}
@@ -1026,9 +1073,10 @@ export function InterviewRoomPage() {
                       micOn={peer.info.micOn}
                       camOn={peer.info.camOn}
                       screenSharing={peer.info.screenSharing}
+                      compact
                       isSpeaking={effectiveActiveSpeakerId === peer.info.peerId}
                       onTogglePin={() => setPinnedPeerId(peer.info.peerId)}
-                      className={`aspect-video w-44 shrink-0 ${sidebarOpen ? "xl:w-full" : "lg:w-full"}`}
+                      className={`aspect-video w-48 shrink-0 ${sidebarOpen ? "xl:w-full" : "lg:w-full"}`}
                     />
                   ))}
               </div>
