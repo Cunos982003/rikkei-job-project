@@ -190,10 +190,15 @@ class InterviewRecordingServiceTest {
         Path mp4Seg = tempDir.resolve("existing.mp4");
         var diffResInfo = new InterviewRecordingService.SegmentMediaInfo(
                 true, true, "vp8", 640, 480, true, "opus", 48000, 2);
+        var zeroRateOpusInfo = new InterviewRecordingService.SegmentMediaInfo(
+                true, true, "vp8", 1280, 720, true, "opus", 0, 0);
 
         assertThat(InterviewRecordingService.areSegmentsWebmStreamCopyCompatible(
                 List.of(seg0, seg1),
                 Map.of(seg0, info, seg1, info))).isTrue();
+        assertThat(InterviewRecordingService.areSegmentsWebmStreamCopyCompatible(
+                List.of(seg0, seg1),
+                Map.of(seg0, zeroRateOpusInfo, seg1, info))).isTrue();
         assertThat(InterviewRecordingService.areSegmentsWebmStreamCopyCompatible(
                 List.of(seg0, seg1),
                 Map.of(seg0, info, seg1, diffResInfo))).isFalse();

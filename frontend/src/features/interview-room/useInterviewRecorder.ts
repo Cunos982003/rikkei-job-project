@@ -945,12 +945,12 @@ export function useInterviewRecorder({
     }
   }, [scheduleId]);
 
-  // Auto-rotate segment every 1 minute without waiting on network upload
+  // Auto-rotate segment every 2 minutes without waiting on network upload (live 2s chunks still saved locally)
   useEffect(() => {
     if (!enabled || !scheduleId || recorderState !== "recording") return;
     const rotateTimer = window.setInterval(() => {
       void rotateCurrentSegment();
-    }, 60_000);
+    }, 120_000);
     return () => window.clearInterval(rotateTimer);
   }, [enabled, recorderState, rotateCurrentSegment, scheduleId]);
 

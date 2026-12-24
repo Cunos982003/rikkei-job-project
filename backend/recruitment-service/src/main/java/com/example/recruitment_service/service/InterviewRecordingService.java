@@ -950,6 +950,8 @@ public class InterviewRecordingService {
             }
         }
         if (validWebmSegments.isEmpty() || !areSegmentsWebmStreamCopyCompatible(validWebmSegments, probedMap)) {
+            log.info("Skipping fast WebM stream copy for schedule {} (segments={}, valid={})",
+                    scheduleId, segments.size(), validWebmSegments.size());
             return null;
         }
 
@@ -963,14 +965,15 @@ public class InterviewRecordingService {
                 ? recordingRoot.resolve(baseName + ".merging.webm").normalize()
                 : webmOutput;
         Path concatList = tmpDir.resolve("concat-webm-list.txt");
+        long startedAt = System.nanoTime();
         try {
             if (validWebmSegments.size() == 1) {
                 List<String> remuxCommand = List.of(
                         ffmpegBin,
                         "-nostdin",
                         "-y",
-                        "-i", validWebmSegments.get(0).toAbsolutePath().toString(),
                         "-fflags", "+genpts",
+                        "-i", validWebmSegments.get(0).toAbsolutePath().toString(),
                         "-avoid_negative_ts", "make_zero",
                         "-c", "copy",
                         ffmpegTarget.toAbsolutePath().toString());
@@ -981,14 +984,26 @@ public class InterviewRecordingService {
                         ffmpegBin,
                         "-nostdin",
                         "-y",
+                        "-fflags", "+genpts",
                         "-f", "concat",
                         "-safe", "0",
                         "-i", concatList.toAbsolutePath().toString(),
-                        "-fflags", "+genpts",
                         "-avoid_negative_ts", "make_zero",
+                        "-max_muxing_queue_size", "1024",
                         "-c", "copy",
                         ffmpegTarget.toAbsolutePath().toString());
-                executeFfmpegCommand(concatCommand, tmpDir.resolve("ffmpeg-merge.log"), ffmpegTarget);
+                try {
+                    executeFfmpegCommand(concatCommand, tmpDir.resolve("ffmpeg-merge.log"), ffmpegTarget);
+                } catch (IOException directConcatEx) {
+                    if (directConcatEx.getMessage() != null
+                            && directConcatEx.getMessage().contains("Cannot run program")) {
+                        throw directConcatEx;
+                    }
+                    Files.deleteIfExists(ffmpegTarget);
+                    log.info("Direct WebM concat failed for schedule {}, trying per-segment stream-copy stabilization: {}",
+                            scheduleId, directConcatEx.getMessage());
+                    runPerSegmentStreamCopyConcat(ffmpegBin, tmpDir, validWebmSegments, ffmpegTarget);
+                }
             }
 
             SegmentMediaInfo outInfo = probeSegmentInfo(ffprobeBin, ffmpegTarget);
@@ -1000,8 +1015,9 @@ public class InterviewRecordingService {
             if (overwritesInput) {
                 Files.move(ffmpegTarget, webmOutput, StandardCopyOption.REPLACE_EXISTING);
             }
-            log.info("Fast stream-copy WebM merge succeeded for schedule {} ({} segment(s))",
-                    scheduleId, validWebmSegments.size());
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+            log.info("Fast stream-copy WebM merge succeeded for schedule {} ({} segment(s), {} ms)",
+                    scheduleId, validWebmSegments.size(), elapsedMs);
             return webmOutput;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -1020,6 +1036,69 @@ public class InterviewRecordingService {
             return null;
         } finally {
             Files.deleteIfExists(concatList);
+        }
+    }
+
+    private void runPerSegmentStreamCopyConcat(
+            String ffmpegBin,
+            Path tmpDir,
+            List<Path> validWebmSegments,
+            Path outputWebm) throws IOException, InterruptedException {
+        List<Path> stabilized = new ArrayList<>();
+        Path stabilizedList = tmpDir.resolve("concat-webm-stabilized.txt");
+        try {
+            for (int i = 0; i < validWebmSegments.size(); i++) {
+                Path seg = validWebmSegments.get(i);
+                Path partFile = tmpDir.resolve(String.format("copy-norm-%05d.webm", i)).normalize();
+                try {
+                    List<String> remuxCmd = List.of(
+                            ffmpegBin,
+                            "-nostdin",
+                            "-y",
+                            "-fflags", "+genpts",
+                            "-i", seg.toAbsolutePath().toString(),
+                            "-avoid_negative_ts", "make_zero",
+                            "-c", "copy",
+                            partFile.toAbsolutePath().toString());
+                    executeFfmpegCommand(remuxCmd, tmpDir.resolve("ffmpeg-merge.log"), partFile);
+                    if (Files.isRegularFile(partFile) && Files.size(partFile) > 0) {
+                        stabilized.add(partFile);
+                    }
+                } catch (IOException segEx) {
+                    if (segEx.getMessage() != null && segEx.getMessage().contains("Cannot run program")) {
+                        throw segEx;
+                    }
+                    Files.deleteIfExists(partFile);
+                    log.warn("Skipping unreadable WebM segment {} during stream-copy stabilization: {}",
+                            seg.getFileName(), segEx.getMessage());
+                }
+            }
+            if (stabilized.isEmpty()) {
+                throw new IOException("No valid WebM segments remained after stream-copy stabilization");
+            }
+            if (stabilized.size() == 1) {
+                Files.move(stabilized.get(0), outputWebm, StandardCopyOption.REPLACE_EXISTING);
+                return;
+            }
+            writeConcatListFile(stabilizedList, stabilized);
+            List<String> concatCmd = List.of(
+                    ffmpegBin,
+                    "-nostdin",
+                    "-y",
+                    "-fflags", "+genpts",
+                    "-f", "concat",
+                    "-safe", "0",
+                    "-i", stabilizedList.toAbsolutePath().toString(),
+                    "-avoid_negative_ts", "make_zero",
+                    "-max_muxing_queue_size", "1024",
+                    "-c", "copy",
+                    outputWebm.toAbsolutePath().toString());
+            executeFfmpegCommand(concatCmd, tmpDir.resolve("ffmpeg-merge.log"), outputWebm);
+        } finally {
+            Files.deleteIfExists(stabilizedList);
+            for (Path part : stabilized) {
+                Files.deleteIfExists(part);
+            }
         }
     }
 
@@ -1042,8 +1121,7 @@ public class InterviewRecordingService {
             if (!WEBM_VIDEO_CODECS.contains(info.videoCodec()) || info.width() <= 0 || info.height() <= 0) {
                 return false;
             }
-            if (info.hasAudio() && (!WEBM_AUDIO_CODECS.contains(info.audioCodec())
-                    || info.sampleRate() <= 0 || info.channels() <= 0)) {
+            if (info.hasAudio() && !WEBM_AUDIO_CODECS.contains(info.audioCodec())) {
                 return false;
             }
             if (baseline == null) {
@@ -1056,10 +1134,18 @@ public class InterviewRecordingService {
                     || baseline.hasAudio() != info.hasAudio()) {
                 return false;
             }
-            if (baseline.hasAudio() && (!baseline.audioCodec().equals(info.audioCodec())
-                    || baseline.sampleRate() != info.sampleRate()
-                    || baseline.channels() != info.channels())) {
-                return false;
+            if (baseline.hasAudio()) {
+                if (!baseline.audioCodec().equals(info.audioCodec())) {
+                    return false;
+                }
+                if (baseline.sampleRate() > 0 && info.sampleRate() > 0
+                        && baseline.sampleRate() != info.sampleRate()) {
+                    return false;
+                }
+                if (baseline.channels() > 0 && info.channels() > 0
+                        && baseline.channels() != info.channels()) {
+                    return false;
+                }
             }
         }
         return baseline != null;
@@ -1385,8 +1471,9 @@ public class InterviewRecordingService {
                 "-c:v", "libx264",
                 "-pix_fmt", "yuv420p",
                 "-preset", "ultrafast",
-                "-crf", "25",
-                "-threads", "2",
+                "-tune", "zerolatency",
+                "-crf", "28",
+                "-threads", "0",
                 "-c:a", "aac",
                 "-ac", "2",
                 "-ar", "48000",
