@@ -12,8 +12,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -70,6 +73,8 @@ public class InterviewRecordingService {
     private static final long WARN_USABLE_DISK_BYTES = 2L * 1024L * 1024L * 1024L;
     private static final Duration TMP_RETENTION = Duration.ofDays(7);
     private static final Duration DOWNLOADED_RECORDING_RETENTION = Duration.ofDays(30);
+    private static final Set<String> WEBM_VIDEO_CODECS = Set.of("vp8", "vp9", "av1");
+    private static final Set<String> WEBM_AUDIO_CODECS = Set.of("opus", "vorbis");
 
     private final InterviewScheduleRepository scheduleRepository;
     private final InterviewRecordingRepository recordingRepository;
@@ -165,15 +170,7 @@ public class InterviewRecordingService {
                     List<Path> segments = listSegmentFiles(tmpDir);
                     if (!segments.isEmpty()) {
                         log.info("Recovering interrupted recording merge for schedule {} ({} segments)", scheduleId, segments.size());
-                        List<Path> snapshot = List.copyOf(segments);
-                        Integer existingDuration = schedule.getRecordingDurationSeconds();
-                        mergeExecutor.submit(() -> {
-                            try {
-                                executeFinalizeMerge(scheduleId, tmpDir, snapshot, existingDuration);
-                            } catch (Exception ex) {
-                                log.error("Recovered recording merge failed for schedule {}: {}", scheduleId, ex.getMessage());
-                            }
-                        });
+                        submitAsyncMerge(scheduleId, tmpDir, segments, schedule.getRecordingDurationSeconds());
                     } else if (resolveExistingRecordingFile(schedule.getRecordingPath()) != null) {
                         schedule.setRecordingStatus(InterviewRecordingStatus.READY);
                         scheduleRepository.save(schedule);
@@ -222,15 +219,7 @@ public class InterviewRecordingService {
                     schedule.setRecordingStatus(InterviewRecordingStatus.PROCESSING);
                     schedule.setRecordingActive(false);
                     scheduleRepository.save(schedule);
-                    List<Path> snapshot = List.copyOf(segments);
-                    Integer existingDuration = schedule.getRecordingDurationSeconds();
-                    mergeExecutor.submit(() -> {
-                        try {
-                            executeFinalizeMerge(scheduleId, tmpDir, snapshot, existingDuration);
-                        } catch (Exception ex) {
-                            log.error("Auto-finalize recording failed for schedule {}: {}", scheduleId, ex.getMessage());
-                        }
-                    });
+                    submitAsyncMerge(scheduleId, tmpDir, segments, schedule.getRecordingDurationSeconds());
                 } catch (Exception ex) {
                     log.warn("Failed auto-finalizing abandoned recording {}: {}", scheduleId, ex.getMessage());
                 }
@@ -410,6 +399,8 @@ public class InterviewRecordingService {
     }
 
     private final ConcurrentHashMap<UUID, LockEntry> scheduleLocks = new ConcurrentHashMap<>();
+    private final Set<UUID> activeMergeSchedules = ConcurrentHashMap.newKeySet();
+    private final ThreadLocal<Map<Path, SegmentMediaInfo>> probedSegmentCache = new ThreadLocal<>();
 
     private LockEntry acquireScheduleLock(UUID scheduleId) {
         while (true) {
@@ -461,7 +452,8 @@ public class InterviewRecordingService {
         InterviewSchedule schedule;
         try {
             schedule = requireCompanyHrSchedule(scheduleId, actor);
-            if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+            if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING
+                    && (!asyncFinalize || activeMergeSchedules.contains(scheduleId))) {
                 return new InterviewRecordingResponse(
                         schedule.getId(),
                         InterviewRecordingStatus.PROCESSING,
@@ -476,6 +468,17 @@ public class InterviewRecordingService {
                 throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đọc danh sách đoạn ghi hình");
             }
             if (segments.isEmpty()) {
+                if (schedule.getRecordingStatus() == InterviewRecordingStatus.PROCESSING) {
+                    Path existingFile = resolveExistingRecordingFile(schedule.getRecordingPath());
+                    InterviewRecordingStatus recoveredStatus = existingFile != null
+                            ? InterviewRecordingStatus.READY
+                            : InterviewRecordingStatus.FAILED;
+                    final InterviewSchedule staleSchedule = schedule;
+                    runInTx(() -> {
+                        staleSchedule.setRecordingStatus(recoveredStatus);
+                        return scheduleRepository.save(staleSchedule);
+                    });
+                }
                 throw new ApiException(
                         HttpStatus.BAD_REQUEST,
                         "Chưa có đoạn ghi hình nào được tải lên để tổng hợp",
@@ -493,14 +496,7 @@ public class InterviewRecordingService {
         }
 
         if (asyncFinalize) {
-            List<Path> snapshot = List.copyOf(segments);
-            mergeExecutor.submit(() -> {
-                try {
-                    executeFinalizeMerge(scheduleId, tmpDir, snapshot, durationSeconds);
-                } catch (Exception ex) {
-                    log.error("Async recording finalize failed for schedule {}: {}", scheduleId, ex.getMessage());
-                }
-            });
+            submitAsyncMerge(scheduleId, tmpDir, segments, durationSeconds);
             return new InterviewRecordingResponse(
                     schedule.getId(),
                     InterviewRecordingStatus.PROCESSING,
@@ -511,6 +507,29 @@ public class InterviewRecordingService {
         }
 
         return executeFinalizeMerge(scheduleId, tmpDir, segments, durationSeconds);
+    }
+
+    private void submitAsyncMerge(
+            UUID scheduleId,
+            Path tmpDir,
+            List<Path> segments,
+            Integer durationSeconds) {
+        List<Path> snapshot = List.copyOf(segments);
+        activeMergeSchedules.add(scheduleId);
+        try {
+            mergeExecutor.submit(() -> {
+                try {
+                    executeFinalizeMerge(scheduleId, tmpDir, snapshot, durationSeconds);
+                } catch (Throwable ex) {
+                    log.error("Async recording finalize failed for schedule {}: {}", scheduleId, ex.getMessage());
+                } finally {
+                    activeMergeSchedules.remove(scheduleId);
+                }
+            });
+        } catch (RuntimeException submitEx) {
+            activeMergeSchedules.remove(scheduleId);
+            throw submitEx;
+        }
     }
 
     private InterviewRecordingResponse executeFinalizeMerge(
@@ -545,6 +564,10 @@ public class InterviewRecordingService {
                 totalDuration = prior + durationSeconds;
             } else if (existingFile != null) {
                 totalDuration = schedule.getRecordingDurationSeconds();
+            }
+
+            if (totalDuration == null) {
+                totalDuration = probeVideoDurationSeconds(finalOutput);
             }
 
             if (recordingRepository != null) {
@@ -623,6 +646,7 @@ public class InterviewRecordingService {
             }
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tổng hợp video phỏng vấn");
         } finally {
+            activeMergeSchedules.remove(scheduleId);
             releaseScheduleLock(scheduleId, lockEntry);
         }
     }
@@ -826,8 +850,34 @@ public class InterviewRecordingService {
         }
     }
 
+    protected record SegmentMediaInfo(
+            boolean probeExecuted,
+            boolean hasVideo,
+            String videoCodec,
+            int width,
+            int height,
+            boolean hasAudio,
+            String audioCodec,
+            int sampleRate,
+            int channels) {
+
+        static SegmentMediaInfo unprobed(boolean likelyNonEmpty) {
+            return new SegmentMediaInfo(false, likelyNonEmpty, "", 0, 0, true, "", 0, 0);
+        }
+
+        static SegmentMediaInfo invalid() {
+            return new SegmentMediaInfo(true, false, "", 0, 0, false, "", 0, 0);
+        }
+    }
+
     protected Path mergeSegments(UUID scheduleId, int versionNo, Path tmpDir, List<Path> segments) throws IOException {
         String baseName = versionNo <= 1 ? scheduleId.toString() : scheduleId + "-v" + versionNo;
+        Map<Path, SegmentMediaInfo> probedMap = new HashMap<>();
+        Path fastWebm = tryFastWebmMerge(scheduleId, baseName, tmpDir, segments, probedMap);
+        if (fastWebm != null) {
+            return fastWebm;
+        }
+
         Path mp4Output = recordingRoot.resolve(baseName + ".mp4").normalize();
         boolean overwritesInput = segments.stream()
                 .map(p -> p.toAbsolutePath().normalize())
@@ -836,7 +886,12 @@ public class InterviewRecordingService {
                 ? recordingRoot.resolve(baseName + ".merging.mp4").normalize()
                 : mp4Output;
         try {
-            runFfmpegMerge(tmpDir, segments, ffmpegTarget);
+            probedSegmentCache.set(probedMap);
+            try {
+                runFfmpegMerge(tmpDir, segments, ffmpegTarget);
+            } finally {
+                probedSegmentCache.remove();
+            }
             if (overwritesInput) {
                 Files.move(ffmpegTarget, mp4Output, StandardCopyOption.REPLACE_EXISTING);
             }
@@ -862,6 +917,144 @@ public class InterviewRecordingService {
                     : "VIDEO_MERGE_FAILED";
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, errMsg, errCode);
         }
+    }
+
+    private Path tryFastWebmMerge(
+            UUID scheduleId,
+            String baseName,
+            Path tmpDir,
+            List<Path> segments,
+            Map<Path, SegmentMediaInfo> probedMap) throws IOException {
+        if (segments == null || segments.isEmpty()) {
+            return null;
+        }
+        String ffprobeBin = resolveFfprobeExecutable();
+        List<Path> validWebmSegments = new ArrayList<>();
+        for (Path seg : segments) {
+            SegmentMediaInfo info = probeSegmentInfo(ffprobeBin, seg);
+            probedMap.put(seg, info);
+            if (!info.probeExecuted()) {
+                // ffprobe unavailable or unverified: defer cleanly to runFfmpegMerge (preserves test overrides)
+                return null;
+            }
+            if (info.hasVideo()) {
+                validWebmSegments.add(seg);
+            }
+        }
+        if (validWebmSegments.isEmpty() || !areSegmentsWebmStreamCopyCompatible(validWebmSegments, probedMap)) {
+            return null;
+        }
+
+        String ffmpegBin = resolveFfmpegExecutable();
+        Files.createDirectories(tmpDir);
+        Path webmOutput = recordingRoot.resolve(baseName + ".webm").normalize();
+        boolean overwritesInput = validWebmSegments.stream()
+                .map(p -> p.toAbsolutePath().normalize())
+                .anyMatch(p -> p.equals(webmOutput));
+        Path ffmpegTarget = overwritesInput
+                ? recordingRoot.resolve(baseName + ".merging.webm").normalize()
+                : webmOutput;
+        Path concatList = tmpDir.resolve("concat-webm-list.txt");
+        try {
+            if (validWebmSegments.size() == 1) {
+                List<String> remuxCommand = List.of(
+                        ffmpegBin,
+                        "-nostdin",
+                        "-y",
+                        "-i", validWebmSegments.get(0).toAbsolutePath().toString(),
+                        "-fflags", "+genpts",
+                        "-avoid_negative_ts", "make_zero",
+                        "-c", "copy",
+                        ffmpegTarget.toAbsolutePath().toString());
+                executeFfmpegCommand(remuxCommand, tmpDir.resolve("ffmpeg-merge.log"), ffmpegTarget);
+            } else {
+                writeConcatListFile(concatList, validWebmSegments);
+                List<String> concatCommand = List.of(
+                        ffmpegBin,
+                        "-nostdin",
+                        "-y",
+                        "-f", "concat",
+                        "-safe", "0",
+                        "-i", concatList.toAbsolutePath().toString(),
+                        "-fflags", "+genpts",
+                        "-avoid_negative_ts", "make_zero",
+                        "-c", "copy",
+                        ffmpegTarget.toAbsolutePath().toString());
+                executeFfmpegCommand(concatCommand, tmpDir.resolve("ffmpeg-merge.log"), ffmpegTarget);
+            }
+
+            SegmentMediaInfo outInfo = probeSegmentInfo(ffprobeBin, ffmpegTarget);
+            if (!Files.isRegularFile(ffmpegTarget) || Files.size(ffmpegTarget) <= 0
+                    || (outInfo.probeExecuted() && !outInfo.hasVideo())) {
+                Files.deleteIfExists(ffmpegTarget);
+                return null;
+            }
+            if (overwritesInput) {
+                Files.move(ffmpegTarget, webmOutput, StandardCopyOption.REPLACE_EXISTING);
+            }
+            log.info("Fast stream-copy WebM merge succeeded for schedule {} ({} segment(s))",
+                    scheduleId, validWebmSegments.size());
+            return webmOutput;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            Files.deleteIfExists(ffmpegTarget);
+            return null;
+        } catch (IOException ex) {
+            Files.deleteIfExists(ffmpegTarget);
+            if (ex.getMessage() != null && ex.getMessage().contains("Cannot run program")) {
+                throw new ApiException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Máy chủ chưa cài đặt FFmpeg để ghép nhiều đoạn video phỏng vấn",
+                        "FFMPEG_UNAVAILABLE");
+            }
+            log.warn("Fast WebM stream-copy merge failed for schedule {}, falling back to MP4 transcode: {}",
+                    scheduleId, ex.getMessage());
+            return null;
+        } finally {
+            Files.deleteIfExists(concatList);
+        }
+    }
+
+    static boolean areSegmentsWebmStreamCopyCompatible(
+            List<Path> segments,
+            Map<Path, SegmentMediaInfo> probedMap) {
+        if (segments == null || segments.isEmpty()) {
+            return false;
+        }
+        SegmentMediaInfo baseline = null;
+        for (Path seg : segments) {
+            String name = seg.getFileName() != null ? seg.getFileName().toString().toLowerCase(Locale.ROOT) : "";
+            if (!name.endsWith(".webm")) {
+                return false;
+            }
+            SegmentMediaInfo info = probedMap.get(seg);
+            if (info == null || !info.probeExecuted() || !info.hasVideo()) {
+                return false;
+            }
+            if (!WEBM_VIDEO_CODECS.contains(info.videoCodec()) || info.width() <= 0 || info.height() <= 0) {
+                return false;
+            }
+            if (info.hasAudio() && (!WEBM_AUDIO_CODECS.contains(info.audioCodec())
+                    || info.sampleRate() <= 0 || info.channels() <= 0)) {
+                return false;
+            }
+            if (baseline == null) {
+                baseline = info;
+                continue;
+            }
+            if (!baseline.videoCodec().equals(info.videoCodec())
+                    || baseline.width() != info.width()
+                    || baseline.height() != info.height()
+                    || baseline.hasAudio() != info.hasAudio()) {
+                return false;
+            }
+            if (baseline.hasAudio() && (!baseline.audioCodec().equals(info.audioCodec())
+                    || baseline.sampleRate() != info.sampleRate()
+                    || baseline.channels() != info.channels())) {
+                return false;
+            }
+        }
+        return baseline != null;
     }
 
     private String resolveFfmpegExecutable() {
@@ -912,30 +1105,20 @@ public class InterviewRecordingService {
         return "ffprobe";
     }
 
-    private boolean hasVideoStream(Path videoFile) {
-        return probeHasStream(videoFile, "v:0", "video");
-    }
-
-    private boolean hasAudioStream(Path videoFile) {
-        return probeHasStream(videoFile, "a", null);
-    }
-
-    private boolean probeHasStream(Path videoFile, String selectStream, String requiredSubstring) {
+    private SegmentMediaInfo probeSegmentInfo(String ffprobeBin, Path videoFile) {
         try {
             if (!Files.isRegularFile(videoFile) || Files.size(videoFile) == 0) {
-                return false;
+                return SegmentMediaInfo.invalid();
             }
         } catch (IOException ex) {
-            return false;
+            return SegmentMediaInfo.invalid();
         }
-        String ffprobeBin = resolveFfprobeExecutable();
         try {
             ProcessBuilder pb = new ProcessBuilder(
                     ffprobeBin,
                     "-v", "error",
-                    "-select_streams", selectStream,
-                    "-show_entries", "stream=codec_type",
-                    "-of", "csv=p=0",
+                    "-show_entries", "stream=codec_type,codec_name,width,height,sample_rate,channels",
+                    "-of", "compact=p=0:nk=0",
                     videoFile.toAbsolutePath().toString());
             pb.redirectErrorStream(true);
             Process process = pb.start();
@@ -943,26 +1126,144 @@ public class InterviewRecordingService {
             boolean finished = process.waitFor(10, TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();
-                return true;
+                return SegmentMediaInfo.unprobed(true);
             }
             if (process.exitValue() != 0) {
-                return false;
+                return SegmentMediaInfo.invalid();
             }
-            return requiredSubstring != null ? output.contains(requiredSubstring) : StringUtils.hasText(output);
+            return parseCompactStreamProbeOutput(output);
         } catch (Exception ignored) {
             // If ffprobe is not installed separately, let ffmpeg inspect the file directly
-            return true;
+            return SegmentMediaInfo.unprobed(true);
+        }
+    }
+
+    static SegmentMediaInfo parseCompactStreamProbeOutput(String output) {
+        if (!StringUtils.hasText(output)) {
+            return SegmentMediaInfo.invalid();
+        }
+        boolean hasVideo = false;
+        String videoCodec = "";
+        int width = 0;
+        int height = 0;
+        boolean hasAudio = false;
+        String audioCodec = "";
+        int sampleRate = 0;
+        int channels = 0;
+
+        for (String rawLine : output.split("\\r?\\n")) {
+            String line = rawLine.trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            String streamType = "";
+            String codecName = "";
+            int streamWidth = 0;
+            int streamHeight = 0;
+            int streamSampleRate = 0;
+            int streamChannels = 0;
+            for (String token : line.split("\\|")) {
+                int eq = token.indexOf('=');
+                if (eq <= 0 || eq >= token.length() - 1) {
+                    continue;
+                }
+                String key = token.substring(0, eq).trim();
+                String val = token.substring(eq + 1).trim();
+                switch (key) {
+                    case "codec_type" -> streamType = val.toLowerCase(Locale.ROOT);
+                    case "codec_name" -> codecName = val.toLowerCase(Locale.ROOT);
+                    case "width" -> streamWidth = parsePositiveInt(val);
+                    case "height" -> streamHeight = parsePositiveInt(val);
+                    case "sample_rate" -> streamSampleRate = parsePositiveInt(val);
+                    case "channels" -> streamChannels = parsePositiveInt(val);
+                    default -> { }
+                }
+            }
+            if ("video".equals(streamType) && !hasVideo) {
+                hasVideo = true;
+                videoCodec = codecName;
+                width = streamWidth;
+                height = streamHeight;
+            } else if ("audio".equals(streamType) && !hasAudio) {
+                hasAudio = true;
+                audioCodec = codecName;
+                sampleRate = streamSampleRate;
+                channels = streamChannels;
+            }
+        }
+        if (!hasVideo) {
+            return SegmentMediaInfo.invalid();
+        }
+        return new SegmentMediaInfo(true, true, videoCodec, width, height, hasAudio, audioCodec, sampleRate, channels);
+    }
+
+    private static int parsePositiveInt(String raw) {
+        try {
+            int parsed = Integer.parseInt(raw);
+            return parsed > 0 ? parsed : 0;
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private Integer probeVideoDurationSeconds(Path videoFile) {
+        try {
+            if (!Files.isRegularFile(videoFile) || Files.size(videoFile) == 0) {
+                return null;
+            }
+        } catch (IOException ex) {
+            return null;
+        }
+        String ffprobeBin = resolveFfprobeExecutable();
+        try {
+            ProcessBuilder pb = new ProcessBuilder(
+                    ffprobeBin,
+                    "-v", "error",
+                    "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1",
+                    videoFile.toAbsolutePath().toString());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            boolean finished = process.waitFor(10, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                return null;
+            }
+            if (process.exitValue() != 0 || !StringUtils.hasText(output) || "N/A".equalsIgnoreCase(output)) {
+                return null;
+            }
+            double seconds = Double.parseDouble(output);
+            if (Double.isFinite(seconds) && seconds >= 0) {
+                return (int) Math.round(seconds);
+            }
+            return null;
+        } catch (Exception ignored) {
+            return null;
         }
     }
 
     protected void runFfmpegMerge(Path tmpDir, List<Path> segments, Path outputMp4)
             throws IOException, InterruptedException {
+        Map<Path, SegmentMediaInfo> cached = probedSegmentCache.get();
+        runFfmpegMerge(tmpDir, segments, outputMp4, cached != null ? cached : Map.of());
+    }
+
+    private void runFfmpegMerge(
+            Path tmpDir,
+            List<Path> segments,
+            Path outputMp4,
+            Map<Path, SegmentMediaInfo> preProbed)
+            throws IOException, InterruptedException {
         String ffmpegBin = resolveFfmpegExecutable();
+        String ffprobeBin = resolveFfprobeExecutable();
         Files.createDirectories(tmpDir);
 
         List<Path> validSegments = new ArrayList<>();
+        Map<Path, SegmentMediaInfo> segmentInfos = new HashMap<>(preProbed);
         for (Path seg : segments) {
-            if (hasVideoStream(seg)) {
+            SegmentMediaInfo info = segmentInfos.computeIfAbsent(seg, p -> probeSegmentInfo(ffprobeBin, p));
+            if (info.hasVideo()) {
                 validSegments.add(seg);
             } else {
                 log.warn("Skipping invalid/empty video segment without video stream: {}", seg.getFileName());
@@ -973,11 +1274,12 @@ public class InterviewRecordingService {
         }
 
         if (validSegments.size() == 1) {
-            transcodeNormalizedSegment(ffmpegBin, tmpDir, validSegments.get(0), outputMp4, true);
+            Path single = validSegments.get(0);
+            transcodeNormalizedSegment(ffmpegBin, tmpDir, single, outputMp4, true, segmentInfos.get(single));
             return;
         }
 
-        // Normalize each segment sequentially with -threads 1 so container memory stays low even for long interviews,
+        // Fallback path when segments cannot be stream-copied: normalize sequentially with bounded memory,
         // then losslessly concatenate the normalized MP4 parts via ffmpeg concat demuxer.
         List<Path> normalizedParts = new ArrayList<>();
         try {
@@ -985,7 +1287,7 @@ public class InterviewRecordingService {
                 Path seg = validSegments.get(i);
                 Path partFile = tmpDir.resolve(String.format("norm-%05d.mp4", i)).normalize();
                 try {
-                    transcodeNormalizedSegment(ffmpegBin, tmpDir, seg, partFile, false);
+                    transcodeNormalizedSegment(ffmpegBin, tmpDir, seg, partFile, false, segmentInfos.get(seg));
                     if (Files.isRegularFile(partFile) && Files.size(partFile) > 0) {
                         normalizedParts.add(partFile);
                     }
@@ -1007,12 +1309,7 @@ public class InterviewRecordingService {
             }
 
             Path concatList = tmpDir.resolve("concat-list.txt");
-            StringBuilder listContent = new StringBuilder();
-            for (Path part : normalizedParts) {
-                String escaped = part.toAbsolutePath().toString().replace("'", "'\\''");
-                listContent.append("file '").append(escaped).append("'\n");
-            }
-            Files.writeString(concatList, listContent.toString(), StandardCharsets.UTF_8);
+            writeConcatListFile(concatList, normalizedParts);
 
             List<String> concatCommand = List.of(
                     ffmpegBin,
@@ -1033,27 +1330,40 @@ public class InterviewRecordingService {
         }
     }
 
+    private static void writeConcatListFile(Path concatList, List<Path> files) throws IOException {
+        StringBuilder listContent = new StringBuilder();
+        for (Path part : files) {
+            String normalizedPath = part.toAbsolutePath().toString().replace('\\', '/').replace("'", "'\\''");
+            listContent.append("file '").append(normalizedPath).append("'\n");
+        }
+        Files.writeString(concatList, listContent.toString(), StandardCharsets.UTF_8);
+    }
+
     private void transcodeNormalizedSegment(
             String ffmpegBin,
             Path tmpDir,
             Path inputSeg,
             Path outputFile,
-            boolean faststart) throws IOException, InterruptedException {
+            boolean faststart,
+            SegmentMediaInfo info) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         command.add(ffmpegBin);
         command.add("-nostdin");
         command.add("-y");
         command.add("-i");
         command.add(inputSeg.toAbsolutePath().toString());
-        boolean hasAudio = hasAudioStream(inputSeg);
+        boolean hasAudio = info == null || info.hasAudio();
         if (!hasAudio) {
             command.add("-f");
             command.add("lavfi");
             command.add("-i");
             command.add("anullsrc=r=48000:cl=stereo");
         }
+        boolean alreadyTargetResolution = info != null && info.width() == 1280 && info.height() == 720;
         command.add("-vf");
-        command.add("scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p");
+        command.add(alreadyTargetResolution
+                ? "setsar=1,fps=25,format=yuv420p"
+                : "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p");
         command.add("-af");
         command.add("aresample=async=1:first_pts=0,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo");
         command.add("-map");
@@ -1068,7 +1378,7 @@ public class InterviewRecordingService {
                 "-pix_fmt", "yuv420p",
                 "-preset", "ultrafast",
                 "-crf", "25",
-                "-threads", "1",
+                "-threads", "2",
                 "-c:a", "aac",
                 "-ac", "2",
                 "-ar", "48000",

@@ -183,6 +183,10 @@ export function HrInterviewSchedulePage() {
       interviewsApi.listCompanyInterviews(weekStart.toISOString(), weekEnd.toISOString()),
     staleTime: 0,
     refetchOnMount: "always",
+    refetchInterval: (query) =>
+      (query.state.data?.data ?? []).some((item) => item.recordingStatus === "PROCESSING")
+        ? 3000
+        : false,
   });
 
   // 2. Thông tin công ty & danh sách JD của công ty để hiển thị tên công ty / vị trí trên thẻ lịch
