@@ -18,6 +18,7 @@ export interface RoomPeerInfo {
   micOn: boolean;
   camOn: boolean;
   screenSharing: boolean;
+  screenStreamId?: string | null;
   joinedAt?: string;
 }
 
@@ -33,6 +34,7 @@ export interface RoomChatMessage {
 interface RemotePeerState {
   info: RoomPeerInfo;
   stream: MediaStream | null;
+  screenStream: MediaStream | null;
 }
 
 function buildWebSocketUrl(access: InterviewRoomAccess): string {
@@ -82,6 +84,8 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const screenSendersRef = useRef<Map<string, RTCRtpSender>>(new Map());
+  const remoteStreamsMapRef = useRef<Map<string, Map<string, MediaStream>>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const pendingNegotiationRef = useRef<Set<string>>(new Set());
   const peerNamesRef = useRef<Map<string, string>>(new Map());
@@ -120,15 +124,66 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   }, []);
 
   const syncMediaState = useCallback(
-    (nextMic: boolean, nextCam: boolean, nextScreen: boolean) => {
+    (nextMic: boolean, nextCam: boolean, nextScreen: boolean, nextScreenStreamId?: string | null) => {
+      const resolvedScreenStreamId = nextScreen
+        ? (nextScreenStreamId ?? screenStreamRef.current?.id ?? null)
+        : null;
       sendSignal({
         type: "MEDIA_STATE",
         micOn: nextMic,
         camOn: nextCam,
         screenSharing: nextScreen,
+        screenStreamId: resolvedScreenStreamId,
       });
     },
     [sendSignal]
+  );
+
+  const resolvePeerStreams = useCallback(
+    (peerId: string, info: RoomPeerInfo): { stream: MediaStream | null; screenStream: MediaStream | null } => {
+      const streamMap = remoteStreamsMapRef.current.get(peerId);
+      if (!streamMap || streamMap.size === 0) {
+        return { stream: null, screenStream: null };
+      }
+
+      const liveStreams: MediaStream[] = [];
+      for (const [id, s] of streamMap.entries()) {
+        const liveTracks = s.getTracks().filter((t) => t.readyState !== "ended");
+        if (liveTracks.length === 0) {
+          streamMap.delete(id);
+        } else {
+          liveStreams.push(s);
+        }
+      }
+      if (liveStreams.length === 0) {
+        return { stream: null, screenStream: null };
+      }
+
+      let screenStream: MediaStream | null = null;
+      if (info.screenSharing) {
+        if (info.screenStreamId && streamMap.has(info.screenStreamId)) {
+          screenStream = streamMap.get(info.screenStreamId) ?? null;
+        } else if (liveStreams.length >= 2) {
+          screenStream =
+            [...liveStreams].reverse().find((s) => s.getAudioTracks().length === 0 && s.getVideoTracks().length > 0) ??
+            liveStreams[liveStreams.length - 1];
+        } else if (!info.camOn && liveStreams[0].getAudioTracks().length === 0) {
+          screenStream = liveStreams[0];
+        }
+      }
+
+      const camCandidates = liveStreams.filter((s) => s.id !== screenStream?.id);
+      const camStream =
+        camCandidates.find((s) => s.getAudioTracks().length > 0 || s.getVideoTracks().length > 0) ??
+        camCandidates[0] ??
+        null;
+
+      return {
+        stream: camStream ? new MediaStream(camStream.getTracks()) : null,
+        screenStream: screenStream ? new MediaStream(screenStream.getTracks()) : null,
+      };
+    },
+    []
   );
 
   const recordParticipatedPeers = useCallback((peers: RoomPeerInfo[]) => {
@@ -156,6 +211,8 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     }
     pendingIceRef.current.delete(peerId);
     pendingNegotiationRef.current.delete(peerId);
+    screenSendersRef.current.delete(peerId);
+    remoteStreamsMapRef.current.delete(peerId);
     peerNamesRef.current.delete(peerId);
     setRemotePeers((prev) => {
       if (!(peerId in prev)) return prev;
@@ -179,33 +236,32 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       screenStreamRef.current = null;
       setScreenStream(null);
     }
-    const cameraTrack =
-      localStreamRef.current?.getVideoTracks().find((t) => t.readyState === "live") ?? null;
     for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
-      if (pc.signalingState === "closed") continue;
-      const videoSender =
-        pc.getSenders().find((s) => s.track?.kind === "video") ??
-        pc.getTransceivers().find((t) => t.receiver.track?.kind === "video")?.sender;
-      if (videoSender) {
+      if (pc.signalingState === "closed") {
+        screenSendersRef.current.delete(peerId);
+        continue;
+      }
+      const screenSender = screenSendersRef.current.get(peerId);
+      if (screenSender) {
+        screenSendersRef.current.delete(peerId);
         try {
-          await videoSender.replaceTrack(cameraTrack);
+          pc.removeTrack(screenSender);
+          if (pc.signalingState === "stable") {
+            const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
+            await pc.setLocalDescription(offer);
+            sendSignal({ type: "OFFER", targetPeerId: peerId, sdp: offer });
+          } else {
+            pendingNegotiationRef.current.add(peerId);
+          }
         } catch (err) {
-          console.warn(`Failed to restore camera track for peer ${peerId}`, err);
+          console.warn(`Failed to remove screen track for peer ${peerId}`, err);
         }
       }
     }
     screenSharingRef.current = false;
     setScreenSharing(false);
-    syncMediaState(micOnRef.current, camOnRef.current, false);
-  }, [syncMediaState]);
-
-  const getActiveVideoTrack = useCallback((): MediaStreamTrack | null => {
-    const screenTrack = screenStreamRef.current?.getVideoTracks()[0];
-    if (screenTrack && screenTrack.readyState === "live") {
-      return screenTrack;
-    }
-    return localStreamRef.current?.getVideoTracks()[0] ?? null;
-  }, []);
+    syncMediaState(micOnRef.current, camOnRef.current, false, null);
+  }, [sendSignal, syncMediaState]);
 
   const sendOfferForPeer = useCallback(
     async (peerId: string, pc: RTCPeerConnection) => {
@@ -250,8 +306,11 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       ownerStream: MediaStream
     ) => {
       if (pc.signalingState === "closed") return;
-      const existingSender = pc.getSenders().find((s) => s.track?.kind === kind);
-      const transceiver = pc.getTransceivers().find((t) => t.receiver.track?.kind === kind);
+      const screenSender = screenSendersRef.current.get(peerId);
+      const existingSender = pc.getSenders().find((s) => s !== screenSender && s.track?.kind === kind);
+      const transceiver = pc
+        .getTransceivers()
+        .find((t) => t.sender !== screenSender && t.receiver.track?.kind === kind);
       const sender = existingSender ?? transceiver?.sender;
       let needsRenegotiation = false;
 
@@ -314,10 +373,14 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       if (audioTrack && localStreamRef.current) {
         pc.addTrack(audioTrack, localStreamRef.current);
       }
-      const videoTrack = getActiveVideoTrack();
-      const videoOwnerStream = screenStreamRef.current ?? localStreamRef.current;
-      if (videoTrack && videoOwnerStream) {
-        pc.addTrack(videoTrack, videoOwnerStream);
+      const camVideoTrack = localStreamRef.current?.getVideoTracks()[0] ?? null;
+      if (camVideoTrack && localStreamRef.current) {
+        pc.addTrack(camVideoTrack, localStreamRef.current);
+      }
+      const activeScreenTrack = screenStreamRef.current?.getVideoTracks().find((t) => t.readyState === "live");
+      if (activeScreenTrack && screenStreamRef.current) {
+        const screenSender = pc.addTrack(activeScreenTrack, screenStreamRef.current);
+        screenSendersRef.current.set(peerInfo.peerId, screenSender);
       }
 
       pc.onicecandidate = (event) => {
@@ -331,20 +394,49 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       };
 
       pc.ontrack = (event) => {
-        const [stream] = event.streams;
+        const incomingStream = event.streams[0];
+        let streamMap = remoteStreamsMapRef.current.get(peerInfo.peerId);
+        if (!streamMap) {
+          streamMap = new Map();
+          remoteStreamsMapRef.current.set(peerInfo.peerId, streamMap);
+        }
+        if (incomingStream) {
+          streamMap.set(incomingStream.id, incomingStream);
+          incomingStream.onremovetrack = () => {
+            setRemotePeers((prev) => {
+              const cur = prev[peerInfo.peerId];
+              if (!cur) return prev;
+              const resolved = resolvePeerStreams(peerInfo.peerId, cur.info);
+              return { ...prev, [peerInfo.peerId]: { ...cur, ...resolved } };
+            });
+          };
+        } else {
+          const fallbackId = `fallback-${peerInfo.peerId}`;
+          const existingFallback = streamMap.get(fallbackId) ?? new MediaStream();
+          if (!existingFallback.getTracks().some((t) => t.id === event.track.id)) {
+            existingFallback.addTrack(event.track);
+          }
+          streamMap.set(fallbackId, existingFallback);
+        }
+
+        event.track.onended = () => {
+          setRemotePeers((prev) => {
+            const cur = prev[peerInfo.peerId];
+            if (!cur) return prev;
+            const resolved = resolvePeerStreams(peerInfo.peerId, cur.info);
+            return { ...prev, [peerInfo.peerId]: { ...cur, ...resolved } };
+          });
+        };
+
         setRemotePeers((prev) => {
           const current = prev[peerInfo.peerId];
-          const nextStream = stream
-            ? new MediaStream(stream.getTracks())
-            : new MediaStream([
-                ...(current?.stream?.getTracks().filter((t) => t.id !== event.track.id) ?? []),
-                event.track,
-              ]);
+          const info = current?.info ?? peerInfo;
+          const resolved = resolvePeerStreams(peerInfo.peerId, info);
           return {
             ...prev,
             [peerInfo.peerId]: {
-              info: current?.info ?? peerInfo,
-              stream: nextStream,
+              info,
+              ...resolved,
             },
           };
         });
@@ -373,11 +465,12 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         [peerInfo.peerId]: {
           info: peerInfo,
           stream: prev[peerInfo.peerId]?.stream ?? null,
+          screenStream: prev[peerInfo.peerId]?.screenStream ?? null,
         },
       }));
       return pc;
     },
-    [getActiveVideoTrack, sendOfferForPeer, sendSignal]
+    [resolvePeerStreams, sendOfferForPeer, sendSignal]
   );
 
   const flushPendingIce = useCallback(async (peerId: string, pc: RTCPeerConnection) => {
@@ -626,16 +719,21 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
           setRemotePeers((prev) => {
             const current = prev[peerId];
             if (!current) return prev;
+            const nextInfo: RoomPeerInfo = {
+              ...current.info,
+              micOn: Boolean(data.micOn),
+              camOn: Boolean(data.camOn),
+              screenSharing: Boolean(data.screenSharing),
+              screenStreamId: Boolean(data.screenSharing)
+                ? ((data.screenStreamId as string | null | undefined) ?? current.info.screenStreamId ?? null)
+                : null,
+            };
+            const resolved = resolvePeerStreams(peerId, nextInfo);
             return {
               ...prev,
               [peerId]: {
-                ...current,
-                info: {
-                  ...current.info,
-                  micOn: Boolean(data.micOn),
-                  camOn: Boolean(data.camOn),
-                  screenSharing: Boolean(data.screenSharing),
-                },
+                info: nextInfo,
+                ...resolved,
               },
             };
           });
@@ -809,6 +907,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     flushPendingIce,
     initiateOfferToPeer,
     recordParticipatedPeers,
+    resolvePeerStreams,
     sendSignal,
     stopScreenTrackOnly,
     syncMediaState,
@@ -871,12 +970,9 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       setLocalStream(nextStream);
       setDeviceWarning(null);
 
-      // Skip replacing video sender while screen share is active; stopScreenTrackOnly will restore camera.
-      const shouldUpdatePeers = !(kind === "video" && screenSharingRef.current);
-      if (shouldUpdatePeers) {
-        for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
-          await attachTrackToPeerAndRenegotiate(peerId, pc, kind, newTrack, nextStream);
-        }
+      // Camera sender stays independent from screenSender so user can toggle camera mid-screen-share
+      for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
+        await attachTrackToPeerAndRenegotiate(peerId, pc, kind, newTrack, nextStream);
       }
 
       return true;
@@ -950,19 +1046,27 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
       setScreenStream(displayStream);
       screenSharingRef.current = true;
       setScreenSharing(true);
+      syncMediaState(micOnRef.current, camOnRef.current, true, displayStream.id);
 
       for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
-        await attachTrackToPeerAndRenegotiate(peerId, pc, "video", screenTrack, displayStream);
+        if (pc.signalingState === "closed") continue;
+        const prevScreenSender = screenSendersRef.current.get(peerId);
+        if (prevScreenSender) {
+          await prevScreenSender.replaceTrack(screenTrack);
+        } else {
+          const sender = pc.addTrack(screenTrack, displayStream);
+          screenSendersRef.current.set(peerId, sender);
+          await requestPeerRenegotiation(peerId, pc);
+        }
       }
 
       screenTrack.onended = () => {
         void stopScreenTrackOnly();
       };
-      syncMediaState(micOnRef.current, camOnRef.current, true);
     } catch {
       // User cancelled screen picker
     }
-  }, [attachTrackToPeerAndRenegotiate, stopScreenTrackOnly, syncMediaState]);
+  }, [requestPeerRenegotiation, stopScreenTrackOnly, syncMediaState]);
 
   const admitParticipant = useCallback(
     (targetPeerId: string) => {

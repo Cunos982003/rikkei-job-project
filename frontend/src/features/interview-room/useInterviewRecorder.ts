@@ -27,6 +27,7 @@ export type RecorderUiState =
 interface RemotePeerInput {
   info: RoomPeerInfo;
   stream: MediaStream | null;
+  screenStream?: MediaStream | null;
 }
 
 interface UseInterviewRecorderParams {
@@ -195,14 +196,31 @@ export function useInterviewRecorder({
         camOn,
         screenSharing: false,
       },
-      ...remotePeers.map((p) => ({
-        id: p.info.peerId,
-        label: p.info.displayName,
-        roleLabel: p.info.roleInRoom === "HOST" ? "Host" : "Ứng viên",
-        stream: p.stream,
-        camOn: p.info.camOn,
-        screenSharing: p.info.screenSharing,
-      })),
+      ...remotePeers.flatMap((p): MixerParticipant[] => {
+        const items: MixerParticipant[] = [];
+        if (p.info.screenSharing && (p.screenStream || p.stream)) {
+          items.push({
+            id: `${p.info.peerId}-screen`,
+            label: `${p.info.displayName} • Màn hình chia sẻ`,
+            roleLabel: "Trình chiếu",
+            stream: p.screenStream ?? p.stream,
+            camOn: true,
+            screenSharing: true,
+          });
+        }
+        // Only add separate camera tile when not already mapped onto p.stream fallback screen
+        if (!p.info.screenSharing || p.screenStream) {
+          items.push({
+            id: p.info.peerId,
+            label: p.info.displayName,
+            roleLabel: p.info.roleInRoom === "HOST" ? "Host" : "Ứng viên",
+            stream: p.stream,
+            camOn: p.info.camOn,
+            screenSharing: false,
+          });
+        }
+        return items;
+      }),
     ];
     participantsRef.current = list;
 
@@ -318,68 +336,111 @@ export function useInterviewRecorder({
 
     const participants = participantsRef.current;
     const sharing = participants.find((p) => p.screenSharing && p.stream);
+    if (sharing) {
+      ctx.fillStyle = "#eef1f6";
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    }
 
-    const drawTile = (p: MixerParticipant, x: number, y: number, w: number, h: number, contain: boolean) => {
+    const drawRoundedBox = (
+      rx: number,
+      ry: number,
+      rw: number,
+      rh: number,
+      radius: number,
+      fill: string,
+      stroke: string
+    ) => {
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(rx, ry, rw, rh, radius);
+      } else {
+        ctx.rect(rx, ry, rw, rh);
+      }
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    };
+
+    const drawTile = (
+      p: MixerParticipant,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      contain: boolean,
+      lightTheme = false
+    ) => {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(x, y, w, h);
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(x, y, w, h, lightTheme ? 12 : 8);
+      } else {
+        ctx.rect(x, y, w, h);
+      }
       ctx.clip();
 
-      ctx.fillStyle = "#18191e";
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = "rgba(255,255,255,0.12)";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      drawRoundedBox(
+        x,
+        y,
+        w,
+        h,
+        lightTheme ? 12 : 8,
+        p.screenSharing && lightTheme ? "#111827" : lightTheme ? "#ffffff" : "#18191e",
+        lightTheme ? "#cbd5e1" : "rgba(255,255,255,0.12)"
+      );
 
       const videoEl = getOrCreateVideoEl(p.id, p.stream);
       const hasVideo = Boolean(videoEl && videoEl.videoWidth > 0 && (p.camOn || p.screenSharing));
       if (hasVideo && videoEl) {
         drawCoverOrContain(ctx, videoEl, x, y, w, h, contain);
       } else {
-        const avatarRadius = Math.min(34, Math.max(18, Math.floor(Math.min(w, h) * 0.16)));
-        ctx.fillStyle = "rgba(255,255,255,0.12)";
+        const avatarRadius = Math.min(34, Math.max(20, Math.floor(Math.min(w, h) * 0.19)));
+        ctx.fillStyle = lightTheme ? "#e2e8f0" : "rgba(255,255,255,0.12)";
         ctx.beginPath();
         ctx.arc(x + w / 2, y + h / 2 - 8, avatarRadius, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = lightTheme ? "#334155" : "#ffffff";
         ctx.font = `bold ${Math.max(16, Math.floor(avatarRadius * 0.72))}px sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText((p.label || "U").charAt(0).toUpperCase(), x + w / 2, y + h / 2 - 8);
       }
 
-      const tag = p.screenSharing ? p.label : `${p.label} (${p.roleLabel})`;
-      ctx.font = "600 13px sans-serif";
+      // Place screen-share badge at top-left so HTML5 <video> bottom controls never obscure it
+      const tag = p.screenSharing ? p.label : p.label;
+      ctx.font = "600 12px sans-serif";
       const metrics = ctx.measureText(tag);
-      const pillW = Math.min(Math.max(60, w - 20), metrics.width + 18);
-      const pillY = Math.max(y + 8, y + h - 34);
-      ctx.fillStyle = "rgba(0,0,0,0.72)";
-      ctx.fillRect(x + 10, pillY, pillW, 24);
+      const pillW = Math.min(Math.max(56, w - 16), metrics.width + 16);
+      const pillY = p.screenSharing ? y + 10 : Math.max(y + 6, y + h - 30);
+      ctx.fillStyle = p.screenSharing ? "rgba(15,23,42,0.78)" : lightTheme ? "rgba(15,23,42,0.72)" : "rgba(0,0,0,0.72)";
+      ctx.fillRect(x + 8, pillY, pillW, 22);
       ctx.fillStyle = "#ffffff";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(tag, x + 19, pillY + 12, pillW - 18);
+      ctx.fillText(tag, x + 16, pillY + 11, pillW - 14);
       ctx.restore();
     };
 
     if (sharing) {
       const others = participants.filter((p) => p.id !== sharing.id);
       if (others.length === 0) {
-        drawTile(sharing, 8, 8, CANVAS_WIDTH - 16, CANVAS_HEIGHT - 16, true);
+        drawTile(sharing, 12, 12, CANVAS_WIDTH - 24, CANVAS_HEIGHT - 24, true, true);
       } else {
-        const mainW = 964;
-        drawTile(sharing, 8, 8, mainW - 8, CANVAS_HEIGHT - 16, true);
-        const sideX = mainW + 12;
-        const sideW = CANVAS_WIDTH - sideX - 8;
+        const mainW = 1020;
+        drawTile(sharing, 12, 12, mainW, CANVAS_HEIGHT - 24, true, true);
+        const sideX = 12 + mainW + 12;
+        const sideW = CANVAS_WIDTH - sideX - 12;
         const visibleOthers = others.slice(0, 4);
-        const gap = 8;
-        const aspectTileH = Math.round((sideW * 9) / 16);
-        const maxPerTileH = Math.floor((CANVAS_HEIGHT - 16 - (visibleOthers.length - 1) * gap) / visibleOthers.length);
+        const gap = 12;
+        const aspectTileH = Math.round((sideW * 2) / 3);
+        const maxPerTileH = Math.floor((CANVAS_HEIGHT - 24 - (visibleOthers.length - 1) * gap) / visibleOthers.length);
         const tileH = Math.min(aspectTileH, maxPerTileH);
         const totalStackH = visibleOthers.length * tileH + (visibleOthers.length - 1) * gap;
-        const startY = Math.max(8, Math.floor((CANVAS_HEIGHT - totalStackH) / 2));
+        const startY = Math.max(12, Math.floor((CANVAS_HEIGHT - totalStackH) / 2));
         visibleOthers.forEach((p, idx) => {
-          drawTile(p, sideX, startY + idx * (tileH + gap), sideW, tileH, false);
+          drawTile(p, sideX, startY + idx * (tileH + gap), sideW, tileH, false, true);
         });
       }
       return;

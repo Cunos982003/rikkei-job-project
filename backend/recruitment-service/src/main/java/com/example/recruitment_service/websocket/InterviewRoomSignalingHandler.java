@@ -500,13 +500,22 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
         if (payload.containsKey("screenSharing")) {
             sender.screenSharing = Boolean.TRUE.equals(payload.get("screenSharing"));
         }
+        if (payload.containsKey("screenStreamId")) {
+            String rawStreamId = asString(payload.get("screenStreamId"));
+            sender.screenStreamId = StringUtils.hasText(rawStreamId) ? rawStreamId.trim() : null;
+        }
+        if (!sender.screenSharing) {
+            sender.screenStreamId = null;
+        }
         if (room.isAdmitted(sender.peerId)) {
-            broadcastToAdmittedExcluding(room, sender.peerId, Map.of(
-                    "type", "MEDIA_STATE",
-                    "peerId", sender.peerId,
-                    "micOn", sender.micOn,
-                    "camOn", sender.camOn,
-                    "screenSharing", sender.screenSharing));
+            Map<String, Object> event = new LinkedHashMap<>();
+            event.put("type", "MEDIA_STATE");
+            event.put("peerId", sender.peerId);
+            event.put("micOn", sender.micOn);
+            event.put("camOn", sender.camOn);
+            event.put("screenSharing", sender.screenSharing);
+            event.put("screenStreamId", sender.screenStreamId);
+            broadcastToAdmittedExcluding(room, sender.peerId, event);
         }
     }
 
@@ -709,6 +718,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
         private volatile boolean micOn = true;
         private volatile boolean camOn = true;
         private volatile boolean screenSharing = false;
+        private volatile String screenStreamId = null;
 
         private ParticipantSession(
                 String peerId,
@@ -734,6 +744,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
             map.put("micOn", micOn);
             map.put("camOn", camOn);
             map.put("screenSharing", screenSharing);
+            map.put("screenStreamId", screenStreamId);
             map.put("joinedAt", joinedAt.toString());
             return map;
         }
