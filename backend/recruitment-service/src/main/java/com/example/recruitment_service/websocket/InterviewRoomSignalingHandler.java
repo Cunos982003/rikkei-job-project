@@ -492,6 +492,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
     }
 
     private void handleMediaState(RoomState room, ParticipantSession sender, Map<String, Object> payload) {
+        boolean wasSharing = sender.screenSharing;
         if (payload.containsKey("micOn")) {
             sender.micOn = Boolean.TRUE.equals(payload.get("micOn"));
         }
@@ -508,6 +509,35 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
         if (!sender.screenSharing) {
             sender.screenStreamId = null;
         }
+
+        List<ParticipantSession> preemptedPresenters = List.of();
+        if (!wasSharing && sender.screenSharing && room.isAdmitted(sender.peerId)) {
+            synchronized (room) {
+                preemptedPresenters = room.admittedParticipants.values().stream()
+                        .filter(p -> !p.peerId.equals(sender.peerId) && p.screenSharing)
+                        .toList();
+                for (ParticipantSession prev : preemptedPresenters) {
+                    prev.screenSharing = false;
+                    prev.screenStreamId = null;
+                }
+            }
+        }
+
+        for (ParticipantSession prev : preemptedPresenters) {
+            sendToSession(prev.session, Map.of(
+                    "type", "SCREEN_SHARE_PREEMPTED",
+                    "byPeerId", sender.peerId,
+                    "byDisplayName", sender.displayName));
+            Map<String, Object> clearedEvent = new LinkedHashMap<>();
+            clearedEvent.put("type", "MEDIA_STATE");
+            clearedEvent.put("peerId", prev.peerId);
+            clearedEvent.put("micOn", prev.micOn);
+            clearedEvent.put("camOn", prev.camOn);
+            clearedEvent.put("screenSharing", false);
+            clearedEvent.put("screenStreamId", null);
+            broadcastToAdmittedExcluding(room, prev.peerId, clearedEvent);
+        }
+
         if (room.isAdmitted(sender.peerId)) {
             Map<String, Object> event = new LinkedHashMap<>();
             event.put("type", "MEDIA_STATE");

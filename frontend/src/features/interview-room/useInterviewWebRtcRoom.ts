@@ -402,7 +402,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         }
         if (incomingStream) {
           streamMap.set(incomingStream.id, incomingStream);
-          incomingStream.onremovetrack = () => {
+          const syncStreamState = () => {
             setRemotePeers((prev) => {
               const cur = prev[peerInfo.peerId];
               if (!cur) return prev;
@@ -410,6 +410,8 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
               return { ...prev, [peerInfo.peerId]: { ...cur, ...resolved } };
             });
           };
+          incomingStream.onremovetrack = syncStreamState;
+          incomingStream.onaddtrack = syncStreamState;
         } else {
           const fallbackId = `fallback-${peerInfo.peerId}`;
           const existingFallback = streamMap.get(fallbackId) ?? new MediaStream();
@@ -740,6 +742,15 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
           break;
         }
 
+        case "SCREEN_SHARE_PREEMPTED": {
+          const byName = (data.byDisplayName as string) || "Thành viên khác";
+          if (screenSharingRef.current) {
+            await stopScreenTrackOnly();
+            toast.info(`${byName} đang chia sẻ màn hình`);
+          }
+          break;
+        }
+
         case "OFFER": {
           const fromPeerId = data.fromPeerId as string;
           const sdp = data.sdp as RTCSessionDescriptionInit;
@@ -763,6 +774,13 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
               targetPeerId: fromPeerId,
               sdp: answer,
             });
+            // Renegotiate if local side already holds extra tracks (e.g., active screen share when late peer joined)
+            const hasUnnegotiatedLocalTrack = pc
+              .getTransceivers()
+              .some((t) => Boolean(t.sender.track) && t.mid === null);
+            if (hasUnnegotiatedLocalTrack) {
+              await requestPeerRenegotiation(fromPeerId, pc);
+            }
           } catch (err) {
             console.error("Failed handling WebRTC OFFER", err);
           }
@@ -777,6 +795,12 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
             try {
               await pc.setRemoteDescription(new RTCSessionDescription(sdp));
               await flushPendingIce(fromPeerId, pc);
+              const hasUnnegotiatedLocalTrack = pc
+                .getTransceivers()
+                .some((t) => Boolean(t.sender.track) && t.mid === null);
+              if (hasUnnegotiatedLocalTrack) {
+                await requestPeerRenegotiation(fromPeerId, pc);
+              }
             } catch (err) {
               console.error("Failed handling WebRTC ANSWER", err);
             }
@@ -907,6 +931,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     flushPendingIce,
     initiateOfferToPeer,
     recordParticipatedPeers,
+    requestPeerRenegotiation,
     resolvePeerStreams,
     sendSignal,
     stopScreenTrackOnly,
