@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -70,6 +71,7 @@ import lombok.extern.slf4j.Slf4j;
 public class InterviewRecordingService {
     private static final long CHUNK_SIZE = 2L * 1024L * 1024L;
     private static final long FFMPEG_TIMEOUT_MINUTES = 20L;
+    private static final long MP4_DOWNLOAD_WAIT_SECONDS = 20L;
     private static final long MIN_USABLE_DISK_BYTES = 100L * 1024L * 1024L;
     private static final long WARN_USABLE_DISK_BYTES = 2L * 1024L * 1024L * 1024L;
     private static final Duration TMP_RETENTION = Duration.ofDays(7);
@@ -114,6 +116,13 @@ public class InterviewRecordingService {
                 t.setDaemon(true);
                 return t;
             }));
+    private final ExecutorService mp4ConvertExecutor = io.opentelemetry.context.Context.taskWrapping(
+            Executors.newSingleThreadExecutor(runnable -> {
+                Thread t = new Thread(runnable, "interview-recording-mp4-convert");
+                t.setDaemon(true);
+                return t;
+            }));
+    private final ConcurrentHashMap<Path, CompletableFuture<Path>> pendingMp4Conversions = new ConcurrentHashMap<>();
 
     @Autowired
     public InterviewRecordingService(
@@ -154,6 +163,7 @@ public class InterviewRecordingService {
     @PreDestroy
     public void shutdownExecutor() {
         mergeExecutor.shutdownNow();
+        mp4ConvertExecutor.shutdownNow();
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -578,6 +588,7 @@ public class InterviewRecordingService {
                 totalDuration = probedDuration;
             }
 
+            UUID savedVersionId = null;
             if (recordingRepository != null) {
                 List<InterviewRecording> existingVersions = recordingRepository
                         .findBySchedule_IdOrderByVersionNoDesc(scheduleId);
@@ -600,7 +611,7 @@ public class InterviewRecordingService {
                 singleRecording.setDurationSeconds(totalDuration);
                 singleRecording.setSizeBytes(sizeBytes);
                 singleRecording.setRecordedAt(now);
-                recordingRepository.save(singleRecording);
+                savedVersionId = recordingRepository.save(singleRecording).getId();
             }
 
             schedule.setRecordingPath(finalOutput.toString());
@@ -625,6 +636,10 @@ public class InterviewRecordingService {
             }
 
             notifyHrRecordingOutcome(schedule, true);
+
+            if (asyncFinalize && finalOutput.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".webm")) {
+                scheduleBackgroundMp4Conversion(scheduleId, savedVersionId, finalOutput);
+            }
 
             return new InterviewRecordingResponse(
                     schedule.getId(),
@@ -745,7 +760,6 @@ public class InterviewRecordingService {
         return Map.of("streamToken", token, "expiresInSeconds", 900);
     }
 
-    @Transactional(readOnly = true)
     public ResponseEntity<?> streamRecording(
             UUID scheduleId,
             UserPrincipal actor,
@@ -754,7 +768,6 @@ public class InterviewRecordingService {
         return streamRecording(scheduleId, actor, null, null, requestHeaders, download);
     }
 
-    @Transactional
     public ResponseEntity<?> streamRecording(
             UUID scheduleId,
             UserPrincipal actor,
@@ -762,46 +775,71 @@ public class InterviewRecordingService {
             UUID recordingId,
             HttpHeaders requestHeaders,
             boolean download) {
-        InterviewSchedule schedule = authorizeRecordingStream(scheduleId, actor, streamToken);
+        InterviewSchedule schedule = runInTx(() -> authorizeRecordingStream(scheduleId, actor, streamToken));
 
-        String targetPath = schedule.getRecordingPath();
-        InterviewRecording targetVersion = null;
+        String initialTargetPath = schedule.getRecordingPath();
+        UUID targetVersionId = null;
         if (recordingId != null && recordingRepository != null) {
             var versionOpt = recordingRepository.findById(recordingId);
             if (versionOpt.isPresent() && versionOpt.get().getSchedule().getId().equals(scheduleId)) {
-                targetVersion = versionOpt.get();
-                targetPath = targetVersion.getFilePath();
+                targetVersionId = versionOpt.get().getId();
+                initialTargetPath = versionOpt.get().getFilePath();
             }
         }
+        final String resolvedTargetPath = initialTargetPath;
+        final UUID finalVersionId = targetVersionId;
 
-        if (!StringUtils.hasText(targetPath)
+        if (!StringUtils.hasText(resolvedTargetPath)
                 && schedule.getRecordingStatus() != InterviewRecordingStatus.READY) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Chưa có video ghi hình cho buổi phỏng vấn này");
         }
-        if (!StringUtils.hasText(targetPath)) {
+        if (!StringUtils.hasText(resolvedTargetPath)) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Chưa có video ghi hình cho buổi phỏng vấn này");
         }
 
-        Path filePath = Path.of(targetPath).toAbsolutePath().normalize();
+        Path filePath = Path.of(resolvedTargetPath).toAbsolutePath().normalize();
         if (!filePath.startsWith(recordingRoot) || !Files.isRegularFile(filePath)) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "Tệp video ghi hình không tồn tại trên máy chủ");
+            // Check if background MP4 conversion already promoted .webm -> .mp4
+            if (resolvedTargetPath.toLowerCase(Locale.ROOT).endsWith(".webm")) {
+                Path promotedMp4 = deriveMp4Sibling(filePath);
+                if (promotedMp4.startsWith(recordingRoot) && Files.isRegularFile(promotedMp4)) {
+                    filePath = promotedMp4;
+                }
+            }
+            if (!filePath.startsWith(recordingRoot) || !Files.isRegularFile(filePath)) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "Tệp video ghi hình không tồn tại trên máy chủ");
+            }
+        }
+
+        if (download && filePath.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".webm")) {
+            filePath = resolveMp4ForDownload(scheduleId, finalVersionId, filePath);
         }
 
         if (download) {
-            Instant now = Instant.now(clock);
-            if (targetVersion != null && targetVersion.getDownloadedAt() == null) {
-                targetVersion.setDownloadedAt(now);
-                recordingRepository.save(targetVersion);
-            }
-            if (schedule.getDownloadedAt() == null
-                    && (targetVersion == null || targetPath.equals(schedule.getRecordingPath()))) {
-                schedule.setDownloadedAt(now);
-                scheduleRepository.save(schedule);
-            }
+            runInTx(() -> {
+                Instant now = Instant.now(clock);
+                if (finalVersionId != null && recordingRepository != null) {
+                    recordingRepository.findById(finalVersionId).ifPresent(ver -> {
+                        if (ver.getDownloadedAt() == null) {
+                            ver.setDownloadedAt(now);
+                            recordingRepository.save(ver);
+                        }
+                    });
+                }
+                scheduleRepository.findById(scheduleId).ifPresent(fresh -> {
+                    if (fresh.getDownloadedAt() == null
+                            && (finalVersionId == null || resolvedTargetPath.equals(fresh.getRecordingPath())
+                            || deriveMp4Sibling(Path.of(resolvedTargetPath)).toString().equals(fresh.getRecordingPath()))) {
+                        fresh.setDownloadedAt(now);
+                        scheduleRepository.save(fresh);
+                    }
+                });
+                return null;
+            });
         }
 
         Resource resource = new FileSystemResource(filePath);
-        String ext = filePath.getFileName().toString().endsWith(".webm") ? "webm" : "mp4";
+        String ext = filePath.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".webm") ? "webm" : "mp4";
         MediaType mediaType = "webm".equals(ext)
                 ? MediaType.parseMediaType("video/webm")
                 : MediaType.parseMediaType("video/mp4");
@@ -855,6 +893,153 @@ public class InterviewRecordingService {
             return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).build();
         } catch (IOException ex) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đọc luồng video ghi hình");
+        }
+    }
+
+    private static Path deriveMp4Sibling(Path webmFile) {
+        String filename = webmFile.getFileName().toString();
+        String base = filename.toLowerCase(Locale.ROOT).endsWith(".webm")
+                ? filename.substring(0, filename.length() - 5)
+                : filename;
+        return webmFile.resolveSibling(base + ".mp4").normalize();
+    }
+
+    private Path resolveMp4ForDownload(UUID scheduleId, UUID versionId, Path webmFile) {
+        Path normalizedWebm = webmFile.toAbsolutePath().normalize();
+        Path mp4Sibling = deriveMp4Sibling(normalizedWebm);
+        if (Files.isRegularFile(mp4Sibling)) {
+            try {
+                if (Files.size(mp4Sibling) > 0) {
+                    return mp4Sibling;
+                }
+            } catch (IOException ignored) {
+                // Fall through to conversion
+            }
+        }
+        CompletableFuture<Path> future = scheduleBackgroundMp4Conversion(scheduleId, versionId, normalizedWebm);
+        try {
+            Path converted = future.get(MP4_DOWNLOAD_WAIT_SECONDS, TimeUnit.SECONDS);
+            if (converted != null && Files.isRegularFile(converted) && Files.size(converted) > 0) {
+                return converted;
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ex) {
+            log.info("MP4 download conversion still in progress for schedule {}, serving WebM without blocking: {}",
+                    scheduleId, ex.getMessage());
+        }
+        return Files.isRegularFile(mp4Sibling) ? mp4Sibling : normalizedWebm;
+    }
+
+    private CompletableFuture<Path> scheduleBackgroundMp4Conversion(UUID scheduleId, UUID versionId, Path webmFile) {
+        Path normalizedWebm = webmFile.toAbsolutePath().normalize();
+        return pendingMp4Conversions.computeIfAbsent(normalizedWebm, key -> {
+            CompletableFuture<Path> future = new CompletableFuture<>();
+            try {
+                mp4ConvertExecutor.submit(() -> {
+                    Path mp4Target = deriveMp4Sibling(normalizedWebm);
+                    String baseName = mp4Target.getFileName().toString();
+                    String stem = baseName.substring(0, baseName.length() - 4);
+                    Path mp4Temp = mp4Target.resolveSibling(stem + ".converting.mp4").normalize();
+                    try {
+                        if (!Files.isRegularFile(mp4Target) || Files.size(mp4Target) == 0) {
+                            if (!Files.isRegularFile(normalizedWebm) || Files.size(normalizedWebm) == 0) {
+                                future.complete(normalizedWebm);
+                                return;
+                            }
+                            convertWebmToMp4(normalizedWebm, mp4Temp);
+                            if (!Files.isRegularFile(mp4Temp) || Files.size(mp4Temp) == 0) {
+                                Files.deleteIfExists(mp4Temp);
+                                future.complete(normalizedWebm);
+                                return;
+                            }
+                        }
+
+                        LockEntry lockEntry = acquireScheduleLock(scheduleId);
+                        try {
+                            if (Files.isRegularFile(mp4Temp)) {
+                                Files.move(mp4Temp, mp4Target, StandardCopyOption.REPLACE_EXISTING);
+                            }
+                            long mp4Size = Files.isRegularFile(mp4Target) ? Files.size(mp4Target) : 0L;
+                            if (mp4Size > 0) {
+                                boolean replaced = promoteRecordingPathToMp4(
+                                        scheduleId, versionId, normalizedWebm, mp4Target, mp4Size);
+                                if (replaced) {
+                                    Files.deleteIfExists(normalizedWebm);
+                                }
+                                future.complete(mp4Target);
+                                return;
+                            }
+                            future.complete(normalizedWebm);
+                        } finally {
+                            releaseScheduleLock(scheduleId, lockEntry);
+                        }
+                    } catch (Exception ex) {
+                        try {
+                            Files.deleteIfExists(mp4Temp);
+                        } catch (IOException ignored) {
+                            // ignore
+                        }
+                        log.warn("Background WebM->MP4 conversion failed for schedule {}: {}", scheduleId, ex.getMessage());
+                        future.complete(normalizedWebm);
+                    } finally {
+                        pendingMp4Conversions.remove(normalizedWebm, future);
+                    }
+                });
+            } catch (RuntimeException submitEx) {
+                pendingMp4Conversions.remove(normalizedWebm, future);
+                future.complete(normalizedWebm);
+            }
+            return future;
+        });
+    }
+
+    private boolean promoteRecordingPathToMp4(
+            UUID scheduleId,
+            UUID versionId,
+            Path sourceWebm,
+            Path mp4Target,
+            long mp4Size) {
+        return Boolean.TRUE.equals(runInTx(() -> {
+            boolean updatedAny = false;
+            if (versionId != null && recordingRepository != null) {
+                var verOpt = recordingRepository.findById(versionId);
+                if (verOpt.isPresent()) {
+                    InterviewRecording ver = verOpt.get();
+                    if (ver.getFilePath() != null
+                            && Path.of(ver.getFilePath()).toAbsolutePath().normalize().equals(sourceWebm)) {
+                        ver.setFilePath(mp4Target.toString());
+                        ver.setSizeBytes(mp4Size);
+                        recordingRepository.save(ver);
+                        updatedAny = true;
+                    }
+                }
+            }
+            var schedOpt = scheduleRepository.findById(scheduleId);
+            if (schedOpt.isPresent()) {
+                InterviewSchedule fresh = schedOpt.get();
+                if (fresh.getRecordingPath() != null
+                        && Path.of(fresh.getRecordingPath()).toAbsolutePath().normalize().equals(sourceWebm)) {
+                    fresh.setRecordingPath(mp4Target.toString());
+                    fresh.setRecordingSizeBytes(mp4Size);
+                    scheduleRepository.save(fresh);
+                    updatedAny = true;
+                }
+            }
+            return updatedAny;
+        }));
+    }
+
+    protected void convertWebmToMp4(Path webmFile, Path mp4Output) throws IOException, InterruptedException {
+        String ffmpegBin = resolveFfmpegExecutable();
+        String ffprobeBin = resolveFfprobeExecutable();
+        SegmentMediaInfo info = probeSegmentInfo(ffprobeBin, webmFile);
+        Path tmpDir = recordingRoot.resolve("tmp").resolve("mp4-" + UUID.randomUUID()).normalize();
+        Files.createDirectories(tmpDir);
+        try {
+            transcodeNormalizedSegment(ffmpegBin, tmpDir, webmFile, mp4Output, true, info);
+        } finally {
+            deleteDirectoryQuietly(tmpDir);
         }
     }
 

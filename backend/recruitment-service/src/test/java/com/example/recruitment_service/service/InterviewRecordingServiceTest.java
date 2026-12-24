@@ -231,6 +231,50 @@ class InterviewRecordingServiceTest {
         assertThat(Files.size(merged)).isGreaterThan(0L);
     }
 
+    @Test
+    void streamRecordingWithDownloadConvertsReadyWebmToMp4AndPromotesSchedulePath() throws Exception {
+        InterviewSchedule schedule = sampleSchedule();
+        Path webmPath = Files.writeString(
+                tempDir.resolve(schedule.getId() + ".webm"),
+                "WEBM-CONTENT",
+                StandardCharsets.UTF_8);
+        schedule.setRecordingStatus(InterviewRecordingStatus.READY);
+        schedule.setRecordingPath(webmPath.toString());
+        schedule.setRecordingSizeBytes(Files.size(webmPath));
+
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.findById(schedule.getId())).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        InterviewRecordingService convertStubService = new InterviewRecordingService(
+                scheduleRepository,
+                tempDir.toString(),
+                "ffmpeg",
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)) {
+            @Override
+            protected void convertWebmToMp4(Path webmFile, Path mp4Output) throws IOException {
+                Files.writeString(mp4Output, "CONVERTED-MP4-BYTES", StandardCharsets.UTF_8);
+            }
+        };
+
+        // Playback stream (download=false) keeps serving WebM instantly without waiting
+        ResponseEntity<?> playbackRes = convertStubService.streamRecording(
+                schedule.getId(), hrActor, new HttpHeaders(), false);
+        assertThat(playbackRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(playbackRes.getHeaders().getContentType().toString()).isEqualTo("video/webm");
+
+        // Download (download=true) converts WebM -> MP4, promotes schedule path, and serves .mp4
+        ResponseEntity<?> downloadRes = convertStubService.streamRecording(
+                schedule.getId(), hrActor, new HttpHeaders(), true);
+        assertThat(downloadRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(downloadRes.getHeaders().getContentType().toString()).isEqualTo("video/mp4");
+        assertThat(downloadRes.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION))
+                .contains("rikkei-meet-" + schedule.getId() + ".mp4");
+        assertThat(schedule.getRecordingPath()).endsWith(schedule.getId() + ".mp4");
+        assertThat(Files.exists(tempDir.resolve(schedule.getId() + ".mp4"))).isTrue();
+        assertThat(Files.exists(webmPath)).isFalse();
+    }
+
     private static boolean isFfmpegAvailable() {
         try {
             Process p = new ProcessBuilder("ffmpeg", "-version").start();
