@@ -190,6 +190,7 @@ public class InterviewRoomSignalingHandler extends TextWebSocketHandler implemen
             case "RECORDING_STATE" -> handleRecordingState(scheduleId, room, sender, payload);
             case "CHAT_MESSAGE" -> handleChatMessage(room, sender, payload);
             case "END_ROOM" -> handleEndRoom(scheduleId, room, sender);
+            case "PING" -> { /* WebSocket keepalive */ }
             default -> sendError(session, "Unsupported message type: " + type);
         }
     }
