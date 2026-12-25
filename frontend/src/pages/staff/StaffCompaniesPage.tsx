@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -29,6 +29,7 @@ export function StaffCompaniesPage() {
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"default" | "name_asc" | "name_desc" | "jd_desc" | "hr_desc">("default");
   const [currentPage, setCurrentPage] = useState(0);
   const pageSize = 10;
 
@@ -63,7 +64,19 @@ export function StaffCompaniesPage() {
     },
   });
 
-  const companies: StaffCompanyListItem[] = response?.items ?? [];
+  const companies: StaffCompanyListItem[] = useMemo(() => {
+    const items = [...(response?.items ?? [])];
+    if (sortBy === "name_asc") {
+      items.sort((a, b) => a.name.localeCompare(b.name, "vi"));
+    } else if (sortBy === "name_desc") {
+      items.sort((a, b) => b.name.localeCompare(a.name, "vi"));
+    } else if (sortBy === "jd_desc") {
+      items.sort((a, b) => (b.totalJd ?? 0) - (a.totalJd ?? 0));
+    } else if (sortBy === "hr_desc") {
+      items.sort((a, b) => (b.totalHr ?? 0) - (a.totalHr ?? 0));
+    }
+    return items;
+  }, [response?.items, sortBy]);
   const pagination = response?.pagination;
   const totalElements = pagination?.totalElements ?? 0;
   const totalPages = pagination?.totalPages ?? 0;
@@ -128,8 +141,8 @@ export function StaffCompaniesPage() {
               />
             </div>
 
-            {/* Lọc trạng thái */}
-            <div className="flex items-center gap-2">
+            {/* Lọc trạng thái & sắp xếp */}
+            <div className="flex flex-wrap items-center gap-2">
               <label htmlFor="status-filter" className="text-xs font-medium text-muted shrink-0">
                 Trạng thái:
               </label>
@@ -145,6 +158,22 @@ export function StaffCompaniesPage() {
                 <option value="">Tất cả trạng thái</option>
                 <option value="ACTIVE">Hoạt động</option>
                 <option value="LOCKED">Đã khóa</option>
+              </select>
+
+              <label htmlFor="company-sort" className="text-xs font-medium text-muted shrink-0">
+                Sắp xếp:
+              </label>
+              <select
+                id="company-sort"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="default">Mặc định</option>
+                <option value="name_asc">Tên A → Z</option>
+                <option value="name_desc">Tên Z → A</option>
+                <option value="jd_desc">Nhiều tin tuyển dụng nhất</option>
+                <option value="hr_desc">Nhiều tài khoản HR nhất</option>
               </select>
             </div>
           </div>

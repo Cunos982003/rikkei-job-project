@@ -45,6 +45,8 @@ export function StaffRecruitmentsPage() {
   const [companyId, setCompanyId] = useState("");
   const [jobId, setJobId] = useState("");
   const [status, setStatus] = useState<RecruitmentStatus | "">("");
+  const [quickSearch, setQuickSearch] = useState("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "email_asc" | "status">("newest");
   const [page, setPage] = useState(0);
 
   // Active filter params
@@ -102,7 +104,35 @@ export function StaffRecruitmentsPage() {
   }, [staffJobs, companyId]);
 
   const pageData = response?.data;
-  const recruitments = pageData?.content || [];
+  const rawRecruitments = useMemo(() => pageData?.content || [], [pageData?.content]);
+  const recruitments = useMemo(() => {
+    const q = quickSearch.trim().toLowerCase();
+    const list = q
+      ? rawRecruitments.filter((item) => {
+          const job = jobById.get(item.jobId);
+          return (
+            item.id.toLowerCase().includes(q) ||
+            (item.candidateEmail?.toLowerCase().includes(q) ?? false) ||
+            item.jobId.toLowerCase().includes(q) ||
+            (job?.title?.toLowerCase().includes(q) ?? false) ||
+            (job?.companyName?.toLowerCase().includes(q) ?? false)
+          );
+        })
+      : [...rawRecruitments];
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "email_asc") {
+        return (a.candidateEmail || "").localeCompare(b.candidateEmail || "", "vi");
+      }
+      if (sortBy === "status") {
+        return (a.status || "").localeCompare(b.status || "");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [rawRecruitments, quickSearch, sortBy, jobById]);
   const totalPages = pageData?.totalPages || 0;
   const totalElements = pageData?.totalElements || 0;
 
@@ -141,6 +171,8 @@ export function StaffRecruitmentsPage() {
     setCompanyId("");
     setJobId("");
     setStatus("");
+    setQuickSearch("");
+    setSortBy("newest");
     setActiveParams({ page: 0 });
     setPage(0);
   };
@@ -261,6 +293,32 @@ export function StaffRecruitmentsPage() {
               </Button>
             </div>
           </form>
+          <div className="mt-3 pt-3 border-t border-border flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+            <div className="flex-1">
+              <Input
+                placeholder="Tìm nhanh theo email ứng viên, mã đơn, tên JD..."
+                leftIcon={<Search className="h-3.5 w-3.5 text-muted" />}
+                value={quickSearch}
+                onChange={(e) => setQuickSearch(e.target.value)}
+              />
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <label htmlFor="staff-rec-sort" className="text-xs font-medium text-muted">
+                Sắp xếp:
+              </label>
+              <select
+                id="staff-rec-sort"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                className="rounded-lg border border-border px-2.5 py-2 text-xs bg-surface text-foreground outline-none focus:border-primary"
+              >
+                <option value="newest">Mới nộp nhất</option>
+                <option value="oldest">Cũ nhất</option>
+                <option value="email_asc">Email ứng viên A → Z</option>
+                <option value="status">Trạng thái</option>
+              </select>
+            </div>
+          </div>
         </CardContent>
       </Card>
 

@@ -27,6 +27,8 @@ export function StaffContactAccessLogsPage() {
   const [userIdFilter, setUserIdFilter] = useState(searchParams.get("userId") || "");
   const [fromFilter, setFromFilter] = useState(searchParams.get("from") || "");
   const [toFilter, setToFilter] = useState(searchParams.get("to") || "");
+  const [viaFilter, setViaFilter] = useState<ContactAccessVia | "">("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "company_asc">("newest");
   const [searchQuery, setSearchQuery] = useState(searchParams.get("q") || "");
   const [page, setPage] = useState(() => parseInt(searchParams.get("page") || "0", 10));
   const pageSize = 10;
@@ -55,7 +57,8 @@ export function StaffContactAccessLogsPage() {
     const isCompanyUuid = UUID_REGEX.test(companyIdFilter.trim());
     const isUserUuid = UUID_REGEX.test(userIdFilter.trim());
 
-    return logs.filter(log => {
+    const list = logs.filter(log => {
+      if (viaFilter && log.via !== viaFilter) return false;
       if (query && !(
         log.hrId.toLowerCase().includes(query) ||
         (log.hrName?.toLowerCase().includes(query) ?? false) ||
@@ -79,7 +82,17 @@ export function StaffContactAccessLogsPage() {
       }
       return true;
     });
-  }, [logs, searchQuery, companyIdFilter, userIdFilter]);
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "company_asc") {
+        return (a.companyName || a.companyId || "").localeCompare(b.companyName || b.companyId || "", "vi");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [logs, searchQuery, companyIdFilter, userIdFilter, viaFilter, sortBy]);
 
   // Pagination
   const totalPages = Math.ceil(filteredLogs.length / pageSize);
@@ -201,6 +214,26 @@ export function StaffContactAccessLogsPage() {
                   leftIcon={<Calendar className="h-4 w-4" />}
                 />
               </div>
+              <select
+                aria-label="Lọc cách thức truy cập"
+                value={viaFilter}
+                onChange={(e) => { setViaFilter(e.target.value as ContactAccessVia | ""); setPage(0); }}
+                className="rounded-lg border border-border bg-surface px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
+              >
+                <option value="">Tất cả cách thức</option>
+                <option value="APPLICATION">Ứng tuyển</option>
+                <option value="APPROVED_REQUEST">Yêu cầu được duyệt</option>
+              </select>
+              <select
+                aria-label="Sắp xếp nhật ký"
+                value={sortBy}
+                onChange={(e) => { setSortBy(e.target.value as typeof sortBy); setPage(0); }}
+                className="rounded-lg border border-border bg-surface px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
+              >
+                <option value="newest">Mới nhất</option>
+                <option value="oldest">Cũ nhất</option>
+                <option value="company_asc">Công ty A → Z</option>
+              </select>
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   UserCheck,
   Users,
@@ -147,13 +148,15 @@ export function StaffInternalProposalsPage() {
 
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [sourceFilter, setSourceFilter] = useState<string>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "title_asc">("newest");
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [confirmingProposalId, setConfirmingProposalId] = useState<string | null>(null);
   const [rejectingProposal, setRejectingProposal] = useState<ProposalResponse | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const lastSeenMsgCountRef = useRef<number>(0);
 
-  const { data: proposals = [], isLoading, isFetching, refetch } = useQuery({
+  const { data: rawProposals = [], isLoading, isFetching, refetch } = useQuery({
     queryKey: ["staff-internal-proposals", statusFilter, sourceFilter],
     queryFn: async () => {
       const list = (await internalProposalsApi.listStaffProposals(statusFilter, sourceFilter)).data ?? [];
@@ -166,6 +169,36 @@ export function StaffInternalProposalsPage() {
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
+
+  const proposals = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = q
+      ? rawProposals.filter((p) => {
+          const hay = [
+            p.title,
+            p.companyName,
+            p.iocBatchId,
+            p.mentorName,
+            p.targetHrEmail,
+            p.jdDraft?.title,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          return hay.includes(q);
+        })
+      : [...rawProposals];
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.updatedAt || a.createdAt || 0).getTime() - new Date(b.updatedAt || b.createdAt || 0).getTime();
+      }
+      if (sortBy === "title_asc") {
+        return (a.jdDraft?.title || a.title || "").localeCompare(b.jdDraft?.title || b.title || "", "vi");
+      }
+      return new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [rawProposals, searchQuery, sortBy]);
 
   const { data: liveProposalDetail, isFetching: isLiveChatFetching } = useQuery({
     queryKey: ["internal-proposal-detail", selectedProposalId],
@@ -333,6 +366,29 @@ export function StaffInternalProposalsPage() {
               {tab.label}
             </button>
           ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tiêu đề JD, doanh nghiệp, đợt IOC, mentor..."
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-border bg-surface text-foreground placeholder:text-muted outline-none focus:border-primary"
+            />
+          </div>
+          <select
+            aria-label="Sắp xếp đề xuất JD nội bộ"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-foreground outline-none focus:border-primary sm:w-44"
+          >
+            <option value="newest">Cập nhật mới nhất</option>
+            <option value="oldest">Cũ nhất</option>
+            <option value="title_asc">Tiêu đề A → Z</option>
+          </select>
         </div>
       </div>
 

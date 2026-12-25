@@ -80,6 +80,8 @@ export function StaffInternComplaintsPage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<StaffTab>("ALL");
   const [keyword, setKeyword] = useState("");
+  const [violationFilter, setViolationFilter] = useState<ViolationType | "">("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "title_asc">("newest");
   const [timelineComplaint, setTimelineComplaint] = useState<InternComplaintResponse | null>(null);
 
   // Step 1 Review Modal
@@ -161,7 +163,7 @@ export function StaffInternComplaintsPage() {
 
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    return complaints.filter((c) => {
+    const list = complaints.filter((c) => {
       if (activeTab === "STEP1" && c.status !== "PENDING_STAFF_REVIEW") return false;
       if (activeTab === "STEP2" && c.status !== "PENDING_STAFF_APPROVAL") return false;
       if (
@@ -173,6 +175,9 @@ export function StaffInternComplaintsPage() {
         return false;
       }
       if (activeTab === "COMPLETED" && !TERMINAL_STATUSES.has(c.status)) return false;
+      if (violationFilter && (c.effectiveViolationType || c.violationType) !== violationFilter) {
+        return false;
+      }
 
       if (!q) return true;
       const haystack = [
@@ -191,7 +196,40 @@ export function StaffInternComplaintsPage() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [complaints, activeTab, keyword]);
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "title_asc") {
+        return (a.title || "").localeCompare(b.title || "", "vi");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [complaints, activeTab, keyword, violationFilter, sortBy]);
+
+  const filteredRestrictions = useMemo(() => {
+    const q = keyword.trim().toLowerCase();
+    const list = q
+      ? restrictions.filter((r) =>
+          [r.userId, r.restrictionType, r.scopeBatchId, r.reason]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(q)
+        )
+      : [...restrictions];
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "title_asc") {
+        return (a.userId || "").localeCompare(b.userId || "");
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [restrictions, keyword, sortBy]);
 
   const openStep1Modal = (c: InternComplaintResponse) => {
     setStep1Target(c);
@@ -405,15 +443,42 @@ export function StaffInternComplaintsPage() {
           })}
         </div>
 
-        <div className="relative w-full lg:w-72">
-          <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder="Tìm công ty, học viên, mentor, JD..."
-            className="w-full rounded-xl border border-border bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-          />
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          <div className="relative flex-1 lg:w-64">
+            <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Tìm công ty, học viên, mentor, JD..."
+              className="w-full rounded-xl border border-border bg-surface text-foreground pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+            />
+          </div>
+          {activeTab !== "RESTRICTIONS" && (
+            <select
+              aria-label="Lọc theo loại vi phạm"
+              value={violationFilter}
+              onChange={(e) => setViolationFilter(e.target.value as ViolationType | "")}
+              className="rounded-xl border border-border bg-surface text-foreground px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+            >
+              <option value="">Tất cả loại vi phạm</option>
+              {(Object.keys(VIOLATION_META) as ViolationType[]).map((vt) => (
+                <option key={vt} value={vt}>
+                  {VIOLATION_META[vt].label}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            aria-label="Sắp xếp danh sách khiếu nại"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="rounded-xl border border-border bg-surface text-foreground px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+          >
+            <option value="newest">Mới nhất</option>
+            <option value="oldest">Cũ nhất</option>
+            <option value="title_asc">Tiêu đề A → Z</option>
+          </select>
         </div>
       </div>
 
@@ -424,7 +489,7 @@ export function StaffInternComplaintsPage() {
             <Skeleton className="h-24 w-full rounded-2xl" />
             <Skeleton className="h-24 w-full rounded-2xl" />
           </div>
-        ) : restrictions.length === 0 ? (
+        ) : filteredRestrictions.length === 0 ? (
           <Card>
             <CardContent className="py-14 text-center space-y-2">
               <ShieldCheck className="h-10 w-10 text-emerald-500 mx-auto" />
@@ -446,7 +511,7 @@ export function StaffInternComplaintsPage() {
                 Làm mới danh sách hạn chế
               </Button>
             </div>
-            {restrictions.map((r) => (
+            {filteredRestrictions.map((r) => (
               <Card key={r.id}>
                 <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1.5 min-w-0">
