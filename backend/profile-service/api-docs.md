@@ -24,9 +24,9 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `GET` | `/api/v1/candidate-directory/skills` | JWT Bearer | — | Lấy danh sách kỹ năng |
-| `GET` | `/api/v1/candidates` | JWT Bearer | query: `keyword`, `page`, `size` | Lấy danh sách ứng viên |
-| `GET` | `/api/v1/candidates/{userId}` | JWT Bearer | — | Lấy ứng viên theo ID |
+| `GET` | `/api/v1/candidate-directory/skills` | JWT Bearer | — | Lấy danh sách kỹ năng danh bạ ứng viên |
+| `GET` | `/api/v1/candidates` | JWT Bearer | query: `keyword`, `page`, `size` | Lấy danh sách ứng viên công khai (ẩn PII khi chưa mở liên hệ) |
+| `GET` | `/api/v1/candidates/{userId}` | JWT Bearer | — | Lấy chi tiết ứng viên kèm `contactLocked` và `contactAccessStatus` (`LOCKED` \| `PENDING` \| `UNLOCKED`); tự ghi nhật ký đúng căn cứ `APPLICATION` hoặc `APPROVED_REQUEST` khi HR có quyền xem PII |
 
 ### 3. `CertificateController`
 
@@ -42,13 +42,13 @@
 
 | Method | Path | Quyền / Xác thực | Đầu vào | Mô tả |
 |:---:|---|---|---|---|
-| `POST` | `/api/v1/candidates/{userId}/contact-requests` | JWT Bearer | JSON body | Tạo mới / gửi has any vai trò |
-| `GET` | `/api/v1/candidates/{userId}/contact` | JWT Bearer | — | Lấy thông tin has any vai trò |
-| `GET` | `/api/v1/me/contact-access-logs` | JWT Bearer | — | Lấy truy cập nhật ký của tôi |
-| `GET` | `/api/v1/staff/contact-requests` | JWT: STAFF, ADMIN | — | Lấy thông tin liên hệ yêu cầu |
-| `POST` | `/api/v1/staff/contact-requests/{id}/approve` | JWT: STAFF, ADMIN | — | Phê duyệt yêu cầu |
-| `POST` | `/api/v1/staff/contact-requests/{id}/reject` | JWT: STAFF, ADMIN | JSON body | Từ chối yêu cầu |
-| `GET` | `/api/v1/staff/contact-access-logs` | JWT: STAFF, ADMIN | query: `companyId`, `userId`, `from`, `to` | Lấy Cán bộ truy cập nhật ký |
+| `POST` | `/api/v1/candidates/{userId}/contact-requests` | JWT: HR | JSON body (`reason`, `jobId?`) | HR gửi yêu cầu mở khóa liên hệ (chặn trùng `PENDING`/`APPROVED` ở cấp doanh nghiệp) |
+| `GET` | `/api/v1/candidates/{userId}/contact` | JWT: HR | — | HR mở xem Email & SĐT ứng viên khi đủ quyền (`APPLICATION` hoặc `APPROVED_REQUEST`) và ghi nhật ký truy cập |
+| `GET` | `/api/v1/me/contact-access-logs` | JWT: CANDIDATE | — | Ứng viên xem nhật ký các HR/doanh nghiệp đã mở thông tin liên hệ của mình (kèm `companyName`, `hrName`, `hrEmail`) |
+| `GET` | `/api/v1/staff/contact-requests` | JWT: STAFF, ADMIN | query: `status?` | Cán bộ vận hành xem danh sách yêu cầu mở liên hệ từ doanh nghiệp |
+| `POST` | `/api/v1/staff/contact-requests/{id}/approve` | JWT: STAFF, ADMIN | — | Cán bộ vận hành phê duyệt yêu cầu mở liên hệ |
+| `POST` | `/api/v1/staff/contact-requests/{id}/reject` | JWT: STAFF, ADMIN | JSON body (`reason`) | Cán bộ vận hành từ chối yêu cầu mở liên hệ kèm lý do |
+| `GET` | `/api/v1/staff/contact-access-logs` | JWT: STAFF, ADMIN | query: `companyId`, `userId`, `from`, `to` | Cán bộ vận hành tra cứu nhật ký mở liên hệ (enrich batch `companyName`, `hrName`/`hrEmail` từ `auth-service`, `candidateName`/`candidateEmail`) |
 
 ### 5. `EducationController`
 
