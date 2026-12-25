@@ -38,6 +38,7 @@ export function NotificationsPage() {
     queryKey: notificationKeys.unreadCount(),
     queryFn: () => notificationApi.getUnreadCount(),
     refetchInterval: 10 * 1000,
+    refetchIntervalInBackground: false,
     staleTime: 5 * 1000,
   });
 
@@ -60,6 +61,7 @@ export function NotificationsPage() {
         size: PAGE_SIZE,
       }),
     refetchInterval: 10 * 1000,
+    refetchIntervalInBackground: false,
     staleTime: 5 * 1000,
   });
 

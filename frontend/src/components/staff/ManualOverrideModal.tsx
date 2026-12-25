@@ -206,8 +206,8 @@ const ManualOverrideModalContent: React.FC<
     >
       <form onSubmit={handleSubmit} className="space-y-5 text-sm">
         {/* 1. THẺ THÔNG TIN BẢN GHI HIỆN TẠI */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+        <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div className="flex items-center gap-2">
               <span
                 className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold ${
@@ -224,7 +224,7 @@ const ManualOverrideModalContent: React.FC<
                 {displayTitle}
               </span>
             </div>
-            <span className="font-mono text-xs text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded">
+            <span className="font-mono text-xs text-muted bg-surface border border-border px-2 py-0.5 rounded">
               {record.sourceKey}
             </span>
           </div>
@@ -233,25 +233,25 @@ const ManualOverrideModalContent: React.FC<
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             {record.source === "LMS" && (
               <>
-                <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-2xs">
+                <div className="bg-surface p-2.5 rounded-lg border border-border shadow-2xs">
                   <div className="text-muted text-[11px]">Điểm môn học</div>
                   <div className="text-base font-bold text-emerald-700 mt-0.5">
                     {displayScore}
                   </div>
                 </div>
-                <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-2xs">
+                <div className="bg-surface p-2.5 rounded-lg border border-border shadow-2xs">
                   <div className="text-muted text-[11px]">Chuyên cần</div>
                   <div className="text-sm font-semibold text-foreground mt-0.5">
                     {displayAttendance}%
                   </div>
                 </div>
-                <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-2xs">
+                <div className="bg-surface p-2.5 rounded-lg border border-border shadow-2xs">
                   <div className="text-muted text-[11px]">Bài tập</div>
                   <div className="text-sm font-semibold text-foreground mt-0.5">
                     {displayHomework}%
                   </div>
                 </div>
-                <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-2xs">
+                <div className="bg-surface p-2.5 rounded-lg border border-border shadow-2xs">
                   <div className="text-muted text-[11px]">Trạng thái</div>
                   <div className="text-xs font-semibold text-foreground mt-0.5">
                     {latestOverride ? (
@@ -266,13 +266,13 @@ const ManualOverrideModalContent: React.FC<
 
             {record.source === "EXAM" && (
               <>
-                <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-2xs col-span-2">
+                <div className="bg-surface p-2.5 rounded-lg border border-border shadow-2xs col-span-2">
                   <div className="text-muted text-[11px]">Điểm thi khảo thí</div>
                   <div className="text-base font-bold text-purple-700 mt-0.5">
                     {displayScore}
                   </div>
                 </div>
-                <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-2xs col-span-2">
+                <div className="bg-surface p-2.5 rounded-lg border border-border shadow-2xs col-span-2">
                   <div className="text-muted text-[11px]">Trạng thái</div>
                   <div className="text-xs font-semibold text-foreground mt-0.5">
                     {latestOverride ? (
@@ -287,13 +287,13 @@ const ManualOverrideModalContent: React.FC<
 
             {record.source === "PM" && (
               <>
-                <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-2xs col-span-2">
+                <div className="bg-surface p-2.5 rounded-lg border border-border shadow-2xs col-span-2">
                   <div className="text-muted text-[11px]">Điểm tổng kết thực tập</div>
                   <div className="text-base font-bold text-emerald-700 mt-0.5">
                     {displayScore}
                   </div>
                 </div>
-                <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-2xs col-span-2">
+                <div className="bg-surface p-2.5 rounded-lg border border-border shadow-2xs col-span-2">
                   <div className="text-muted text-[11px]">Trạng thái</div>
                   <div className="text-xs font-semibold text-foreground mt-0.5">
                     {latestOverride ? (
@@ -356,7 +356,7 @@ const ManualOverrideModalContent: React.FC<
                 const currentVal = payload[e.target.value];
                 if (currentVal !== undefined) setValue(String(currentVal));
               }}
-              className="w-full rounded-lg border border-border bg-white px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-xs transition-colors"
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-xs transition-colors"
             >
               {fieldOptions.map((opt) => (
                 <option key={opt.key} value={opt.key}>
@@ -371,7 +371,7 @@ const ManualOverrideModalContent: React.FC<
                 placeholder="Nhập tên trường JSON (vd: attendanceRate)..."
                 value={customFieldName}
                 onChange={(e) => setCustomFieldName(e.target.value)}
-                className="w-full rounded-lg border border-border bg-white px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-xs font-mono"
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-xs font-mono"
                 required
               />
             )}
@@ -388,7 +388,7 @@ const ManualOverrideModalContent: React.FC<
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder="Ví dụ: 9.8 hoặc Đạt..."
-            className="w-full rounded-lg border border-border bg-white px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-xs font-medium"
+            className="w-full rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-xs font-medium"
             required
           />
         </div>
@@ -403,7 +403,7 @@ const ManualOverrideModalContent: React.FC<
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Ví dụ: Phúc khảo điểm thi môn Java Core theo Quyết định số 24/QĐ-ĐT ngày 20/11/2026..."
-            className="w-full rounded-lg border border-border bg-white px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-xs leading-relaxed"
+            className="w-full rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-xs leading-relaxed"
             required
           />
         </div>

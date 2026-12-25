@@ -77,7 +77,7 @@ function getRoleMeta(role?: string) {
       shortLabel: key || "TV",
       fullLabel: role || "Thành viên",
       avatarBg: "bg-slate-600 text-white",
-      badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+      badgeClass: "bg-slate-100 text-foreground/90 border-border",
     }
   );
 }
@@ -271,17 +271,17 @@ export function ProposalChatPanel({
   const quickReplies = QUICK_REPLIES[currentRole] ?? [];
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+    <div className="overflow-hidden rounded-2xl border border-border/90 bg-surface shadow-xs">
       {/* Zalo-style Chat Header */}
-      <div className="border-b border-slate-200 bg-white px-4 py-2.5 space-y-2">
+      <div className="border-b border-border bg-surface px-4 py-2.5 space-y-2">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-600">
               <MessageCircle className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-slate-900">{title}</p>
-              <p className="text-[11px] text-slate-500">
+              <p className="truncate text-sm font-bold text-foreground">{title}</p>
+              <p className="text-[11px] text-muted">
                 {messages.length > 0 ? `${messages.length} tin nhắn trao đổi` : "Bắt đầu cuộc trò chuyện"}
               </p>
             </div>
@@ -292,7 +292,7 @@ export function ProposalChatPanel({
               "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium",
               onlineOthers.length > 0
                 ? "bg-emerald-50 border-emerald-200/80 text-emerald-700"
-                : "bg-slate-50 border-slate-200 text-slate-500"
+                : "bg-background/60 border-border text-muted"
             )}
           >
             <span
@@ -324,8 +324,8 @@ export function ProposalChatPanel({
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
                     p.online
-                      ? "bg-emerald-50/70 border-emerald-200 text-slate-800"
-                      : "bg-slate-50 border-slate-200/80 text-slate-500"
+                      ? "bg-emerald-50/70 border-emerald-200 text-foreground"
+                      : "bg-background/60 border-border/80 text-muted"
                   )}
                 >
                   <span className="truncate max-w-[160px]">{p.name || pMeta.fullLabel}</span>
@@ -367,8 +367,8 @@ export function ProposalChatPanel({
               <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-sky-500 shadow-2xs">
                 <MessageCircle className="h-5 w-5" />
               </div>
-              <p className="text-xs font-semibold text-slate-700">Chưa có tin nhắn trao đổi nào</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">
+              <p className="text-xs font-semibold text-foreground/90">Chưa có tin nhắn trao đổi nào</p>
+              <p className="mt-0.5 text-[11px] text-muted">
                 Gửi tin nhắn hoặc chọn gợi ý nhanh bên dưới để bắt đầu thảo luận.
               </p>
             </div>
@@ -426,7 +426,7 @@ export function ProposalChatPanel({
                       {/* Sender Name & Role Tag on first message of incoming group */}
                       {!isOwn && isFirstInGroup && (
                         <div className="mb-1 flex items-center gap-1.5 px-1">
-                          <span className="text-[11px] font-semibold text-slate-700">
+                          <span className="text-[11px] font-semibold text-foreground/90">
                             {m.senderName || roleMeta.fullLabel}
                           </span>
                           {isSenderOnline && (
@@ -452,7 +452,7 @@ export function ProposalChatPanel({
                           "relative px-3.5 py-2 text-[13px] leading-relaxed shadow-2xs transition-colors",
                           isOwn
                             ? cn(
-                                "bg-[#dbeafe] text-slate-900 border border-[#bfdbfe]",
+                                "bg-[#dbeafe] text-foreground border border-[#bfdbfe]",
                                 isFirstInGroup && isLastInGroup
                                   ? "rounded-2xl rounded-br-md"
                                   : isFirstInGroup
@@ -463,8 +463,8 @@ export function ProposalChatPanel({
                               )
                             : cn(
                                 isStaffIncoming
-                                  ? "bg-amber-50/95 text-slate-900 border border-amber-200/90"
-                                  : "bg-white text-slate-800 border border-slate-200/80",
+                                  ? "bg-amber-50/95 text-foreground border border-amber-200/90"
+                                  : "bg-surface text-foreground border border-border/80",
                                 isFirstInGroup && isLastInGroup
                                   ? "rounded-2xl rounded-bl-md"
                                   : isFirstInGroup
@@ -515,7 +515,7 @@ export function ProposalChatPanel({
 
       {/* Quick Reply Chips + Zalo-style Composer Bar */}
       {canSend && (
-        <div className="border-t border-slate-200 bg-white">
+        <div className="border-t border-border bg-surface">
           {quickReplies.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto px-3 pt-2 pb-1">
               {quickReplies.map((chip) => (
@@ -523,7 +523,7 @@ export function ProposalChatPanel({
                   key={chip}
                   type="button"
                   onClick={() => handleQuickReply(chip)}
-                  className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
+                  className="shrink-0 rounded-full border border-border bg-background/60 px-2.5 py-1 text-[11px] font-medium text-muted transition-colors hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
                 >
                   {chip}
                 </button>
@@ -544,7 +544,7 @@ export function ProposalChatPanel({
                 }
               }}
               placeholder={placeholder}
-              className="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/15"
+              className="flex-1 resize-none rounded-xl border border-border bg-background/60 px-3.5 py-2 text-sm text-foreground placeholder:text-slate-400 outline-none transition-colors focus:border-sky-500 focus:bg-surface focus:ring-2 focus:ring-sky-500/15"
             />
             <button
               type="button"

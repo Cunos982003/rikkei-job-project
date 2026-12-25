@@ -66,12 +66,12 @@ export const KanbanCardBody: React.FC<{
       if (diffHours >= 1) return { text: `${diffHours}h`, color: "text-emerald-700 bg-emerald-50 border-emerald-200" };
       return { text: "Vừa nộp", color: "text-emerald-700 bg-emerald-50 border-emerald-200" };
     } catch {
-      return { text: "—", color: "text-slate-400 bg-slate-50 border-slate-200" };
+      return { text: "—", color: "text-slate-400 bg-background/60 border-border" };
     }
   };
 
   const getMatchScoreColor = (score: number | null | undefined): string => {
-    if (score === null || score === undefined) return "bg-slate-100 text-slate-500 border-slate-200";
+    if (score === null || score === undefined) return "bg-slate-100 text-muted border-border";
     if (score >= 80) return "bg-emerald-100 text-emerald-700 border-emerald-300";
     if (score >= 60) return "bg-amber-100 text-amber-700 border-amber-300";
     return "bg-rose-100 text-rose-700 border-rose-300";
@@ -253,7 +253,7 @@ export const KanbanCardBody: React.FC<{
   );
 
   const baseClass = isOverlay
-    ? "w-72 cursor-grabbing rotate-3 shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] ring-2 ring-primary bg-white opacity-95 scale-105 transition-transform z-50"
+    ? "w-72 cursor-grabbing rotate-3 shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] ring-2 ring-primary bg-surface opacity-95 scale-105 transition-transform z-50"
     : "";
 
   return (
@@ -265,7 +265,7 @@ export const KanbanCardBody: React.FC<{
             {initials}
           </div>
           <div className="min-w-0 flex-1">
-            <h4 className="font-semibold text-xs sm:text-sm text-slate-800 line-clamp-2 leading-snug group-hover:text-indigo-600 transition-colors break-words">
+            <h4 className="font-semibold text-xs sm:text-sm text-foreground line-clamp-2 leading-snug group-hover:text-indigo-600 transition-colors break-words">
               {displayName}
             </h4>
             {displayEmail && (
@@ -282,14 +282,14 @@ export const KanbanCardBody: React.FC<{
             {showMatchScore ? (
               <span>Phù hợp: {card.matchScore}%</span>
             ) : (
-              <span className="text-slate-500">Chưa đánh giá</span>
+              <span className="text-muted">Chưa đánh giá</span>
             )}
           </span>
         </div>
 
         {/* (b) Meta: kinh nghiệm · công ty hiện tại */}
         {(experienceYears || currentCompany) && (
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 flex-wrap">
+          <div className="flex items-center gap-1.5 text-xs text-muted flex-wrap">
             {experienceYears && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full font-medium">
                 <Briefcase className="h-3 w-3" />
@@ -297,7 +297,7 @@ export const KanbanCardBody: React.FC<{
               </span>
             )}
             {currentCompany && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-50 text-slate-600 rounded-full truncate max-w-[140px]" title={currentCompany}>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-background/60 text-muted rounded-full truncate max-w-[140px]" title={currentCompany}>
                 <MapPin className="h-3 w-3" />
                 {currentCompany}
               </span>
@@ -314,12 +314,12 @@ export const KanbanCardBody: React.FC<{
         {skills.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {skills.slice(0, 3).map((skill: string, idx: number) => (
-              <span key={idx} className="px-2 py-0.5 bg-white border border-slate-200 text-slate-600 rounded-full text-xs font-medium hover:bg-slate-50 transition-colors">
+              <span key={idx} className="px-2 py-0.5 bg-surface border border-border text-muted rounded-full text-xs font-medium hover:bg-background/60 transition-colors">
                 {skill}
               </span>
             ))}
             {skills.length > 3 && (
-              <span className="px-2 py-0.5 bg-white border border-slate-200 text-slate-400 rounded-full text-xs font-medium">
+              <span className="px-2 py-0.5 bg-surface border border-border text-slate-400 rounded-full text-xs font-medium">
                 +{skills.length - 3}
               </span>
             )}
@@ -561,7 +561,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       {/* Filter Bar */}
       <div className="mb-3">
         {showFilters && (
-          <Card className="mb-2 border-slate-200 bg-white shadow-sm overflow-visible relative z-20">
+          <Card className="mb-2 border-border bg-surface shadow-sm overflow-visible relative z-20">
             <CardContent className="p-3 sm:p-4">
               <div className="flex flex-wrap gap-3 items-center w-full">
                 <div className="w-full sm:w-64 lg:w-72 shrink-0">
@@ -571,14 +571,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     placeholder="Tìm tên, email ứng viên (/)"
                     value={filter.search}
                     onChange={(e) => setFilter({ ...filter, search: e.target.value })}
-                    className="h-9 border-slate-200 bg-white focus:border-primary focus:ring-primary/20 text-sm"
+                    className="h-9 border-border bg-surface focus:border-primary focus:ring-primary/20 text-sm"
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px] bg-slate-50/90 border border-slate-200 rounded-lg px-3 py-1.5">
+                <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px] bg-background/60 border border-border rounded-lg px-3 py-1.5">
                   <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                    <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                    <span className="text-xs font-semibold text-slate-700">Độ phù hợp</span>
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-muted shrink-0" />
+                    <span className="text-xs font-semibold text-foreground/90">Độ phù hợp</span>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Chọn nhanh độ phù hợp">
@@ -595,7 +595,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                             "px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap",
                             isActivePreset
                               ? "bg-primary text-white shadow-xs"
-                              : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300 hover:bg-slate-100"
+                              : "bg-surface text-muted border border-border hover:border-border hover:bg-slate-100"
                           )}
                         >
                           {preset.label}
@@ -618,7 +618,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     />
                   </div>
 
-                  <div className="flex items-center gap-1 text-xs text-slate-600 shrink-0 bg-white border border-slate-200 rounded-md px-2 py-1">
+                  <div className="flex items-center gap-1 text-xs text-muted shrink-0 bg-surface border border-border rounded-md px-2 py-1">
                     <input
                       type="number"
                       min={0}
@@ -640,7 +640,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       onChange={(e) => handleMaxScoreInput(e.target.value)}
                       className="w-9 text-center font-semibold text-primary bg-transparent outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                     />
-                    <span className="text-slate-500 font-medium">%</span>
+                    <span className="text-muted font-medium">%</span>
                   </div>
                 </div>
 
@@ -653,7 +653,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                   >
                     <SelectTrigger
                       aria-label="Sắp xếp ứng viên"
-                      className="h-9 min-w-[140px] sm:min-w-[155px] bg-white border-slate-200"
+                      className="h-9 min-w-[140px] sm:min-w-[155px] bg-surface border-border"
                     >
                       <SelectValue placeholder="Sắp xếp..." />
                     </SelectTrigger>
@@ -668,15 +668,15 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     variant="outline"
                     size="sm"
                     onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}
-                    className="h-9 px-3 shrink-0 bg-white"
+                    className="h-9 px-3 shrink-0 bg-surface"
                     title={sortOrder === "asc" ? "Đang xếp tăng dần (nhấn để giảm dần)" : "Đang xếp giảm dần (nhấn để tăng dần)"}
                     aria-label={sortOrder === "asc" ? "Sắp xếp giảm dần" : "Sắp xếp tăng dần"}
                   >
-                    {sortOrder === "asc" ? <ChevronUp className="h-4 w-4 text-slate-600" /> : <ChevronDown className="h-4 w-4 text-slate-600" />}
+                    {sortOrder === "asc" ? <ChevronUp className="h-4 w-4 text-muted" /> : <ChevronDown className="h-4 w-4 text-muted" />}
                   </Button>
 
                   {hasActiveFilters && (
-                    <Button variant="outline" size="sm" onClick={clearFilters} className="h-9 px-3 bg-white text-red-700 hover:bg-red-50 border-red-300 shrink-0">
+                    <Button variant="outline" size="sm" onClick={clearFilters} className="h-9 px-3 bg-surface text-red-700 hover:bg-red-50 border-red-300 shrink-0">
                       <X className="h-3.5 w-3.5 mr-1" />
                       Xóa lọc
                     </Button>
@@ -691,7 +691,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           variant="outline"
           size="sm"
           onClick={() => setShowFilters(!showFilters)}
-          className={cn("h-9 px-3 shrink-0 bg-white text-slate-700 hover:bg-slate-50 border-slate-300", hasActiveFilters && "border-orange-300 text-orange-700 bg-orange-50")}
+          className={cn("h-9 px-3 shrink-0 bg-surface text-foreground/90 hover:bg-background/60 border-border", hasActiveFilters && "border-orange-300 text-orange-700 bg-orange-50")}
         >
           <Filter className="h-3.5 w-3.5 mr-1.5" />
           {showFilters ? (

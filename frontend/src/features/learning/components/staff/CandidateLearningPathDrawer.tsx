@@ -27,21 +27,21 @@ export function CandidateLearningPathDrawer({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 w-full max-w-xl bg-white h-full shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">
+      <div className="relative z-10 w-full max-w-xl bg-surface h-full shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-background/60">
           <div>
             <span className="inline-block px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-xs font-bold mb-1">
               {candidate.classCode}
             </span>
-            <h3 className="text-lg font-bold text-slate-900">
+            <h3 className="text-lg font-bold text-foreground">
               Lộ trình học bổ sung — {candidate.candidate.fullName}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            className="p-2 rounded-lg text-slate-400 hover:text-foreground/90 hover:bg-slate-200/60 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -50,29 +50,29 @@ export function CandidateLearningPathDrawer({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* Thông tin ứng viên & Mục tiêu */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 rounded-xl p-4 border border-slate-200">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-background/60 rounded-xl p-4 border border-border">
             <div className="space-y-1.5">
-              <p className="text-xs font-semibold uppercase text-slate-500">
+              <p className="text-xs font-semibold uppercase text-muted">
                 Thông tin liên hệ
               </p>
-              <p className="text-sm text-slate-700 flex items-center gap-2">
+              <p className="text-sm text-foreground/90 flex items-center gap-2">
                 <Mail className="w-4 h-4 text-slate-400" />
                 {candidate.candidate.email}
               </p>
-              <p className="text-sm text-slate-700 flex items-center gap-2">
+              <p className="text-sm text-foreground/90 flex items-center gap-2">
                 <Phone className="w-4 h-4 text-slate-400" />
                 {candidate.candidate.phone || "Chưa cập nhật"}
               </p>
             </div>
             <div className="space-y-1.5">
-              <p className="text-xs font-semibold uppercase text-slate-500">
+              <p className="text-xs font-semibold uppercase text-muted">
                 Mục tiêu & Sẵn sàng
               </p>
-              <p className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <p className="text-sm font-semibold text-foreground flex items-center gap-2">
                 <Target className="w-4 h-4 text-blue-600" />
                 {candidate.target}
               </p>
-              <p className="text-sm text-slate-700 flex items-center gap-2">
+              <p className="text-sm text-foreground/90 flex items-center gap-2">
                 <Award className="w-4 h-4 text-emerald-600" />
                 Mức sẵn sàng: <strong className="text-emerald-700">{candidate.readiness}%</strong>
               </p>
@@ -81,7 +81,7 @@ export function CandidateLearningPathDrawer({
 
           {/* Kỹ năng còn thiếu */}
           <div>
-            <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+            <h4 className="text-sm font-bold text-foreground flex items-center gap-2 mb-3">
               <AlertCircle className="w-4 h-4 text-rose-500" />
               Kỹ năng còn thiếu ({candidate.missingSkills.length})
             </h4>
@@ -94,13 +94,13 @@ export function CandidateLearningPathDrawer({
                 {candidate.missingSkills.map((sk) => (
                   <div
                     key={sk.skillId}
-                    className="flex items-center justify-between p-3 rounded-lg border border-slate-200 bg-white"
+                    className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface"
                   >
                     <div>
-                      <p className="text-sm font-semibold text-slate-900">
+                      <p className="text-sm font-semibold text-foreground">
                         {sk.skillName}
                       </p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-muted">
                         Hiện tại: {sk.current}đ / Yêu cầu: {sk.required}đ
                       </p>
                     </div>
@@ -120,12 +120,12 @@ export function CandidateLearningPathDrawer({
 
           {/* Lộ trình các môn học đang ghi danh */}
           <div>
-            <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+            <h4 className="text-sm font-bold text-foreground flex items-center gap-2 mb-3">
               <BookOpen className="w-4 h-4 text-blue-600" />
               Lộ trình các môn học bổ sung ({candidate.enrollments.length})
             </h4>
             {candidate.enrollments.length === 0 ? (
-              <p className="text-sm text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-200">
+              <p className="text-sm text-muted bg-background/60 p-3 rounded-lg border border-border">
                 Ứng viên chưa ghi danh khoá học bổ sung nào trên LMS.
               </p>
             ) : (
@@ -138,10 +138,10 @@ export function CandidateLearningPathDrawer({
                   return (
                     <div
                       key={`${enr.course}-${idx}`}
-                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2"
+                      className="p-3.5 rounded-xl border border-border bg-background/60 space-y-2"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-semibold text-slate-900">
+                        <p className="text-sm font-semibold text-foreground">
                           {enr.course}
                         </p>
                         <span
@@ -151,7 +151,7 @@ export function CandidateLearningPathDrawer({
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between text-xs text-slate-600">
+                      <div className="flex items-center justify-between text-xs text-muted">
                         <span>Tiến độ: <strong>{enr.progress}%</strong></span>
                         <span>
                           Điểm đánh giá:{" "}
@@ -180,7 +180,7 @@ export function CandidateLearningPathDrawer({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end">
+        <div className="px-6 py-3.5 border-t border-border bg-background/60 flex justify-end">
           <button
             type="button"
             onClick={onClose}

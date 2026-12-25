@@ -134,6 +134,7 @@ export function HrInterviewHistoryPage() {
       (query.state.data?.data ?? []).some((item) => item.recordingStatus === "PROCESSING")
         ? 3000
         : false,
+    refetchIntervalInBackground: false,
   });
 
   const { data: myJobsRes } = useQuery({

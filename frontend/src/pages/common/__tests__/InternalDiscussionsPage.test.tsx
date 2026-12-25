@@ -170,7 +170,7 @@ describe("InternalDiscussionsPage", () => {
   it("removes static realtime badge, distinguishes ADMIN messages from STAFF, and shows real online dots", async () => {
     renderHub();
 
-    expect(await screen.findByText("12")).toBeInTheDocument();
+    expect((await screen.findAllByText("12")).length).toBeGreaterThan(0);
     expect(screen.getByText("henshin")).toBeInTheDocument();
     expect(await screen.findByText("Nhờ Staff kiểm tra giúp lương JD 12")).toBeInTheDocument();
 
@@ -188,7 +188,7 @@ describe("InternalDiscussionsPage", () => {
 
     const searchInput = screen.getByPlaceholderText(/Tìm tên JD/i);
     fireEvent.change(searchInput, { target: { value: "henshin" } });
-    expect(screen.getByText("henshin")).toBeInTheDocument();
+    expect(screen.getAllByText("henshin").length).toBeGreaterThan(0);
     fireEvent.change(searchInput, { target: { value: "" } });
 
     const chatInput = screen.getByPlaceholderText(/Nhập nội dung trao đổi/i);

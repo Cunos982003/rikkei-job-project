@@ -166,7 +166,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
             <img
               src={displayAvatar}
               alt={displayName}
-              className="h-11 w-11 rounded-full object-cover border border-slate-200 shrink-0"
+              className="h-11 w-11 rounded-full object-cover border border-border shrink-0"
             />
           ) : (
             <div className="h-11 w-11 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
@@ -182,14 +182,14 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
               </Badge>
             </div>
             {displayHeadline && (
-              <p className="text-xs font-medium text-slate-600 truncate mt-0.5">{displayHeadline}</p>
+              <p className="text-xs font-medium text-muted truncate mt-0.5">{displayHeadline}</p>
             )}
             <p className="text-xs text-muted truncate mt-0.5">
               Vị trí: {displayPosition} | Nộp: {formatDate(card.appliedAt)}
             </p>
           </div>
         </div>
-        <Button variant="outline" size="sm" onClick={onClose} className="shrink-0 bg-white text-red-700 hover:bg-red-50 border-red-300" aria-label="Đóng">
+        <Button variant="outline" size="sm" onClick={onClose} className="shrink-0 bg-surface text-red-700 hover:bg-red-50 border-red-300" aria-label="Đóng">
           <X className="h-5 w-5" />
         </Button>
       </div>
@@ -213,7 +213,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                   <button
                     type="button"
                     onClick={() => copyToClipboard(displayEmail, "email")}
-                    className="p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                    className="p-1 text-slate-400 hover:text-muted transition-colors"
                     title="Sao chép email"
                     aria-label="Sao chép email"
                   >
@@ -230,7 +230,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                   <button
                     type="button"
                     onClick={() => copyToClipboard(displayPhone, "SĐT")}
-                    className="p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                    className="p-1 text-slate-400 hover:text-muted transition-colors"
                     title="Sao chép SĐT"
                     aria-label="Sao chép SĐT"
                   >
@@ -244,7 +244,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                 <label className="text-xs text-muted w-[85px] shrink-0">Chương trình</label>
                 <div className="flex items-center gap-1.5 flex-wrap text-xs">
                   {displayProgram && (
-                    <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200">
+                    <Badge variant="outline" className="bg-background/60 text-foreground/90 border-border">
                       {displayProgram}
                     </Badge>
                   )}
@@ -263,7 +263,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                 <button
                   type="button"
                   onClick={() => copyToClipboard(card.applicationId, "applicationId")}
-                  className="p-0.5 text-slate-400 hover:text-slate-600 transition-colors"
+                  className="p-0.5 text-slate-400 hover:text-muted transition-colors"
                   title="Sao chép ID đơn"
                   aria-label="Sao chép ID đơn"
                 >
@@ -274,7 +274,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                 <button
                   type="button"
                   onClick={() => copyToClipboard(card.candidateId, "candidateId")}
-                  className="p-0.5 text-slate-400 hover:text-slate-600 transition-colors"
+                  className="p-0.5 text-slate-400 hover:text-muted transition-colors"
                   title="Sao chép ID ứng viên"
                   aria-label="Sao chép ID ứng viên"
                 >
@@ -296,7 +296,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                         "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border",
                         skill.verified
                           ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-slate-50 text-slate-700 border-slate-200"
+                          : "bg-background/60 text-foreground/90 border-border"
                       )}
                     >
                       {skill.name}
@@ -318,12 +318,12 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 pt-0">
-            <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-              <span className="text-xs font-medium text-slate-600">Độ phù hợp AI</span>
+            <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-background/60 border border-border">
+              <span className="text-xs font-medium text-muted">Độ phù hợp AI</span>
               <span className={cn(
                 "text-xs font-semibold px-2.5 py-0.5 rounded-full border",
                 effectiveMatchScore === null || effectiveMatchScore === undefined
-                  ? "bg-slate-100 text-slate-500 border-slate-200"
+                  ? "bg-slate-100 text-muted border-border"
                   : effectiveMatchScore >= 80
                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                   : effectiveMatchScore >= 60
@@ -335,7 +335,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
             </div>
 
             {!hasCv ? (
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs text-slate-500 flex items-center gap-2">
+              <div className="p-3 bg-background/60 rounded-lg border border-border text-xs text-muted flex items-center gap-2">
                 <FileText className="h-4 w-4 shrink-0 text-slate-400" />
                 <span>Ứng viên chưa đính kèm CV cho đơn này</span>
               </div>
@@ -351,7 +351,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                       <button
                         type="button"
                         onClick={() => copyToClipboard(card.cvId!, "CV ID")}
-                        className="p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                        className="p-1 text-slate-400 hover:text-muted transition-colors"
                         title="Sao chép CV ID"
                         aria-label="Sao chép CV ID"
                       >
@@ -365,14 +365,14 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                     variant="outline"
                     onClick={() => onViewCv?.()}
                     leftIcon={<FileText className="h-4 w-4" />}
-                    className="flex-1 w-full justify-center bg-white text-red-700 hover:bg-red-50 border-red-300"
+                    className="flex-1 w-full justify-center bg-surface text-red-700 hover:bg-red-50 border-red-300"
                   >
                     Xem CV đính kèm
                   </Button>
                   {detailPath && (
                     <Link
                       to={detailPath}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-border bg-surface text-foreground/90 hover:bg-background/60 transition-colors shrink-0"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                       Chi tiết đơn
@@ -384,8 +384,8 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
 
             {coverLetter && (
               <div className="pt-2 border-t border-slate-100">
-                <p className="text-xs font-medium text-slate-500 mb-1">Thư giới thiệu</p>
-                <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-200 whitespace-pre-line line-clamp-4">
+                <p className="text-xs font-medium text-muted mb-1">Thư giới thiệu</p>
+                <p className="text-xs text-foreground/90 bg-background/60 p-2.5 rounded-lg border border-border whitespace-pre-line line-clamp-4">
                   {coverLetter}
                 </p>
               </div>
@@ -402,28 +402,28 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                   <Gift className="h-4 w-4" />
                   THÔNG TIN OFFER
                 </span>
-                <Badge variant="outline" className="text-[11px] bg-white border-emerald-200 text-emerald-700">
+                <Badge variant="outline" className="text-[11px] bg-surface border-emerald-200 text-emerald-700">
                   {offer.status}
                 </Badge>
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-1.5 pt-0 text-xs text-slate-700">
+            <CardContent className="space-y-1.5 pt-0 text-xs text-foreground/90">
               <div className="flex justify-between">
-                <span className="text-slate-500">Vị trí:</span>
+                <span className="text-muted">Vị trí:</span>
                 <span className="font-medium">{offer.position}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Mức lương:</span>
+                <span className="text-muted">Mức lương:</span>
                 <span className="font-semibold text-emerald-700">
                   {offer.salary?.toLocaleString("vi-VN")} VNĐ
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Ngày bắt đầu:</span>
+                <span className="text-muted">Ngày bắt đầu:</span>
                 <span>{formatDate(offer.startDate)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Hạn phản hồi:</span>
+                <span className="text-muted">Hạn phản hồi:</span>
                 <span>{formatDate(offer.responseDeadline)}</span>
               </div>
             </CardContent>
@@ -440,31 +440,31 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
           </CardHeader>
           <CardContent className="space-y-3 pt-0">
             <div className="space-y-2.5 text-xs">
-              <div className="flex items-start gap-2 text-slate-600">
+              <div className="flex items-start gap-2 text-muted">
                 <Calendar className="h-3.5 w-3.5 shrink-0 mt-0.5 text-slate-400" />
                 <div>
-                  <p className="font-medium text-slate-800">{formatDate(card.appliedAt)}</p>
-                  <p className="text-slate-500">Ứng viên đã nộp đơn</p>
+                  <p className="font-medium text-foreground">{formatDate(card.appliedAt)}</p>
+                  <p className="text-muted">Ứng viên đã nộp đơn</p>
                 </div>
               </div>
               {card.nextInterviewAt && (
-                <div className="flex items-start gap-2 text-slate-600">
+                <div className="flex items-start gap-2 text-muted">
                   <Calendar className="h-3.5 w-3.5 shrink-0 mt-0.5 text-indigo-500" />
                   <div>
                     <p className="font-medium text-indigo-700">{formatDate(card.nextInterviewAt)}</p>
-                    <p className="text-slate-500">Lịch phỏng vấn tiếp theo</p>
+                    <p className="text-muted">Lịch phỏng vấn tiếp theo</p>
                   </div>
                 </div>
               )}
               {historyItems.map((item) => (
-                <div key={item.id} className="flex items-start gap-2 text-slate-600 pt-1.5 border-t border-slate-100">
+                <div key={item.id} className="flex items-start gap-2 text-muted pt-1.5 border-t border-slate-100">
                   <CheckCircle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-slate-400" />
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium text-slate-800">
+                    <p className="font-medium text-foreground">
                       {BOARD_COLUMN_LABELS[item.fromStatus] || item.fromStatus} → {BOARD_COLUMN_LABELS[item.toStatus] || item.toStatus}
                     </p>
                     <p className="text-slate-400">{formatDate(item.createdAt)}</p>
-                    {item.note && <p className="text-slate-500 mt-0.5 italic">{item.note}</p>}
+                    {item.note && <p className="text-muted mt-0.5 italic">{item.note}</p>}
                   </div>
                 </div>
               ))}
@@ -519,7 +519,7 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                     return (
                     <div
                       key={round.id}
-                      className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors cursor-pointer"
+                      className="p-3 rounded-lg border border-border bg-background/60 hover:bg-background/60 transition-colors cursor-pointer"
                       onClick={() => onSelectRoundDetail?.(round)}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -562,9 +562,9 @@ export const BoardSidebar: React.FC<BoardSidebarProps> = function BoardSidebar({
                             )}
                           </div>
                           {round.note && (
-                            <p className="text-xs text-slate-500 mt-1 line-clamp-1">{round.note}</p>
+                            <p className="text-xs text-muted mt-1 line-clamp-1">{round.note}</p>
                           )}
-                          <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-slate-200/70">
+                          <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-border/70">
                             {onEvaluateRound && (
                               !isScored ? (
                                 <Button

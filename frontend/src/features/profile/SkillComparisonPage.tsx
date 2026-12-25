@@ -81,10 +81,10 @@ export default function SkillComparisonPage() {
             <BarChart3 className="w-6 h-6 text-red-600" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">
+            <h1 className="text-2xl font-bold text-foreground">
               So sánh năng lực
             </h1>
-            <p className="text-gray-500 text-sm">
+            <p className="text-muted text-sm">
               Đối chiếu giữa Tự đánh giá và Kết quả đo lường thực tế.
             </p>
           </div>
@@ -94,7 +94,7 @@ export default function SkillComparisonPage() {
             type="button"
             onClick={() => void refetch()}
             disabled={isFetching}
-            className="px-3.5 py-2 border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-1.5 transition-colors"
+            className="px-3.5 py-2 border border-border rounded-lg text-sm font-medium text-foreground/90 hover:bg-background/60 flex items-center gap-1.5 transition-colors"
           >
             <RefreshCw
               className={`w-4 h-4 ${isFetching ? "animate-spin" : ""}`}
@@ -141,7 +141,7 @@ export default function SkillComparisonPage() {
           }
         />
       ) : (
-        <Card className="shadow-sm border-gray-200">
+        <Card className="shadow-sm border-border">
           <CardContent className="space-y-10 pt-6 pb-8 px-6 md:px-8">
             {items.map((item) => {
               const hasMeasured =
@@ -162,11 +162,11 @@ export default function SkillComparisonPage() {
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <span className="font-bold text-lg text-gray-800">
+                      <span className="font-bold text-lg text-foreground">
                         {item.skillName}
                       </span>
                       {gapText && (
-                        <span className="ml-2 text-xs font-medium text-gray-500">
+                        <span className="ml-2 text-xs font-medium text-muted">
                           ({gapText})
                         </span>
                       )}
@@ -202,7 +202,7 @@ export default function SkillComparisonPage() {
                       {flag === "NO_DATA" && (
                         <Badge
                           variant="outline"
-                          className="bg-gray-50 text-gray-600 border-gray-200 py-1 px-3"
+                          className="bg-background/60 text-muted border-border py-1 px-3"
                         >
                           {hasMeasured && !hasSelf
                             ? "Chưa tự đánh giá"
@@ -215,7 +215,7 @@ export default function SkillComparisonPage() {
                   {!hasMeasured ? (
                     <div
                       data-testid={`no-measured-note-${item.skillId}`}
-                      className="rounded-lg border border-dashed border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      className="rounded-lg border border-dashed border-border bg-background/60 px-4 py-3 text-sm text-muted flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
                       <span className="flex items-center gap-2">
                         <Info className="w-4 h-4 text-gray-400 shrink-0" />
@@ -223,7 +223,7 @@ export default function SkillComparisonPage() {
                         IOC hoặc Mentor).
                       </span>
                       {hasSelf && (
-                        <span className="font-medium text-gray-800 shrink-0">
+                        <span className="font-medium text-foreground shrink-0">
                           Tự đánh giá: {item.self}/100
                         </span>
                       )}
@@ -269,14 +269,14 @@ export default function SkillComparisonPage() {
                               left: `${clampScore(item.measured as number)}%`,
                             }}
                           >
-                            <div className="absolute -bottom-7 left-1/2 -translate-x-1/2 bg-white border text-gray-800 text-xs py-0.5 px-2 rounded whitespace-nowrap shadow-sm">
+                            <div className="absolute -bottom-7 left-1/2 -translate-x-1/2 bg-surface border text-foreground text-xs py-0.5 px-2 rounded whitespace-nowrap shadow-sm">
                               Đo: {item.measured}
                             </div>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap justify-between items-center text-xs text-gray-500 gap-4">
+                      <div className="flex flex-wrap justify-between items-center text-xs text-muted gap-4">
                         {!hasSelf ? (
                           <span className="text-amber-700">
                             Chưa có điểm tự đánh giá cho kỹ năng này.
@@ -301,7 +301,7 @@ export default function SkillComparisonPage() {
                   )}
 
                   {item.note && (
-                    <p className="text-xs text-gray-500 bg-slate-50 border border-slate-100 rounded-md px-3 py-2">
+                    <p className="text-xs text-muted bg-background/60 border border-slate-100 rounded-md px-3 py-2">
                       Ghi chú tự đánh giá: {item.note}
                     </p>
                   )}
@@ -312,7 +312,7 @@ export default function SkillComparisonPage() {
         </Card>
       )}
 
-      <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 flex flex-col sm:flex-row gap-4 sm:gap-6 text-sm text-gray-600">
+      <div className="bg-background/60 p-4 rounded-xl border border-border flex flex-col sm:flex-row gap-4 sm:gap-6 text-sm text-muted">
         <p className="flex items-center gap-2">
           <TrendingUp className="w-4 h-4 text-red-500" /> Lệch &gt; 15 điểm: Tự
           đánh giá cao hơn thực tế

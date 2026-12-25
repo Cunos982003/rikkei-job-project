@@ -5,6 +5,7 @@ import { Toaster } from "sonner";
 import { queryClient } from "./lib/queryClient";
 import { AppRoutes } from "./routes/AppRoutes";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
+import { GlobalConfirmModal } from "./components/common/GlobalConfirmModal";
 import { RouteLoadingFallback } from "./components/feedback/RouteLoadingFallback";
 import { useAuthStore } from "./store/useAuthStore";
 
@@ -45,6 +46,7 @@ export function App() {
             {sessionBootstrapped ? <AppRoutes /> : <RouteLoadingFallback />}
           </ErrorBoundary>
         </BrowserRouter>
+        <GlobalConfirmModal />
         <Toaster
           position="top-right"
           richColors

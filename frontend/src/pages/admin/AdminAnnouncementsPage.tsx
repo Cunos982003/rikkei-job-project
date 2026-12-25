@@ -133,6 +133,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
     staleTime: 30 * 1000,
     refetchInterval: (query) =>
       query.state.data?.items?.some((item) => item.status === "SENDING") ? 3000 : false,
+    refetchIntervalInBackground: false,
   });
 
   // Create announcement mutation (draft)

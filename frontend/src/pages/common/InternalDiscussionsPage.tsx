@@ -93,19 +93,16 @@ export function InternalDiscussionsPage() {
   const currentRole = resolveChatRole(user?.role);
 
   const storageKey = `rikkei-internal-discussions-seen:${user?.id || currentRole}`;
-  const [seenCounts, setSeenCounts] = useState<Record<string, number>>(() =>
-    readSeenCounts(storageKey)
-  );
+  const [seenState, setSeenState] = useState<{ key: string; counts: Record<string, number> }>(() => ({
+    key: storageKey,
+    counts: readSeenCounts(storageKey),
+  }));
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [mobileShowThread, setMobileShowThread] = useState<boolean>(false);
+  const [mobileShowThread, setMobileShowThread] = useState<boolean>(() => Boolean(searchParams.get("proposalId")));
 
   const paramProposalId = searchParams.get("proposalId");
-  const [selectedId, setSelectedId] = useState<string | null>(paramProposalId);
-
-  useEffect(() => {
-    setSeenCounts(readSeenCounts(storageKey));
-  }, [storageKey]);
+  const [manualSelectedId, setManualSelectedId] = useState<string | null>(paramProposalId);
 
   const { data: threads = [], isLoading } = useQuery({
     queryKey: ["internal-discussions-list", statusFilter],
@@ -137,17 +134,29 @@ export function InternalDiscussionsPage() {
     return list;
   }, [threads, searchQuery]);
 
-  // Keep selectedId valid and default to first item on desktop or paramProposalId
-  useEffect(() => {
+  const selectedId = useMemo(() => {
+    if (manualSelectedId && threads.some((t) => t.id === manualSelectedId)) {
+      return manualSelectedId;
+    }
     if (paramProposalId && threads.some((t) => t.id === paramProposalId)) {
-      setSelectedId(paramProposalId);
-      setMobileShowThread(true);
-      return;
+      return paramProposalId;
     }
-    if (!selectedId && filteredThreads.length > 0) {
-      setSelectedId(filteredThreads[0].id);
+    return filteredThreads[0]?.id ?? null;
+  }, [manualSelectedId, paramProposalId, threads, filteredThreads]);
+
+  const setSelectedId = (id: string | null) => {
+    setManualSelectedId(id);
+    if (id) {
+      const target = threads.find((t) => t.id === id);
+      if (target) {
+        setSeenState((prev) => {
+          const base = prev.key === storageKey ? prev.counts : readSeenCounts(storageKey);
+          const next = { ...base, [id]: Math.max(base[id] ?? 0, target.messages.length) };
+          return { key: storageKey, counts: next };
+        });
+      }
     }
-  }, [paramProposalId, threads, filteredThreads, selectedId]);
+  };
 
   const { data: liveSelectedDetail, isFetching: isDetailFetching } = useQuery({
     queryKey: ["internal-proposal-detail", selectedId],
@@ -162,21 +171,22 @@ export function InternalDiscussionsPage() {
     liveSelectedDetail ??
     (selectedId ? threads.find((t) => t.id === selectedId) ?? null : null);
 
-  // Mark currently viewed thread as seen whenever its message count updates
-  useEffect(() => {
-    if (!selectedProposal) return;
+  const seenCounts = useMemo(() => {
+    const base = seenState.key === storageKey ? seenState.counts : readSeenCounts(storageKey);
+    if (!selectedProposal) return base;
     const msgLen = selectedProposal.messages.length;
-    setSeenCounts((prev) => {
-      if ((prev[selectedProposal.id] ?? -1) >= msgLen) return prev;
-      const next = { ...prev, [selectedProposal.id]: msgLen };
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {
-        // Ignore storage quota errors
-      }
-      return next;
-    });
-  }, [selectedProposal, storageKey]);
+    if ((base[selectedProposal.id] ?? -1) >= msgLen) return base;
+    return { ...base, [selectedProposal.id]: msgLen };
+  }, [seenState, storageKey, selectedProposal]);
+
+  // Persist seen counts to localStorage when updated
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(seenCounts));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [storageKey, seenCounts]);
 
   const sendMutation = useMutation({
     mutationFn: ({ id, content }: { id: string; content: string }) =>
@@ -225,7 +235,7 @@ export function InternalDiscussionsPage() {
       }
       return acc;
     }, 0);
-  }, [threads, seenCounts, currentRole, user?.id]);
+  }, [threads, seenCounts, currentRole, user]);
 
   return (
     <div className="w-full space-y-4">

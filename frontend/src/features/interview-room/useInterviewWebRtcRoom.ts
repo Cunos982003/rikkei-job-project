@@ -767,7 +767,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
               micOn: Boolean(data.micOn),
               camOn: Boolean(data.camOn),
               screenSharing: Boolean(data.screenSharing),
-              screenStreamId: Boolean(data.screenSharing)
+              screenStreamId: data.screenSharing
                 ? ((data.screenStreamId as string | null | undefined) ?? current.info.screenStreamId ?? null)
                 : null,
             };

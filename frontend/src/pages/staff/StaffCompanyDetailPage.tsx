@@ -22,6 +22,7 @@ import {
   FileText,
 } from "lucide-react";
 import { toast } from "sonner";
+import { confirmAction } from "@/store/useConfirmStore";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/common/Card";
@@ -741,8 +742,14 @@ export function StaffCompanyDetailPage() {
                                 size="sm"
                                 className="text-danger border-rose-200 hover:bg-rose-50"
                                 isLoading={deleteHrMutation.isPending}
-                                onClick={() => {
-                                  if (window.confirm(`Bạn có chắc chắn muốn xóa tài khoản HR "${hr.fullName}" (${hr.email}) không?`)) {
+                                onClick={async () => {
+                                  const ok = await confirmAction({
+                                    title: "Xóa tài khoản HR",
+                                    message: `Bạn có chắc chắn muốn xóa tài khoản HR "${hr.fullName}" (${hr.email}) không?`,
+                                    confirmLabel: "Xóa tài khoản",
+                                    variant: "danger",
+                                  });
+                                  if (ok) {
                                     deleteHrMutation.mutate(hr.id);
                                   }
                                 }}

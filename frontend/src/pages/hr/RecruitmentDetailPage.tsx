@@ -623,7 +623,7 @@ export function RecruitmentDetailPage() {
             {/* Cover letter */}
             <div>
               <span className="text-xs text-muted block mb-1">Thư giới thiệu (Cover letter):</span>
-              <div className="p-3 bg-slate-50 border border-border-subtle rounded-lg text-xs text-foreground leading-relaxed whitespace-pre-wrap">
+              <div className="p-3 bg-background/60 border border-border-subtle rounded-lg text-xs text-foreground leading-relaxed whitespace-pre-wrap">
                 {detail.coverLetter || "Không có thư giới thiệu kèm theo."}
               </div>
             </div>
@@ -648,7 +648,7 @@ export function RecruitmentDetailPage() {
               </div>
 
               {detail.cvSnapshotUrl && (
-                <div className="flex-1 flex flex-col min-h-[780px] md:min-h-[960px] lg:min-h-[1060px] rounded-lg border border-border-subtle bg-slate-50 overflow-hidden">
+                <div className="flex-1 flex flex-col min-h-[780px] md:min-h-[960px] lg:min-h-[1060px] rounded-lg border border-border-subtle bg-background/60 overflow-hidden">
                   {cvPdfLoading ? (
                     <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2">
                       <Loader2 className="h-6 w-6 animate-spin text-primary" />
@@ -689,7 +689,7 @@ export function RecruitmentDetailPage() {
                     <iframe
                       src={`${cvPdfBlobUrl}#view=Fit`}
                       title="Hiển thị trực tiếp CV ứng viên"
-                      className="w-full flex-1 min-h-[780px] md:min-h-[960px] lg:min-h-[1060px] bg-white border-0"
+                      className="w-full flex-1 min-h-[780px] md:min-h-[960px] lg:min-h-[1060px] bg-surface border-0"
                     />
                   )}
                 </div>
@@ -800,7 +800,7 @@ export function RecruitmentDetailPage() {
         </CardHeader>
         <CardContent>
           {detail.rounds.length === 0 ? (
-            <div className="text-center py-8 text-xs text-muted bg-slate-50 border border-dashed border-border rounded-xl">
+            <div className="text-center py-8 text-xs text-muted bg-background/60 border border-dashed border-border rounded-xl">
               Chưa có vòng phỏng vấn nào được thiết lập.
               {isHr && currentStatus === "INTERVIEW" && (
                 <div className="mt-2">
@@ -829,7 +829,7 @@ export function RecruitmentDetailPage() {
                 return (
                   <div
                     key={round.id}
-                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface hover:bg-slate-50 transition-colors"
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface hover:bg-background/60 transition-colors"
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
@@ -926,7 +926,7 @@ export function RecruitmentDetailPage() {
                               </span>
                               {isHr && currentStatus === "INTERVIEW" && (
                                 scoreMeta.isLocked ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-200 text-slate-600 text-[11px] font-semibold">
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-200 text-muted text-[11px] font-semibold">
                                     <Lock className="h-3 w-3" />
                                     Đã khóa sửa điểm ({scoreMeta.editCount}/{scoreMeta.maxEdits})
                                   </span>
@@ -987,7 +987,7 @@ export function RecruitmentDetailPage() {
                                 key={slot.id}
                                 className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] ${
                                   slot.status === "CANCELLED"
-                                    ? "bg-slate-50 border-border-subtle text-muted line-through"
+                                    ? "bg-background/60 border-border-subtle text-muted line-through"
                                     : slot.status === "PICKED"
                                     ? "bg-emerald-50 border-emerald-200 text-emerald-800 font-medium"
                                     : "bg-primary-light/40 border-primary/20 text-foreground"
@@ -1123,11 +1123,11 @@ export function RecruitmentDetailPage() {
               {offer ? (
                 <div className="space-y-4">
                   <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
-                    <div className="rounded-xl bg-slate-50 border border-border p-3">
+                    <div className="rounded-xl bg-background/60 border border-border p-3">
                       <span className="text-xs text-muted">Vị trí Offer</span>
                       <p className="font-semibold text-foreground mt-1">{offer.position}</p>
                     </div>
-                    <div className="rounded-xl bg-slate-50 border border-border p-3">
+                    <div className="rounded-xl bg-background/60 border border-border p-3">
                       <span className="text-xs text-muted flex items-center gap-1">
                         <DollarSign className="h-3.5 w-3.5 text-emerald-600" />
                         Mức lương đề nghị
@@ -1140,13 +1140,13 @@ export function RecruitmentDetailPage() {
                         }).format(offer.salary)}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-slate-50 border border-border p-3">
+                    <div className="rounded-xl bg-background/60 border border-border p-3">
                       <span className="text-xs text-muted">Ngày bắt đầu dự kiến</span>
                       <p className="font-semibold text-foreground mt-1">
                         {new Date(offer.startDate).toLocaleDateString("vi-VN")}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-slate-50 border border-border p-3">
+                    <div className="rounded-xl bg-background/60 border border-border p-3">
                       <span className="text-xs text-muted">Hạn trả lời</span>
                       <p className="font-semibold text-foreground mt-1">
                         {new Date(offer.responseDeadline).toLocaleString("vi-VN")}

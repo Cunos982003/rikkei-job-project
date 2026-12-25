@@ -36,6 +36,7 @@ import {
     scoreToFiveScale,
 } from './utils/evaluationUtils';
 import { toast } from 'sonner';
+import { confirmAction } from '@/store/useConfirmStore';
 import { useSmartBack } from '../../hooks/useSmartBack';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -349,14 +350,27 @@ export default function MentorEvaluationFormPage() {
             if (!target) return;
             const href = target.getAttribute('href');
             if (!href || href.startsWith('#')) return;
-            if (!window.confirm('Bạn còn thay đổi chưa lưu. Bạn có chắc muốn rời khỏi trang này?')) {
-                e.preventDefault();
-                e.stopPropagation();
-            }
+            e.preventDefault();
+            e.stopPropagation();
+            void confirmAction({
+                title: 'Rời khỏi trang đánh giá',
+                message: 'Bạn còn thay đổi chưa lưu. Bạn có chắc muốn rời khỏi trang này?',
+                confirmLabel: 'Rời trang',
+                variant: 'danger',
+            }).then((ok) => {
+                if (ok) {
+                    setIsDirty(false);
+                    if (href.startsWith('/')) {
+                        navigate(href);
+                    } else {
+                        window.location.href = href;
+                    }
+                }
+            });
         };
         document.addEventListener('click', handleDocClick, true);
         return () => document.removeEventListener('click', handleDocClick, true);
-    }, [isDirty, isSubmitted]);
+    }, [isDirty, isSubmitted, navigate]);
 
     const updateScore = (criterionId: string, val: number) => {
         if (isSubmitted) return;
@@ -370,9 +384,15 @@ export default function MentorEvaluationFormPage() {
         setIsDirty(true);
     };
 
-    const handleLeave = () => {
+    const handleLeave = async () => {
         if (isDirty && !isSubmitted) {
-            if (!window.confirm('Bạn còn thay đổi chưa lưu. Bạn có chắc muốn rời khỏi trang này?')) {
+            const ok = await confirmAction({
+                title: 'Rời khỏi trang đánh giá',
+                message: 'Bạn còn thay đổi chưa lưu. Bạn có chắc muốn rời khỏi trang này?',
+                confirmLabel: 'Rời trang',
+                variant: 'danger',
+            });
+            if (!ok) {
                 return;
             }
         }
@@ -395,7 +415,12 @@ export default function MentorEvaluationFormPage() {
             );
             return;
         }
-        if (!window.confirm('Gửi xong không sửa được. Bạn có chắc chắn muốn gửi phiếu đánh giá này?')) {
+        const ok = await confirmAction({
+            title: 'Gửi phiếu đánh giá',
+            message: 'Gửi xong không sửa được. Bạn có chắc chắn muốn gửi phiếu đánh giá này?',
+            confirmLabel: 'Gửi phiếu đánh giá',
+        });
+        if (!ok) {
             return;
         }
 
@@ -469,9 +494,15 @@ export default function MentorEvaluationFormPage() {
                     <div>
                         <button
                             type="button"
-                            onClick={() => {
-                                if (jdFlowDirty && !window.confirm('Bạn còn điểm đánh giá chưa lưu. Bạn có chắc muốn rời khỏi trang này?')) {
-                                    return;
+                            onClick={async () => {
+                                if (jdFlowDirty) {
+                                    const ok = await confirmAction({
+                                        title: 'Rời khỏi trang đánh giá',
+                                        message: 'Bạn còn điểm đánh giá chưa lưu. Bạn có chắc muốn rời khỏi trang này?',
+                                        confirmLabel: 'Rời trang',
+                                        variant: 'danger',
+                                    });
+                                    if (!ok) return;
                                 }
                                 goBack();
                             }}
@@ -497,9 +528,15 @@ export default function MentorEvaluationFormPage() {
                             </button>
                             <button
                                 type="button"
-                                onClick={() => {
-                                    if (jdFlowDirty && !window.confirm('Bạn còn thay đổi chưa lưu ở luồng kỹ năng JD. Chuyển chế độ sẽ bỏ thay đổi chưa lưu?')) {
-                                        return;
+                                onClick={async () => {
+                                    if (jdFlowDirty) {
+                                        const ok = await confirmAction({
+                                            title: 'Chuyển chế độ đánh giá',
+                                            message: 'Bạn còn thay đổi chưa lưu ở luồng kỹ năng JD. Chuyển chế độ sẽ bỏ thay đổi chưa lưu?',
+                                            confirmLabel: 'Chuyển chế độ',
+                                            variant: 'danger',
+                                        });
+                                        if (!ok) return;
                                     }
                                     setFormMode('TEMPLATE');
                                 }}
@@ -635,11 +672,17 @@ export default function MentorEvaluationFormPage() {
                         <select
                             id="mentor-task-select"
                             value={selectedTask?.taskKey || ''}
-                            onChange={(e) => {
-                                if (isDirty && !window.confirm('Bạn còn thay đổi chưa lưu. Chuyển ứng viên sẽ bỏ thay đổi hiện tại?')) {
-                                    return;
-                                }
+                            onChange={async (e) => {
                                 const nextKey = e.target.value;
+                                if (isDirty) {
+                                    const ok = await confirmAction({
+                                        title: 'Chuyển ứng viên',
+                                        message: 'Bạn còn thay đổi chưa lưu. Chuyển ứng viên sẽ bỏ thay đổi hiện tại?',
+                                        confirmLabel: 'Chuyển ứng viên',
+                                        variant: 'danger',
+                                    });
+                                    if (!ok) return;
+                                }
                                 const next = availableTasks.find((t) => t.taskKey === nextKey);
                                 setSelectedTaskKey(nextKey);
                                 setSelectedTemplateId(next?.templateId || '');
@@ -735,14 +778,17 @@ export default function MentorEvaluationFormPage() {
                                     aria-label="Chọn mẫu khung đánh giá"
                                     value={activeTemplate?.id || ''}
                                     disabled={isSubmitted || templates.length === 0}
-                                    onChange={(e) => {
+                                    onChange={async (e) => {
                                         const nextId = e.target.value;
                                         if (!nextId || nextId === activeTemplate?.id) return;
-                                        if (
-                                            Object.keys(scores).length > 0 &&
-                                            !window.confirm('Đổi mẫu khung đánh giá sẽ làm mới điểm của các tiêu chí đã nhập trên bản nháp này. Tiếp tục?')
-                                        ) {
-                                            return;
+                                        if (Object.keys(scores).length > 0) {
+                                            const ok = await confirmAction({
+                                                title: 'Đổi mẫu khung đánh giá',
+                                                message: 'Đổi mẫu khung đánh giá sẽ làm mới điểm của các tiêu chí đã nhập trên bản nháp này. Tiếp tục?',
+                                                confirmLabel: 'Tiếp tục',
+                                                variant: 'danger',
+                                            });
+                                            if (!ok) return;
                                         }
                                         setSelectedTemplateId(nextId);
                                         setScores({});
