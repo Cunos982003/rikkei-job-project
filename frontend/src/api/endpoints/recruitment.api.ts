@@ -248,13 +248,6 @@ export const recruitmentApi = {
   },
 
   /**
-   * Tải URL xem trước CV snapshot
-   */
-  getCvSnapshotUrl: (id: string): string => {
-    return `/api/v1/recruitments/${id}/cv-snapshot`;
-  },
-
-  /**
    * Tải dữ liệu PDF CV snapshot kèm xác thực
    */
   getCvSnapshotBlob: async (id: string): Promise<Blob> => {

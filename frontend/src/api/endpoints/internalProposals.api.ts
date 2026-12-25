@@ -355,12 +355,6 @@ export const internalProposalsApi = {
     });
   },
 
-  lookupCandidates(keyword?: string): Promise<ApiResponse<CandidateLookupDto[]>> {
-    return api.get<CandidateLookupDto[]>("/internal-proposals/candidates/lookup", {
-      params: { keyword: keyword || "" },
-    });
-  },
-
   listCandidateEligibility(params: {
     batchId?: string;
     jobId?: string;

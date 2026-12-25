@@ -392,13 +392,6 @@ export const profileApi = {
   // ===== Thực tập IOC (TT-01) =====
 
   /**
-   * Lấy danh sách thực tập của chính ứng viên đang đăng nhập.
-   */
-  getMyInternships(): Promise<ApiResponse<Internship[]>> {
-    return api.get<Internship[]>("/profiles/me/internships");
-  },
-
-  /**
    * Lấy danh sách thực tập của ứng viên khác.
    */
   getUserInternships(userId: string, silentError = false): Promise<ApiResponse<Internship[]>> {
