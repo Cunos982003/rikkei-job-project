@@ -49,7 +49,12 @@ export function StaffContactRequestsPage() {
       ? requests.filter(req =>
           req.reason.toLowerCase().includes(query) ||
           req.userId.toLowerCase().includes(query) ||
-          req.companyId.toLowerCase().includes(query)
+          req.companyId.toLowerCase().includes(query) ||
+          (req.companyName?.toLowerCase().includes(query) ?? false) ||
+          (req.hrName?.toLowerCase().includes(query) ?? false) ||
+          (req.hrEmail?.toLowerCase().includes(query) ?? false) ||
+          (req.candidateName?.toLowerCase().includes(query) ?? false) ||
+          (req.candidateEmail?.toLowerCase().includes(query) ?? false)
         )
       : [...requests];
     list.sort((a, b) => {
@@ -233,18 +238,47 @@ export function StaffContactRequestsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedRequests.map((req) => (
-                    <tr key={req.id} className="border-b border-border/50 hover:bg-slate-50">
-                      <td className="py-3 px-3">{req.companyId}</td>
-                      <td className="py-3 px-3">{req.userId}</td>
-                      <td className="py-3 px-3 max-w-xs truncate">{req.reason}</td>
+                  {paginatedRequests.map((req) => {
+                    const hrDisplay = req.hrName || req.hrEmail || req.companyName || req.companyId;
+                    const companySuffix = req.companyName && hrDisplay !== req.companyName ? ` (${req.companyName})` : "";
+                    return (
+                    <tr key={req.id} className="border-b border-border/50 hover:bg-background/60 transition-colors">
                       <td className="py-3 px-3">
+                        <div className="font-medium text-foreground">
+                          {hrDisplay}{companySuffix}
+                        </div>
+                        {(req.hrEmail || req.hrId) && (
+                          <div
+                            className="text-xs text-muted font-mono truncate max-w-[240px]"
+                            title={req.hrEmail || req.hrId || undefined}
+                          >
+                            {req.hrEmail || req.hrId}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-foreground">
+                          {req.candidateName || req.candidateEmail || req.userId}
+                        </div>
+                        {(req.candidateEmail || req.candidateName) && (
+                          <div
+                            className="text-xs text-muted font-mono truncate max-w-[220px]"
+                            title={req.candidateEmail || req.userId}
+                          >
+                            {req.candidateEmail || req.userId}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 max-w-xs truncate" title={req.reason}>{req.reason}</td>
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <Badge variant={STATUS_BADGE[req.status].variant}>
                           {STATUS_BADGE[req.status].label}
                         </Badge>
                       </td>
-                      <td className="py-3 px-3">{new Date(req.createdAt).toLocaleDateString("vi-VN")}</td>
-                      <td className="py-3 px-3 text-right">
+                      <td className="py-3 px-3 whitespace-nowrap text-muted tabular-nums">
+                        {new Date(req.createdAt).toLocaleDateString("vi-VN")}
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
                         {req.status === "PENDING" && (
                           <div className="flex items-center justify-end gap-2">
                             <Button variant="primary" size="sm" onClick={() => handleApprove(req.id)} isLoading={approveMutation.isPending}>
@@ -257,7 +291,8 @@ export function StaffContactRequestsPage() {
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

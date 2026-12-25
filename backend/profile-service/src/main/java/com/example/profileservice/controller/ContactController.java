@@ -104,10 +104,7 @@ public class ContactController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
         }
-        List<ContactRequestDto> requests = (status != null
-                ? contactAccessService.getRequestsByStatus(status)
-                : contactAccessService.getAllRequests()).stream()
-                .map(ContactRequestDto::from).collect(Collectors.toList());
+        List<ContactRequestDto> requests = contactAccessService.getContactRequestDtos(status);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách yêu cầu thành công", requests));
     }
 

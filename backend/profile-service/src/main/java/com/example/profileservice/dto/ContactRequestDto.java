@@ -9,8 +9,13 @@ import java.util.UUID;
 public class ContactRequestDto {
     private UUID id;
     private UUID companyId;
+    private String companyName;
     private UUID hrId;
+    private String hrName;
+    private String hrEmail;
     private UUID userId;
+    private String candidateName;
+    private String candidateEmail;
     private UUID jobId;
     private String reason;
     private String rejectReason;
@@ -34,11 +39,26 @@ public class ContactRequestDto {
     }
 
     public static ContactRequestDto from(ContactRequest e) {
+        return from(e, null, null, null, null, null);
+    }
+
+    public static ContactRequestDto from(
+            ContactRequest e,
+            String companyName,
+            String hrName,
+            String hrEmail,
+            String candidateName,
+            String candidateEmail) {
         return ContactRequestDto.builder()
                 .id(e.getId())
                 .companyId(e.getCompanyId())
+                .companyName(companyName)
                 .hrId(e.getHrId())
+                .hrName(hrName)
+                .hrEmail(hrEmail)
                 .userId(e.getUserId())
+                .candidateName(candidateName)
+                .candidateEmail(candidateEmail)
                 .jobId(e.getJobId())
                 .reason(e.getReason())
                 .rejectReason(e.getRejectReason())
