@@ -137,11 +137,10 @@ public class CandidateDirectoryController {
         boolean isExternalHr = !isOwner && !isPrivileged && companyId != null && requesterId != null;
         if (canSee && isExternalHr && contactAccessService != null) {
             try {
-                contactAccessService.logAccess(
-                        companyId,
-                        requesterId,
-                        userId,
-                        com.example.profileservice.entity.ContactAccessLog.ViaType.APPROVED_REQUEST);
+                com.example.profileservice.entity.ContactAccessLog.ViaType via =
+                        contactAccessService.resolveAccessVia(companyId, userId)
+                                .orElse(com.example.profileservice.entity.ContactAccessLog.ViaType.APPROVED_REQUEST);
+                contactAccessService.logAccess(companyId, requesterId, userId, via);
             } catch (Exception ignored) {
             }
         }

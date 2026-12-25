@@ -91,12 +91,24 @@ public class ContactAccessService {
 
     // Shared function - used by ALL APIs returning candidate info (no @Transactional across HTTP call)
     public boolean canSeeContact(UUID companyId, UUID userId) {
-        // Check 1: STAFF approved contact request (fast DB check first)
-        if (requestRepo.countApprovedRequest(companyId, userId) > 0) {
-            return true;
+        return resolveAccessVia(companyId, userId).isPresent();
+    }
+
+    /**
+     * Xác định căn cứ hợp lệ giúp HR được xem PII của ứng viên:
+     * ưu tiên APPLICATION (ứng viên đã ứng tuyển vào công ty), sau đó mới tới APPROVED_REQUEST (Staff đã duyệt).
+     */
+    public Optional<ContactAccessLog.ViaType> resolveAccessVia(UUID companyId, UUID userId) {
+        if (companyId == null || userId == null) {
+            return Optional.empty();
         }
-        // Check 2: Candidate applied to this company's job (HTTP)
-        return hasApplication(companyId, userId);
+        if (hasApplication(companyId, userId)) {
+            return Optional.of(ContactAccessLog.ViaType.APPLICATION);
+        }
+        if (requestRepo.countApprovedRequest(companyId, userId) > 0) {
+            return Optional.of(ContactAccessLog.ViaType.APPROVED_REQUEST);
+        }
+        return Optional.empty();
     }
 
     /**
@@ -501,16 +513,11 @@ public class ContactAccessService {
                     .filter(java.util.Objects::nonNull)
                     .distinct()
                     .toList();
-            for (UUID hrId : hrIds) {
+            if (!hrIds.isEmpty()) {
                 try {
-                    com.example.profileservice.dto.AuthUserDto user = authClient
-                            .getUserById(hrId, internalServiceToken)
-                            .block();
-                    if (user != null) {
-                        hrUsersById.put(hrId, user);
-                    }
+                    hrUsersById.putAll(authClient.getUsersByIds(hrIds, internalServiceToken));
                 } catch (Exception ex) {
-                    log.debug("Unable to enrich HR info for hrId={}: {}", hrId, ex.getMessage());
+                    log.debug("Unable to batch enrich HR info for {} users: {}", hrIds.size(), ex.getMessage());
                 }
             }
         }
