@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,11 +13,15 @@ import {
   Filter,
   FileText,
   Kanban,
+  Search,
+  ArrowUpDown,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { hrJobsApi, type JobListItem } from "../../api/endpoints/hrJobs.api";
 import { Button } from "../../components/common/Button";
 import { Card, CardContent } from "../../components/common/Card";
+import { Input } from "../../components/common/Input";
 import { Modal } from "../../components/common/Modal";
 import { JobStatusBadge } from "../../components/hr/JobStatusBadge";
 import { LEVEL_LABELS, TYPE_LABELS } from "../../utils/jobLabels";
@@ -30,8 +34,45 @@ export function HrJobsPage() {
 
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
   const [selectedVisibility, setSelectedVisibility] = useState<string>("ALL");
+  const [selectedLevel, setSelectedLevel] = useState<string>("ALL");
+  const [selectedType, setSelectedType] = useState<string>("ALL");
+  const [selectedSort, setSelectedSort] = useState<string>("updated_desc");
+  const [searchInput, setSearchInput] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [currentPage, setCurrentPage] = useState(0);
   const pageSize = 10;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const trimmed = searchInput.trim();
+      setDebouncedSearch((prev) => {
+        if (prev !== trimmed) {
+          setCurrentPage(0);
+        }
+        return trimmed;
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  const hasActiveFilters =
+    selectedStatus !== "ALL" ||
+    selectedVisibility !== "ALL" ||
+    selectedLevel !== "ALL" ||
+    selectedType !== "ALL" ||
+    selectedSort !== "updated_desc" ||
+    searchInput.trim().length > 0;
+
+  const handleResetFilters = () => {
+    setSelectedStatus("ALL");
+    setSelectedVisibility("ALL");
+    setSelectedLevel("ALL");
+    setSelectedType("ALL");
+    setSelectedSort("updated_desc");
+    setSearchInput("");
+    setDebouncedSearch("");
+    setCurrentPage(0);
+  };
 
   // Modal đóng tin
   const [closingJob, setClosingJob] = useState<JobListItem | null>(null);
@@ -43,11 +84,28 @@ export function HrJobsPage() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ["hr", "jobs", { status: selectedStatus, visibility: selectedVisibility, page: currentPage, size: pageSize }],
+    queryKey: [
+      "hr",
+      "jobs",
+      {
+        status: selectedStatus,
+        visibility: selectedVisibility,
+        level: selectedLevel,
+        type: selectedType,
+        q: debouncedSearch,
+        sort: selectedSort,
+        page: currentPage,
+        size: pageSize,
+      },
+    ],
     queryFn: async () => {
       const res = await hrJobsApi.getMyJobs({
         status: selectedStatus === "ALL" ? undefined : selectedStatus,
         visibility: selectedVisibility === "ALL" ? undefined : selectedVisibility,
+        level: selectedLevel === "ALL" ? undefined : selectedLevel,
+        type: selectedType === "ALL" ? undefined : selectedType,
+        q: debouncedSearch || undefined,
+        sort: selectedSort,
         page: currentPage,
         size: pageSize,
       });
@@ -179,6 +237,84 @@ export function HrJobsPage() {
         </div>
       </div>
 
+      {/* Thanh tìm kiếm, lọc cấp bậc/hình thức & sắp xếp */}
+      <div className="flex flex-col lg:flex-row gap-2.5 items-stretch lg:items-center">
+        <div className="flex-1 min-w-0">
+          <Input
+            type="search"
+            placeholder="Tìm theo tiêu đề tin, vị trí, thành phố hoặc tên Mentor..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            leftIcon={<Search className="h-4 w-4" />}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Lọc theo cấp bậc"
+            value={selectedLevel}
+            onChange={(e) => {
+              setSelectedLevel(e.target.value);
+              setCurrentPage(0);
+            }}
+            className="h-9 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground outline-none focus:border-primary"
+          >
+            <option value="ALL">Tất cả cấp bậc</option>
+            <option value="INTERN">Thực tập (Intern)</option>
+            <option value="FRESHER">Fresher</option>
+            <option value="JUNIOR">Junior</option>
+            <option value="MIDDLE">Middle</option>
+            <option value="SENIOR">Senior</option>
+          </select>
+
+          <select
+            aria-label="Lọc theo hình thức"
+            value={selectedType}
+            onChange={(e) => {
+              setSelectedType(e.target.value);
+              setCurrentPage(0);
+            }}
+            className="h-9 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground outline-none focus:border-primary"
+          >
+            <option value="ALL">Tất cả hình thức</option>
+            <option value="FULLTIME">Toàn thời gian</option>
+            <option value="PARTTIME">Bán thời gian</option>
+            <option value="INTERNSHIP">Thực tập</option>
+          </select>
+
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 h-9">
+            <ArrowUpDown className="h-3.5 w-3.5 text-muted shrink-0" />
+            <select
+              aria-label="Sắp xếp tin tuyển dụng"
+              value={selectedSort}
+              onChange={(e) => {
+                setSelectedSort(e.target.value);
+                setCurrentPage(0);
+              }}
+              className="bg-transparent text-xs font-medium text-foreground outline-none cursor-pointer"
+            >
+              <option value="updated_desc">Cập nhật mới nhất</option>
+              <option value="updated_asc">Cập nhật cũ nhất</option>
+              <option value="deadline_asc">Hạn nộp gần nhất</option>
+              <option value="deadline_desc">Hạn nộp xa nhất</option>
+              <option value="title_asc">Tiêu đề A → Z</option>
+              <option value="title_desc">Tiêu đề Z → A</option>
+            </select>
+          </div>
+
+          {hasActiveFilters && (
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+              onClick={handleResetFilters}
+            >
+              Đặt lại
+            </Button>
+          )}
+        </div>
+      </div>
+
       {/* Nội dung danh sách */}
       {isLoading ? (
         <Card>
@@ -212,11 +348,11 @@ export function HrJobsPage() {
               Không có tin tuyển dụng nào
             </h3>
             <p className="text-sm text-muted max-w-md mx-auto">
-              {selectedStatus === "ALL"
+              {!hasActiveFilters
                 ? "Doanh nghiệp của bạn chưa tạo tin tuyển dụng nào. Hãy bắt đầu tạo tin ngay hôm nay!"
-                : "Không tìm thấy tin tuyển dụng nào phù hợp với bộ lọc đã chọn."}
+                : "Không tìm thấy tin tuyển dụng nào phù hợp với bộ lọc hoặc từ khóa đã chọn."}
             </p>
-            {selectedStatus === "ALL" && (
+            {!hasActiveFilters ? (
               <Button
                 variant="primary"
                 size="sm"
@@ -225,6 +361,16 @@ export function HrJobsPage() {
                 className="mt-2"
               >
                 Tạo tin tuyển dụng đầu tiên
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                onClick={handleResetFilters}
+                className="mt-2"
+              >
+                Đặt lại bộ lọc
               </Button>
             )}
           </CardContent>

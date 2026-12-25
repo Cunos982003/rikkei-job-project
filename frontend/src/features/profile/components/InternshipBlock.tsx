@@ -18,11 +18,12 @@ import {
     ShieldCheck,
 } from "lucide-react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { candidateKeys } from "@/api/queryKeys";
+import { internshipsApi } from "@/api/endpoints/internships.api";
 import { InternHeaderBanner } from "@/components/hr/InternHeaderBanner";
 import { useInternships } from "../hooks/useInternships";
-import { useAuthStore } from "@/store/useAuthStore";
+import { useAuthStore, normalizeRole } from "@/store/useAuthStore";
 
 interface RawInternshipTask {
     id?: string;
@@ -86,11 +87,26 @@ export function InternshipBlock({
     const authUser = useAuthStore((s) => s.user);
     const effectiveUserId = userId || authUser?.id;
     const displayName = internName || authUser?.fullName || authUser?.email || "Ứng viên";
+    const isOwnCandidateView =
+        !readOnly &&
+        !itemsOverride &&
+        normalizeRole(authUser?.role) === "CANDIDATE" &&
+        (!userId || userId === authUser?.id);
 
     const { data: queryData, isLoading: queryLoading, isError: queryError, refetch, isFetching } = useInternships(
         itemsOverride ? undefined : userId,
         { enabled: !itemsOverride, silentError: readOnly || hideOnError }
     );
+    const { data: activeInternshipRes, refetch: refetchActiveInternship } = useQuery({
+        queryKey: ["candidate", "active-internship"],
+        queryFn: () => internshipsApi.getMyActiveInternship().catch(() => null),
+        enabled: isOwnCandidateView,
+        staleTime: 30_000,
+    });
+    const activeInternship = activeInternshipRes?.data?.hasActiveInternship
+        ? activeInternshipRes.data
+        : null;
+
     const data = itemsOverride ?? queryData;
     const isLoading = itemsOverride ? false : queryLoading;
     const isError = itemsOverride ? false : queryError;
@@ -100,10 +116,14 @@ export function InternshipBlock({
     }
 
     const handleRefresh = async () => {
-        await refetch();
+        await Promise.all([
+            refetch(),
+            isOwnCandidateView ? refetchActiveInternship() : Promise.resolve(),
+        ]);
         await Promise.all([
             queryClient.invalidateQueries({ queryKey: ["mySkills"] }),
             queryClient.invalidateQueries({ queryKey: ["myPortfolio"] }),
+            queryClient.invalidateQueries({ queryKey: ["candidate", "active-internship"] }),
             queryClient.invalidateQueries({ queryKey: candidateKeys.skills.byUser(effectiveUserId) }),
             queryClient.invalidateQueries({ queryKey: candidateKeys.profile.portfolio(effectiveUserId) }),
             queryClient.invalidateQueries({ queryKey: candidateKeys.profile.cvs.all() }),
@@ -112,6 +132,7 @@ export function InternshipBlock({
     const internships = ((data ?? []) as unknown as RawInternshipItem[]).map((raw, idx) => ({
         id: raw.id || String(idx),
         internName: raw.internName || displayName,
+        batchId: (raw as { batchId?: string; batch_id?: string }).batchId ?? (raw as { batch_id?: string }).batch_id ?? null,
         batchName: raw.batchName ?? raw.batch_name ?? "Đợt thực tập IOC",
         topicName: raw.topicName ?? raw.topic_name ?? "Chưa cập nhật đề tài",
         groupName: raw.groupName ?? raw.group_name ?? "Chưa cập nhật nhóm",
@@ -130,6 +151,23 @@ export function InternshipBlock({
             acceptedAt: t.acceptedAt ?? t.accepted_at ?? null,
         })),
     }));
+
+    const hasMatchingActiveInList = Boolean(
+        activeInternship &&
+        internships.some((item) => {
+            const sameBatch =
+                activeInternship.batchId &&
+                item.batchId &&
+                item.batchId.trim().toLowerCase() === activeInternship.batchId.trim().toLowerCase();
+            const sameJobTitle =
+                activeInternship.jobTitle &&
+                item.jobTitle &&
+                item.jobTitle.trim().toLowerCase() === activeInternship.jobTitle.trim().toLowerCase();
+            return Boolean(sameBatch || sameJobTitle);
+        })
+    );
+    const pendingActiveInternship =
+        activeInternship && !hasMatchingActiveInList ? activeInternship : null;
 
     return (
         <Card className="mt-6 overflow-hidden">
@@ -180,7 +218,33 @@ export function InternshipBlock({
                     </div>
                 )}
 
-                {!isLoading && !isError && internships.length === 0 && (
+                {!isLoading && !isError && pendingActiveInternship && (
+                    <section className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 sm:p-5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <Briefcase className="h-4 w-4 text-amber-500 shrink-0" />
+                                <h3 className="text-sm font-semibold text-foreground">
+                                    Vị trí thực tập đang tham gia:{" "}
+                                    <span className="text-primary">
+                                        {pendingActiveInternship.jobTitle || pendingActiveInternship.batchId || "Thực tập hiện tại"}
+                                    </span>
+                                </h3>
+                            </div>
+                            <Badge variant="outline" className="border-amber-500/50 text-amber-400">
+                                {pendingActiveInternship.source === "HIRED_RECRUITMENT"
+                                    ? "Đã trúng tuyển · Chờ ghép đợt IOC"
+                                    : `Đang thực tập${pendingActiveInternship.batchId ? ` (${pendingActiveInternship.batchId})` : ""}`}
+                            </Badge>
+                        </div>
+                        <p className="text-xs text-muted leading-relaxed">
+                            {pendingActiveInternship.source === "HIRED_RECRUITMENT"
+                                ? "Bạn đã nhận Offer / trúng tuyển vị trí thực tập này. Thông tin đợt thực tập IOC, nhóm, mentor và danh sách task nghiệm thu sẽ tự động hiển thị tại đây sau khi Cán bộ vận hành hoàn tất ghép đợt."
+                                : "Đợt thực tập này đang hoạt động trên hệ thống tuyển dụng và sẽ tự động đồng bộ chi tiết nhiệm vụ nghiệm thu ngay khi dữ liệu từ lms-pm được cập nhật."}
+                        </p>
+                    </section>
+                )}
+
+                {!isLoading && !isError && internships.length === 0 && !pendingActiveInternship && (
                     <div className="rounded-xl border border-dashed p-8 text-center">
                         <GraduationCap className="mx-auto h-10 w-10 text-muted-foreground" />
                         <p className="mt-3 font-medium">Chưa có dữ liệu thực tập IOC</p>

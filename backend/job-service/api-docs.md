@@ -162,7 +162,7 @@
 | `GET` | `/api/v1/jobs/internal/{id}` / `/jobs/internal/{id}` | `X-Internal-Service-Token` (Internal) | — | Lấy chi tiết tin tuyển dụng nội bộ (không ghi `job_views`, trả đủ `hrEmails`) |
 | `POST` | `/api/v1/jobs/internal/companies/names` / `/jobs/internal/companies/names` | `X-Internal-Service-Token` (Internal) | JSON body | Lấy tên doanh nghiệp theo danh sách ID (nội bộ) |
 | `GET` | `/api/v1/jobs/internal/companies/{id}/status` / `/jobs/internal/companies/{id}/status` | `X-Internal-Service-Token` (Internal) | — | Kiểm tra trạng thái hoạt động/khóa của doanh nghiệp (nội bộ) |
-| `GET` | `/api/v1/companies/me/jobs` / `/companies/me/jobs` | JWT: HR | query: `status`, `visibility`, `page`, `size` | Danh sách tin tuyển dụng của công ty tôi |
+| `GET` | `/api/v1/companies/me/jobs` / `/companies/me/jobs` | JWT: HR | query: `status`, `visibility`, `level`, `type`, `q`, `sort`, `page`, `size` | Danh sách tin tuyển dụng của công ty tôi (tìm kiếm, lọc, sắp xếp) |
 | `PUT` | `/` | JWT: HR | JSON body | Cập nhật danh sách ứng viên ghi danh vào JD nội bộ (Private) |
 | `POST` | `/` | JWT: HR | — | Đồng bộ lại ứng viên của JD nội bộ sang Recruitment & Profile IOC |
 | `GET` | `/` | JWT Bearer | — | Xem chi tiết tin tuyển dụng |

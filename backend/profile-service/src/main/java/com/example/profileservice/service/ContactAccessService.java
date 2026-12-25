@@ -465,26 +465,68 @@ public class ContactAccessService {
         return logRepo.findByUserId(userId);
     }
 
-    @Transactional(readOnly = true)
     public List<ContactAccessLogDto> getMyAccessLogsWithCompanyName(UUID userId) {
         List<ContactAccessLog> logs = logRepo.findByUserId(userId);
-        return enrichWithCompanyNames(logs);
+        return enrichAccessLogs(logs);
     }
 
-    @Transactional(readOnly = true)
     public List<ContactAccessLogDto> getAccessLogsWithCompanyName(UUID companyId, UUID userId, OffsetDateTime from, OffsetDateTime to) {
         List<ContactAccessLog> logs = getAccessLogs(companyId, userId, from, to);
-        return enrichWithCompanyNames(logs);
+        return enrichAccessLogs(logs);
     }
 
-    private List<ContactAccessLogDto> enrichWithCompanyNames(List<ContactAccessLog> logs) {
+    private List<ContactAccessLogDto> enrichAccessLogs(List<ContactAccessLog> logs) {
         if (logs.isEmpty()) return List.of();
         Map<UUID, String> remoteNames = fetchCompanyNames(
                 logs.stream().map(ContactAccessLog::getCompanyId).toList());
+
+        List<UUID> candidateIds = logs.stream()
+                .map(ContactAccessLog::getUserId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<UUID, CandidateProfile> profilesById = new java.util.HashMap<>();
+        if (!candidateIds.isEmpty()) {
+            for (CandidateProfile profile : profileRepo.findAllById(candidateIds)) {
+                if (profile != null && profile.getUserId() != null) {
+                    profilesById.put(profile.getUserId(), profile);
+                }
+            }
+        }
+
+        Map<UUID, com.example.profileservice.dto.AuthUserDto> hrUsersById = new java.util.HashMap<>();
+        if (authClient != null && StringUtils.hasText(internalServiceToken)) {
+            List<UUID> hrIds = logs.stream()
+                    .map(ContactAccessLog::getHrId)
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .toList();
+            for (UUID hrId : hrIds) {
+                try {
+                    com.example.profileservice.dto.AuthUserDto user = authClient
+                            .getUserById(hrId, internalServiceToken)
+                            .block();
+                    if (user != null) {
+                        hrUsersById.put(hrId, user);
+                    }
+                } catch (Exception ex) {
+                    log.debug("Unable to enrich HR info for hrId={}: {}", hrId, ex.getMessage());
+                }
+            }
+        }
+
         return logs.stream()
-                .map(log -> ContactAccessLogDto.from(
-                        log,
-                        COMPANY_NAMES.getOrDefault(log.getCompanyId(), remoteNames.get(log.getCompanyId()))))
+                .map(logItem -> {
+                    CandidateProfile cp = profilesById.get(logItem.getUserId());
+                    com.example.profileservice.dto.AuthUserDto hr = hrUsersById.get(logItem.getHrId());
+                    return ContactAccessLogDto.from(
+                            logItem,
+                            COMPANY_NAMES.getOrDefault(logItem.getCompanyId(), remoteNames.get(logItem.getCompanyId())),
+                            hr != null ? hr.fullName() : null,
+                            hr != null ? hr.email() : null,
+                            cp != null ? cp.getFullName() : null,
+                            cp != null ? cp.getEmail() : null);
+                })
                 .toList();
     }
 

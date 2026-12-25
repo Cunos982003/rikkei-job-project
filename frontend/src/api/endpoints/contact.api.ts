@@ -31,7 +31,11 @@ export interface ContactAccessLog {
   companyId: string;
   companyName?: string;
   hrId: string;
+  hrName?: string | null;
+  hrEmail?: string | null;
   userId: string;
+  candidateName?: string | null;
+  candidateEmail?: string | null;
   via: ContactAccessVia;
   createdAt: string;
 }

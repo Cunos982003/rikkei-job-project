@@ -186,4 +186,28 @@ class DataSyncServiceTest {
             }
         }));
     }
+
+    @Test
+    void externalRecord_syncedAtIsMutableAndDefaultedOnPrePersist() throws Exception {
+        var syncedAtField = ExternalRecord.class.getDeclaredField("syncedAt");
+        assertNull(
+                syncedAtField.getAnnotation(org.hibernate.annotations.CreationTimestamp.class),
+                "syncedAt must be mutable across re-syncs (not annotated with @CreationTimestamp)");
+        var column = syncedAtField.getAnnotation(jakarta.persistence.Column.class);
+        assertNotNull(column);
+        assertTrue(column.updatable());
+
+        var prePersist = ExternalRecord.class.getDeclaredMethod("ensureSyncedAt");
+        assertNotNull(prePersist.getAnnotation(jakarta.persistence.PrePersist.class));
+        prePersist.setAccessible(true);
+
+        ExternalRecord fresh = ExternalRecord.builder().build();
+        prePersist.invoke(fresh);
+        assertNotNull(fresh.getSyncedAt());
+
+        var explicit = java.time.OffsetDateTime.parse("2026-12-25T03:00:00Z");
+        fresh.setSyncedAt(explicit);
+        prePersist.invoke(fresh);
+        assertEquals(explicit, fresh.getSyncedAt());
+    }
 }

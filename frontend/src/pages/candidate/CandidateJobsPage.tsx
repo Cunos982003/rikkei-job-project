@@ -348,7 +348,8 @@ export const CandidateJobsPage: React.FC = () => {
                 const roleTitle = rawTitle
                   .replace(/\s*#\d+\s*$/, "")
                   .replace(/\s*\(Đợt\s*\d+\)\s*$/i, "")
-                  .replace(/\s*\((INTERN|FRESHER|JUNIOR|MIDDLE|SENIOR|LEAD)\)\s*$/i, "")
+                  .replace(/\s*\((INTERN|FRESHER|JUNIOR|MID|MIDDLE|SENIOR|LEAD)\)\s*$/i, "")
+                  .replace(/\s+[-–]?\s*\d{4,}\s*$/, "")
                   .trim();
                 if (!roleTitle) continue;
                 const key = roleTitle.toLowerCase();

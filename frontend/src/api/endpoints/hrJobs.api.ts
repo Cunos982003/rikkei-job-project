@@ -174,6 +174,10 @@ export interface JobSkillItemDto {
 export interface JobFilterParams {
   status?: string;
   visibility?: string;
+  level?: string;
+  type?: string;
+  q?: string;
+  sort?: string;
   page?: number;
   size?: number;
 }
