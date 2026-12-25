@@ -15,7 +15,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { hrJobsApi } from "../../api/endpoints/hrJobs.api";
-import { jobCandidatesApi, type JobCandidateItem, type ShortlistItem } from "../../api/endpoints/jobCandidates.api";
+import {
+  jobCandidatesApi,
+  getVisibleApplicationStatusMeta,
+  type JobCandidateItem,
+  type ShortlistItem,
+} from "../../api/endpoints/jobCandidates.api";
 import { jobCandidateKeys } from "../../api/queryKeys";
 import { useDebounce } from "../../hooks/useDebounce";
 import { Button } from "../../components/common/Button";
@@ -596,6 +601,7 @@ function CandidateCard({
       .slice(-2)
       .join("")
       .toUpperCase() || "UV";
+  const appStatusMeta = getVisibleApplicationStatusMeta(candidate.applicationStatus);
 
   return (
     <Card>
@@ -609,7 +615,16 @@ function CandidateCard({
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="truncate font-semibold text-foreground">{candidate.fullName}</h3>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h3 className="truncate font-semibold text-foreground">{candidate.fullName}</h3>
+              {appStatusMeta && (
+                <span
+                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${appStatusMeta.className}`}
+                >
+                  {appStatusMeta.label}
+                </span>
+              )}
+            </div>
             <p className="mt-1 text-xs text-muted">
               {candidate.title || candidate.program || "Ứng viên"}
             </p>
@@ -692,11 +707,15 @@ function CandidateCard({
           </Button>
           <Button
             size="sm"
-            disabled={Boolean(candidate.invitationStatus)}
+            disabled={Boolean(candidate.invitationStatus) || Boolean(appStatusMeta)}
             leftIcon={<Mail className="h-3.5 w-3.5" />}
             onClick={onInvite}
           >
-            {candidate.invitationStatus ? "Đã mời" : "Mời ứng tuyển"}
+            {appStatusMeta
+              ? appStatusMeta.label
+              : candidate.invitationStatus
+              ? "Đã mời"
+              : "Mời ứng tuyển"}
           </Button>
         </div>
       </CardContent>

@@ -2,7 +2,9 @@ package com.example.recruitment_service.controller;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.example.recruitment_service.entity.Recruitment;
 import com.example.recruitment_service.enums.RecruitmentStatus;
 import com.example.recruitment_service.repository.RecruitmentRepository;
 
@@ -38,6 +41,8 @@ public class InternalRecruitmentController {
     }
 
     public record BatchApplicationCheckRequest(UUID companyId, List<UUID> userIds) {}
+
+    public record JobApplicationStatusesRequest(UUID jobId, List<UUID> userIds) {}
 
     @Operation(summary = "Lấy thông tin has đang hoạt động đơn ứng tuyển")
     @GetMapping("/check")
@@ -75,6 +80,35 @@ public class InternalRecruitmentController {
                 distinctIds,
                 List.of(RecruitmentStatus.WITHDRAWN, RecruitmentStatus.REJECTED));
         return ResponseEntity.ok(matched != null ? matched : List.of());
+    }
+
+    @Operation(summary = "Lấy trạng thái ứng tuyển mới nhất theo tin tuyển dụng cho danh sách ứng viên (nội bộ)")
+    @PostMapping("/statuses-by-job")
+    public ResponseEntity<Map<UUID, String>> findApplicationStatusesByJob(
+            @RequestBody JobApplicationStatusesRequest request,
+            @RequestHeader(value = "X-Internal-Service-Token", required = false) String providedToken) {
+        verifyInternalToken(providedToken);
+        if (request == null || request.jobId() == null || request.userIds() == null || request.userIds().isEmpty()) {
+            return ResponseEntity.ok(Map.of());
+        }
+        List<UUID> distinctIds = request.userIds().stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .limit(500)
+                .toList();
+        if (distinctIds.isEmpty()) {
+            return ResponseEntity.ok(Map.of());
+        }
+        List<Recruitment> records = recruitmentRepository.findByJobIdAndUserIds(request.jobId(), distinctIds);
+        Map<UUID, String> statusByUser = new LinkedHashMap<>();
+        if (records != null) {
+            for (Recruitment record : records) {
+                if (record.getUser_id() != null && record.getStatus() != null) {
+                    statusByUser.putIfAbsent(record.getUser_id(), record.getStatus().name());
+                }
+            }
+        }
+        return ResponseEntity.ok(statusByUser);
     }
 
     private void verifyInternalToken(String providedToken) {

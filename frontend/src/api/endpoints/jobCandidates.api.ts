@@ -3,6 +3,54 @@ import type { ApiResponse, PaginatedData } from "../types/api";
 
 export type InvitationStatus = "PENDING" | "APPLIED" | "DECLINED";
 
+export type CandidateApplicationStatus =
+  | "SUBMITTED"
+  | "SCREENING"
+  | "INTERVIEW"
+  | "OFFER"
+  | "HIRED"
+  | "REJECTED"
+  | "WITHDRAWN";
+
+export interface VisibleApplicationStatusMeta {
+  label: string;
+  className: string;
+}
+
+const VISIBLE_APPLICATION_STATUS_MAP: Partial<
+  Record<CandidateApplicationStatus, VisibleApplicationStatusMeta>
+> = {
+  SUBMITTED: {
+    label: "Đã nộp đơn",
+    className: "bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30",
+  },
+  SCREENING: {
+    label: "Sàng lọc",
+    className: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30",
+  },
+  INTERVIEW: {
+    label: "Phỏng vấn",
+    className: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
+  },
+  OFFER: {
+    label: "Đã gửi Offer",
+    className: "bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30",
+  },
+  HIRED: {
+    label: "Đã tuyển",
+    className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+  },
+};
+
+export function getVisibleApplicationStatusMeta(
+  status?: CandidateApplicationStatus | null
+): VisibleApplicationStatusMeta | null {
+  if (!status || status === "REJECTED" || status === "WITHDRAWN") {
+    return null;
+  }
+  return VISIBLE_APPLICATION_STATUS_MAP[status] ?? null;
+}
+
 export interface MatchSkillItem {
   skill: string;
   skillCode: string;
@@ -24,6 +72,7 @@ export interface JobCandidateItem {
   missing: MatchSkillItem[];
   shortlisted: boolean;
   invitationStatus: InvitationStatus | null;
+  applicationStatus?: CandidateApplicationStatus | null;
 }
 
 export interface ShortlistItem {
