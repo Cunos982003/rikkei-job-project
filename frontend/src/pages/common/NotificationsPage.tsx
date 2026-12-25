@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -8,6 +8,7 @@ import {
   CheckCheck,
   Inbox,
   RefreshCw,
+  Search,
   Trash2,
 } from "lucide-react";
 import {
@@ -29,6 +30,8 @@ export function NotificationsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"ALL" | "UNREAD">("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest">("newest");
   const [page, setPage] = useState(0);
 
   const { data: unreadRes } = useQuery({
@@ -82,7 +85,22 @@ export function NotificationsPage() {
   });
 
   const unreadCount = unreadRes?.data?.unreadCount ?? 0;
-  const items = listRes?.data?.items ?? [];
+  const items = useMemo(() => {
+    const raw = listRes?.data?.items ?? [];
+    const q = searchQuery.trim().toLowerCase();
+    const list = q
+      ? raw.filter((item) =>
+          (item.title || "").toLowerCase().includes(q) ||
+          (item.body || "").toLowerCase().includes(q)
+        )
+      : [...raw];
+    list.sort((a, b) => {
+      const ta = new Date(a.createdAt || 0).getTime();
+      const tb = new Date(b.createdAt || 0).getTime();
+      return sortBy === "oldest" ? ta - tb : tb - ta;
+    });
+    return list;
+  }, [listRes?.data?.items, searchQuery, sortBy]);
   const pagination = listRes?.data?.pagination;
   const totalPages = pagination?.totalPages ?? 0;
 
@@ -138,40 +156,64 @@ export function NotificationsPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="rounded-2xl border border-border bg-surface px-3 py-2 flex items-center gap-2 shadow-2xs">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("ALL");
-            setPage(0);
-          }}
-          className={cn(
-            "px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer",
-            activeTab === "ALL"
-              ? "bg-primary-light text-primary border border-primary-border shadow-2xs"
-              : "text-muted hover:text-foreground hover:bg-slate-50 dark:hover:bg-slate-800/40"
-          )}
-        >
-          Tất cả
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("UNREAD");
-            setPage(0);
-          }}
-          className={cn(
-            "px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5",
-            activeTab === "UNREAD"
-              ? "bg-primary-light text-primary border border-primary-border shadow-2xs"
-              : "text-muted hover:text-foreground hover:bg-slate-50 dark:hover:bg-slate-800/40"
-          )}
-        >
-          <span>Chưa đọc</span>
-          {unreadCount > 0 && (
-            <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-          )}
-        </button>
+      <div className="rounded-2xl border border-border bg-surface px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("ALL");
+              setPage(0);
+            }}
+            className={cn(
+              "px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer",
+              activeTab === "ALL"
+                ? "bg-primary-light text-primary border border-primary-border shadow-2xs"
+                : "text-muted hover:text-foreground hover:bg-slate-50 dark:hover:bg-slate-800/40"
+            )}
+          >
+            Tất cả
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("UNREAD");
+              setPage(0);
+            }}
+            className={cn(
+              "px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5",
+              activeTab === "UNREAD"
+                ? "bg-primary-light text-primary border border-primary-border shadow-2xs"
+                : "text-muted hover:text-foreground hover:bg-slate-50 dark:hover:bg-slate-800/40"
+            )}
+          >
+            <span>Chưa đọc</span>
+            {unreadCount > 0 && (
+              <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+            )}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="h-3.5 w-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm tiêu đề, nội dung..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-border bg-background text-foreground placeholder:text-muted outline-none focus:border-primary"
+            />
+          </div>
+          <select
+            aria-label="Sắp xếp thông báo"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+          >
+            <option value="newest">Mới nhất</option>
+            <option value="oldest">Cũ nhất</option>
+          </select>
+        </div>
       </div>
 
       {/* Full Notifications List */}

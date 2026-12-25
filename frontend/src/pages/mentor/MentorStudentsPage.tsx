@@ -83,6 +83,7 @@ export function MentorStudentsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [batchFilter, setBatchFilter] = useState("");
+  const [sortBy, setSortBy] = useState<"name_asc" | "name_desc" | "score_desc" | "due_asc">("name_asc");
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedStudent, setSelectedStudent] =
     useState<MentorStudentItemDto | null>(null);
@@ -185,8 +186,19 @@ export function MentorStudentsPage() {
         .join(" ")
         .toLowerCase();
       return haystack.includes(keyword);
+    }).sort((a, b) => {
+      if (sortBy === "name_desc") return (b.fullName || "").localeCompare(a.fullName || "", "vi");
+      if (sortBy === "score_desc") {
+        return (b.evaluationAverageScore ?? b.finalScore ?? -1) - (a.evaluationAverageScore ?? a.finalScore ?? -1);
+      }
+      if (sortBy === "due_asc") {
+        const da = a.endDate ? new Date(a.endDate).getTime() : Number.MAX_SAFE_INTEGER;
+        const db = b.endDate ? new Date(b.endDate).getTime() : Number.MAX_SAFE_INTEGER;
+        return da - db;
+      }
+      return (a.fullName || "").localeCompare(b.fullName || "", "vi");
     });
-  }, [students, searchTerm, statusFilter, batchFilter]);
+  }, [students, searchTerm, statusFilter, batchFilter, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -351,6 +363,21 @@ export function MentorStudentsPage() {
                 ))}
               </select>
             )}
+
+            <select
+              aria-label="Sắp xếp thực tập sinh"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value as typeof sortBy);
+                setCurrentPage(1);
+              }}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary md:w-52"
+            >
+              <option value="name_asc">Tên A → Z</option>
+              <option value="name_desc">Tên Z → A</option>
+              <option value="score_desc">Điểm đánh giá cao nhất</option>
+              <option value="due_asc">Hạn đánh giá gần nhất</option>
+            </select>
 
             {hasActiveFilter && (
               <Button

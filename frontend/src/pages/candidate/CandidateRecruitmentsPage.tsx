@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   FileText,
@@ -13,6 +13,7 @@ import {
   Building2,
   Calendar,
   History,
+  Search,
   ArrowRight,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -516,6 +517,8 @@ const STATUS_FILTERS: Array<{ value: RecruitmentStatus | "ALL"; label: string }>
 export function CandidateRecruitmentsPage() {
   const queryClient = useQueryClient();
   const [filterStatus, setFilterStatus] = useState<RecruitmentStatus | "ALL">("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "updated_desc">("newest");
   const [detailId, setDetailId] = useState<string | null>(null);
   const [withdrawId, setWithdrawId] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(true);
@@ -538,9 +541,10 @@ export function CandidateRecruitmentsPage() {
     },
   });
 
-  const applications: CandidateRecruitmentSummary[] = Array.isArray(res?.data)
-    ? res.data
-    : [];
+  const applications: CandidateRecruitmentSummary[] = useMemo(
+    () => (Array.isArray(res?.data) ? res.data : []),
+    [res]
+  );
 
   // Group by status for counts across all applications
   const statusCounts = applications.reduce<Record<string, number>>((acc, a) => {
@@ -548,10 +552,28 @@ export function CandidateRecruitmentsPage() {
     return acc;
   }, {});
 
-  const filteredApplications =
-    filterStatus === "ALL"
-      ? applications
-      : applications.filter((a) => a.status === filterStatus);
+  const filteredApplications = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = applications.filter((a) => {
+      if (filterStatus !== "ALL" && a.status !== filterStatus) return false;
+      if (!q) return true;
+      return (
+        (a.jobTitle || "").toLowerCase().includes(q) ||
+        (a.companyName || "").toLowerCase().includes(q) ||
+        a.id.toLowerCase().includes(q)
+      );
+    });
+    list.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === "updated_desc") {
+        return new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime();
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+    return list;
+  }, [applications, filterStatus, searchQuery, sortBy]);
 
   return (
     <div className="space-y-4 pb-4">
@@ -578,10 +600,33 @@ export function CandidateRecruitmentsPage() {
         </Button>
       </div>
 
-      {/* Filter */}
-      <div>
+      {/* Filter + Search & Sort */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tiêu đề công việc, tên doanh nghiệp, mã đơn..."
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-border bg-surface text-foreground placeholder:text-muted outline-none focus:border-primary"
+            />
+          </div>
+          <select
+            aria-label="Sắp xếp đơn ứng tuyển"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-foreground outline-none focus:border-primary sm:w-48"
+          >
+            <option value="newest">Nộp mới nhất</option>
+            <option value="updated_desc">Cập nhật gần nhất</option>
+            <option value="oldest">Nộp cũ nhất</option>
+          </select>
+        </div>
+
         <button
-          className="flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground transition-colors mb-2"
+          className="flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground transition-colors"
           onClick={() => setShowFilters((p) => !p)}
         >
           Lọc theo trạng thái
