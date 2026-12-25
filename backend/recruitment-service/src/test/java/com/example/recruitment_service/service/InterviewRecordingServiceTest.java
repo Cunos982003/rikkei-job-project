@@ -14,9 +14,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -163,6 +166,137 @@ class InterviewRecordingServiceTest {
                         tempDir.resolve(scheduleId + ".mp4")))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("No valid video stream");
+    }
+
+    @Test
+    void parsesCompactStreamProbeAndChecksWebmStreamCopyCompatibility() {
+        String probeOut = """
+                codec_name=vp8|codec_type=video|width=1280|height=720
+                codec_name=opus|codec_type=audio|sample_rate=48000|channels=2
+                """;
+        var info = InterviewRecordingService.parseCompactStreamProbeOutput(probeOut);
+        assertThat(info.probeExecuted()).isTrue();
+        assertThat(info.hasVideo()).isTrue();
+        assertThat(info.videoCodec()).isEqualTo("vp8");
+        assertThat(info.width()).isEqualTo(1280);
+        assertThat(info.height()).isEqualTo(720);
+        assertThat(info.hasAudio()).isTrue();
+        assertThat(info.audioCodec()).isEqualTo("opus");
+        assertThat(info.sampleRate()).isEqualTo(48000);
+        assertThat(info.channels()).isEqualTo(2);
+
+        Path seg0 = tempDir.resolve("segment-00000.webm");
+        Path seg1 = tempDir.resolve("segment-00001.webm");
+        Path mp4Seg = tempDir.resolve("existing.mp4");
+        var diffResInfo = new InterviewRecordingService.SegmentMediaInfo(
+                true, true, "vp8", 640, 480, true, "opus", 48000, 2);
+        var zeroRateOpusInfo = new InterviewRecordingService.SegmentMediaInfo(
+                true, true, "vp8", 1280, 720, true, "opus", 0, 0);
+
+        assertThat(InterviewRecordingService.areSegmentsWebmStreamCopyCompatible(
+                List.of(seg0, seg1),
+                Map.of(seg0, info, seg1, info))).isTrue();
+        assertThat(InterviewRecordingService.areSegmentsWebmStreamCopyCompatible(
+                List.of(seg0, seg1),
+                Map.of(seg0, zeroRateOpusInfo, seg1, info))).isTrue();
+        assertThat(InterviewRecordingService.areSegmentsWebmStreamCopyCompatible(
+                List.of(seg0, seg1),
+                Map.of(seg0, info, seg1, diffResInfo))).isFalse();
+        assertThat(InterviewRecordingService.areSegmentsWebmStreamCopyCompatible(
+                List.of(mp4Seg, seg1),
+                Map.of(mp4Seg, info, seg1, info))).isFalse();
+    }
+
+    @Test
+    void mergeSegmentsUsesFastWebmStreamCopyWhenHomogeneousWebmSegmentsAvailable() throws Exception {
+        Assumptions.assumeTrue(isFfmpegAvailable(), "ffmpeg not available in test environment");
+
+        UUID scheduleId = UUID.randomUUID();
+        Path tmpDir = tempDir.resolve("tmp").resolve(scheduleId.toString());
+        Files.createDirectories(tmpDir);
+        Path seg0 = tmpDir.resolve("segment-00000.webm");
+        Path seg1 = tmpDir.resolve("segment-00001.webm");
+        generateTinyWebm(seg0);
+        generateTinyWebm(seg1);
+
+        InterviewRecordingService realMergeService = new InterviewRecordingService(
+                scheduleRepository,
+                tempDir.toString(),
+                "ffmpeg",
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
+
+        Path merged = realMergeService.mergeSegments(scheduleId, 1, tmpDir, List.of(seg0, seg1));
+        assertThat(merged.getFileName().toString()).isEqualTo(scheduleId + ".webm");
+        assertThat(Files.isRegularFile(merged)).isTrue();
+        assertThat(Files.size(merged)).isGreaterThan(0L);
+    }
+
+    @Test
+    void streamRecordingWithDownloadConvertsReadyWebmToMp4AndPromotesSchedulePath() throws Exception {
+        InterviewSchedule schedule = sampleSchedule();
+        Path webmPath = Files.writeString(
+                tempDir.resolve(schedule.getId() + ".webm"),
+                "WEBM-CONTENT",
+                StandardCharsets.UTF_8);
+        schedule.setRecordingStatus(InterviewRecordingStatus.READY);
+        schedule.setRecordingPath(webmPath.toString());
+        schedule.setRecordingSizeBytes(Files.size(webmPath));
+
+        when(scheduleRepository.findWithDetailsById(schedule.getId())).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.findById(schedule.getId())).thenReturn(Optional.of(schedule));
+        when(scheduleRepository.save(any(InterviewSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        InterviewRecordingService convertStubService = new InterviewRecordingService(
+                scheduleRepository,
+                tempDir.toString(),
+                "ffmpeg",
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)) {
+            @Override
+            protected void convertWebmToMp4(Path webmFile, Path mp4Output) throws IOException {
+                Files.writeString(mp4Output, "CONVERTED-MP4-BYTES", StandardCharsets.UTF_8);
+            }
+        };
+
+        // Playback stream (download=false) keeps serving WebM instantly without waiting
+        ResponseEntity<?> playbackRes = convertStubService.streamRecording(
+                schedule.getId(), hrActor, new HttpHeaders(), false);
+        assertThat(playbackRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(playbackRes.getHeaders().getContentType().toString()).isEqualTo("video/webm");
+
+        // Download (download=true) converts WebM -> MP4, promotes schedule path, and serves .mp4
+        ResponseEntity<?> downloadRes = convertStubService.streamRecording(
+                schedule.getId(), hrActor, new HttpHeaders(), true);
+        assertThat(downloadRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(downloadRes.getHeaders().getContentType().toString()).isEqualTo("video/mp4");
+        assertThat(downloadRes.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION))
+                .contains("rikkei-meet-" + schedule.getId() + ".mp4");
+        assertThat(schedule.getRecordingPath()).endsWith(schedule.getId() + ".mp4");
+        assertThat(Files.exists(tempDir.resolve(schedule.getId() + ".mp4"))).isTrue();
+        assertThat(Files.exists(webmPath)).isFalse();
+    }
+
+    private static boolean isFfmpegAvailable() {
+        try {
+            Process p = new ProcessBuilder("ffmpeg", "-version").start();
+            return p.waitFor(5, TimeUnit.SECONDS) && p.exitValue() == 0;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static void generateTinyWebm(Path target) throws Exception {
+        Process p = new ProcessBuilder(
+                "ffmpeg", "-nostdin", "-y",
+                "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=1",
+                "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                "-t", "1",
+                "-c:v", "libvpx", "-b:v", "200k",
+                "-c:a", "libopus",
+                target.toAbsolutePath().toString())
+                .redirectErrorStream(true)
+                .start();
+        Assumptions.assumeTrue(p.waitFor(15, TimeUnit.SECONDS) && p.exitValue() == 0,
+                "ffmpeg failed to synthesize test webm");
     }
 
     private InterviewSchedule sampleSchedule() {

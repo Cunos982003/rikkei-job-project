@@ -26,7 +26,11 @@ import com.example.recruitment_service.repository.RecruitmentStatusHistoryReposi
 import com.example.recruitment_service.security.InterviewRoomTokenService;
 import com.example.recruitment_service.security.UserPrincipal;
 import com.example.recruitment_service.storage.CvSnapshotStorage;
+import com.example.recruitment_service.websocket.InterviewRoomHandshakeInterceptor;
 import com.example.recruitment_service.websocket.InterviewRoomSignalingHandler;
+import com.example.recruitment_service.websocket.WebSocketConfig;
+import jakarta.servlet.ServletContext;
+import jakarta.websocket.server.ServerContainer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
@@ -206,5 +210,16 @@ class RecruitmentStage3FixesTest {
         ArgumentCaptor<RecruitmentStatusHistory> historyCaptor = ArgumentCaptor.forClass(RecruitmentStatusHistory.class);
         verify(historyRepo).save(historyCaptor.capture());
         assertThat(historyCaptor.getValue().getNote()).contains("[Vòng: Vòng 2 - Phỏng vấn kỹ thuật] Chưa đáp ứng Java Core");
+    }
+
+    @Test
+    void webSocketContainerConfigAllowsLargeMultiTrackWebRtcSdpMessages() {
+        ServerContainer serverContainer = mock(ServerContainer.class);
+        ServletContext servletContext = mock(ServletContext.class);
+        when(servletContext.getAttribute("jakarta.websocket.server.ServerContainer")).thenReturn(serverContainer);
+
+        assertThat(WebSocketConfig.configureServerContainer(servletContext)).isTrue();
+        verify(serverContainer).setDefaultMaxTextMessageBufferSize(256 * 1024);
+        verify(serverContainer).setDefaultMaxBinaryMessageBufferSize(256 * 1024);
     }
 }

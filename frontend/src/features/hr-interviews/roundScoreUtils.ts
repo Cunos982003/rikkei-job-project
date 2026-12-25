@@ -39,3 +39,13 @@ export function getRoundScoreMeta(input: {
     leftInterviewStage,
   };
 }
+
+export function formatScoreLockLabel(meta: Pick<RoundScoreMeta, "editCount" | "maxEdits" | "leftInterviewStage">): string {
+  if (meta.editCount >= meta.maxEdits) {
+    return `Đã khóa sửa điểm (${meta.editCount}/${meta.maxEdits})`;
+  }
+  if (meta.leftInterviewStage) {
+    return "Đã chốt kết quả";
+  }
+  return "Đã khóa sửa điểm";
+}

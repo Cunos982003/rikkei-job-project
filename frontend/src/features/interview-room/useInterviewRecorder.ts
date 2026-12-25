@@ -27,6 +27,7 @@ export type RecorderUiState =
 interface RemotePeerInput {
   info: RoomPeerInfo;
   stream: MediaStream | null;
+  screenStream?: MediaStream | null;
 }
 
 interface UseInterviewRecorderParams {
@@ -144,6 +145,7 @@ export function useInterviewRecorder({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasStreamRef = useRef<MediaStream | null>(null);
   const drawTimerRef = useRef<number | null>(null);
+  const drawWorkerRef = useRef<{ worker: Worker; url: string } | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const audioSourcesRef = useRef<Map<string, { trackId: string; node: MediaStreamAudioSourceNode }>>(
@@ -161,6 +163,7 @@ export function useInterviewRecorder({
   const failedSegmentIndicesRef = useRef<Set<number>>(new Set());
   const inFlightRotatePromiseRef = useRef<Promise<void> | null>(null);
   const elapsedRef = useRef(0);
+  const accumulatedElapsedMsRef = useRef(0);
   const participantsRef = useRef<MixerParticipant[]>([]);
   const audioStreamsRef = useRef<Array<{ key: string; stream: MediaStream | null }>>([]);
   const chatMessagesRef = useRef<RoomChatMessage[]>([]);
@@ -173,22 +176,51 @@ export function useInterviewRecorder({
 
   useEffect(() => {
     const list: MixerParticipant[] = [
+      ...(screenSharing && screenStream
+        ? [
+            {
+              id: "self-screen",
+              label: `${selfDisplayName || "HR"} • Màn hình chia sẻ`,
+              roleLabel: "Trình chiếu",
+              stream: screenStream,
+              camOn: true,
+              screenSharing: true,
+            },
+          ]
+        : []),
       {
         id: "self",
         label: selfDisplayName || "HR",
         roleLabel: selfIsHost ? "Host" : "Ứng viên",
-        stream: screenStream ?? localStream,
+        stream: localStream,
         camOn,
-        screenSharing,
+        screenSharing: false,
       },
-      ...remotePeers.map((p) => ({
-        id: p.info.peerId,
-        label: p.info.displayName,
-        roleLabel: p.info.roleInRoom === "HOST" ? "Host" : "Ứng viên",
-        stream: p.stream,
-        camOn: p.info.camOn,
-        screenSharing: p.info.screenSharing,
-      })),
+      ...remotePeers.flatMap((p): MixerParticipant[] => {
+        const items: MixerParticipant[] = [];
+        if (p.info.screenSharing && (p.screenStream || p.stream)) {
+          items.push({
+            id: `${p.info.peerId}-screen`,
+            label: `${p.info.displayName} • Màn hình chia sẻ`,
+            roleLabel: "Trình chiếu",
+            stream: p.screenStream ?? p.stream,
+            camOn: true,
+            screenSharing: true,
+          });
+        }
+        // Only add separate camera tile when not already mapped onto p.stream fallback screen
+        if (!p.info.screenSharing || p.screenStream) {
+          items.push({
+            id: p.info.peerId,
+            label: p.info.displayName,
+            roleLabel: p.info.roleInRoom === "HOST" ? "Host" : "Ứng viên",
+            stream: p.stream,
+            camOn: p.info.camOn,
+            screenSharing: false,
+          });
+        }
+        return items;
+      }),
     ];
     participantsRef.current = list;
 
@@ -254,11 +286,22 @@ export function useInterviewRecorder({
 
   useEffect(() => {
     if (recorderState !== "recording") return;
-    const id = window.setInterval(() => {
-      elapsedRef.current += 1;
-      setElapsedSeconds(elapsedRef.current);
-    }, 1000);
-    return () => window.clearInterval(id);
+    const activeStartedAt = Date.now();
+    const updateWallClock = () => {
+      const totalSeconds = Math.floor(
+        (accumulatedElapsedMsRef.current + (Date.now() - activeStartedAt)) / 1000
+      );
+      elapsedRef.current = totalSeconds;
+      setElapsedSeconds(totalSeconds);
+    };
+    updateWallClock();
+    const id = window.setInterval(updateWallClock, 1000);
+    return () => {
+      const elapsedDelta = Math.max(0, Date.now() - activeStartedAt);
+      accumulatedElapsedMsRef.current += elapsedDelta;
+      elapsedRef.current = Math.floor(accumulatedElapsedMsRef.current / 1000);
+      window.clearInterval(id);
+    };
   }, [recorderState]);
 
   const getOrCreateVideoEl = useCallback((id: string, stream: MediaStream | null): HTMLVideoElement | null => {
@@ -293,55 +336,111 @@ export function useInterviewRecorder({
 
     const participants = participantsRef.current;
     const sharing = participants.find((p) => p.screenSharing && p.stream);
+    if (sharing) {
+      ctx.fillStyle = "#eef1f6";
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    }
 
-    const drawTile = (p: MixerParticipant, x: number, y: number, w: number, h: number, contain: boolean) => {
-      ctx.fillStyle = "#18191e";
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = "rgba(255,255,255,0.12)";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+    const drawRoundedBox = (
+      rx: number,
+      ry: number,
+      rw: number,
+      rh: number,
+      radius: number,
+      fill: string,
+      stroke: string
+    ) => {
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(rx, ry, rw, rh, radius);
+      } else {
+        ctx.rect(rx, ry, rw, rh);
+      }
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    };
+
+    const drawTile = (
+      p: MixerParticipant,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      contain: boolean,
+      lightTheme = false
+    ) => {
+      ctx.save();
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(x, y, w, h, lightTheme ? 12 : 8);
+      } else {
+        ctx.rect(x, y, w, h);
+      }
+      ctx.clip();
+
+      drawRoundedBox(
+        x,
+        y,
+        w,
+        h,
+        lightTheme ? 12 : 8,
+        p.screenSharing && lightTheme ? "#111827" : lightTheme ? "#ffffff" : "#18191e",
+        lightTheme ? "#cbd5e1" : "rgba(255,255,255,0.12)"
+      );
 
       const videoEl = getOrCreateVideoEl(p.id, p.stream);
       const hasVideo = Boolean(videoEl && videoEl.videoWidth > 0 && (p.camOn || p.screenSharing));
       if (hasVideo && videoEl) {
         drawCoverOrContain(ctx, videoEl, x, y, w, h, contain);
       } else {
-        ctx.fillStyle = "rgba(255,255,255,0.12)";
+        const avatarRadius = Math.min(34, Math.max(20, Math.floor(Math.min(w, h) * 0.19)));
+        ctx.fillStyle = lightTheme ? "#e2e8f0" : "rgba(255,255,255,0.12)";
         ctx.beginPath();
-        ctx.arc(x + w / 2, y + h / 2 - 12, 34, 0, Math.PI * 2);
+        ctx.arc(x + w / 2, y + h / 2 - 8, avatarRadius, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 24px sans-serif";
+        ctx.fillStyle = lightTheme ? "#334155" : "#ffffff";
+        ctx.font = `bold ${Math.max(16, Math.floor(avatarRadius * 0.72))}px sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText((p.label || "U").charAt(0).toUpperCase(), x + w / 2, y + h / 2 - 12);
+        ctx.fillText((p.label || "U").charAt(0).toUpperCase(), x + w / 2, y + h / 2 - 8);
       }
 
-      const tag = `${p.label} (${p.roleLabel})${p.screenSharing ? " • Chia sẻ màn hình" : ""}`;
-      ctx.font = "600 14px sans-serif";
+      // Place screen-share badge at top-left so HTML5 <video> bottom controls never obscure it
+      const tag = p.screenSharing ? p.label : p.label;
+      ctx.font = "600 12px sans-serif";
       const metrics = ctx.measureText(tag);
-      const pillW = Math.min(w - 24, metrics.width + 20);
-      ctx.fillStyle = "rgba(0,0,0,0.68)";
-      ctx.fillRect(x + 12, y + h - 38, pillW, 26);
+      const pillW = Math.min(Math.max(56, w - 16), metrics.width + 16);
+      const pillY = p.screenSharing ? y + 10 : Math.max(y + 6, y + h - 30);
+      ctx.fillStyle = p.screenSharing ? "rgba(15,23,42,0.78)" : lightTheme ? "rgba(15,23,42,0.72)" : "rgba(0,0,0,0.72)";
+      ctx.fillRect(x + 8, pillY, pillW, 22);
       ctx.fillStyle = "#ffffff";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(tag, x + 22, y + h - 25, pillW - 16);
+      ctx.fillText(tag, x + 16, pillY + 11, pillW - 14);
+      ctx.restore();
     };
 
     if (sharing) {
       const others = participants.filter((p) => p.id !== sharing.id);
       if (others.length === 0) {
-        drawTile(sharing, 8, 8, CANVAS_WIDTH - 16, CANVAS_HEIGHT - 16, true);
+        drawTile(sharing, 12, 12, CANVAS_WIDTH - 24, CANVAS_HEIGHT - 24, true, true);
       } else {
-        const mainW = 940;
-        drawTile(sharing, 8, 8, mainW - 12, CANVAS_HEIGHT - 16, true);
-        const sideX = mainW + 4;
-        const sideW = CANVAS_WIDTH - sideX - 8;
-        const visibleOthers = others.slice(0, 3);
-        const tileH = (CANVAS_HEIGHT - 16 - (visibleOthers.length - 1) * 8) / visibleOthers.length;
+        const mainW = 1020;
+        drawTile(sharing, 12, 12, mainW, CANVAS_HEIGHT - 24, true, true);
+        const sideX = 12 + mainW + 12;
+        const sideW = CANVAS_WIDTH - sideX - 12;
+        const visibleOthers = others.slice(0, 4);
+        const gap = 12;
+        const aspectTileH = Math.round((sideW * 2) / 3);
+        const maxPerTileH = Math.floor((CANVAS_HEIGHT - 24 - (visibleOthers.length - 1) * gap) / visibleOthers.length);
+        const tileH = Math.min(aspectTileH, maxPerTileH);
+        const totalStackH = visibleOthers.length * tileH + (visibleOthers.length - 1) * gap;
+        const startY = Math.max(12, Math.floor((CANVAS_HEIGHT - totalStackH) / 2));
         visibleOthers.forEach((p, idx) => {
-          drawTile(p, sideX, 8 + idx * (tileH + 8), sideW, tileH, false);
+          drawTile(p, sideX, startY + idx * (tileH + gap), sideW, tileH, false, true);
         });
       }
       return;
@@ -369,6 +468,11 @@ export function useInterviewRecorder({
     if (drawTimerRef.current !== null) {
       window.clearInterval(drawTimerRef.current);
       drawTimerRef.current = null;
+    }
+    if (drawWorkerRef.current) {
+      drawWorkerRef.current.worker.terminate();
+      URL.revokeObjectURL(drawWorkerRef.current.url);
+      drawWorkerRef.current = null;
     }
     for (const existing of audioSourcesRef.current.values()) {
       existing.node.disconnect();
@@ -444,10 +548,35 @@ export function useInterviewRecorder({
           drawMixerFrame();
           if (drawTimerRef.current !== null) {
             window.clearInterval(drawTimerRef.current);
+            drawTimerRef.current = null;
           }
-          drawTimerRef.current = window.setInterval(drawMixerFrame, 40);
+          if (drawWorkerRef.current) {
+            drawWorkerRef.current.worker.terminate();
+            URL.revokeObjectURL(drawWorkerRef.current.url);
+            drawWorkerRef.current = null;
+          }
+          // Prefer Web Worker ticker so background-tab screen sharing does not stall canvas painting at <= 1 fps
+          let workerStarted = false;
+          if (typeof Worker !== "undefined" && typeof URL.createObjectURL === "function") {
+            try {
+              const workerScript = new Blob(
+                ["const id = setInterval(() => postMessage(0), 50); self.onclose = () => clearInterval(id);"],
+                { type: "application/javascript" }
+              );
+              const workerUrl = URL.createObjectURL(workerScript);
+              const worker = new Worker(workerUrl);
+              worker.onmessage = () => drawMixerFrame();
+              drawWorkerRef.current = { worker, url: workerUrl };
+              workerStarted = true;
+            } catch {
+              workerStarted = false;
+            }
+          }
+          if (!workerStarted) {
+            drawTimerRef.current = window.setInterval(drawMixerFrame, 50);
+          }
 
-          canvasStream = canvas.captureStream(25);
+          canvasStream = canvas.captureStream(20);
           canvasStreamRef.current = canvasStream;
         }
 
@@ -458,7 +587,7 @@ export function useInterviewRecorder({
 
         const mimeType = pickSupportedMimeType();
         const recorder = mimeType
-          ? new MediaRecorder(mixedStream, { mimeType, videoBitsPerSecond: 1_500_000 })
+          ? new MediaRecorder(mixedStream, { mimeType, videoBitsPerSecond: 1_200_000 })
           : new MediaRecorder(mixedStream);
 
         chunksRef.current = [];
@@ -816,12 +945,12 @@ export function useInterviewRecorder({
     }
   }, [scheduleId]);
 
-  // Auto-rotate segment every 1 minute without waiting on network upload
+  // Auto-rotate segment every 2 minutes without waiting on network upload (live 2s chunks still saved locally)
   useEffect(() => {
     if (!enabled || !scheduleId || recorderState !== "recording") return;
     const rotateTimer = window.setInterval(() => {
       void rotateCurrentSegment();
-    }, 60_000);
+    }, 120_000);
     return () => window.clearInterval(rotateTimer);
   }, [enabled, recorderState, rotateCurrentSegment, scheduleId]);
 
@@ -903,6 +1032,7 @@ export function useInterviewRecorder({
           localStorage.getItem(`rikkei_meet_rec_elapsed_${scheduleId}`) ?? "0"
         );
         if (!Number.isNaN(savedElapsed) && savedElapsed > 0) {
+          accumulatedElapsedMsRef.current = savedElapsed * 1000;
           elapsedRef.current = savedElapsed;
           setElapsedSeconds(savedElapsed);
         }

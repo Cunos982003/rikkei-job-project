@@ -22,6 +22,8 @@ import {
     ChevronLeft,
     ChevronRight,
     Users,
+    ArrowUpDown,
+    Filter,
     X,
 } from "lucide-react";
 
@@ -74,6 +76,11 @@ async function fetchBadgeCandidates(keyword: string): Promise<BadgeCandidate[]> 
     return response.data ?? [];
 }
 
+type CandidateSortOption = "DEFAULT" | "NAME_ASC" | "NAME_DESC" | "EMAIL_ASC" | "CLASS_ASC";
+type BadgeStatusFilter = "ALL" | "ACTIVE" | "REVOKED";
+type BadgeTypeFilter = "ALL" | "MANUAL" | "AUTO";
+type BadgeSortOption = "GRANTED_DESC" | "GRANTED_ASC" | "NAME_ASC" | "NAME_DESC" | "STATUS_ACTIVE_FIRST";
+
 export function AdminBadgesPage() {
     // =====================================
     // STATE
@@ -85,10 +92,16 @@ export function AdminBadgesPage() {
 
     const [keyword, setKeyword] = useState("");
     const [classFilter, setClassFilter] = useState("ALL");
+    const [candidateSort, setCandidateSort] = useState<CandidateSortOption>("DEFAULT");
     const [hideLoadTest, setHideLoadTest] = useState(true);
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
     const [checkedUserIds, setCheckedUserIds] = useState<string[]>([]);
+
+    const [badgeKeyword, setBadgeKeyword] = useState("");
+    const [badgeStatusFilter, setBadgeStatusFilter] = useState<BadgeStatusFilter>("ALL");
+    const [badgeTypeFilter, setBadgeTypeFilter] = useState<BadgeTypeFilter>("ALL");
+    const [badgeSort, setBadgeSort] = useState<BadgeSortOption>("GRANTED_DESC");
 
     const [selectedCandidate, setSelectedCandidate] =
         useState<BadgeCandidate | null>(null);
@@ -148,6 +161,65 @@ export function AdminBadgesPage() {
         [displayedHistory]
     );
 
+    const compareBadges = useCallback(
+        (a: BadgeHistory, b: BadgeHistory): number => {
+            const labelA = `${a.badgeCode ?? ""} ${a.skillName ?? ""}`.trim();
+            const labelB = `${b.badgeCode ?? ""} ${b.skillName ?? ""}`.trim();
+            const timeA = new Date(a.grantedAt).getTime() || 0;
+            const timeB = new Date(b.grantedAt).getTime() || 0;
+            switch (badgeSort) {
+                case "GRANTED_ASC":
+                    return timeA - timeB;
+                case "NAME_ASC":
+                    return labelA.localeCompare(labelB, "vi");
+                case "NAME_DESC":
+                    return labelB.localeCompare(labelA, "vi");
+                case "STATUS_ACTIVE_FIRST":
+                    if (a.active !== b.active) return a.active ? -1 : 1;
+                    return timeB - timeA;
+                case "GRANTED_DESC":
+                default:
+                    return timeB - timeA;
+            }
+        },
+        [badgeSort]
+    );
+
+    const filteredBadges = useMemo(() => {
+        const kw = badgeKeyword.trim().toLowerCase();
+        const filtered = displayedHistory.filter((item) => {
+            if (badgeStatusFilter === "ACTIVE" && !item.active) return false;
+            if (badgeStatusFilter === "REVOKED" && item.active) return false;
+            const isManual = item.grantedType === "MANUAL";
+            if (badgeTypeFilter === "MANUAL" && !isManual) return false;
+            if (badgeTypeFilter === "AUTO" && isManual) return false;
+            if (kw) {
+                const hay = [
+                    item.badgeCode,
+                    item.skillName ?? "",
+                    item.grantReason ?? "",
+                    item.revokeReason ?? "",
+                ]
+                    .join(" ")
+                    .toLowerCase();
+                if (!hay.includes(kw)) return false;
+            }
+            return true;
+        });
+        return [...filtered].sort(compareBadges);
+    }, [displayedHistory, badgeKeyword, badgeStatusFilter, badgeTypeFilter, compareBadges]);
+
+    const filteredActiveBadges = useMemo(
+        () => filteredBadges.filter((item) => item.active),
+        [filteredBadges]
+    );
+
+    const hasActiveBadgeFilters =
+        badgeKeyword.trim() !== "" ||
+        badgeStatusFilter !== "ALL" ||
+        badgeTypeFilter !== "ALL" ||
+        badgeSort !== "GRANTED_DESC";
+
     const selectedRule = useMemo(
         () => rules.find(
             (rule) => String(rule.id) === selectedRuleId
@@ -190,7 +262,7 @@ export function AdminBadgesPage() {
 
     const filteredCandidates = useMemo(() => {
         const kw = keyword.trim().toLowerCase();
-        return candidates.filter((c) => {
+        const filtered = candidates.filter((c) => {
             if (hideLoadTest && c.email?.toLowerCase().endsWith("@rikkeijobs.loadtest")) {
                 return false;
             }
@@ -209,7 +281,30 @@ export function AdminBadgesPage() {
             }
             return true;
         });
-    }, [candidates, hideLoadTest, classFilter, keyword]);
+        if (candidateSort === "DEFAULT") {
+            return filtered;
+        }
+        return [...filtered].sort((a, b) => {
+            const nameA = (a.fullName ?? "").trim();
+            const nameB = (b.fullName ?? "").trim();
+            const emailA = (a.email ?? "").trim();
+            const emailB = (b.email ?? "").trim();
+            const clsA = (a.classCode ?? "").trim();
+            const clsB = (b.classCode ?? "").trim();
+            switch (candidateSort) {
+                case "NAME_ASC":
+                    return nameA.localeCompare(nameB, "vi") || emailA.localeCompare(emailB, "vi");
+                case "NAME_DESC":
+                    return nameB.localeCompare(nameA, "vi") || emailA.localeCompare(emailB, "vi");
+                case "EMAIL_ASC":
+                    return emailA.localeCompare(emailB, "vi");
+                case "CLASS_ASC":
+                    return clsA.localeCompare(clsB, "vi") || nameA.localeCompare(nameB, "vi");
+                default:
+                    return 0;
+            }
+        });
+    }, [candidates, hideLoadTest, classFilter, keyword, candidateSort]);
 
     const totalPages = useMemo(
         () => Math.max(1, Math.ceil(filteredCandidates.length / pageSize)),
@@ -910,6 +1005,38 @@ export function AdminBadgesPage() {
                         )}
                     </select>
 
+                    <select
+                        value={candidateSort}
+                        onChange={(event) => {
+                            setCandidateSort(event.target.value as CandidateSortOption);
+                            setPage(1);
+                        }}
+                        aria-label="Sắp xếp ứng viên"
+                        className="h-10 rounded-lg border border-border bg-surface px-3 text-sm"
+                    >
+                        <option value="DEFAULT">Sắp xếp: Mặc định</option>
+                        <option value="NAME_ASC">Tên ứng viên (A → Z)</option>
+                        <option value="NAME_DESC">Tên ứng viên (Z → A)</option>
+                        <option value="EMAIL_ASC">Email (A → Z)</option>
+                        <option value="CLASS_ASC">Mã lớp (A → Z)</option>
+                    </select>
+
+                    {(keyword.trim() !== "" || classFilter !== "ALL" || candidateSort !== "DEFAULT") && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                                setKeyword("");
+                                setClassFilter("ALL");
+                                setCandidateSort("DEFAULT");
+                                setPage(1);
+                            }}
+                        >
+                            Xóa lọc
+                        </Button>
+                    )}
+
                     <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium select-none">
                         <input
                             type="checkbox"
@@ -1195,19 +1322,99 @@ export function AdminBadgesPage() {
                         </div>
                     ) : (
                         <>
+                            {/* FILTER & SORT FOR CANDIDATE BADGES */}
+                            <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-slate-50/70 p-3.5 lg:flex-row lg:items-center">
+                                <div className="flex-1 min-w-[200px]">
+                                    <Input
+                                        value={badgeKeyword}
+                                        onChange={(event) => setBadgeKeyword(event.target.value)}
+                                        placeholder="Lọc theo mã huy hiệu, kỹ năng hoặc lý do..."
+                                        aria-label="Lọc huy hiệu"
+                                        leftIcon={<Search className="h-4 w-4" />}
+                                    />
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
+                                        <Filter className="h-3.5 w-3.5" /> Lọc:
+                                    </span>
+                                    <select
+                                        value={badgeStatusFilter}
+                                        onChange={(event) =>
+                                            setBadgeStatusFilter(event.target.value as BadgeStatusFilter)
+                                        }
+                                        aria-label="Lọc trạng thái huy hiệu"
+                                        className="h-9 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium"
+                                    >
+                                        <option value="ALL">Tất cả trạng thái</option>
+                                        <option value="ACTIVE">Đang hiệu lực</option>
+                                        <option value="REVOKED">Đã thu hồi</option>
+                                    </select>
+                                    <select
+                                        value={badgeTypeFilter}
+                                        onChange={(event) =>
+                                            setBadgeTypeFilter(event.target.value as BadgeTypeFilter)
+                                        }
+                                        aria-label="Lọc loại cấp huy hiệu"
+                                        className="h-9 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium"
+                                    >
+                                        <option value="ALL">Tất cả loại cấp</option>
+                                        <option value="MANUAL">Thủ công (ADMIN)</option>
+                                        <option value="AUTO">Tự động (Hệ thống)</option>
+                                    </select>
+                                    <span className="inline-flex items-center gap-1 text-xs font-medium text-muted pl-1">
+                                        <ArrowUpDown className="h-3.5 w-3.5" />
+                                    </span>
+                                    <select
+                                        value={badgeSort}
+                                        onChange={(event) =>
+                                            setBadgeSort(event.target.value as BadgeSortOption)
+                                        }
+                                        aria-label="Sắp xếp huy hiệu"
+                                        className="h-9 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium"
+                                    >
+                                        <option value="GRANTED_DESC">Ngày cấp mới nhất</option>
+                                        <option value="GRANTED_ASC">Ngày cấp cũ nhất</option>
+                                        <option value="NAME_ASC">Tên huy hiệu (A → Z)</option>
+                                        <option value="NAME_DESC">Tên huy hiệu (Z → A)</option>
+                                        <option value="STATUS_ACTIVE_FIRST">Đang hiệu lực trước</option>
+                                    </select>
+                                    {hasActiveBadgeFilters && (
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => {
+                                                setBadgeKeyword("");
+                                                setBadgeStatusFilter("ALL");
+                                                setBadgeTypeFilter("ALL");
+                                                setBadgeSort("GRANTED_DESC");
+                                            }}
+                                        >
+                                            Đặt lại
+                                        </Button>
+                                    )}
+                                </div>
+                            </div>
+
                             {/* ACTIVE BADGES */}
+                            {badgeStatusFilter !== "REVOKED" && (
                             <div>
                                 <h3 className="mb-3 text-sm font-semibold">
-                                    Huy hiệu đang sở hữu ({activeBadges.length})
+                                    Huy hiệu đang sở hữu ({filteredActiveBadges.length}
+                                    {hasActiveBadgeFilters && activeBadges.length !== filteredActiveBadges.length
+                                        ? ` / ${activeBadges.length}`
+                                        : ""}
+                                    )
                                 </h3>
 
-                                {activeBadges.length === 0 ? (
+                                {filteredActiveBadges.length === 0 ? (
                                     <div className="rounded-lg bg-slate-50 p-4 text-sm text-muted">
-                                        Candidate chưa có huy hiệu đang hiệu lực.
+                                        {activeBadges.length === 0
+                                            ? "Candidate chưa có huy hiệu đang hiệu lực."
+                                            : "Không có huy hiệu hiệu lực nào khớp bộ lọc."}
                                     </div>
                                 ) : (
                                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                        {activeBadges.map((badge) => (
+                                        {filteredActiveBadges.map((badge) => (
                                             <div
                                                 key={badge.id}
                                                 className="rounded-xl border border-border p-4"
@@ -1259,12 +1466,17 @@ export function AdminBadgesPage() {
                                     </div>
                                 )}
                             </div>
+                            )}
 
                             {/* HISTORY */}
                             <div>
                                 <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
                                     <Clock className="h-4 w-4" />
-                                    Lịch sử trao và thu hồi
+                                    Lịch sử trao và thu hồi ({filteredBadges.length}
+                                    {hasActiveBadgeFilters && displayedHistory.length !== filteredBadges.length
+                                        ? ` / ${displayedHistory.length}`
+                                        : ""}
+                                    )
                                 </h3>
 
                                 <div className="overflow-x-auto">
@@ -1282,7 +1494,7 @@ export function AdminBadgesPage() {
                                         </thead>
 
                                         <tbody>
-                                        {displayedHistory.map((badge) => (
+                                        {filteredBadges.map((badge) => (
                                             <tr
                                                 key={badge.id}
                                                 className="border-b border-border-subtle"
@@ -1327,13 +1539,15 @@ export function AdminBadgesPage() {
                                             </tr>
                                         ))}
 
-                                        {displayedHistory.length === 0 && (
+                                        {filteredBadges.length === 0 && (
                                             <tr>
                                                 <td
                                                     colSpan={7}
                                                     className="px-3 py-6 text-center text-muted"
                                                 >
-                                                    Chưa có lịch sử huy hiệu.
+                                                    {displayedHistory.length === 0
+                                                        ? "Chưa có lịch sử huy hiệu."
+                                                        : "Không có bản ghi nào khớp bộ lọc hiện tại."}
                                                 </td>
                                             </tr>
                                         )}

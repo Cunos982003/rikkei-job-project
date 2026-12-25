@@ -68,7 +68,7 @@ describe("HrInterviewHistoryPage score sync and retry video merge", () => {
     queryClient.clear();
   });
 
-  it("renders Chấm điểm, Sửa điểm (0/2), Đã khóa sửa điểm (2/2), and Thử ghép lại for FAILED recording", async () => {
+  it("renders Chấm điểm, Sửa điểm (0/2), Đã khóa sửa điểm (2/2), Đã chốt kết quả, and smart Thử ghép lại for FAILED recording", async () => {
     vi.spyOn(interviewsApi, "listCompanyInterviewHistory").mockResolvedValue({
       success: true,
       statusCode: 200,
@@ -100,7 +100,32 @@ describe("HrInterviewHistoryPage score sync and retry video merge", () => {
           maxRoundScoreEdits: 2,
           roundScoreLocked: true,
         }),
+        makeHistoryItem({
+          scheduleId: "sched-moved",
+          candidateEmail: "moved@rikkeijobs.test",
+          roundResult: "PASS",
+          roundScore: 90,
+          roundScoreEditCount: 0,
+          maxRoundScoreEdits: 2,
+          roundScoreLocked: true,
+          recruitmentStatus: "HIRED",
+        }),
       ],
+    });
+
+    vi.spyOn(interviewsApi, "getRecordingStatus").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: "",
+      data: {
+        scheduleId: "sched-unscored",
+        recordingStatus: "FAILED",
+        recordingDurationSeconds: null,
+        recordingSizeBytes: null,
+        recordedAt: null,
+        uploadedSegmentsCount: 2,
+      },
     });
 
     const finalizeSpy = vi.spyOn(interviewsApi, "finalizeRecording").mockResolvedValue({
@@ -114,7 +139,7 @@ describe("HrInterviewHistoryPage score sync and retry video merge", () => {
         recordingDurationSeconds: null,
         recordingSizeBytes: null,
         recordedAt: null,
-        uploadedSegmentsCount: 1,
+        uploadedSegmentsCount: 2,
       },
     });
 
@@ -129,9 +154,30 @@ describe("HrInterviewHistoryPage score sync and retry video merge", () => {
     expect(await screen.findByRole("button", { name: /^Chấm điểm$/i })).toBeEnabled();
     expect(screen.getByRole("button", { name: /Sửa điểm \(0\/2\)/i })).toBeEnabled();
     expect(screen.getByRole("button", { name: /Đã khóa sửa điểm \(2\/2\)/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Đã chốt kết quả/i })).toBeDisabled();
 
     const retryBtn = screen.getByRole("button", { name: /Thử ghép lại/i });
     fireEvent.click(retryBtn);
     await waitFor(() => expect(finalizeSpy).toHaveBeenCalledWith("sched-unscored"));
+
+    // Khi máy chủ và trình duyệt đều không còn đoạn nào -> không bắn POST /finalize gây lỗi 400
+    finalizeSpy.mockClear();
+    vi.spyOn(interviewsApi, "getRecordingStatus").mockResolvedValue({
+      success: true,
+      statusCode: 200,
+      message: "OK",
+      timestamp: "",
+      data: {
+        scheduleId: "sched-unscored",
+        recordingStatus: "FAILED",
+        recordingDurationSeconds: null,
+        recordingSizeBytes: null,
+        recordedAt: null,
+        uploadedSegmentsCount: 0,
+      },
+    });
+    fireEvent.click(retryBtn);
+    await waitFor(() => expect(interviewsApi.getRecordingStatus).toHaveBeenCalledTimes(2));
+    expect(finalizeSpy).not.toHaveBeenCalled();
   });
 });

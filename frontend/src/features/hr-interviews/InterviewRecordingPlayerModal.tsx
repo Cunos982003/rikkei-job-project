@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   Calendar,
@@ -55,6 +56,7 @@ export function InterviewRecordingPlayerModal({
   jobTitle,
   onClose,
 }: InterviewRecordingPlayerModalProps) {
+  const queryClient = useQueryClient();
   const [streamState, setStreamState] = useState<StreamSessionState | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [errorState, setErrorState] = useState<{
@@ -63,9 +65,65 @@ export function InterviewRecordingPlayerModal({
   } | null>(null);
   const [retryToken, setRetryToken] = useState(0);
   const [downloading, setDownloading] = useState(false);
+  const [polledState, setPolledState] = useState<{
+    scheduleId: string;
+    status: CompanyInterviewItem["recordingStatus"];
+    durationSeconds?: number | null;
+    sizeBytes?: number | null;
+  } | null>(null);
+
+  const effectiveRecordingStatus =
+    polledState && item && polledState.scheduleId === item.scheduleId
+      ? polledState.status
+      : item?.recordingStatus;
+  const effectiveDurationSeconds =
+    polledState && item && polledState.scheduleId === item.scheduleId && polledState.durationSeconds !== undefined
+      ? polledState.durationSeconds
+      : item?.recordingDurationSeconds;
+  const effectiveSizeBytes =
+    polledState && item && polledState.scheduleId === item.scheduleId && polledState.sizeBytes !== undefined
+      ? polledState.sizeBytes
+      : item?.recordingSizeBytes;
+
+  useEffect(() => {
+    if (!isOpen || !item) return;
+    if (effectiveRecordingStatus !== "PROCESSING" && effectiveRecordingStatus !== "RECORDING") {
+      return;
+    }
+    let cancelled = false;
+    const scheduleId = item.scheduleId;
+    const poll = async () => {
+      try {
+        const res = await interviewsApi.getRecordingStatus(scheduleId);
+        if (cancelled) return;
+        const next = res.data;
+        if (next.recordingStatus !== effectiveRecordingStatus) {
+          setPolledState({
+            scheduleId,
+            status: next.recordingStatus,
+            durationSeconds: next.recordingDurationSeconds,
+            sizeBytes: next.recordingSizeBytes,
+          });
+          if (next.recordingStatus === "READY" || next.recordingStatus === "FAILED") {
+            void queryClient.invalidateQueries({ queryKey: ["companyInterviewHistory"] });
+            void queryClient.invalidateQueries({ queryKey: ["companyInterviews"] });
+          }
+        }
+      } catch {
+        // Ignore transient network errors while waiting for merge completion
+      }
+    };
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [effectiveRecordingStatus, isOpen, item, queryClient]);
 
   const activeScheduleId =
-    isOpen && item && item.recordingStatus === "READY" ? item.scheduleId : null;
+    isOpen && item && effectiveRecordingStatus === "READY" ? item.scheduleId : null;
 
   useEffect(() => {
     if (!activeScheduleId) return;
@@ -186,7 +244,7 @@ export function InterviewRecordingPlayerModal({
           <Button variant="outline" size="sm" onClick={onClose}>
             Đóng
           </Button>
-          {item.recordingStatus === "READY" && (
+          {effectiveRecordingStatus === "READY" && (
             <Button
               variant="primary"
               size="sm"
@@ -231,18 +289,27 @@ export function InterviewRecordingPlayerModal({
 
         {/* Video Player Area */}
         <div className="min-h-[260px] max-h-[65vh] w-full rounded-xl bg-slate-950 border border-slate-800 overflow-hidden flex items-center justify-center">
-          {item.recordingStatus !== "READY" ? (
+          {effectiveRecordingStatus !== "READY" ? (
             <div className="px-6 text-center space-y-2 text-slate-300">
-              <Film className="h-10 w-10 mx-auto text-slate-500" />
+              {effectiveRecordingStatus === "PROCESSING" ? (
+                <Loader2 className="h-10 w-10 mx-auto animate-spin text-primary" />
+              ) : (
+                <Film className="h-10 w-10 mx-auto text-slate-500" />
+              )}
               <p className="text-sm font-medium text-white">
-                {item.recordingStatus === "PROCESSING"
+                {effectiveRecordingStatus === "PROCESSING"
                   ? "Video buổi phỏng vấn đang được hệ thống xử lý và ghép nối..."
-                  : item.recordingStatus === "RECORDING"
+                  : effectiveRecordingStatus === "RECORDING"
                   ? "Buổi phỏng vấn đang được ghi hình."
-                  : item.recordingStatus === "FAILED"
+                  : effectiveRecordingStatus === "FAILED"
                   ? "Quá trình ghép video gặp sự cố."
                   : "Buổi phỏng vấn này chưa có video ghi hình."}
               </p>
+              {effectiveRecordingStatus === "PROCESSING" && (
+                <p className="text-xs text-slate-400">
+                  Hệ thống sẽ tự động phát video ngay khi quá trình ghép hoàn tất.
+                </p>
+              )}
             </div>
           ) : isLoading ? (
             <div className="flex flex-col items-center gap-2 text-slate-300">
@@ -319,13 +386,13 @@ export function InterviewRecordingPlayerModal({
               <span className="text-muted">Thời lượng video:</span>
               <span className="font-medium">
                 {formatRecordingDuration(
-                  activeVersion?.durationSeconds ?? item.recordingDurationSeconds
+                  activeVersion?.durationSeconds ?? effectiveDurationSeconds
                 )}
               </span>
               <span className="text-muted">• Dung lượng:</span>
               <span className="font-medium">
                 {formatRecordingSize(
-                  activeVersion?.sizeBytes ?? item.recordingSizeBytes
+                  activeVersion?.sizeBytes ?? effectiveSizeBytes
                 )}
               </span>
             </div>
