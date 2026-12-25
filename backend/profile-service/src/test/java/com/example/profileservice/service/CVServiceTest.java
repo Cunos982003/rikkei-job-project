@@ -239,4 +239,89 @@ class CVServiceTest {
         assertThat(preview.getSections()).hasSize(1);
         assertThat(preview.getSections().get(0).getSectionType()).isEqualTo(SectionType.SUMMARY);
     }
+
+    @Test
+    void getCVByPublicToken_rejectsNonPublicProfileAndMasksHeaderOverridePii() {
+        var profileRepo = org.mockito.Mockito.mock(com.example.profileservice.repository.CandidateProfileRepository.class);
+        ReflectionTestUtils.setField(cvService, "candidateProfileRepository", profileRepo);
+
+        CV publicCv = CV.builder()
+                .id(UUID.randomUUID())
+                .userId(userId)
+                .title("Public CV")
+                .publicToken("pubtok")
+                .isPublic(true)
+                .pdfUrl("cvs/private.pdf")
+                .headerOverride(CVDto.ProfileHeader.builder()
+                        .fullName("Nguyễn Văn A")
+                        .email("secret@rikkei.vn")
+                        .phone("0912345678")
+                        .dob("01/01/2000")
+                        .address("Hà Nội")
+                        .build())
+                .build();
+        when(cvRepository.findByPublicTokenWithSections("pubtok")).thenReturn(Optional.of(publicCv));
+
+        var privateProfile = com.example.profileservice.entity.CandidateProfile.builder()
+                .userId(userId)
+                .visibility(com.example.profileservice.common.domain.Visibility.PRIVATE)
+                .build();
+        when(profileRepo.findByUserId(userId)).thenReturn(Optional.of(privateProfile));
+        assertThat(cvService.getCVByPublicToken("pubtok")).isEmpty();
+
+        privateProfile.setVisibility(com.example.profileservice.common.domain.Visibility.PUBLIC);
+        CVDto dto = cvService.getCVByPublicToken("pubtok").orElseThrow();
+        assertThat(dto.getPdfUrl()).isNull();
+        assertThat(dto.getHeaderOverride().getEmail()).isEqualTo("sec***@rikkei.vn");
+        assertThat(dto.getHeaderOverride().getPhone()).isEqualTo("091***8");
+        assertThat(dto.getHeaderOverride().getDob()).isNull();
+        assertThat(dto.getHeaderOverride().getAddress()).isNull();
+    }
+
+    @Test
+    void getOrGeneratePublicPdfBytes_masksPiiAndUsesSeparatePublicCache() throws Exception {
+        UUID cvId = UUID.randomUUID();
+        CV cv = CV.builder()
+                .id(cvId)
+                .userId(userId)
+                .title("CV Public Mask")
+                .targetPosition("Backend Developer")
+                .publicToken("pubpdf1")
+                .isPublic(true)
+                .pdfUrl("cvs/" + cvId + ".pdf")
+                .build();
+        cv.setSections(List.of());
+
+        when(cvRepository.findByIdAndUserId(cvId, userId)).thenReturn(Optional.of(cv));
+        when(cvRepository.findByPublicTokenWithSections("pubpdf1")).thenReturn(Optional.of(cv));
+        when(cvRepository.save(any(CV.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(profileDataService.getProfileHeader(userId)).thenReturn(CVDto.ProfileHeader.builder()
+                .fullName("Nguyễn Văn A")
+                .email("candidate_secret@rikkei.vn")
+                .phone("0912345678")
+                .dob("15/05/2001")
+                .address("123 Cầu Giấy")
+                .headline("Backend Developer")
+                .build());
+        when(minioFileUploadService.store(anyString(), any(), anyString()))
+                .thenThrow(new InvalidFileException("MinIO down"));
+        when(minioFileUploadService.getObject(anyString())).thenThrow(new InvalidFileException("Not found"));
+
+        byte[] privatePdf = cvService.getOrGeneratePrivatePdfBytes(userId, cvId, "https://rikkei.example.com");
+        byte[] publicPdf = cvService.getOrGeneratePublicPdfBytes("pubpdf1", "https://rikkei.example.com");
+
+        try (PdfDocument privDoc = new PdfDocument(new PdfReader(new ByteArrayInputStream(privatePdf)))) {
+            String text = PdfTextExtractor.getTextFromPage(privDoc.getPage(1));
+            assertThat(text).contains("candidate_secret@rikkei.vn");
+            assertThat(text).contains("0912345678");
+        }
+        try (PdfDocument pubDoc = new PdfDocument(new PdfReader(new ByteArrayInputStream(publicPdf)))) {
+            String text = PdfTextExtractor.getTextFromPage(pubDoc.getPage(1));
+            assertThat(text).doesNotContain("candidate_secret@rikkei.vn");
+            assertThat(text).doesNotContain("0912345678");
+            assertThat(text).doesNotContain("123 Cầu Giấy");
+            assertThat(text).contains("can***@rikkei.vn");
+            assertThat(text).contains("091***8");
+        }
+    }
 }

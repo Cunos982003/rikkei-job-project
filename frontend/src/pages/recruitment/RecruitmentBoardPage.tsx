@@ -458,6 +458,7 @@ export const RecruitmentBoardPage: React.FC = () => {
   }, [selectedCard, selectedJob?.title]);
 
   // Handle select round detail
+  const cardStatus = selectedCard ? getCardStatus(selectedCard) : null;
   const [detailInterviewItem, setDetailInterviewItem] = useState<CompanyInterviewItem | null>(null);
   const [fallbackRoundDetail, setFallbackRoundDetail] = useState<InterviewRoundSummary | null>(null);
 
@@ -501,7 +502,7 @@ export const RecruitmentBoardPage: React.FC = () => {
     } else {
       setFallbackRoundDetail(round);
     }
-  }, [selectedCard, selectedJobId, reviewDetails?.candidateEmail]);
+  }, [selectedCard, selectedJobId, reviewDetails?.candidateEmail, cardStatus]);
 
   // Handle sidebar close
   const handleSidebarClose = useCallback(() => {
@@ -614,7 +615,6 @@ export const RecruitmentBoardPage: React.FC = () => {
     WITHDRAWN: [],
   };
 
-  const cardStatus = selectedCard ? getCardStatus(selectedCard) : null;
   const availableTransitions = cardStatus ? validTransitions[cardStatus] ?? [] : [];
 
   // Collect candidate IDs whose board card only has email / missing name, so we can resolve real fullName from profile-service

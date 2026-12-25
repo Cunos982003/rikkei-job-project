@@ -125,7 +125,13 @@ public class FileController {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                         .body(ApiResponse.error(HttpStatus.BAD_REQUEST, "Mã CV không hợp lệ"));
             }
-        } else if (!cleanName.contains("/") && !canAccessCertificateFile(cleanName, userIdHeader, roleHeader)) {
+        } else if (cleanName.startsWith("minio/")) {
+            String minioObject = cleanName.substring("minio/".length());
+            if (minioObject.isBlank() || minioObject.contains("/") || !canAccessCertificateFile(minioObject, userIdHeader, roleHeader)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập tệp này"));
+            }
+        } else if (cleanName.contains("/") || !canAccessCertificateFile(cleanName, userIdHeader, roleHeader)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(ApiResponse.error(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập tệp này"));
         }
@@ -222,7 +228,7 @@ public class FileController {
             if (!cvService.canAccessCVPdf(userId, cvId)) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
             }
-        } else if (!validSigned && !canAccessCertificateFile(storedName, userIdHeader, roleHeader)) {
+        } else if (!validSigned && (storedName.contains("/") || !canAccessCertificateFile(storedName, userIdHeader, roleHeader))) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
 

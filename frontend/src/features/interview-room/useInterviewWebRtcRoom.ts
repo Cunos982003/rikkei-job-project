@@ -86,9 +86,21 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const screenSendersRef = useRef<Map<string, RTCRtpSender>>(new Map());
   const remoteStreamsMapRef = useRef<Map<string, Map<string, MediaStream>>>(new Map());
+  const resolvedMediaStreamsRef = useRef<
+    Map<
+      string,
+      {
+        camKey: string;
+        camStream: MediaStream | null;
+        screenKey: string;
+        screenStream: MediaStream | null;
+      }
+    >
+  >(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const pendingNegotiationRef = useRef<Set<string>>(new Set());
   const peerNamesRef = useRef<Map<string, string>>(new Map());
+  const wsMessageQueueRef = useRef<Promise<void>>(Promise.resolve());
   const micOnRef = useRef(true);
   const camOnRef = useRef(true);
   const screenSharingRef = useRef(false);
@@ -178,9 +190,33 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         camCandidates[0] ??
         null;
 
+      const camTracks = camStream ? camStream.getTracks() : [];
+      const screenTracks = screenStream ? screenStream.getTracks() : [];
+      const camKey = camTracks.map((t) => t.id).sort().join("|");
+      const screenKey = screenTracks.map((t) => t.id).sort().join("|");
+      const prev = resolvedMediaStreamsRef.current.get(peerId);
+
+      const stableCam = camStream
+        ? prev && prev.camStream && prev.camKey === camKey
+          ? prev.camStream
+          : new MediaStream(camTracks)
+        : null;
+      const stableScreen = screenStream
+        ? prev && prev.screenStream && prev.screenKey === screenKey
+          ? prev.screenStream
+          : new MediaStream(screenTracks)
+        : null;
+
+      resolvedMediaStreamsRef.current.set(peerId, {
+        camKey,
+        camStream: stableCam,
+        screenKey,
+        screenStream: stableScreen,
+      });
+
       return {
-        stream: camStream ? new MediaStream(camStream.getTracks()) : null,
-        screenStream: screenStream ? new MediaStream(screenStream.getTracks()) : null,
+        stream: stableCam,
+        screenStream: stableScreen,
       };
     },
     []
@@ -213,6 +249,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
     pendingNegotiationRef.current.delete(peerId);
     screenSendersRef.current.delete(peerId);
     remoteStreamsMapRef.current.delete(peerId);
+    resolvedMediaStreamsRef.current.delete(peerId);
     peerNamesRef.current.delete(peerId);
     setRemotePeers((prev) => {
       if (!(peerId in prev)) return prev;
@@ -587,6 +624,7 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         buildWebSocketProtocols(accessRef.current)
       );
       wsRef.current = ws;
+      wsMessageQueueRef.current = Promise.resolve();
 
       ws.onopen = () => {
         if (isRetry) {
@@ -597,7 +635,10 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
         syncMediaState(micOnRef.current, camOnRef.current, screenSharingRef.current);
       };
 
-    ws.onmessage = async (event) => {
+    const processWsMessage = async (event: MessageEvent) => {
+      if (wsRef.current !== ws) {
+        return;
+      }
       let data: Record<string, unknown>;
       try {
         data = JSON.parse(event.data as string) as Record<string, unknown>;
@@ -861,6 +902,12 @@ export function useInterviewWebRtcRoom(access: InterviewRoomAccess | null) {
           break;
         }
       }
+    };
+
+    ws.onmessage = (event) => {
+      wsMessageQueueRef.current = wsMessageQueueRef.current
+        .catch(() => undefined)
+        .then(() => processWsMessage(event));
     };
 
     ws.onerror = () => {

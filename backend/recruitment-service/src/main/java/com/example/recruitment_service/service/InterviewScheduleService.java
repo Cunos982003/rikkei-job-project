@@ -36,9 +36,12 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import com.example.recruitment_service.dto.CandidateInterviewResponse;
@@ -104,6 +107,22 @@ public class InterviewScheduleService {
     private InterviewRoomSignalingHandler signalingHandler;
     private InterviewMetricsService interviewMetricsService;
     private RecruitmentEmailNotifier emailNotifier;
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
+    private <T> T runInTx(boolean readOnly, java.util.function.Supplier<T> action) {
+        if (transactionManager == null) {
+            return action.get();
+        }
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        template.setReadOnly(readOnly);
+        return template.execute(status -> action.get());
+    }
 
     @Autowired(required = false)
     public void setSignalingHandler(InterviewRoomSignalingHandler signalingHandler) {
@@ -669,7 +688,6 @@ public class InterviewScheduleService {
         }
     }
 
-    @Transactional(readOnly = true)
     public List<CompanyInterviewResponse> listCompanyInterviews(
             UserPrincipal actor,
             Instant from,
@@ -694,15 +712,16 @@ public class InterviewScheduleService {
                 ? jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id())
                 : Set.of();
 
-        return scheduleRepository.findCompanySchedulesInRange(actor.companyId(), effectiveFrom, effectiveTo)
+        final Instant rangeFrom = effectiveFrom;
+        final Instant rangeTo = effectiveTo;
+        return runInTx(true, () -> scheduleRepository.findCompanySchedulesInRange(actor.companyId(), rangeFrom, rangeTo)
                 .stream()
                 .filter(s -> s.getRound() == null || s.getRound().getRecruitment() == null
                         || !excludedJobIds.contains(s.getRound().getRecruitment().getJob_id()))
                 .map(CompanyInterviewResponse::from)
-                .toList();
+                .toList());
     }
 
-    @Transactional(readOnly = true)
     public List<CompanyInterviewResponse> listCompanyInterviewHistory(
             UserPrincipal actor,
             InterviewRoundResult result,
@@ -714,7 +733,7 @@ public class InterviewScheduleService {
         Set<UUID> excludedJobIds = jobServiceClient != null
                 ? jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id())
                 : Set.of();
-        return scheduleRepository.findCompanyHistoryByCompanyId(actor.companyId())
+        return runInTx(true, () -> scheduleRepository.findCompanyHistoryByCompanyId(actor.companyId())
                 .stream()
                 .filter(s -> s.getStatus() != InterviewScheduleStatus.CANCELLED)
                 .filter(s -> s.getRound() == null || s.getRound().getRecruitment() == null
@@ -730,10 +749,9 @@ public class InterviewScheduleService {
                             || (interviewer != null && interviewer.toLowerCase().contains(keyword));
                 })
                 .map(CompanyInterviewResponse::from)
-                .toList();
+                .toList());
     }
 
-    @Transactional(readOnly = true)
     public List<CompanyInterviewInvitationResponse> listCompanyInterviewInvitations(
             UserPrincipal actor,
             InterviewInvitationStatus statusFilter,
@@ -744,63 +762,66 @@ public class InterviewScheduleService {
                     "Only HR with a valid company can view company interview invitations");
         }
 
-        List<InterviewRound> rounds = roundRepository.findCompanyRoundsWithSlots(actor.companyId());
-        if (rounds.isEmpty()) {
-            return List.of();
-        }
         Set<UUID> excludedJobIds = jobServiceClient != null
                 ? jobServiceClient.findRestrictedPrivateJobIdsForHr(actor.companyId(), actor.id())
                 : Set.of();
-        if (!excludedJobIds.isEmpty()) {
-            rounds = rounds.stream()
-                    .filter(r -> r.getRecruitment() == null || !excludedJobIds.contains(r.getRecruitment().getJob_id()))
-                    .toList();
+
+        return runInTx(true, () -> {
+            List<InterviewRound> rounds = roundRepository.findCompanyRoundsWithSlots(actor.companyId());
             if (rounds.isEmpty()) {
                 return List.of();
             }
-        }
-
-        List<UUID> roundIds = rounds.stream().map(InterviewRound::getId).toList();
-        Map<UUID, List<InterviewSlot>> slotsByRound = new LinkedHashMap<>();
-        for (InterviewSlot slot : slotRepository.findByRound_IdInOrderByStartAtAsc(roundIds)) {
-            slotsByRound.computeIfAbsent(slot.getRound().getId(), k -> new ArrayList<>()).add(slot);
-        }
-
-        Map<UUID, InterviewSchedule> bestScheduleByRound = new LinkedHashMap<>();
-        for (InterviewSchedule schedule : scheduleRepository.findAllWithDetailsByRoundIds(roundIds)) {
-            UUID roundId = schedule.getRound().getId();
-            bestScheduleByRound.merge(roundId, schedule, this::pickPreferredSchedule);
-        }
-
-        Instant now = Instant.now(clock);
-        String normalizedQuery = StringUtils.hasText(searchQuery)
-                ? searchQuery.trim().toLowerCase(Locale.ROOT)
-                : null;
-
-        List<CompanyInterviewInvitationResponse> invitations = new ArrayList<>(rounds.size());
-        for (InterviewRound round : rounds) {
-            List<InterviewSlot> roundSlots = slotsByRound.getOrDefault(round.getId(), List.of());
-            if (roundSlots.isEmpty()) {
-                continue;
+            if (!excludedJobIds.isEmpty()) {
+                rounds = rounds.stream()
+                        .filter(r -> r.getRecruitment() == null || !excludedJobIds.contains(r.getRecruitment().getJob_id()))
+                        .toList();
+                if (rounds.isEmpty()) {
+                    return List.of();
+                }
             }
-            CompanyInterviewInvitationResponse response = CompanyInterviewInvitationResponse.from(
-                    round,
-                    roundSlots,
-                    bestScheduleByRound.get(round.getId()),
-                    now);
-            if (statusFilter != null && response.invitationStatus() != statusFilter) {
-                continue;
-            }
-            if (normalizedQuery != null && !matchesInvitationQuery(response, normalizedQuery)) {
-                continue;
-            }
-            invitations.add(response);
-        }
 
-        invitations.sort(Comparator.comparing(
-                CompanyInterviewInvitationResponse::sentAt,
-                Comparator.nullsLast(Comparator.reverseOrder())));
-        return invitations;
+            List<UUID> roundIds = rounds.stream().map(InterviewRound::getId).toList();
+            Map<UUID, List<InterviewSlot>> slotsByRound = new LinkedHashMap<>();
+            for (InterviewSlot slot : slotRepository.findByRound_IdInOrderByStartAtAsc(roundIds)) {
+                slotsByRound.computeIfAbsent(slot.getRound().getId(), k -> new ArrayList<>()).add(slot);
+            }
+
+            Map<UUID, InterviewSchedule> bestScheduleByRound = new LinkedHashMap<>();
+            for (InterviewSchedule schedule : scheduleRepository.findAllWithDetailsByRoundIds(roundIds)) {
+                UUID roundId = schedule.getRound().getId();
+                bestScheduleByRound.merge(roundId, schedule, this::pickPreferredSchedule);
+            }
+
+            Instant now = Instant.now(clock);
+            String normalizedQuery = StringUtils.hasText(searchQuery)
+                    ? searchQuery.trim().toLowerCase(Locale.ROOT)
+                    : null;
+
+            List<CompanyInterviewInvitationResponse> invitations = new ArrayList<>(rounds.size());
+            for (InterviewRound round : rounds) {
+                List<InterviewSlot> roundSlots = slotsByRound.getOrDefault(round.getId(), List.of());
+                if (roundSlots.isEmpty()) {
+                    continue;
+                }
+                CompanyInterviewInvitationResponse response = CompanyInterviewInvitationResponse.from(
+                        round,
+                        roundSlots,
+                        bestScheduleByRound.get(round.getId()),
+                        now);
+                if (statusFilter != null && response.invitationStatus() != statusFilter) {
+                    continue;
+                }
+                if (normalizedQuery != null && !matchesInvitationQuery(response, normalizedQuery)) {
+                    continue;
+                }
+                invitations.add(response);
+            }
+
+            invitations.sort(Comparator.comparing(
+                    CompanyInterviewInvitationResponse::sentAt,
+                    Comparator.nullsLast(Comparator.reverseOrder())));
+            return invitations;
+        });
     }
 
     private void runAfterCommit(Runnable action) {
@@ -841,53 +862,149 @@ public class InterviewScheduleService {
                 && item.roundName().toLowerCase(Locale.ROOT).contains(normalizedQuery));
     }
 
-    @Transactional
+    private record ConfirmationDispatchPlan(
+            InterviewSchedule schedule,
+            boolean eligible,
+            String rawToken,
+            String candidateEmail,
+            String hrEmail,
+            String roundLabel,
+            String startDisplay,
+            String endDisplay,
+            String deadlineDisplay,
+            String confirmUrl,
+            String declineUrl
+    ) {}
+
     public ReminderRunResult sendDueReminders() {
         Instant now = Instant.now(clock);
         Instant oneHourLater = now.plus(Duration.ofHours(1));
         Instant twentyFourHoursLater = now.plus(Duration.ofHours(24));
 
-        int sent24h = 0;
-        List<InterviewSchedule> due24h = scheduleRepository.findDueFor24hReminder(oneHourLater, twentyFourHoursLater);
-        for (InterviewSchedule schedule : due24h) {
-            boolean confirmDispatched = dispatch24hConfirmationEmailIfEligible(schedule, now);
-            if (!confirmDispatched) {
-                // Vẫn phát nhắc lịch In-App (idempotent), giữ nguyên confirmationStatus/reminded24hAt để có thể retry mail xác nhận
-                publishReminder(schedule, "24 giờ", true, true);
-                continue;
+        List<ConfirmationDispatchPlan> due24hPlans = runInTx(true, () -> {
+            List<InterviewSchedule> due24h = scheduleRepository.findDueFor24hReminder(oneHourLater, twentyFourHoursLater);
+            List<ConfirmationDispatchPlan> plans = new ArrayList<>(due24h.size());
+            for (InterviewSchedule schedule : due24h) {
+                boolean eligible = confirmationEmailService != null
+                        && schedule.getConfirmationSentAt() == null
+                        && schedule.getConfirmationStatus() == InterviewConfirmationStatus.NOT_REQUIRED;
+                InterviewSlot slot = schedule.getSlot();
+                Instant deadline = slot != null ? slot.getStartAt().minus(Duration.ofHours(CONFIRMATION_DEADLINE_HOURS)) : null;
+                if (eligible && (deadline == null || !deadline.isAfter(now))) {
+                    eligible = false;
+                }
+                if (eligible) {
+                    String rawToken = generateConfirmationToken();
+                    InterviewRound round = schedule.getRound();
+                    Recruitment recruitment = round.getRecruitment();
+                    String baseUrl = resolveFrontendBaseUrl();
+                    String confirmUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=CONFIRM";
+                    String declineUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=DECLINE";
+                    String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
+                    String candidateEmail = recruitment != null ? recruitment.getCandidate_email() : null;
+                    plans.add(new ConfirmationDispatchPlan(
+                            schedule,
+                            true,
+                            rawToken,
+                            candidateEmail,
+                            round.getInterviewerEmail(),
+                            roundLabel,
+                            VIETNAM_DATE_TIME_FORMAT.format(slot.getStartAt()),
+                            VIETNAM_DATE_TIME_FORMAT.format(slot.getEndAt()),
+                            VIETNAM_DATE_TIME_FORMAT.format(deadline),
+                            confirmUrl,
+                            declineUrl));
+                } else {
+                    plans.add(new ConfirmationDispatchPlan(schedule, false, null, null, null, null, null, null, null, null, null));
+                }
             }
-            schedule.setReminded24hAt(now);
-            scheduleRepository.save(schedule);
-            boolean sentConfirmMail = confirmationEmailService != null
-                    && schedule.getConfirmationStatus() == InterviewConfirmationStatus.PENDING;
-            publishReminder(schedule, "24 giờ", false, sentConfirmMail);
-            sent24h++;
+            return plans;
+        });
+
+        List<InterviewReminderEvent> eventsToPublish = new ArrayList<>();
+        int sent24h = 0;
+
+        for (ConfirmationDispatchPlan plan : due24hPlans) {
+            boolean confirmDispatched = true;
+            if (plan.eligible()) {
+                confirmDispatched = confirmationEmailService.sendConfirmationEmail(
+                        plan.candidateEmail(),
+                        plan.candidateEmail(),
+                        plan.hrEmail(),
+                        plan.roundLabel(),
+                        "Vị trí ứng tuyển",
+                        plan.startDisplay(),
+                        plan.endDisplay(),
+                        plan.deadlineDisplay(),
+                        plan.confirmUrl(),
+                        plan.declineUrl());
+            }
+
+            final boolean dispatched = confirmDispatched;
+            InterviewReminderEvent event = runInTx(false, () -> {
+                InterviewSchedule schedule = plan.schedule();
+                if (!dispatched) {
+                    return buildReminderEvent(schedule, "24 giờ", true, true);
+                }
+                if (plan.eligible()) {
+                    schedule.setConfirmationTokenHash(hashConfirmationToken(plan.rawToken()));
+                    schedule.setConfirmationStatus(InterviewConfirmationStatus.PENDING);
+                    schedule.setConfirmationSentAt(now);
+                }
+                schedule.setReminded24hAt(now);
+                scheduleRepository.save(schedule);
+                boolean sentConfirmMail = confirmationEmailService != null
+                        && schedule.getConfirmationStatus() == InterviewConfirmationStatus.PENDING;
+                return buildReminderEvent(schedule, "24 giờ", false, sentConfirmMail);
+            });
+
+            if (event != null) {
+                eventsToPublish.add(event);
+            }
+            if (confirmDispatched) {
+                sent24h++;
+            }
         }
 
-        int sent1h = 0;
-        List<InterviewSchedule> due1h = scheduleRepository.findDueFor1hReminder(now, oneHourLater);
-        for (InterviewSchedule schedule : due1h) {
-            schedule.setReminded1hAt(now);
-            scheduleRepository.save(schedule);
-            publishReminder(schedule, "1 giờ", false, false);
-            sent1h++;
+        List<InterviewReminderEvent> oneHourEvents = runInTx(false, () -> {
+            List<InterviewSchedule> due1h = scheduleRepository.findDueFor1hReminder(now, oneHourLater);
+            List<InterviewReminderEvent> events = new ArrayList<>(due1h.size());
+            for (InterviewSchedule schedule : due1h) {
+                schedule.setReminded1hAt(now);
+                scheduleRepository.save(schedule);
+                InterviewReminderEvent evt = buildReminderEvent(schedule, "1 giờ", false, false);
+                if (evt != null) {
+                    events.add(evt);
+                }
+            }
+            return events;
+        });
+        int sent1h = oneHourEvents.size();
+        eventsToPublish.addAll(oneHourEvents);
+
+        for (InterviewReminderEvent evt : eventsToPublish) {
+            eventPublisher.publishEvent(evt);
         }
 
         return new ReminderRunResult(sent24h, sent1h);
     }
 
-    private void publishReminder(InterviewSchedule schedule, String milestone, boolean inAppOnly, boolean skipCandidateEmail) {
+    private InterviewReminderEvent buildReminderEvent(
+            InterviewSchedule schedule,
+            String milestone,
+            boolean inAppOnly,
+            boolean skipCandidateEmail) {
         InterviewRound round = schedule.getRound();
         Recruitment recruitment = round.getRecruitment();
         if (recruitment != null && (recruitment.getStatus() == RecruitmentStatus.WITHDRAWN
                 || recruitment.getStatus() == RecruitmentStatus.REJECTED)) {
-            return;
+            return null;
         }
         InterviewSlot slot = schedule.getSlot();
         List<String> hrRecipients = StringUtils.hasText(round.getInterviewerEmail())
                 ? List.of(round.getInterviewerEmail().trim())
                 : List.of();
-        eventPublisher.publishEvent(new InterviewReminderEvent(
+        return new InterviewReminderEvent(
                 schedule.getId(),
                 round.getId(),
                 recruitment.getUser_id(),
@@ -900,7 +1017,7 @@ public class InterviewScheduleService {
                 slot.getEndAt(),
                 schedule.getMeetUrl(),
                 inAppOnly,
-                skipCandidateEmail));
+                skipCandidateEmail);
     }
 
     private InterviewRound getOwnedRoundForHr(UUID roundId, UserPrincipal actor, String authorization, String userId, String userRole) {
@@ -1224,51 +1341,6 @@ public class InterviewScheduleService {
                 slot.getEndAt(),
                 null,
                 "Bạn đã xác nhận không thể tham gia buổi phỏng vấn. Đơn ứng tuyển đã được cập nhật.");
-    }
-
-    private boolean dispatch24hConfirmationEmailIfEligible(InterviewSchedule schedule, Instant now) {
-        if (schedule.getConfirmationSentAt() != null
-                || schedule.getConfirmationStatus() != InterviewConfirmationStatus.NOT_REQUIRED) {
-            return true;
-        }
-        InterviewSlot slot = schedule.getSlot();
-        Instant deadline = slot.getStartAt().minus(Duration.ofHours(CONFIRMATION_DEADLINE_HOURS));
-        if (!deadline.isAfter(now)) {
-            return true;
-        }
-
-        String rawToken = generateConfirmationToken();
-        if (confirmationEmailService != null) {
-            InterviewRound round = schedule.getRound();
-            Recruitment recruitment = round.getRecruitment();
-            String baseUrl = resolveFrontendBaseUrl();
-            String confirmUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=CONFIRM";
-            String declineUrl = baseUrl + "/interviews/confirm?token=" + rawToken + "&action=DECLINE";
-            String roundLabel = "Vòng " + round.getRoundNo() + " - " + round.getName();
-            String jobTitle = "Vị trí ứng tuyển";
-            String candidateEmail = recruitment != null ? recruitment.getCandidate_email() : null;
-            String candidateName = candidateEmail;
-
-            boolean sent = confirmationEmailService.sendConfirmationEmail(
-                    candidateEmail,
-                    candidateName,
-                    round.getInterviewerEmail(),
-                    roundLabel,
-                    jobTitle,
-                    VIETNAM_DATE_TIME_FORMAT.format(slot.getStartAt()),
-                    VIETNAM_DATE_TIME_FORMAT.format(slot.getEndAt()),
-                    VIETNAM_DATE_TIME_FORMAT.format(deadline),
-                    confirmUrl,
-                    declineUrl);
-            if (!sent) {
-                return false;
-            }
-        }
-
-        schedule.setConfirmationTokenHash(hashConfirmationToken(rawToken));
-        schedule.setConfirmationStatus(InterviewConfirmationStatus.PENDING);
-        schedule.setConfirmationSentAt(now);
-        return true;
     }
 
     private int expireUnconfirmedAttendanceSchedules() {

@@ -116,4 +116,40 @@ class FileControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").exists());
     }
+
+    @Test
+    void sign_file_url_enforces_certificate_access_for_minio_images() throws Exception {
+        FileUploadService fileUploadService = new FileUploadService(uploadDir.toString());
+        MinioFileUploadService minioFileUploadService = mock(MinioFileUploadService.class);
+        CVService cvService = mock(CVService.class);
+        var jdbcTemplate = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        java.util.UUID ownerId = java.util.UUID.randomUUID();
+        java.util.UUID otherCandidateId = java.util.UUID.randomUUID();
+        String certObject = java.util.UUID.randomUUID() + ".jpg";
+
+        when(jdbcTemplate.queryForList(
+                org.mockito.ArgumentMatchers.eq("SELECT user_id FROM certificates WHERE file_url LIKE ?"),
+                org.mockito.ArgumentMatchers.eq(java.util.UUID.class),
+                org.mockito.ArgumentMatchers.eq("%" + certObject)))
+                .thenReturn(java.util.List.of(ownerId));
+
+        FileController controller = new FileController(fileUploadService, minioFileUploadService, cvService);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "jdbcTemplate", jdbcTemplate);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                controller, "signedFileUrlService", new com.example.profileservice.service.SignedFileUrlService("secret-test-key-32-chars-minimum!!"));
+        MockMvc securedMvc = MockMvcBuilders.standaloneSetup(controller).build();
+
+        securedMvc.perform(get("/api/v1/files/sign")
+                        .param("path", "/api/v1/files/minio/" + certObject)
+                        .header("X-User-Id", otherCandidateId.toString())
+                        .header("X-User-Role", "CANDIDATE"))
+                .andExpect(status().isForbidden());
+
+        securedMvc.perform(get("/api/v1/files/sign")
+                        .param("path", "/api/v1/files/minio/" + certObject)
+                        .header("X-User-Id", ownerId.toString())
+                        .header("X-User-Role", "CANDIDATE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.url").value(org.hamcrest.Matchers.containsString("sig=")));
+    }
 }
