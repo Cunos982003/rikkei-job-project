@@ -139,9 +139,22 @@ export function HrCandidateDetailPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {localInvitationStatus ? (
+          {appStatusMeta ? (
+            <span
+              className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${appStatusMeta.className}`}
+            >
+              {appStatusMeta.label}
+            </span>
+          ) : localInvitationStatus ? (
             <Badge variant={localInvitationStatus === "APPLIED" ? "verified" : localInvitationStatus === "DECLINED" ? "danger" : "warning"}>
-              Lời mời: {localInvitationStatus}
+              Lời mời:{" "}
+              {localInvitationStatus === "PENDING"
+                ? "Chờ phản hồi"
+                : localInvitationStatus === "APPLIED"
+                ? "Đã ứng tuyển"
+                : localInvitationStatus === "DECLINED"
+                ? "Đã từ chối"
+                : localInvitationStatus}
             </Badge>
           ) : (
             <Badge variant="default">Chưa mời ứng tuyển</Badge>
