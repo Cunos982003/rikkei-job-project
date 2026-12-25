@@ -11,6 +11,8 @@ import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -47,6 +49,42 @@ public class AuthClient {
                     }
                     return Mono.error(new AuthClientException("Failed to fetch user: " + userId, e));
                 });
+    }
+
+    public Map<UUID, AuthUserDto> getUsersByIds(Collection<UUID> userIds, String internalServiceToken) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> distinctIds = userIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinctIds.isEmpty()) {
+            return Map.of();
+        }
+        String trimmedToken = internalServiceToken != null ? internalServiceToken.trim() : "";
+        try {
+            ApiResponse<List<AuthUserDto>> res = webClient.post()
+                    .uri("/api/v1/auth/internal/users/batch")
+                    .header("X-Internal-Service-Token", trimmedToken)
+                    .bodyValue(distinctIds)
+                    .retrieve()
+                    .bodyToMono(new ParameterizedTypeReference<ApiResponse<List<AuthUserDto>>>() {})
+                    .timeout(Duration.ofSeconds(5))
+                    .block();
+            if (res == null || res.data() == null) {
+                return Map.of();
+            }
+            Map<UUID, AuthUserDto> result = new HashMap<>();
+            for (AuthUserDto user : res.data()) {
+                if (user != null && user.id() != null) {
+                    result.put(user.id(), user);
+                }
+            }
+            return result;
+        } catch (Exception ignored) {
+            return Map.of();
+        }
     }
 
     public List<UUID> listReviewerUserIds(String internalServiceToken) {
